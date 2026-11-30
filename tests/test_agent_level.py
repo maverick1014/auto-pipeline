@@ -695,6 +695,38 @@ class TestRelated(BlocksCase):
                           {"rules/tests.md": after}, conf="related_cmd=python3 -m unittest {modules}\n")
         self.assertEqual(self.detail(r, "RELATED TESTS"), "tests/test_w4.py | run: python3 -m unittest tests.test_w4")
 
+    # flaky-tests B12 (agent_ideas 2026-11-27): ask-test changed the task manager quiz and its RELATED TESTS did not
+    # list tests/test_script_speed.py, which pins the quiz size; the pin must not depend on the test naming the script
+    QUIZ_SH = ("#!/bin/bash\nSALT=x\nN=2\nQFILES=( _\n  \"PRINCIPLES.md\" \"rules/human.md\" )\n"
+               "quiz_body() {\n  cat <<'QUIZ'\nQ1. One.\n  A. a\nQ2. Two.\n  A. b\nQUIZ\n}\nother() {\n  echo hi\n}\n")
+    SPEED = {"tests/test_script_speed.py": "assert 'answer all 2 before any work' in out\n",
+             "tests/test_other.py": "assert 1\n"}
+    PYCONF = "related_cmd=python3 -m unittest {modules}\n"
+
+    def speed_case(self, new_sh):
+        files = dict(self.SPEED)
+        files["bin/agent-start.sh"] = self.QUIZ_SH
+        return self.run_case(files, {"bin/agent-start.sh": new_sh}, conf=self.PYCONF)
+
+    def test_a_quiz_text_change_lists_test_script_speed(self):
+        r = self.speed_case(self.QUIZ_SH.replace("Q2. Two.", "Q2. Two, changed."))
+        self.assertEqual(self.detail(r, "RELATED TESTS"),
+                         "tests/test_script_speed.py | run: python3 -m unittest tests.test_script_speed")
+
+    def test_a_new_question_or_count_change_lists_test_script_speed(self):
+        for new_sh in (self.QUIZ_SH.replace("N=2", "N=3"),
+                       self.QUIZ_SH.replace("Q2. Two.\n  A. b\n", "Q2. Two.\n  A. b\nQ3. Three.\n  A. c\n"),
+                       self.QUIZ_SH.replace('"rules/human.md" )', '"rules/human.md" "rules/files.md" )')):
+            with self.subTest(new_sh=new_sh[-80:]):
+                self.repo.cleanup()
+                self.setUp()
+                r = self.speed_case(new_sh)
+                self.assertIn("tests/test_script_speed.py", self.detail(r, "RELATED TESTS"))
+
+    def test_a_change_outside_the_quiz_does_not_list_it(self):
+        r = self.speed_case(self.QUIZ_SH.replace("echo hi", "echo bye"))
+        self.assertEqual(self.detail(r, "RELATED TESTS"), "none found | run: -")
+
     def test_style_only_change_takes_the_components_own_tests(self):
         r = self.run_case({"src/components/Button.css": ".b{color:red}\n",
                            "src/components/Button.test.jsx": "render(<Button />)\n",

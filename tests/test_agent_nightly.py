@@ -198,13 +198,22 @@ class TestNightly(NetCase):
         self.git("commit", "-q", "-am", "bump")
         self.assertEqual(self.nightly("--release-ok").returncode, 0)
 
+    def runner_files(self):
+        """(run2.py, fasttools.py) text: run2 imports fasttools (test-slim-3, 842624a), so a copy of run2 alone
+        exits 1 with ModuleNotFoundError before it runs any test (flaky-tests: the two run2 tests on the laptop)."""
+        tests = os.path.join(os.path.dirname(BIN), "tests")
+        out = []
+        for name in ("run2.py", "fasttools.py"):
+            with open(os.path.join(tests, name)) as fh:
+                out.append(fh.read())
+        return out
+
     def test_a_red_full_run_through_run2_names_its_failing_test(self):
         # release-check-loosen KEEP 2: run2.py prints FAIL/ERROR lines indented
-        with open(os.path.join(os.path.dirname(BIN), "tests", "run2.py")) as fh:
-            runner = fh.read()
+        runner, fast = self.runner_files()
         self.put({"agent_repo.conf": "version=1\nfull_cmd=python3 tests/run2.py\n"
                                      "related_cmd=python3 tests/run2.py {tests}\n",
-                  "tests/run2.py": runner,
+                  "tests/run2.py": runner, "tests/fasttools.py": fast,
                   "tests/test_q.py": "import unittest\n\n\nclass X(unittest.TestCase):\n"
                                      "    def test_x_red(self):\n        self.fail('red')\n"})
         self.git("add", "-A")
@@ -217,11 +226,10 @@ class TestNightly(NetCase):
 
     def test_a_file_run2_cannot_list_is_named_when_it_is_the_only_failure(self):
         # runner-integrity FIX ORDER 3 item 3: the record was only "full_cmd exit 1"
-        with open(os.path.join(os.path.dirname(BIN), "tests", "run2.py")) as fh:
-            runner = fh.read()
+        runner, fast = self.runner_files()
         self.put({"agent_repo.conf": "version=1\nfull_cmd=python3 tests/run2.py\n"
                                      "related_cmd=python3 tests/run2.py {tests}\n",
-                  "tests/run2.py": runner,
+                  "tests/run2.py": runner, "tests/fasttools.py": fast,
                   "tests/test_imp.py": "import sys\nsys.exit(0)\n",
                   "tests/test_q.py": "import unittest\n\n\nclass X(unittest.TestCase):\n"
                                      "    def test_x_green(self):\n        pass\n"})

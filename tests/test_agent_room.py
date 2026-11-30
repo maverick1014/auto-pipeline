@@ -226,20 +226,14 @@ class TestTestRun(RoomCase):
             fh.write(value)
         return path
 
-    def later(self, seconds, path, value):
-        import threading
-        def go():
-            with open(path, "w") as fh:
-                fh.write(value)
-        t = threading.Timer(seconds, go)
-        t.start()
-        self.addCleanup(t.cancel)
+    # flaky-tests B5 (agent_ideas 2026-11-26): the fake RAM used to switch on a wall-clock timer (1 s, 2 s) that raced
+    # the runner's 0.5 s monitor; under load (machine load 8) the order changed. Now the run itself, or the test
+    # after it saw an event, writes the fake-RAM file: no sleep decides who comes first.
 
     def test_the_monitor_stops_a_run_that_goes_over_and_records_its_peak(self):
         ram = self.ram_file("40")
-        self.later(1.0, ram, "95")
-        r = self.run_test("big", "python3", "-c", "import time; time.sleep(6)",
-                          env=self.env(AGENT_FAKE_RAM_FILE=ram))
+        cmd = "open(%r, 'w').write('95')\nimport time; time.sleep(60)" % ram
+        r = self.run_test("big", "python3", "-c", cmd, env=self.env(AGENT_FAKE_RAM_FILE=ram))
         self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
         self.assertRegex(r.stdout, r"(?m)^TEST RUN big: stopped over the limit \(9500 MB > 8000 MB\), "
                                    r"peak \d+ MB recorded$")
@@ -248,37 +242,55 @@ class TestTestRun(RoomCase):
     def test_a_stopped_run_is_tried_again_when_there_is_room(self):
         ram = self.ram_file("40")
         marker = os.path.join(self.repo.base, "tried")
-        self.later(1.0, ram, "95")
-        self.later(2.0, ram, "40")
-        cmd = ("import os, time, sys; p = %r\n"
+        # first try: the memory goes over; when the monitor stops the run (SIGTERM) the memory is freed again
+        cmd = ("import os, signal, sys, time\n"
+               "p, ram = %r, %r\n"
                "if os.path.exists(p): sys.exit(0)\n"
-               "open(p, 'w').close(); time.sleep(6)" % marker)
+               "open(p, 'w').close()\n"
+               "def freed(*a):\n    open(ram, 'w').write('40'); os._exit(143)\n"
+               "signal.signal(signal.SIGTERM, freed)\n"
+               "open(ram, 'w').write('95'); time.sleep(60)" % (marker, ram))
         r = self.run_test("again", "python3", "-c", cmd, env=self.env(AGENT_FAKE_RAM_FILE=ram,
-                                                                      AGENT_TEST_RUN_WAIT_S="10"))
+                                                                      AGENT_TEST_RUN_WAIT_S="30"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("stopped over the limit", r.stdout)
 
+    def wait_until(self, check, what, limit=60):
+        end = time.time() + limit
+        while time.time() < end:
+            if check():
+                return
+            time.sleep(0.05)
+        self.fail("timed out waiting for " + what)
+
     def test_a_run_that_is_not_the_pick_goes_on(self):
+        # section 46 C16: only a runner's run can be the pick; the newest unmeasured run is. "mine" starts first,
+        # "newer" after it is listed; the memory goes over only when both are listed; when the monitor stops "newer"
+        # (the pick) its memory is freed. "mine" must never be stopped.
         ram = self.ram_file("40")
-        newer = []
-        def add_newer():
-            # section 46 C16: only a runner's run can be the pick, so the newer job is a runner's run
-            # when its monitor stops it (it is the pick), its memory is freed: the fake RAM drops back
-            p = self.repo.popen("agent-test-run.sh", "--key", "newer", "--", "sh", "-c",
-                                "trap 'echo 40 > %s; exit 143' TERM; sleep 30 & wait" % ram,
-                                env=self.env(AGENT_FAKE_RAM_FILE=ram))
-            newer.append(p)
-        import threading
-        threading.Timer(0.5, add_newer).start()
-        self.later(1.0, ram, "95")
+        go = os.path.join(self.repo.base, "go")
         with open(os.path.join(self.repo.dir, "agent_repo.conf"), "a") as fh:
             fh.write("weight.mine=3 s 100 MB\n")
-        r = self.run_test("mine", "python3", "-c", "import time; time.sleep(2.5)",
-                          env=self.env(AGENT_FAKE_RAM_FILE=ram))
-        for p in newer:
-            p.kill()
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertNotIn("stopped over the limit", r.stdout)
+        mine_cmd = ("import os, time\nend = time.time() + 60\n"
+                    "while not os.path.exists(%r) and time.time() < end: time.sleep(0.05)\n"
+                    "open(%r, 'w').write('95')\n"
+                    "while open(%r).read().strip() != '40' and time.time() < end: time.sleep(0.05)\n"
+                    % (go, ram, ram))
+        mine = self.repo.popen("agent-test-run.sh", "--key", "mine", "--", "python3", "-c", mine_cmd,
+                               env=self.env(AGENT_FAKE_RAM_FILE=ram))
+        self.addCleanup(mine.kill)
+        self.wait_until(lambda: len(self.jobs()) >= 1, "mine to be listed")
+        newer = self.repo.popen("agent-test-run.sh", "--key", "newer", "--", "sh", "-c",
+                                "trap 'echo 40 > %s; exit 143' TERM; sleep 60 & wait" % ram,
+                                env=self.env(AGENT_FAKE_RAM_FILE=ram))
+        self.addCleanup(newer.kill)
+        self.wait_until(lambda: len(self.jobs()) >= 2, "newer to be listed")
+        open(go, "w").close()
+        out, err = mine.communicate(timeout=90)
+        newer.kill()
+        newer.communicate()
+        self.assertEqual(mine.returncode, 0, out + err)
+        self.assertNotIn("stopped over the limit", out)
 
     def test_a_known_run_reserves_while_it_runs_and_releases(self):
         with open(os.path.join(self.repo.dir, "agent_repo.conf"), "a") as fh:

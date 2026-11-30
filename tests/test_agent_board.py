@@ -808,7 +808,10 @@ class TestWholeRepo(BoardCase):
         before = snapshot()
         # the board runs in this process (test-slim-2): its first import of the copy's bin/*.py would make Python
         # itself write bin/__pycache__/*.pyc into the copy; that is the interpreter, not the board, so it is off here
-        with mock.patch.object(sys, "dont_write_bytecode", True):
+        # flaky-tests B5 (agent_ideas 2026-11-26): the same for any python the board or a stub starts (the env var),
+        # so no __pycache__ appears in the copy whatever the order of the tests in this process
+        with mock.patch.object(sys, "dont_write_bytecode", True), \
+                mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1"}):
             self.board()
             self.board("--self", cwd=alpha)
         self.assertEqual(snapshot(), before)
