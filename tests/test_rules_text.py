@@ -4273,3 +4273,9 @@ class TestUserGuide(unittest.TestCase):
         self.assertIn("`guide/` holds the pages for users", part(read("rules", "files.md"), "R3. ", "R4. "))
         self.assertIn("guide/agent-flow.html", read("README.md"))
         self.assertIn("guide/README.md", read("README.md"))
+
+    def test_the_page_declares_utf8(self):
+        text = read("guide", "agent-flow.html")
+        self.assertTrue(text.lstrip().lower().startswith("<!doctype html>"))
+        self.assertIn('<meta charset="utf-8">', text.split("<title>")[0])
+        self.assertIn("</body>", text)
