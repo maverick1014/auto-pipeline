@@ -211,6 +211,18 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
         self.assertEqual(agent_conf.CONSTANTS.get("share_net_timeout_s"), 15)
         self.assertEqual(agent_conf.CONSTANTS.get("share_offline_min"), 5)
 
+    def test_the_timeout_override_is_used_and_only_under_testing(self):
+        # the value itself, no wall time: AGENT_SHARE_TIMEOUT=1 gives the network call 1 s, not the 15 s default
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import agent_share
+        from unittest import mock
+        for env, want in (({"AGENT_TESTING": "1", "AGENT_SHARE_TIMEOUT": "1"}, 1),
+                          ({"AGENT_TESTING": "1", "AGENT_SHARE_TIMEOUT": "3"}, 3),
+                          ({"AGENT_TESTING": "1", "AGENT_SHARE_TIMEOUT": "x"}, 15),
+                          ({"AGENT_TESTING": "", "AGENT_SHARE_TIMEOUT": "1"}, 15)):
+            with self.subTest(env=env), mock.patch.dict(os.environ, env):
+                self.assertEqual(agent_share.timeout_s(), want)
+
     def test_one_timeout_then_the_network_is_skipped(self):
         # the proof does not depend on how fast the machine is (it was a 5 s wall limit): the hanging remote is
         # called exactly once by the first command (one timeout, not two), and not at all by the second

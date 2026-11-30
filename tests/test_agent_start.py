@@ -1166,6 +1166,8 @@ exec /usr/bin/stat "$@"
         (a spin that is not counted, or a wait that never ends, shows as more than the cap or as a run timeout)."""
         sleeps = len(pc.names(pc.read_starts(log), "sleep"))
         self.assertLessEqual(sleeps, 60, "the lock wait started %d sleeps, its cap is 60 tries" % sleeps)
+        total = sum(float(a[0]) for a in pc.names(pc.read_starts(log), "sleep") if a)
+        self.assertLessEqual(total, 3.0, "the lock wait sleeps %.2f s in all; 60 tries x 0.05 s is 3 s" % total)
 
     def test_a_stale_lock_on_linux_stat_never_breaks_the_hook(self):
         self.repo.stub_tool("stat", self.GNU_STAT)
