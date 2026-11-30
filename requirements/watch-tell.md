@@ -15,7 +15,7 @@ Slice 1 = B10 (the watch, `bin/agent_watch.py`). Slice 2 = B11 (`agent-file.sh t
   and the follower skips the replace step itself). The follower ends at its `--max` (default 20 sweeps) or when
   it is replaced.
 - **W2 answered lines stay quiet (idea 53).** A MOCK READY or QUESTION: line that a later line answers
-  (`ANSWER:`, `TELL <8 hex>`, `ACK ...`, `mock yes ...`) is not signalled when the watch first sees it,
+  (`ANSWER:`, `TELL <8 hex>`, `ACK ...`, `mock yes ...`; on a remote machine only ANSWER: and TELL: the one awk command has no room for more) is not signalled when the watch first sees it,
   after a restart or on a remote machine (`FSIG` waiting 0). A DONE line is never skipped this way.
 - **W3 a second DONE PASS (idea 32).** A new DONE PASS line (after a fix order, the todo stage already e2e) is
   signalled like the first. A stamped line (`[<date>] DONE PASS ...`) differs in its first 100 chars, so it wakes.

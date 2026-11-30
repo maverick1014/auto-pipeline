@@ -31,6 +31,9 @@
 # WATCH LOST <name>: pane exited (<cause>, exit <code>)  a TM read whose status is not "running"
 #                                 (cause from orca terminal wait --for exit); at once, never a STALL
 #   bin/agent-watch.sh --all [--interval-min 5] [--max n]   one watch for every task: bin/agent_watch.py
+#     watch-tell: the main manager's --all watch leaves a detached follower on exit (log agent_watch_follow.log in
+#     the repo's .git; AGENT_WATCH_FOLLOW_MAX sweeps, default 20, 0 = none); a MOCK READY/QUESTION: that a later
+#     ANSWER:/ACK/mock yes answered is not signalled; a LAUNCH record counts while its pane lives.
 # Missing --terminal/--worktree, or --environment without --shell: usage, exit 2.
 #
 # Env: AGENT_WATCH_INTERVAL_S  seconds between sweeps; wins over --interval-min.
