@@ -341,7 +341,7 @@ class AllCase(ScriptCase):
 
     def echo_pane(self, handle, env=None, drop=0, tui=False):
         folder = self.folder("echo", handle)
-        self.write(os.path.join(folder, "buf"), "⏺ Working on step 4.\n\n❯ \n")
+        self.write(os.path.join(folder, "buf"), "⏺ Working on step 4.\n\n" + "─" * 30 + "\n❯ \n" + "─" * 30 + "\n")
         if drop:
             self.write(os.path.join(folder, "drop"), str(drop))
         if tui:

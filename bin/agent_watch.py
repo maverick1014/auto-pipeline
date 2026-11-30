@@ -1398,7 +1398,17 @@ def tell_find_tm(ctx, target, env, skip=()):
     for t in terms:
         if t["handle"] in known:
             return t["handle"]
+    terms = [t for t in terms if looks_like_claude(env, t["handle"])]
     return terms[0]["handle"] if len(terms) == 1 else None
+
+
+def looks_like_claude(env, handle):
+    """T1: the pane is running and its screen shows the Claude Code input box (two lines of \u2500)."""
+    r = term_read(env, handle)
+    term = terminal_of(r) if r.ok else None
+    if not term or term.get("status") not in (None, "running"):
+        return False
+    return sum(1 for l in tail_of(term) if "\u2500\u2500\u2500" in l) >= 2
 
 
 def tell_locate(ctx, target):
@@ -1550,26 +1560,25 @@ def pointer_seen(env, pane, sha, cursor=None):
     return r.ok and any(("TELL " + sha) in l for l in tail_of(terminal_of(r) or {}))
 
 
-ACK_LINE = re.compile(r"^(ACK|STAGE) ")
 
 
 def tell_acked(ctx, env, shell, path, sha):
-    """T2: True when a line `ACK ...` or `STAGE ...` follows `END TELL <sha>` in the task's agent_state.txt
-    (local read; remote through its shell pane under the lock)."""
+    """T2: True when a line `ACK <sha>` (that exact sha) follows the LAST `END TELL <sha>` in the task's
+    agent_state.txt (local read; remote through its shell pane under the lock). Never a plain STAGE line."""
     if not env:
         text = read_text(os.path.join(path, "agent_state.txt")) or ""
-        after = False
+        acked, seen = False, False
         for line in text.split("\n"):
-            if after and ACK_LINE.match(line):
-                return True
             if line.strip() == "END TELL %s" % sha:
-                after = True
-        return False
+                acked, seen = False, True           # a newer block of the same message: older ACKs do not count
+            elif seen and re.match(r"^ACK %s( |$)" % sha, line):
+                acked = True
+        return acked
     if not shell:
         return False
     f = shlex.quote(path + "/agent_state.txt")
-    cmd = ("awk '/^END TELL %s$/{f=1;next} f&&/^(ACK|STAGE) /{n++} END{print \"TACK \" n+0 \" TEND\"}' %s"
-           % (sha, f))
+    cmd = ("awk '/^END TELL %s$/{f=1;n=0;next} f&&/^ACK %s( |$)/{n++} END{print \"TACK \" n+0 \" TEND\"}' %s"
+           % (sha, sha, f))
     with ShellLock(ctx.gitdir or ".", shell):
         rd = term_read(env, shell)
         cursor = str((terminal_of(rd) or {}).get("latestCursor") or "") if rd.ok else ""
@@ -1620,12 +1629,20 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
     cursor = str((terminal_of(r) or {}).get("latestCursor") or "") if r.ok else ""
     text = "%s TELL %s: read the TELL %s block at the end of agent_state.txt and act on it" % (sig, sha, sha)
     sent = 0
+    idle_end = time.time() + idle_s                  # one total across both attempts
+    waited = 0.0
     for attempt in range(2):
         if cursor and pointer_seen(env, pane, sha):
             return True, ""
         if attempt and tell_acked(ctx, env, shell, path, sha):      # the first time the block is brand new
             return True, ""
-        if not tell_idle(env, pane, idle_s):
+        left = idle_end - time.time()
+        if left <= 0:
+            continue
+        t0 = time.time()
+        got = tell_idle(env, pane, left)
+        waited += time.time() - t0
+        if not got:
             continue
         if not shell_send(env, pane, text).ok:
             continue
@@ -1645,7 +1662,7 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
             return True, ""
         time.sleep(0.5)
     if not sent:
-        return False, "pane not idle after %ds (block is in the file)" % int(idle_s)
+        return False, "pane not idle after %ds (block is in the file)" % int(round(waited))
     return False, "pointer not seen (block is in the file)"
 
 
@@ -1695,7 +1712,10 @@ def tell_run(root, when, task, parts, sha):
     if ok:
         out("TELL OK %s %s" % (task, sha))
         return 0
-    out("TELL FAIL %s %s: %s" % (task, sha, why))
+    if why.startswith("pointer not seen"):          # the line the main manager and the quiz rely on
+        out("TELL FAIL %s %s: pointer not seen (block is in the file)" % (task, sha))
+    else:
+        out("TELL FAIL %s %s: %s" % (task, sha, why))
     return 1
 
 

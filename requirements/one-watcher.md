@@ -77,7 +77,7 @@ LAUNCH kinds are spelled as agent_guard.py writes them: `tm-pane`, `shell-pane` 
 | D4 | The indent means a told line never wakes the watch and is never a `=== ` header or a QUESTION:; an indented `ANSWER:` still answers the open QUESTION: before it (the questions tool strips leading spaces) | |
 | D5 | Local: one append under the state lock (`agent_state.lock`, as `state add`). Remote: the block base64 in chunks of at most 300 characters per send through the shell pane into a temp file, then one command decodes and appends it | a 4 KB brief → about 18 short sends, never one long send |
 | D6 | Read back before the pointer: the block's bytes read back from the file (remote: one command printing its sha256) must equal what was written; else write once more; still wrong → `TELL FAIL <task> <sha8>: file check`, exit 1 | |
-| D7 | Pointer, one line into the TM pane: `<signature> TELL <sha8>: read the TELL <sha8> block at the end of agent_state.txt and act on it`. Before it `orca terminal wait --for tui-idle --timeout-ms 120000` (a timeout still sends) | |
+| D7 | Pointer, one line into the TM pane: `<signature> TELL <sha8>: read the TELL <sha8> block at the end of agent_state.txt and act on it`. Before it `orca terminal wait --for tui-idle` in short loops, 60 s in all, and the screen must show the input prompt; a timeout never sends (tell-send T2: FAIL `pane not idle`) | |
 | D8 | Echo check: read the TM pane with `--cursor` (from before the send) up to 10 s for `TELL <sha8>`. Not seen → one more tui-idle wait and send. Seen → `TELL OK <task> <sha8>`, exit 0. Still not → `TELL FAIL <task> <sha8>: pointer not seen (block is in the file)`, exit 1 | a send lost mid-turn → resent once |
 
 ## E. Heartbeats and wakes — part 4 (rule text)
