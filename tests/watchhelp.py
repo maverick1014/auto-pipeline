@@ -201,6 +201,9 @@ if verb == "terminal send" and os.path.isdir(echo):
     else:
         with open(os.path.join(echo, "buf"), "a") as fh:
             fh.write("\u276f " + (opt("--text") or "") + "\n")
+    hook = os.path.join(echo, "hook.sh")
+    if os.path.exists(hook):
+        subprocess.run(["bash", hook])
     out({"ok": True, "result": {}})
 out({"ok": True, "result": {}})
 '''
@@ -338,7 +341,7 @@ class AllCase(ScriptCase):
 
     def echo_pane(self, handle, env=None, drop=0, tui=False):
         folder = self.folder("echo", handle)
-        self.write(os.path.join(folder, "buf"), "⏺ Working on step 4.\n\n❯ \n")
+        self.write(os.path.join(folder, "buf"), "⏺ Working on step 4.\n\n" + "─" * 30 + "\n❯ \n" + "─" * 30 + "\n")
         if drop:
             self.write(os.path.join(folder, "drop"), str(drop))
         if tui:

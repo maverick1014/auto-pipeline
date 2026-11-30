@@ -29,5 +29,6 @@ W9. Task routing (main manager, before every dispatch)
 - A launch counts only when the agent is seen working: its `STAGE <task>: brief` line, its pane busy on the brief, or its first reply; until then every report says "brief sent, not yet confirmed" (in the Language setting)
 - After every `agent-file.sh tell` read its result line; a TELL FAIL is acted on at once:
   - `TELL FAIL <task> <sha>: pointer not seen (block is in the file)` → read the pane first (the tool already sent the pointer twice), then type the pointer by hand: `[<model> <effort>] TELL <sha8>: read the TELL <sha8> block at the end of agent_state.txt and act on it`
+  - `TELL FAIL <task> <sha>: pane not idle ...` → nothing was sent (the pane stayed busy); try again when it is idle; `... no pane (...)` → no task manager pane was found by handle or worktree path
   - `TELL FAIL <task> <sha>: file check` → the block is not in the file: run the tell again; never type the pointer of a missing block
 - Within 2 min of a dispatch read the pane: still idle on its welcome screen = the brief did not land. A watch sweep 'ok' is not proof of a start

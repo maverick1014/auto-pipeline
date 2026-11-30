@@ -14,6 +14,7 @@ W15. Watch
 - Never redispatch a LOST task on another machine by itself
 - The watch carries a task's stage to the main repo from the newest STAGE line or HEARTBEAT step (0-7 = brief to report); the heartbeat's work minutes (computed) and text go to the progress cell
 - A manager at its idle prompt while its own background run goes (pane shows shells or monitors, or its newest state line says started, for watch_quiet_min) is not a stall
+- A task manager that reads a `TELL <sha8>` block writes `ACK <sha8>` into its agent_state.txt (tell judges delivery by it)
 - Long text to a task manager: `agent-file.sh tell <task> "<msg>"` (the block goes into its file, one pointer line to its pane, receipt checked)
 - Start and resume print the `agent-watch.sh --all` command when no watch runs
 - The board says `not confirmed <n>m` when a task is not watched or has been quiet

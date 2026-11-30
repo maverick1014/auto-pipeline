@@ -1831,7 +1831,8 @@ class TellCase(AllCase):
         self.t = self.task("alpha", echo=True, git=True)
 
     def tell(self, task, msg, env=None):
-        run_env = {"AGENT_RUNTIME": "orca", "AGENT_FAKE_NOW": NOW, "AGENT_TELL_ECHO_S": "1"}
+        run_env = {"AGENT_RUNTIME": "orca", "AGENT_FAKE_NOW": NOW, "AGENT_TELL_ECHO_S": "1",
+                   "AGENT_TELL_IDLE_S": "2", "AGENT_TELL_ACK_S": "1"}
         run_env.update(env or {})
         return self.repo.run("agent-file.sh", "tell", task, msg, env=run_env, timeout=90, cwd=self.repo.dir)
 
@@ -2027,16 +2028,18 @@ class TestTellPointer(TellCase):
         self.assertIn("--enter", send)
         waits = [i for i, c in enumerate(calls) if c[:2] == ["terminal", "wait"] and self.opt(c, "--for") == "tui-idle"]
         self.assertTrue(waits and waits[0] < sends[0], calls)
-        self.assertEqual(self.opt(calls[waits[0]], "--timeout-ms"), "120000")
+        self.assertTrue(0 < int(self.opt(calls[waits[0]], "--timeout-ms")) <= 30000)   # tell-send: short waits, looped
         self.assertEqual(self.opt(calls[waits[0]], "--terminal"), "term_alpha")
 
-    def test_d7_a_tui_idle_timeout_still_sends(self):
+    def test_d7_a_tui_idle_timeout_never_sends(self):
+        """tell-send T2: no send after a tui-idle timeout; FAIL says why and the block stays in the file."""
         self.write(os.path.join(self.d, "pane", "term_alpha", "idle_timeout"), "")
         s = sha8(SIG + " hello")
         r = self.tell("alpha", SIG + " hello")
-        self.assertOk(r)
-        self.assertIn("TELL OK alpha %s" % s, r.stdout)
-        self.assertEqual(len(self.sends_to("term_alpha")), 1)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("TELL FAIL alpha %s: pane not idle" % s, r.stdout)
+        self.assertEqual(self.sends_to("term_alpha"), [])
+        self.assertEqual(self.state_text("alpha").count("END TELL %s" % s), 1)
 
     def test_d8_seen_on_screen_is_ok_read_with_cursor(self):
         s = sha8(SIG + " hello")

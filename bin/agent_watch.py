@@ -1482,8 +1482,51 @@ def pane_gone(env, pane):
     return status is not None and status != "running"
 
 
+def tell_find_tm(ctx, target, env, skip=()):
+    """T1: the TM pane handle or None. (1) a LAUNCH tm-pane record whose pane is still there, whatever its pid
+    says; (2) resolve_tm (live-pid record, title, the one Claude pane); (3) the worktree's terminals (orphaned but
+    connected ones count): a handle of a LAUNCH record, else the only terminal that is not a shell pane."""
+    recs = [r for r in launch_records(ctx, target.name)
+            if r["kind"] == "tm-pane" and r["env"] == (env or "") and r["pane"] and r["pane"] not in skip]
+    for r in reversed(recs):
+        if not pane_gone(env, r["pane"]):
+            return r["pane"]
+    pane = resolve_tm(ctx, target, env, skip=skip)
+    if pane:
+        return pane
+    shells = {r["pane"] for r in launch_records(ctx, target.name) if r["kind"] == "shell-pane"}
+    terms = [t for t in list_terminals(env, target.path) if t["handle"] not in skip and t["handle"] not in shells
+             and "shell" not in str(t.get("title") or "").lower()]
+    known = {r["pane"] for r in recs}
+    for t in terms:
+        if t["handle"] in known:
+            return t["handle"]
+    terms = [t for t in terms if looks_like_claude(env, t["handle"])]
+    return terms[0]["handle"] if len(terms) == 1 else None
+
+
+def looks_like_claude(env, handle):
+    """T1: the pane is running and its screen shows the Claude Code input box (two lines of \u2500)."""
+    r = term_read(env, handle)
+    term = terminal_of(r) if r.ok else None
+    if not term or term.get("status") not in (None, "running"):
+        return False
+    return sum(1 for l in tail_of(term) if "\u2500\u2500\u2500" in l) >= 2
+
+
+def tell_locate(ctx, target):
+    """T1: locate(), else the machine of a LAUNCH tm-pane record whose pane is there (its pid may be dead)."""
+    env, why = locate(ctx, target)
+    if env is not None or os.path.isdir(target.path):
+        return env, why
+    for r in reversed(launch_records(ctx, target.name)):
+        if r["kind"] == "tm-pane" and r["env"] and r["pane"] and not pane_gone(r["env"], r["pane"]):
+            return r["env"], None
+    return env, why
+
+
 def tell_resolve(ctx, task):
-    """D2: (path, env, pane, shell, "") or (None, ..., why). The status file first, else A3-A5."""
+    """D2: (path, env, pane, shell, "") or (None, ..., why). The status file first, else A3-A5 (T1: by handle)."""
     try:
         with open(ctx.status_path, "rb") as fh:
             data = json.loads(fh.read().decode("utf-8", "replace"))
@@ -1496,12 +1539,12 @@ def tell_resolve(ctx, task):
         shell = str(entry.get("shell") or "")
         if pane_gone(env, pane):                        # R15: a gone or exited pane: A3-A5 once more
             target = next((t for t in read_targets(ctx) if t.name == task), target)
-            env2, why = locate(ctx, target)
+            env2, why = tell_locate(ctx, target)
             if env2 is None:
                 return None, "", "", "", why
             if env2 != env:
                 env, shell = env2, ""
-            pane = resolve_tm(ctx, target, env, skip=(pane,))
+            pane = tell_find_tm(ctx, target, env, skip=(pane,))
             if not pane:
                 return None, "", "", "", "no task manager pane"
             path = target.path
@@ -1510,10 +1553,10 @@ def tell_resolve(ctx, task):
         if target is None:
             return None, "", "", "", "no worktree line or open todo `on` line for it"
         path = target.path
-        env, why = locate(ctx, target)
+        env, why = tell_locate(ctx, target)
         if env is None:
             return None, "", "", "", why
-        pane, shell = resolve_tm(ctx, target, env), ""
+        pane, shell = tell_find_tm(ctx, target, env), ""
         if not pane:
             return None, "", "", "", "no task manager pane"
     if env and shell and pane_gone(env, shell):         # R15b: the same for the shell pane
@@ -1620,29 +1663,118 @@ def pointer_seen(env, pane, sha, cursor=None):
     return r.ok and any(("TELL " + sha) in l for l in tail_of(terminal_of(r) or {}))
 
 
-def tell_pointer(env, pane, sha, sig, cursor, echo_s):
-    """D7, D8, R23: the pointer already on the full screen (a first send) -> no second send. tui-idle wait
-    (a failure still goes on), one send, then look for TELL <sha8> in the --cursor read and the full screen."""
-    if cursor and pointer_seen(env, pane, sha):
-        return True
-    orca(["terminal", "wait"] + env_args(env) + ["--terminal", pane, "--for", "tui-idle", "--timeout-ms",
-                                                 "120000", "--json"], timeout=150)
-    text = "%s TELL %s: read the TELL %s block at the end of agent_state.txt and act on it" % (sig, sha, sha)
-    if not shell_send(env, pane, text).ok:
+
+
+def tell_acked(ctx, env, shell, path, sha):
+    """T2: True when a line `ACK <sha>` (that exact sha) follows the LAST `END TELL <sha>` in the task's
+    agent_state.txt (local read; remote through its shell pane under the lock). Never a plain STAGE line."""
+    if not env:
+        text = read_text(os.path.join(path, "agent_state.txt")) or ""
+        acked, seen = False, False
+        for line in text.split("\n"):
+            if line.strip() == "END TELL %s" % sha:
+                acked, seen = False, True           # a newer block of the same message: older ACKs do not count
+            elif seen and re.match(r"^ACK %s( |$)" % sha, line):
+                acked = True
+        return acked
+    if not shell:
         return False
-    deadline = time.time() + echo_s
+    f = shlex.quote(path + "/agent_state.txt")
+    cmd = ("awk '/^END TELL %s$/{f=1;n=0;next} f&&/^ACK %s( |$)/{n++} END{print \"TACK \" n+0 \" TEND\"}' %s"
+           % (sha, sha, f))
+    with ShellLock(ctx.gitdir or ".", shell):
+        rd = term_read(env, shell)
+        cursor = str((terminal_of(rd) or {}).get("latestCursor") or "") if rd.ok else ""
+        if not cursor or not shell_send(env, shell, cmd).ok:
+            return False
+        for _ in range(10):
+            a = term_read(env, shell, cursor)
+            if not a.ok:
+                return False
+            for line in tail_of(terminal_of(a) or {}):
+                m = re.match(r"^TACK (\d+) TEND$", line.replace("\r", "").strip())
+                if m:
+                    return int(m.group(1)) > 0
+            time.sleep(0.5)
+    return False
+
+
+def tell_idle(env, pane, limit_s):
+    """T2: wait up to limit_s for an idle pane: tui-idle answered AND the input prompt shows (no `esc to interrupt`).
+    A timeout is False; the caller never sends then."""
+    deadline = time.time() + limit_s
     while True:
-        if (cursor and pointer_seen(env, pane, sha, cursor)) or pointer_seen(env, pane, sha):
-            return True
+        ms = max(1000, min(30000, int((deadline - time.time()) * 1000)))
+        w = orca(["terminal", "wait"] + env_args(env) + ["--terminal", pane, "--for", "tui-idle", "--timeout-ms",
+                                                         str(ms), "--json"], timeout=ms / 1000.0 + 30)
+        if w.ok:
+            r = term_read(env, pane)
+            if r.ok and is_idle_prompt(tail_of(terminal_of(r) or {})):
+                return True
         if time.time() >= deadline:
             return False
         time.sleep(0.3)
 
 
+def env_seconds(name, default):
+    try:
+        return float(os.environ.get(name) or default)
+    except ValueError:
+        return float(default)
+
+
+def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
+    """T2: (ok, why). Two attempts: idle pane -> one send -> pointer on the screen or an ACK/STAGE line after the
+    block. Before a send: the pointer already on the screen or an ACK/STAGE line = OK without a send."""
+    idle_s = env_seconds("AGENT_TELL_IDLE_S", 60)
+    ack_s = env_seconds("AGENT_TELL_ACK_S", 20)
+    r = term_read(env, pane)
+    cursor = str((terminal_of(r) or {}).get("latestCursor") or "") if r.ok else ""
+    text = "%s TELL %s: read the TELL %s block at the end of agent_state.txt and act on it" % (sig, sha, sha)
+    sent = 0
+    idle_end = time.time() + idle_s                  # one total across both attempts
+    waited = 0.0
+    for attempt in range(2):
+        if cursor and pointer_seen(env, pane, sha):
+            return True, ""
+        if attempt and tell_acked(ctx, env, shell, path, sha):      # the first time the block is brand new
+            return True, ""
+        left = idle_end - time.time()
+        if left <= 0:
+            continue
+        t0 = time.time()
+        got = tell_idle(env, pane, left)
+        waited += time.time() - t0
+        if not got:
+            continue
+        if not shell_send(env, pane, text).ok:
+            continue
+        sent += 1
+        deadline = time.time() + echo_s
+        while True:
+            if (cursor and pointer_seen(env, pane, sha, cursor)) or pointer_seen(env, pane, sha):
+                return True, ""
+            if time.time() >= deadline:
+                break
+            time.sleep(0.3)
+        if tell_acked(ctx, env, shell, path, sha):
+            return True, ""
+    deadline = time.time() + ack_s
+    while sent and time.time() < deadline:         # a screen miss is no false FAIL: wait for the receiver's line
+        if tell_acked(ctx, env, shell, path, sha) or pointer_seen(env, pane, sha):
+            return True, ""
+        time.sleep(0.5)
+    if not sent:
+        return False, "pane not idle after %ds (block is in the file)" % int(round(waited))
+    return False, "pointer not seen (block is in the file)"
+
+
 def tell_main(argv):
-    """tell <main repo> <now> <task> <msg>. Env (tests): AGENT_TELL_ECHO_S = the wait for the pointer line in the pane,
-    default 10 s; AGENT_TELL_READBACK_S = the wait for the block's hash line of a remote write, default 10 s (20 reads
-    0.5 s apart; a value of N seconds = N / 0.5 reads, at least 1; a bad value = the default)."""
+    """tell <main repo> <now> <task> <msg>. Env (tests only): AGENT_TELL_ECHO_S = the wait for the pointer line in the
+    pane, default 10 s; AGENT_TELL_IDLE_S = the wait for an idle pane, default 60 s; AGENT_TELL_ACK_S = the wait for
+    the receiver's ACK/STAGE line after the last send, default 20 s; AGENT_TELL_READBACK_S = the wait for the block's
+    hash line of a remote write, default 10 s (20 reads 0.5 s apart; a value of N seconds = N / 0.5 reads, at least 1;
+    a bad value = the default). tell always prints TELL OK or TELL FAIL on stdout (T1)."""
     if len(argv) != 4:
         sys.stderr.write("usage: agent_watch.py tell <main repo> <now> <task> <msg>\n")
         return 2
@@ -1651,14 +1783,23 @@ def tell_main(argv):
     if parts is None:
         sys.stderr.write("tell: the message must start with [<model> <effort>]\n")
         return 1
+    import hashlib
+    sha = hashlib.sha256(msg.encode("utf-8", "surrogateescape")).hexdigest()[:8]
+    try:
+        return tell_run(root, when, task, parts, sha)
+    except Exception as e:                                  # never a silent exit
+        out("TELL FAIL %s %s: %s: %s" % (task, sha, type(e).__name__, str(e).replace("\n", " ")[:200]))
+        return 1
+
+
+def tell_run(root, when, task, parts, sha):
     sig, body = parts
     ctx = Ctx(root)
     path, env, pane, shell, why = tell_resolve(ctx, task)
     if path is None:
         sys.stderr.write("tell: no pane for %s: %s\n" % (task, why))
+        out("TELL FAIL %s %s: no pane (%s)" % (task, sha, why.split("; open one")[0]))
         return 1
-    import hashlib
-    sha = hashlib.sha256(msg.encode("utf-8", "surrogateescape")).hexdigest()[:8]
     block = tell_block(sha, sig, (when or now_text())[:16], body)
     for _ in range(2):
         if env:
@@ -1670,18 +1811,14 @@ def tell_main(argv):
     else:
         out("TELL FAIL %s %s: file check" % (task, sha))
         return 1
-    try:
-        # AGENT_TELL_ECHO_S: seconds tell waits for the pointer line in the pane (default 10); real use never sets it
-        echo_s = float(os.environ.get("AGENT_TELL_ECHO_S") or 10)
-    except ValueError:
-        echo_s = 10.0
-    r = term_read(env, pane)
-    cursor = str((terminal_of(r) or {}).get("latestCursor") or "") if r.ok else ""
-    for _ in range(2):
-        if tell_pointer(env, pane, sha, sig, cursor, echo_s):
-            out("TELL OK %s %s" % (task, sha))
-            return 0
-    out("TELL FAIL %s %s: pointer not seen (block is in the file)" % (task, sha))
+    ok, why = tell_deliver(ctx, env, pane, shell, path, sha, sig, env_seconds("AGENT_TELL_ECHO_S", 10))
+    if ok:
+        out("TELL OK %s %s" % (task, sha))
+        return 0
+    if why.startswith("pointer not seen"):          # the line the main manager and the quiz rely on
+        out("TELL FAIL %s %s: pointer not seen (block is in the file)" % (task, sha))
+    else:
+        out("TELL FAIL %s %s: %s" % (task, sha, why))
     return 1
 
 
