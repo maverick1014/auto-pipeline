@@ -22,8 +22,8 @@
 #   agent-file.sh checks gate "<task>" --dir <path> [--base <ref>] [--branch <b>] [--results <file>] [--checks "<list>"]
 #                                                             -> the merge guard: per planned block "<BLOCK>: pass (by <who>)|fail (by <who>)|missing", then "GATE PASS <task>" (exit 0) or "GATE REFUSED <task>: <BLOCK> missing, ..." (exit 1); no todo line and no --checks: exit 2
 #   agent-file.sh next                                        -> "NEXT: <n> can start (room <mb> MB under the <p>% limit)", then START / WAIT lines for the queued tasks
-#   agent-file.sh model ok --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>]  -> the owner says the main manager's model change is intended: verified, stored as MODEL OK <model> <effort> (requirements/model-floor.md)
-#   agent-file.sh model check <model> <effort>               -> exit 0 and "MODEL OK <model> <effort>" while that record stands, else exit 1
+#   agent-file.sh model ok --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>]  -> the owner says the main manager's model change is intended: verified, stored as MODEL OK <model> (requirements/model-floor.md)
+#   agent-file.sh model check <model> [<effort>]             -> exit 0 and "MODEL OK <model>" while that record stands (the effort is not compared), else exit 1
 #   agent-file.sh edge add "<text>"                           -> one "edge=<text>" line in agent_repo.conf of this folder's git toplevel; "edge add: already listed" when present
 #   agent-file.sh idea add  "<text>"                          -> agent_ideas.txt
 #   agent-file.sh idea list                                   -> print agent_ideas.txt, numbered (cat -n)
@@ -56,7 +56,7 @@
 #   agent-file.sh estimate --lane fast|full --mock yes|no --type <t> [--name <name>] [--guess <m>] "<what>"   -> work minutes, range, like tasks
 #   agent-file.sh backtest [--tasks]                          -> the estimator against the rubric and the todo est, rolling
 #   agent-file.sh estimate-queue                              -> queues one estimator run and starts its background runner (agent_share after a sync that brought finished records); never waits
-#   agent-file.sh retrain [--force]                           -> learn agent_estimate.txt when 30 tasks, then once a week
+#   agent-file.sh retrain [--force]                           -> learn agent_estimate.txt at 30 clean tasks, then after every 10 new finished tasks
 #                                                             -> an older plugin than installed: one line "retrain skipped: <running> is older than installed <newest>", nothing changes
 #   agent-file.sh eta <name> [--step <n>] [--work-so-far <m>] [--wait <m>]    -> one line: work left, done around, owner needed next; with neither --step nor --work-so-far the numbers are the board's "Done by" cell (p50 and p85 from the history, agent_forecast.py); with one of them, the old rule
 #   agent-file.sh todo wait "<name>" on <mock|question|review|hold|queue> ["<note>"] [--who <name>] [--after <task>]  -> the todo line starts a wait
@@ -152,7 +152,7 @@
 #     rubric, todo est (median error, within 30%, in range), then "work >= <big>m: <n> tasks" and the same rows for big tasks.
 #     winner = a blend only when its within 30% beats the base winner (estimator or rubric). Last line:
 #     "target within 30% <goal>%: ...". --tasks: one row per tested task, with guess, blend and blend+repo. Under 11 tasks: one line "backtest: <N> tasks, needs at least 11", exit 0.
-#   retrain: due at 30 tasks, then once a week with 1+ new task (--force skips the week, never the 30). Writes agent_estimate.txt
+#   retrain: due at 30 clean tasks, then after every 10 new finished tasks (--force skips the 10, never the 30). Writes agent_estimate.txt
 #     (JSON, atomic) in the project root: v1 = the winner's method from all tasks (a blend only when it wins); a later check
 #     keeps the new version only when its error on the new tasks is strictly lower, and switches from a non-blend version
 #     to the blend only when the blend's backtest within 30% beats it. Prints the table and one verdict line.
