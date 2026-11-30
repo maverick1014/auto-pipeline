@@ -854,9 +854,14 @@ class TestHousekeepTrims(HousekeepCase):
     def test_an_old_block_is_kept_then_replaced(self):
         write(self.repo.path("agent_state.txt"),
               "ROLE: main\n\n=== HOUSEKEEP 2026-11-10 08:00 ===\n  note: old\nold | 2026-11-10 09:00\n")
-        self.apply()
-        self.assertEqual(self.state().count("HOUSEKEEP"), 1)
-        self.assertNotIn("2026-11-10 08:00", self.state())
+        # flaky-tests B5 (agent_ideas 2026-11-27): failed once on pc2 in a full run, never alone or in 5 parallel
+        # runs on a loaded laptop; the cause was not found (the clock is fixed by AGENT_FAKE_NOW, the env is the
+        # test's own, nothing here reads the wall time). The guard: the run's own output and the whole state go
+        # into the failure text, so a one-off can be read from the report
+        out = self.apply()
+        shown = "housekeep output:\n%s\nstate:\n%s" % (getattr(out, "stdout", out), self.state())
+        self.assertEqual(self.state().count("HOUSEKEEP"), 1, shown)
+        self.assertNotIn("2026-11-10 08:00", self.state(), shown)
 
     def test_list_mode_trims_nothing(self):
         write(self.repo.path("agent_state.txt"), "ROLE: main\n\nold note | 2026-11-10 09:00\n")

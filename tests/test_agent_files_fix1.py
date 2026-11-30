@@ -211,14 +211,60 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
         self.assertEqual(agent_conf.CONSTANTS.get("share_net_timeout_s"), 15)
         self.assertEqual(agent_conf.CONSTANTS.get("share_offline_min"), 5)
 
+    def test_the_timeout_override_is_used_and_only_under_testing(self):
+        # the value itself, no wall time: AGENT_SHARE_TIMEOUT=1 gives the network call 1 s, not the 15 s default
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import agent_share
+        from unittest import mock
+        for env, want in (({"AGENT_TESTING": "1", "AGENT_SHARE_TIMEOUT": "1"}, 1),
+                          ({"AGENT_TESTING": "1", "AGENT_SHARE_TIMEOUT": "3"}, 3),
+                          ({"AGENT_TESTING": "1", "AGENT_SHARE_TIMEOUT": "x"}, 15),
+                          ({"AGENT_TESTING": "", "AGENT_SHARE_TIMEOUT": "1"}, 15)):
+            with self.subTest(env=env), mock.patch.dict(os.environ, env):
+                self.assertEqual(agent_share.timeout_s(), want)
+
+    def test_the_network_calls_pass_the_overridden_timeout_on(self):
+        # no wall time: the timeout each network call hands to the process call is 1 s x mult, not the 15 s default
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import agent_share
+        from unittest import mock
+        seen = []
+
+        class FakePopen:
+            pid, returncode = 1, 0
+
+            def __init__(self, *a, **k):
+                pass
+
+            def communicate(self, timeout=None):
+                seen.append(("net", timeout))
+                return b"", b""
+
+        def fake_run(*a, **k):
+            if k.get("timeout") is not None:   # other helpers (git rev-parse ...) run without a limit of their own
+                seen.append(("run_bytes", k["timeout"]))
+            return subprocess.CompletedProcess(a, 0, b"", b"")
+
+        root = os.path.join(self.repo.base, "no_such_marker_root")
+        os.makedirs(root, exist_ok=True)
+        with mock.patch.dict(os.environ, {"AGENT_TESTING": "1", "AGENT_SHARE_TIMEOUT": "1"}), \
+                mock.patch.dict(agent_share._NET, {"down": False, "said": False}), \
+                mock.patch.object(agent_share.subprocess, "Popen", FakePopen), \
+                mock.patch.object(agent_share.subprocess, "run", fake_run):
+            agent_share.net(root, "fetch", "origin")
+            agent_share.net(root, "push", "origin", mult=3)
+            agent_share.run_bytes(root, "show", "HEAD")
+        self.assertEqual(seen, [("net", 1), ("net", 3), ("run_bytes", 1)])
+
     def test_one_timeout_then_the_network_is_skipped(self):
         # the proof does not depend on how fast the machine is (it was a 5 s wall limit): the hanging remote is
         # called exactly once by the first command (one timeout, not two), and not at all by the second
         # (the network is skipped), whatever the time each took
         began = time.time()
         r1 = self.af("idea", "add", "first", env={"AGENT_SHARE_TIMEOUT": "1"})
-        # the 1 s timeout cut the call: under 10 s, below the 15 s default (share_net_timeout_s) and the 60 s hang
-        self.assertLess(time.time() - began, 10, r1.stdout + r1.stderr)
+        # the 1 s timeout cut the call: it came back before the 60 s hang ended (flaky-tests B5: 45 s, not 10 s, so a
+        # loaded machine cannot fail it; the call count below is the exact proof of one timeout)
+        self.assertLess(time.time() - began, 45, r1.stdout + r1.stderr)
         self.assertEqual(len(self.hang_calls()), 1, "one call, one timeout: %s %s" % (r1.stdout, r1.stderr))
         self.assertTrue(os.path.exists(os.path.join(git_dir(self.dir), "agent_share_offline")))
         r2 = self.af("idea", "add", "second", env={"AGENT_SHARE_TIMEOUT": "1"})

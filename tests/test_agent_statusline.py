@@ -53,7 +53,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -65,6 +64,7 @@ from test_agent_board import BoardCase, WaitCase  # noqa: E402
 import shutil  # noqa: E402
 import re  # noqa: E402
 from scripthelp import ROOT  # noqa: E402
+import proccount as pc  # noqa: E402
 
 NOW = "2026-11-02 15:00"
 
@@ -144,9 +144,14 @@ class TestStatusLine(LineCase):
     def test_it_is_fast(self):
         self.add("alpha", "the login form", 120, opened="2026-11-02 14:00")
         self.stage("alpha", "verify")
-        start = time.time()
+        # flaky-tests B5: fast = few process starts, counted (script-speed); the old 2 s wall limit read 3.5 s under load
+        log = pc.count_starts(self.repo)
         self.line(self.repo.dir, real=True)
-        self.assertLess(time.time() - start, 2.0)
+        starts = pc.read_starts(log)
+        text = pc.summary(starts)
+        self.assertLessEqual(len(pc.names(starts, "python3")), 1, text)       # reached: 1 (the board)
+        self.assertEqual(pc.repeated(starts, "git"), [], text)
+        self.assertLessEqual(len(starts), 6, text)                            # reached: 5 (bash, dirname, python3, 2 git)
 
     def test_the_wrapper_prints_what_the_in_process_run_prints(self):
         # the end-to-end start: agent-statusline.sh itself, against the same run in this process

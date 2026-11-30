@@ -1536,6 +1536,54 @@ def fill(cmd, tests):
     return cmd.replace("{tests}", paths).replace("{modules}", modules)
 
 
+# flaky-tests B12: tests that pin a script's quiz size by its text, not by naming the script (ask-test, 2026-11-27)
+QUIZ_PINS = (("agent-start.sh", "tests/test_script_speed.py"),)
+QUIZ_LINE = re.compile(r"^(?:N=\d+|KEY=|SALT=|QFILES=|MAIN_READS=|TASK_READS=|SECOND_READS=)")
+
+
+def quiz_lines(body):
+    """The 1-based line numbers of a script's quiz: its N, KEY, SALT, QFILES and *_READS lines, the QFILES list
+    and the quiz_body heredoc (the questions and answers)."""
+    rows, out, mode = (body or "").split("\n"), set(), None
+    for no, line in enumerate(rows, 1):
+        if mode == "heredoc":
+            out.add(no)
+            if line.strip() == "QUIZ":
+                mode = None
+            continue
+        if mode == "list":
+            out.add(no)
+            if line.rstrip().endswith(")"):
+                mode = None
+            continue
+        if line.startswith("QFILES=("):
+            out.add(no)
+            mode = None if line.rstrip().endswith(")") else "list"
+        elif QUIZ_LINE.match(line):
+            out.add(no)
+            if line.startswith("KEY=(") and not line.rstrip().endswith(")"):
+                mode = "list"
+        elif re.match(r"^\s*cat\s+<<'QUIZ'\s*$", line):
+            out.add(no)
+            mode = "heredoc"
+    return out
+
+
+def quiz_pins(repo, changed, tests):
+    """The pinned tests of a changed script whose quiz lines changed (the test names no script)."""
+    found = set()
+    for path, status in changed.items():
+        for script, pinned in QUIZ_PINS:
+            if os.path.basename(path) != script or pinned not in tests:
+                continue
+            removed, added = repo.changes(path, status)
+            new = quiz_lines(repo.content(path)) if status != "D" else set()
+            old = quiz_lines(repo.old_content(path)) if status != "A" else set()
+            if any(n in old for n, _ in removed) or any(n in new for n, _ in added):
+                found.add(pinned)
+    return found
+
+
 def related_tests(repo, changed, kinds):
     tests = [p for p in repo.files() if is_test_file(p)]
     found = set()
@@ -1570,6 +1618,7 @@ def related_tests(repo, changed, kinds):
             body = repo.content(t) or ""
             if any(n.search(body) for n in needles) or any(s in body for s in strings):
                 found.add(t)
+    found |= quiz_pins(repo, changed, tests)
     return sorted(found)
 
 

@@ -88,6 +88,7 @@ import shutil  # noqa: E402
 from watchhelp import dead_pid  # noqa: E402
 from watchhelp import now_text  # noqa: E402
 import tempfile  # noqa: E402
+import proccount as pc  # noqa: E402
 import agent_conf  # noqa: E402
 import atexit  # noqa: E402
 from sharedrepo import changed_paths, remember_runs, tree_state  # noqa: E402
@@ -1159,31 +1160,40 @@ exec /usr/bin/stat "$@"
         os.utime(path, (when, when))
         return path
 
+    def assertNoHang(self, log):
+        """flaky-tests B5 (agent_ideas 2026-11-27): "never hangs" was a 10 s wall limit that read 10.3 s on a loaded
+        machine. The lock wait is a loop of at most 60 tries with one `sleep 0.05` each: count the sleeps instead
+        (a spin that is not counted, or a wait that never ends, shows as more than the cap or as a run timeout)."""
+        sleeps = len(pc.names(pc.read_starts(log), "sleep"))
+        self.assertLessEqual(sleeps, 60, "the lock wait started %d sleeps, its cap is 60 tries" % sleeps)
+        total = sum(float(a[0]) for a in pc.names(pc.read_starts(log), "sleep") if a)
+        self.assertLessEqual(total, 3.0, "the lock wait sleeps %.2f s in all; 60 tries x 0.05 s is 3 s" % total)
+
     def test_a_stale_lock_on_linux_stat_never_breaks_the_hook(self):
         self.repo.stub_tool("stat", self.GNU_STAT)
         self.lock("s7", 3600)
-        began = time.time()
+        log = pc.count_starts(self.repo)
         result = self.hook("s7")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("QUIZ:", result.stdout)
-        self.assertLess(time.time() - began, 10)
+        self.assertNoHang(log)
 
     def test_a_busy_lock_on_linux_stat_never_breaks_the_hook(self):
         self.repo.stub_tool("stat", self.GNU_STAT)
         self.lock("s8", 0)
-        began = time.time()
+        log = pc.count_starts(self.repo)
         result = self.hook("s8")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("QUIZ:", result.stdout)
-        self.assertLess(time.time() - began, 10)
+        self.assertNoHang(log)
 
     def test_a_lock_that_cannot_be_removed_never_hangs_the_hook(self):
         self.lock("s6", 3600, removable=False)
-        began = time.time()
+        log = pc.count_starts(self.repo)
         result = self.hook("s6")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("QUIZ:", result.stdout)
-        self.assertLess(time.time() - began, 10)
+        self.assertNoHang(log)
 
     def test_a_leftover_lock_never_silences_the_hook(self):
         for name in os.listdir(self.repo.path(".git")):
@@ -1192,10 +1202,10 @@ exec /usr/bin/stat "$@"
         os.mkdir(stale)
         old = time.time() - 3600
         os.utime(stale, (old, old))
-        began = time.time()
+        log = pc.count_starts(self.repo)
         out = self.assertOk(self.hook("s9"))
         self.assertIn("QUIZ:", out)
-        self.assertLess(time.time() - began, 10)
+        self.assertNoHang(log)
 
 
 class TestMarkerCleanup(StartCase):

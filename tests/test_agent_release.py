@@ -796,9 +796,24 @@ class TestRealRepo(unittest.TestCase):
         home = tempfile.mkdtemp(prefix="agent_release_home_")
         self.addCleanup(shutil.rmtree, home, True)
         env = dict(os.environ, HOME=home, GIT_CONFIG_NOSYSTEM="1")
-        r = subprocess.run([SCRIPT, "--dry-run"], cwd=HERE, capture_output=True, text=True,
-                           env=env, timeout=180)
-        real_repo_verdict(self, r, ROOT)
+        # flaky-tests B5 (agent_ideas 2026-11-26): the dry run on the live repo read the LIVE release tip, so a release
+        # during the run, or a scratch worktree behind the release, turned it red. The script reads the refs of the
+        # repo it sits in: run a clone of this commit (its own copy of the script) that has no release ref at all.
+        clone = os.path.join(home, "clone")
+        subprocess.run(["git", "clone", "-q", ROOT, clone], check=True, capture_output=True, env=env)
+        for ref in subprocess.run(["git", "-C", clone, "for-each-ref", "--format=%(refname)", "refs/remotes"],
+                                  capture_output=True, text=True, env=env).stdout.split():
+            subprocess.run(["git", "-C", clone, "update-ref", "-d", ref], check=True, env=env)
+        for src in (SCRIPT, LOGIC):   # this tree's own release script, also when it is not committed yet
+            shutil.copy2(src, os.path.join(clone, "bin", os.path.basename(src)))
+        clone_refs = lambda: subprocess.run(["git", "-C", clone, "for-each-ref", "--format=%(refname) %(objectname)"],
+                                            capture_output=True, text=True, env=env).stdout
+        clone_before = clone_refs()
+        r = subprocess.run([os.path.join(clone, "bin", "agent-release.sh"), "--dry-run"], cwd=clone,
+                           capture_output=True, text=True, env=env, timeout=180)
+        self.assertIn("release tip: none", r.stdout)
+        real_repo_verdict(self, r, clone)
+        self.assertEqual(clone_refs(), clone_before, "--dry-run wrote a ref in the clone")
         left = re.search(r"(?m)^left out: (.*)$", r.stdout)
         self.assertIsNotNone(left, r.stdout)
         names = left.group(1).split()
