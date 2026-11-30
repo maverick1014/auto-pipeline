@@ -56,6 +56,16 @@ def order_key(name):
     return names.index(name) if name in names else len(names)
 
 
+def net_names():
+    """The net blocks (NIGHTLY RUN, RELEASE RUN, RELEASE SMOKE): a result can be recorded with `check`, but they
+    are no gate blocks and never planned (block_names stays the plan table)."""
+    try:
+        import agent_blocks
+        return [b["name"] for b in agent_blocks.NET]
+    except Exception:
+        return ["NIGHTLY RUN", "RELEASE RUN", "RELEASE SMOKE"]
+
+
 def parse_list(text, allow_sign=False):
     """A comma list of block names -> the names in table order, once. Refuses an unknown one."""
     names = block_names() + ([SIGN] if allow_sign else [])
@@ -732,7 +742,7 @@ def cmd_check(ctx, a):
     task, block, verdict, rest = a[0], a[1], a[2], a[3:]
     if not task.strip() or bad_text(task):
         raise Refuse("check: the task name is empty or holds \" | \" or a line break")
-    if block not in block_names() + [SIGN]:
+    if block not in block_names() + [SIGN] + net_names():
         raise Refuse("check: unknown block: %s" % block)
     if verdict not in ("pass", "fail"):
         raise Refuse("check: the result is pass or fail (got: %s)" % verdict)
@@ -797,7 +807,8 @@ def cmd_check(ctx, a):
 def read_results(paths, task, since="", until=""):
     """block -> (verdict, who, evidence, at, date): the newest CHECK line of the task wins (the date at the end
     of the line; same minute: a fail wins; then the later file in paths, then the later line). A line dated
-    before the day `since` (the todo line's opened date) is ignored."""
+    before the day `since` (the todo line's opened date) is ignored only when it names no commit (or is the owner's
+    sign); a line with `at <sha>` is judged by the git history in the gate. A line dated after `until` is ignored."""
     best = {}
     for n, path in enumerate(paths):
         read_results_file(path, task, best, n, since, until)
@@ -811,7 +822,7 @@ def read_results_file(path, task, best, n=0, since="", until=""):
     except IOError:
         return best
     head = "CHECK %s " % task
-    names = block_names() + [SIGN]
+    names = block_names() + [SIGN] + net_names()
     for i, l in enumerate(lines):
         l = l.lstrip()                      # a REPORT carries its CHECK lines indented
         if not l.startswith(head):
@@ -1516,30 +1527,25 @@ def cmd_model_ok(ctx, a):
     quote, means, question = approval_values("model ok", opts.get("--owner-quote"), opts.get("--means"),
                                              opts.get("--question"))
     import agent_model
-    cur = model_seen(ctx)
+    sid = agent_model.safe_sid(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+    if not sid:
+        raise Refuse("model ok: your session id is not known (CLAUDE_CODE_SESSION_ID); nothing written")
+    gd = common_dir(ctx["root"])
+    if not gd:
+        raise Refuse("model ok: not a git repo; nothing written")
+    info = agent_model.read_seen_info(agent_model.seen_path(gd, sid))
+    cur = info.get("model")
     if cur is None:
         raise Refuse("model ok: your model is not known yet (the hook has not seen it); nothing written")
     typed = verify_owner(ctx, quote, opts.get("--time"), "model ok: owner words not verified, nothing written: ",
                          question)
-    gd = common_dir(ctx["root"])
-    if not gd:
-        raise Refuse("model ok: not a git repo; nothing written")
+    changed = info.get("changed")
+    if changed and (not typed or typed < changed):
+        raise Refuse("model ok: the owner's words were typed %s, older than the model change seen at %s: ask him "
+                     "again after the change (--time picks the prompt); nothing written" % (typed or "at an unknown time", changed))
     claim_approval(ctx, "model ok: ", "model ok", "-", quote, typed, means, question)
-    agent_model.record_ok(gd, cur, quote, means, question, typed)
+    agent_model.record_ok(gd, sid, cur, quote, means, question, typed)
     print("MODEL OK %s" % cur)
-
-
-def model_seen(ctx):
-    """The model the hook last saw in this session (CLAUDE_CODE_SESSION_ID), else in the newest session of the repo."""
-    import glob
-    import agent_model
-    gd = common_dir(ctx["root"])
-    if not gd:
-        return None
-    sid = re.sub(r"[^A-Za-z0-9_.-]", "_", os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
-    paths = [agent_model.seen_path(gd, sid)] if sid else sorted(
-        glob.glob(os.path.join(glob.escape(gd), "agent_model_*")), key=os.path.getmtime, reverse=True)
-    return agent_model.read_seen(paths[0]) if paths else None
 
 
 def cmd_model_check(ctx, a):

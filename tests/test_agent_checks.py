@@ -309,6 +309,18 @@ class TestCheckLine(Case):
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertEqual(self.state(), before)
 
+    def test_net_blocks_are_recorded_but_never_planned(self):
+        # checks-cleanup B9: a release smoke can be recorded; the plan (todo checks) still refuses it
+        for b in ("RELEASE SMOKE", "RELEASE RUN", "NIGHTLY RUN"):
+            with self.subTest(block=b):
+                self.ok("check", "rel", b, "pass", "--by", "x", "--evidence", "fresh session ok")
+                last = self.state().strip().splitlines()[-1]
+                self.assertRegex(last, r"^CHECK rel %s: pass \| by x \| " % b)
+        self.ok("todo", "add", "rel", "release", "x", "5")
+        r = self.af("todo", "checks", "rel", "RELEASE SMOKE")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("unknown block", r.stderr)
+
 
 _GATE_SNAP = {}
 _LEVEL_ANSWERS = {}

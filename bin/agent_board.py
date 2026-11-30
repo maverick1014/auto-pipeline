@@ -18,8 +18,10 @@ line can call them). --watch <sec>: redraw every <sec> seconds until Ctrl-C.
     agent_board.py --statusline    (stdin: Claude Code's session JSON) one line per todo task that runs with a stage
                                    (name, bar, stage, done by) or waits on the owner or on others; queue, hold and
                                    not started rows fold into "+N tasks"; at most 5 lines in all, or nothing;
-                                   always exit 0 (bin/agent-statusline.sh runs it). Width known (terminal_width): a count
-                                   line, then every open task in up to 3 columns (statusline-wide)
+                                   always exit 0 (bin/agent-statusline.sh runs it). Width known (terminal_width): a warning
+                                   line if any, then every open task as a cell, top down, in up to 3 columns; when
+                                   there are more tasks than room, the last cell says "+X tasks" ("+1 task")
+                                   (statusline-wide)
 Rows (--self): the session's own task (its todo line, else its "TODO LINE:" in its own agent_state.txt, else the
 human-direct line of its folder, else one bare row) plus the state lines of its own agent_state.txt only.
 """

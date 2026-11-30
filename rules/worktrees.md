@@ -1,7 +1,7 @@
 # Worktrees, merge, cleanup
 Read when: you open a worktree, merge a task, clean up after it, run the sweep, or read a HOUSEKEEP block. Where a job runs: rules/resources.md.
 
-W7. Big feature (> 2 hours)
+W7. Big feature (full lane)
 - Before opening a worktree: idle or done worktrees > 0 → deputy cleans them all first (W8)
 - A worktree needs Orca. `agent-runtime.sh kind` picks the shape
 - On Orca: read Orca's own guide first, `orca skills get --topic orca-cli --full --json`. Flags change: `orca agent-context --json` is the current schema
