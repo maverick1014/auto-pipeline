@@ -1063,7 +1063,7 @@ class TestShortAnswer(OwnerOrderCase):
 
     def test_a5_a_long_quote_takes_a_question_too(self):
         dt = ago(5)
-        path = self.write([owner(LONG, dt)])
+        path = self.write([assistant(QUESTION, ago(6)), owner(LONG, dt)])      # approval-verify: it must stand before
         r = self.verify(QUOTE, "--question", QUESTION)
         self.assertVerified(r, path, dt)
         self.assertEqual(self.out_lines(r)[2], 'question: "%s"' % QUESTION)
@@ -1318,6 +1318,23 @@ class TestPromptIdAndManagerHeader(OwnerOrderCase):
             with self.subTest(head=head):
                 self.write([owner(head + QUOTE, ago(30))])
                 self.assertReason(self.verify(), "agent-typed")
+
+    def test_a_question_must_stand_before_the_prompt_for_a_long_quote_too(self):
+        q1 = "1. Publish the footer fix straight to production? A. yes B. wait"
+        q2 = "2. Publish the header fix straight to production? A. yes B. wait"
+        dt = ago(5)
+        long_quote = "yes publish the footer fix and the header fix to production now"
+        path = self.write([assistant(q1 + "\n" + q2, ago(6)), owner(long_quote, dt)])
+        self.assertVerified(self.verify(long_quote, "--question", q1), path, dt)
+        r = self.verify(long_quote, "--question", "3. Publish the footer fix straight to production? A. yes B. wait")
+        self.assertReason(r, "not in the assistant message before")
+        self.assertReason(self.verify(long_quote, "--question", "Publish anything you like now?"),
+                          "not in the assistant message before")
+
+    def test_a_long_quote_with_no_question_still_needs_none(self):
+        dt = ago(5)
+        path = self.write([assistant("Something.", ago(6)), owner(LONG, dt)])
+        self.assertVerified(self.verify(), path, dt)
 
     def test_a_plain_from_manager_sentence_is_still_his(self):
         dt = ago(30)

@@ -2011,18 +2011,31 @@ class TestApprovalPromptKey(ApprovalCase):
         self.ok("check", "u", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes merge", "--means", "merge u")
 
     def test_two_runs_at_once_keep_both_claims(self):
-        import threading
-        done = []
-        def go(t):
-            done.append(self.af("todo", "target", t, "production", "--owner-quote", "q" + t, "--means", "publish " + t,
-                                "--question", "k" + t).returncode)
-        threads = [threading.Thread(target=go, args=(t,)) for t in ("t", "u")]
-        for th in threads:
-            th.start()
-        for th in threads:
-            th.join()
-        self.assertEqual(done, [0, 0])
+        # two real processes (the case flock must handle); never threads: run_py changes the process cwd and env
+        procs = [self.repo.popen("agent-file.sh", "todo", "target", t, "production", "--owner-quote", "q" + t,
+                                 "--means", "publish " + t, "--question", "k" + t) for t in ("t", "u")]
+        codes = []
+        for pr in procs:
+            pr.communicate()
+            codes.append(pr.returncode)
+        self.assertEqual(codes, [0, 0])
         self.assertEqual(len(self.claims()), 2)
+
+    def test_a_damaged_claim_file_is_not_overwritten(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        path = os.path.join(gd, "agent_owner_claims.json")
+        for bad in ("{not json", "[1, 2]"):
+            with self.subTest(bad=bad):
+                with open(path, "w") as fh:
+                    fh.write(bad)
+                before = self.todo()
+                r = self.target("t", question=self.Q1)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+                self.assertIn("agent_owner_claims.json is damaged", r.stderr)
+                with open(path) as fh:
+                    self.assertEqual(fh.read(), bad)
+                self.assertEqual(self.todo(), before)
 
 
 @only_own

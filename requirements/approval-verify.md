@@ -37,6 +37,8 @@ Today a verified quote can be used again for another task or another `--means`. 
 | A5 | The claim is written only after every refusal check of the command has passed: `check OWNER SIGN` checks the claim before it reads the commit and writes it after the state line; `agent-promote.sh` checks after verify and writes after the push; `model ok` after the repo check. A later refusal burns no claim | `check ... OWNER SIGN --commit <unknown>` -> refused, the same prompt works for another task afterwards |
 | A6 | Task is the todo or check task name; `-` for `model ok` and the publish. No git common dir: no claim | |
 
+B10 (round 2): when `--question` is given it must stand in the assistant text right before the matched prompt for any quote length (not only a short one); a made-up question is refused, so a second action from one prompt needs a real numbered question. A damaged `agent_owner_claims.json` is never read as empty: the claim is refused with one line naming the file (A2).
+
 B9 (agent-typed, same round): the header test also matches `from <name> Manager (Claude <model>, ...)`, so another manager's text typed through the input (`OWNER UPDATE ... from event-shiyawase Manager (Claude Opus 5.5, effort xhigh): ...`, `ANSWER from event-shiyawase Manager (Claude Opus 5.5, xhigh): ...`) is never owner words.
 
 Defaults (decided by the coordinator, 2026-11-30): per-repo claims across relays, the task `-` of publish and `model ok`, and pruning of old claims are left to a follow-up. A refused verify claims nothing. The same quote with another command but the same task, means and block is allowed.

@@ -283,7 +283,15 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
     import fcntl
     with open(path + ".lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        data = load_json(path)
+        data = {}
+        if os.path.exists(path):         # a damaged file is never read as {} and written over: fail closed
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if not isinstance(data, dict):
+                    raise ValueError("not an object")
+            except (OSError, ValueError):
+                raise Refuse("%sthe claim record %s is damaged; nothing written, repair or remove it" % (prefix, path))
         first = data.get(key)
         if isinstance(first, dict):
             if all(norm(first.get(k)) == value[k] for k in ("task", "means", "block")):

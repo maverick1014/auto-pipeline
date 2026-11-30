@@ -433,7 +433,7 @@ def search(repo, quote, hours, whole=False, question=None):
                     else:
                         kind = "pasted"
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj))
-                if (kind == "owner" and whole and question is not None
+                if (kind == "owner" and question is not None
                         and not question_stands(question, before)):
                     unasked.append(hit)
                     continue
@@ -541,8 +541,7 @@ def run_common(repo, quote, question=None):
     short = w < min_chars
     if short and question is None:
         return None, "quote too short (%d < %d): %s" % (w, min_chars, short_hint())
-    inside, old, others, folders, unasked = search(repo, quote, hours, whole=short,
-                                                   question=question if short else None)
+    inside, old, others, folders, unasked = search(repo, quote, hours, whole=short, question=question)
     if inside:
         return inside, None
     return None, reason(unasked, old, others, folders, repo, hours)
@@ -698,7 +697,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             else:
                 orca.append(("text",) + hit)
                 continue
-        if kind == "owner" and whole and question is not None and not question_stands(question, before):
+        if kind == "owner" and question is not None and not question_stands(question, before):
             unasked.append(hit)
         elif kind == "owner":
             if epoch >= cutoff:
@@ -793,7 +792,7 @@ def verify_leader(opts):
             else:
                 now = time.time()
                 seen, objects = scan_leader(fh, info.st_mtime, real, quote, now, now - hours * 3600,
-                                          short, question if short else None, acc)
+                                          short, question, acc)
     except (OSError, UnicodeError, ValueError):
         print("%sthe transcript cannot be read: %s" % (pre, given))
         return 1
