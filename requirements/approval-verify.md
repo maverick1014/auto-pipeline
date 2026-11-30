@@ -24,20 +24,22 @@ The same words also reach the model inside a system reminder next to a tool resu
 
 Default D1 (decided, not asked): the Leader transcript check (`--relayed-by-leader`) is not changed; its chat has its own shapes. `human-quiet` is not changed.
 
-## A. One verified quote, one action
+## A. One verified prompt, one action per question (amended by the fix order of 2026-11-30)
 
-Today a verified quote can be used again for another task or another `--means` (the quote is verified again each time, nothing remembers a first use).
+Today a verified quote can be used again for another task or another `--means`. Verify matches a prompt record; the claim is tied to that record, never to the quote substring.
 
 | # | Rule | Example |
 |---|---|---|
-| A1 | After a verify that accepts, and before anything is written, the command claims the prompt: key = (quote normalised, typed minute; `-` when the output has none), value = (command, task, means, when). Stored in the git common dir of the repo in `agent_owner_claims.json`. First use: recorded, goes on | `todo target t1 production --owner-quote "yes publish it" --means "publish t1"` -> recorded (todo target, t1, "publish t1") |
-| A2 | A later claim of the same key with the same task and the same means (whitespace normalised) is allowed, nothing changes | the same command again |
-| A3 | A later claim with another task or another means is refused, nothing written, one line naming the first use: `<command prefix>this owner prompt (typed <minute>) was already used for <command> on <task> (means: <means>) at <when>; he must say a new yes for this one` | same quote, task `t2` -> refused, names `todo target` on `t1` |
-| A4 | The claim is made by the first-use commands only: `todo add --target production`, `todo target`, `todo checks --remove`, `check ... OWNER SIGN pass`, `model ok`, `agent-promote.sh --owner-quote`. The checks that read a stored approval again at the gate (sign_believed, stored owner words) verify but never claim | the gate re-verifies a stored OWNER SIGN -> still passes |
-| A5 | Task is the todo or check task name; `-` for `model ok` and the publish of the working branch | |
-| A6 | No git common dir (not a repo): no claim, as `store_words` | |
+| A1 | `verify --with-id 1` prints one more line, `prompt: <id>`: the id of the prompt record it matched (its `uuid`; else session id and timestamp). A resumed session copies a record with the same uuid, so it is the same prompt. Callers always pass it. Leader transcript: the id of its record | the same prompt matched by two different substrings -> the same `prompt:` line |
+| A2 | After a verify that accepts, a command claims: key = (prompt id, question text normalised, `` when none); value = (command, task, means, block; block only for `todo checks --remove`). When verify gave no id (an old stub), the quote and typed minute stand in for the id. Stored in the git common dir, `agent_owner_claims.json`; load and save run under a file lock (`agent_owner_claims.json.lock`). Text is normalised with `agent_owner_order.normalise` (NFC, one space) | |
+| A3 | The same key with the same task, means and block again: allowed, nothing changes. Another task, means or block: refused, nothing written, one line naming the first use (command, task, block, means, when) | `1A 2A` answering questions 1 and 2: two commands with `--question` of 1 and of 2 -> two passes. The same question for another task -> refused. A substring of the same prompt for another task with no new question -> refused (a second action from one prompt needs its own question). A second `--remove` of another block with the same prompt and question -> refused |
+| A4 | Claimed by: `todo add --target production`, `todo target`, `todo checks --remove`, `check ... OWNER SIGN pass`, `model ok`, `agent-promote.sh --owner-quote`. The gate re-verify (`sign_believed`) never claims | |
+| A5 | The claim is written only after every refusal check of the command has passed: `check OWNER SIGN` checks the claim before it reads the commit and writes it after the state line; `agent-promote.sh` checks after verify and writes after the push; `model ok` after the repo check. A later refusal burns no claim | `check ... OWNER SIGN --commit <unknown>` -> refused, the same prompt works for another task afterwards |
+| A6 | Task is the todo or check task name; `-` for `model ok` and the publish. No git common dir: no claim | |
 
-Defaults (decided): the key is the quote as given with the typed minute (two different substrings of one prompt are two keys; the brief names exactly this key). A refused verify claims nothing. The same quote with another command but the same task and means is allowed (command is recorded, not compared).
+B9 (agent-typed, same round): the header test also matches `from <name> Manager (Claude <model>, ...)`, so another manager's text typed through the input (`OWNER UPDATE ... from event-shiyawase Manager (Claude Opus 5.5, effort xhigh): ...`, `ANSWER from event-shiyawase Manager (Claude Opus 5.5, xhigh): ...`) is never owner words.
+
+Defaults (decided by the coordinator, 2026-11-30): per-repo claims across relays, the task `-` of publish and `model ok`, and pruning of old claims are left to a follow-up. A refused verify claims nothing. The same quote with another command but the same task, means and block is allowed.
 
 ## Examples (tests)
 
@@ -47,7 +49,9 @@ Defaults (decided): the key is the quote as given with the typed minute (two dif
 4. B8: the quote only in a tool_result carrying the system reminder text -> only in a tool_result line.
 5. B6 + short answer: a short queued prompt needs `--question` standing in the assistant text before it.
 6. B6: agent-typed header / pasted block inside a queued prompt -> not counted.
-7. A1/A2: same quote, same task, same means twice -> both pass.
-8. A3: same quote, another task -> refused, line names the first use, nothing written.
-9. A3: same quote, same task, another means -> refused.
-10. A4: promote publish and `model ok`, `check OWNER SIGN`, `todo checks --remove` each refuse a reuse; the gate re-verify of a signed task still believes it.
+7. A3: same prompt, same task, same means twice -> both pass.
+8. A3: two numbered questions of one prompt -> two passes; the same question for another task, or a substring without a new question -> refused naming the first use, nothing written.
+9. A3: same task, another means -> refused. Second `--remove` of another block -> refused.
+10. A4: promote publish, `model ok`, `check OWNER SIGN`, `todo checks --remove` each refuse a reuse; the gate re-verify of a signed task still believes it.
+11. A5: a late refusal leaves no claim. Two runs at once keep both claims.
+12. B9: the two real manager headers -> agent-typed.

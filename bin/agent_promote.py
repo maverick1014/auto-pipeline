@@ -89,6 +89,8 @@ def verify(root, quote, when, question=None, relayed=None, leader=None):
         cmd += ["--time", when]
     if question:
         cmd += ["--question", question]
+    cmd += ["--with-id", "1"]
+    verify.prompt = ""
     try:
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=300)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -100,6 +102,8 @@ def verify(root, quote, when, question=None, relayed=None, leader=None):
         return False
     m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", (r.stdout or "").split("\n", 1)[0])
     verify.typed = m.group(1) if m else ""
+    ids = [l[8:].strip() for l in (r.stdout or "").split("\n") if l.startswith("prompt: ")]
+    verify.prompt = ids[0] if ids else ""
     return True
 
 
@@ -269,9 +273,11 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
     if not verify(root, quote, when, question, relayed, leader):
         return 1
     import agent_checks
-    try:                       # approval-verify A1-A3: one verified quote, one action
-        agent_checks.claim_approval({"root": root, "now": agent_state.now_of(None)}, "", "promote", "-", quote,
-                                    verify.typed, means)
+    agent_checks.verify_owner.prompt = verify.prompt
+    claim = lambda dry: agent_checks.claim_approval({"root": root, "now": agent_state.now_of(None)}, "", "promote", "-",
+                                                    quote, verify.typed, means, question, dry=dry)
+    try:                       # approval-verify A1-A3: one verified quote, one action; written after the push
+        claim(True)
     except agent_checks.Refuse as exc:
         out("refused: %s" % exc)
         return 1
@@ -300,6 +306,11 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
     if rc != 0:
         out("refused: the push to origin/%s failed: %s" % (prod, last_line(se)))
         return 1
+    try:
+        agent_checks.verify_owner.prompt = verify.prompt
+        claim(False)
+    except agent_checks.Refuse as exc:
+        out("warning: the approval claim was not stored: %s" % exc)
     store_record(root, wb, prod, tip, rec)
     follow_local(root, prod, tip)
     subject = run(root, "log", "-1", "--format=%s", tip)[1]

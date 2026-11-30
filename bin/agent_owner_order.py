@@ -27,7 +27,8 @@ DEFAULT_HOURS = 24
 DEFAULT_MIN_CHARS = 20
 KIND_ORDER = ["assistant", "tool_result", "compact summary", "peer", "task notification",
               "meta", "system", "other", "injected", "agent-typed", "pasted"]
-AGENT_HEADER = re.compile(r"\[[^\]\n]*\b(opus|sonnet|haiku|fable)\b[^\]\n]*\]", re.I)
+AGENT_HEADER = re.compile(r"\[[^\]\n]*\b(?:opus|sonnet|haiku|fable)\b[^\]\n]*\]"
+                          r"|\bfrom\s+[^\n(]*?\bManager\s*\(\s*Claude\s+(?:opus|sonnet|haiku|fable)\b[^)\n]*\)", re.I)
 PASTED_CLOSED = re.compile(r"<pasted_content\b[^>]*>.*?</pasted_content>", re.S)
 PASTED_OPEN = re.compile(r"<pasted_content\b[^>]*>.*\Z", re.S)
 # text put into a typed prompt by someone else: any XML-like block, and the named ones also left open
@@ -245,6 +246,14 @@ def queued_prompt(obj):
     return None
 
 
+def record_id(obj):
+    """The id of the prompt record: its uuid, else session id and timestamp (approval-verify, the claim key)."""
+    uuid = obj.get("uuid")
+    if isinstance(uuid, str) and uuid:
+        return uuid
+    return "%s@%s" % (obj.get("sessionId") or "-", obj.get("timestamp") or "-")
+
+
 def agent_typed(cut_raw):
     for line in cut_raw.split("\n"):
         if line.strip():
@@ -423,7 +432,7 @@ def search(repo, quote, hours, whole=False, question=None):
                         kind = "injected"
                     else:
                         kind = "pasted"
-                hit = (epoch, mtime, path, snippet(snip_text, quote))
+                hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj))
                 if (kind == "owner" and whole and question is not None
                         and not question_stands(question, before)):
                     unasked.append(hit)
@@ -656,7 +665,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             continue
         if find_quote(normalise(text + "\n" + results), quote) < 0:
             continue
-        hit = (epoch, mtime, path, "")
+        hit = (epoch, mtime, path, "", record_id(obj))
         if kind is not None:
             others.append((kind,) + hit)
             continue
@@ -807,6 +816,8 @@ def verify_leader(opts):
             return 1
         print("OWNER ORDER verified %s %s" % (shown(real), minute_of(kept[0][0])))
         print('match: "%s"' % quote)
+        if "--with-id" in opts:
+            print("prompt: %s" % kept[0][4])
         if question is not None:
             print('question: "%s"' % question)
         return 0
@@ -815,7 +826,7 @@ def verify_leader(opts):
 
 
 def verify(argv):
-    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--relayed-by-leader"))
+    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--relayed-by-leader", "--with-id"))
     if "--relayed-by-leader" in opts:
         return verify_leader(opts)
     if "--repo" not in opts:
@@ -849,6 +860,8 @@ def verify(argv):
     h = inside[0]
     print("OWNER ORDER verified %s %s" % (shown(h[2]), minute_of(h[0])))
     print('match: "%s"' % h[3])
+    if "--with-id" in opts:
+        print("prompt: %s" % h[4])
     if question is not None:
         print('question: "%s"' % question)
     return 0

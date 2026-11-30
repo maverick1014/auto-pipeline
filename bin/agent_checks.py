@@ -246,6 +246,8 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
         cmd += ["--time", when]
     if question:
         cmd += ["--question", question]
+    cmd += ["--with-id", "1"]
+    verify_owner.prompt = ""
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True, stdin=subprocess.DEVNULL)
@@ -255,33 +257,47 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     if code != 0:
         why = " ".join(out.split()) or "exit %d" % code
         raise Refuse("%s%s" % (prefix, why[:300]))
+    ids = [l[8:].strip() for l in out.split("\n") if l.startswith("prompt: ")]
+    verify_owner.prompt = ids[0] if ids else ""
     first = out.split("\n", 1)[0]
     m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", first)
     return m.group(1) if m else ""
 
 
-def claim_approval(ctx, prefix, command, task, quote, typed, means):
-    """approval-verify A1-A3: after a verify that accepts, tie the owner prompt (quote, typed minute) to this one
-    action (command, task, means). The same task and means again is allowed; another task or means is refused with
-    one line naming the first use. Nothing is written by the caller before this returns."""
+def claim_approval(ctx, prefix, command, task, quote, typed, means, question=None, block=None, dry=False):
+    """approval-verify A1-A3: after a verify that accepts, tie the owner prompt to this one action.
+    Key: the prompt record verify matched (verify_owner.prompt, session and time or uuid; when verify gave none,
+    the quote and typed minute stand in) plus the normalised question. Value: (command, task, means, block).
+    The same value again is allowed; another is refused with one line naming the first use. dry: check only, write
+    nothing. The load and save run under a file lock."""
     gd = common_dir(ctx["root"])
     if not gd:
         return
-    norm = lambda t: " ".join((t or "").split())
-    key = "%s\n%s" % (norm(quote), typed or "-")
-    task, means = norm(task) or "-", norm(means)
+    import agent_owner_order as oo
+    norm = oo.normalise
+    pid = getattr(verify_owner, "prompt", "") or ""
+    who = ("record " + pid) if pid else "%s @ %s" % (norm(quote), typed or "-")
+    key = "%s\n%s" % (who, norm(question or ""))
+    value = {"command": command, "task": norm(task) or "-", "means": norm(means), "block": norm(block or "")}
     path = os.path.join(gd, "agent_owner_claims.json")
-    data = load_json(path)
-    first = data.get(key)
-    if isinstance(first, dict):
-        if norm(first.get("task")) == task and norm(first.get("means")) == means:
+    import fcntl
+    with open(path + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = load_json(path)
+        first = data.get(key)
+        if isinstance(first, dict):
+            if all(norm(first.get(k)) == value[k] for k in ("task", "means", "block")):
+                return
+            what = first.get("task", "-") + (" " + first["block"] if first.get("block") else "")
+            raise Refuse("%sthis owner prompt (typed %s) was already used for %s on %s (means: %s) at %s; "
+                         "he must say a new yes, with its own question, for this one" % (
+                             prefix, typed or "-", first.get("command", "?"), what,
+                             first.get("means", "?"), first.get("at", "?")))
+        if dry:
             return
-        raise Refuse("%sthis owner prompt (typed %s) was already used for %s on %s (means: %s) at %s; "
-                     "he must say a new yes for this one" % (
-                         prefix, typed or "-", first.get("command", "?"), first.get("task", "-"),
-                         first.get("means", "?"), first.get("at", "?")))
-    data[key] = {"command": command, "task": task, "means": means, "at": ctx["now"]}
-    save_json(path, data)
+        value["at"] = ctx["now"]
+        data[key] = value
+        save_json(path, data)
 
 
 def approval_values(cmd, quote, means, question):
@@ -390,7 +406,7 @@ def cmd_owner_words(ctx, a):
     relayed = relay_value("todo add", relayed)
     typed = verify_owner(ctx, quote, when or None, "todo add: owner words not verified, nothing written: ", question,
                          relayed, leader)
-    claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means)
+    claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means, question)
     store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader)
 
 
@@ -435,7 +451,7 @@ def cmd_todo_target(ctx, a):
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
                          relayed, leader)
-    claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means)
+    claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question)
     at = field_index(f, "target")
     if at >= 0:
         f[at] = "target production"
@@ -586,7 +602,7 @@ def cmd_todo_checks(ctx, a):
         relayed = relay_value("todo checks", opts.get("--relayed-from"))
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
                              question, relayed, leader)
-        claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means)
+        claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means, question, block)
         new = [b for b in old if b != block]
         at = field_index(f, "checks")
         removed = "removed %s %s" % (block, ctx["now"])
@@ -747,7 +763,8 @@ def cmd_check(ctx, a):
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
                              "check: owner order not verified, nothing written: ", (opts.get("--question") or "").strip() or None,
                              relay_value("check", opts.get("--relayed-from")), leader)
-        claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m)
+        claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x, dry=True)
+        sign_claim = lambda: claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x)
         opts["--evidence"] = opts["--evidence"].replace("@TYPED@", typed or "-")
     import agent_state
     sha = commit_of(ctx["state"], opts.get("--commit"))
@@ -762,6 +779,8 @@ def cmd_check(ctx, a):
         raise Refuse("check: %s" % e)
     finally:
         sys.stdout = saved
+    if sign_pass:
+        sign_claim()
     print("check: %s %s %s (by %s)" % (task, block, verdict, opts["--by"].strip()))
 
 
@@ -1494,10 +1513,10 @@ def cmd_model_ok(ctx, a):
         raise Refuse("model ok: your model is not known yet (the hook has not seen it); nothing written")
     typed = verify_owner(ctx, quote, opts.get("--time"), "model ok: owner words not verified, nothing written: ",
                          question)
-    claim_approval(ctx, "model ok: ", "model ok", "-", quote, typed, means)
     gd = common_dir(ctx["root"])
     if not gd:
         raise Refuse("model ok: not a git repo; nothing written")
+    claim_approval(ctx, "model ok: ", "model ok", "-", quote, typed, means, question)
     agent_model.record_ok(gd, cur, quote, means, question, typed)
     print("MODEL OK %s" % cur)
 
