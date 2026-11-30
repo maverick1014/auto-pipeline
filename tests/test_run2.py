@@ -826,6 +826,63 @@ class TestCountCheckStaysWithAFixtureSkip(unittest.TestCase):
                          if l.startswith("COUNT MISMATCH: ") and l.endswith(" in test_skipshrink")], out.stdout)
 
 
+# runner-integrity2: a file the loader lists only whole and whose real run has zero tests
+ZERO_RAN = "import sys\n" + WHOLE.replace("return tests", "return tests if sys.argv[0] == '-c' else unittest.TestSuite()") + (
+    "class TestZero(unittest.TestCase):\n"
+    "    def test_one(self):\n"
+    "        pass\n")
+
+
+class TestNotRunIsNamed(unittest.TestCase):
+    """runner-integrity2 B3: a file that did not really run (not listed, all skipped, zero tests
+    ran) is red and named as NOT RUN in one closing line; a file with some tests run is fine."""
+
+    def not_run_lines(self, out):
+        return [l for l in out.stdout.splitlines() if l.startswith("NOT RUN")]
+
+    def test_a_file_that_runs_zero_tests_is_red(self):
+        root = fixture_root(self, {"test_zero.py": ZERO_RAN, "test_small.py": SMALL})
+        out = run_run2(root, own_tmp(self), "-j", "1")
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn("NOT RUN: test_zero: 0 tests ran", out.stdout)
+        self.assertIn("  ERROR: test_zero (tests.test_zero) NOT RUN", out.stdout)
+        self.assertIn("NOT RUN (1 file): test_zero", out.stdout)
+
+    def test_zero_ran_listed_in_all_skip_ok_is_green(self):
+        conf = "version=1\nall_skip_ok=test_zero: its tests run on another machine\n"
+        root = fixture_root(self, {"test_zero.py": ZERO_RAN, "test_small.py": SMALL, "agent_repo.conf": conf})
+        out = run_run2(root, own_tmp(self), "-j", "1")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(self.not_run_lines(out), [])
+
+    def test_every_kind_is_named_in_the_closing_line_and_the_running_file_is_not(self):
+        root = fixture_root(self, {"test_exits.py": EXITS, "test_skipped.py": SKIPPED,
+                                   "test_zero.py": ZERO_RAN, "test_small.py": SMALL})
+        out = run_run2(root, own_tmp(self), "-j", "2")
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        closing = [l for l in self.not_run_lines(out) if l.startswith("NOT RUN (")]
+        self.assertEqual(closing, ["NOT RUN (3 files): test_exits, test_skipped, test_zero"], out.stdout)
+
+    def test_some_run_some_skipped_has_no_closing_line(self):
+        root = fixture_root(self, {"test_half.py": HALF_SKIPPED, "test_small.py": SMALL})
+        out = run_run2(root, own_tmp(self), "-j", "1")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertEqual(self.not_run_lines(out), [])
+
+    def test_the_nightly_reader_gets_one_name_per_file_not_the_closing_line(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        try:
+            import agent_nightly
+        finally:
+            sys.path.pop(0)
+        root = fixture_root(self, {"test_zero.py": ZERO_RAN, "test_exits.py": EXITS, "test_small.py": SMALL})
+        out = run_run2(root, own_tmp(self), "-j", "1")
+        names = agent_nightly.failed_tests(out.stdout)
+        self.assertEqual(len(names), 2, names)
+        self.assertEqual(sorted(agent_nightly.test_file(root, n) for n in names),
+                         ["tests/test_exits.py", "tests/test_zero.py"], names)
+
+
 class TestTheNightlyNamesTheFile(unittest.TestCase):
     """Item 3: for each NOT LISTED and each ALL SKIPPED file the output has one line the nightly
     reads (its FAIL/ERROR reader), and that name leads the nightly to the file."""
