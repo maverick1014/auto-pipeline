@@ -8,21 +8,32 @@ effort is written but not checked (no source of it is session-true after an in-s
   agent_model.py hook      UserPromptSubmit hook: JSON on stdin; on a change since the last prompt of
                            the session, prints MODEL CHANGED (and BELOW FLOOR when under the floor)
   used by agent_guard.py   header_verdict()      refuse an order whose header is not the current value
-  used by agent_checks.py  record_ok(), holds()  the MODEL OK record (owner words verified by the caller)
+  used by agent_checks.py  record_ok(), holds()  the MODEL OK record of a session (owner words verified by the caller)
 
 Python 3.9 stdlib only. Never raises out of hook().
 """
 
+import glob
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADER = re.compile(r"\s*\[([A-Za-z][A-Za-z0-9.\-]*(?:\[1m\])?)\s+(low|medium|high|xhigh|max)\]")
 FAMILY = re.compile(r"^([a-z]+)(?:-(\d+(?:\.\d+)?))?$")
-RECORD = "agent_model_ok.json"
+RECORD = "agent_model_ok_%s.json"   # one record per session (requirements/guard-followups.md rule 1)
+FMT = "%Y-%m-%d %H:%M"
+
+
+def now_str():
+    return os.environ.get("AGENT_FAKE_NOW") or time.strftime(FMT)
+
+
+def safe_sid(sid):
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(sid or ""))
 
 
 def _conf():
@@ -118,34 +129,51 @@ def common_dir(cwd):
 
 # ------------------------------------------------------------------ the MODEL OK record
 
-def read_record(common):
+def record_path(common, sid):
+    return os.path.join(common, RECORD % safe_sid(sid))
+
+
+def read_record(common, sid):
     try:
-        with open(os.path.join(common, RECORD), encoding="utf-8") as fh:
+        with open(record_path(common, sid), encoding="utf-8") as fh:
             data = json.load(fh)
         return data if isinstance(data, dict) else None
     except (OSError, ValueError):
         return None
 
 
-def holds(common, model):
-    """True while the owner's MODEL OK stands for this model."""
-    rec = read_record(common) if common else None
-    return bool(rec and same(str(rec.get("model", "")), model))
+def holds(common, model, sid=None):
+    """True while the owner's MODEL OK stands for this model: the record of SID, or (no SID: a receiving agent
+    does not know the sender's session) the record of any session."""
+    if not common:
+        return False
+    if sid:
+        recs = [read_record(common, sid)]
+    else:
+        recs = []
+        for path in glob.glob(os.path.join(glob.escape(common), RECORD % "*")):
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    recs.append(json.load(fh))
+            except (OSError, ValueError):
+                pass
+    return any(isinstance(r, dict) and same(str(r.get("model", "")), model) for r in recs)
 
 
-def record_ok(common, model, quote, means, question, typed):
+def record_ok(common, sid, model, quote, means, question, typed):
     rec = {"model": model, "quote": quote, "means": means, "typed": typed}
     if question:
         rec["question"] = question
-    tmp = os.path.join(common, RECORD + ".tmp")
+    path = record_path(common, sid)
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(rec, fh)
-    os.replace(tmp, os.path.join(common, RECORD))
+    os.replace(tmp, path)
 
 
-def end_record(common):
+def end_record(common, sid):
     try:
-        os.remove(os.path.join(common, RECORD))
+        os.remove(record_path(common, sid))
     except OSError:
         pass
 
@@ -167,10 +195,10 @@ def header_verdict(text, transcript):
     return None, None
 
 
-def below_floor_verdict(common, transcript, role):
-    """The refusal line for a main manager under the floor without the owner's MODEL OK, else None."""
+def below_floor_verdict(common, transcript, role, sid):
+    """The refusal line for a main manager under the floor without the owner's MODEL OK of ITS session, else None."""
     cur = current(transcript)
-    if role != "main" or cur is None or not below_floor(cur) or holds(common, cur):
+    if role != "main" or cur is None or not below_floor(cur) or holds(common, cur, safe_sid(sid) or "-"):
         return None
     return ("board guard: you run [%s], below the floor, and the owner has not said it is intended: ask him "
             "first (W17)" % cur)
@@ -182,12 +210,44 @@ def seen_path(common, sid):
     return os.path.join(common, "agent_model_%s" % sid)
 
 
-def read_seen(path):
+def read_seen_info(path):
+    """The seen file of a session: {"model", "pos" (transcript size at that prompt), "changed" (minute of the last
+    model change seen)}; {} when there is none."""
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh).get("model")
-    except (OSError, ValueError, AttributeError):
-        return None
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def read_seen(path):
+    return read_seen_info(path).get("model")
+
+
+def models_since(transcript, pos):
+    """The models of the assistant messages written since byte POS (the tail only), in order."""
+    try:
+        size = os.path.getsize(transcript)
+        start = pos if isinstance(pos, int) and 0 <= pos <= size and size - pos <= TAIL else max(0, size - TAIL)
+        with open(transcript, "rb") as fh:
+            fh.seek(start)
+            lines = fh.read().decode("utf-8", "replace").splitlines()
+    except (OSError, TypeError, ValueError):
+        return []
+    out = []
+    for line in lines:
+        if '"assistant"' not in line:
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        msg = obj.get("message") if isinstance(obj, dict) else None
+        name = msg.get("model") if isinstance(msg, dict) else None
+        if obj.get("type") == "assistant" and isinstance(name, str) and name and not name.startswith("<"):
+            out.append(norm(name))
+    return out
 
 
 def hook(raw):
@@ -195,21 +255,32 @@ def hook(raw):
     payload = json.loads(raw)
     if not isinstance(payload, dict) or payload.get("agent_id") or os.environ.get("AGENT_ROLE"):
         return []
-    sid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(payload.get("session_id") or ""))
+    sid = safe_sid(payload.get("session_id"))
     common = common_dir(str(payload.get("cwd") or os.getcwd()))
-    cur = current(payload.get("transcript_path"))
+    transcript = payload.get("transcript_path")
+    cur = current(transcript)
     if not sid or not common or cur is None:
         return []
     path = seen_path(common, sid)
-    old = read_seen(path)
-    rec = read_record(common)
-    if rec and old is not None and old != cur and not same(str(rec.get("model", "")), cur):
-        end_record(common)
-    with open(path, "w", encoding="utf-8") as fh:   # always: `model ok` reads the newest one
-        json.dump({"model": cur}, fh)
-    if old is None or old == cur:
+    info = read_seen_info(path)
+    old = info.get("model")
+    seq = [old] if old is not None else []
+    if old is not None:
+        for m in models_since(transcript, info.get("pos")) + [cur]:   # sonnet -> opus -> sonnet counts too
+            if m != seq[-1]:
+                seq.append(m)
+    changed = len(seq) > 1
+    if changed:
+        end_record(common, sid)    # any change ends the record of THIS session; it never comes back
+    try:
+        pos = os.path.getsize(transcript)
+    except (OSError, TypeError):
+        pos = None
+    with open(path, "w", encoding="utf-8") as fh:   # always: `model ok` reads it
+        json.dump({"model": cur, "pos": pos, "changed": now_str() if changed else info.get("changed")}, fh)
+    if not changed:
         return []
-    out = ["MODEL CHANGED: %s -> %s" % (old, cur)]
+    out = ["MODEL CHANGED: %s" % " -> ".join(seq)]
     if below_floor(cur):
         out.append("BELOW FLOOR: ask the owner first")
     return out

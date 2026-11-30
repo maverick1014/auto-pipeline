@@ -37,12 +37,18 @@ def transcript(path, model, extra=()):
 
 
 class HookCase(ScriptCase):
-    def prompt(self, model, text="merge cost-rules", sid="s1", **extra):
+    def prompt(self, model, text="merge cost-rules", sid="s1", now="2026-11-27 16:00", models=None, **extra):
+        """One owner prompt; MODELS: the assistant models of the transcript in order (default: just MODEL)."""
         path = os.path.join(self.repo.base, "t_%s.jsonl" % sid)
-        transcript(path, model)
+        if models:   # appended: the transcript of a live session only grows
+            with open(path, "a") as fh:
+                for m in models:
+                    fh.write(json.dumps({"type": "assistant", "message": {"model": m}}) + "\n")
+        else:
+            transcript(path, model)
         payload = dict({"hook_event_name": "UserPromptSubmit", "session_id": sid, "cwd": self.repo.dir,
                         "prompt": text, "transcript_path": path}, **extra)
-        r = self.repo.run("agent_model.py", "hook", stdin=json.dumps(payload))
+        r = self.repo.run("agent_model.py", "hook", stdin=json.dumps(payload), env={"AGENT_FAKE_NOW": now})
         self.assertEqual((r.returncode, r.stderr), (0, ""), r.stderr)
         return r.stdout
 
@@ -167,6 +173,60 @@ class TestExamples(HookCase):
         self.assertEqual(agent_model.current(path), "opus-5.5")
 
 
+class TestFollowUps(HookCase):
+    """requirements/guard-followups.md B6, examples 1, 2, 5, 6."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo.write_bin_script("agent-owner-order.sh", VERIFIED)
+
+    def test_example_1_another_session_s_change_does_not_end_the_record(self):
+        self.prompt(OPUS, sid="a")
+        self.prompt(SONNET, sid="a")
+        self.assertEqual(self.ok("a").returncode, 0)
+        self.prompt(OPUS, sid="b")
+        self.prompt("claude-fable-5-1", sid="b")
+        self.assertEqual(self.check("sonnet-5.5").returncode, 0)
+        self.prompt(OPUS, sid="a")                      # its own change ends it
+        self.assertEqual(self.check("sonnet-5.5").returncode, 1)
+
+    def test_example_2_no_session_id_stores_nothing_and_never_takes_another_session_s_model(self):
+        self.prompt(OPUS, sid="b")
+        self.prompt(SONNET, sid="b")
+        r = self.repo.run("agent-file.sh", "model", "ok", "--owner-quote", "intended, for usage reasons",
+                          "--means", "x", env={"CLAUDE_CODE_SESSION_ID": ""})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(self.check("sonnet-5.5").returncode, 1)
+
+    def test_example_5_owner_words_typed_before_the_change_are_refused(self):
+        self.prompt(OPUS, now="2026-11-27 15:00")
+        self.prompt(SONNET, now="2026-11-27 16:20")     # VERIFIED says the prompt was typed at 16:10
+        r = self.ok()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("older", r.stdout + r.stderr)
+        self.assertEqual(self.check("sonnet-5.5").returncode, 1)
+        self.prompt(OPUS, now="2026-11-27 16:30")
+        self.prompt(SONNET, now="2026-11-27 16:05")     # a change seen at 16:05: 16:10 is after it
+        self.assertEqual(self.ok().returncode, 0)
+
+    def test_example_6_sonnet_opus_sonnet_between_two_prompts_asks_again(self):
+        self.prompt(OPUS)
+        self.prompt(SONNET)
+        self.assertEqual(self.ok().returncode, 0)
+        out = self.prompt(None, models=[OPUS, SONNET])
+        self.assertEqual(out.splitlines(), ["MODEL CHANGED: sonnet-5.5 -> opus-5.5 -> sonnet-5.5",
+                                            "BELOW FLOOR: ask the owner first"])
+        self.assertEqual(self.check("sonnet-5.5").returncode, 1)
+
+    def test_example_6_a_bare_family_record_ends_when_the_name_becomes_versioned(self):
+        self.prompt(OPUS)
+        self.prompt("sonnet")
+        self.assertEqual(self.ok().returncode, 0)
+        self.assertEqual(self.check("sonnet-5.5").returncode, 0)
+        self.prompt(SONNET)
+        self.assertEqual(self.check("sonnet-5.5").returncode, 1)
+
+
 class TestGuardHeader(tg.GuardCase):
     def setUp(self):
         super().setUp()
@@ -182,10 +242,10 @@ class TestGuardHeader(tg.GuardCase):
         return self.hook({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": inp,
                           "tool_use_id": self.tid()}, role=None, extra_env=env)
 
-    def ok_record(self):
+    def ok_record(self, sid="s1"):
         gd = subprocess.run(["git", "-C", self.repo.dir, "rev-parse", "--path-format=absolute", "--git-common-dir"],
                             capture_output=True, text=True, check=True).stdout.strip()
-        with open(os.path.join(gd, "agent_model_ok.json"), "w") as fh:
+        with open(os.path.join(gd, "agent_model_ok_%s.json" % sid), "w") as fh:
             json.dump({"model": "sonnet-5.5"}, fh)
 
     def test_4_on_sonnet_an_opus_header_is_refused(self):
@@ -214,6 +274,20 @@ class TestGuardHeader(tg.GuardCase):
         r = self.launch("[sonnet-5.5 medium] merge it", SONNET)
         self.assertEqual(r.returncode, 2)
         self.assertIn("below the floor", r.stderr)
+
+    def test_example_3_another_session_s_record_does_not_open_the_gate(self):
+        self.ok_record("other")
+        r = self.launch("[sonnet-5.5 medium] merge it", SONNET)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("below the floor", r.stderr)
+
+    def test_example_4_in_mode_record_a_wrong_header_is_a_warning_not_a_block(self):
+        self.repo.set_conf("todo_before_agent", False)
+        r = self.launch("[opus-5.5 xhigh] merge it", SONNET)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("is not your model [sonnet-5.5]", r.stderr)
+        r = self.launch("[sonnet-5.5 medium] merge it", SONNET)     # below the floor, no record: a warning too
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_above_the_floor_the_honest_header_goes_through(self):
         r = self.launch("[opus-5.5 xhigh] merge it", OPUS)

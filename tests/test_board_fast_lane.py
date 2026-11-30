@@ -1,8 +1,12 @@
 """board-fast-lane (requirements/board-fast-lane.md): the board shows a fast-lane task while its deputy works.
 One test per example of the requirement; now = 2026-11-27 12:00."""
 
+import json
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +50,75 @@ class TestFirstStage(tg.GuardCase):
         self.put()
         self.assertAllowed(self.pre_agent("board-fast-lane Worker 1: x", "auto-pipeline:worker", now=NOW))
         self.assertEqual(self.todo_line(), OPEN_LINE)
+
+
+class TestGuardFollowUps(tg.GuardCase):
+    """requirements/guard-followups.md B7, examples 7, 8, 9."""
+
+    def setUp(self):
+        super().setUp()
+        self.make_main()
+        self.put_todo("board-fast-lane")
+        self.gd = subprocess.run(["git", "-C", self.repo.dir, "rev-parse", "--path-format=absolute",
+                                  "--git-common-dir"], capture_output=True, text=True, check=True).stdout.strip()
+        self.known = os.path.join(self.gd, "agent_known_agents.jsonl")
+
+    def seed(self, rows):
+        with open(self.known, "w") as fh:
+            for r in rows:
+                fh.write(json.dumps(r) + "\n")
+
+    def rows(self):
+        with open(self.known) as fh:
+            return [json.loads(l) for l in fh if l.strip()]
+
+    def launch(self, **kw):
+        r = self.pre_agent("board-fast-lane Deputy", DEPUTY, now=NOW, **kw)
+        self.post_agent(r.tid, "a9", desc="board-fast-lane Deputy", stype=DEPUTY, now=NOW, **kw)
+
+    def agent(self, i, task):
+        return {"agent": "x%d" % i, "task": task, "kind": "deputy", "title": "t", "type": DEPUTY}
+
+    def test_example_7_the_known_agents_file_keeps_open_tasks_and_is_bounded(self):
+        self.seed([self.agent(i, "gone-task") for i in range(230)] + [self.agent(1000, "board-fast-lane")])
+        self.launch()
+        got = self.rows()
+        self.assertLessEqual(len(got), 200)
+        self.assertEqual({r["task"] for r in got}, {"board-fast-lane"})
+        self.assertIn("a9", [r["agent"] for r in got])
+
+    def test_example_7_all_open_keeps_the_last_200(self):
+        self.seed([self.agent(i, "board-fast-lane") for i in range(260)])
+        self.launch()
+        got = self.rows()
+        self.assertEqual(len(got), 200)
+        self.assertEqual(got[-1]["agent"], "a9")
+        self.assertEqual(got[0]["agent"], "x61")
+
+    def test_example_7_a_small_file_is_left_alone(self):
+        self.seed([self.agent(i, "gone-task") for i in range(5)])
+        self.launch()
+        self.assertEqual(len(self.rows()), 6)
+
+    def test_example_8_a_session_in_another_repo_stages_the_main_repo(self):
+        other = tempfile.mkdtemp(prefix="other_repo_")
+        self.addCleanup(shutil.rmtree, other, True)
+        subprocess.run(["git", "init", "-q", other], check=True)
+        with open(self.repo.path("agent_todo.txt"), "w") as fh:
+            fh.write(OPEN_LINE + "\n")
+        self.assertAllowed(self.pre_agent("board-fast-lane Deputy", DEPUTY, now=NOW,
+                                          extra_env={"CLAUDE_PROJECT_DIR": other}))
+        self.assertIn("| stage brief since %s" % NOW, self.repo.read("agent_todo.txt").splitlines()[0])
+
+    def test_example_9_a_bad_known_record_warns_nothing(self):
+        for bad in ({"agent": "b1", "title": "t", "type": DEPUTY, "kind": "deputy"},            # no task
+                    {"agent": "b1", "task": "board-fast-lane", "title": "t", "type": 7, "kind": "deputy"},
+                    {"agent": "b1", "task": ["x"], "title": "t", "type": DEPUTY, "kind": "deputy"}):
+            self.seed([bad])
+            r = self.hook({"hook_event_name": "PreToolUse", "tool_name": "SendMessage",
+                           "tool_input": {"to": "b1", "message": "go"}, "tool_use_id": self.tid()}, now=NOW)
+            self.assertEqual((r.returncode, r.stderr), (0, ""), bad)
+            self.assertEqual(self.launches(), [])
 
 
 class TestSendMessageIsALaunch(tg.GuardCase):
