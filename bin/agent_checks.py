@@ -15,6 +15,7 @@ A refusal is one line on stderr and exit 1 (nothing written); a usage error is e
 Rules: requirements/check-blocks.md, section 9 C3 and section 11.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -89,9 +90,44 @@ def bad_text(s):
 
 # ---------------------------------------------------------------- the todo file
 
+LOCK_WAIT = 30.0        # seconds a writer waits for a file_lock before it refuses
+
+
+@contextlib.contextmanager
+def file_lock(root, name):
+    """claims-race-fix: an exclusive flock on <git common dir>/<name>.lock around a read-modify-write, so two of
+    these Python writers meet one after the other (no shared temp file, no stale write-back). It covers the Python
+    writers only: the shell and agent_share writers of agent_todo.txt do not take it (a follow-up task). The wait is
+    bounded (LOCK_WAIT, polling LOCK_NB); then a one-line Refuse names the lock file. Never nest it on the same name
+    in one process: a second flock on a new open file would wait on the first and end in that refusal.
+    No git dir: no lock."""
+    gd = common_dir(root)
+    if not gd:
+        yield
+        return
+    import fcntl
+    path = os.path.join(gd, name + ".lock")
+    with open(path, "a") as lock:
+        end = time.time() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() >= end:
+                    raise Refuse("the lock %s is held by another writer for over %d s; nothing written, "
+                                 "try again" % (path, LOCK_WAIT))
+                time.sleep(0.02)
+        yield
+
+
 class Todo(object):
     def __init__(self, root):
+        self.root = root
         self.path = os.path.join(root, "agent_todo.txt")
+        self.load()
+
+    def load(self):
         try:
             with open(self.path, encoding="utf-8", errors="surrogateescape") as fh:
                 self.lines = fh.read().split("\n")
@@ -111,11 +147,16 @@ class Todo(object):
         return None if i < 0 else self.lines[i].split(" | ")
 
     def set(self, name, fields):
-        self.lines[self.index(name)] = " | ".join(fields)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
-            fh.write("\n".join(self.lines) + "\n")
-        os.replace(tmp, self.path)
+        with file_lock(self.root, "agent_todo"):        # read again under the lock: another writer may have written
+            self.load()
+            at = self.index(name)
+            if at < 0:                  # another writer dropped the line since our read: never write over another one
+                raise Refuse("todo line %s was removed meanwhile; nothing written" % name)
+            self.lines[at] = " | ".join(fields)
+            tmp = "%s.tmp.%d" % (self.path, os.getpid())
+            with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
+                fh.write("\n".join(self.lines) + "\n")
+            os.replace(tmp, self.path)
 
     def open_lines(self):
         return [l.split(" | ") for l in self.lines if l.strip()]
@@ -213,6 +254,11 @@ def block_record(root):
 def record_blocks(root, task, added=(), removed=()):
     """F11: blocks are only added. agent_task_blocks.json keeps per task the blocks ever planned and the
     verified removals; a block added again is no longer removed. -> (blocks, removed) now."""
+    with file_lock(root, "agent_task_blocks"):
+        return _record_blocks(root, task, added, removed)
+
+
+def _record_blocks(root, task, added, removed):
     path = block_record(root)
     data = load_json(path) if path else {}
     rec = data.get(task) if isinstance(data.get(task), dict) else {}
@@ -389,6 +435,11 @@ def store_words(ctx, task, kind, block, quote, means, question, typed, when, rel
     if not gd:
         return
     path = os.path.join(gd, "agent_owner_words.json")
+    with file_lock(ctx["root"], "agent_owner_words"):
+        _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader)
+
+
+def _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader):
     data = load_json(path)
     ent = data.get(task)
     if not isinstance(ent, dict) or "quote" in ent:     # an old flat record is not kept
@@ -496,22 +547,23 @@ def cmd_task_end(ctx, a):
     """task-end done|drop <task> (G2, G4): the removals and the stored owner words end with the task instance;
     the brief blocks ever planned end at done only (a drop and a new add keep them, F11)."""
     kind, task = a[0], a[1]
-    path = block_record(ctx["root"])
-    if path:
-        data = load_json(path)
-        if task in data:
-            if kind == "done":
-                del data[task]
-            elif isinstance(data[task], dict):
-                data[task]["removed"] = []
-            save_json(path, data)
-    gd = common_dir(ctx["root"])
-    if gd:
-        wpath = os.path.join(gd, "agent_owner_words.json")
-        words = load_json(wpath)
-        if task in words:
-            del words[task]
-            save_json(wpath, words)
+    with file_lock(ctx["root"], "agent_task_blocks"), file_lock(ctx["root"], "agent_owner_words"):
+        path = block_record(ctx["root"])
+        if path:
+            data = load_json(path)
+            if task in data:
+                if kind == "done":
+                    del data[task]
+                elif isinstance(data[task], dict):
+                    data[task]["removed"] = []
+                save_json(path, data)
+        gd = common_dir(ctx["root"])
+        if gd:
+            wpath = os.path.join(gd, "agent_owner_words.json")
+            words = load_json(wpath)
+            if task in words:
+                del words[task]
+                save_json(wpath, words)
 
 
 def cmd_plan_add(ctx, a):

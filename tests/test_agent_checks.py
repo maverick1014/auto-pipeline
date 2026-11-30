@@ -2026,12 +2026,91 @@ class TestApprovalPromptKey(ApprovalCase):
         # two real processes (the case flock must handle); never threads: run_py changes the process cwd and env
         procs = [self.repo.popen("agent-file.sh", "todo", "target", t, "production", "--owner-quote", "q" + t,
                                  "--means", "publish " + t, "--question", "k" + t) for t in ("t", "u")]
-        codes = []
+        codes, outs = [], []
         for pr in procs:
-            pr.communicate()
+            out, err = pr.communicate()
             codes.append(pr.returncode)
-        self.assertEqual(codes, [0, 0])
-        self.assertEqual(len(self.claims()), 2)
+            outs.append("stdout=%r stderr=%r" % (out, err))
+        self.assertEqual(codes, [0, 0], "\n".join(outs))
+        self.assertEqual(len(self.claims()), 2, "\n".join(outs))
+
+    def test_two_todo_writes_at_the_same_instant_both_land(self):
+        # claims-race-fix: Todo.set wrote one shared agent_todo.txt.tmp and re-used a stale read; two writers started
+        # at the same instant gave FileNotFoundError (exit 1) or a lost line. A barrier makes it fail every time.
+        bindir = os.path.join(os.path.dirname(HERE), "bin")
+        code = ("import sys, time; sys.path.insert(0, %r); import agent_checks as c; root, name, t0 = sys.argv[1:4]; "
+                "td = c.Todo(root); f = td.fields(name); f.append('x'); "
+                "time.sleep(max(0, float(t0) - time.time())); td.set(name, f)") % bindir
+        for rnd in range(5):
+            with self.subTest(rnd=rnd):
+                d = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, d, True)
+                subprocess.run(["git", "init", "-q", d], check=True)
+                with open(os.path.join(d, "agent_todo.txt"), "w") as fh:
+                    fh.write("a | o | w\nb | o | w\n")
+                t0 = str(time.time() + 0.5)
+                procs = [subprocess.Popen([sys.executable, "-c", code, d, n, t0], stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, text=True) for n in ("a", "b")]
+                res = [pr.communicate() + (pr.returncode,) for pr in procs]
+                with open(os.path.join(d, "agent_todo.txt")) as fh:
+                    got = fh.read()
+                self.assertEqual([r[2] for r in res], [0, 0], repr(res))
+                self.assertEqual(got, "a | o | w | x\nb | o | w | x\n", repr(res))
+
+    def _todo_in_repo(self, text):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        subprocess.run(["git", "init", "-q", d], check=True)
+        path = os.path.join(d, "agent_todo.txt")
+        with open(path, "w") as fh:
+            fh.write(text)
+        return d, path
+
+    def test_set_refuses_when_the_line_was_removed_meanwhile(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_checks as c
+        d, path = self._todo_in_repo("a | o | w\nb | o | w\nc | o | w\n")
+        td = c.Todo(d)
+        f = td.fields("a") + ["x"]
+        with open(path, "w") as fh:               # another writer drops a after our first read
+            fh.write("b | o | w\nc | o | w\n")
+        with self.assertRaises(c.Refuse) as cm:
+            td.set("a", f)
+        self.assertEqual(str(cm.exception), "todo line a was removed meanwhile; nothing written")
+        with open(path) as fh:
+            self.assertEqual(fh.read(), "b | o | w\nc | o | w\n")
+
+    def test_set_refuses_on_an_empty_todo_file(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_checks as c
+        d, path = self._todo_in_repo("a | o | w\n")
+        td = c.Todo(d)
+        f = td.fields("a") + ["x"]
+        with open(path, "w") as fh:
+            fh.write("")
+        with self.assertRaises(c.Refuse) as cm:
+            td.set("a", f)
+        self.assertIn("removed meanwhile; nothing written", str(cm.exception))
+        with open(path) as fh:
+            self.assertEqual(fh.read(), "")
+
+    def test_a_held_lock_ends_in_a_refusal_naming_the_lock_file(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_checks as c, fcntl
+        d, path = self._todo_in_repo("a | o | w\n")
+        gd = c.common_dir(d)
+        old = c.LOCK_WAIT
+        c.LOCK_WAIT = 0.3
+        self.addCleanup(setattr, c, "LOCK_WAIT", old)
+        with open(os.path.join(gd, "agent_todo.lock"), "a") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            td = c.Todo(d)
+            with self.assertRaises(c.Refuse) as cm:
+                td.set("a", td.fields("a") + ["x"])
+        self.assertIn("agent_todo.lock", str(cm.exception))
+        self.assertEqual(len(str(cm.exception).splitlines()), 1)
+        with open(path) as fh:
+            self.assertEqual(fh.read(), "a | o | w\n")
 
     def test_a_damaged_claim_file_is_not_overwritten(self):
         gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
