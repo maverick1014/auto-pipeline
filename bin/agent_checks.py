@@ -15,6 +15,7 @@ A refusal is one line on stderr and exit 1 (nothing written); a usage error is e
 Rules: requirements/check-blocks.md, section 9 C3 and section 11.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -56,6 +57,16 @@ def order_key(name):
     return names.index(name) if name in names else len(names)
 
 
+def net_names():
+    """The net blocks (NIGHTLY RUN, RELEASE RUN, RELEASE SMOKE): a result can be recorded with `check`, but they
+    are no gate blocks and never planned (block_names stays the plan table)."""
+    try:
+        import agent_blocks
+        return [b["name"] for b in agent_blocks.NET]
+    except Exception:
+        return ["NIGHTLY RUN", "RELEASE RUN", "RELEASE SMOKE"]
+
+
 def parse_list(text, allow_sign=False):
     """A comma list of block names -> the names in table order, once. Refuses an unknown one."""
     names = block_names() + ([SIGN] if allow_sign else [])
@@ -79,9 +90,44 @@ def bad_text(s):
 
 # ---------------------------------------------------------------- the todo file
 
+LOCK_WAIT = 30.0        # seconds a writer waits for a file_lock before it refuses
+
+
+@contextlib.contextmanager
+def file_lock(root, name):
+    """claims-race-fix: an exclusive flock on <git common dir>/<name>.lock around a read-modify-write, so two of
+    these Python writers meet one after the other (no shared temp file, no stale write-back). It covers the Python
+    writers only: the shell and agent_share writers of agent_todo.txt do not take it (a follow-up task). The wait is
+    bounded (LOCK_WAIT, polling LOCK_NB); then a one-line Refuse names the lock file. Never nest it on the same name
+    in one process: a second flock on a new open file would wait on the first and end in that refusal.
+    No git dir: no lock."""
+    gd = common_dir(root)
+    if not gd:
+        yield
+        return
+    import fcntl
+    path = os.path.join(gd, name + ".lock")
+    with open(path, "a") as lock:
+        end = time.time() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() >= end:
+                    raise Refuse("the lock %s is held by another writer for over %d s; nothing written, "
+                                 "try again" % (path, LOCK_WAIT))
+                time.sleep(0.02)
+        yield
+
+
 class Todo(object):
     def __init__(self, root):
+        self.root = root
         self.path = os.path.join(root, "agent_todo.txt")
+        self.load()
+
+    def load(self):
         try:
             with open(self.path, encoding="utf-8", errors="surrogateescape") as fh:
                 self.lines = fh.read().split("\n")
@@ -101,11 +147,16 @@ class Todo(object):
         return None if i < 0 else self.lines[i].split(" | ")
 
     def set(self, name, fields):
-        self.lines[self.index(name)] = " | ".join(fields)
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
-            fh.write("\n".join(self.lines) + "\n")
-        os.replace(tmp, self.path)
+        with file_lock(self.root, "agent_todo"):        # read again under the lock: another writer may have written
+            self.load()
+            at = self.index(name)
+            if at < 0:                  # another writer dropped the line since our read: never write over another one
+                raise Refuse("todo line %s was removed meanwhile; nothing written" % name)
+            self.lines[at] = " | ".join(fields)
+            tmp = "%s.tmp.%d" % (self.path, os.getpid())
+            with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
+                fh.write("\n".join(self.lines) + "\n")
+            os.replace(tmp, self.path)
 
     def open_lines(self):
         return [l.split(" | ") for l in self.lines if l.strip()]
@@ -203,6 +254,11 @@ def block_record(root):
 def record_blocks(root, task, added=(), removed=()):
     """F11: blocks are only added. agent_task_blocks.json keeps per task the blocks ever planned and the
     verified removals; a block added again is no longer removed. -> (blocks, removed) now."""
+    with file_lock(root, "agent_task_blocks"):
+        return _record_blocks(root, task, added, removed)
+
+
+def _record_blocks(root, task, added, removed):
     path = block_record(root)
     data = load_json(path) if path else {}
     rec = data.get(task) if isinstance(data.get(task), dict) else {}
@@ -246,6 +302,8 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
         cmd += ["--time", when]
     if question:
         cmd += ["--question", question]
+    cmd += ["--with-id", "1"]
+    verify_owner.prompt = ""
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True, stdin=subprocess.DEVNULL)
@@ -255,9 +313,55 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     if code != 0:
         why = " ".join(out.split()) or "exit %d" % code
         raise Refuse("%s%s" % (prefix, why[:300]))
+    ids = [l[8:].strip() for l in out.split("\n") if l.startswith("prompt: ")]
+    verify_owner.prompt = ids[0] if ids else ""
     first = out.split("\n", 1)[0]
     m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", first)
     return m.group(1) if m else ""
+
+
+def claim_approval(ctx, prefix, command, task, quote, typed, means, question=None, block=None, dry=False):
+    """approval-verify A1-A3: after a verify that accepts, tie the owner prompt to this one action.
+    Key: the prompt record verify matched (verify_owner.prompt, session and time or uuid; when verify gave none,
+    the quote and typed minute stand in) plus the normalised question. Value: (command, task, means, block).
+    The same value again is allowed; another is refused with one line naming the first use. dry: check only, write
+    nothing. The load and save run under a file lock."""
+    gd = common_dir(ctx["root"])
+    if not gd:
+        return
+    import agent_owner_order as oo
+    norm = oo.normalise
+    pid = getattr(verify_owner, "prompt", "") or ""
+    who = ("record " + pid) if pid else "%s @ %s" % (norm(quote), typed or "-")
+    key = "%s\n%s" % (who, norm(question or ""))
+    value = {"command": command, "task": norm(task) or "-", "means": norm(means), "block": norm(block or "")}
+    path = os.path.join(gd, "agent_owner_claims.json")
+    import fcntl
+    with open(path + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = {}
+        if os.path.exists(path):         # a damaged file is never read as {} and written over: fail closed
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if not isinstance(data, dict):
+                    raise ValueError("not an object")
+            except (OSError, ValueError):
+                raise Refuse("%sthe claim record %s is damaged; nothing written, repair or remove it" % (prefix, path))
+        first = data.get(key)
+        if isinstance(first, dict):
+            if all(norm(first.get(k)) == value[k] for k in ("task", "means", "block")):
+                return
+            what = first.get("task", "-") + (" " + first["block"] if first.get("block") else "")
+            raise Refuse("%sthis owner prompt (typed %s) was already used for %s on %s (means: %s) at %s; "
+                         "he must say a new yes, with its own question, for this one" % (
+                             prefix, typed or "-", first.get("command", "?"), what,
+                             first.get("means", "?"), first.get("at", "?")))
+        if dry:
+            return
+        value["at"] = ctx["now"]
+        data[key] = value
+        save_json(path, data)
 
 
 def approval_values(cmd, quote, means, question):
@@ -331,6 +435,11 @@ def store_words(ctx, task, kind, block, quote, means, question, typed, when, rel
     if not gd:
         return
     path = os.path.join(gd, "agent_owner_words.json")
+    with file_lock(ctx["root"], "agent_owner_words"):
+        _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader)
+
+
+def _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader):
     data = load_json(path)
     ent = data.get(task)
     if not isinstance(ent, dict) or "quote" in ent:     # an old flat record is not kept
@@ -366,6 +475,7 @@ def cmd_owner_words(ctx, a):
     relayed = relay_value("todo add", relayed)
     typed = verify_owner(ctx, quote, when or None, "todo add: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means, question)
     store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader)
 
 
@@ -410,6 +520,7 @@ def cmd_todo_target(ctx, a):
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question)
     at = field_index(f, "target")
     if at >= 0:
         f[at] = "target production"
@@ -436,22 +547,23 @@ def cmd_task_end(ctx, a):
     """task-end done|drop <task> (G2, G4): the removals and the stored owner words end with the task instance;
     the brief blocks ever planned end at done only (a drop and a new add keep them, F11)."""
     kind, task = a[0], a[1]
-    path = block_record(ctx["root"])
-    if path:
-        data = load_json(path)
-        if task in data:
-            if kind == "done":
-                del data[task]
-            elif isinstance(data[task], dict):
-                data[task]["removed"] = []
-            save_json(path, data)
-    gd = common_dir(ctx["root"])
-    if gd:
-        wpath = os.path.join(gd, "agent_owner_words.json")
-        words = load_json(wpath)
-        if task in words:
-            del words[task]
-            save_json(wpath, words)
+    with file_lock(ctx["root"], "agent_task_blocks"), file_lock(ctx["root"], "agent_owner_words"):
+        path = block_record(ctx["root"])
+        if path:
+            data = load_json(path)
+            if task in data:
+                if kind == "done":
+                    del data[task]
+                elif isinstance(data[task], dict):
+                    data[task]["removed"] = []
+                save_json(path, data)
+        gd = common_dir(ctx["root"])
+        if gd:
+            wpath = os.path.join(gd, "agent_owner_words.json")
+            words = load_json(wpath)
+            if task in words:
+                del words[task]
+                save_json(wpath, words)
 
 
 def cmd_plan_add(ctx, a):
@@ -560,6 +672,7 @@ def cmd_todo_checks(ctx, a):
         relayed = relay_value("todo checks", opts.get("--relayed-from"))
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
                              question, relayed, leader)
+        claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means, question, block)
         new = [b for b in old if b != block]
         at = field_index(f, "checks")
         removed = "removed %s %s" % (block, ctx["now"])
@@ -681,7 +794,7 @@ def cmd_check(ctx, a):
     task, block, verdict, rest = a[0], a[1], a[2], a[3:]
     if not task.strip() or bad_text(task):
         raise Refuse("check: the task name is empty or holds \" | \" or a line break")
-    if block not in block_names() + [SIGN]:
+    if block not in block_names() + [SIGN] + net_names():
         raise Refuse("check: unknown block: %s" % block)
     if verdict not in ("pass", "fail"):
         raise Refuse("check: the result is pass or fail (got: %s)" % verdict)
@@ -720,6 +833,8 @@ def cmd_check(ctx, a):
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
                              "check: owner order not verified, nothing written: ", (opts.get("--question") or "").strip() or None,
                              relay_value("check", opts.get("--relayed-from")), leader)
+        claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x, dry=True)
+        sign_claim = lambda: claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x)
         opts["--evidence"] = opts["--evidence"].replace("@TYPED@", typed or "-")
     import agent_state
     sha = commit_of(ctx["state"], opts.get("--commit"))
@@ -734,6 +849,8 @@ def cmd_check(ctx, a):
         raise Refuse("check: %s" % e)
     finally:
         sys.stdout = saved
+    if sign_pass:
+        sign_claim()
     print("check: %s %s %s (by %s)" % (task, block, verdict, opts["--by"].strip()))
 
 
@@ -742,7 +859,8 @@ def cmd_check(ctx, a):
 def read_results(paths, task, since="", until=""):
     """block -> (verdict, who, evidence, at, date): the newest CHECK line of the task wins (the date at the end
     of the line; same minute: a fail wins; then the later file in paths, then the later line). A line dated
-    before the day `since` (the todo line's opened date) is ignored."""
+    before the day `since` (the todo line's opened date) is ignored only when it names no commit (or is the owner's
+    sign); a line with `at <sha>` is judged by the git history in the gate. A line dated after `until` is ignored."""
     best = {}
     for n, path in enumerate(paths):
         read_results_file(path, task, best, n, since, until)
@@ -756,7 +874,7 @@ def read_results_file(path, task, best, n=0, since="", until=""):
     except IOError:
         return best
     head = "CHECK %s " % task
-    names = block_names() + [SIGN]
+    names = block_names() + [SIGN] + net_names()
     for i, l in enumerate(lines):
         l = l.lstrip()                      # a REPORT carries its CHECK lines indented
         if not l.startswith(head):
@@ -1461,29 +1579,25 @@ def cmd_model_ok(ctx, a):
     quote, means, question = approval_values("model ok", opts.get("--owner-quote"), opts.get("--means"),
                                              opts.get("--question"))
     import agent_model
-    cur = model_seen(ctx)
+    sid = agent_model.safe_sid(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+    if not sid:
+        raise Refuse("model ok: your session id is not known (CLAUDE_CODE_SESSION_ID); nothing written")
+    gd = common_dir(ctx["root"])
+    if not gd:
+        raise Refuse("model ok: not a git repo; nothing written")
+    info = agent_model.read_seen_info(agent_model.seen_path(gd, sid))
+    cur = info.get("model")
     if cur is None:
         raise Refuse("model ok: your model is not known yet (the hook has not seen it); nothing written")
     typed = verify_owner(ctx, quote, opts.get("--time"), "model ok: owner words not verified, nothing written: ",
                          question)
-    gd = common_dir(ctx["root"])
-    if not gd:
-        raise Refuse("model ok: not a git repo; nothing written")
-    agent_model.record_ok(gd, cur, quote, means, question, typed)
+    changed = info.get("changed")
+    if changed and (not typed or typed < changed):
+        raise Refuse("model ok: the owner's words were typed %s, older than the model change seen at %s: ask him "
+                     "again after the change (--time picks the prompt); nothing written" % (typed or "at an unknown time", changed))
+    claim_approval(ctx, "model ok: ", "model ok", "-", quote, typed, means, question)
+    agent_model.record_ok(gd, sid, cur, quote, means, question, typed)
     print("MODEL OK %s" % cur)
-
-
-def model_seen(ctx):
-    """The model the hook last saw in this session (CLAUDE_CODE_SESSION_ID), else in the newest session of the repo."""
-    import glob
-    import agent_model
-    gd = common_dir(ctx["root"])
-    if not gd:
-        return None
-    sid = re.sub(r"[^A-Za-z0-9_.-]", "_", os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
-    paths = [agent_model.seen_path(gd, sid)] if sid else sorted(
-        glob.glob(os.path.join(glob.escape(gd), "agent_model_*")), key=os.path.getmtime, reverse=True)
-    return agent_model.read_seen(paths[0]) if paths else None
 
 
 def cmd_model_check(ctx, a):

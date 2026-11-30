@@ -1611,6 +1611,10 @@ def do_run(cwd):
     st = read_status(gitdir) or {}
     prev = st.get("prev") if st.get("result") == "running" else st
     commit = tip_of(root)
+    if not os.environ.get("AGENT_NIGHTLY_CMD"):
+        # runner-integrity2 B4: the command of the commit the run runs, not the main checkout's working tree
+        # (the remote run reads it so too); a commit without agent_repo.conf or full_cmd keeps the tree's command
+        cmd = conf_at(root, commit, "full_cmd") or cmd
     base = {"started": now().strftime(FMT), "commit": commit, "finished": "", "result": "running", "failed": [],
             "last_green": (prev or {}).get("last_green", ""), "pid": os.getpid(), "prev": prev}
     atomic_write(status_path(gitdir), json.dumps(base))

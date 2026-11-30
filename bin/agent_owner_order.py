@@ -27,7 +27,8 @@ DEFAULT_HOURS = 24
 DEFAULT_MIN_CHARS = 20
 KIND_ORDER = ["assistant", "tool_result", "compact summary", "peer", "task notification",
               "meta", "system", "other", "injected", "agent-typed", "pasted"]
-AGENT_HEADER = re.compile(r"\[[^\]\n]*\b(opus|sonnet|haiku|fable)\b[^\]\n]*\]", re.I)
+AGENT_HEADER = re.compile(r"\[[^\]\n]*\b(?:opus|sonnet|haiku|fable)\b[^\]\n]*\]"
+                          r"|\bfrom\s+[^\n(]*?\bManager\s*\(\s*Claude\s+(?:opus|sonnet|haiku|fable)\b[^)\n]*\)", re.I)
 PASTED_CLOSED = re.compile(r"<pasted_content\b[^>]*>.*?</pasted_content>", re.S)
 PASTED_OPEN = re.compile(r"<pasted_content\b[^>]*>.*\Z", re.S)
 # text put into a typed prompt by someone else: any XML-like block, and the named ones also left open
@@ -222,6 +223,37 @@ def command_args(obj, has_result, text):
     return found["command-args"] if len(found) == 3 else None
 
 
+def queued_prompt(obj):
+    """The words of a message the owner typed while the session was mid-turn (approval-verify B6), else None.
+
+    Only the record Claude Code writes for it counts: type "attachment", attachment type "queued_command",
+    commandMode "prompt", origin kind "human", humanTurn true, not a sidechain. The prompt field is read; the
+    rendered reminder text and queue-operation lines never are."""
+    if obj.get("type") != "attachment" or flag(obj, "isSidechain"):
+        return None
+    att = obj.get("attachment")
+    if not isinstance(att, dict) or att.get("type") != "queued_command" or att.get("commandMode") != "prompt":
+        return None
+    origin = att.get("origin")
+    if not (isinstance(origin, dict) and origin.get("kind") == "human") or att.get("humanTurn") is not True:
+        return None
+    prompt = att.get("prompt")
+    if isinstance(prompt, str):
+        return prompt
+    if isinstance(prompt, list):
+        return "\n".join(i["text"] for i in prompt
+                         if isinstance(i, dict) and i.get("type") == "text" and isinstance(i.get("text"), str))
+    return None
+
+
+def record_id(obj):
+    """The id of the prompt record: its uuid, else session id and timestamp (approval-verify, the claim key)."""
+    uuid = obj.get("uuid")
+    if isinstance(uuid, str) and uuid:
+        return uuid
+    return "%s@%s" % (obj.get("sessionId") or "-", obj.get("timestamp") or "-")
+
+
 def agent_typed(cut_raw):
     for line in cut_raw.split("\n"):
         if line.strip():
@@ -357,14 +389,20 @@ def search(repo, quote, hours, whole=False, question=None):
                     obj = json.loads(raw)
                 except Exception:
                     continue
-                if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant"):
+                if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant", "attachment"):
                     continue
-                text, results, has_result = content_parts(obj.get("message"))
+                queued = queued_prompt(obj) if obj.get("type") == "attachment" else None
+                if obj.get("type") == "attachment" and queued is None:
+                    continue
+                if queued is not None:
+                    text, results, has_result = queued, "", False
+                else:
+                    text, results, has_result = content_parts(obj.get("message"))
                 before = ""
-                args = command_args(obj, has_result, text)
+                args = None if queued is not None else command_args(obj, has_result, text)
                 if obj.get("type") == "assistant":
                     pending.append(text)
-                elif args is not None or base_kind(obj, has_result) is None:
+                elif queued is not None or args is not None or base_kind(obj, has_result) is None:
                     before = "\n".join(pending)
                     pending = []
                 epoch = parse_ts(obj.get("timestamp") or "")
@@ -373,7 +411,7 @@ def search(repo, quote, hours, whole=False, question=None):
                 full = normalise(text + "\n" + results)
                 if find_quote(full, quote) < 0:
                     continue
-                kind = None if args is not None else base_kind(obj, has_result)
+                kind = None if (args is not None or queued is not None) else base_kind(obj, has_result)
                 snip_text = full
                 prompt = text if args is None else args
                 if args is not None and find_quote(normalise(args), quote) < 0:
@@ -394,8 +432,8 @@ def search(repo, quote, hours, whole=False, question=None):
                         kind = "injected"
                     else:
                         kind = "pasted"
-                hit = (epoch, mtime, path, snippet(snip_text, quote))
-                if (kind == "owner" and whole and question is not None
+                hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj))
+                if (kind == "owner" and question is not None
                         and not question_stands(question, before)):
                     unasked.append(hit)
                     continue
@@ -503,8 +541,7 @@ def run_common(repo, quote, question=None):
     short = w < min_chars
     if short and question is None:
         return None, "quote too short (%d < %d): %s" % (w, min_chars, short_hint())
-    inside, old, others, folders, unasked = search(repo, quote, hours, whole=short,
-                                                   question=question if short else None)
+    inside, old, others, folders, unasked = search(repo, quote, hours, whole=short, question=question)
     if inside:
         return inside, None
     return None, reason(unasked, old, others, folders, repo, hours)
@@ -627,7 +664,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             continue
         if find_quote(normalise(text + "\n" + results), quote) < 0:
             continue
-        hit = (epoch, mtime, path, "")
+        hit = (epoch, mtime, path, "", record_id(obj))
         if kind is not None:
             others.append((kind,) + hit)
             continue
@@ -660,7 +697,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             else:
                 orca.append(("text",) + hit)
                 continue
-        if kind == "owner" and whole and question is not None and not question_stands(question, before):
+        if kind == "owner" and question is not None and not question_stands(question, before):
             unasked.append(hit)
         elif kind == "owner":
             if epoch >= cutoff:
@@ -755,7 +792,7 @@ def verify_leader(opts):
             else:
                 now = time.time()
                 seen, objects = scan_leader(fh, info.st_mtime, real, quote, now, now - hours * 3600,
-                                          short, question if short else None, acc)
+                                          short, question, acc)
     except (OSError, UnicodeError, ValueError):
         print("%sthe transcript cannot be read: %s" % (pre, given))
         return 1
@@ -778,6 +815,8 @@ def verify_leader(opts):
             return 1
         print("OWNER ORDER verified %s %s" % (shown(real), minute_of(kept[0][0])))
         print('match: "%s"' % quote)
+        if "--with-id" in opts:
+            print("prompt: %s" % kept[0][4])
         if question is not None:
             print('question: "%s"' % question)
         return 0
@@ -786,7 +825,7 @@ def verify_leader(opts):
 
 
 def verify(argv):
-    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--relayed-by-leader"))
+    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--relayed-by-leader", "--with-id"))
     if "--relayed-by-leader" in opts:
         return verify_leader(opts)
     if "--repo" not in opts:
@@ -820,6 +859,8 @@ def verify(argv):
     h = inside[0]
     print("OWNER ORDER verified %s %s" % (shown(h[2]), minute_of(h[0])))
     print('match: "%s"' % h[3])
+    if "--with-id" in opts:
+        print("prompt: %s" % h[4])
     if question is not None:
         print('question: "%s"' % question)
     return 0

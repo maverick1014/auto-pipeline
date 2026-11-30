@@ -884,9 +884,9 @@ def make_context(payload):
     return ctx
 
 
-def model_header(ctx, text, transcript):
+def model_header(ctx, text, transcript, sid=""):
     """(block, note) of model-floor (requirements/model-floor.md): an order's header must be the sender's current
-    model and effort, and a main manager under the floor needs the owner's MODEL OK."""
+    model (the effort is not compared), and a main manager under the floor needs the owner's MODEL OK."""
     try:
         here = os.path.dirname(os.path.abspath(__file__))
         old = sys.dont_write_bytecode
@@ -899,7 +899,7 @@ def model_header(ctx, text, transcript):
             sys.dont_write_bytecode = old
         block, note = agent_model.header_verdict(text, transcript)
         if not block and note is None and agent_model.HEADER.match(text or ""):
-            block = agent_model.below_floor_verdict(ctx["common"], transcript, ctx["role"])
+            block = agent_model.below_floor_verdict(ctx["common"], transcript, ctx["role"], sid)
         return block, note
     except Exception:
         return None, None
@@ -953,9 +953,11 @@ def handle(payload):
             texts = [str(tin.get("prompt") or "")] if kind == "agent" else [
                 o.get("text") or o.get("body") or "" for op, o in ops if op == "send"]
             for text in texts:
-                block, note = model_header(ctx, text, payload.get('transcript_path'))
-                if block:
+                block, note = model_header(ctx, text, payload.get('transcript_path'), payload.get("session_id"))
+                if block and ctx["mode"] == "on":
                     return ("BLOCK", block)
+                if block:    # mode record never blocks: a warning
+                    note = block
         if kind == "bash" and not any(op in ("create", "wt_create") for op, _ in ops):
             return ("WARN", note) if note else OK
         if kind == "send":
@@ -1132,8 +1134,9 @@ def first_stage(ctx, task):
                                for f in line.rstrip("\n").split(" | ")[1:]):
             return
         here = os.path.dirname(os.path.abspath(__file__))
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=ctx["main"])   # a session whose cwd is in another repo
         subprocess.run([os.path.join(here, "agent-file.sh"), "todo", "stage", task, "brief"], cwd=ctx["main"],
-                       capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL)
+                       capture_output=True, text=True, timeout=3, stdin=subprocess.DEVNULL, env=env)
     except Exception:
         pass
 
@@ -1154,8 +1157,40 @@ def remember_agent(ctx, tid, aid):
                        "type": d.get("type", "")}
                 with open(known_path(ctx), "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(rec) + "\n")
+                prune_known(ctx)
                 return
     except OSError:
+        pass
+
+
+KNOWN_KEEP = 200
+
+
+def prune_known(ctx):
+    """requirements/guard-followups.md rule 5: over KNOWN_KEEP lines keep those of open tasks, then the last KNOWN_KEEP.
+    Never raises (a failed prune leaves the file as it is)."""
+    try:
+        lines = read_lines(known_path(ctx))
+        if len(lines) <= KNOWN_KEEP:
+            return
+        opens, _ = read_todo(ctx["main"])
+        if opens:
+            keep = []
+            for line in lines:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get("task") in opens:
+                    keep.append(line)
+        else:
+            keep = lines
+        keep = keep[-KNOWN_KEEP:]
+        tmp = known_path(ctx) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write("".join(l.rstrip("\n") + "\n" for l in keep))
+        os.replace(tmp, known_path(ctx))
+    except (OSError, TypeError):
         pass
 
 
@@ -1186,7 +1221,7 @@ def record_resume(ctx, to, tid):
                   "title": clean_title(known["title"]), "since": ctx["now"], "pid": str(ctx["pid"]),
                   "by": ctx["role"], "type": known.get("type", ""), "agent": known["agent"]}
         add_record(ctx, build_launch(fields))
-    except (OSError, Busy):
+    except (OSError, Busy, KeyError, TypeError, AttributeError):   # a bad record never warns
         pass
 
 
