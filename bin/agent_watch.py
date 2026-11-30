@@ -650,10 +650,9 @@ class Engine:
                 stall = t.stall_reason + "\n" + t.stall_screen
             old = self.saved.get(name) or {}
             if self.follow:         # the follower never moves the reported position: the next watch signals its lines
+                # signals, last, stall, stall_file and lost stay as the reporting watch saved them
                 tasks[name] = dict(old, path=t.path, env=t.env, pane=t.pane, shell=t.shell, watched=t.watched,
-                                   why=t.why, stall=(t.stall_reason + "\n" + t.stall_screen) if t.stall_reason else "",
-                                   stall_file=list(t.stall_fp) if t.stall_fp else None, lost=sorted(t.lost),
-                                   confirmed=t.confirmed or old.get("confirmed") or "",
+                                   why=t.why, confirmed=t.confirmed or old.get("confirmed") or "",
                                    changed=t.changed or old.get("changed") or "")
                 tasks[name].setdefault("signals", None)
                 tasks[name].setdefault("last", None)
@@ -1034,7 +1033,7 @@ class Engine:
                 quiet = (o.answered + [False] * len(o.wakes))[t.base:o.fn]
             else:
                 fired = [o.last]
-                quiet = [o.w == 0 and OPEN_WAKE.match(o.last) is not None]
+                quiet = [k == 1 and o.w == 0 and OPEN_WAKE.match(o.last) is not None]
                 if k > 1:
                     note = "+%d earlier new wake line%s: read agent_state.txt" % (k - 1, "" if k == 2 else "s")
             t.base, t.last = o.fn, o.last
@@ -1254,6 +1253,11 @@ class Engine:
                 time.sleep(max(0.0, next_at - time.time()))      # R8: a fixed cadence
             next_at = max(next_at + self.iv, time.time())
             n += 1
+            if self.follow:
+                why = self.follow_ends()
+                if why:
+                    out("%s watch follower ends: %s" % (hhmm(), why))
+                    return 0
             events = self.one_sweep()
             self.housekeep_round()
             if events and not self.follow:
@@ -1273,6 +1277,18 @@ class Engine:
         except ValueError:
             return DEFAULT_MAX
 
+    def follow_ends(self):
+        """Why this follower must end now, or "": a newer watch took the status file (its pid is neither ours nor
+        the parent's that started us), or the main manager's lock names no live pid."""
+        pid = self.load_status().get("pid")
+        parent = os.environ.get("AGENT_WATCH_PARENT", "")
+        if isinstance(pid, int) and pid != os.getpid() and str(pid) != parent:
+            return "a newer watch runs (pid %d)" % pid
+        lock = (read_text(os.path.join(self.ctx.gitdir, "agent_main.lock")) or "").split()
+        if not lock or not lock[0].isdigit() or not pid_alive(int(lock[0])):
+            return "the main manager is gone"
+        return ""
+
     def start_follower(self):
         """The watch of the main manager (no AGENT_ROLE, a live main-manager lock) leaves one detached
         `agent_watch.py --all --follow` before it exits. It carries stages, stalls and the housekeep timer and logs its
@@ -1287,6 +1303,7 @@ class Engine:
                 return
             env = dict(os.environ)
             env["AGENT_WATCH_INTERVAL_S"] = fmt_num(self.iv)
+            env["AGENT_WATCH_PARENT"] = str(os.getpid())
             log = open(os.path.join(self.ctx.gitdir, "agent_watch_follow.log"), "a", encoding="utf-8")
             log.write("%s watch follower: started after a signal of pid %d\n" % (now_text(), os.getpid()))
             log.flush()

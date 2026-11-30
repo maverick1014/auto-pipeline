@@ -12,7 +12,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from test_agent_watch import AllCase  # noqa: E402
-from watchhelp import ENV, dead_pid  # noqa: E402
+from watchhelp import ENV, STILL, dead_pid  # noqa: E402
+import subprocess  # noqa: E402
 
 
 def two(*lines):
@@ -120,6 +121,18 @@ class TestALivePaneKeepsTheTask(AllCase):
         self.assertIn("alpha not watched: ", text)
 
 
+class TestRemoteEarlierLinesStillWake(AllCase):
+    """fix order 2: with several new wake lines on the remote path, only a lone answered line stays quiet"""
+
+    def test_a_remote_done_before_an_answered_question_is_signalled(self):
+        self.task("alpha", env=ENV)
+        self.on_task_read("alpha", {2: two("DONE FAIL alpha: red", "QUESTION: port?", "ANSWER: 8080 | 2026-11-30 10:00")})
+        text = self.text(self.run_all(max_sweeps="4"))
+        self.assertTrue(self.watch_lines(text), text)
+        self.assertIn("WATCH SIGNAL alpha: ", self.one_watch(text))
+        self.assertIn("+1 earlier new wake line: read agent_state.txt", text)
+
+
 class TestTheFollower(AllCase):
     """W1 (idea 52): the watch of the main manager leaves a follower that keeps the board moving"""
 
@@ -174,6 +187,57 @@ class TestTheFollower(AllCase):
         self.assertEqual(self.status()["tasks"]["alpha"]["signals"], 1)         # the reported position stays
         second = self.text(self.run_all(real=True, env={"AGENT_WATCH_FOLLOW_MAX": "0"}))
         self.assertEqual(self.one_watch(second), "WATCH SIGNAL alpha: DONE PASS alpha second")   # never missed
+
+    def follower(self, **env):
+        run_env = {"AGENT_WATCH_INTERVAL_S": "0.2"}
+        run_env.update(env)
+        return subprocess.run([sys.executable, os.path.join(self.repo.plugin_bin, "agent_watch.py"), "--all",
+                               "--follow", "--max", "12"], cwd=self.repo.dir, env=self.repo._env(run_env),
+                              capture_output=True, text=True, timeout=60)
+
+    def test_a_lost_only_the_follower_logged_is_signalled_by_the_next_watch(self):
+        self.lock()
+        self.task("alpha")
+        self.on_task_read("alpha", {2: "DONE PASS alpha"})
+        self.exited("term_alpha", from_read=6)
+        env = {"AGENT_WATCH_FOLLOW_MAX": "8", "AGENT_WATCH_INTERVAL_S": "0.2"}
+        self.run_all(real=True, env=env)
+        log = self.wait_log("WATCH MAX all")
+        self.assertIn("WATCH LOST alpha", log)
+        self.assertEqual(self.status()["tasks"]["alpha"]["lost"], [])
+        self.reset_reads("term_alpha")
+        self.exited("term_alpha", from_read=1)
+        second = self.text(self.run_all(real=True, env={"AGENT_WATCH_FOLLOW_MAX": "0"}))
+        self.assertTrue([l for l in self.watch_lines(second) if l.startswith("WATCH LOST alpha")], second)
+
+    def test_a_stall_only_the_follower_logged_is_signalled_by_the_next_watch(self):
+        self.lock()
+        self.task("alpha", frames=[STILL])
+        self.on_task_read("alpha", {2: two("DONE PASS alpha", "TELL 1234abcd [Opus 5.5 xhigh] | 2026-11-30 10:00")})
+        env = {"AGENT_WATCH_FOLLOW_MAX": "8", "AGENT_WATCH_INTERVAL_S": "0.2"}
+        self.run_all(real=True, env=env)
+        log = self.wait_log("WATCH MAX all")
+        self.assertIn("WATCH STALL alpha", log)
+        self.assertEqual(self.status()["tasks"]["alpha"]["stall"], "")
+        second = self.text(self.run_all(real=True, env={"AGENT_WATCH_FOLLOW_MAX": "0"}, max_sweeps="8"))
+        self.assertTrue([l for l in self.watch_lines(second) if l.startswith("WATCH STALL alpha")], second)
+
+    def test_a_follower_ends_when_a_newer_watch_took_the_status_file(self):
+        self.lock()
+        self.task("alpha")
+        body = ('[ "$1" = "3" ] && python3 -c "import json;p=%r;d=json.load(open(p));d[\'pid\']=%d;'
+                'json.dump(d,open(p,\'w\'))"\n' % (self.status_path, os.getpid()))
+        self.hook("term_alpha", body)
+        r = self.follower()
+        self.assertNotIn("WATCH MAX all", r.stdout + r.stderr)
+        self.assertIn("follower ends", r.stdout)
+
+    def test_a_follower_ends_when_the_main_manager_is_gone(self):
+        self.write(self.repo.path(".git", "agent_main.lock"), "%d 2026-11-30 10:00 - -\n" % dead_pid())
+        self.task("alpha")
+        r = self.follower()
+        self.assertNotIn("WATCH MAX all", r.stdout + r.stderr)
+        self.assertIn("follower ends", r.stdout)
 
 
 if __name__ == "__main__":
