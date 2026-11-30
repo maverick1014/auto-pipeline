@@ -256,6 +256,8 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
         cmd += ["--time", when]
     if question:
         cmd += ["--question", question]
+    cmd += ["--with-id", "1"]
+    verify_owner.prompt = ""
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True, stdin=subprocess.DEVNULL)
@@ -265,9 +267,55 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     if code != 0:
         why = " ".join(out.split()) or "exit %d" % code
         raise Refuse("%s%s" % (prefix, why[:300]))
+    ids = [l[8:].strip() for l in out.split("\n") if l.startswith("prompt: ")]
+    verify_owner.prompt = ids[0] if ids else ""
     first = out.split("\n", 1)[0]
     m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", first)
     return m.group(1) if m else ""
+
+
+def claim_approval(ctx, prefix, command, task, quote, typed, means, question=None, block=None, dry=False):
+    """approval-verify A1-A3: after a verify that accepts, tie the owner prompt to this one action.
+    Key: the prompt record verify matched (verify_owner.prompt, session and time or uuid; when verify gave none,
+    the quote and typed minute stand in) plus the normalised question. Value: (command, task, means, block).
+    The same value again is allowed; another is refused with one line naming the first use. dry: check only, write
+    nothing. The load and save run under a file lock."""
+    gd = common_dir(ctx["root"])
+    if not gd:
+        return
+    import agent_owner_order as oo
+    norm = oo.normalise
+    pid = getattr(verify_owner, "prompt", "") or ""
+    who = ("record " + pid) if pid else "%s @ %s" % (norm(quote), typed or "-")
+    key = "%s\n%s" % (who, norm(question or ""))
+    value = {"command": command, "task": norm(task) or "-", "means": norm(means), "block": norm(block or "")}
+    path = os.path.join(gd, "agent_owner_claims.json")
+    import fcntl
+    with open(path + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = {}
+        if os.path.exists(path):         # a damaged file is never read as {} and written over: fail closed
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if not isinstance(data, dict):
+                    raise ValueError("not an object")
+            except (OSError, ValueError):
+                raise Refuse("%sthe claim record %s is damaged; nothing written, repair or remove it" % (prefix, path))
+        first = data.get(key)
+        if isinstance(first, dict):
+            if all(norm(first.get(k)) == value[k] for k in ("task", "means", "block")):
+                return
+            what = first.get("task", "-") + (" " + first["block"] if first.get("block") else "")
+            raise Refuse("%sthis owner prompt (typed %s) was already used for %s on %s (means: %s) at %s; "
+                         "he must say a new yes, with its own question, for this one" % (
+                             prefix, typed or "-", first.get("command", "?"), what,
+                             first.get("means", "?"), first.get("at", "?")))
+        if dry:
+            return
+        value["at"] = ctx["now"]
+        data[key] = value
+        save_json(path, data)
 
 
 def approval_values(cmd, quote, means, question):
@@ -376,6 +424,7 @@ def cmd_owner_words(ctx, a):
     relayed = relay_value("todo add", relayed)
     typed = verify_owner(ctx, quote, when or None, "todo add: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means, question)
     store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader)
 
 
@@ -420,6 +469,7 @@ def cmd_todo_target(ctx, a):
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question)
     at = field_index(f, "target")
     if at >= 0:
         f[at] = "target production"
@@ -570,6 +620,7 @@ def cmd_todo_checks(ctx, a):
         relayed = relay_value("todo checks", opts.get("--relayed-from"))
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
                              question, relayed, leader)
+        claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means, question, block)
         new = [b for b in old if b != block]
         at = field_index(f, "checks")
         removed = "removed %s %s" % (block, ctx["now"])
@@ -730,6 +781,8 @@ def cmd_check(ctx, a):
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
                              "check: owner order not verified, nothing written: ", (opts.get("--question") or "").strip() or None,
                              relay_value("check", opts.get("--relayed-from")), leader)
+        claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x, dry=True)
+        sign_claim = lambda: claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x)
         opts["--evidence"] = opts["--evidence"].replace("@TYPED@", typed or "-")
     import agent_state
     sha = commit_of(ctx["state"], opts.get("--commit"))
@@ -744,6 +797,8 @@ def cmd_check(ctx, a):
         raise Refuse("check: %s" % e)
     finally:
         sys.stdout = saved
+    if sign_pass:
+        sign_claim()
     print("check: %s %s %s (by %s)" % (task, block, verdict, opts["--by"].strip()))
 
 
@@ -1488,6 +1543,7 @@ def cmd_model_ok(ctx, a):
     if changed and (not typed or typed < changed):
         raise Refuse("model ok: the owner's words were typed %s, older than the model change seen at %s: ask him "
                      "again after the change (--time picks the prompt); nothing written" % (typed or "at an unknown time", changed))
+    claim_approval(ctx, "model ok: ", "model ok", "-", quote, typed, means, question)
     agent_model.record_ok(gd, sid, cur, quote, means, question, typed)
     print("MODEL OK %s" % cur)
 

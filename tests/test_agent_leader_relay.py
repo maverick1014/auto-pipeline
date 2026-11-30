@@ -927,14 +927,19 @@ class TestApprovalCommands(ApprovalCase):
         self.assertNotIn("CHECK t PR REVIEW", self.state())
 
     def test_the_gate_prints_where_the_words_were_verified(self):
+        # approval-verify A3: one prompt, one action: the two actions rest on two prompts of his
+        sign = "sign task t9 and merge it when the checks pass"
+        dt2 = ago(20)
+        self.write([assistant(QUESTION, ago(31)), leader(PRIVATE + ". " + QUOTE, self.dt), leader(sign, dt2)])
         self.ok("todo", "checks", "t", "UI CHECK,OWNER SIGN")
         self.ok("todo", "checks", "t", "--remove", "UI CHECK", *self.relay(), "--means", "leave out UI CHECK for t")
-        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", *self.relay(), "--means", "sign t")
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", *self.relay(sign, when=minute(dt2)),
+                "--means", "sign t")
         out = self.gate().stdout.splitlines()
         self.assertIn('OWNER WORDS skip UI CHECK: "%s" (typed %s) read as: leave out UI CHECK for t | '
                       'relayed by Leader: %s' % (QUOTE, self.when, self.file), out)
         self.assertIn('OWNER WORDS OWNER SIGN: "%s" (typed %s) read as: sign t | relayed by Leader: %s'
-                      % (QUOTE, self.when, self.file), out)
+                      % (sign, minute(dt2), self.file), out)
 
     def test_the_record_holds_the_quote_only(self):
         self.add_p(*self.relay(), "--means", "publish p to production")

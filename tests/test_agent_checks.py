@@ -1840,6 +1840,217 @@ class TestTodoTarget(ApprovalCase):
 
 
 @only_own
+class TestApprovalReuse(ApprovalCase):
+    """approval-verify A1-A5 (requirements/approval-verify.md): one verified quote, one action."""
+
+    YES = "the footer one can go live"
+
+    def claims(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        path = os.path.join(gd, "agent_owner_claims.json")
+        if not os.path.exists(path):
+            return {}
+        with open(path) as fh:
+            return json.load(fh)
+
+    def target(self, task="t", means="publish t to production", quote=None):
+        return self.af("todo", "target", task, "production", "--owner-quote", quote or self.YES, "--means", means)
+
+    def refused_reuse(self, r, command, task, means):
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn("already used for %s on %s (means: %s)" % (command, task, means), r.stderr)
+        self.assertIn("typed 2026-11-26 08:40", r.stderr)
+
+    def test_a1_the_first_use_is_recorded(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        (key, rec), = self.claims().items()
+        self.assertIn(self.YES, key)         # a verify that prints no prompt id: the quote and typed minute stand in
+        self.assertEqual((rec["command"], rec["task"], rec["means"]), ("todo target", "t", "publish t to production"))
+
+    def test_a2_the_same_task_and_means_again_is_allowed(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish  t to   production")
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_a3_another_task_is_refused_and_names_the_first_use(self):
+        self.ok("todo", "add", "u", "small", "another", "10")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        before = self.todo()
+        r = self.af("todo", "target", "u", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        self.refused_reuse(r, "todo target", "t", "publish t to production")
+        self.assertEqual(self.todo(), before)
+        self.assertNotIn("u", self.words())
+
+    def test_a3_another_means_is_refused(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        r = self.target(means="publish t and the release notes to production")
+        self.refused_reuse(r, "todo target", "t", "publish t to production")
+
+    def test_a3_a_different_prompt_time_or_quote_is_another_key(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        self.ok("todo", "add", "u", "small", "another", "10")
+        self.ok("todo", "target", "u", "production", "--owner-quote", "the other one can go live too",
+                "--means", "publish u to production")
+        self.assertEqual(len(self.claims()), 2)
+
+    def test_a4_every_first_use_command_refuses_a_reuse(self):
+        self.ok("todo", "add", "u", "small", "another", "10")
+        self.ok("todo", "checks", "t", "UI CHECK")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        for args in (("check", "u", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", self.YES, "--means", "merge u"),
+                     ("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", self.YES, "--means", "leave out UI CHECK"),
+                     ("todo", "add", "v", "small", "x", "10", "--target", "production", "--owner-quote", self.YES,
+                      "--means", "publish v")):
+            with self.subTest(args=args):
+                before = (self.todo(), self.state())
+                r = self.af(*args)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("already used for todo target on t", r.stderr)
+                self.assertEqual((self.todo(), self.state()), before)
+
+    def test_a4_owner_sign_same_task_same_means_twice_and_the_gate_does_not_claim(self):
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", self.YES, "--means", "merge t")
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", self.YES, "--means", "merge t")
+        self.assertEqual(len(self.claims()), 1)
+        self.gate()
+        self.gate()
+        self.assertEqual(len(self.claims()), 1)
+        (rec,) = self.claims().values()
+        self.assertEqual((rec["command"], rec["task"], rec["means"]), ("check OWNER SIGN", "t", "merge t"))
+
+    def test_a3_a_refused_verify_claims_nothing(self):
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho 'not found'\nexit 1\n")
+        self.assertEqual(self.target().returncode, 1)
+        self.assertEqual(self.claims(), {})
+
+    def test_a1_a_verify_without_a_typed_minute_still_claims(self):
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho verified\nexit 0\n")
+        self.ok("todo", "add", "u", "small", "another", "10")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        r = self.af("todo", "target", "u", "production", "--owner-quote", self.YES, "--means", "publish u to production")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo target on t", r.stderr)
+
+
+@only_own
+class TestApprovalPromptKey(ApprovalCase):
+    """approval-verify fix order 1-3: the claim is keyed by the prompt record (+ the question), not the quote."""
+
+    Q1 = "1. Publish the footer fix straight to production? A. yes B. wait"
+    Q2 = "2. Publish the header fix straight to production? A. yes B. wait"
+
+    def stub(self, pid="p1"):
+        idf = os.path.join(self.repo.base, "prompt.id")
+        with open(idf, "w") as fh:
+            fh.write(pid)
+        self.repo.write_bin_script("agent-owner-order.sh",
+            "#!/usr/bin/env bash\necho 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
+            "echo 'match: \"x\"'\nfor a in \"$@\"; do [ \"$a\" = --with-id ] && echo \"prompt: $(cat %s)\"; done\nexit 0\n" % idf)
+
+    def claims(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        path = os.path.join(gd, "agent_owner_claims.json")
+        if not os.path.exists(path):
+            return {}
+        with open(path) as fh:
+            return json.load(fh)
+
+    def setUp(self):
+        super().setUp()
+        self.stub()
+        self.ok("todo", "add", "u", "small", "another", "10")
+
+    def target(self, task, quote="1A 2A", question=None, means=None):
+        args = ["todo", "target", task, "production", "--owner-quote", quote, "--means", means or "publish %s" % task]
+        if question:
+            args += ["--question", question]
+        return self.af(*args)
+
+    def test_two_numbered_questions_of_one_prompt_are_two_passes(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "1A 2A", "--question", self.Q1, "--means", "publish t")
+        self.ok("todo", "target", "u", "production", "--owner-quote", "1A 2A", "--question", self.Q2, "--means", "publish u")
+        self.assertEqual(len(self.claims()), 2)
+
+    def test_the_same_question_for_another_task_is_refused(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "1A 2A", "--question", self.Q1, "--means", "publish t")
+        r = self.target("u", question=self.Q1)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo target on t", r.stderr)
+
+    def test_a_substring_of_a_used_prompt_for_another_task_needs_a_new_question(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "publish the footer one and the header one",
+                "--means", "publish t")
+        r = self.target("u", quote="the header one")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo target on t", r.stderr)
+
+    def test_the_question_is_compared_normalised(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "1A 2A", "--question", self.Q1, "--means", "publish t")
+        r = self.target("u", question="  " + self.Q1.replace(" ", "   ") + " ")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    def test_another_prompt_is_another_key(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "the footer one can go live", "--means", "publish t")
+        self.stub("p2")
+        self.ok("todo", "target", "u", "production", "--owner-quote", "the footer one can go live", "--means", "publish u")
+        self.assertEqual(len(self.claims()), 2)
+
+    def test_a_second_remove_of_another_block_with_the_same_prompt_is_refused(self):
+        self.ok("todo", "checks", "t", "UI CHECK,DATA CHECK")
+        self.ok("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", "leave both out", "--means", "leave out a block of t")
+        before = self.todo()
+        r = self.af("todo", "checks", "t", "--remove", "DATA CHECK", "--owner-quote", "leave both out",
+                    "--means", "leave out a block of t")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo checks on t", r.stderr)
+        self.assertEqual(self.todo(), before)
+        again = self.af("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", "leave both out",
+                        "--means", "leave out a block of t")
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)          # the same block again: allowed
+
+    def test_the_claim_text_is_nfc_normalised(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "1A 2A", "--question", "caf\u00e9 ok? 1", "--means", "publish t")
+        r = self.target("u", question="cafe\u0301 ok? 1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    def test_a_late_refusal_burns_no_claim(self):
+        self.ok("todo", "checks", "t", "OWNER SIGN")
+        r = self.af("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes merge", "--means", "merge t",
+                    "--commit", "deadbeefdead")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(self.claims(), {})
+        self.ok("check", "u", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes merge", "--means", "merge u")
+
+    def test_two_runs_at_once_keep_both_claims(self):
+        # two real processes (the case flock must handle); never threads: run_py changes the process cwd and env
+        procs = [self.repo.popen("agent-file.sh", "todo", "target", t, "production", "--owner-quote", "q" + t,
+                                 "--means", "publish " + t, "--question", "k" + t) for t in ("t", "u")]
+        codes = []
+        for pr in procs:
+            pr.communicate()
+            codes.append(pr.returncode)
+        self.assertEqual(codes, [0, 0])
+        self.assertEqual(len(self.claims()), 2)
+
+    def test_a_damaged_claim_file_is_not_overwritten(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        path = os.path.join(gd, "agent_owner_claims.json")
+        for bad in ("{not json", "[1, 2]"):
+            with self.subTest(bad=bad):
+                with open(path, "w") as fh:
+                    fh.write(bad)
+                before = self.todo()
+                r = self.target("t", question=self.Q1)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+                self.assertIn("agent_owner_claims.json is damaged", r.stderr)
+                with open(path) as fh:
+                    self.assertEqual(fh.read(), bad)
+                self.assertEqual(self.todo(), before)
+
+
+@only_own
 class TestRelayedFrom(ApprovalCase):
     """R3: a relayed owner order is verified where he typed it (the sender's repo) and the record says so."""
 
