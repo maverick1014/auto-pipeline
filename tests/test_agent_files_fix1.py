@@ -223,6 +223,39 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
             with self.subTest(env=env), mock.patch.dict(os.environ, env):
                 self.assertEqual(agent_share.timeout_s(), want)
 
+    def test_the_network_calls_pass_the_overridden_timeout_on(self):
+        # no wall time: the timeout each network call hands to the process call is 1 s x mult, not the 15 s default
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import agent_share
+        from unittest import mock
+        seen = []
+
+        class FakePopen:
+            pid, returncode = 1, 0
+
+            def __init__(self, *a, **k):
+                pass
+
+            def communicate(self, timeout=None):
+                seen.append(("net", timeout))
+                return b"", b""
+
+        def fake_run(*a, **k):
+            if k.get("timeout") is not None:   # other helpers (git rev-parse ...) run without a limit of their own
+                seen.append(("run_bytes", k["timeout"]))
+            return subprocess.CompletedProcess(a, 0, b"", b"")
+
+        root = os.path.join(self.repo.base, "no_such_marker_root")
+        os.makedirs(root, exist_ok=True)
+        with mock.patch.dict(os.environ, {"AGENT_TESTING": "1", "AGENT_SHARE_TIMEOUT": "1"}), \
+                mock.patch.dict(agent_share._NET, {"down": False, "said": False}), \
+                mock.patch.object(agent_share.subprocess, "Popen", FakePopen), \
+                mock.patch.object(agent_share.subprocess, "run", fake_run):
+            agent_share.net(root, "fetch", "origin")
+            agent_share.net(root, "push", "origin", mult=3)
+            agent_share.run_bytes(root, "show", "HEAD")
+        self.assertEqual(seen, [("net", 1), ("net", 3), ("run_bytes", 1)])
+
     def test_one_timeout_then_the_network_is_skipped(self):
         # the proof does not depend on how fast the machine is (it was a 5 s wall limit): the hanging remote is
         # called exactly once by the first command (one timeout, not two), and not at all by the second
