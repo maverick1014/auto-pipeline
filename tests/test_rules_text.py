@@ -4256,3 +4256,26 @@ class TestWhereALessonGoes(unittest.TestCase):
         # FIX ORDER 1 (b)
         line = next(l for l in read("GLOSSARY.md").splitlines() if l.startswith("**Requirement doc**:"))
         self.assertIn("the doc the owner approves before the flow starts, unless it only writes down his words (R1)", line)
+
+
+class TestUserGuide(unittest.TestCase):
+    """user-guide (owner 2026-11-30): guide/ holds the pages for users; the skill ships the same English page."""
+
+    def test_the_skill_reference_is_the_guide_page(self):
+        self.assertEqual(read("guide", "agent-flow.html"), read("skills", "flow-diagram", "reference.html"))
+
+    def test_the_page_is_english(self):
+        import re
+        self.assertIsNone(re.search(r"[一-鿿]", read("guide", "agent-flow.html")))
+        self.assertIn("<title>Agent flow</title>", read("guide", "agent-flow.html"))
+
+    def test_r3_names_guide_and_the_readme_points_to_it(self):
+        self.assertIn("`guide/` holds the pages for users", part(read("rules", "files.md"), "R3. ", "R4. "))
+        self.assertIn("guide/agent-flow.html", read("README.md"))
+        self.assertIn("guide/README.md", read("README.md"))
+
+    def test_the_page_declares_utf8(self):
+        text = read("guide", "agent-flow.html")
+        self.assertTrue(text.lstrip().lower().startswith("<!doctype html>"))
+        self.assertIn('<meta charset="utf-8">', text.split("<title>")[0])
+        self.assertIn("</body>", text)
