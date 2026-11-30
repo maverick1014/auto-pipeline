@@ -78,6 +78,16 @@ class TestExamples(HookCase):
         self.assertEqual((c.returncode, c.stdout.strip()), (0, "MODEL OK sonnet-5.5 medium"))
         self.assertEqual(self.check("haiku-5", "medium").returncode, 1)     # the record is for that model only
 
+    def test_approval_verify_a3_the_same_quote_for_another_means_is_refused(self):
+        self.prompt(OPUS)
+        self.prompt(SONNET)
+        self.assertEqual(self.ok().returncode, 0)
+        self.assertEqual(self.ok().returncode, 0)                  # same task (-) and means again: allowed
+        r = self.repo.run("agent-file.sh", "model", "ok", "--owner-quote", "intended, for usage reasons",
+                          "--means", "something else", env={"CLAUDE_CODE_SESSION_ID": "s1"})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for model ok on - (means: the owner confirms the model change)", r.stderr)
+
     def test_an_unverified_quote_stores_nothing(self):
         self.prompt(OPUS)
         self.prompt(SONNET)

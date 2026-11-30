@@ -222,6 +222,29 @@ def command_args(obj, has_result, text):
     return found["command-args"] if len(found) == 3 else None
 
 
+def queued_prompt(obj):
+    """The words of a message the owner typed while the session was mid-turn (approval-verify B6), else None.
+
+    Only the record Claude Code writes for it counts: type "attachment", attachment type "queued_command",
+    commandMode "prompt", origin kind "human", humanTurn true, not a sidechain. The prompt field is read; the
+    rendered reminder text and queue-operation lines never are."""
+    if obj.get("type") != "attachment" or flag(obj, "isSidechain"):
+        return None
+    att = obj.get("attachment")
+    if not isinstance(att, dict) or att.get("type") != "queued_command" or att.get("commandMode") != "prompt":
+        return None
+    origin = att.get("origin")
+    if not (isinstance(origin, dict) and origin.get("kind") == "human") or att.get("humanTurn") is not True:
+        return None
+    prompt = att.get("prompt")
+    if isinstance(prompt, str):
+        return prompt
+    if isinstance(prompt, list):
+        return "\n".join(i["text"] for i in prompt
+                         if isinstance(i, dict) and i.get("type") == "text" and isinstance(i.get("text"), str))
+    return None
+
+
 def agent_typed(cut_raw):
     for line in cut_raw.split("\n"):
         if line.strip():
@@ -357,14 +380,20 @@ def search(repo, quote, hours, whole=False, question=None):
                     obj = json.loads(raw)
                 except Exception:
                     continue
-                if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant"):
+                if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant", "attachment"):
                     continue
-                text, results, has_result = content_parts(obj.get("message"))
+                queued = queued_prompt(obj) if obj.get("type") == "attachment" else None
+                if obj.get("type") == "attachment" and queued is None:
+                    continue
+                if queued is not None:
+                    text, results, has_result = queued, "", False
+                else:
+                    text, results, has_result = content_parts(obj.get("message"))
                 before = ""
-                args = command_args(obj, has_result, text)
+                args = None if queued is not None else command_args(obj, has_result, text)
                 if obj.get("type") == "assistant":
                     pending.append(text)
-                elif args is not None or base_kind(obj, has_result) is None:
+                elif queued is not None or args is not None or base_kind(obj, has_result) is None:
                     before = "\n".join(pending)
                     pending = []
                 epoch = parse_ts(obj.get("timestamp") or "")
@@ -373,7 +402,7 @@ def search(repo, quote, hours, whole=False, question=None):
                 full = normalise(text + "\n" + results)
                 if find_quote(full, quote) < 0:
                     continue
-                kind = None if args is not None else base_kind(obj, has_result)
+                kind = None if (args is not None or queued is not None) else base_kind(obj, has_result)
                 snip_text = full
                 prompt = text if args is None else args
                 if args is not None and find_quote(normalise(args), quote) < 0:

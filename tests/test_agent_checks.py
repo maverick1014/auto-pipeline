@@ -1828,6 +1828,101 @@ class TestTodoTarget(ApprovalCase):
 
 
 @only_own
+class TestApprovalReuse(ApprovalCase):
+    """approval-verify A1-A5 (requirements/approval-verify.md): one verified quote, one action."""
+
+    YES = "the footer one can go live"
+
+    def claims(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        path = os.path.join(gd, "agent_owner_claims.json")
+        if not os.path.exists(path):
+            return {}
+        with open(path) as fh:
+            return json.load(fh)
+
+    def target(self, task="t", means="publish t to production", quote=None):
+        return self.af("todo", "target", task, "production", "--owner-quote", quote or self.YES, "--means", means)
+
+    def refused_reuse(self, r, command, task, means):
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn("already used for %s on %s (means: %s)" % (command, task, means), r.stderr)
+        self.assertIn("typed 2026-11-26 08:40", r.stderr)
+
+    def test_a1_the_first_use_is_recorded(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        (key, rec), = self.claims().items()
+        self.assertIn(self.YES, key)
+        self.assertIn("2026-11-26 08:40", key)
+        self.assertEqual((rec["command"], rec["task"], rec["means"]), ("todo target", "t", "publish t to production"))
+
+    def test_a2_the_same_task_and_means_again_is_allowed(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish  t to   production")
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_a3_another_task_is_refused_and_names_the_first_use(self):
+        self.ok("todo", "add", "u", "small", "another", "10")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        before = self.todo()
+        r = self.af("todo", "target", "u", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        self.refused_reuse(r, "todo target", "t", "publish t to production")
+        self.assertEqual(self.todo(), before)
+        self.assertNotIn("u", self.words())
+
+    def test_a3_another_means_is_refused(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        r = self.target(means="publish t and the release notes to production")
+        self.refused_reuse(r, "todo target", "t", "publish t to production")
+
+    def test_a3_a_different_prompt_time_or_quote_is_another_key(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        self.ok("todo", "add", "u", "small", "another", "10")
+        self.ok("todo", "target", "u", "production", "--owner-quote", "the other one can go live too",
+                "--means", "publish u to production")
+        self.assertEqual(len(self.claims()), 2)
+
+    def test_a4_every_first_use_command_refuses_a_reuse(self):
+        self.ok("todo", "add", "u", "small", "another", "10")
+        self.ok("todo", "checks", "t", "UI CHECK")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        for args in (("check", "u", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", self.YES, "--means", "merge u"),
+                     ("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", self.YES, "--means", "leave out UI CHECK"),
+                     ("todo", "add", "v", "small", "x", "10", "--target", "production", "--owner-quote", self.YES,
+                      "--means", "publish v")):
+            with self.subTest(args=args):
+                before = (self.todo(), self.state())
+                r = self.af(*args)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("already used for todo target on t", r.stderr)
+                self.assertEqual((self.todo(), self.state()), before)
+
+    def test_a4_owner_sign_same_task_same_means_twice_and_the_gate_does_not_claim(self):
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", self.YES, "--means", "merge t")
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", self.YES, "--means", "merge t")
+        self.assertEqual(len(self.claims()), 1)
+        self.gate()
+        self.gate()
+        self.assertEqual(len(self.claims()), 1)
+        (rec,) = self.claims().values()
+        self.assertEqual((rec["command"], rec["task"], rec["means"]), ("check OWNER SIGN", "t", "merge t"))
+
+    def test_a3_a_refused_verify_claims_nothing(self):
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho 'not found'\nexit 1\n")
+        self.assertEqual(self.target().returncode, 1)
+        self.assertEqual(self.claims(), {})
+
+    def test_a1_a_verify_without_a_typed_minute_still_claims(self):
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho verified\nexit 0\n")
+        self.ok("todo", "add", "u", "small", "another", "10")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
+        r = self.af("todo", "target", "u", "production", "--owner-quote", self.YES, "--means", "publish u to production")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo target on t", r.stderr)
+
+
+@only_own
 class TestRelayedFrom(ApprovalCase):
     """R3: a relayed owner order is verified where he typed it (the sender's repo) and the record says so."""
 

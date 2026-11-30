@@ -260,6 +260,30 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     return m.group(1) if m else ""
 
 
+def claim_approval(ctx, prefix, command, task, quote, typed, means):
+    """approval-verify A1-A3: after a verify that accepts, tie the owner prompt (quote, typed minute) to this one
+    action (command, task, means). The same task and means again is allowed; another task or means is refused with
+    one line naming the first use. Nothing is written by the caller before this returns."""
+    gd = common_dir(ctx["root"])
+    if not gd:
+        return
+    norm = lambda t: " ".join((t or "").split())
+    key = "%s\n%s" % (norm(quote), typed or "-")
+    task, means = norm(task) or "-", norm(means)
+    path = os.path.join(gd, "agent_owner_claims.json")
+    data = load_json(path)
+    first = data.get(key)
+    if isinstance(first, dict):
+        if norm(first.get("task")) == task and norm(first.get("means")) == means:
+            return
+        raise Refuse("%sthis owner prompt (typed %s) was already used for %s on %s (means: %s) at %s; "
+                     "he must say a new yes for this one" % (
+                         prefix, typed or "-", first.get("command", "?"), first.get("task", "-"),
+                         first.get("means", "?"), first.get("at", "?")))
+    data[key] = {"command": command, "task": task, "means": means, "at": ctx["now"]}
+    save_json(path, data)
+
+
 def approval_values(cmd, quote, means, question):
     """The common approval options (section 53 A3): --owner-quote Q --means M [--question X]. -> (Q, M, X)."""
     quote, means = (quote or "").strip(), (means or "").strip()
@@ -366,6 +390,7 @@ def cmd_owner_words(ctx, a):
     relayed = relay_value("todo add", relayed)
     typed = verify_owner(ctx, quote, when or None, "todo add: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means)
     store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader)
 
 
@@ -410,6 +435,7 @@ def cmd_todo_target(ctx, a):
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means)
     at = field_index(f, "target")
     if at >= 0:
         f[at] = "target production"
@@ -560,6 +586,7 @@ def cmd_todo_checks(ctx, a):
         relayed = relay_value("todo checks", opts.get("--relayed-from"))
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
                              question, relayed, leader)
+        claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means)
         new = [b for b in old if b != block]
         at = field_index(f, "checks")
         removed = "removed %s %s" % (block, ctx["now"])
@@ -720,6 +747,7 @@ def cmd_check(ctx, a):
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
                              "check: owner order not verified, nothing written: ", (opts.get("--question") or "").strip() or None,
                              relay_value("check", opts.get("--relayed-from")), leader)
+        claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m)
         opts["--evidence"] = opts["--evidence"].replace("@TYPED@", typed or "-")
     import agent_state
     sha = commit_of(ctx["state"], opts.get("--commit"))
@@ -1466,6 +1494,7 @@ def cmd_model_ok(ctx, a):
         raise Refuse("model ok: your model is not known yet (the hook has not seen it); nothing written")
     typed = verify_owner(ctx, quote, opts.get("--time"), "model ok: owner words not verified, nothing written: ",
                          question)
+    claim_approval(ctx, "model ok: ", "model ok", "-", quote, typed, means)
     gd = common_dir(ctx["root"])
     if not gd:
         raise Refuse("model ok: not a git repo; nothing written")

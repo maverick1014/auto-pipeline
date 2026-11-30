@@ -233,6 +233,23 @@ class PromoteCase(ScriptCase):
                              "--means", "publish the working branch to production", *extra)
 
 
+class TestApprovalReusePromote(PromoteCase):
+    """approval-verify A3/A4: a quote verified for one action is not taken for another."""
+
+    def test_the_same_quote_for_another_means_is_refused_and_the_same_means_is_not(self):
+        self.green()
+        self.assertEqual(self.promote().returncode, 0)
+        self.assertEqual(self.promote().returncode, 0, "the same quote, task and means again")
+        r = self.pr("--owner-quote", "yes ship it to production", "--means", "something else entirely")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("refused: this owner prompt (typed 2026-11-26 08:40) was already used for promote on - "
+                      "(means: publish the working branch to production)", r.stdout)
+
+    def test_the_first_use_goes_on(self):
+        self.green()
+        self.assertEqual(self.promote().returncode, 0)
+
+
 class TestPromote(PromoteCase):
 
     def test_green_and_verified_goes_to_production(self):

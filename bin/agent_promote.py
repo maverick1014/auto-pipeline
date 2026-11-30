@@ -268,6 +268,13 @@ def sync(root, wb, prod):
 def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None):
     if not verify(root, quote, when, question, relayed, leader):
         return 1
+    import agent_checks
+    try:                       # approval-verify A1-A3: one verified quote, one action
+        agent_checks.claim_approval({"root": root, "now": agent_state.now_of(None)}, "", "promote", "-", quote,
+                                    verify.typed, means)
+    except agent_checks.Refuse as exc:
+        out("refused: %s" % exc)
+        return 1
     rec = {"quote": quote, "means": means, "typed": verify.typed, "question": question, "relayed_from": relayed,
            "relayed_by_leader": leader}
     out(words_line("publish " + wb, rec))
