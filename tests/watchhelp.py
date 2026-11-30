@@ -201,6 +201,9 @@ if verb == "terminal send" and os.path.isdir(echo):
     else:
         with open(os.path.join(echo, "buf"), "a") as fh:
             fh.write("\u276f " + (opt("--text") or "") + "\n")
+    hook = os.path.join(echo, "hook.sh")
+    if os.path.exists(hook):
+        subprocess.run(["bash", hook])
     out({"ok": True, "result": {}})
 out({"ok": True, "result": {}})
 '''
