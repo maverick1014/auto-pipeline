@@ -31,7 +31,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 WAKE = re.compile(r"^(\[[^\]]*\] )?(DONE (PASS|FAIL)|CLOSE CASE|QUESTION:|MOCK READY)")
-ANSWER = re.compile(r"^ *(\[[^\]]*\] +)?ANSWER:")
+ANSWER = re.compile(r"^ *(\[[^\]]*\] +)?(ANSWER:|ACK\b|[mM]ock yes\b)")
+OPEN_WAKE = re.compile(r"^(\[[^\]]*\] )?(MOCK READY|QUESTION:)")
 TELL_LINE = re.compile(r"^TELL [0-9a-f]{8} ")
 LOGIN_TEXTS = ("Please run /login", "OAuth token has expired", "Invalid API key", "API Error: 401")
 GONE_CODES = ("terminal_handle_stale", "terminal_not_found")
@@ -364,12 +365,20 @@ def list_terminals(env, path):
             and t.get("connected") is not False and (t.get("orphaned") is not True or t.get("connected") is True)]
 
 
+def record_live(rec):
+    """watch-tell W4 (idea 11): a LAUNCH record counts while its launcher's pid lives OR its pane lives (after a
+    main-manager restart the launcher is gone, the task manager pane is not)."""
+    if rec["pid"] and pid_alive(rec["pid"]):
+        return True
+    return bool(rec["pane"]) and not pane_gone(rec["env"], rec["pane"])
+
+
 def locate(ctx, target):
     """A3: ("", None) local, (env, None) remote, (None, why) not watched."""
     if os.path.isdir(target.path):
         return "", None
     recs = [r for r in launch_records(ctx, target.name)
-            if r["kind"] == "tm-pane" and r["env"] and r["pid"] and pid_alive(r["pid"])]
+            if r["kind"] == "tm-pane" and r["env"] and record_live(r)]
     env = recs[-1]["env"] if recs else target.machine
     if not env:
         return None, "folder not here and no machine known"
@@ -380,7 +389,7 @@ def resolve_tm(ctx, target, env, skip=()):
     """A4: the TM pane handle or None. Newest live tm-pane record, else the terminal list."""
     recs = [r for r in launch_records(ctx, target.name)
             if r["kind"] == "tm-pane" and r["env"] == (env or "") and r["pane"] and r["pane"] not in skip
-            and r["pid"] and pid_alive(r["pid"])]
+            and record_live(r)]
     if recs:
         return recs[-1]["pane"]
     terms = [t for t in list_terminals(env, target.path) if t["handle"] not in skip]
@@ -462,6 +471,25 @@ def scan_state(text):
             if w == 1:
                 w = 0
     return n, count, last, w, wakes
+
+
+def wake_answers(text):
+    """watch-tell W2: one flag per wake line (the order scan_state gives): True for a MOCK READY or QUESTION: line
+    that a later ANSWER:, ACK, mock yes or TELL line answers. A DONE line or CLOSE CASE is never answered this way."""
+    lines = text.split("\n")
+    count = len(lines) - (1 if lines and lines[-1] == "" else 0)
+    flags, open_i = [], []
+    for line in lines[:count]:
+        line = line.rstrip("\r")
+        if WAKE.match(line):
+            flags.append(False)
+            if OPEN_WAKE.match(line):
+                open_i.append(len(flags) - 1)
+        elif TELL_LINE.match(line) or ANSWER.match(line):
+            for i in open_i:
+                flags[i] = True
+            open_i = []
+    return flags
 
 
 STEP_STAGES = ["brief", "register", "mock", "tests", "workers", "verify", "push", "report"]
@@ -561,6 +589,7 @@ class Obs:
         self.last = self.stage = self.beat = self.since = ""
         self.started = False
         self.wakes = []
+        self.answered = []
         self.exited = False
 
 
@@ -588,8 +617,10 @@ class Task:
 
 
 class Engine:
-    def __init__(self, ctx, interval_s, interval_min, max_sweeps):
+    def __init__(self, ctx, interval_s, interval_min, max_sweeps, follow=False):
         self.ctx, self.iv, self.interval_min, self.max = ctx, interval_s, interval_min, max_sweeps
+        self.owns = False
+        self.follow = follow        # watch-tell W1: a follower logs its signals and goes on, it reports nothing
         self.tasks = {}
         self.saved = {}
         self.started = now_text()
@@ -618,6 +649,14 @@ class Engine:
             if t.stall_reason:
                 stall = t.stall_reason + "\n" + t.stall_screen
             old = self.saved.get(name) or {}
+            if self.follow:         # the follower never moves the reported position: the next watch signals its lines
+                # signals, last, stall, stall_file and lost stay as the reporting watch saved them
+                tasks[name] = dict(old, path=t.path, env=t.env, pane=t.pane, shell=t.shell, watched=t.watched,
+                                   why=t.why, confirmed=t.confirmed or old.get("confirmed") or "",
+                                   changed=t.changed or old.get("changed") or "")
+                tasks[name].setdefault("signals", None)
+                tasks[name].setdefault("last", None)
+                continue
             tasks[name] = {
                 "path": t.path, "env": t.env, "pane": t.pane, "shell": t.shell, "watched": t.watched,
                 "why": t.why,
@@ -633,6 +672,8 @@ class Engine:
         data = {"pid": os.getpid(), "started": self.started, "sweep": self.sweep_time,
                 "interval_min": self.interval_min, "tasks": tasks, "orphans": self.orphans,
                 "slots": list(self.slots)}
+        if self.follow and self.owns and self.load_status().get("pid") != os.getpid():
+            return          # a newer watch took the status file over: the follower writes nothing more
         self.dump_status(data)
 
     def dump_status(self, data):
@@ -821,6 +862,7 @@ class Engine:
             if text is None:
                 return Obs("exited", lines=lines) if exited else Obs("fail", "cannot read %s" % f, lines)
             o.fn, o.fl, o.last, o.w, o.wakes = scan_state(text)
+            o.answered = wake_answers(text)
             o.stage, o.beat, o.since = stage_of(text, t.name)
             body = [l for l in text.split("\n") if l.strip()]
             o.started = bool(body) and "tarted" in body[-1]
@@ -981,23 +1023,28 @@ class Engine:
             else:
                 t.stall_reason = ""
         # wake lines (B5, R12, R13)
-        fired, note = [], ""
+        fired, note, quiet = [], "", []
         if t.base is None or o.fn < t.base:
             t.base, t.last = o.fn, o.last
         elif o.fn > t.base:
             k = o.fn - t.base
             if o.wakes:
                 fired = o.wakes[t.base:o.fn]
+                quiet = (o.answered + [False] * len(o.wakes))[t.base:o.fn]
             else:
                 fired = [o.last]
+                quiet = [k == 1 and o.w == 0 and OPEN_WAKE.match(o.last) is not None]
                 if k > 1:
                     note = "+%d earlier new wake line%s: read agent_state.txt" % (k - 1, "" if k == 2 else "s")
             t.base, t.last = o.fn, o.last
         elif t.last is not None and o.last[:LAST_CUT] != t.last[:LAST_CUT]:
             fired = [o.last]
+            quiet = [o.w == 0 and OPEN_WAKE.match(o.last) is not None]
             t.last = o.last
         else:
             t.last = o.last
+        # watch-tell W2: a MOCK READY / QUESTION: line that a later line answered does not wake
+        fired = [l for l, q in zip(fired, quiet or [False] * len(fired)) if not q]
         for i, line in enumerate(fired):
             ev = list(o.lines[-15:])
             if note and i == len(fired) - 1:
@@ -1186,7 +1233,8 @@ class Engine:
     # ---- main loop
 
     def run(self):
-        self.replace_older()
+        if not self.follow:
+            self.replace_older()
         status = self.load_status()
         self.saved = {k: v for k, v in (status.get("tasks") or {}).items() if isinstance(v, dict)}
         if isinstance(status.get("slots"), list):
@@ -1197,6 +1245,7 @@ class Engine:
         urgent = any(t.urgent for t in self.tasks.values())
         self.sweep_time = now_text()
         self.write_status()
+        self.owns = True
         n = 0
         next_at = time.time() + self.iv
         while True:
@@ -1204,13 +1253,67 @@ class Engine:
                 time.sleep(max(0.0, next_at - time.time()))      # R8: a fixed cadence
             next_at = max(next_at + self.iv, time.time())
             n += 1
+            if self.follow:
+                why = self.follow_ends()
+                if why:
+                    out("%s watch follower ends: %s" % (hhmm(), why))
+                    return 0
             events = self.one_sweep()
             self.housekeep_round()
-            if events:
+            if events and not self.follow:
+                self.start_follower()
                 return 0
             if n >= self.max:
                 out("WATCH MAX all")
                 return 0
+
+    # ---- the follower (watch-tell W1, idea 52): the exit wakes the main manager; the board must not freeze until
+    # the watch is started again
+
+    def follow_max(self):
+        """Sweeps of a follower: AGENT_WATCH_FOLLOW_MAX (default 20; 0 = no follower; tests set it)."""
+        try:
+            return int(os.environ.get("AGENT_WATCH_FOLLOW_MAX") or DEFAULT_MAX)
+        except ValueError:
+            return DEFAULT_MAX
+
+    def follow_ends(self):
+        """Why this follower must end now, or "": a newer watch took the status file (its pid is neither ours nor
+        the parent's that started us), or the main manager's lock names no live pid."""
+        pid = self.load_status().get("pid")
+        parent = os.environ.get("AGENT_WATCH_PARENT", "")
+        if isinstance(pid, int) and pid != os.getpid() and str(pid) != parent:
+            return "a newer watch runs (pid %d)" % pid
+        lock = (read_text(os.path.join(self.ctx.gitdir, "agent_main.lock")) or "").split()
+        if not lock or not lock[0].isdigit() or not pid_alive(int(lock[0])):
+            return "the main manager is gone"
+        return ""
+
+    def start_follower(self):
+        """The watch of the main manager (no AGENT_ROLE, a live main-manager lock) leaves one detached
+        `agent_watch.py --all --follow` before it exits. It carries stages, stalls and the housekeep timer and logs its
+        signals to <git dir>/agent_watch_follow.log; it never moves the reported position, so the next watch
+        signals every line it only logged. A newer --all replaces it (R9). Never raises."""
+        try:
+            n = self.follow_max()
+            if n <= 0 or os.environ.get("AGENT_ROLE"):
+                return
+            lock = (read_text(os.path.join(self.ctx.gitdir, "agent_main.lock")) or "").split()
+            if not lock or not lock[0].isdigit() or not pid_alive(int(lock[0])):
+                return
+            env = dict(os.environ)
+            env["AGENT_WATCH_INTERVAL_S"] = fmt_num(self.iv)
+            env["AGENT_WATCH_PARENT"] = str(os.getpid())
+            log = open(os.path.join(self.ctx.gitdir, "agent_watch_follow.log"), "a", encoding="utf-8")
+            log.write("%s watch follower: started after a signal of pid %d\n" % (now_text(), os.getpid()))
+            log.flush()
+            subprocess.Popen([sys.executable, os.path.abspath(__file__), "--all", "--follow", "--max", str(n)],
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=self.ctx.cwd,
+                             start_new_session=True)
+            log.close()
+            out("%s watch: a follower keeps the board moving (log: %s)" % (hhmm(), log.name))
+        except Exception:
+            return
 
     # ---- housekeep timer (W8): the main manager's pass every housekeep_interval_min minutes
 
@@ -1326,7 +1429,7 @@ def resolve_tm_cached(ctx, t, env):
     skip = t.gone | t.lost
     recs = [r for r in launch_records(ctx, t.name)
             if r["kind"] == "tm-pane" and r["env"] == (env or "") and r["pane"] and r["pane"] not in skip
-            and r["pid"] and pid_alive(r["pid"])]
+            and record_live(r)]
     if recs:
         return recs[-1]["pane"]
     if t.listed_pane and t.listed_pane not in skip:
@@ -1596,12 +1699,15 @@ def main(argv):
         pass
     if argv and argv[0] == "tell":
         return tell_main(argv[1:])
-    mode_all, minutes, max_sweeps = False, 5.0, DEFAULT_MAX
+    mode_all, minutes, max_sweeps, follow = False, 5.0, DEFAULT_MAX, False
     i = 0
     while i < len(argv):
         a = argv[i]
         if a == "--all":
             mode_all = True
+            i += 1
+        elif a == "--follow":
+            follow = True
             i += 1
         elif a in ("--interval-min", "--max") and i + 1 < len(argv):
             try:
@@ -1627,7 +1733,7 @@ def main(argv):
         except ValueError:
             pass
     ctx = Ctx()
-    return Engine(ctx, iv, round(minutes, 3), max_sweeps).run()
+    return Engine(ctx, iv, round(minutes, 3), max_sweeps, follow).run()
 
 
 if __name__ == "__main__":
