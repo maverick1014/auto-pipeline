@@ -28,8 +28,9 @@ Exit code: 0 when every process passed and, for each file, the tests run equal t
 the loader discovers in it (else the line COUNT MISMATCH: discovered x, ran y in <file>),
 else 1. Also 1 (one line each): a file the loader cannot list, from an exit, an exception,
 a failed import or zero tests at import (NOT LISTED: <file> could not be listed: <reason>);
-a file where every test that started was skipped (ALL SKIPPED: <file> ...), unless
-agent_repo.conf has all_skip_ok=<file>: <reason> (no reason: ignored and said). A file that
+a file where every test that started was skipped (ALL SKIPPED: <file> ...), or where no test ran at all
+(NOT RUN: <file>: 0 tests ran), unless
+agent_repo.conf has all_skip_ok=<file>: <reason> (no reason: ignored and said). A run with such files ends with one line NOT RUN (<n> files): <names>. A file that
 only runs whole (load_tests, a class defined elsewhere) is named in one "count check skipped"
 line; the other files are still checked. The run counts per file come from a small runner that
 does what `python -m unittest` does and records each test and each skip under the file it was
@@ -673,10 +674,16 @@ def run_all(args, tests_dir, root, names, logs):
             if line:
                 print("%s in %s" % (line, n))
                 failed = True
+    not_run = [n for n in names if n in reasons]
     for n in runnable:
         ran = ran_by_file.get(n, 0)
         skipped = skipped_by_file.get(n, 0)
-        if (skipped or fixture_skips.get(n)) and ran - skipped == 0 and n not in ok_files:
+        if ran == 0 and not fixture_skips.get(n) and n not in ok_files:
+            print("NOT RUN: %s: 0 tests ran (if that is right: all_skip_ok=%s: <reason> in agent_repo.conf)" % (n, n))
+            print("  ERROR: %s (tests.%s) NOT RUN" % (n, n))
+            failed = True
+            not_run.append(n)
+        elif (skipped or fixture_skips.get(n)) and ran - skipped == 0 and n not in ok_files:
             fx = fixture_skips.get(n, 0)
             what = ("%d of %d started tests skipped, %d setUpModule/setUpClass skip%s"
                     % (skipped, ran, fx, "" if fx == 1 else "s")) if fx else "%d of %d tests skipped" % (skipped, ran)
@@ -684,6 +691,10 @@ def run_all(args, tests_dir, root, names, logs):
                   "all_skip_ok=%s: <reason> in agent_repo.conf)" % (n, what, n))
             print("  ERROR: %s (tests.%s) ALL SKIPPED" % (n, n))
             failed = True
+            not_run.append(n)
+    if not_run:   # runner-integrity2 B3: one closing line, names only (the nightly reads the ERROR lines above)
+        not_run = [n for n in names if n in not_run]
+        print("NOT RUN (%d file%s): %s" % (len(not_run), "" if len(not_run) == 1 else "s", ", ".join(not_run)))
     return 1 if failed else 0
 
 

@@ -233,6 +233,31 @@ class TestNightly(NetCase):
         self.assertTrue(any("test_imp" in f for f in st["failed"]), st)
         self.assertNotIn("full_cmd exit 1", st["failed"], st)
 
+    def test_a_local_run_takes_full_cmd_from_its_commit_not_the_working_tree(self):
+        # runner-integrity2 B4: an uncommitted edit of agent_repo.conf must not change the command
+        marker = os.path.join(self.repo.base, "ran_committed")
+        self.put({"agent_repo.conf": "version=1\nfull_cmd=touch %s\n" % marker})
+        self.git("commit", "-qam", "full_cmd makes a marker")
+        self.put({"agent_repo.conf": "version=1\nfull_cmd=exit 7\n"})            # not committed
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(marker), "the committed full_cmd did not run: %s" % self.status_file())
+        self.assertEqual(self.status_file()["result"], "green", self.status_file())
+
+    def test_a_working_tree_full_cmd_is_not_run_when_the_commit_has_another(self):
+        marker = os.path.join(self.repo.base, "ran_wrong")
+        self.put({"agent_repo.conf": "version=1\nfull_cmd=touch %s\n" % marker})   # not committed
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(marker), "the working tree's full_cmd ran")
+        self.assertEqual(self.status_file()["result"], "green", self.status_file())
+
+    def test_the_command_override_still_wins_over_the_commit(self):
+        marker = os.path.join(self.repo.base, "ran_override")
+        r = self.nightly("--start", "--wait", env={"AGENT_NIGHTLY_CMD": "touch %s" % marker})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(os.path.exists(marker))
+
     def test_due(self):
         late = {"AGENT_FAKE_NOW": "2026-11-25 23:00"}
         self.assertEqual(self.nightly("--due", env=late).returncode, 0)
@@ -325,6 +350,7 @@ class Nightly(TestNightly):
     def set_full(self, cmd):
         with open(os.path.join(self.repo.dir, "agent_repo.conf"), "w") as fh:
             fh.write("version=1\nfull_cmd=%s\nrelated_cmd=python3 -m unittest {modules}\n" % cmd)
+        self.git("commit", "-qam", "full_cmd")   # runner-integrity2 B4: the run reads full_cmd from its commit
 
     def status(self):
         p = os.path.join(self.gitdir(), "agent_nightly.json")
