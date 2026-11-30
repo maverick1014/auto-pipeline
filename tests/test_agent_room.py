@@ -449,6 +449,10 @@ class TestC4TestRunSignals(Room):
         for sig, marker in ((signal.SIGINT, "34.2"), (signal.SIGHUP, "34.4")):
             with self.subTest(sig=sig):
                 p = self.runner(marker)
+                # flaky-tests: the runner is listed before its child starts; a signal in that gap leaves nothing to
+                # stop (failed under load): send it when the child is running
+                self.assertTrue(wait_until(lambda: not gone("sleep " + marker), 20), "the child never started")
+                time.sleep(0.2)   # the runner has the child in its list a moment after the start
                 os.kill(p.pid, sig)
                 self.assertTrue(wait_until(lambda: p.poll() is not None, 6))
                 self.assertTrue(gone("sleep " + marker), "the child kept running")
