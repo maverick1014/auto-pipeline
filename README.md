@@ -67,7 +67,7 @@ You can also just type a keyword instead of the command (case does not matter):
 
 ## Flow diagram
 
-The whole agent flow, from your request to the release, is one page: [`skills/flow-diagram/reference.html`](skills/flow-diagram/reference.html). Open it in a browser to read the flow. It is also the model for any new flow diagram: copy it and change the content ([`skills/flow-diagram/SKILL.md`](skills/flow-diagram/SKILL.md) says how). Update it when the flow changes.
+The whole agent flow, from your request to the release, is one page in English: [`guide/agent-flow.html`](guide/agent-flow.html). Open it in a browser to read the flow. [`guide/README.md`](guide/README.md) lists everything in `guide/`, the home of the pages meant for people to read. The skill keeps a copy of the page as the model for any new flow diagram ([`skills/flow-diagram/SKILL.md`](skills/flow-diagram/SKILL.md) says how). Update both when the flow changes.
 
 ## Change settings
 

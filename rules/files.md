@@ -10,6 +10,7 @@ R3. Docs
 - Memory holds only personal setup facts that must not go into the public repo: machine names, local paths
 - Entry files allowed: `CLAUDE.md`, `AGENTS.md` (one line, point to `bin/agent-start.sh`)
 - `README.md` allowed: the picture of the tree and the flow, for people new to the repo
+- `guide/` holds the pages for users (people) to read, with its own `README.md` (owner 2026-11-30)
 - Config, not docs, allowed: `.claude-plugin/`, `agents/`, `skills/`, `hooks/`, `bin/`
 - Rubbish: `/auto-pipeline:clean-up` (main manager) lists other docs, old state copies, finished mocks and stale agent_* lines; removes only rows the human says yes to; a product repo's real docs stay by a no
 

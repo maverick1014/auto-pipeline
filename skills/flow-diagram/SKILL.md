@@ -4,7 +4,7 @@ description: Draw an agent or process flow diagram as an Artifact page in the ow
 ---
 # /flow-diagram — the owner-approved way (2026-11-27)
 
-The page: `reference.html` in this folder (published as the Agent 派活流程 artifact). Copy it, change the content, keep the look. Words to the human: the Language setting.
+The page: `reference.html` in this folder, in English (published as the Agent flow artifact). `guide/agent-flow.html` in the repo is the same page, for readers of the repo; the two files stay identical (a test checks it). Copy it, change the content, keep the look. Words to the human: the Language setting.
 
 1. Load the `artifact-design` skill first. Update an existing flow artifact in place (same `url`, same `<title>`); a new one gets a two to four word title and a one-sentence `description`.
 2. Page = title and one intro sentence, then the role tags, then the diagram, then one caption line. Nothing below it: no step table, no role table, no "what is new" list, unless the owner asks for one.
