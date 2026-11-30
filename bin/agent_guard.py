@@ -886,7 +886,7 @@ def make_context(payload):
 
 def model_header(ctx, text, transcript):
     """(block, note) of model-floor (requirements/model-floor.md): an order's header must be the sender's current
-    model and effort, and a main manager under the floor needs the owner's MODEL OK."""
+    model (the effort is not compared), and a main manager under the floor needs the owner's MODEL OK."""
     try:
         here = os.path.dirname(os.path.abspath(__file__))
         old = sys.dont_write_bytecode

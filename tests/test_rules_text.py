@@ -3530,7 +3530,7 @@ class TestLeftoversTexts(unittest.TestCase):
         text = read("rules", "map.md")
         self.assertNotIn("(E2E, then merge deputy)", text)
         self.assertNotIn("(E2E, then merge deputy)", read("PRINCIPLES.md"))
-        self.assertIn("(the reviewer and the check deputy, then the merge deputy)", text)
+        self.assertIn("(a full-lane task: the reviewer and the check deputy where planned; then the merge deputy for both lanes)", text)
         self.assertIn("Main manager: e2e (the review and the checks), merge", read("rules", "board.md"))
 
     def test_d_agent_paths(self):

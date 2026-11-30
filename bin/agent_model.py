@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """agent_model.py - model-floor (requirements/model-floor.md; rule: PRINCIPLES.md W17, rules/roles.md).
 
-The header [<model> <effort>] of an order is the sender's model and effort NOW, read from the sources
-of the YOU line (flag, env, settings.json), never copied from the start text.
+The header [<model> <effort>] of an order is the sender's model NOW: the "model" of the latest assistant
+message of the session's transcript, never copied from the start text. Only the model is compared; the
+effort is written but not checked (no source of it is session-true after an in-session /effort).
 
   agent_model.py hook      UserPromptSubmit hook: JSON on stdin; on a change since the last prompt of
                            the session, prints MODEL CHANGED (and BELOW FLOOR when under the floor)

@@ -742,7 +742,8 @@ def cmd_check(ctx, a):
 def read_results(paths, task, since="", until=""):
     """block -> (verdict, who, evidence, at, date): the newest CHECK line of the task wins (the date at the end
     of the line; same minute: a fail wins; then the later file in paths, then the later line). A line dated
-    before the day `since` (the todo line's opened date) is ignored."""
+    before the day `since` (the todo line's opened date) is ignored only when it names no commit (or is the owner's
+    sign); a line with `at <sha>` is judged by the git history in the gate. A line dated after `until` is ignored."""
     best = {}
     for n, path in enumerate(paths):
         read_results_file(path, task, best, n, since, until)

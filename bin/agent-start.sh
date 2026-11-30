@@ -1482,7 +1482,7 @@ if [ $(( fixed + ptr_bytes )) -gt "$CAP" ] && [ "${NORMAL_TEXT#*"$PLUGIN_ROOT/bi
   done
   calc_fixed
 fi
-# still over: the AGENT FILES line in its short form (it is never dropped)
+# still over: the AGENT FILES line in its short form (step 4 below drops it when still over)
 if [ $(( fixed + ptr_bytes )) -gt "$CAP" ] && printf '%s' "$NORMAL_TEXT" | grep -q '^AGENT FILES: still on the code branch'; then
   NORMAL_TEXT=$(printf '%s' "$NORMAL_TEXT" | sed 's|^AGENT FILES: still on the code branch.*$|AGENT FILES: not moved; PLUGIN/bin/agent-file.sh files move (the owner decides)|'; printf 'X')
   NORMAL_TEXT=${NORMAL_TEXT%X}
