@@ -90,17 +90,34 @@ def bad_text(s):
 
 # ---------------------------------------------------------------- the todo file
 
+LOCK_WAIT = 30.0        # seconds a writer waits for a file_lock before it refuses
+
+
 @contextlib.contextmanager
 def file_lock(root, name):
-    """claims-race-fix: an exclusive, waiting flock on <git common dir>/<name>.lock around a read-modify-write, so two
-    writers meet one after the other (never a lost update, never a shared temp file). No git dir: no lock."""
+    """claims-race-fix: an exclusive flock on <git common dir>/<name>.lock around a read-modify-write, so two of
+    these Python writers meet one after the other (no shared temp file, no stale write-back). It covers the Python
+    writers only: the shell and agent_share writers of agent_todo.txt do not take it (a follow-up task). The wait is
+    bounded (LOCK_WAIT, polling LOCK_NB); then a one-line Refuse names the lock file. Never nest it on the same name
+    in one process: a second flock on a new open file would wait on the first and end in that refusal.
+    No git dir: no lock."""
     gd = common_dir(root)
     if not gd:
         yield
         return
     import fcntl
-    with open(os.path.join(gd, name + ".lock"), "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    path = os.path.join(gd, name + ".lock")
+    with open(path, "a") as lock:
+        end = time.time() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() >= end:
+                    raise Refuse("the lock %s is held by another writer for over %d s; nothing written, "
+                                 "try again" % (path, LOCK_WAIT))
+                time.sleep(0.02)
         yield
 
 
@@ -132,7 +149,10 @@ class Todo(object):
     def set(self, name, fields):
         with file_lock(self.root, "agent_todo"):        # read again under the lock: another writer may have written
             self.load()
-            self.lines[self.index(name)] = " | ".join(fields)
+            at = self.index(name)
+            if at < 0:                  # another writer dropped the line since our read: never write over another one
+                raise Refuse("todo line %s was removed meanwhile; nothing written" % name)
+            self.lines[at] = " | ".join(fields)
             tmp = "%s.tmp.%d" % (self.path, os.getpid())
             with open(tmp, "w", encoding="utf-8", errors="surrogateescape") as fh:
                 fh.write("\n".join(self.lines) + "\n")
