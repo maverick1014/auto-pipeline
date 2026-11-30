@@ -189,6 +189,7 @@ class Sweep(object):
         self.root = root
         self._wb = None
         self._prod = None
+        self._data = None
         self.plugin = plugin
         self.kind = kind
         self.apply = apply_
@@ -280,6 +281,8 @@ class Sweep(object):
             return False
         if branch in PROTECTED or branch == self.production():
             return True
+        if branch == self.data_branch():
+            return True
         if self._wb is None:
             wb, prefix = "", "ap-main-"
             try:
@@ -295,6 +298,18 @@ class Sweep(object):
         wb, prefix = self._wb
         # the default prefix is kept whatever this clone's setting is: another person's ap-main-<name> stays
         return branch == wb or branch.startswith("ap-main-") or bool(prefix and branch.startswith(prefix))
+
+    def data_branch(self):
+        """The configured data branch (agent_conf data_branch, default ap-data): it has its own history, never
+        merged nor removed."""
+        if self._data is None:
+            self._data = "ap-data"
+            try:
+                import agent_share
+                self._data = agent_share.branch(self.root) or "ap-data"
+            except Exception:
+                pass
+        return self._data
 
     def production(self):
         """The production branch (G1, F13): the one function agent_conf.production_branch."""

@@ -56,6 +56,16 @@ def order_key(name):
     return names.index(name) if name in names else len(names)
 
 
+def net_names():
+    """The net blocks (NIGHTLY RUN, RELEASE RUN, RELEASE SMOKE): a result can be recorded with `check`, but they
+    are no gate blocks and never planned (block_names stays the plan table)."""
+    try:
+        import agent_blocks
+        return [b["name"] for b in agent_blocks.NET]
+    except Exception:
+        return ["NIGHTLY RUN", "RELEASE RUN", "RELEASE SMOKE"]
+
+
 def parse_list(text, allow_sign=False):
     """A comma list of block names -> the names in table order, once. Refuses an unknown one."""
     names = block_names() + ([SIGN] if allow_sign else [])
@@ -681,7 +691,7 @@ def cmd_check(ctx, a):
     task, block, verdict, rest = a[0], a[1], a[2], a[3:]
     if not task.strip() or bad_text(task):
         raise Refuse("check: the task name is empty or holds \" | \" or a line break")
-    if block not in block_names() + [SIGN]:
+    if block not in block_names() + [SIGN] + net_names():
         raise Refuse("check: unknown block: %s" % block)
     if verdict not in ("pass", "fail"):
         raise Refuse("check: the result is pass or fail (got: %s)" % verdict)
@@ -756,7 +766,7 @@ def read_results_file(path, task, best, n=0, since="", until=""):
     except IOError:
         return best
     head = "CHECK %s " % task
-    names = block_names() + [SIGN]
+    names = block_names() + [SIGN] + net_names()
     for i, l in enumerate(lines):
         l = l.lstrip()                      # a REPORT carries its CHECK lines indented
         if not l.startswith(head):
