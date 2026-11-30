@@ -29,3 +29,6 @@ assertion message.
 
 - two real `todo target` processes at once: both exit 0, two claims (existing test, output in the message).
 - two `Todo.set` at the same instant on two lines: both exit 0, both lines changed (new; fails on the old code 5 of 5).
+- a todo line dropped between the first read and the write, or an empty file: Todo.set refuses with one line, file untouched.
+- a held lock: the wait ends after LOCK_WAIT (30 s) with a one-line refusal naming the lock file.
+- file_lock covers the Python writers only; the shell and agent_share writers of agent_todo.txt are a follow-up task.
