@@ -905,6 +905,45 @@ class TestTargets(AllCase):
         self.assertEqual((st["watched"], st["why"]), (False, "no task manager pane"))
         self.assertEqual(self.terminal_calls("read"), [])
 
+    def lost_lines(self, text):
+        return [l for l in self.watch_lines(text) if l.startswith("WATCH LOST")]
+
+    def drop_launches(self):
+        path = self.repo.path("agent_state.txt")
+        lines = (self.repo.read("agent_state.txt") or "").splitlines()
+        with open(path, "w") as fh:
+            fh.write("".join(l + "\n" for l in lines if not l.startswith("LAUNCH")))
+
+    def test_no_tm_pane_with_an_open_todo_line_is_one_watch_lost_per_loss(self):
+        env = {"AGENT_WATCH_FOLLOW_MAX": "0"}
+        self.task("alpha", launch=False)
+        self.todo("alpha")
+        first = self.text(self.run_all(max_sweeps="3", env=env))
+        self.assertEqual(self.lost_lines(first), ["WATCH LOST alpha: no task manager pane"], first)
+        second = self.text(self.run_all(max_sweeps="3", env=env))
+        self.assertEqual(self.lost_lines(second), [], second)
+        self.assertEqual(self.one_watch(second), "WATCH MAX all")
+        self.launch("tm-pane", "alpha", "term_alpha")        # the pane comes back
+        third = self.text(self.run_all(max_sweeps="2", env=env))
+        self.assertEqual(self.lost_lines(third), [], third)
+        self.drop_launches()                                  # and is lost again
+        fourth = self.text(self.run_all(max_sweeps="3", env=env))
+        self.assertEqual(self.lost_lines(fourth), ["WATCH LOST alpha: no task manager pane"], fourth)
+
+    def test_no_tm_pane_at_todo_stage_merge_is_no_event(self):
+        self.task("alpha", launch=False)
+        self.todo("alpha")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "stage", "alpha", "merge"))
+        self.assertIn("stage merge", self.todo_line("alpha"))
+        text = self.text(self.run_all(max_sweeps="3", env={"AGENT_WATCH_FOLLOW_MAX": "0"}))
+        self.assertEqual(self.lost_lines(text), [], text)
+
+    def test_no_tm_pane_without_a_todo_line_stays_a_quiet_line(self):
+        self.task("alpha", launch=False)
+        text = self.text(self.run_all(max_sweeps="3", env={"AGENT_WATCH_FOLLOW_MAX": "0"}))
+        self.assertEqual(self.lost_lines(text), [], text)
+        self.assertIn("alpha not watched: no task manager pane", text)
+
     def test_a5_shell_from_the_list_a_terminal_with_no_agent_identity(self):
         t = self.task("alpha", env=ENV, launch=False, shell="sh_listed")
         self.launch("tm-pane", "alpha", t["pane"], env=ENV)
@@ -1641,7 +1680,7 @@ class TestOrphans(AllCase):
             {"handle": "term_g", "title": "◑ ghost Task Manager", "worktreePath": "/x/ghost",
              "worktreeId": "R1::/x/ghost", "agentIdentity": "claude"},
         ])
-        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.one_watch(text), "WATCH LOST far: no task manager pane")  # open todo line, no pane found
         hits = self.orphan_lines(text)
         self.assertEqual(len(hits), 1, text)
         self.assertRegex(hits[0], r"^%s watch: live pane with no task line: /x/ghost \(◑ ghost Task Manager\)$" % HHMM)
