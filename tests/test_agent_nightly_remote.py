@@ -743,6 +743,29 @@ class TestWhere(RemoteCase):
         self.assertEqual(self.status_file()["result"], "green")
         self.assertNotIn("where", self.status_file())
         self.assertNotIn("worktree create", self.verbs())
+        self.assertEqual([l for l in r.stdout.splitlines() if "runs here" in l],
+                         ["NIGHTLY: runs here: the machine %s missed its check (orca terminal list, 15 s)" % ENV])
+
+    def test_either_with_no_machine_says_why_it_runs_here(self):
+        self.where("either")
+        r = self.nightly("--start", "--wait")
+        self.assertEqual([l for l in r.stdout.splitlines() if "runs here" in l],
+                         ["NIGHTLY: runs here: no full run machine set"])
+
+    def test_either_with_no_worktree_there_says_why_it_runs_here(self):
+        self.where("either")
+        self.machine()
+        self.flag("create_fail")
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(self.status_file()["result"], "green")
+        self.assertEqual([l for l in r.stdout.splitlines() if "runs here" in l],
+                         ["NIGHTLY: runs here: no worktree on the machine %s" % ENV])
+
+    def test_local_says_no_reason_line(self):
+        self.where("local")
+        self.machine()
+        r = self.nightly("--start", "--wait")
+        self.assertNotIn("runs here", r.stdout)
 
     def test_local_runs_here_with_no_orca_call(self):
         self.where("local")
@@ -825,6 +848,25 @@ class TestNoMachineName(unittest.TestCase):
         import agent_conf
         self.assertEqual(agent_conf.BY_KEY["full_run_machine"]["default"], "")
         self.assertEqual(agent_conf.get("full_run_machine", {}), "")
+
+
+
+
+class TestNoRoomLine(unittest.TestCase):
+    def test_remote_no_room_in_either_says_one_line(self):
+        import io
+        import contextlib
+        import agent_nightly
+        old = agent_nightly.remote_run
+        agent_nightly.remote_run = lambda *a: {"state": "noroom", "failed": ["no room on the connected machine: x"],
+                                               "note": "", "weight": ""}
+        self.addCleanup(setattr, agent_nightly, "remote_run", old)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            done = agent_nightly.do_remote("/r", "/r/.git", ENV, "a" * 40, "true",
+                                           {"started": "x", "last_green": ""}, None, True)
+        self.assertIsNone(done)
+        self.assertEqual(out.getvalue().splitlines(), ["NIGHTLY: runs here: no room on the machine %s" % ENV])
 
 
 if __name__ == "__main__":

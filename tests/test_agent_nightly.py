@@ -16,6 +16,8 @@ from test_agent_room import NetCase  # noqa: E402
 import signal  # noqa: E402
 import time  # noqa: E402
 import glob  # noqa: E402
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
 
 
 class TestNightly(NetCase):
@@ -514,6 +516,52 @@ class TestG8NightlyScratchPerRun(unittest.TestCase):
                 self.assertIn("getpid", l)
 
 
+class TestScratchOutsideGit(TestNightly):
+    """nightly-scratch: jest ignores every path with "/.git/" (v4-plus: "No tests found"): the scratch trees live in
+    the temp folder, never under the git common dir."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp = tempfile.mkdtemp(prefix="scratchtest")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_the_full_run_scratch_path_holds_no_git_part(self):
+        sys.path.insert(0, BIN)
+        import agent_nightly
+        for gitdir in ("/work/repo/.git", "/work/repo/.git/"):
+            path = agent_nightly.scratch_path(gitdir, agent_nightly.SCRATCH)
+            self.assertNotIn("/.git/", path + "/")
+            self.assertFalse(path.startswith(gitdir.rstrip("/") + "/"))
+        self.assertNotEqual(agent_nightly.scratch_path("/a/.git", "x"), agent_nightly.scratch_path("/b/.git", "x"))
+
+    def test_the_failures_rerun_path_holds_no_git_part(self):
+        sys.path.insert(0, BIN)
+        import agent_nightly
+        path = agent_nightly.scratch_path("/work/repo/.git", agent_nightly.SCRATCH + "_failures_%d" % os.getpid())
+        self.assertNotIn("/.git/", path)
+        self.assertIn("_failures_%d" % os.getpid(), path)
+
+    def test_a_run_works_in_a_tree_outside_git(self):
+        log = os.path.join(self.tmp, "cwd.txt")
+        e = {"TMPDIR": self.tmp, "AGENT_NIGHTLY_CMD": "pwd > %s" % log}
+        e.update(self.env() if hasattr(self, "env") else {})
+        self.nightly("--start", "--wait", env=e)
+        with open(log) as fh:
+            where = fh.read().strip()
+        self.assertNotIn("/.git/", where + "/")
+        self.assertEqual(os.listdir(self.tmp).count("cwd.txt"), 1)
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.startswith("agent_nightly_wt")], [], "removed after")
+
+    def test_an_old_scratch_inside_git_is_cleaned(self):
+        old = os.path.join(self.gitdir(), "agent_nightly_wt")
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "--detach", old, "HEAD"], capture_output=True,
+                       check=True)
+        self.assertTrue(os.path.isdir(old))
+        self.nightly("--start", "--wait", env={"TMPDIR": self.tmp})
+        self.assertFalse(os.path.lexists(old))
+        self.assertNotIn("agent_nightly_wt", self.git("worktree", "list"))
+
+
 @only_own
 class TestC18ConnectedMachineFirst(Nightly):
     def test_with_a_connected_machine_nothing_runs_locally(self):
@@ -550,6 +598,7 @@ class TestC19FailuresStop(Nightly):
         self.assertTrue(wait_until(lambda: p.poll() is not None, 6))
         self.assertTrue(gone("sleep 37.7"))
         self.assertEqual(glob.glob(os.path.join(self.gitdir(), "agent_nightly_wt_failures*")), [])
+        self.assertEqual(glob.glob(os.path.join(tempfile.gettempdir(), "agent_nightly_wt_failures_*")), [])
 
 
 @only_own

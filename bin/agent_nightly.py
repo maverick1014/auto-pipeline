@@ -22,6 +22,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -36,6 +37,23 @@ STATUS = "agent_nightly.json"
 MISSES = "agent_selection_misses.txt"
 WEIGHTS = "agent_test_weights.json"
 SCRATCH = "agent_nightly_wt"
+
+
+def scratch_path(gitdir, name):
+    """A scratch tree lives in the temp folder, never under .git (jest ignores every path with "/.git/"):
+    <temp>/<name>_<short hash of the git common dir>, one per repo."""
+    key = hashlib.sha1(os.path.realpath(gitdir).encode("utf-8", "replace")).hexdigest()[:8]
+    return os.path.join(tempfile.gettempdir(), "%s_%s" % (name, key))
+
+
+def drop_old_scratch(root, gitdir):
+    """The scratch trees of an earlier version (<git common dir>/agent_nightly_wt*) are removed, once."""
+    try:
+        names = [n for n in os.listdir(gitdir) if n == SCRATCH or n.startswith(SCRATCH + "_failures_")]
+    except OSError:
+        return
+    for name in names:
+        drop_scratch(root, os.path.join(gitdir, name))
 
 
 # ------------------------------------------------------------------ small helpers
@@ -1003,10 +1021,11 @@ def first_failing_merge(root, gitdir, rel, merges):
     ok, _ = wait_room(need, entry(me, need, "the failures rerun", "test", measured))
     if not ok:
         return None
-    wt = os.path.join(gitdir, SCRATCH + "_failures" + "_%d" % os.getpid())
+    wt = scratch_path(gitdir, SCRATCH + "_failures" + "_%d" % os.getpid())
     found = None
     SCRATCH_TREES.append((root, wt))
     try:
+        drop_old_scratch(root, gitdir)
         drop_scratch(root, wt)
         added = subprocess.run(["git", "-C", root, "worktree", "add", "--detach", wt, merges[0][0]],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1187,12 +1206,17 @@ def reachable(env):
 
 
 def plan(root):
-    """("local", "") | ("remote", <environment>) | ("refuse", <one line>) for the full run of this repo."""
+    """("local", <why or "">) | ("remote", <environment>) | ("refuse", <one line>) for the full run of this repo.
+    A local answer that could have been remote carries the one line that says why (nightly-scratch)."""
     where, env = full_where(root), machine_name()
     if where == "local":
         return "local", ""
     if where == "either":
-        return ("remote", env) if env and reachable(env) else ("local", "")
+        if not env:
+            return "local", "NIGHTLY: runs here: no full run machine set"
+        if not reachable(env):
+            return "local", "NIGHTLY: runs here: the machine %s missed its check (orca terminal list, 15 s)" % env
+        return "remote", env
     if not env:
         return "refuse", "NIGHTLY: refused: full_run_where=remote and no machine is named: %s" % SET_LINE
     if not reachable(env):
@@ -1567,6 +1591,8 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either):
         res = {"state": "failed", "failed": ["the connected machine: the run broke (%s)" % exc], "note": "",
                "weight": ""}
     if res["state"] in ("noroom", "nocreate") and either:
+        print("NIGHTLY: runs here: " + ("no room on the machine %s" if res["state"] == "noroom"
+                                         else "no worktree on the machine %s") % env)
         return None
     if res["state"] == "noroom":
         if prev:
@@ -1622,11 +1648,13 @@ def do_run(cwd):
         done = do_remote(root, gitdir, env, commit, cmd, base, prev, full_where(root) == "either")
         if done is not None:
             return done
-        print("NIGHTLY: the connected machine could not take the run; it runs here")
+        sys.stdout.flush()
+    elif env:
+        print(env)                  # a run that could have gone remote says why it runs here
         sys.stdout.flush()
     weight, measured = weight_of(gitdir, os.path.join(root, "agent_repo.conf"), "nightly")
     me = os.getpid()
-    wt = os.path.join(gitdir, SCRATCH)
+    wt = scratch_path(gitdir, SCRATCH)
     log = os.path.join(gitdir, "agent_nightly.log")
 
     def on_stop(signum, frame):
@@ -1661,6 +1689,7 @@ def do_run(cwd):
                 return 3
             stop = None
             try:
+                drop_old_scratch(root, gitdir)
                 drop_scratch(root, wt)
                 added = subprocess.run(["git", "-C", root, "worktree", "add", "--detach", wt, commit],
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
@@ -1729,6 +1758,8 @@ def start(cwd, wait):
         return 0
     subprocess.Popen([sys.executable, os.path.abspath(__file__), "run"], cwd=cwd, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if mode == "local" and line:
+        print(line)                 # the background run's own output is not shown: say why it runs here now
     print("NIGHTLY: started in the background")
     return 0
 
