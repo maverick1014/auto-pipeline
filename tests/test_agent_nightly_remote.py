@@ -500,6 +500,19 @@ class TestSendAndStart(RemoteCase):
         agent_nightly.write_weight(gitdir, "nightly", 0, 4, good=False)          # no old value: nothing
         self.assertFalse(os.path.exists(path) and "nightly" in json.load(open(path)))
 
+    def test_a_memory_stop_never_lowers_a_stored_weight(self):
+        import agent_nightly
+        gitdir = self.gitdir()
+        path = os.path.join(gitdir, "agent_test_weights.json")
+        with open(path, "w") as fh:
+            json.dump({"nightly": "3000 s 1000 MB"}, fh)
+        agent_nightly.write_weight(gitdir, "nightly", 300, 1500, good=False, stopped=True)
+        self.assertEqual(json.load(open(path))["nightly"], "3000 s 1500 MB")
+        self.assertEqual(agent_nightly.run_limit(gitdir, "nightly"), 6000.0)
+        os.remove(path)
+        agent_nightly.write_weight(gitdir, "nightly", 300, 1500, good=False, stopped=True)   # no old: stored
+        self.assertEqual(json.load(open(path))["nightly"], "300 s 1500 MB")
+
     def test_do_remote_stores_the_remote_weight_only_after_exit_0(self):
         import agent_nightly
         from unittest import mock
