@@ -115,7 +115,7 @@ elif verb == "terminal send":
     if text.startswith("printf"):
         n = int(open(os.path.join(R, "nth")).read() or "0") + 1 if os.path.exists(os.path.join(R, "nth")) else 1
         open(os.path.join(R, "nth"), "w").write(str(n))
-        if os.path.exists(os.path.join(R, "cutshort")) and len(text) < 400:
+        if os.path.exists(os.path.join(R, "cutshort")) and len(text) < 520:
             cut = True                          # only the last (short) piece is lost
         if os.path.exists(os.path.join(R, "cutnth")) and n == int(open(os.path.join(R, "cutnth")).read()):
             cut = True                          # only this piece is lost
@@ -459,6 +459,67 @@ class TestSendAndStart(RemoteCase):
         res = subprocess.run(["bash", "s.sh"], cwd=d, capture_output=True, text=True)
         self.assertNotEqual(res.returncode, 0)
         self.assertNotIn("NIGHTLY", res.stdout)
+
+    def run_script(self, name, cmd, setup=None):
+        """Run remote_script in a scratch git folder with an empty HOME (no test runner is found there)."""
+        import agent_nightly
+        import base64
+        b = lambda t: base64.b64encode(t.encode()).decode()
+        d = os.path.join(self.repo.base, name)
+        os.makedirs(d)
+        subprocess.run(["git", "init", "-q", d], check=True)
+        args = (b(cmd),) if setup is None else (b(cmd), b(setup))
+        with open(os.path.join(d, "s.sh"), "w") as fh:
+            fh.write(agent_nightly.remote_script("a" * 32, "nightly", *args))
+        env = dict(os.environ, HOME=d)
+        env.pop("CI", None)
+        env.pop("npm_config_yes", None)
+        res = subprocess.run(["bash", "s.sh"], cwd=d, capture_output=True, text=True, env=env)
+        return d, res
+
+    def test_full_setup_cmd_runs_first_and_before_full_cmd(self):
+        d, res = self.run_script("setupfirst", "echo FULL >> order.txt", "echo SETUP >> order.txt")
+        with open(os.path.join(d, "order.txt")) as fh:
+            self.assertEqual(fh.read().split(), ["SETUP", "FULL"])
+        self.assertRegex(res.stdout, r"exit=0")
+
+    def test_full_setup_cmd_not_set_runs_nothing_extra(self):
+        d, res = self.run_script("nosetup", "echo FULL >> order.txt")
+        with open(os.path.join(d, "order.txt")) as fh:
+            self.assertEqual(fh.read().split(), ["FULL"])
+        self.assertRegex(res.stdout, r"exit=0")
+
+    def test_a_failing_setup_is_a_failed_run_with_one_line_and_full_cmd_never_runs(self):
+        d, res = self.run_script("badsetup", "echo FULL >> order.txt", "exit 7")
+        self.assertFalse(os.path.exists(os.path.join(d, "order.txt")))
+        self.assertRegex(res.stdout, r"exit=7")
+        fails = [l for l in res.stdout.splitlines() if l.startswith("@@NIGHTLY-FAIL ")]
+        self.assertEqual(len(fails), 1, res.stdout)
+        self.assertIn("full_setup_cmd failed, exit 7", fails[0])
+        self.assertIn("@@NIGHTLY-END", res.stdout)
+
+    def test_the_script_holds_npm_config_yes_false_and_never_ci(self):
+        import agent_nightly
+        text = agent_nightly.remote_script("t", "nightly", "QUJD", "QUJD")
+        self.assertIn("npm_config_yes=false", text)
+        self.assertNotIn("CI=1", text)
+        d, res = self.run_script("npmyes", 'echo "$npm_config_yes/${CI:-none}" > seen.txt', "true")
+        with open(os.path.join(d, "seen.txt")) as fh:
+            self.assertEqual(fh.read().strip(), "false/none")
+
+    def test_the_setup_command_is_read_from_the_commit(self):
+        import agent_nightly
+        d = os.path.join(self.repo.base, "confat")
+        os.makedirs(d)
+        subprocess.run(["git", "init", "-q", d], check=True)
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("full_cmd=a\nfull_setup_cmd=pnpm install --frozen-lockfile\n")
+        g = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+        subprocess.run(g + ["-C", d, "add", "."], check=True)
+        subprocess.run(g + ["-C", d, "commit", "-q", "-m", "c"], check=True)
+        head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(agent_nightly.conf_at(d, head, "full_setup_cmd"), "pnpm install --frozen-lockfile")
+        self.assertEqual(agent_nightly.conf_at(d, head, "nothing"), "")
 
     def test_the_last_line_checks_length_and_hash_of_the_whole_payload(self):
         import agent_nightly
