@@ -1482,6 +1482,22 @@ class TestApprovalTail(OwnerOrderCase):
             self.assertIn("canonical: " + want, r.stdout.splitlines())
             self.assertEqual(len([l for l in r.stdout.splitlines() if l.startswith("canonical: ")]), 1)
 
+    def test_the_item_id_follows_the_numbered_question_by_position(self):
+        msg = ("Notes first.\n1. Bump to version 2. Then publish u? 2. Publish v now? Recommendation: yes.\n"
+               "Waiting for A. yes or B. no")
+        self.write([assistant(msg, ago(6)), owner("ok", ago(5))])
+        want = {"Notes first.": "0", "1. Bump to version 2.": "1", "Then publish u?": "1", "2. Publish v now?": "2",
+                "Recommendation: yes.": "2"}
+        for q, item in want.items():
+            r = self.verify("ok", "--question", q, "--with-id", "1")
+            self.assertEqual(r.returncode, 0, "%s\n%s" % (q, r.stdout))
+            self.assertIn("item: " + item, r.stdout.splitlines(), q)
+
+    def test_a_message_without_items_is_item_0(self):
+        self.write([assistant("Shall I start the tests? yes/no", ago(6)), owner("ok", ago(5))])
+        r = self.verify("ok", "--question", "Shall I start the tests?", "--with-id", "1")
+        self.assertIn("item: 0", r.stdout.splitlines())
+
     def test_no_canonical_line_without_a_question(self):
         self.write([owner("a long enough owner prompt", ago(5))])
         r = self.verify("a long enough owner prompt", "--with-id", "1")

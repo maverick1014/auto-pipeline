@@ -305,6 +305,7 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     cmd += ["--with-id", "1"]
     verify_owner.prompt = ""
     verify_owner.canon = ""
+    verify_owner.item = ""
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True, stdin=subprocess.DEVNULL)
@@ -318,6 +319,8 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     verify_owner.prompt = ids[0] if ids else ""
     canon = [l[11:].strip() for l in out.split("\n") if l.startswith("canonical: ")]
     verify_owner.canon = canon[0] if canon else ""
+    item = [l[6:].strip() for l in out.split("\n") if l.startswith("item: ")]
+    verify_owner.item = item[0] if item else ""
     first = out.split("\n", 1)[0]
     m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", first)
     return m.group(1) if m else ""
@@ -362,7 +365,8 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
     if question and not canon:                     # never fall back to the passed text (approval-tail)
         raise Refuse("%sthe verify named no assistant line for the question; nothing written" % prefix)
     line = norm(canon)                             # the matched assistant line, not the passed text
-    key = "%s\n%s" % (who, line)
+    item = (getattr(verify_owner, "item", "") or "") if question else ""
+    key = "%s\n%s" % (who, ("item " + item) if item else line)       # one claim per numbered question (approval-tail)
     legacy = "%s\n%s" % (who, norm(question or ""))   # records stored before approval-tail stay readable
     value = {"command": command, "task": norm(task) or "-", "means": norm(means), "block": norm(block or "")}
     path = os.path.join(gd, "agent_owner_claims.json")
@@ -402,6 +406,8 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
         if dry:
             return
         value["at"] = ctx["now"]
+        if canon:
+            value["canonical"] = line                      # shown with the words; never part of the key
         data[key] = {"claims": own + [value]} if own else value
         save_json(path, data)
 
