@@ -45,7 +45,7 @@ That is how 0.50.0 went out on 2026-11-30.
 | Where it comes from | If origin already has it, the clone tracks it. Otherwise it is made from the production branch and pushed to origin. |
 | Stored | Once per clone, in git config `auto-pipeline.workingbranch`. A clone that already stored a name keeps it. |
 | Checkout | A new repo is switched to it by init. A repo that already uses the plugin only gets a WORKING BRANCH line telling you to run `git switch ap-main-<name>` at a quiet point (no uncommitted work, no merge running). |
-| Rename | `/plugin` > Installed > auto-pipeline > Configure > "Flow: Working branch". A setting equal to the production branch is never used. |
+| Rename | Change "Flow: Working branch" in Configure (`/plugin` > Installed > auto-pipeline > Configure) before the first start in a clone. A clone that already stored a name keeps it. To switch, also run `git config --local --unset auto-pipeline.workingbranch`; the next main manager start then makes the new branch from `main`, and work not yet on `main` stays on the old branch. A setting equal to the production branch is never used. |
 
 ## Not temporary
 
