@@ -1427,6 +1427,22 @@ def code_lines(repo, path):
     return dict((n + 1, t) for n, t in enumerate(text.split("\n")))
 
 
+def body_without_comments(repo, path):
+    """The file text with comment segments blanked and strings kept; the raw text without a lexer."""
+    body = repo.content(path) or ""
+    family = COMMENT_FAMILIES.get(ext_of(path))
+    if family is None or not body:
+        return body
+    try:
+        segs = family[0](body)
+    except Exception:
+        return body
+    if segs is None:
+        return body
+    text = "".join(re.sub(r"[^\n]", " ", t) if k == "comment" else t for k, t in segs)
+    return text if len(text) == len(body) else body
+
+
 def diff_scan(repo, changed, kinds, scope):
     out = []
     for path in sorted(changed):
@@ -1612,10 +1628,14 @@ def related_tests(repo, changed, kinds):
             continue
         needles = name_needles(path)
         strings = []
-        if "text" in ks and ext_of(path) not in TEXT_EXT:
+        is_doc = ext_of(path) in TEXT_EXT
+        if is_doc:
+            # a doc is named by its path or file name in code or a string, not in a comment, not by its bare stem
+            needles = [needle(path), needle(os.path.basename(path))]
+        elif "text" in ks:
             strings = changed_strings(repo, path, status)
         for t in tests:
-            body = repo.content(t) or ""
+            body = body_without_comments(repo, t) if is_doc else (repo.content(t) or "")
             if any(n.search(body) for n in needles) or any(s in body for s in strings):
                 found.add(t)
     found |= quiz_pins(repo, changed, tests)

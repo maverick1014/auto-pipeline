@@ -675,6 +675,35 @@ class TestRelated(BlocksCase):
                           {"src/ab.js": "y()\n"}, conf=CONF_JS)
         self.assertEqual(self.detail(r, "RELATED TESTS"), "none found | run: -")
 
+    # level-doc-related: a changed doc is named by its path or file name in a string, not in a comment, not by a bare word
+    def _doc_case(self, tests, doc="docs/testing.md"):
+        files = {doc: "a\n"}
+        files.update(tests)
+        return self.run_case(files, {doc: "b\n"}, conf="related_cmd=python3 -m unittest {modules}\n")
+
+    def test_a_doc_named_only_in_a_comment_selects_no_test(self):
+        r = self._doc_case({"tests/test_a.py": "# see docs/testing.md\nx = 1\n",
+                            "tests/b.test.js": "// docs/testing.md\nit('b')\n"})
+        self.assertEqual(self.detail(r, "RELATED TESTS"), "none found | run: -")
+
+    def test_a_doc_named_in_a_string_selects_the_test(self):
+        r = self._doc_case({"tests/test_a.py": "# note\nopen('docs/testing.md')\n",
+                            "tests/test_c.py": "x = 1\n"})
+        self.assertEqual(self.detail(r, "RELATED TESTS"), "tests/test_a.py | run: python3 -m unittest tests.test_a")
+
+    def test_a_doc_is_not_named_by_its_bare_word(self):
+        r = self._doc_case({"tests/test_a.py": "def test_testing():\n    x = 'testing'\n"})
+        self.assertEqual(self.detail(r, "RELATED TESTS"), "none found | run: -")
+
+    def test_a_doc_file_name_in_a_string_selects_the_test(self):
+        r = self._doc_case({"tests/test_a.py": "name = \"README.md\"\n"}, doc="README.md")
+        self.assertEqual(self.detail(r, "RELATED TESTS"), "tests/test_a.py | run: python3 -m unittest tests.test_a")
+
+    def test_a_code_file_still_takes_a_comment_or_bare_stem(self):
+        r = self.run_case({"src/orders.js": "x()\n", "tests/a.test.js": "// orders\n"},
+                          {"src/orders.js": "y()\n"}, conf=CONF_JS)
+        self.assertEqual(self.detail(r, "RELATED TESTS").split(" | ")[0], "tests/a.test.js")
+
     def test_a_rule_file_takes_the_tests_that_name_the_changed_section(self):
         before = "# P\n\nW3. TDD\n- a\n\nW4. Tests\n- run the touched tests\n\nW5. UI\n- c\n"
         after = before.replace("- run the touched tests", "- run the related tests")
