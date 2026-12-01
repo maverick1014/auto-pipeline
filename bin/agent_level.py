@@ -441,6 +441,14 @@ class Checker(object):
             chars = []                       # (char, in a string); a comment keeps its newlines only
             for kind, seg in segs:
                 if kind == "comment":
+                    start = len(chars)
+                    while start and chars[start - 1][0] != "\n":
+                        start -= 1
+                    prefix = chars[start:]
+                    if all(c in " \t" and not s for c, s in prefix):
+                        del chars[start:]          # a whole-line comment: indent and comment go, as a blank line
+                    elif prefix[-1][0] not in " \t":
+                        return None                # `)# x`: bash reads the # as part of the word
                     chars.extend(("\n", False) for c in seg if c == "\n")
                 else:
                     chars.extend((c, kind == "str") for c in seg)

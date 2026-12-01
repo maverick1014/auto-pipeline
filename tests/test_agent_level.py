@@ -532,6 +532,31 @@ class TestKinds(BlocksCase):
             with self.subTest(name):
                 self.assertEqual(got[path][0], "data-script", got[path])
 
+    def test_data_script_hash_glued_to_a_word_is_not_a_comment(self):   # CORE REVIEW 2: bash reads `)# x` as a word
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/x1.sh", "echo $(true)# x\n", "echo $(true)# y\n"),
+                 ("ops/x2.sh", "echo $(true)## x\n", "echo $(true)## y\n"),
+                 ("ops/x3.sh", "cat <(echo a)# x\n", "cat <(echo a)# y\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "data-script", got[path])
+
+    def test_data_script_indented_whole_line_comment_is_text(self):
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/w1.ts", "function f() {\n  run(1);\n}\n", "function f() {\n  // note\n  run(1);\n}\n"),
+                 ("ops/w2.ts", "function f() {\n  // a\n  run(1);\n}\n", "function f() {\n  // b\n  run(1);\n}\n"),
+                 ("ops/w3.sh", "f() {\n    # note\n    run\n}\n", "f() {\n    run\n}\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "text", got[path])
+
+    def test_data_script_trailing_comment_removed_stays_data_script(self):
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        got = self.kinds_of([("ops/t1.ts", "run(1); // a\n", "run(1);\n")])
+        self.assertEqual(got["ops/t1.ts"][0], "data-script")
+
     def test_data_script_blank_line_between_statements_is_text(self):
         self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
         got = self.kinds_of([("ops/g.ts", "a();\nb();\n", "a();\n\nb();\n")])
