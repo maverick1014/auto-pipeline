@@ -249,6 +249,27 @@ class TestApprovalReusePromote(PromoteCase):
         self.green()
         self.assertEqual(self.promote().returncode, 0)
 
+    LINE = "2. Skip DATA CHECK for t? Recommendation: yes"
+
+    def canon_stub(self):
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\n"
+            "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
+            "echo 'prompt: p1'\necho 'canonical: %s'\n" % self.LINE)
+
+    def test_approval_tail_two_texts_of_one_line_are_one_key_in_either_order(self):
+        # approval-tail: publish reads canonical: like prompt:, so the bare question and the whole line are one key
+        for first, second in (("2. Skip DATA CHECK for t?", self.LINE), (self.LINE, "2. Skip DATA CHECK for t?")):
+            with self.subTest(first=first):
+                self.canon_stub()
+                self.green()
+                r = self.pr("--owner-quote", "ok", "--question", first, "--means", "publish the working branch to production")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                r = self.pr("--owner-quote", "ok", "--question", second, "--means", "something else entirely")
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("was already used for promote", r.stdout)
+                gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+                os.remove(os.path.join(gd, "agent_owner_claims.json"))
+
 
 class TestPromote(PromoteCase):
 
@@ -788,7 +809,8 @@ class TestApprovalPublish(PromoteCase):
     def test_a_short_answer_goes_to_verify_with_its_question(self):
         log = os.path.join(self.repo.base, "verify.log")
         self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\nprintf '%%s\\n' \"$@\" > %s\n"
-                                   "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n" % log)
+                                   "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
+                                   "echo 'canonical: 1. Publish the working branch now? A. yes B. wait'\n" % log)
         self.green()
         q = "1. Publish the working branch now? A. yes B. wait"
         r = self.pr("--owner-quote", "1A", "--question", q,

@@ -359,7 +359,9 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
     pid = getattr(verify_owner, "prompt", "") or ""
     who = ("record " + pid) if pid else "%s @ %s" % (norm(quote), typed or "-")
     canon = (getattr(verify_owner, "canon", "") or "") if question else ""
-    line = canon or norm(question or "")           # the matched assistant line, not the passed text (approval-tail)
+    if question and not canon:                     # never fall back to the passed text (approval-tail)
+        raise Refuse("%sthe verify named no assistant line for the question; nothing written" % prefix)
+    line = norm(canon)                             # the matched assistant line, not the passed text
     key = "%s\n%s" % (who, line)
     legacy = "%s\n%s" % (who, norm(question or ""))   # records stored before approval-tail stay readable
     value = {"command": command, "task": norm(task) or "-", "means": norm(means), "block": norm(block or "")}

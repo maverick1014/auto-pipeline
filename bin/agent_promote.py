@@ -91,6 +91,7 @@ def verify(root, quote, when, question=None, relayed=None, leader=None):
         cmd += ["--question", question]
     cmd += ["--with-id", "1"]
     verify.prompt = ""
+    verify.canon = ""
     try:
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=300)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -104,6 +105,8 @@ def verify(root, quote, when, question=None, relayed=None, leader=None):
     verify.typed = m.group(1) if m else ""
     ids = [l[8:].strip() for l in (r.stdout or "").split("\n") if l.startswith("prompt: ")]
     verify.prompt = ids[0] if ids else ""
+    canon = [l[11:].strip() for l in (r.stdout or "").split("\n") if l.startswith("canonical: ")]
+    verify.canon = canon[0] if canon else ""
     return True
 
 
@@ -274,6 +277,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
         return 1
     import agent_checks
     agent_checks.verify_owner.prompt = verify.prompt
+    agent_checks.verify_owner.canon = verify.canon
     claim = lambda dry: agent_checks.claim_approval({"root": root, "now": agent_state.now_of(None)}, "", "promote", "-",
                                                     quote, verify.typed, means, question, dry=dry)
     try:                       # approval-verify A1-A3: one verified quote, one action; written after the push
@@ -308,6 +312,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
         return 1
     try:
         agent_checks.verify_owner.prompt = verify.prompt
+        agent_checks.verify_owner.canon = verify.canon
         claim(False)
     except agent_checks.Refuse as exc:
         out("warning: the approval claim was not stored: %s" % exc)

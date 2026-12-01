@@ -323,6 +323,8 @@ def plain(text):
 BULLET = re.compile(r"^[ \t]*[-*][ \t]+")
 SENTENCE_END = re.compile(r"[.?!](?=\s|$)")
 MAX_SPAN = 12
+ITEM = re.compile(r"(?:^|(?<=\s))(\d+)[.)](?=\s)")
+ITEM_START = re.compile(r"(\d+)[.)](?=\s)")
 KEY_TOKEN = re.compile(r"(?:\d+|[A-Za-z])[.)]")
 
 
@@ -359,7 +361,18 @@ def canonical_line(question, before):
     q = plain(question)
     if not q:
         return None
-    return message_units(before).get(q)
+    line = message_units(before).get(q)
+    m = ITEM_START.match(q)
+    if line is None or not m:
+        return line
+    items = [(i.start(), i.group(1)) for i in ITEM.finditer(line)]
+    if len(items) < 2:
+        return line
+    for k, (pos, num) in enumerate(items):          # a line of several numbered items: the item N itself is the unit
+        if num == m.group(1):
+            end = items[k + 1][0] if k + 1 < len(items) else len(line)
+            return line[pos:end].strip()
+    return line
 
 
 def question_stands(question, before):

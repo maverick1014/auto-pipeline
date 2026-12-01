@@ -1473,6 +1473,15 @@ class TestApprovalTail(OwnerOrderCase):
         r = self.verify("ok", "--question", "2. Skip DATA CHECK for t?", "--with-id", "1")
         self.assertIn("canonical: 2. Skip DATA CHECK for t? Recommendation: yes", r.stdout.splitlines())
 
+    def test_a_line_of_several_numbered_items_gives_the_item_itself(self):
+        self.write([assistant("1. Skip DATA CHECK for t? 2. Pass OWNER SIGN for t? A. yes B. no", ago(6)), owner("ok", ago(5))])
+        for q, want in (("1. Skip DATA CHECK for t?", "1. Skip DATA CHECK for t?"),
+                        ("2. Pass OWNER SIGN for t?", "2. Pass OWNER SIGN for t? A. yes B. no")):
+            r = self.verify("ok", "--question", q, "--with-id", "1")
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("canonical: " + want, r.stdout.splitlines())
+            self.assertEqual(len([l for l in r.stdout.splitlines() if l.startswith("canonical: ")]), 1)
+
     def test_no_canonical_line_without_a_question(self):
         self.write([owner("a long enough owner prompt", ago(5))])
         r = self.verify("a long enough owner prompt", "--with-id", "1")

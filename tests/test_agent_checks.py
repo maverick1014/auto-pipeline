@@ -1589,7 +1589,8 @@ class TestF2CoreReviewIsNoBuildersJob(TestGate):
 
 LOGGED = ("#!/usr/bin/env bash\nprintf '%%s\\n' \"$@\" >> %s\necho '-- end'  >> %s\n"
           "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
-          "echo 'match: \"the words\"'\nexit 0\n")
+          "echo 'match: \"the words\"'\nprev=; for a in \"$@\"; do [ \"$prev\" = --question ] && echo \"canonical: $a\"; prev=\"$a\"; done\n"
+          "exit 0\n")
 
 
 @only_own
@@ -1946,7 +1947,8 @@ class TestApprovalPromptKey(ApprovalCase):
             fh.write(pid)
         self.repo.write_bin_script("agent-owner-order.sh",
             "#!/usr/bin/env bash\necho 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
-            "echo 'match: \"x\"'\nfor a in \"$@\"; do [ \"$a\" = --with-id ] && echo \"prompt: $(cat %s)\"; done\nexit 0\n" % idf)
+            "echo 'match: \"x\"'\nprev=; for a in \"$@\"; do [ \"$prev\" = --question ] && q=\"$a\"; prev=\"$a\"; done\n"
+            "for a in \"$@\"; do [ \"$a\" = --with-id ] && echo \"prompt: $(cat %s)\" && [ -n \"$q\" ] && echo \"canonical: $q\"; done\nexit 0\n" % idf)
 
     def claims(self):
         gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
@@ -2290,6 +2292,16 @@ class TestApprovalTailClaims(ApprovalCase):
         self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
         self.assertEqual(self.state(), before)
         self.assertEqual(len(self.claims()), 1)
+
+    def test_a_question_with_no_canonical_line_is_refused_not_passed_through(self):
+        self.repo.write_bin_script("agent-owner-order.sh",
+            "#!/usr/bin/env bash\necho 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
+            "echo 'prompt: p1'\nexit 0\n")
+        r = self.target("t", self.BARE)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn("named no assistant line", r.stderr)
+        self.assertEqual(self.claims(), {})
 
     def test_an_old_claim_under_the_passed_text_is_still_read(self):
         gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
