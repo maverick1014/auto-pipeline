@@ -517,6 +517,37 @@ class TestKinds(BlocksCase):
         k, _ = self.kind({}, {path: "// only a comment\n"}, path, conf=conf)
         self.assertEqual(k, "data-script")
 
+    def test_data_script_edits_that_change_what_runs_stay_data_script(self):   # level-data-comments CORE REVIEW
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = {
+            "backslash space": ("ops/a.sh", b"fix_rows \\\n  --dry-run\n", b"fix_rows \\ \n  --dry-run\n"),
+            "CRLF": ("ops/b.sh", b"DRY=1\nrun\n", b"DRY=1\r\nrun\r\n"),
+            "NBSP": ("ops/c.sh", b"DRY=1\nrun\n", "DRY=1 \nrun\n".encode()),
+            "template string": ("ops/d.ts", b"const q = `SELECT 1\nFROM t`;\n", b"const q = `SELECT 1 \nFROM t`;\n"),
+            "heredoc blank line": ("ops/e.sh", b"cat <<EOF\na\nb\nEOF\n", b"cat <<EOF\na\n\nb\nEOF\n"),
+            "trailing space": ("ops/f.ts", b"run(1);\n", b"run(1); \n"),
+        }
+        got = self.kinds_of([(path, before, after) for path, before, after in cases.values()])
+        for name, (path, _, _) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(got[path][0], "data-script", got[path])
+
+    def test_data_script_blank_line_between_statements_is_text(self):
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        got = self.kinds_of([("ops/g.ts", "a();\nb();\n", "a();\n\nb();\n")])
+        self.assertEqual(got["ops/g.ts"][0], "text")
+
+    def test_data_script_exec_bit_change_stays_data_script(self):
+        self.base({"ops/h.sh": "# a\nrun\n"}, conf="data_scripts=ops/**\n" + CONF_JS)
+        self.put({"ops/h.sh": "# b\nrun\n"})
+        os.chmod(os.path.join(self.repo.dir, "ops/h.sh"), 0o755)
+        self.assertEqual(self.files(self.check())["ops/h.sh"][0], "data-script")
+
+    def test_data_script_the_lexer_is_unsure_of_stays_data_script(self):
+        self.base({"ops/i.ts": "// a\nrun(`x\n"}, conf="data_scripts=ops/**\n" + CONF_JS)
+        self.put({"ops/i.ts": "// b\nrun(`x\n"})
+        self.assertEqual(self.files(self.check())["ops/i.ts"][0], "data-script")
+
     def test_core_path_mark(self):
         k, _ = self.kind({"src/auth/login.py": "x = 1\n"}, {"src/auth/login.py": "x = 2\n"}, "src/auth/login.py",
                          conf="core_paths=src/auth/**\n")

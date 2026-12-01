@@ -420,6 +420,42 @@ class Checker(object):
             return None
         return "comment only" if views[0][1] != views[1][1] else "whitespace only"
 
+    def data_comment_shape(self, path):
+        """comment_shape for a data script, stricter (level-data-comments): only comment text and whole blank lines
+        outside strings and heredocs may differ. Trailing whitespace, CR and NBSP in code or strings count."""
+        shape = self.comment_shape(path)
+        if not shape:
+            return None
+        lexer = COMMENT_FAMILIES[ext_of(path)][0]
+        old = git(self.top, "show", "%s:%s" % (self.mb, path), check=False)
+        try:
+            with open(os.path.join(self.top, path), "rb") as fh:
+                texts = (old.stdout.decode("utf-8"), fh.read().decode("utf-8"))
+        except (OSError, UnicodeDecodeError):
+            return None
+        views = []
+        for text in texts:
+            segs = lexer(text)
+            if segs is None:
+                return None
+            chars = []                       # (char, in a string); a comment keeps its newlines only
+            for kind, seg in segs:
+                if kind == "comment":
+                    chars.extend(("\n", False) for c in seg if c == "\n")
+                else:
+                    chars.extend((c, kind == "str") for c in seg)
+            lines, cur, has_str = [], [], False
+            for c, in_str in chars:
+                if c == "\n":
+                    lines.append(("".join(cur), has_str or in_str))
+                    cur, has_str = [], False
+                else:
+                    cur.append(c)
+                    has_str = has_str or in_str
+            lines.append(("".join(cur), has_str))
+            views.append([ln for ln, strish in lines if ln != "" or strish])
+        return shape if views[0] == views[1] else None
+
     def hunks(self, path):
         """(hunks, binary) from git diff -U0 against the merge base."""
         proc = git(self.top, "diff", "--no-renames", "--no-color", "--no-ext-diff", "-U0",
@@ -1315,7 +1351,7 @@ class Repo(object):
         glob = first_glob(self.globs("data_scripts"), path)
         if glob is not None:
             if status == "M":   # level-data-comments: a comment or whitespace only edit is no data change
-                shape = self.chk.comment_shape(path)
+                shape = self.chk.data_comment_shape(path)
                 if shape:
                     return "text", "%s (data_scripts %s)" % (shape, glob)
             return "data-script", "data_scripts %s" % glob
