@@ -376,6 +376,39 @@ class TestLaunchWithOrca(RuntimeCase):
         self.assertEqual(calls[1], ["terminal", "switch", "--terminal", "term_9"])
         self.assertIn("term_9", result.stdout, "the create answer still reaches the caller")
 
+    def stub_orca_failing(self, verb, out, code):
+        """An orca stub that fails one verb only (prints OUT, exits CODE); create answers a handle."""
+        path = os.path.join(self.repo.bin, "orca")
+        script = (
+            "#!/usr/bin/env bash\n"
+            "{ printf 'CALL'; for a in \"$@\"; do printf '\\t%%s' \"$a\"; done; "
+            "printf '\\n'; } >> \"$ORCA_STUB_LOG\"\n"
+            "if [ \"$1 $2\" = \"%s\" ]; then printf '%%s\\n' '%s'; exit %d; fi\n"
+            "case \"$1 $2\" in\n"
+            "  \"terminal create\") printf '%%s\\n' "
+            "'{\"ok\":true,\"result\":{\"terminal\":{\"handle\":\"term_9\"}}}';;\n"
+            "  *) printf '{\"ok\":true,\"result\":{}}\\n';;\n"
+            "esac\n") % (verb, out, code)
+        with open(path, "w") as fh:
+            fh.write(script)
+        os.chmod(path, 0o755)
+
+    def test_a_failed_create_prints_its_output_and_code_and_no_switch(self):
+        self.stub_orca_failing("terminal create", '{"ok":false,"error":{"code":"x"}}', 3)
+        result = self.launch()
+        self.assertEqual(result.returncode, 3)
+        self.assertIn('"ok":false', result.stdout)
+        self.assertEqual([c[:2] for c in self.repo.calls()], [["terminal", "create"]])
+
+    def test_a_failed_switch_is_one_stderr_line_and_the_launch_still_succeeds(self):
+        self.stub_orca_failing("terminal switch", "", 1)
+        result = self.launch()
+        self.assertOk(result)
+        self.assertIn("term_9", result.stdout)
+        lines = [l for l in result.stderr.splitlines() if l.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("term_9", lines[0])
+
     def test_no_handle_means_no_switch(self):
         self.assertOk(self.launch())
         self.assertEqual([c[:2] for c in self.repo.calls()], [["terminal", "create"]])

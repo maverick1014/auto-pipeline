@@ -151,12 +151,12 @@ runtime_launch() {
   case "$kind" in
     orca)
       local out rc handle
+      rc=0
       out=$(orca terminal create \
         --worktree "path:$path" \
         --title "$title" \
         --command "$run_cmd" \
-        --json)
-      rc=$?
+        --json) || rc=$?
       printf '%s\n' "$out"
       [ "$rc" -eq 0 ] || return "$rc"
       # A pane made from a script is headless (Orca calls it orphaned) until it is mounted: switch to it.

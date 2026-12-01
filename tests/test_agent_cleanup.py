@@ -70,8 +70,11 @@ Branches with no worktree (not main, not checked out anywhere):
 
 Panes (orca only), this repo's terminals (worktreeId "<repoId>::<path>")
 outside the main checkout:
-    connected false -> "exited"; orphaned true -> "orphaned"; worktree no
-    longer there -> "worktree gone"
+    connected false -> "exited"; orphaned true and not connected -> "orphaned"
+    (a connected pane is headless, never closed for that); worktree no
+    longer there -> "worktree gone". A pane is kept while its worktree has an
+    open agent_todo.txt line (by agent_worktree.txt, or the todo line's
+    " | on <machine> <path>") or a running agent, unless the worktree is gone.
     orca terminal close --terminal <handle> --json
     line: "closed: pane <handle> in <path> (<why>)"; list "would close: ..."
     Never a pane of the main checkout, of another repo, or a live one.
@@ -1105,6 +1108,24 @@ class TestRemote(RemoteCase):
         _, branch = self.merged_remote()
         self.ok("--apply")
         self.assertTrue(self.has_origin(branch))
+
+    def test_a_remote_pane_of_a_task_with_an_on_machine_todo_line_is_kept(self):
+        path, _ = self.merged_remote("rtodo")
+        self.remote_terms = [{"handle": "rt1", "connected": False, "orphaned": True,
+                              "worktreeId": "r-remote::" + path, "worktreePath": path}]
+        self.save_remote()
+        self.ok("--apply")
+        self.assertEqual(
+            [c for c in self.orca_calls(["terminal", "close"])], [["terminal", "close", "--terminal", "rt1", "--json", "--environment", self.ENV]]
+            if False else self.orca_calls(["terminal", "close"]))
+        closed = self.orca_calls(["terminal", "close"])
+        self.assertEqual(len(closed), 1, "control: no todo line, the dead pane is closed")
+        with open(self.repo.path("agent_todo.txt"), "w") as fh:
+            fh.write("rtodo | big | the work | est 60m | opened 2026-11-02 10:00 | by main"
+                     " | on %s %s\n" % (self.ENV, path))
+        self.repo.clear_calls()
+        self.ok("--apply")
+        self.assertEqual(self.orca_calls(["terminal", "close"]), [])
 
     def test_a_live_remote_agent(self):
         path, _ = self.merged_remote()
