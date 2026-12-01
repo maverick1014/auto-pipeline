@@ -608,6 +608,7 @@ class Task:
         self.base = None            # reported wake line count
         self.last = None            # last wake line seen (R13)
         self.lost = set()           # pane handles already reported LOST (R3)
+        self.no_tm_lost = False     # "no task manager pane" already reported LOST for this loss
         self.prev_ok, self.prev_screen, self.prev_fp = False, "", None
         self.same = self.idle = self.fails = 0
         self.laststage = self.lastbeat = ""
@@ -654,6 +655,7 @@ class Engine:
                 tasks[name] = dict(old, path=t.path, env=t.env, pane=t.pane, shell=t.shell, watched=t.watched,
                                    why=t.why, confirmed=t.confirmed or old.get("confirmed") or "",
                                    changed=t.changed or old.get("changed") or "")
+                tasks[name]["no_tm_lost"] = t.no_tm_lost
                 tasks[name].setdefault("signals", None)
                 tasks[name].setdefault("last", None)
                 continue
@@ -667,7 +669,7 @@ class Engine:
                 "changed": t.changed or old.get("changed") or "", "stall": stall,
                 "stall_file": list(t.stall_fp) if t.stall_fp else None,
                 "lines": t.prev_fp[1] if t.prev_fp else old.get("lines"),
-                "lost": sorted(t.lost),
+                "lost": sorted(t.lost), "no_tm_lost": t.no_tm_lost,
             }
         data = {"pid": os.getpid(), "started": self.started, "sweep": self.sweep_time,
                 "interval_min": self.interval_min, "tasks": tasks, "orphans": self.orphans,
@@ -766,6 +768,7 @@ class Engine:
             if t is None:
                 t = Task(x)
                 t.lost = set((self.saved.get(x.name) or {}).get("lost") or [])
+                t.no_tm_lost = bool((self.saved.get(x.name) or {}).get("no_tm_lost"))
             else:
                 t.path, t.machine = x.path, x.machine
             ordered[x.name] = t
@@ -1084,8 +1087,17 @@ class Engine:
     def one_sweep(self):
         fresh = self.prepare(False)
         events, states = [], []
+        open_todo = None
         for t in self.tasks.values():
+            if t.watched:
+                t.no_tm_lost = False
             if not t.watched:
+                if t.why == "no task manager pane" and not t.no_tm_lost:
+                    if open_todo is None:
+                        open_todo = self.todo_names()
+                    if t.name in open_todo:         # once per loss; a task with no open todo line stays a quiet line
+                        t.no_tm_lost = True
+                        events.append(("WATCH LOST %s: no task manager pane" % t.name, None))
                 states.append((t.name, "not watched"))
             elif t.name in fresh:
                 states.append((t.name, "ok"))
@@ -1146,6 +1158,15 @@ class Engine:
         out(line)
 
     # ---- the room wake: a queued task that `agent-file.sh next` would start, said once
+
+    def todo_names(self):
+        """The names of the open todo lines."""
+        names = set()
+        for line in read_lines(self.ctx.file("agent_todo.txt")):
+            name = line.split(" | ")[0].strip()
+            if name and not name.startswith("#"):
+                names.add(name)
+        return names
 
     def queued_names(self):
         """The names of the open todo lines with an open queue wait."""
