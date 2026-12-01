@@ -1162,7 +1162,7 @@ class RunLock:
 
 WHERE_VALUES = ("either", "remote", "local")
 WHERE_LABEL = "connected machine"
-NOTE_PREFIXES = ("full_cmd exit", "the connected machine", "no room on the connected machine", "... and ")   # a failed row that is not a test name
+NOTE_PREFIXES = ("full_cmd exit", "full_setup_cmd failed", "the connected machine", "no room on the connected machine", "... and ")   # a failed row that is not a test name
 SET_LINE = "set Full run machine in /plugin Configure"
 REMOTE = {}                     # the remote run going on (env, path, handle): a stop signal removes it
 
@@ -1282,7 +1282,7 @@ def weight_key():
     return "nightly-override" if overridden() else "nightly"
 
 
-def remote_script(token, key="nightly", cmd_b64=""):
+def remote_script(token, key="nightly", cmd_b64="", setup_b64=""):
     """The one line the connected machine runs in its worktree. Markers carry the commit it ran and the result;
     the output itself stays in a file inside the worktree, so a long run never has to be read back.
     What is closed: the token is in this text only (never an argument, never exported, the file removes itself
@@ -1291,9 +1291,12 @@ def remote_script(token, key="nightly", cmd_b64=""):
     Out of scope (a deliberately hostile suite): the open script, the shell history, and its own pane through
     the orca CLI, found by folder.
     The command (base64) is inside this text: script and command arrive together or not at all. An empty
-    command exits before BEGIN, never a green run of nothing."""
+    command exits before BEGIN, never a green run of nothing.
+    The setup command (full_setup_cmd, base64, may be empty) runs first in the same worktree; its failure ends the run
+    with one ERROR line and its exit code, the suite never starts. npm_config_yes=false is exported (never CI=1,
+    npx reads that as yes) so a missing package fails at once instead of asking."""
     lines = [
-        'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64),
+        'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; S=$(printf %%s \'%s\' | base64 -d); O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64, setup_b64),
         "printf '@@NIGHTLY-%s %s\\n' BEGIN \"$T\"",
         'R=$(git rev-parse HEAD)',
         '[ -n "$B" ] && git checkout -q --detach HEAD && git branch -q -D "$B"',
@@ -1301,8 +1304,12 @@ def remote_script(token, key="nightly", cmd_b64=""):
         '[ -x "$G" ] || G=$(ls -d "$HOME"/.claude/plugins/cache/*/auto-pipeline/*/bin/agent-test-run.sh 2>/dev/null '
         '| sort -V | tail -n 1)',
         'for V in $(env | sed -n "s/^\\(ORCA_[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$V"; done',
-        'if [ -n "$G" ] && [ -x "$G" ]; then "$G" --key %s --' % key + ' bash -c "$F" >"$O" 2>&1; '
-        'else bash -c "$F" >"$O" 2>&1; fi; X=$?',
+        'export npm_config_yes=false; : >"$O"; X=0',
+        'if [ -n "$S" ]; then bash -c "$S" >>"$O" 2>&1 </dev/null; X=$?; '
+        '[ "$X" -eq 0 ] || printf "ERROR: full_setup_cmd failed, exit %s\\n" "$X" >>"$O"; fi',
+        'if [ "$X" -ne 0 ]; then :; '
+        'elif [ -n "$G" ] && [ -x "$G" ]; then "$G" --key %s --' % key + ' bash -c "$F" >>"$O" 2>&1; X=$?; '
+        'else bash -c "$F" >>"$O" 2>&1; X=$?; fi',
         'W=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(\\"%s\\",\\"\\"))" '
         '"$(git rev-parse --git-common-dir)/agent_test_weights.json" 2>/dev/null)' % key,
         "printf '@@NIGHTLY-%s %s commit=%s exit=%s\\n' RESULT \"$T\" \"$R\" \"$X\"",
@@ -1471,7 +1478,8 @@ def remote_try(root, env, commit, cmd):
         # only letters, digits, + / = are typed into the remote shell: no quote of any shell can break the line
         b64 = lambda text: base64.b64encode(text.encode("utf-8")).decode("ascii")
         full = os.environ.get("AGENT_NIGHTLY_CMD") or conf_at(root, commit, "full_cmd") or cmd
-        lines = remote_lines(b64(remote_script(token, weight_key(), b64(full))))
+        setup = conf_at(root, commit, "full_setup_cmd")
+        lines = remote_lines(b64(remote_script(token, weight_key(), b64(full), b64(setup) if setup else "")))
         wait_prompt(env, handle)
         for line in lines:
             sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
