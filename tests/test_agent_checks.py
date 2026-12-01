@@ -2022,6 +2022,87 @@ class TestApprovalPromptKey(ApprovalCase):
         self.assertEqual(self.claims(), {})
         self.ok("check", "u", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes merge", "--means", "merge u")
 
+    # sign-with-block (owner "1a", 2026-12-01): one prompt whose question names DATA CHECK and OWNER SIGN covers both
+    QB = "1. Skip DATA CHECK and sign OWNER SIGN for t? A. yes B. wait"
+
+    def remove_dc(self, task="t", question=None, quote="ok"):
+        args = ["todo", "checks", task, "--remove", "DATA CHECK", "--owner-quote", quote, "--means", "leave out DATA CHECK of " + task]
+        return self.af(*(args + (["--question", question] if question else [])))
+
+    def sign(self, task="t", question=None, quote="ok"):
+        args = ["check", task, "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", quote, "--means", "merge " + task]
+        return self.af(*(args + (["--question", question] if question else [])))
+
+    def test_block_pair_removal_then_sign(self):
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.remove_dc(question=self.QB).returncode, 0)
+        r = self.sign(question=self.QB)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_block_pair_sign_then_removal(self):
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.sign(question=self.QB).returncode, 0)
+        r = self.remove_dc(question=self.QB)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_block_pair_question_with_one_block_covers_one(self):
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        q = "1. Skip DATA CHECK for t? A. yes B. wait"
+        self.assertEqual(self.remove_dc(question=q).returncode, 0)
+        r = self.sign(question=q)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo checks on t", r.stderr)
+
+    def test_block_pair_other_task_is_refused(self):
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.remove_dc(question=self.QB).returncode, 0)
+        r = self.sign(task="u", question=self.QB)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used", r.stderr)
+
+    def test_block_pair_third_action_is_refused(self):
+        self.ok("todo", "checks", "t", "DATA CHECK,UI CHECK")
+        self.assertEqual(self.remove_dc(question=self.QB).returncode, 0)
+        self.assertEqual(self.sign(question=self.QB).returncode, 0)
+        r = self.af("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", "ok", "--means", "x", "--question", self.QB)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used", r.stderr)
+        r = self.af("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.QB)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    def test_block_pair_old_file_with_single_dict_is_still_read(self):
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.remove_dc(question=self.QB).returncode, 0)
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        path = os.path.join(gd, "agent_owner_claims.json")
+        with open(path) as fh:
+            data = json.load(fh)
+        (key, v), = data.items()
+        if isinstance(v, dict) and "claims" in v:
+            v = v["claims"][0]
+        with open(path, "w") as fh:
+            json.dump({key: v}, fh)                      # the old shape: one dict per key
+        self.assertEqual(self.sign(question=self.QB).returncode, 0)
+        self.assertEqual(self.remove_dc(question=self.QB).returncode, 0)   # the same action again: allowed
+        r = self.sign(task="u", question=self.QB)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    def test_block_pair_publish_with_the_signs_means_is_refused(self):
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.remove_dc(question=self.QB).returncode, 0)
+        self.assertEqual(self.sign(question=self.QB).returncode, 0)
+        r = self.af("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "merge t", "--question", self.QB)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used", r.stderr)
+
+    def test_sign_alone_then_publish_with_the_same_means_is_refused(self):
+        self.assertEqual(self.sign(question="1. Merge t? A. yes B. wait").returncode, 0)
+        r = self.af("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "merge t",
+                    "--question", "1. Merge t? A. yes B. wait")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for check OWNER SIGN on t", r.stderr)
+
     def test_two_runs_at_once_keep_both_claims(self):
         # two real processes (the case flock must handle); never threads: run_py changes the process cwd and env
         procs = [self.repo.popen("agent-file.sh", "todo", "target", t, "production", "--owner-quote", "q" + t,
