@@ -1812,6 +1812,7 @@ case "${1:-}:${2:-}" in
     set -- todo add ${rest[@]+"${rest[@]}"}
     if [ $# -lt 5 ]; then flush_norm; fi
     need 5 "$@"
+    flush_norm; checks_py name-ok "$3" || exit 1   # task-name-slug: only a name the agent guard accepts (agent_guard.NAME)
     if [ -n "$haswhy" ] && [ -z "$guess" ]; then refuse "todo add: --why goes with --guess"; fi
     if [ -n "$guess" ] && [ -z "$why" ] && is_num "${6:-}" && [ "${#6}" -le 9 ] && [ $((10#$6)) -eq "$guess" ]; then
       refuse "todo add: est $((10#$6)) is the --guess; give the number the estimate printed, or --why \"<reason>\""
