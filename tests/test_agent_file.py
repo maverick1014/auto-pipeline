@@ -220,6 +220,23 @@ class TestTodoAddName(QuietDone, ScriptCase):
             self.assertTrue(res.stderr.strip(), bad)
         self.assertEqual(self.todo_bytes(), before)
 
+    def test_bash_rule_and_agent_guard_name_agree(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_guard
+        names = ["a", "A1", "x.y_z-w", "v4.1_fix", "-x", ".x", "_x", "a b", "a|b", "a/b", "caf\u00e9", "\uff41bc",
+                 "ab\u00e9", "a\tb", "x-", "9", "plugin-issues-to-ap"]
+        for n in names:
+            res = self.add(n)
+            self.assertEqual(res.returncode == 0, bool(re.fullmatch(agent_guard.NAME, n)), "%r: %s" % (n, res.stderr))
+
+    def test_an_old_spaced_line_can_still_be_closed(self):
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write("POS Variant Sync | small | old | est 5m | opened 2026-11-01 10:00 | by main | owner user\n")
+        env = dict(os.environ, AGENT_CLEANUP_DONE="1")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "done", "POS Variant Sync", env=env))
+        self.assertNotIn("POS Variant Sync |", todo_text(self.repo))
+        self.assertIn("POS Variant Sync |", completed_text(self.repo))
+
     def test_an_old_spaced_line_can_still_be_dropped(self):
         with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
             fh.write("POS Variant Sync | small | old | est 5m | opened 2026-11-01 10:00 | by main | owner user\n")

@@ -264,15 +264,12 @@ class TestReviewFixOrder1(ScriptCase):
         self.assertEqual(self.repo.read("agent_todo.txt"), LINE_A)
         self.assertEqual(self.repo.read("agent_completed.txt") or "", "")
 
-    def test_add_with_a_name_holding_a_bar_keeps_the_other_line(self):
+    def test_add_with_a_name_holding_a_bar_is_refused_and_keeps_the_other_line(self):
         self.todo_a()
         r = self.repo.run("agent-file.sh", "todo", "add", "a | small", "small", "x", "10", env=AT)
-        self.assertOk(r)
-        self.assertEqual(r.stdout, "todo added: a | small\n")
-        lines = self.repo.read("agent_todo.txt").splitlines(True)
-        self.assertEqual(lines[0], LINE_A)
-        self.assertEqual(len(lines), 2, lines)
-        self.assertTrue(lines[1].startswith("a | small | small | x | est 10m | opened 2026-11-26 10:00 | by main"), lines)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("a-small", r.stderr)
+        self.assertEqual(self.repo.read("agent_todo.txt"), LINE_A)
 
     def test_stage_with_a_name_holding_a_bar_is_no_line(self):
         self.todo_a()

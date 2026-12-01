@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # agent-file.sh — the only way to write agent_*.txt. No agent, no tokens, one format.
 #
+#   task names: todo add refuses a name that does not fully match [A-Za-z0-9][A-Za-z0-9._-]* (agent_guard.NAME) and prints the slug to use; todo done, drop and the rest still take an old spaced name
 #   agent-file.sh todo add  "<name>" "<size>" "<what>" [est_minutes] [by] [--guess <m>] [--level <A-D>, old callers only]  -> agent_todo.txt (by defaults to "main")
 #   agent-file.sh todo done "<name>" ["<result>"] [--work <m>] [--wait <m>] [--bounces <n>] [--workers <n>]
 #                 [--mock yes|no] [--lane fast|full] [--type <t>] [--tests <n>] [--adds <n>]
@@ -1713,6 +1714,11 @@ todo_level() {
 }
 
 # --- check blocks (agent_checks.py does the work)
+name_bad() {   # true when $1 does not fully match agent_guard.NAME = [A-Za-z0-9][A-Za-z0-9._-]*, ASCII only
+  local LC_ALL=C
+  case "$1" in ""|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 0;; esac
+  return 1
+}
 checks_py() {
   command -v python3 >/dev/null 2>&1 || refuse "${1:-checks}: python3 is needed and was not found"
   python3 "$AF_DIR/agent_checks.py" "$PROJECT_ROOT" "$STATE_DIR" "$NOW" "$@"
@@ -1812,7 +1818,9 @@ case "${1:-}:${2:-}" in
     set -- todo add ${rest[@]+"${rest[@]}"}
     if [ $# -lt 5 ]; then flush_norm; fi
     need 5 "$@"
-    flush_norm; checks_py name-ok "$3" || exit 1   # task-name-slug: only a name the agent guard accepts (agent_guard.NAME)
+    # task-name-slug: only a name the agent guard accepts (agent_guard.NAME). Matched in bash (no python3 start on the
+    # success path); python3 runs only on a mismatch, to print the slug line (a test keeps the two rules equal).
+    if name_bad "$3"; then flush_norm; checks_py name-ok "$3"; exit 1; fi
     if [ -n "$haswhy" ] && [ -z "$guess" ]; then refuse "todo add: --why goes with --guess"; fi
     if [ -n "$guess" ] && [ -z "$why" ] && is_num "${6:-}" && [ "${#6}" -le 9 ] && [ $((10#$6)) -eq "$guess" ]; then
       refuse "todo add: est $((10#$6)) is the --guess; give the number the estimate printed, or --why \"<reason>\""
