@@ -150,11 +150,38 @@ runtime_launch() {
   kind=$(runtime_kind)
   case "$kind" in
     orca)
-      orca terminal create \
+      local out rc handle
+      rc=0
+      out=$(orca terminal create \
         --worktree "path:$path" \
         --title "$title" \
         --command "$run_cmd" \
-        --json
+        --json) || rc=$?
+      printf '%s\n' "$out"
+      [ "$rc" -eq 0 ] || return "$rc"
+      # A pane made from a script is headless (Orca calls it orphaned) until it is mounted: switch to it.
+      # A failed switch prints one line and does not fail the launch.
+      handle=$(printf '%s' "$out" | python3 -c '
+import json, sys
+def find(o):
+    if isinstance(o, dict):
+        if isinstance(o.get("handle"), str):
+            return o["handle"]
+        o = list(o.values())
+    if isinstance(o, list):
+        for v in o:
+            h = find(v)
+            if h:
+                return h
+    return ""
+try:
+    print(find(json.load(sys.stdin)))
+except Exception:
+    pass' 2>/dev/null)
+      if [ -n "$handle" ] && ! orca terminal switch --terminal "$handle" >/dev/null 2>&1; then
+        echo "runtime: could not switch to pane $handle (it stays headless)" >&2
+      fi
+      return 0
       ;;
     *)
       echo "runtime: $kind mode has no terminals, launch $title with the Agent tool (a subagent) instead" >&2

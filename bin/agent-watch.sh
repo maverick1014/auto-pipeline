@@ -30,6 +30,7 @@
 # (AGENT_WATCH_RETRY_S seconds apart, default 2); plain all 3: exit 1, never 0.
 # WATCH LOST <name>: pane exited (<cause>, exit <code>)  a TM read whose status is not "running"
 #                                 (cause from orca terminal wait --for exit); at once, never a STALL
+# WATCH LOST <name>: no task manager pane  --all: a task with an open todo line (not at stage merge) has no TM pane; once per loss
 #   bin/agent-watch.sh --all [--interval-min 5] [--max n]   one watch for every task: bin/agent_watch.py
 #     watch-tell: the main manager's --all watch leaves a detached follower on exit (log agent_watch_follow.log in
 #     the repo's .git; AGENT_WATCH_FOLLOW_MAX sweeps, default 20, 0 = none); a MOCK READY/QUESTION: that a later

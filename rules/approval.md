@@ -7,6 +7,7 @@ R8 (owner approval)
 - The tool only checks the quote is a prompt he typed and stores it with what the main manager read: `--owner-quote "<his words>" --means "<the action>"`; add `--question "<the question>"` when he answered one
   - A slash command he typed (`/goal <words>`): only its words count; text in a system reminder or another tag block of a prompt never counts
 - A quote under 20 characters ("1A", "ok") counts only as his whole prompt, with the question it answered
+- One prompt, one action; one exception (owner "1a", 2026-12-01): when the question names both DATA CHECK and OWNER SIGN, that one prompt covers exactly the DATA CHECK removal and the OWNER SIGN pass of the same task, in either order; nothing else
 - The gate and promote print the stored pair as OWNER WORDS lines; the report to him repeats them
 - Approval cases:
   - A numbered batch: "2. publish direct after done, others wait for my review" -> task 2 gets target production with his words; the others merge into the working branch and wait there for his review
@@ -25,6 +26,7 @@ R8 (owner approval)
   - The file must lie in the Configure folder "Approval: Leader transcript folder" (empty = off: every relay by Leader is refused); refused -> ask the owner
   - A condition the flow already meets ("publish after the tests pass") is a yes; unsure -> one question
   - His short answer to a numbered question counts together with that question: the question stands in the assistant message right before his prompt, as a whole line or sentence (or its numbered key line)
+  - A short answer also counts as one whole numbered line of a longer prompt ("5. ok" in "1. ok / 2. no need / 5. ok") when its question is that question N, standing before the prompt, and no other line of the prompt starts with N (owner 2026-12-01, "2a"); a line break in --owner-quote becomes one space; read the whole prompt: a later line that takes N back wins
 - A production task is added at dispatch: `todo add ... --target production --owner-quote "<his words>" --means "publish <task> to production"`; no second yes later
 
 W12 (relayed owner words)

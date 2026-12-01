@@ -17,6 +17,7 @@ read -r -d '' KEYWORDS <<'TABLE' || true
 /auto-pipeline:close-case	close case|收尾	Its rule: rules/close-case.md (W13).
 /auto-pipeline:clean-up	clean up files|清理文件
 /auto-pipeline:city	open city|看 agent
+/auto-pipeline:design-plan	rethink|redesign|think again|plan the design|重新想|重新设计|重新规划|规划一下
 /auto-pipeline:teacher-teach-me	teach me|explain to me|can you explain|教我|解释一下|给我讲讲	Pass his question as the argument; a question about the work in progress in this chat is answered by the main agent itself.
 TABLE
 

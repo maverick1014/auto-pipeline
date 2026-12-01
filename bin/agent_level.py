@@ -420,6 +420,55 @@ class Checker(object):
             return None
         return "comment only" if views[0][1] != views[1][1] else "whitespace only"
 
+    def data_comment_shape(self, path):
+        """comment_shape for a data script, stricter (level-data-comments): only comment text and whole blank lines
+        outside strings and heredocs may differ. Trailing whitespace, CR and NBSP in code or strings count."""
+        if ext_of(path) not in DATA_COMMENT_EXT:
+            return None
+        shape = self.comment_shape(path)
+        if not shape:
+            return None
+        lexer = COMMENT_FAMILIES[ext_of(path)][0]
+        old = git(self.top, "show", "%s:%s" % (self.mb, path), check=False)
+        try:
+            with open(os.path.join(self.top, path), "rb") as fh:
+                texts = (old.stdout.decode("utf-8"), fh.read().decode("utf-8"))
+        except (OSError, UnicodeDecodeError):
+            return None
+        views = []
+        for text in texts:
+            segs = lexer(text)
+            if segs is None:
+                return None
+            chars = []                       # (char, in a string); a comment keeps its newlines only
+            line_start, ws_only = 0, True    # of the current line: where it starts, only spaces and tabs so far
+            for kind, seg in segs:
+                if kind == "comment":
+                    if ws_only:
+                        del chars[line_start:]     # a whole-line comment: indent and comment go, as a blank line
+                    elif chars[-1][0] not in " \t":
+                        return None                # `)# x`: bash reads the # as part of the word
+                    seg, in_str = "".join(c for c in seg if c == "\n"), False
+                else:
+                    in_str = kind == "str"
+                for c in seg:
+                    chars.append((c, in_str))
+                    if c == "\n":
+                        line_start, ws_only = len(chars), True
+                    elif not (c in " \t" and not in_str):
+                        ws_only = False
+            lines, cur, has_str = [], [], False
+            for c, in_str in chars:
+                if c == "\n":
+                    lines.append(("".join(cur), has_str or in_str))
+                    cur, has_str = [], False
+                else:
+                    cur.append(c)
+                    has_str = has_str or in_str
+            lines.append(("".join(cur), has_str))
+            views.append([ln for ln, strish in lines if ln != "" or strish])
+        return shape if views[0] == views[1] else None
+
     def hunks(self, path):
         """(hunks, binary) from git diff -U0 against the merge base."""
         proc = git(self.top, "diff", "--no-renames", "--no-color", "--no-ext-diff", "-U0",
@@ -1013,6 +1062,10 @@ def lex_markup(text):
     return segs.done()
 
 
+# level-data-comments, data path: the file types whose runtime ignores a comment line by line (not YAML, JSX, TSX,
+# and not shell: its lexing is too irregular, a # line inside $[ ], (( )) or a subscript is an error in bash)
+DATA_COMMENT_EXT = (".js", ".cjs", ".mjs", ".ts", ".py")
+
 COMMENT_FAMILIES = {}
 for _ext in SLASH_EXT:
     COMMENT_FAMILIES[_ext] = ((lambda t, e=_ext: lex_slash(t, e)), "/*")
@@ -1314,6 +1367,10 @@ class Repo(object):
             return built[0], "built-in: %s" % built[1]
         glob = first_glob(self.globs("data_scripts"), path)
         if glob is not None:
+            if status == "M":   # level-data-comments: a comment or whitespace only edit is no data change
+                shape = self.chk.data_comment_shape(path)
+                if shape:
+                    return "text", "%s (data_scripts %s)" % (shape, glob)
             return "data-script", "data_scripts %s" % glob
         if (ext not in TEXT_EXT and ext not in ASSET_EXT and status != "D"
                 and in_task_folder(path)):
@@ -1425,6 +1482,22 @@ def code_lines(repo, path):
     if len(text) != len(body):
         return None
     return dict((n + 1, t) for n, t in enumerate(text.split("\n")))
+
+
+def body_without_comments(repo, path):
+    """The file text with comment segments blanked and strings kept; the raw text without a lexer."""
+    body = repo.content(path) or ""
+    family = COMMENT_FAMILIES.get(ext_of(path))
+    if family is None or not body:
+        return body
+    try:
+        segs = family[0](body)
+    except Exception:
+        return body
+    if segs is None:
+        return body
+    text = "".join(re.sub(r"[^\n]", " ", t) if k == "comment" else t for k, t in segs)
+    return text if len(text) == len(body) else body
 
 
 def diff_scan(repo, changed, kinds, scope):
@@ -1612,10 +1685,14 @@ def related_tests(repo, changed, kinds):
             continue
         needles = name_needles(path)
         strings = []
-        if "text" in ks and ext_of(path) not in TEXT_EXT:
+        is_doc = ext_of(path) in TEXT_EXT
+        if is_doc:
+            # a doc is named by its path or file name in code or a string, not in a comment, not by its bare stem
+            needles = [needle(path), needle(os.path.basename(path))]
+        elif "text" in ks:
             strings = changed_strings(repo, path, status)
         for t in tests:
-            body = repo.content(t) or ""
+            body = body_without_comments(repo, t) if is_doc else (repo.content(t) or "")
             if any(n.search(body) for n in needles) or any(s in body for s in strings):
                 found.add(t)
     found |= quiz_pins(repo, changed, tests)

@@ -22,6 +22,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -36,6 +37,23 @@ STATUS = "agent_nightly.json"
 MISSES = "agent_selection_misses.txt"
 WEIGHTS = "agent_test_weights.json"
 SCRATCH = "agent_nightly_wt"
+
+
+def scratch_path(gitdir, name):
+    """A scratch tree lives in the temp folder, never under .git (jest ignores every path with "/.git/"):
+    <temp>/<name>_<short hash of the git common dir>, one per repo."""
+    key = hashlib.sha1(os.path.realpath(gitdir).encode("utf-8", "replace")).hexdigest()[:8]
+    return os.path.join(tempfile.gettempdir(), "%s_%s" % (name, key))
+
+
+def drop_old_scratch(root, gitdir):
+    """The scratch trees of an earlier version (<git common dir>/agent_nightly_wt*) are removed, once."""
+    try:
+        names = [n for n in os.listdir(gitdir) if n == SCRATCH or n.startswith(SCRATCH + "_failures_")]
+    except OSError:
+        return
+    for name in names:
+        drop_scratch(root, os.path.join(gitdir, name))
 
 
 # ------------------------------------------------------------------ small helpers
@@ -678,8 +696,18 @@ def weight_of(gitdir, conf, key):
     return None, False
 
 
-def write_weight(gitdir, key, secs, mb):
+def write_weight(gitdir, key, secs, mb, good=True, stopped=False):
+    """Store a run's weight. good = the run exited 0: its own values replace the old ones. Any other end never lowers
+    the stored time or MB: max(old, new). With no old value: nothing, except a memory stop (stopped), whose time and
+    peak are stored because the peak is needed."""
     data = read_weights(gitdir)
+    if not good:
+        old = parse_weight(data.get(key, ""))
+        if old is None:
+            if not stopped:
+                return
+        else:
+            secs, mb = max(secs, old[0]), max(mb, old[1])
     data[key] = "%d s %d MB" % (secs, mb)
     atomic_write(weights_path(gitdir), json.dumps(data, sort_keys=True) + "\n")
 
@@ -835,7 +863,7 @@ def testrun(argv):
             secs = int(round(time.time() - start))
             try:
                 with locked():
-                    write_weight(gitdir, key, secs, mb)
+                    write_weight(gitdir, key, secs, mb, good=(stop is None and rc == 0), stopped=(stop is not None))
             except OSError:
                 pass
             if stop is None:
@@ -1003,10 +1031,11 @@ def first_failing_merge(root, gitdir, rel, merges):
     ok, _ = wait_room(need, entry(me, need, "the failures rerun", "test", measured))
     if not ok:
         return None
-    wt = os.path.join(gitdir, SCRATCH + "_failures" + "_%d" % os.getpid())
+    wt = scratch_path(gitdir, SCRATCH + "_failures" + "_%d" % os.getpid())
     found = None
     SCRATCH_TREES.append((root, wt))
     try:
+        drop_old_scratch(root, gitdir)
         drop_scratch(root, wt)
         added = subprocess.run(["git", "-C", root, "worktree", "add", "--detach", wt, merges[0][0]],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1162,7 +1191,7 @@ class RunLock:
 
 WHERE_VALUES = ("either", "remote", "local")
 WHERE_LABEL = "connected machine"
-NOTE_PREFIXES = ("full_cmd exit", "the connected machine", "no room on the connected machine", "... and ")   # a failed row that is not a test name
+NOTE_PREFIXES = ("full_cmd exit", "full_setup_cmd failed", "the connected machine", "no room on the connected machine", "... and ")   # a failed row that is not a test name
 SET_LINE = "set Full run machine in /plugin Configure"
 REMOTE = {}                     # the remote run going on (env, path, handle): a stop signal removes it
 
@@ -1187,12 +1216,17 @@ def reachable(env):
 
 
 def plan(root):
-    """("local", "") | ("remote", <environment>) | ("refuse", <one line>) for the full run of this repo."""
+    """("local", <why or "">) | ("remote", <environment>) | ("refuse", <one line>) for the full run of this repo.
+    A local answer that could have been remote carries the one line that says why (nightly-scratch)."""
     where, env = full_where(root), machine_name()
     if where == "local":
         return "local", ""
     if where == "either":
-        return ("remote", env) if env and reachable(env) else ("local", "")
+        if not env:
+            return "local", "NIGHTLY: runs here: no full run machine set"
+        if not reachable(env):
+            return "local", "NIGHTLY: runs here: the machine %s missed its check (orca terminal list, 15 s)" % env
+        return "remote", env
     if not env:
         return "refuse", "NIGHTLY: refused: full_run_where=remote and no machine is named: %s" % SET_LINE
     if not reachable(env):
@@ -1282,7 +1316,7 @@ def weight_key():
     return "nightly-override" if overridden() else "nightly"
 
 
-def remote_script(token, key="nightly", cmd_b64=""):
+def remote_script(token, key="nightly", cmd_b64="", setup_b64=""):
     """The one line the connected machine runs in its worktree. Markers carry the commit it ran and the result;
     the output itself stays in a file inside the worktree, so a long run never has to be read back.
     What is closed: the token is in this text only (never an argument, never exported, the file removes itself
@@ -1291,9 +1325,12 @@ def remote_script(token, key="nightly", cmd_b64=""):
     Out of scope (a deliberately hostile suite): the open script, the shell history, and its own pane through
     the orca CLI, found by folder.
     The command (base64) is inside this text: script and command arrive together or not at all. An empty
-    command exits before BEGIN, never a green run of nothing."""
+    command exits before BEGIN, never a green run of nothing.
+    The setup command (full_setup_cmd, base64, may be empty) runs first in the same worktree; its failure ends the run
+    with one ERROR line and its exit code, the suite never starts. npm_config_yes=false is exported (never CI=1,
+    npx reads that as yes) so a missing package fails at once instead of asking."""
     lines = [
-        'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64),
+        'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; S=$(printf %%s \'%s\' | base64 -d); O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64, setup_b64),
         "printf '@@NIGHTLY-%s %s\\n' BEGIN \"$T\"",
         'R=$(git rev-parse HEAD)',
         '[ -n "$B" ] && git checkout -q --detach HEAD && git branch -q -D "$B"',
@@ -1301,8 +1338,12 @@ def remote_script(token, key="nightly", cmd_b64=""):
         '[ -x "$G" ] || G=$(ls -d "$HOME"/.claude/plugins/cache/*/auto-pipeline/*/bin/agent-test-run.sh 2>/dev/null '
         '| sort -V | tail -n 1)',
         'for V in $(env | sed -n "s/^\\(ORCA_[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$V"; done',
-        'if [ -n "$G" ] && [ -x "$G" ]; then "$G" --key %s --' % key + ' bash -c "$F" >"$O" 2>&1; '
-        'else bash -c "$F" >"$O" 2>&1; fi; X=$?',
+        'export npm_config_yes=false; : >"$O"; X=0',
+        'if [ -n "$S" ]; then bash -c "$S" >>"$O" 2>&1 </dev/null; X=$?; '
+        '[ "$X" -eq 0 ] || printf "ERROR: full_setup_cmd failed, exit %s\\n" "$X" >>"$O"; fi',
+        'if [ "$X" -ne 0 ]; then :; '
+        'elif [ -n "$G" ] && [ -x "$G" ]; then "$G" --key %s --' % key + ' bash -c "$F" >>"$O" 2>&1; X=$?; '
+        'else bash -c "$F" >>"$O" 2>&1; X=$?; fi',
         'W=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get(\\"%s\\",\\"\\"))" '
         '"$(git rev-parse --git-common-dir)/agent_test_weights.json" 2>/dev/null)' % key,
         "printf '@@NIGHTLY-%s %s commit=%s exit=%s\\n' RESULT \"$T\" \"$R\" \"$X\"",
@@ -1471,7 +1512,8 @@ def remote_try(root, env, commit, cmd):
         # only letters, digits, + / = are typed into the remote shell: no quote of any shell can break the line
         b64 = lambda text: base64.b64encode(text.encode("utf-8")).decode("ascii")
         full = os.environ.get("AGENT_NIGHTLY_CMD") or conf_at(root, commit, "full_cmd") or cmd
-        lines = remote_lines(b64(remote_script(token, weight_key(), b64(full))))
+        setup = conf_at(root, commit, "full_setup_cmd")
+        lines = remote_lines(b64(remote_script(token, weight_key(), b64(full), b64(setup) if setup else "")))
         wait_prompt(env, handle)
         for line in lines:
             sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
@@ -1520,7 +1562,7 @@ def remote_try(root, env, commit, cmd):
         else:
             names = failed_tests("\n".join(got["fail"]))
             names += [r for r in got["fail"] if r.startswith("... and ")][:1]     # the count line after a cut list stays
-            out.update(state="ok", weight=got["weight"],
+            out.update(state="ok", weight=got["weight"], exit=got["exit"],
                        failed=[] if got["exit"] == 0 else (names or ["full_cmd exit %d" % got["exit"]]))
         return out
     finally:
@@ -1567,6 +1609,8 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either):
         res = {"state": "failed", "failed": ["the connected machine: the run broke (%s)" % exc], "note": "",
                "weight": ""}
     if res["state"] in ("noroom", "nocreate") and either:
+        print("NIGHTLY: runs here: " + ("no room on the machine %s" if res["state"] == "noroom"
+                                         else "no worktree on the machine %s") % env)
         return None
     if res["state"] == "noroom":
         if prev:
@@ -1582,7 +1626,7 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either):
     if got:
         try:
             with locked():
-                write_weight(gitdir, weight_key(), got[0], got[1])
+                write_weight(gitdir, weight_key(), got[0], got[1], good=(res.get("exit") == 0))
         except OSError:
             pass
     ok = res["state"] == "ok" and not res["failed"]
@@ -1622,11 +1666,13 @@ def do_run(cwd):
         done = do_remote(root, gitdir, env, commit, cmd, base, prev, full_where(root) == "either")
         if done is not None:
             return done
-        print("NIGHTLY: the connected machine could not take the run; it runs here")
+        sys.stdout.flush()
+    elif env:
+        print(env)                  # a run that could have gone remote says why it runs here
         sys.stdout.flush()
     weight, measured = weight_of(gitdir, os.path.join(root, "agent_repo.conf"), "nightly")
     me = os.getpid()
-    wt = os.path.join(gitdir, SCRATCH)
+    wt = scratch_path(gitdir, SCRATCH)
     log = os.path.join(gitdir, "agent_nightly.log")
 
     def on_stop(signum, frame):
@@ -1661,6 +1707,7 @@ def do_run(cwd):
                 return 3
             stop = None
             try:
+                drop_old_scratch(root, gitdir)
                 drop_scratch(root, wt)
                 added = subprocess.run(["git", "-C", root, "worktree", "add", "--detach", wt, commit],
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
@@ -1674,7 +1721,8 @@ def do_run(cwd):
                                                        stdout=out_fh, stderr=subprocess.STDOUT)
                     try:
                         with locked():
-                            write_weight(gitdir, weight_key(), int(round(time.time() - began)), mb)
+                            write_weight(gitdir, weight_key(), int(round(time.time() - began)), mb,
+                                         good=(stop is None and code == 0), stopped=(stop is not None))
                     except OSError:
                         pass
                     with open(log, encoding="utf-8", errors="replace") as fh:
@@ -1729,6 +1777,8 @@ def start(cwd, wait):
         return 0
     subprocess.Popen([sys.executable, os.path.abspath(__file__), "run"], cwd=cwd, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if mode == "local" and line:
+        print(line)                 # the background run's own output is not shown: say why it runs here now
     print("NIGHTLY: started in the background")
     return 0
 

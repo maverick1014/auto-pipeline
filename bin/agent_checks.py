@@ -320,6 +320,28 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     return m.group(1) if m else ""
 
 
+def _block_action(command, block):
+    """The two actions one prompt may cover together (owner "1a", 2026-12-01): the DATA CHECK removal and the OWNER SIGN pass."""
+    if command == "todo checks" and block == "DATA CHECK":
+        return "remove DATA CHECK"
+    if command == "check OWNER SIGN":
+        return "sign"
+    return None
+
+
+def _block_pair_ok(norm, question, held, value, command):
+    """True when the question names both DATA CHECK and OWNER SIGN as words, every claim held is one of the two
+    actions for the same task, and this one is the other action."""
+    q = norm(question or "").upper()
+    if not all(re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9])" % w, q) for w in ("DATA CHECK", "OWNER SIGN")):
+        return False
+    mine = _block_action(command, value["block"])
+    if mine is None:
+        return False
+    seen = [_block_action(c.get("command"), c.get("block")) for c in held]
+    return None not in seen and mine not in seen and all(norm(c.get("task")) == value["task"] for c in held)
+
+
 def claim_approval(ctx, prefix, command, task, quote, typed, means, question=None, block=None, dry=False):
     """approval-verify A1-A3: after a verify that accepts, tie the owner prompt to this one action.
     Key: the prompt record verify matched (verify_owner.prompt, session and time or uuid; when verify gave none,
@@ -348,19 +370,26 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
                     raise ValueError("not an object")
             except (OSError, ValueError):
                 raise Refuse("%sthe claim record %s is damaged; nothing written, repair or remove it" % (prefix, path))
-        first = data.get(key)
-        if isinstance(first, dict):
-            if all(norm(first.get(k)) == value[k] for k in ("task", "means", "block")):
+        raw = data.get(key)
+        if isinstance(raw, dict) and isinstance(raw.get("claims"), list):
+            held = [c for c in raw["claims"] if isinstance(c, dict)]
+        else:
+            held = [raw] if isinstance(raw, dict) else []     # the old shape: one dict per key
+        for first in held:
+            if all(norm(first.get(k)) == value[k] for k in ("command", "task", "means", "block")):
                 return
-            what = first.get("task", "-") + (" " + first["block"] if first.get("block") else "")
-            raise Refuse("%sthis owner prompt (typed %s) was already used for %s on %s (means: %s) at %s; "
-                         "he must say a new yes, with its own question, for this one" % (
-                             prefix, typed or "-", first.get("command", "?"), what,
-                             first.get("means", "?"), first.get("at", "?")))
+        if held:
+            first = held[0]
+            if not _block_pair_ok(norm, question, held, value, command):
+                what = first.get("task", "-") + (" " + first["block"] if first.get("block") else "")
+                raise Refuse("%sthis owner prompt (typed %s) was already used for %s on %s (means: %s) at %s; "
+                             "he must say a new yes, with its own question, for this one" % (
+                                 prefix, typed or "-", first.get("command", "?"), what,
+                                 first.get("means", "?"), first.get("at", "?")))
         if dry:
             return
         value["at"] = ctx["now"]
-        data[key] = value
+        data[key] = {"claims": held + [value]} if held else value
         save_json(path, data)
 
 
@@ -372,6 +401,8 @@ def approval_values(cmd, quote, means, question):
         raise Refuse("%s: --owner-quote needs the owner's words" % cmd)
     if not means:
         raise Refuse("%s: --means \"<the action his words approve>\" is needed with --owner-quote" % cmd)
+    # a line break in the owner's words becomes one space (verify reads them with whitespace folded)
+    quote = re.sub(r"[ \t]*(?:\r\n|[\r\n\v\f\x85  ])\s*", " ", quote)
     for name, v in (("--owner-quote", quote), ("--means", means), ("--question", question)):
         if v is None:
             continue
@@ -1600,6 +1631,20 @@ def cmd_model_ok(ctx, a):
     print("MODEL OK %s" % cur)
 
 
+def cmd_name_ok(ctx, a):
+    """name-ok <name>: the task name must fully match agent_guard.NAME (the pattern of task names in Agent
+    descriptions and pane titles), else one line on stderr with the suggested slug, exit 1, nothing written."""
+    if len(a) != 1:
+        raise Refuse("name-ok: usage: name-ok <name>")
+    import agent_guard
+    name = a[0]
+    if re.fullmatch(agent_guard.NAME, name):
+        return
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    raise Refuse("todo add: the name %r does not match the task-name pattern %s (the guard would refuse its agents); use %s"
+                 % (name, agent_guard.NAME, repr(slug) if slug else "a name that starts with a letter or digit"))
+
+
 def cmd_model_check(ctx, a):
     """model check <model> [<effort>]: exit 0 and MODEL OK <model> while the owner's record stands for the model
     (the effort is not compared: no source of it is session-true)."""
@@ -1626,6 +1671,8 @@ def main(argv):
             cmd_owner_words(ctx, a)
         elif cmd == "model-ok":
             cmd_model_ok(ctx, a)
+        elif cmd == "name-ok":
+            cmd_name_ok(ctx, a)
         elif cmd == "model-check":
             cmd_model_check(ctx, a)
         elif cmd == "todo-target":
