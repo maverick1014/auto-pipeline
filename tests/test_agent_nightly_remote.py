@@ -485,6 +485,51 @@ class TestSendAndStart(RemoteCase):
             if old is not None:
                 os.environ["AGENT_NIGHTLY_REMOTE_TIMEOUT_S"] = old
 
+    def test_a_run_that_ended_at_once_never_shortens_the_time_limit(self):
+        import agent_nightly
+        gitdir = self.gitdir()
+        path = os.path.join(gitdir, "agent_test_weights.json")
+        with open(path, "w") as fh:
+            json.dump({"nightly": "3000 s 500 MB"}, fh)
+        agent_nightly.write_weight(gitdir, "nightly", 0, 4, good=False)          # exit 75, the repo's lock held
+        self.assertEqual(json.load(open(path))["nightly"], "3000 s 500 MB")
+        self.assertEqual(agent_nightly.run_limit(gitdir, "nightly"), 6000.0)
+        agent_nightly.write_weight(gitdir, "nightly", 2900, 400, good=True)      # exit 0
+        self.assertEqual(json.load(open(path))["nightly"], "2900 s 400 MB")
+        os.remove(path)
+        agent_nightly.write_weight(gitdir, "nightly", 0, 4, good=False)          # no old value: nothing
+        self.assertFalse(os.path.exists(path) and "nightly" in json.load(open(path)))
+
+    def test_a_memory_stop_never_lowers_a_stored_weight(self):
+        import agent_nightly
+        gitdir = self.gitdir()
+        path = os.path.join(gitdir, "agent_test_weights.json")
+        with open(path, "w") as fh:
+            json.dump({"nightly": "3000 s 1000 MB"}, fh)
+        agent_nightly.write_weight(gitdir, "nightly", 300, 1500, good=False, stopped=True)
+        self.assertEqual(json.load(open(path))["nightly"], "3000 s 1500 MB")
+        self.assertEqual(agent_nightly.run_limit(gitdir, "nightly"), 6000.0)
+        os.remove(path)
+        agent_nightly.write_weight(gitdir, "nightly", 300, 1500, good=False, stopped=True)   # no old: stored
+        self.assertEqual(json.load(open(path))["nightly"], "300 s 1500 MB")
+
+    def test_do_remote_stores_the_remote_weight_only_after_exit_0(self):
+        import agent_nightly
+        from unittest import mock
+        gitdir = self.gitdir()
+        path = os.path.join(gitdir, "agent_test_weights.json")
+        for code, want in ((75, "3000 s 500 MB"), (0, "0 s 4 MB")):
+            with open(path, "w") as fh:
+                json.dump({"nightly": "3000 s 500 MB"}, fh)
+            res = {"state": "ok", "failed": [] if code == 0 else ["full_cmd exit %d" % code], "note": "",
+                   "weight": "0 s 4 MB", "exit": code}
+            with mock.patch.object(agent_nightly, "remote_run", return_value=res), \
+                    mock.patch.object(agent_nightly, "write_final"), \
+                    mock.patch.object(agent_nightly.signal, "signal"):
+                agent_nightly.do_remote(self.repo.dir, gitdir, ENV, "abc", "true",
+                                        {"started": "x", "last_green": ""}, None, False)
+            self.assertEqual(json.load(open(path))["nightly"], want, code)
+
     def test_the_prompt_check_reads_the_last_line(self):
         import agent_nightly
         for tail, want in ((["x", "me@box dir % "], True), (["$ "], True), (["", "me@box ~ ❯", ""], True),

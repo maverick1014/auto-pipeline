@@ -678,8 +678,18 @@ def weight_of(gitdir, conf, key):
     return None, False
 
 
-def write_weight(gitdir, key, secs, mb):
+def write_weight(gitdir, key, secs, mb, good=True, stopped=False):
+    """Store a run's weight. good = the run exited 0: its own values replace the old ones. Any other end never lowers
+    the stored time or MB: max(old, new). With no old value: nothing, except a memory stop (stopped), whose time and
+    peak are stored because the peak is needed."""
     data = read_weights(gitdir)
+    if not good:
+        old = parse_weight(data.get(key, ""))
+        if old is None:
+            if not stopped:
+                return
+        else:
+            secs, mb = max(secs, old[0]), max(mb, old[1])
     data[key] = "%d s %d MB" % (secs, mb)
     atomic_write(weights_path(gitdir), json.dumps(data, sort_keys=True) + "\n")
 
@@ -835,7 +845,7 @@ def testrun(argv):
             secs = int(round(time.time() - start))
             try:
                 with locked():
-                    write_weight(gitdir, key, secs, mb)
+                    write_weight(gitdir, key, secs, mb, good=(stop is None and rc == 0), stopped=(stop is not None))
             except OSError:
                 pass
             if stop is None:
@@ -1520,7 +1530,7 @@ def remote_try(root, env, commit, cmd):
         else:
             names = failed_tests("\n".join(got["fail"]))
             names += [r for r in got["fail"] if r.startswith("... and ")][:1]     # the count line after a cut list stays
-            out.update(state="ok", weight=got["weight"],
+            out.update(state="ok", weight=got["weight"], exit=got["exit"],
                        failed=[] if got["exit"] == 0 else (names or ["full_cmd exit %d" % got["exit"]]))
         return out
     finally:
@@ -1582,7 +1592,7 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either):
     if got:
         try:
             with locked():
-                write_weight(gitdir, weight_key(), got[0], got[1])
+                write_weight(gitdir, weight_key(), got[0], got[1], good=(res.get("exit") == 0))
         except OSError:
             pass
     ok = res["state"] == "ok" and not res["failed"]
@@ -1674,7 +1684,8 @@ def do_run(cwd):
                                                        stdout=out_fh, stderr=subprocess.STDOUT)
                     try:
                         with locked():
-                            write_weight(gitdir, weight_key(), int(round(time.time() - began)), mb)
+                            write_weight(gitdir, weight_key(), int(round(time.time() - began)), mb,
+                                         good=(stop is None and code == 0), stopped=(stop is not None))
                     except OSError:
                         pass
                     with open(log, encoding="utf-8", errors="replace") as fh:
