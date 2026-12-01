@@ -546,7 +546,7 @@ class TestKinds(BlocksCase):
         self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
         cases = [("ops/w1.ts", "function f() {\n  run(1);\n}\n", "function f() {\n  // note\n  run(1);\n}\n"),
                  ("ops/w2.ts", "function f() {\n  // a\n  run(1);\n}\n", "function f() {\n  // b\n  run(1);\n}\n"),
-                 ("ops/w3.sh", "f() {\n    # note\n    run\n}\n", "f() {\n    run\n}\n")]
+                 ("ops/w3.py", "def f():\n    # note\n    run()\n", "def f():\n    run()\n")]
         got = self.kinds_of(cases)
         for path, _, _ in cases:
             with self.subTest(path):
@@ -586,6 +586,18 @@ class TestKinds(BlocksCase):
         got = self.files(self.check())
         self.assertEqual(got["ops/big.ts"][0], "text")
         self.assertLess(time.time() - began, 12)
+
+    def test_data_script_shell_comment_edits_stay_data_script(self):   # FIX ORDER 4: no shortcut for shell
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/s1.sh", "f() {\n    # note\n    run\n}\n", "f() {\n    run\n}\n"),
+                 ("ops/s2.sh", "# a\nrun\n", "# b\nrun\n"),
+                 ("ops/s3.bash", "# a\nrun\n", "# b\nrun\n"),
+                 ("ops/s4.sh", "x=$[ 1 +\n  2 ]\n", "x=$[ 1 +\n  # c\n  2 ]\n"),
+                 ("ops/s5.sh", "a[1+\n  1]=5\n", "a[1+\n  # c\n  1]=5\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "data-script", got[path])
 
     def test_data_script_trailing_comment_removed_stays_data_script(self):
         self.repo_conf("data_scripts=ops/**\n" + CONF_JS)

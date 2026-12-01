@@ -440,8 +440,6 @@ class Checker(object):
             segs = lexer(text)
             if segs is None:
                 return None
-            if ext_of(path) in SH_EXT and "((" in "".join(t for k, t in segs if k != "comment"):
-                return None                  # a # line inside an arithmetic group is an error in bash
             chars = []                       # (char, in a string); a comment keeps its newlines only
             line_start, ws_only = 0, True    # of the current line: where it starts, only spaces and tabs so far
             for kind, seg in segs:
@@ -1064,9 +1062,9 @@ def lex_markup(text):
     return segs.done()
 
 
-# level-data-comments, data path: the file types whose runtime ignores a comment line by line (not YAML, JSX, TSX)
-SH_EXT = (".sh", ".bash", ".zsh")
-DATA_COMMENT_EXT = (".js", ".cjs", ".mjs", ".ts", ".py") + SH_EXT
+# level-data-comments, data path: the file types whose runtime ignores a comment line by line (not YAML, JSX, TSX,
+# and not shell: its lexing is too irregular, a # line inside $[ ], (( )) or a subscript is an error in bash)
+DATA_COMMENT_EXT = (".js", ".cjs", ".mjs", ".ts", ".py")
 
 COMMENT_FAMILIES = {}
 for _ext in SLASH_EXT:
