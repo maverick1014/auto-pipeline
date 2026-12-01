@@ -1114,18 +1114,20 @@ class TestRemote(RemoteCase):
         self.remote_terms = [{"handle": "rt1", "connected": False, "orphaned": True,
                               "worktreeId": "r-remote::" + path, "worktreePath": path}]
         self.save_remote()
-        self.ok("--apply")
-        self.assertEqual(
-            [c for c in self.orca_calls(["terminal", "close"])], [["terminal", "close", "--terminal", "rt1", "--json", "--environment", self.ENV]]
-            if False else self.orca_calls(["terminal", "close"]))
-        closed = self.orca_calls(["terminal", "close"])
-        self.assertEqual(len(closed), 1, "control: no todo line, the dead pane is closed")
-        with open(self.repo.path("agent_todo.txt"), "w") as fh:
-            fh.write("rtodo | big | the work | est 60m | opened 2026-11-02 10:00 | by main"
-                     " | on %s %s\n" % (self.ENV, path))
-        self.repo.clear_calls()
-        self.ok("--apply")
-        self.assertEqual(self.orca_calls(["terminal", "close"]), [])
+        close = ["terminal", "close", "--terminal", "rt1", "--json",
+                 "--environment", self.ENV]
+
+        def todo(machine):
+            # the task name is not the folder name: only the " | on <machine> <path>" field can match
+            with open(self.repo.path("agent_todo.txt"), "w") as fh:
+                fh.write("rtask | big | the work | est 60m | opened 2026-11-02 10:00 | by main"
+                         " | on %s %s\n" % (machine, path))
+            self.repo.clear_calls()
+            self.ok("--apply")
+            return self.orca_calls(["terminal", "close"])
+
+        self.assertEqual(todo("pc3"), [close], "another machine's line: closed")
+        self.assertEqual(todo(self.ENV), [], "this machine's line: kept")
 
     def test_a_live_remote_agent(self):
         path, _ = self.merged_remote()
