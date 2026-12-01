@@ -492,6 +492,134 @@ class TestKinds(BlocksCase):
                          conf="data_scripts=ops/**\n")
         self.assertEqual(k, "data-script")
 
+    def test_data_script_comment_only_edit_is_text(self):   # level-data-comments
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/fix.ts"
+        k, why = self.kind({path: "// a\nrun(1);\n"}, {path: "// b\nrun(1);\n"}, path, conf=conf)
+        self.assertEqual((k, why), ("text", "comment only (data_scripts apps/plus-api/scripts/**)"))
+
+    def test_data_script_whitespace_only_edit_is_text(self):
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/fix.ts"
+        k, why = self.kind({path: "run(1);\n"}, {path: "run(1);\n\n"}, path, conf=conf)
+        self.assertEqual(k, "text")
+        self.assertIn("whitespace only", why)
+
+    def test_data_script_code_edit_stays_data_script(self):
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/fix.ts"
+        k, _ = self.kind({path: "// a\nrun(1);\n"}, {path: "// a\nrun(2);\n"}, path, conf=conf)
+        self.assertEqual(k, "data-script")
+
+    def test_new_data_script_stays_data_script(self):
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/new.ts"
+        k, _ = self.kind({}, {path: "// only a comment\n"}, path, conf=conf)
+        self.assertEqual(k, "data-script")
+
+    def test_data_script_edits_that_change_what_runs_stay_data_script(self):   # level-data-comments CORE REVIEW
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = {
+            "backslash space": ("ops/a.sh", b"fix_rows \\\n  --dry-run\n", b"fix_rows \\ \n  --dry-run\n"),
+            "CRLF": ("ops/b.sh", b"DRY=1\nrun\n", b"DRY=1\r\nrun\r\n"),
+            "NBSP": ("ops/c.sh", b"DRY=1\nrun\n", "DRY=1 \nrun\n".encode()),
+            "template string": ("ops/d.ts", b"const q = `SELECT 1\nFROM t`;\n", b"const q = `SELECT 1 \nFROM t`;\n"),
+            "heredoc blank line": ("ops/e.sh", b"cat <<EOF\na\nb\nEOF\n", b"cat <<EOF\na\n\nb\nEOF\n"),
+            "trailing space": ("ops/f.ts", b"run(1);\n", b"run(1); \n"),
+        }
+        got = self.kinds_of([(path, before, after) for path, before, after in cases.values()])
+        for name, (path, _, _) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(got[path][0], "data-script", got[path])
+
+    def test_data_script_hash_glued_to_a_word_is_not_a_comment(self):   # CORE REVIEW 2: bash reads `)# x` as a word
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/x1.sh", "echo $(true)# x\n", "echo $(true)# y\n"),
+                 ("ops/x2.sh", "echo $(true)## x\n", "echo $(true)## y\n"),
+                 ("ops/x3.sh", "cat <(echo a)# x\n", "cat <(echo a)# y\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "data-script", got[path])
+
+    def test_data_script_indented_whole_line_comment_is_text(self):
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/w1.ts", "function f() {\n  run(1);\n}\n", "function f() {\n  // note\n  run(1);\n}\n"),
+                 ("ops/w2.ts", "function f() {\n  // a\n  run(1);\n}\n", "function f() {\n  // b\n  run(1);\n}\n"),
+                 ("ops/w3.py", "def f():\n    # note\n    run()\n", "def f():\n    run()\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "text", got[path])
+
+    def test_data_script_comment_line_inside_arithmetic_stays_data_script(self):   # CORE REVIEW 3
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/y1.sh", "(( x = 1 +\n  2 ))\n", "(( x = 1 +\n  # c\n  2 ))\n"),
+                 ("ops/y2.sh", "for (( i = 0;\n  i < 2; i++ )); do :; done\n",
+                  "for (( i = 0;\n  # c\n  i < 2; i++ )); do :; done\n"),
+                 ("ops/y3.sh", "(( x = 1 +\n  2 ))\n", "(( x = 1 +\n# c\n  2 ))\n"),
+                 ("ops/y4.sh", "y=$(( 1 +\n  2 ))\n", "y=$(( 1 +\n  # c\n  2 ))\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "data-script", got[path])
+
+    def test_data_script_comment_edit_in_yaml_or_jsx_stays_data_script(self):
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/z1.yaml", "k: |\n  a\n  b\n", "k: |\n  a\n  # c\n  b\n"),
+                 ("ops/z2.yml", "# a\nk: 1\n", "# b\nk: 1\n"),
+                 ("ops/z3.tsx", "const a = <p>\n  hi\n</p>;\n", "const a = <p>\n  // note\n  hi\n</p>;\n"),
+                 ("ops/z4.jsx", "// a\nrun();\n", "// b\nrun();\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "data-script", got[path])
+
+    def test_data_script_one_long_line_of_comments_is_linear(self):
+        import time
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        before = "a(); /* c */ " * 8000 + "\n"
+        after = before.replace("/* c */", "/* d */", 1)
+        self.base({"ops/big.ts": before})
+        self.put({"ops/big.ts": after})
+        began = time.time()
+        got = self.files(self.check())
+        self.assertEqual(got["ops/big.ts"][0], "text")
+        self.assertLess(time.time() - began, 12)
+
+    def test_data_script_shell_comment_edits_stay_data_script(self):   # FIX ORDER 4: no shortcut for shell
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/s1.sh", "f() {\n    # note\n    run\n}\n", "f() {\n    run\n}\n"),
+                 ("ops/s2.sh", "# a\nrun\n", "# b\nrun\n"),
+                 ("ops/s3.bash", "# a\nrun\n", "# b\nrun\n"),
+                 ("ops/s4.sh", "x=$[ 1 +\n  2 ]\n", "x=$[ 1 +\n  # c\n  2 ]\n"),
+                 ("ops/s5.sh", "a[1+\n  1]=5\n", "a[1+\n  # c\n  1]=5\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "data-script", got[path])
+
+    def test_data_script_trailing_comment_removed_stays_data_script(self):
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        got = self.kinds_of([("ops/t1.ts", "run(1); // a\n", "run(1);\n")])
+        self.assertEqual(got["ops/t1.ts"][0], "data-script")
+
+    def test_data_script_blank_line_between_statements_is_text(self):
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        got = self.kinds_of([("ops/g.ts", "a();\nb();\n", "a();\n\nb();\n")])
+        self.assertEqual(got["ops/g.ts"][0], "text")
+
+    def test_data_script_exec_bit_change_stays_data_script(self):
+        self.base({"ops/h.sh": "# a\nrun\n"}, conf="data_scripts=ops/**\n" + CONF_JS)
+        self.put({"ops/h.sh": "# b\nrun\n"})
+        os.chmod(os.path.join(self.repo.dir, "ops/h.sh"), 0o755)
+        self.assertEqual(self.files(self.check())["ops/h.sh"][0], "data-script")
+
+    def test_data_script_the_lexer_is_unsure_of_stays_data_script(self):
+        self.base({"ops/i.ts": "// a\nrun(`x\n"}, conf="data_scripts=ops/**\n" + CONF_JS)
+        self.put({"ops/i.ts": "// b\nrun(`x\n"})
+        self.assertEqual(self.files(self.check())["ops/i.ts"][0], "data-script")
+
     def test_core_path_mark(self):
         k, _ = self.kind({"src/auth/login.py": "x = 1\n"}, {"src/auth/login.py": "x = 2\n"}, "src/auth/login.py",
                          conf="core_paths=src/auth/**\n")
@@ -1099,6 +1227,16 @@ class TestAcceptanceExamples(BlocksCase):
         r = self.run_case({}, {"scripts/fix_totals.py": 'db.execute("UPDATE invoices SET total = 0 WHERE id = 7")\n'},
                           conf=CONF_JS)
         self.assert_case(r, ["DATA CHECK", "OWNER SIGN"], ["RELATED TESTS", "GUARD TESTS"])
+
+    def test_data_script_comment_edit_plans_no_data_check_or_sign(self):   # level-data-comments
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/fix.ts"
+        r = self.run_case({path: "// a\nrun(1);\n"}, {path: "// b\nrun(1);\n"}, conf=conf)
+        self.assert_case(r, [], ["DATA CHECK", "OWNER SIGN"])
+        r = self.run_case({path: "// a\nrun(1);\n"}, {path: "// a\nrun(2);\n"}, conf=conf)
+        self.assert_case(r, ["DATA CHECK", "OWNER SIGN"], [])
+        r = self.run_case({}, {"apps/plus-api/scripts/new.ts": "// c\n"}, conf=conf)
+        self.assert_case(r, ["DATA CHECK"], [])
 
     def test_a_new_validation_limit_is_a_brief_pick(self):
         r = self.run_case({"src/a.js": "x()\n"}, {"src/a.js": "y()\n"})
