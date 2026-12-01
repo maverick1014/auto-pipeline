@@ -2210,5 +2210,33 @@ class TestFieldPrefixes(unittest.TestCase):
         self.assertIsNone(agent_checks.field_of(f[:8], "stage"))
 
 
+class TestQuoteLineBreaks(unittest.TestCase):
+    """requirements/v4plus-issues.md row 11 (a): a line break in --owner-quote becomes one space."""
+
+    def av(self, quote, means="publish x", question=None):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_checks
+        return agent_checks.approval_values("check", quote, means, question)
+
+    def test_lines_fold_to_one_space(self):
+        for raw in ("1. ok\n2. no need\n5. ok", "1. ok\r\n2. no need\r\n5. ok", "1. ok \r 2. no need  \n\n  5. ok",
+                    "1. ok\n\n2. no need\n5. ok\n"):
+            with self.subTest(raw=raw):
+                self.assertEqual(self.av(raw)[0], "1. ok 2. no need 5. ok")
+
+    def test_means_and_question_still_refuse_a_line_break(self):
+        from agent_checks import Refuse
+        with self.assertRaises(Refuse):
+            self.av("yes", means="a\nb")
+        with self.assertRaises(Refuse):
+            self.av("yes", question="a\nb")
+
+    def test_a_pipe_separator_is_still_refused(self):
+        from agent_checks import Refuse
+        for raw in ("yes | no", "yes\n | no"):
+            with self.assertRaises(Refuse):
+                self.av(raw)
+
+
 if __name__ == "__main__":
     unittest.main()

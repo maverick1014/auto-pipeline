@@ -358,6 +358,30 @@ def question_stands(question, before):
     return False
 
 
+LINE_NUMBER = re.compile(r"(\d+)[.):、]")
+
+
+def numbered_line_answer(prompt, quote, question, before):
+    """A short QUOTE that is one whole numbered line N of PROMPT counts as an answer to question N (owner 2026-12-01).
+    All hold: the quote equals one trimmed line of the prompt; it starts with N then . ) : or the ideographic comma;
+    QUESTION starts with the same N (after marks) and stands in BEFORE (the assistant message before the prompt);
+    no other line of the prompt starts with N."""
+    if question is None:
+        return False
+    m = LINE_NUMBER.match(quote)
+    if not m:
+        return False
+    n = int(m.group(1))
+    lines = [normalise(l) for l in prompt.splitlines()]
+    if quote not in lines:
+        return False
+    starts = [LINE_NUMBER.match(l) for l in lines]
+    if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
+        return False
+    q = LINE_NUMBER.match(plain(question))
+    return bool(q) and int(q.group(1)) == n and question_stands(question, before)
+
+
 def search(repo, quote, hours, whole=False, question=None):
     """-> (owner matches in window, owner matches older, other hits, folders).
 
@@ -426,7 +450,8 @@ def search(repo, quote, hours, whole=False, question=None):
                         kind = "injected"
                     elif not stray and find_quote(normalise(cut2), quote) >= 0:
                         kind, snip_text = "owner", normalise(cut2)
-                        if whole and snip_text != quote:
+                        if (whole and snip_text != quote
+                                and not numbered_line_answer(cut2, quote, question, before)):
                             kind = "longer"
                     elif not stray and find_quote(normalise(cut), quote) >= 0:
                         kind = "injected"
@@ -688,7 +713,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             cut_norm = normalise(cut)
             if "</pasted_content>" not in cut and find_quote(cut_norm, quote) >= 0:
                 kind = "owner"
-                if whole and cut_norm != quote:
+                if whole and cut_norm != quote and not numbered_line_answer(cut, quote, question, before):
                     kind = "longer"
             elif find_quote(normalise(cut1), quote) >= 0:
                 kind = "injected"

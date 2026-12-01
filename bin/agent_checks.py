@@ -372,6 +372,8 @@ def approval_values(cmd, quote, means, question):
         raise Refuse("%s: --owner-quote needs the owner's words" % cmd)
     if not means:
         raise Refuse("%s: --means \"<the action his words approve>\" is needed with --owner-quote" % cmd)
+    # a line break in the owner's words becomes one space (verify reads them with whitespace folded)
+    quote = re.sub(r"[ \t]*(?:\r\n|\r|\n)\s*", " ", quote)
     for name, v in (("--owner-quote", quote), ("--means", means), ("--question", question)):
         if v is None:
             continue
