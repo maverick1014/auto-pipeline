@@ -2176,6 +2176,81 @@ class TestTakeOver(SeatCase):
         self.assertIn("pid 5151", first)
         self.assertEqual(self.prompt(pid=old), "")
 
+    def test_take_over_prints_no_command_not_found(self):
+        # v4plus-issues row 10: drop_human_direct called keep_worktree_copy before it was defined
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        self.assertOk(self.start(pid=5151))
+        result = self.start("--take-over", pid=5151)
+        self.assertOk(result)
+        self.assertNotIn("command not found", result.stderr)
+        self.assertNotIn("command not found", result.stdout)
+
+    def test_take_over_in_a_moved_repo_writes_the_kept_copy(self):
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        self.assertOk(self.start(pid=5151))
+        subprocess.run(["git", "rm", "-q", "--cached", "--ignore-unmatch", "--",
+                        "agent_todo.txt", "agent_ideas.txt", "agent_worktree.txt",
+                        "agent_completed.txt", "agent_estimate.txt"],
+                       cwd=self.repo.dir, capture_output=True)
+        with open(self.repo.path(".gitignore"), "a") as fh:
+            fh.write("agent_completed.txt\n")
+        kept = self.repo.path(".git", "agent-files-kept", "agent_worktree.txt")
+        if os.path.exists(kept):
+            os.remove(kept)
+        result = self.start("--take-over", pid=5151)
+        self.assertOk(result)
+        self.assertNotIn("command not found", result.stderr)
+        self.assertTrue(os.path.exists(kept), "no kept copy of agent_worktree.txt")
+        with open(kept) as a, open(self.repo.path("agent_worktree.txt")) as b:
+            self.assertEqual(a.read(), b.read())
+
+    def test_every_function_called_at_top_level_is_defined_above_the_call(self):
+        # static check: a statement outside every function body whose command word is a
+        # function of this script must sit below that function's definition.
+        lines = read("bin", "agent-start.sh").splitlines()
+        defs, body = {}, set()
+        for i, l in enumerate(lines, 1):
+            m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\(\) *\{", l)
+            if not m:
+                continue
+            defs.setdefault(m.group(1), i)
+            j = i
+            if not l.rstrip().endswith("}"):
+                while j < len(lines) and lines[j - 1] != "}":
+                    j += 1
+            body.update(range(i, j + 1))
+        word = re.compile(r"(?:^|[;&|(]|\bthen\b|\bdo\b|\belse\b|\bif\b|!)\s*([A-Za-z_][A-Za-z0-9_]*)(?=\s|;|$|\))")
+        def calls(i):
+            code = re.sub(r'"[^"]*"|\'[^\']*\'', '""', lines[i - 1])
+            return [n for n in word.findall(code) if n in defs]
+        graph = {n: set() for n in defs}   # function -> functions its body calls
+        for n, d in defs.items():
+            j = d
+            while True:
+                if lines[j - 1].lstrip().startswith("#") is False:
+                    graph[n].update(c for c in calls(j) if not (j == d and c == n))
+                if j > d and lines[j - 1] == "}" or (j == d and lines[d - 1].rstrip().endswith("}")):
+                    break
+                j += 1
+        bad = []
+        for i, l in enumerate(lines, 1):
+            if i in body or l.lstrip().startswith("#"):
+                continue
+            for name in calls(i):
+                seen, todo = set(), [name]
+                while todo:   # the called function and everything it calls in turn
+                    f = todo.pop()
+                    if f in seen:
+                        continue
+                    seen.add(f)
+                    todo.extend(graph[f])
+                for f in sorted(seen):
+                    if defs[f] > i:
+                        bad.append("line %d runs %s, which needs %s, defined only at line %d" % (i, name, f, defs[f]))
+        self.assertEqual(bad, [])
+
     def test_the_old_main_manager_never_takes_the_lock_back_by_itself(self):
         old = self.live()
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)

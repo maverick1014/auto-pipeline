@@ -88,6 +88,20 @@ closed_update() {
   return 0
 }
 
+# moved: no agent file tracked in the main checkout and the ignore line agent_completed.txt (grep first, git only when it is there)
+files_moved() {
+  grep -qx 'agent_completed.txt' "$PROJECT_ROOT/.gitignore" 2>/dev/null || return 1
+  [ -z "$(git -C "$PROJECT_ROOT" ls-files -- agent_todo.txt agent_ideas.txt agent_worktree.txt agent_completed.txt agent_estimate.txt 2>/dev/null)" ]
+}
+# keep_worktree_copy: this script wrote agent_worktree.txt; in a moved repo its kept copy follows (agent-files-kept)
+keep_worktree_copy() {
+  local gd
+  [ -e "$PROJECT_ROOT/.git" ] && files_moved || return 0
+  gd=$(git -C "$PROJECT_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  [ -n "$gd" ] && [ -f "$PROJECT_ROOT/agent_worktree.txt" ] || return 0
+  mkdir -p "$gd/agent-files-kept" 2>/dev/null && cp -p "$PROJECT_ROOT/agent_worktree.txt" "$gd/agent-files-kept/agent_worktree.txt" 2>/dev/null
+  return 0
+}
 # drop_human_direct: this worktree's own human-direct line leaves agent_worktree.txt.
 drop_human_direct() {
   local wt tmp
@@ -1071,20 +1085,6 @@ print_mode_lines() {
   return 0
 }
 
-# moved: no agent file tracked in the main checkout and the ignore line agent_completed.txt (grep first, git only when it is there)
-files_moved() {
-  grep -qx 'agent_completed.txt' "$PROJECT_ROOT/.gitignore" 2>/dev/null || return 1
-  [ -z "$(git -C "$PROJECT_ROOT" ls-files -- agent_todo.txt agent_ideas.txt agent_worktree.txt agent_completed.txt agent_estimate.txt 2>/dev/null)" ]
-}
-# keep_worktree_copy: this script wrote agent_worktree.txt; in a moved repo its kept copy follows (agent-files-kept)
-keep_worktree_copy() {
-  local gd
-  [ -e "$PROJECT_ROOT/.git" ] && files_moved || return 0
-  gd=$(git -C "$PROJECT_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
-  [ -n "$gd" ] && [ -f "$PROJECT_ROOT/agent_worktree.txt" ] || return 0
-  mkdir -p "$gd/agent-files-kept" 2>/dev/null && cp -p "$PROJECT_ROOT/agent_worktree.txt" "$gd/agent-files-kept/agent_worktree.txt" 2>/dev/null
-  return 0
-}
 # print_not_moved_line: ONE line in a set up git repo whose files are still on the code branch
 print_not_moved_line() {
   [ -e "$PROJECT_ROOT/.git" ] && [ -f "$PROJECT_ROOT/agent_todo.txt" ] || return 0
