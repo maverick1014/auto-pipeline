@@ -50,6 +50,7 @@ Cloud sessions (claude.ai/code): the agent handles them with cloud-pack. Nothing
 | `/auto-pipeline:slim-markdown` | Keep the files agents read short and exact: one term per concept, the technical term instead of a long description, a proof that no rule is lost. |
 | `/auto-pipeline:teacher-teach-me` | Ask anything about this repo. A friendly teacher explains it in very simple words, from a separate agent, so your current chat goes on undisturbed. |
 | `/auto-pipeline:city` | Start the agent city visualiser and print its URL. |
+| `/auto-pipeline:design-plan` | Plan or rethink a design from the real flow: numbered questions, each with options and a recommendation, never framed on your own idea. |
 | `/auto-pipeline:flow-diagram` | Draw a flow diagram of the agents in the approved style (role tags on top, one diagram, nothing below). |
 
 You can also just type a keyword instead of the command (case does not matter):
@@ -63,6 +64,7 @@ You can also just type a keyword instead of the command (case does not matter):
 | `/auto-pipeline:close-case` | close case, 收尾 |
 | `/auto-pipeline:clean-up` | clean up files, 清理文件 |
 | `/auto-pipeline:city` | open city, 看 agent |
+| `/auto-pipeline:design-plan` | rethink, redesign, think again, plan the design, 重新想, 重新设计, 重新规划, 规划一下 |
 | `/auto-pipeline:teacher-teach-me` | teach me, explain to me, can you explain, 教我, 解释一下, 给我讲讲 |
 
 ## Flow diagram
