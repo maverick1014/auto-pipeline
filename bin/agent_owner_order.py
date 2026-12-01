@@ -322,40 +322,49 @@ def plain(text):
 
 BULLET = re.compile(r"^[ \t]*[-*][ \t]+")
 SENTENCE_END = re.compile(r"[.?!](?=\s|$)")
+MAX_SPAN = 12
 KEY_TOKEN = re.compile(r"(?:\d+|[A-Za-z])[.)]")
 
 
 def message_units(before):
-    """Whole units of an assistant message: each line, and each whole sentence inside a line."""
-    units = set()
+    """Whole units of an assistant message -> the whole line each one is in: each line (itself), and each whole
+    sentence inside a line (that line). A unit in several lines keeps the first line; a whole line wins."""
+    units, whole, lines = {}, {}, []
     for raw in before.splitlines():
         line = plain(BULLET.sub("", raw))
         if not line:
             continue
-        units.add(line)
+        lines.append(line)
+        whole.setdefault(line, line)
         start = 0
         for m in SENTENCE_END.finditer(line):
             piece = line[start:m.end()].strip()
             if KEY_TOKEN.fullmatch(piece):
                 continue
-            units.add(piece)
+            units.setdefault(piece, line)
             start = m.end()
+    for i, first in enumerate(lines):             # a question broken over several whole lines (A. yes / B. wait)
+        run = first
+        for nxt in lines[i + 1:i + MAX_SPAN]:
+            run += " " + nxt
+            units.setdefault(run, first)
+    units.update(whole)
     return units
 
 
-def question_stands(question, before):
-    """True when the question (or its numbered key line) is a whole line or sentence of the assistant text before the prompt."""
+def canonical_line(question, before):
+    """The whole normalised assistant line that the question matched (approval-tail): the question must be, whole,
+    a line or a whole sentence of the assistant text before the prompt; a tail that is not there is no match.
+    -> the line, or None. The claim key and the DATA CHECK + OWNER SIGN pair test read this line, not the passed text."""
     q = plain(question)
     if not q:
-        return False
-    units = message_units(before)
-    if q in units:
-        return True
-    if NUMBER_KEY.match(q):
-        end = q.find("?")
-        key = q[:end + 1] if end >= 0 else q
-        return key in units
-    return False
+        return None
+    return message_units(before).get(q)
+
+
+def question_stands(question, before):
+    """True when the whole question is a whole line or sentence of the assistant text before the prompt."""
+    return canonical_line(question, before) is not None
 
 
 LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：]")
@@ -461,7 +470,8 @@ def search(repo, quote, hours, whole=False, question=None):
                         kind = "injected"
                     else:
                         kind = "pasted"
-                hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj))
+                hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj),
+                       canonical_line(question, before) if (kind == "owner" and question is not None) else None)
                 if (kind == "owner" and question is not None
                         and not question_stands(question, before)):
                     unasked.append(hit)
@@ -693,7 +703,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             continue
         if find_quote(normalise(text + "\n" + results), quote) < 0:
             continue
-        hit = (epoch, mtime, path, "", record_id(obj))
+        hit = (epoch, mtime, path, "", record_id(obj), None)
         if kind is not None:
             others.append((kind,) + hit)
             continue
@@ -726,9 +736,13 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             else:
                 orca.append(("text",) + hit)
                 continue
-        if kind == "owner" and question is not None and not question_stands(question, before):
-            unasked.append(hit)
-        elif kind == "owner":
+        if kind == "owner" and question is not None:
+            canon = canonical_line(question, before)
+            hit = hit[:5] + (canon,)
+            if canon is None:
+                unasked.append(hit)
+                continue
+        if kind == "owner":
             if epoch >= cutoff:
                 key = minute_of(epoch)
                 old = owner_in.get(key)
@@ -846,6 +860,8 @@ def verify_leader(opts):
         print('match: "%s"' % quote)
         if "--with-id" in opts:
             print("prompt: %s" % kept[0][4])
+            if kept[0][5]:
+                print("canonical: %s" % kept[0][5])
         if question is not None:
             print('question: "%s"' % question)
         return 0
@@ -890,6 +906,8 @@ def verify(argv):
     print('match: "%s"' % h[3])
     if "--with-id" in opts:
         print("prompt: %s" % h[4])
+        if h[5]:
+            print("canonical: %s" % h[5])
     if question is not None:
         print('question: "%s"' % question)
     return 0

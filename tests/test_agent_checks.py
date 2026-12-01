@@ -2211,6 +2211,100 @@ class TestApprovalPromptKey(ApprovalCase):
 
 
 @only_own
+class TestApprovalTailClaims(ApprovalCase):
+    """approval-tail (requirements/approval-tail.md): the claim key and the pair test read the canonical assistant line
+    that verify names (canonical: ...), not the passed --question; the OWNER SIGN claim comes before its CHECK line."""
+
+    LINE = "1. Skip DATA CHECK and sign OWNER SIGN for t? Recommendation: yes"
+    BARE = "1. Skip DATA CHECK and sign OWNER SIGN for t?"
+
+    def stub(self, canon, pid="p1"):
+        base = self.repo.base
+        with open(os.path.join(base, "prompt.id"), "w") as fh:
+            fh.write(pid)
+        with open(os.path.join(base, "canon.line"), "w") as fh:
+            fh.write(canon)
+        self.repo.write_bin_script("agent-owner-order.sh",
+            "#!/usr/bin/env bash\necho 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
+            "echo 'match: \"x\"'\nfor a in \"$@\"; do [ \"$a\" = --with-id ] && echo \"prompt: $(cat %s/prompt.id)\" "
+            "&& echo \"canonical: $(cat %s/canon.line)\"; done\nexit 0\n" % (base, base))
+
+    def claims(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        path = os.path.join(gd, "agent_owner_claims.json")
+        if not os.path.exists(path):
+            return {}
+        with open(path) as fh:
+            return json.load(fh)
+
+    def target(self, task, question, means=None):
+        return self.af("todo", "target", task, "production", "--owner-quote", "ok", "--means", means or "publish " + task,
+                       "--question", question)
+
+    def remove_dc(self, question):
+        return self.af("todo", "checks", "t", "--remove", "DATA CHECK", "--owner-quote", "ok", "--means", "leave out DATA CHECK of t",
+                       "--question", question)
+
+    def sign(self, question, task="t"):
+        return self.af("check", task, "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "ok", "--means", "merge " + task,
+                       "--question", question)
+
+    def setUp(self):
+        super().setUp()
+        self.stub(self.LINE)
+        self.ok("todo", "add", "u", "small", "another", "10")
+
+    def test_two_texts_of_one_line_are_one_key_for_another_action(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.BARE)
+        for q in (self.LINE, self.BARE + " tail"):
+            r = self.target("u", q)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("already used for todo target on t", r.stderr)
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_two_texts_of_one_line_for_the_same_action_are_allowed(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.BARE)
+        self.ok("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.LINE)
+        (key, rec), = self.claims().items()
+        self.assertTrue(key.endswith("\n" + self.LINE), key)           # keyed by the canonical line
+
+    def test_the_pair_works_when_the_matched_line_names_both_blocks(self):
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.remove_dc(self.BARE).returncode, 0)
+        r = self.sign(self.LINE)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_tail_that_adds_owner_sign_to_a_line_without_it_is_refused(self):
+        self.stub("1. Skip DATA CHECK for t? Recommendation: yes")
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.remove_dc("1. Skip DATA CHECK for t?").returncode, 0)
+        r = self.sign("1. Skip DATA CHECK for t? and sign OWNER SIGN")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo checks on t", r.stderr)
+
+    def test_a_refused_owner_sign_claim_leaves_no_check_line(self):
+        self.assertEqual(self.sign(self.BARE).returncode, 0)
+        before = self.state()
+        r = self.sign(self.LINE, task="u")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertEqual(self.state(), before)
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_an_old_claim_under_the_passed_text_is_still_read(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        old = {"command": "todo target", "task": "t", "means": "publish t", "block": "", "at": "2026-11-26 08:41"}
+        with open(os.path.join(gd, "agent_owner_claims.json"), "w") as fh:
+            json.dump({"record p1\n" + self.BARE: old}, fh)       # written before approval-tail: keyed by the passed text
+        r = self.target("u", self.BARE)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo target on t", r.stderr)
+        self.ok("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.BARE)
+        with open(os.path.join(gd, "agent_owner_claims.json")) as fh:
+            self.assertEqual(json.load(fh), {"record p1\n" + self.BARE: old})   # nothing stored was rewritten
+
+
+@only_own
 class TestRelayedFrom(ApprovalCase):
     """R3: a relayed owner order is verified where he typed it (the sender's repo) and the record says so."""
 
