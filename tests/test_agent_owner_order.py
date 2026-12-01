@@ -1400,6 +1400,32 @@ class TestNumberedLineAnswer(OwnerOrderCase):
         r, path, dt = self.one("5. ok")
         self.assertVerified(r, path, dt)
 
+    def test_a_later_line_that_takes_the_number_back_is_refused(self):
+        for later in ("5 no, wait", "5\uff1a\u4e0d\u8981", "5\u3002\u4e0d\u8981", "5\uff09\u4e0d\u8981",
+                      "(5) no", "#5 no", "5- cancel", "  **5** no", "\uff085\uff09no"):
+            with self.subTest(later=later):
+                r, _, _ = self.one("1. ok\n5. ok\n" + later)
+                self.assertReason(r, "whole prompt")
+
+    def test_50_is_not_5(self):
+        r, path, dt = self.one("1. ok\n5. ok\n50. no")
+        self.assertVerified(r, path, dt)
+
+    def test_the_question_must_hold_a_question_mark(self):
+        asked = "1. Rename the report? A. yes\n5. Drop the old table."
+        r, _, _ = self.one(self.PROMPT, question="5. Drop the old table.", asked=asked)
+        self.assertReason(r, "whole prompt")
+        asked = "5\uff0e Drop the old table\uff1f yes/no"
+        r, path, dt = self.one("1. ok\n5. ok", question="5\uff0e Drop the old table\uff1f yes/no", asked=asked)
+        self.assertVerified(r, path, dt)
+
+    def test_fullwidth_separators_after_the_number_are_accepted(self):
+        for sep in ("\uff0e", "\uff09", "\uff1a"):
+            with self.subTest(sep=sep):
+                q = "5%s Publish the fix? yes/no" % sep
+                r, path, dt = self.one("1%s ok\n5%s ok" % (sep, sep), "5%s ok" % sep, q, q)
+                self.assertVerified(r, path, dt)
+
     def test_the_orca_leader_path_follows_the_same_rule(self):
         # scan_leader calls the same helper; its rules are pinned here
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))

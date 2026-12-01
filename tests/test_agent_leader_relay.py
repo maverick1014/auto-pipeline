@@ -364,6 +364,31 @@ class TestExamples(LeaderCase):
 
 # ================================================================== point 1: the source
 
+class TestNumberedLine(LeaderCase):
+    """quote-lines: a short answer that is one numbered line of his prompt, through verify --relayed-by-leader."""
+
+    ASKED = "1. Rename the report? A. yes\n5. Drop the old table? A. yes B. no"
+    Q5 = "5. Drop the old table? A. yes B. no"
+
+    def go(self, prompt, question=Q5):
+        dt = ago(30)
+        self.write([assistant(self.ASKED, ago(31)), leader(prompt, dt)])
+        return self.verify("5. ok", minute(dt), None, "--question", question), dt
+
+    def test_the_line_of_question_5_is_accepted(self):
+        r, dt = self.go("1. ok\n2. no need\n5. ok")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OWNER ORDER verified", r.stdout)
+
+    def test_a_later_line_that_takes_5_back_is_refused(self):
+        r, dt = self.go("1. ok\n2. no need\n5. ok\n5 no")
+        self.assertRefused(r, "the quote is only part of a longer owner prompt")
+
+    def test_another_question_number_is_refused(self):
+        r, dt = self.go("1. ok\n5. ok", question="1. Rename the report? A. yes")
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+
 class TestTheSource(LeaderCase):
     """Point 1 and strict point 2: realpath of the file directly inside realpath of the Leader folder."""
 
