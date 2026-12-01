@@ -1589,7 +1589,8 @@ class TestF2CoreReviewIsNoBuildersJob(TestGate):
 
 LOGGED = ("#!/usr/bin/env bash\nprintf '%%s\\n' \"$@\" >> %s\necho '-- end'  >> %s\n"
           "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
-          "echo 'match: \"the words\"'\nexit 0\n")
+          "echo 'match: \"the words\"'\nprev=; for a in \"$@\"; do [ \"$prev\" = --question ] && echo \"canonical: $a\"; prev=\"$a\"; done\n"
+          "exit 0\n")
 
 
 @only_own
@@ -1946,7 +1947,8 @@ class TestApprovalPromptKey(ApprovalCase):
             fh.write(pid)
         self.repo.write_bin_script("agent-owner-order.sh",
             "#!/usr/bin/env bash\necho 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
-            "echo 'match: \"x\"'\nfor a in \"$@\"; do [ \"$a\" = --with-id ] && echo \"prompt: $(cat %s)\"; done\nexit 0\n" % idf)
+            "echo 'match: \"x\"'\nprev=; for a in \"$@\"; do [ \"$prev\" = --question ] && q=\"$a\"; prev=\"$a\"; done\n"
+            "for a in \"$@\"; do [ \"$a\" = --with-id ] && echo \"prompt: $(cat %s)\" && [ -n \"$q\" ] && echo \"canonical: $q\"; done\nexit 0\n" % idf)
 
     def claims(self):
         gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
@@ -2208,6 +2210,204 @@ class TestApprovalPromptKey(ApprovalCase):
                 with open(path) as fh:
                     self.assertEqual(fh.read(), bad)
                 self.assertEqual(self.todo(), before)
+
+
+@only_own
+class TestApprovalTailClaims(ApprovalCase):
+    """approval-tail (requirements/approval-tail.md): the claim key and the pair test read the canonical assistant line
+    that verify names (canonical: ...), not the passed --question; the OWNER SIGN claim comes before its CHECK line."""
+
+    LINE = "1. Skip DATA CHECK and sign OWNER SIGN for t? Recommendation: yes"
+    BARE = "1. Skip DATA CHECK and sign OWNER SIGN for t?"
+
+    def stub(self, canon, pid="p1"):
+        base = self.repo.base
+        with open(os.path.join(base, "prompt.id"), "w") as fh:
+            fh.write(pid)
+        with open(os.path.join(base, "canon.line"), "w") as fh:
+            fh.write(canon)
+        self.repo.write_bin_script("agent-owner-order.sh",
+            "#!/usr/bin/env bash\necho 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
+            "echo 'match: \"x\"'\nfor a in \"$@\"; do [ \"$a\" = --with-id ] && echo \"prompt: $(cat %s/prompt.id)\" "
+            "&& echo \"canonical: $(cat %s/canon.line)\"; done\nexit 0\n" % (base, base))
+
+    def claims(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        path = os.path.join(gd, "agent_owner_claims.json")
+        if not os.path.exists(path):
+            return {}
+        with open(path) as fh:
+            return json.load(fh)
+
+    def target(self, task, question, means=None):
+        return self.af("todo", "target", task, "production", "--owner-quote", "ok", "--means", means or "publish " + task,
+                       "--question", question)
+
+    def remove_dc(self, question):
+        return self.af("todo", "checks", "t", "--remove", "DATA CHECK", "--owner-quote", "ok", "--means", "leave out DATA CHECK of t",
+                       "--question", question)
+
+    def sign(self, question, task="t"):
+        return self.af("check", task, "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "ok", "--means", "merge " + task,
+                       "--question", question)
+
+    def setUp(self):
+        super().setUp()
+        self.stub(self.LINE)
+        self.ok("todo", "add", "u", "small", "another", "10")
+
+    def test_two_texts_of_one_line_are_one_key_for_another_action(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.BARE)
+        for q in (self.LINE, self.BARE + " tail"):
+            r = self.target("u", q)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("already used for todo target on t", r.stderr)
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_two_texts_of_one_line_for_the_same_action_are_allowed(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.BARE)
+        self.ok("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.LINE)
+        (key, rec), = self.claims().items()
+        self.assertTrue(key.endswith("\n" + self.LINE), key)           # keyed by the canonical line
+
+    def test_the_pair_works_when_the_matched_line_names_both_blocks(self):
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.remove_dc(self.BARE).returncode, 0)
+        r = self.sign(self.LINE)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_tail_that_adds_owner_sign_to_a_line_without_it_is_refused(self):
+        self.stub("1. Skip DATA CHECK for t? Recommendation: yes")
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.remove_dc("1. Skip DATA CHECK for t?").returncode, 0)
+        r = self.sign("1. Skip DATA CHECK for t? and sign OWNER SIGN")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo checks on t", r.stderr)
+
+    def test_a_refused_owner_sign_claim_leaves_no_check_line(self):
+        self.assertEqual(self.sign(self.BARE).returncode, 0)
+        before = self.state()
+        r = self.sign(self.LINE, task="u")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertEqual(self.state(), before)
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_a_question_with_no_canonical_line_is_refused_not_passed_through(self):
+        self.repo.write_bin_script("agent-owner-order.sh",
+            "#!/usr/bin/env bash\necho 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
+            "echo 'prompt: p1'\nexit 0\n")
+        r = self.target("t", self.BARE)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn("named no assistant line", r.stderr)
+        self.assertEqual(self.claims(), {})
+
+    def test_an_old_claim_under_the_passed_text_is_still_read(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        old = {"command": "todo target", "task": "t", "means": "publish t", "block": "", "at": "2026-11-26 08:41"}
+        with open(os.path.join(gd, "agent_owner_claims.json"), "w") as fh:
+            json.dump({"record p1\n" + self.BARE: old}, fh)       # written before approval-tail: keyed by the passed text
+        r = self.target("u", self.BARE)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo target on t", r.stderr)
+        self.ok("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.BARE)
+        with open(os.path.join(gd, "agent_owner_claims.json")) as fh:
+            self.assertEqual(json.load(fh), {"record p1\n" + self.BARE: old})   # nothing stored was rewritten
+
+
+@only_own
+class TestApprovalTailItems(ApprovalCase):
+    """approval-tail fix order 2: the claim key is the prompt record plus the ITEM ID (the number of the numbered
+    question whose span holds the matched unit; 0 outside any), so one owner prompt gives one claim per numbered
+    question. The stub runs the real matching of agent_owner_order on a message file."""
+
+    def stub(self, message):
+        base = self.repo.base
+        with open(os.path.join(base, "msg.txt"), "w") as fh:
+            fh.write(message)
+        py = ("import sys\nsys.path.insert(0, %r)\nimport agent_owner_order as oo\n"
+              "a = sys.argv[1:]\nq = a[a.index('--question') + 1] if '--question' in a else None\n"
+              "got = oo.canonical_match(q, open(%r).read()) if q else None\n"
+              "if q and got is None:\n    print('OWNER ORDER not verified: the question is not in the assistant message before that prompt')\n    sys.exit(1)\n"
+              "print('OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40')\nprint('prompt: p1')\n"
+              "if got:\n    print('canonical: ' + got[0])\n    print('item: ' + got[1])\n"
+              % (self.repo.plugin_bin, os.path.join(base, "msg.txt")))
+        with open(os.path.join(base, "stub.py"), "w") as fh:
+            fh.write(py)
+        self.repo.write_bin_script("agent-owner-order.sh",
+                                   "#!/usr/bin/env bash\nexec python3 %s \"$@\"\n" % os.path.join(base, "stub.py"))
+
+    def claims(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        path = os.path.join(gd, "agent_owner_claims.json")
+        if not os.path.exists(path):
+            return {}
+        with open(path) as fh:
+            return json.load(fh)
+
+    def setUp(self):
+        super().setUp()
+        for t in ("u", "v", "w"):
+            self.ok("todo", "add", t, "small", "task " + t, "10")
+
+    def go(self, task, question):
+        return self.af("todo", "target", task, "production", "--owner-quote", "ok", "--means", "publish " + task,
+                       "--question", question)
+
+    def run_questions(self, message, questions):
+        """One claim per question for another task each: -> the list of exit codes."""
+        self.stub(message)
+        return [self.go(t, q).returncode for t, q in zip(("t", "u", "v", "w"), questions)]
+
+    def test_a_two_items_and_the_answer_options_are_two_claims(self):
+        codes = self.run_questions("1. Publish u now? 2. Publish v now? A. yes B. no",
+                                   ["1. Publish u now?", "2. Publish v now?", "A. yes B."])
+        self.assertEqual(codes, [0, 0, 1])
+        self.assertEqual(len(self.claims()), 2)
+
+    def test_b_a_recommendation_sentence_belongs_to_its_item(self):
+        codes = self.run_questions("1. Publish u now? Recommendation: yes. 2. Publish v now? Recommendation: yes.",
+                                   ["1. Publish u now?", "2. Publish v now?", "Recommendation: yes."])
+        self.assertEqual(codes, [0, 0, 1])
+
+    def test_c_a_number_inside_a_sentence_is_not_an_item(self):
+        codes = self.run_questions("1. Bump to version 2. Then publish u? 2. Publish v now?",
+                                   ["2. Publish v now?", "Then publish u?", "1. Bump to version 2."])
+        self.assertEqual(codes, [0, 0, 1])          # "Then publish u?" is item 1; "1. Bump..." is item 1 too
+        self.assertEqual(len(self.claims()), 2)
+
+    def test_a_recommendation_line_under_item_2_is_item_2(self):
+        self.stub("1. Publish u now?\n2. Publish v now?\nRecommendation: yes\nA. yes\n")
+        self.assertEqual(self.go("t", "2. Publish v now?").returncode, 0)
+        for q in ("Recommendation: yes", "A. yes"):
+            r = self.go("u", q)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("already used for todo target on t", r.stderr)
+        self.assertEqual(self.go("u", "1. Publish u now?").returncode, 0)
+
+    def test_a_message_without_numbered_items_allows_one_claim(self):
+        self.stub("Shall I publish t? Or wait for the review?\nRecommendation: yes")
+        self.assertEqual(self.go("t", "Shall I publish t?").returncode, 0)
+        for q in ("Or wait for the review?", "Recommendation: yes"):
+            self.assertEqual(self.go("u", q).returncode, 1)
+        self.assertEqual(len(self.claims()), 1)
+
+    def test_one_claim_per_numbered_question_answered(self):
+        self.stub("1. Publish t now? A. yes B. no\n2. Publish u now? A. yes B. no\n3. Publish v now? A. yes B. no")
+        codes = [self.go(t, q).returncode for t, q in (("t", "1. Publish t now? A. yes B. no"),
+                                                       ("u", "2. Publish u now? A. yes B. no"),
+                                                       ("v", "3. Publish v now? A. yes B. no"),
+                                                       ("w", "A. yes B. no"))]
+        self.assertEqual(codes, [0, 0, 0, 1])      # "A. yes B. no" is no whole unit of the message: refused
+        self.assertEqual(len(self.claims()), 3)
+
+    def test_the_same_action_again_and_the_canonical_text_is_kept_for_display(self):
+        self.stub("1. Publish t now? Recommendation: yes")
+        self.assertEqual(self.go("t", "1. Publish t now?").returncode, 0)
+        self.assertEqual(self.go("t", "1. Publish t now? Recommendation: yes").returncode, 0)
+        (rec,) = self.claims().values()
+        self.assertEqual(rec["canonical"], "1. Publish t now? Recommendation: yes")
 
 
 @only_own

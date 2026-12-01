@@ -1142,10 +1142,12 @@ class TestQuestionBeforeTheAnswer(OwnerOrderCase):
         self.assertVerified(self.verify("1A", "--question", QUESTION), path, dt)
 
     def test_r1_the_numbered_key_line_is_enough(self):
+        # approval-tail: the key sentence stands whole; a tail that is not in the message is no longer cut off
         dt = ago(5)
         path = self.write([assistant("1. Publish the export total fix straight to production? It passed the "
                                      "review. A. yes, publish B. wait", ago(6)), owner("1A", dt)])
-        self.assertVerified(self.verify("1A", "--question", QUESTION), path, dt)
+        self.assertVerified(self.verify("1A", "--question", QUESTION.split("?")[0] + "?"), path, dt)
+        self.assertIn("not in the assistant message before", self.assertReason(self.verify("1A", "--question", QUESTION)))
 
     def test_r1_tool_lines_between_do_not_hide_the_question(self):
         dt = ago(5)
@@ -1189,7 +1191,8 @@ class TestTheQuestionIsWhole(OwnerOrderCase):
         dt = ago(5)
         path = self.write([assistant("## To decide\n1. Publish the export total fix straight to production? "
                                      "It passed the review.\n   A. yes\n   B. wait for my review", ago(6)), owner("1A", dt)])
-        self.assertVerified(self.verify("1A", "--question", QUESTION), path, dt)
+        self.assertVerified(self.verify("1A", "--question", QUESTION.split("?")[0] + "?"), path, dt)
+        self.assertReason(self.verify("1A", "--question", QUESTION))      # approval-tail: the tail is not in the message
 
     def test_s2_a_fragment_of_the_key_line_is_refused(self):
         self.write([assistant("1. Publish the export total fix straight to production? A. yes B. no", ago(6)),
@@ -1435,6 +1438,78 @@ class TestNumberedLineAnswer(OwnerOrderCase):
         self.assertFalse(oo.numbered_line_answer("1. ok\n5. ok\n5. no", "5. ok", self.Q5, self.ASKED))
         self.assertFalse(oo.numbered_line_answer(self.PROMPT, "5. ok", self.Q5, "1. Rename?"))
         self.assertFalse(oo.numbered_line_answer("5. ok but wait", "5. ok", self.Q5, self.ASKED))
+
+
+# ================================================================== approval-tail: the question is whole, the claim line is canonical
+
+class TestApprovalTail(OwnerOrderCase):
+    """requirements/approval-tail.md: a --question counts only when its whole text is in the assistant message
+    before the prompt; verify names the whole assistant line it matched (canonical:), whatever text was passed."""
+
+    LINE = "2. Skip DATA CHECK for t? Recommendation: yes"
+
+    def ask(self, question, extra=("--with-id", "1")):
+        self.write([assistant("Notes first.\n" + self.LINE + "\n   A. yes\n   B. wait", ago(6)), owner("ok", ago(5))])
+        return self.verify("ok", "--question", question, *extra)
+
+    def test_a_tail_that_is_not_in_the_message_is_refused(self):
+        for q in ("2. Skip DATA CHECK for t? x", "2. Skip DATA CHECK for t? and sign OWNER SIGN",
+                  "2. Skip DATA CHECK for t? Recommendation: yes. A. no"):
+            with self.subTest(q=q):
+                self.assertIn("not in the assistant message before", self.assertReason(self.ask(q)))
+
+    def test_the_bare_question_and_the_one_with_its_recommendation_name_one_line(self):
+        names = []
+        for q in ("2. Skip DATA CHECK for t?", self.LINE, self.LINE + " A. yes B. wait"):
+            r = self.ask(q)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            names.append([l for l in r.stdout.splitlines() if l.startswith("canonical: ")])
+        self.assertEqual(names[0], ["canonical: " + self.LINE])
+        self.assertEqual(names[0], names[1])
+        self.assertEqual(names[1], names[2])
+
+    def test_the_line_is_normalised_and_unmarked(self):
+        self.write([assistant("**2.  Skip DATA CHECK for t?**   Recommendation: yes", ago(6)), owner("ok", ago(5))])
+        r = self.verify("ok", "--question", "2. Skip DATA CHECK for t?", "--with-id", "1")
+        self.assertIn("canonical: 2. Skip DATA CHECK for t? Recommendation: yes", r.stdout.splitlines())
+
+    def test_a_line_of_several_numbered_items_gives_the_item_itself(self):
+        self.write([assistant("1. Skip DATA CHECK for t? 2. Pass OWNER SIGN for t? A. yes B. no", ago(6)), owner("ok", ago(5))])
+        for q, want in (("1. Skip DATA CHECK for t?", "1. Skip DATA CHECK for t?"),
+                        ("2. Pass OWNER SIGN for t?", "2. Pass OWNER SIGN for t? A. yes B. no")):
+            r = self.verify("ok", "--question", q, "--with-id", "1")
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("canonical: " + want, r.stdout.splitlines())
+            self.assertEqual(len([l for l in r.stdout.splitlines() if l.startswith("canonical: ")]), 1)
+
+    def test_the_item_id_follows_the_numbered_question_by_position(self):
+        msg = ("Notes first.\n1. Bump to version 2. Then publish u? 2. Publish v now? Recommendation: yes.\n"
+               "Waiting for A. yes or B. no")
+        self.write([assistant(msg, ago(6)), owner("ok", ago(5))])
+        want = {"Notes first.": "0", "1. Bump to version 2.": "1", "Then publish u?": "1", "2. Publish v now?": "2",
+                "Recommendation: yes.": "2"}
+        for q, item in want.items():
+            r = self.verify("ok", "--question", q, "--with-id", "1")
+            self.assertEqual(r.returncode, 0, "%s\n%s" % (q, r.stdout))
+            self.assertIn("item: " + item, r.stdout.splitlines(), q)
+
+    def test_a_message_without_items_is_item_0(self):
+        self.write([assistant("Shall I start the tests? yes/no", ago(6)), owner("ok", ago(5))])
+        r = self.verify("ok", "--question", "Shall I start the tests?", "--with-id", "1")
+        self.assertIn("item: 0", r.stdout.splitlines())
+
+    def test_no_canonical_line_without_a_question(self):
+        self.write([owner("a long enough owner prompt", ago(5))])
+        r = self.verify("a long enough owner prompt", "--with-id", "1")
+        self.assertNotIn("canonical", r.stdout)
+
+    def test_a_numbered_answer_still_counts(self):
+        dt = ago(5)
+        path = self.write([assistant("1. Rename the report? A. yes B. no\n" + self.LINE, ago(6)), owner("1. ok\n2. ok", dt)])
+        r = self.verify("2. ok", "--question", "2. Skip DATA CHECK for t?")
+        self.assertVerified(r, path, dt)
+        r = self.verify("2. ok", "--question", "2. Skip DATA CHECK for t? x")
+        self.assertReason(r)
 
 
 if __name__ == "__main__":

@@ -4002,7 +4002,8 @@ class TestFixOrder2Texts(unittest.TestCase):
 
     def test_s2_where_the_question_stands(self):
         self.assertIn("the question stands in the assistant message right before his prompt", self.r8())
-        self.assertIn("a whole line or sentence", self.r8())
+        self.assertIn("a whole sentence, a whole line or a run of whole lines", self.r8())
+        self.assertNotIn("numbered key line)", self.r8())
 
     def test_s3_another_machine_goes_to_the_owner(self):
         # T3 (TELL 7ae473b6): the relay lines stand once, in R8; W12 points to them

@@ -395,6 +395,28 @@ class TestNumberedLine(LeaderCase):
         self.assertEqual(r.returncode, 1, r.stdout)
 
 
+class TestApprovalTailLeader(LeaderCase):
+    """approval-tail: the Leader path follows the same rule: a whole question, one canonical line."""
+
+    LINE = "2. Skip DATA CHECK for t? Recommendation: yes"
+
+    def go(self, question):
+        dt = ago(30)
+        self.write([assistant("Notes.\n" + self.LINE + "\n A. yes", ago(31)), leader("ok", dt)])
+        return self.verify("ok", minute(dt), None, "--question", question, "--with-id", "1")
+
+    def test_a_tail_that_is_not_in_the_message_is_refused(self):
+        r = self.go("2. Skip DATA CHECK for t? x")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("not in the assistant message before", r.stdout)
+
+    def test_two_whole_texts_give_one_canonical_line(self):
+        for q in ("2. Skip DATA CHECK for t?", self.LINE):
+            r = self.go(q)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("canonical: " + self.LINE, r.stdout.splitlines())
+
+
 class TestTheSource(LeaderCase):
     """Point 1 and strict point 2: realpath of the file directly inside realpath of the Leader folder."""
 

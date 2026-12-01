@@ -304,6 +304,8 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
         cmd += ["--question", question]
     cmd += ["--with-id", "1"]
     verify_owner.prompt = ""
+    verify_owner.canon = ""
+    verify_owner.item = ""
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True, stdin=subprocess.DEVNULL)
@@ -315,6 +317,10 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
         raise Refuse("%s%s" % (prefix, why[:300]))
     ids = [l[8:].strip() for l in out.split("\n") if l.startswith("prompt: ")]
     verify_owner.prompt = ids[0] if ids else ""
+    canon = [l[11:].strip() for l in out.split("\n") if l.startswith("canonical: ")]
+    verify_owner.canon = canon[0] if canon else ""
+    item = [l[6:].strip() for l in out.split("\n") if l.startswith("item: ")]
+    verify_owner.item = item[0] if item else ""
     first = out.split("\n", 1)[0]
     m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", first)
     return m.group(1) if m else ""
@@ -330,7 +336,7 @@ def _block_action(command, block):
 
 
 def _block_pair_ok(norm, question, held, value, command):
-    """True when the question names both DATA CHECK and OWNER SIGN as words, every claim held is one of the two
+    """True when the question (the canonical assistant line) names both DATA CHECK and OWNER SIGN as words, every claim held is one of the two
     actions for the same task, and this one is the other action."""
     q = norm(question or "").upper()
     if not all(re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9])" % w, q) for w in ("DATA CHECK", "OWNER SIGN")):
@@ -355,7 +361,13 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
     norm = oo.normalise
     pid = getattr(verify_owner, "prompt", "") or ""
     who = ("record " + pid) if pid else "%s @ %s" % (norm(quote), typed or "-")
-    key = "%s\n%s" % (who, norm(question or ""))
+    canon = (getattr(verify_owner, "canon", "") or "") if question else ""
+    if question and not canon:                     # never fall back to the passed text (approval-tail)
+        raise Refuse("%sthe verify named no assistant line for the question; nothing written" % prefix)
+    line = norm(canon)                             # the matched assistant line, not the passed text
+    item = (getattr(verify_owner, "item", "") or "") if question else ""
+    key = "%s\n%s" % (who, ("item " + item) if item else line)       # one claim per numbered question (approval-tail)
+    legacy = "%s\n%s" % (who, norm(question or ""))   # records stored before approval-tail stay readable
     value = {"command": command, "task": norm(task) or "-", "means": norm(means), "block": norm(block or "")}
     path = os.path.join(gd, "agent_owner_claims.json")
     import fcntl
@@ -370,17 +382,22 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
                     raise ValueError("not an object")
             except (OSError, ValueError):
                 raise Refuse("%sthe claim record %s is damaged; nothing written, repair or remove it" % (prefix, path))
-        raw = data.get(key)
-        if isinstance(raw, dict) and isinstance(raw.get("claims"), list):
-            held = [c for c in raw["claims"] if isinstance(c, dict)]
-        else:
-            held = [raw] if isinstance(raw, dict) else []     # the old shape: one dict per key
+        held = []
+        for k in (key, legacy) if legacy != key else (key,):
+            raw = data.get(k)
+            if isinstance(raw, dict) and isinstance(raw.get("claims"), list):
+                held += [c for c in raw["claims"] if isinstance(c, dict)]
+            elif isinstance(raw, dict):
+                held.append(raw)                              # the old shape: one dict per key
+        mine = data.get(key)
+        own = ([c for c in mine["claims"] if isinstance(c, dict)] if isinstance(mine, dict) and isinstance(mine.get("claims"), list)
+               else [mine] if isinstance(mine, dict) else [])    # only this key's own claims are rewritten into it
         for first in held:
             if all(norm(first.get(k)) == value[k] for k in ("command", "task", "means", "block")):
                 return
         if held:
             first = held[0]
-            if not _block_pair_ok(norm, question, held, value, command):
+            if not _block_pair_ok(norm, line, held, value, command):
                 what = first.get("task", "-") + (" " + first["block"] if first.get("block") else "")
                 raise Refuse("%sthis owner prompt (typed %s) was already used for %s on %s (means: %s) at %s; "
                              "he must say a new yes, with its own question, for this one" % (
@@ -389,7 +406,9 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
         if dry:
             return
         value["at"] = ctx["now"]
-        data[key] = {"claims": held + [value]} if held else value
+        if canon:
+            value["canonical"] = line                      # shown with the words; never part of the key
+        data[key] = {"claims": own + [value]} if own else value
         save_json(path, data)
 
 
@@ -860,15 +879,14 @@ def cmd_check(ctx, a):
             raise Refuse("check: %s must not hold a line break" % k)
     if " | " in opts["--by"]:
         raise Refuse("check: --by must not hold \" | \"")
+    sha = commit_of(ctx["state"], opts.get("--commit"))      # a bad --commit refuses before the claim is made
     if sign_pass:
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
                              "check: owner order not verified, nothing written: ", (opts.get("--question") or "").strip() or None,
                              relay_value("check", opts.get("--relayed-from")), leader)
-        claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x, dry=True)
-        sign_claim = lambda: claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x)
+        claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x)     # claim first: a refusal writes nothing
         opts["--evidence"] = opts["--evidence"].replace("@TYPED@", typed or "-")
     import agent_state
-    sha = commit_of(ctx["state"], opts.get("--commit"))
     at = " | at %s" % sha if sha else ""
     text = "CHECK %s %s: %s | by %s%s | %s" % (task, block, verdict, opts["--by"].strip(), at, opts["--evidence"].strip())
     saved = sys.stdout
@@ -880,8 +898,6 @@ def cmd_check(ctx, a):
         raise Refuse("check: %s" % e)
     finally:
         sys.stdout = saved
-    if sign_pass:
-        sign_claim()
     print("check: %s %s %s (by %s)" % (task, block, verdict, opts["--by"].strip()))
 
 
