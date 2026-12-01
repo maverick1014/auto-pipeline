@@ -609,6 +609,7 @@ class Task:
         self.last = None            # last wake line seen (R13)
         self.lost = set()           # pane handles already reported LOST (R3)
         self.no_tm_lost = False     # "no task manager pane" already reported LOST for this loss
+        self.no_tm_cleared = False  # this process saw the task watched again after its saved loss
         self.prev_ok, self.prev_screen, self.prev_fp = False, "", None
         self.same = self.idle = self.fails = 0
         self.laststage = self.lastbeat = ""
@@ -655,7 +656,9 @@ class Engine:
                 tasks[name] = dict(old, path=t.path, env=t.env, pane=t.pane, shell=t.shell, watched=t.watched,
                                    why=t.why, confirmed=t.confirmed or old.get("confirmed") or "",
                                    changed=t.changed or old.get("changed") or "")
-                tasks[name]["no_tm_lost"] = t.no_tm_lost
+                # no_tm_lost: the follower never saves a true of its own; it keeps the reporting watch's value and
+                # only clears it once it has seen the task watched again
+                tasks[name]["no_tm_lost"] = False if t.no_tm_cleared else bool(old.get("no_tm_lost"))
                 tasks[name].setdefault("signals", None)
                 tasks[name].setdefault("last", None)
                 continue
@@ -1091,11 +1094,13 @@ class Engine:
         for t in self.tasks.values():
             if t.watched:
                 t.no_tm_lost = False
+                t.no_tm_cleared = True
             if not t.watched:
                 if t.why == "no task manager pane" and not t.no_tm_lost:
                     if open_todo is None:
                         open_todo = self.todo_names()
-                    if t.name in open_todo:         # once per loss; a task with no open todo line stays a quiet line
+                    # once per loss; no open todo line = a quiet line; stage merge = the merge deputy closes the pane
+                    if t.name in open_todo and not open_todo[t.name]:
                         t.no_tm_lost = True
                         events.append(("WATCH LOST %s: no task manager pane" % t.name, None))
                 states.append((t.name, "not watched"))
@@ -1160,12 +1165,13 @@ class Engine:
     # ---- the room wake: a queued task that `agent-file.sh next` would start, said once
 
     def todo_names(self):
-        """The names of the open todo lines."""
-        names = set()
+        """{name: True when its todo line is at stage merge} of the open todo lines."""
+        names = {}
         for line in read_lines(self.ctx.file("agent_todo.txt")):
-            name = line.split(" | ")[0].strip()
+            parts = line.split(" | ")
+            name = parts[0].strip()
             if name and not name.startswith("#"):
-                names.add(name)
+                names[name] = any(re.match(r"stage merge\b", f.strip()) for f in parts[1:])
         return names
 
     def queued_names(self):

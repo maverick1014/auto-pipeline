@@ -930,6 +930,14 @@ class TestTargets(AllCase):
         fourth = self.text(self.run_all(max_sweeps="3", env=env))
         self.assertEqual(self.lost_lines(fourth), ["WATCH LOST alpha: no task manager pane"], fourth)
 
+    def test_no_tm_pane_at_todo_stage_merge_is_no_event(self):
+        self.task("alpha", launch=False)
+        self.todo("alpha")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "stage", "alpha", "merge"))
+        self.assertIn("stage merge", self.todo_line("alpha"))
+        text = self.text(self.run_all(max_sweeps="3", env={"AGENT_WATCH_FOLLOW_MAX": "0"}))
+        self.assertEqual(self.lost_lines(text), [], text)
+
     def test_no_tm_pane_without_a_todo_line_stays_a_quiet_line(self):
         self.task("alpha", launch=False)
         text = self.text(self.run_all(max_sweeps="3", env={"AGENT_WATCH_FOLLOW_MAX": "0"}))

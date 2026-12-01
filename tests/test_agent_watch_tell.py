@@ -12,7 +12,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from test_agent_watch import AllCase  # noqa: E402
-from watchhelp import ENV, STILL, dead_pid  # noqa: E402
+from watchhelp import ENV, STILL, dead_pid, sh_quote  # noqa: E402
 import subprocess  # noqa: E402
 
 
@@ -209,6 +209,55 @@ class TestTheFollower(AllCase):
         self.exited("term_alpha", from_read=1)
         second = self.text(self.run_all(real=True, env={"AGENT_WATCH_FOLLOW_MAX": "0"}))
         self.assertTrue([l for l in self.watch_lines(second) if l.startswith("WATCH LOST alpha")], second)
+
+    def seed_status(self, flag):
+        """A status file the follower may write to (its pid is this test's), with the reporting watch's saved flag."""
+        task = {} if flag is None else {"no_tm_lost": flag}
+        self.write_status({"pid": os.getpid(), "started": "2026-11-30 10:00", "sweep": "2026-11-30 10:00",
+                           "interval_min": 5, "tasks": {"alpha": task} if task else {}, "orphans": [], "slots": []})
+
+    def run_follower(self):
+        r = self.follower(AGENT_WATCH_PARENT=str(os.getpid()), AGENT_RUNTIME="orca")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def next_watch_lost(self):
+        text = self.text(self.run_all(real=True, env={"AGENT_WATCH_FOLLOW_MAX": "0"}, max_sweeps="3"))
+        return [l for l in self.watch_lines(text) if l.startswith("WATCH LOST alpha")], text
+
+    def test_a_no_tm_pane_loss_only_the_follower_saw_is_signalled_by_the_next_watch(self):
+        self.lock()
+        self.task("alpha", launch=False)
+        self.todo("alpha")
+        self.seed_status(None)
+        self.assertIn("WATCH LOST alpha: no task manager pane", self.run_follower())
+        self.assertFalse(self.status()["tasks"]["alpha"].get("no_tm_lost"))
+        lost, text = self.next_watch_lost()
+        self.assertEqual(lost, ["WATCH LOST alpha: no task manager pane"], text)
+
+    def test_a_no_tm_pane_loss_reported_then_back_and_lost_again_in_the_follower_is_signalled_again(self):
+        self.lock()
+        self.task("alpha")
+        self.todo("alpha")
+        self.seed_status(True)          # the reporting watch said the first loss
+        state = self.repo.path("agent_state.txt")
+        self.hook("term_alpha", '[ "$1" = "3" ] && { sed -i.bak "/^LAUNCH/d" %s; rm -rf "$(dirname "$0")"; }\n'
+                  % sh_quote(state))
+        log = self.run_follower()
+        self.assertIn("WATCH LOST alpha: no task manager pane", log)
+        self.assertFalse(self.status()["tasks"]["alpha"].get("no_tm_lost"))
+        lost, text = self.next_watch_lost()
+        self.assertEqual(lost, ["WATCH LOST alpha: no task manager pane"], text)
+
+    def test_a_no_tm_pane_loss_already_reported_and_still_lost_in_the_follower_stays_quiet_in_the_next_watch(self):
+        self.lock()
+        self.task("alpha", launch=False)
+        self.todo("alpha")
+        self.seed_status(True)
+        self.assertNotIn("WATCH LOST alpha", self.run_follower())
+        self.assertTrue(self.status()["tasks"]["alpha"]["no_tm_lost"])
+        lost, text = self.next_watch_lost()
+        self.assertEqual(lost, [], text)
 
     def test_a_stall_only_the_follower_logged_is_signalled_by_the_next_watch(self):
         self.lock()
