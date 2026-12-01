@@ -2224,6 +2224,10 @@ class TestQuoteLineBreaks(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(self.av(raw)[0], "1. ok 2. no need 5. ok")
 
+    def test_other_line_separators_fold_too(self):
+        self.assertEqual(self.av("1. ok\x0b2. no\x0c3. a\x854. b 5. c  6. d")[0],
+                         "1. ok 2. no 3. a 4. b 5. c 6. d")
+
     def test_means_and_question_still_refuse_a_line_break(self):
         from agent_checks import Refuse
         with self.assertRaises(Refuse):

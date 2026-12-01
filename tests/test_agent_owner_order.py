@@ -1402,7 +1402,8 @@ class TestNumberedLineAnswer(OwnerOrderCase):
 
     def test_a_later_line_that_takes_the_number_back_is_refused(self):
         for later in ("5 no, wait", "5\uff1a\u4e0d\u8981", "5\u3002\u4e0d\u8981", "5\uff09\u4e0d\u8981",
-                      "(5) no", "#5 no", "5- cancel", "  **5** no", "\uff085\uff09no"):
+                      "(5) no", "#5 no", "5- cancel", "  **5** no", "\uff085\uff09no",
+                      "- 5 no", "+ 5 no", "> 5 no", "\uff15 no", "[5] no", "\u30105\u3011\u4e0d\u8981"):
             with self.subTest(later=later):
                 r, _, _ = self.one("1. ok\n5. ok\n" + later)
                 self.assertReason(r, "whole prompt")

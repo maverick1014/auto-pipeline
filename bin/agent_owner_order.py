@@ -359,14 +359,14 @@ def question_stands(question, before):
 
 
 LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：]")
-LEADING_NUMBER = re.compile(r"[\s(（#*_`]*([0-9]+)(?![0-9])")
+LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９])")
 
 
 def numbered_line_answer(prompt, quote, question, before):
     """A short QUOTE that is one whole numbered line N of PROMPT counts as an answer to question N (owner 2026-12-01).
     All hold: the quote equals one trimmed line of the prompt; it starts with N then . ) : 、 or their fullwidth forms;
     QUESTION holds a ? (or fullwidth), starts with the same N (after marks) and stands in BEFORE (the assistant
-    message before the prompt); no other line of the prompt has N as its leading number (after spaces, ( # and marks)."""
+    message before the prompt); no other line of the prompt has N as its leading number (after spaces, brackets, # and list or quote marks; fullwidth digits too)."""
     if question is None:
         return False
     m = LINE_NUMBER.match(quote)
