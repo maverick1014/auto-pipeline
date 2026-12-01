@@ -351,6 +351,32 @@ class TestTestRun(RoomCase):
     def test_the_exit_code_is_the_commands(self):
         self.assertEqual(self.run_test("related", "python3", "-c", "import sys; sys.exit(5)").returncode, 5)
 
+    # nightly-weight (requirements/v4plus-issues.md row 3): an exit that is not 0 never lowers a stored weight
+    def put_weight(self, key, text):
+        with open(os.path.join(self.gitdir(), "agent_test_weights.json"), "w") as fh:
+            json.dump({key: text}, fh)
+
+    def test_a_run_that_exits_at_once_never_lowers_the_stored_weight(self):
+        self.put_weight("related", "3000 s 900 MB")
+        self.assertEqual(self.run_test("related", "python3", "-c", "import sys; sys.exit(75)").returncode, 75)
+        self.assertEqual(self.weight("related"), "3000 s 900 MB")
+
+    def test_a_failed_run_keeps_the_larger_of_old_and_new(self):
+        self.put_weight("related", "0 s 1 MB")
+        cmd = "import time, sys; time.sleep(1.2); sys.exit(1)"
+        self.assertEqual(self.run_test("related", "python3", "-c", cmd).returncode, 1)
+        got = self.weight("related")
+        self.assertRegex(got, r"^[1-9]\d* s \d+ MB$", got)
+
+    def test_a_run_that_exits_0_stores_its_own_weight(self):
+        self.put_weight("related", "3000 s 900 MB")
+        self.assertEqual(self.run_test("related", "python3", "-c", "print(1)").returncode, 0)
+        self.assertRegex(self.weight("related"), r"^[0-2] s \d+ MB$")
+
+    def test_a_failed_run_with_no_stored_weight_stores_nothing(self):
+        self.assertEqual(self.run_test("fresh", "python3", "-c", "import sys; sys.exit(1)").returncode, 1)
+        self.assertIsNone(self.weight("fresh"))
+
     def test_constants(self):
         sys.path.insert(0, BIN)
         import agent_conf
