@@ -70,8 +70,11 @@ Branches with no worktree (not main, not checked out anywhere):
 
 Panes (orca only), this repo's terminals (worktreeId "<repoId>::<path>")
 outside the main checkout:
-    connected false -> "exited"; orphaned true -> "orphaned"; worktree no
-    longer there -> "worktree gone"
+    connected false -> "exited"; orphaned true and not connected -> "orphaned"
+    (a connected pane is headless, never closed for that); worktree no
+    longer there -> "worktree gone". A pane is kept while its worktree has an
+    open agent_todo.txt line (by agent_worktree.txt, or the todo line's
+    " | on <machine> <path>") or a running agent, unless the worktree is gone.
     orca terminal close --terminal <handle> --json
     line: "closed: pane <handle> in <path> (<why>)"; list "would close: ..."
     Never a pane of the main checkout, of another repo, or a live one.
@@ -840,11 +843,29 @@ class TestPanes(CleanupCase):
         self.assertIn("closed: pane t1 in %s (exited)" % self.wip,
                       self.lines(out))
 
-    def test_an_orphaned_pane_is_closed(self):
-        out = self.run_with([self.term("t2", self.wip, orphaned=True)])
+    def test_an_orphaned_disconnected_pane_of_a_done_task_is_closed(self):
+        out = self.run_with([self.term("t2", self.wip, connected=False,
+                                       orphaned=True)])
         self.assertEqual(self.closed(), ["t2"])
-        self.assertIn("closed: pane t2 in %s (orphaned)" % self.wip,
+        self.assertIn("closed: pane t2 in %s (exited)" % self.wip,
                       self.lines(out))
+
+    def test_a_connected_orphaned_pane_is_kept(self):
+        # a pane made by `orca terminal create` from a script is headless: orphaned, but connected
+        self.run_with([self.term("t2", self.wip, orphaned=True)])
+        self.assertEqual(self.closed(), [])
+
+    def test_a_pane_of_a_worktree_with_an_open_todo_line_is_kept(self):
+        self.repo.set_worktree_lines([(self.wip, "wip", "idle")])
+        with open(self.repo.path("agent_todo.txt"), "w") as fh:
+            fh.write("wip | big | the work | est 60m | opened 2026-11-02 10:00 | by main\n")
+        self.run_with([self.term("t2o", self.wip, connected=False, orphaned=True)])
+        self.assertEqual(self.closed(), [])
+
+    def test_a_pane_with_a_live_agent_is_kept(self):
+        self.repo.set_panes([{"path": self.wip, "agents": ["working"]}])
+        self.run_with([self.term("t2l", self.wip, connected=False, orphaned=True)])
+        self.assertEqual(self.closed(), [])
 
     def test_a_pane_whose_worktree_is_gone_is_closed(self):
         out = self.run_with([self.term("t3", self.gone, agent="claude")])
@@ -1087,6 +1108,26 @@ class TestRemote(RemoteCase):
         _, branch = self.merged_remote()
         self.ok("--apply")
         self.assertTrue(self.has_origin(branch))
+
+    def test_a_remote_pane_of_a_task_with_an_on_machine_todo_line_is_kept(self):
+        path, _ = self.merged_remote("rtodo")
+        self.remote_terms = [{"handle": "rt1", "connected": False, "orphaned": True,
+                              "worktreeId": "r-remote::" + path, "worktreePath": path}]
+        self.save_remote()
+        close = ["terminal", "close", "--terminal", "rt1", "--json",
+                 "--environment", self.ENV]
+
+        def todo(machine):
+            # the task name is not the folder name: only the " | on <machine> <path>" field can match
+            with open(self.repo.path("agent_todo.txt"), "w") as fh:
+                fh.write("rtask | big | the work | est 60m | opened 2026-11-02 10:00 | by main"
+                         " | on %s %s\n" % (machine, path))
+            self.repo.clear_calls()
+            self.ok("--apply")
+            return self.orca_calls(["terminal", "close"])
+
+        self.assertEqual(todo("pc3"), [close], "another machine's line: closed")
+        self.assertEqual(todo(self.ENV), [], "this machine's line: kept")
 
     def test_a_live_remote_agent(self):
         path, _ = self.merged_remote()

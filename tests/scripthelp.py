@@ -165,6 +165,7 @@ case "${1:-} ${2:-}" in
   "worktree list") answer list.json;;
   "environment list") answer envs.json;;
   "terminal list") answer terminals.json;;
+  "terminal create") answer create.json;;
   "worktree rm")
     # Same as Orca on a git worktree: git worktree remove, no --force unless
     # asked, so a dirty one is refused. Only ever a test fixture's worktree.
