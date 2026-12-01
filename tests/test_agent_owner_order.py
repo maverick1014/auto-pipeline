@@ -1342,5 +1342,100 @@ class TestPromptIdAndManagerHeader(OwnerOrderCase):
         self.assertVerified(self.verify(), path, dt)
 
 
+# ================================================================== quote-lines (b): one numbered line of a longer prompt
+
+class TestNumberedLineAnswer(OwnerOrderCase):
+    """requirements/v4plus-issues.md row 11 (owner 2026-12-01, "2a"): a short quote also counts when it is one whole
+    numbered line N of the prompt, the question N stands before it, and no other line starts with N."""
+
+    ASKED = ("1. Rename the report? A. yes B. no\n2. Drop the old column? A. yes B. no\n"
+             "5. Publish the export total fix straight to production? A. yes B. wait")
+    Q5 = "5. Publish the export total fix straight to production? A. yes B. wait"
+    PROMPT = "1. ok\n2. no need\n5. ok"
+
+    def one(self, prompt, quote="5. ok", question=Q5, asked=ASKED):
+        dt = ago(5)
+        msgs = [assistant(asked, ago(6))] if asked else []
+        path = self.write(msgs + [owner(prompt, dt)])
+        return self.verify(quote, "--question", question), path, dt
+
+    def test_the_line_of_question_5_is_accepted(self):
+        r, path, dt = self.one(self.PROMPT)
+        self.assertVerified(r, path, dt)
+
+    def test_other_separators_and_marks_in_the_question(self):
+        asked = "## Questions\n**5) Publish the export total fix? A. yes**"
+        for prompt, quote in (("1) ok\n5) ok", "5) ok"), ("1、ok\n5、ok", "5、ok"), ("1: ok\n5: ok", "5: ok")):
+            with self.subTest(quote=quote):
+                r, path, dt = self.one(prompt, quote, "5) Publish the export total fix? A. yes", asked)
+                self.assertVerified(r, path, dt)
+
+    def test_no_question_5_before_it_is_refused(self):
+        asked = "1. Rename the report? A. yes B. no\n2. Drop the old column? A. yes B. no"
+        r, _, _ = self.one(self.PROMPT, asked=asked)
+        self.assertReason(r, "whole prompt")
+
+    def test_the_question_given_is_another_number_is_refused(self):
+        r, _, _ = self.one(self.PROMPT, question="2. Drop the old column? A. yes B. no")
+        self.assertReason(r)
+
+    def test_two_lines_starting_with_5_are_refused(self):
+        r, _, _ = self.one("1. ok\n5. ok\n5. no need")
+        self.assertReason(r, "whole prompt")
+
+    def test_a_number_inside_a_line_does_not_count_as_a_start(self):
+        dt = ago(5)
+        path = self.write([assistant(self.ASKED, ago(6)), owner("1. ok\nsee 5. below\n5. ok", dt)])
+        self.assertVerified(self.verify("5. ok", "--question", self.Q5), path, dt)
+
+    def test_no_number_inside_a_longer_prompt_is_refused_as_today(self):
+        r, _, _ = self.one(self.PROMPT, quote="ok")
+        self.assertReason(r, "whole prompt")
+
+    def test_the_quote_is_only_part_of_the_line_is_refused(self):
+        r, _, _ = self.one("1. ok\n2. no need\n5. ok but wait")
+        self.assertReason(r, "whole prompt")
+
+    def test_a_whole_prompt_still_counts(self):
+        r, path, dt = self.one("5. ok")
+        self.assertVerified(r, path, dt)
+
+    def test_a_later_line_that_takes_the_number_back_is_refused(self):
+        for later in ("5 no, wait", "5\uff1a\u4e0d\u8981", "5\u3002\u4e0d\u8981", "5\uff09\u4e0d\u8981",
+                      "(5) no", "#5 no", "5- cancel", "  **5** no", "\uff085\uff09no",
+                      "- 5 no", "+ 5 no", "> 5 no", "\uff15 no", "[5] no", "\u30105\u3011\u4e0d\u8981"):
+            with self.subTest(later=later):
+                r, _, _ = self.one("1. ok\n5. ok\n" + later)
+                self.assertReason(r, "whole prompt")
+
+    def test_50_is_not_5(self):
+        r, path, dt = self.one("1. ok\n5. ok\n50. no")
+        self.assertVerified(r, path, dt)
+
+    def test_the_question_must_hold_a_question_mark(self):
+        asked = "1. Rename the report? A. yes\n5. Drop the old table."
+        r, _, _ = self.one(self.PROMPT, question="5. Drop the old table.", asked=asked)
+        self.assertReason(r, "whole prompt")
+        asked = "5\uff0e Drop the old table\uff1f yes/no"
+        r, path, dt = self.one("1. ok\n5. ok", question="5\uff0e Drop the old table\uff1f yes/no", asked=asked)
+        self.assertVerified(r, path, dt)
+
+    def test_fullwidth_separators_after_the_number_are_accepted(self):
+        for sep in ("\uff0e", "\uff09", "\uff1a"):
+            with self.subTest(sep=sep):
+                q = "5%s Publish the fix? yes/no" % sep
+                r, path, dt = self.one("1%s ok\n5%s ok" % (sep, sep), "5%s ok" % sep, q, q)
+                self.assertVerified(r, path, dt)
+
+    def test_the_orca_leader_path_follows_the_same_rule(self):
+        # scan_leader calls the same helper; its rules are pinned here
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))
+        import agent_owner_order as oo
+        self.assertTrue(oo.numbered_line_answer(self.PROMPT, "5. ok", self.Q5, self.ASKED))
+        self.assertFalse(oo.numbered_line_answer("1. ok\n5. ok\n5. no", "5. ok", self.Q5, self.ASKED))
+        self.assertFalse(oo.numbered_line_answer(self.PROMPT, "5. ok", self.Q5, "1. Rename?"))
+        self.assertFalse(oo.numbered_line_answer("5. ok but wait", "5. ok", self.Q5, self.ASKED))
+
+
 if __name__ == "__main__":
     unittest.main()
