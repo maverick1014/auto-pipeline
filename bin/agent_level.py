@@ -1314,6 +1314,10 @@ class Repo(object):
             return built[0], "built-in: %s" % built[1]
         glob = first_glob(self.globs("data_scripts"), path)
         if glob is not None:
+            if status == "M":   # level-data-comments: a comment or whitespace only edit is no data change
+                shape = self.chk.comment_shape(path)
+                if shape:
+                    return "text", "%s (data_scripts %s)" % (shape, glob)
             return "data-script", "data_scripts %s" % glob
         if (ext not in TEXT_EXT and ext not in ASSET_EXT and status != "D"
                 and in_task_folder(path)):

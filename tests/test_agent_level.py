@@ -492,6 +492,31 @@ class TestKinds(BlocksCase):
                          conf="data_scripts=ops/**\n")
         self.assertEqual(k, "data-script")
 
+    def test_data_script_comment_only_edit_is_text(self):   # level-data-comments
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/fix.ts"
+        k, why = self.kind({path: "// a\nrun(1);\n"}, {path: "// b\nrun(1);\n"}, path, conf=conf)
+        self.assertEqual((k, why), ("text", "comment only (data_scripts apps/plus-api/scripts/**)"))
+
+    def test_data_script_whitespace_only_edit_is_text(self):
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/fix.ts"
+        k, why = self.kind({path: "run(1);\n"}, {path: "run(1);\n\n"}, path, conf=conf)
+        self.assertEqual(k, "text")
+        self.assertIn("whitespace only", why)
+
+    def test_data_script_code_edit_stays_data_script(self):
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/fix.ts"
+        k, _ = self.kind({path: "// a\nrun(1);\n"}, {path: "// a\nrun(2);\n"}, path, conf=conf)
+        self.assertEqual(k, "data-script")
+
+    def test_new_data_script_stays_data_script(self):
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/new.ts"
+        k, _ = self.kind({}, {path: "// only a comment\n"}, path, conf=conf)
+        self.assertEqual(k, "data-script")
+
     def test_core_path_mark(self):
         k, _ = self.kind({"src/auth/login.py": "x = 1\n"}, {"src/auth/login.py": "x = 2\n"}, "src/auth/login.py",
                          conf="core_paths=src/auth/**\n")
@@ -1070,6 +1095,16 @@ class TestAcceptanceExamples(BlocksCase):
         r = self.run_case({}, {"scripts/fix_totals.py": 'db.execute("UPDATE invoices SET total = 0 WHERE id = 7")\n'},
                           conf=CONF_JS)
         self.assert_case(r, ["DATA CHECK", "OWNER SIGN"], ["RELATED TESTS", "GUARD TESTS"])
+
+    def test_data_script_comment_edit_plans_no_data_check_or_sign(self):   # level-data-comments
+        conf = "data_scripts=apps/plus-api/scripts/**\n" + CONF_JS
+        path = "apps/plus-api/scripts/fix.ts"
+        r = self.run_case({path: "// a\nrun(1);\n"}, {path: "// b\nrun(1);\n"}, conf=conf)
+        self.assert_case(r, [], ["DATA CHECK", "OWNER SIGN"])
+        r = self.run_case({path: "// a\nrun(1);\n"}, {path: "// a\nrun(2);\n"}, conf=conf)
+        self.assert_case(r, ["DATA CHECK", "OWNER SIGN"], [])
+        r = self.run_case({}, {"apps/plus-api/scripts/new.ts": "// c\n"}, conf=conf)
+        self.assert_case(r, ["DATA CHECK"], [])
 
     def test_a_new_validation_limit_is_a_brief_pick(self):
         r = self.run_case({"src/a.js": "x()\n"}, {"src/a.js": "y()\n"})
