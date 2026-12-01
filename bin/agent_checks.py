@@ -1600,6 +1600,20 @@ def cmd_model_ok(ctx, a):
     print("MODEL OK %s" % cur)
 
 
+def cmd_name_ok(ctx, a):
+    """name-ok <name>: the task name must fully match agent_guard.NAME (the pattern of task names in Agent
+    descriptions and pane titles), else one line on stderr with the suggested slug, exit 1, nothing written."""
+    if len(a) != 1:
+        raise Refuse("name-ok: usage: name-ok <name>")
+    import agent_guard
+    name = a[0]
+    if re.fullmatch(agent_guard.NAME, name):
+        return
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    raise Refuse("todo add: the name %r does not match the task-name pattern %s (the guard would refuse its agents); use %s"
+                 % (name, agent_guard.NAME, repr(slug) if slug else "a name that starts with a letter or digit"))
+
+
 def cmd_model_check(ctx, a):
     """model check <model> [<effort>]: exit 0 and MODEL OK <model> while the owner's record stands for the model
     (the effort is not compared: no source of it is session-true)."""
@@ -1626,6 +1640,8 @@ def main(argv):
             cmd_owner_words(ctx, a)
         elif cmd == "model-ok":
             cmd_model_ok(ctx, a)
+        elif cmd == "name-ok":
+            cmd_name_ok(ctx, a)
         elif cmd == "model-check":
             cmd_model_check(ctx, a)
         elif cmd == "todo-target":

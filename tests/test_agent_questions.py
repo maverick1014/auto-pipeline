@@ -413,7 +413,8 @@ class TestSourcesEnglish(SourcesCase):
 
 class TestIds(QCase):
     def test_stable_and_valid(self):
-        self.add("my task/x", "odd name")
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:   # an old line: todo add refuses this name now
+            fh.write("my task/x | small | odd name | est 5m | opened 2026-11-04 09:00 | by main | owner user\n")
         self.wait("my task/x", "on", "question", now="2026-11-04 15:00")
         self.af("park", "add", "same?", "alpha", now="2026-11-04 10:00")
         self.af("park", "add", "same?", "alpha", now="2026-11-04 10:00")

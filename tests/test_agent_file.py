@@ -183,6 +183,67 @@ class TestTodoAddBy(QuietDone, ScriptCase):
         self.assertIn("b |", completed_text(self.repo))
 
 
+class TestTodoAddName(QuietDone, ScriptCase):
+    """task-name-slug: todo add takes only a name the agent guard accepts (agent_guard.NAME), else it names the slug."""
+    script = "agent-file.sh"
+
+    def add(self, name):
+        return self.repo.run("agent-file.sh", "todo", "add", name, "small", "a thing", "5")
+
+    def todo_bytes(self):
+        path = os.path.join(self.repo.dir, "agent_todo.txt")
+        if not os.path.exists(path):
+            return None
+        with open(path) as fh:
+            return fh.read()
+
+    def test_a_spaced_name_is_refused_with_the_slug_and_nothing_changes(self):
+        self.assertOk(self.add("seed"))
+        before = self.todo_bytes()
+        res = self.add("POS Variant Sync")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("pos-variant-sync", res.stderr)
+        self.assertEqual(len(res.stderr.strip().splitlines()), 1, res.stderr)
+        self.assertEqual(self.todo_bytes(), before)
+
+    def test_plain_and_dotted_names_are_accepted(self):
+        self.assertOk(self.add("plugin-issues-to-ap"))
+        self.assertOk(self.add("v4.1_fix"))
+        self.assertIn("v4.1_fix |", todo_text(self.repo))
+
+    def test_a_leading_dash_and_an_empty_name_are_refused(self):
+        self.assertOk(self.add("seed"))
+        before = self.todo_bytes()
+        for bad in ("-x", ""):
+            res = self.add(bad)
+            self.assertEqual(res.returncode, 1, "%r: %s%s" % (bad, res.stdout, res.stderr))
+            self.assertTrue(res.stderr.strip(), bad)
+        self.assertEqual(self.todo_bytes(), before)
+
+    def test_bash_rule_and_agent_guard_name_agree(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_guard
+        names = ["a", "A1", "x.y_z-w", "v4.1_fix", "-x", ".x", "_x", "a b", "a|b", "a/b", "caf\u00e9", "\uff41bc",
+                 "ab\u00e9", "a\tb", "x-", "9", "plugin-issues-to-ap"]
+        for n in names:
+            res = self.add(n)
+            self.assertEqual(res.returncode == 0, bool(re.fullmatch(agent_guard.NAME, n)), "%r: %s" % (n, res.stderr))
+
+    def test_an_old_spaced_line_can_still_be_closed(self):
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write("POS Variant Sync | small | old | est 5m | opened 2026-11-01 10:00 | by main | owner user\n")
+        env = dict(os.environ, AGENT_CLEANUP_DONE="1")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "done", "POS Variant Sync", env=env))
+        self.assertNotIn("POS Variant Sync |", todo_text(self.repo))
+        self.assertIn("POS Variant Sync |", completed_text(self.repo))
+
+    def test_an_old_spaced_line_can_still_be_dropped(self):
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write("POS Variant Sync | small | old | est 5m | opened 2026-11-01 10:00 | by main | owner user\n")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "drop", "POS Variant Sync", "moot"))
+        self.assertNotIn("POS Variant Sync |", todo_text(self.repo))
+
+
 class TestTodoDrop(QuietDone, ScriptCase):
     script = "agent-file.sh"
 
