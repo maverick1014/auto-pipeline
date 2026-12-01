@@ -442,7 +442,7 @@ def repo_paths(project_root):
 
 REPO_V1_SINGLE = ("version", "production_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where")
+                  "full_run_where", "nightly_auto")
 REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts")
 
 
