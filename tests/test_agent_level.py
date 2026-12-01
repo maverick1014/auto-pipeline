@@ -552,6 +552,41 @@ class TestKinds(BlocksCase):
             with self.subTest(path):
                 self.assertEqual(got[path][0], "text", got[path])
 
+    def test_data_script_comment_line_inside_arithmetic_stays_data_script(self):   # CORE REVIEW 3
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/y1.sh", "(( x = 1 +\n  2 ))\n", "(( x = 1 +\n  # c\n  2 ))\n"),
+                 ("ops/y2.sh", "for (( i = 0;\n  i < 2; i++ )); do :; done\n",
+                  "for (( i = 0;\n  # c\n  i < 2; i++ )); do :; done\n"),
+                 ("ops/y3.sh", "(( x = 1 +\n  2 ))\n", "(( x = 1 +\n# c\n  2 ))\n"),
+                 ("ops/y4.sh", "y=$(( 1 +\n  2 ))\n", "y=$(( 1 +\n  # c\n  2 ))\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "data-script", got[path])
+
+    def test_data_script_comment_edit_in_yaml_or_jsx_stays_data_script(self):
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        cases = [("ops/z1.yaml", "k: |\n  a\n  b\n", "k: |\n  a\n  # c\n  b\n"),
+                 ("ops/z2.yml", "# a\nk: 1\n", "# b\nk: 1\n"),
+                 ("ops/z3.tsx", "const a = <p>\n  hi\n</p>;\n", "const a = <p>\n  // note\n  hi\n</p>;\n"),
+                 ("ops/z4.jsx", "// a\nrun();\n", "// b\nrun();\n")]
+        got = self.kinds_of(cases)
+        for path, _, _ in cases:
+            with self.subTest(path):
+                self.assertEqual(got[path][0], "data-script", got[path])
+
+    def test_data_script_one_long_line_of_comments_is_linear(self):
+        import time
+        self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
+        before = "a(); /* c */ " * 8000 + "\n"
+        after = before.replace("/* c */", "/* d */", 1)
+        self.base({"ops/big.ts": before})
+        self.put({"ops/big.ts": after})
+        began = time.time()
+        got = self.files(self.check())
+        self.assertEqual(got["ops/big.ts"][0], "text")
+        self.assertLess(time.time() - began, 12)
+
     def test_data_script_trailing_comment_removed_stays_data_script(self):
         self.repo_conf("data_scripts=ops/**\n" + CONF_JS)
         got = self.kinds_of([("ops/t1.ts", "run(1); // a\n", "run(1);\n")])

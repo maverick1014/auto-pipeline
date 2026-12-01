@@ -423,6 +423,8 @@ class Checker(object):
     def data_comment_shape(self, path):
         """comment_shape for a data script, stricter (level-data-comments): only comment text and whole blank lines
         outside strings and heredocs may differ. Trailing whitespace, CR and NBSP in code or strings count."""
+        if ext_of(path) not in DATA_COMMENT_EXT:
+            return None
         shape = self.comment_shape(path)
         if not shape:
             return None
@@ -438,20 +440,25 @@ class Checker(object):
             segs = lexer(text)
             if segs is None:
                 return None
+            if ext_of(path) in SH_EXT and "((" in "".join(t for k, t in segs if k != "comment"):
+                return None                  # a # line inside an arithmetic group is an error in bash
             chars = []                       # (char, in a string); a comment keeps its newlines only
+            line_start, ws_only = 0, True    # of the current line: where it starts, only spaces and tabs so far
             for kind, seg in segs:
                 if kind == "comment":
-                    start = len(chars)
-                    while start and chars[start - 1][0] != "\n":
-                        start -= 1
-                    prefix = chars[start:]
-                    if all(c in " \t" and not s for c, s in prefix):
-                        del chars[start:]          # a whole-line comment: indent and comment go, as a blank line
-                    elif prefix[-1][0] not in " \t":
+                    if ws_only:
+                        del chars[line_start:]     # a whole-line comment: indent and comment go, as a blank line
+                    elif chars[-1][0] not in " \t":
                         return None                # `)# x`: bash reads the # as part of the word
-                    chars.extend(("\n", False) for c in seg if c == "\n")
+                    seg, in_str = "".join(c for c in seg if c == "\n"), False
                 else:
-                    chars.extend((c, kind == "str") for c in seg)
+                    in_str = kind == "str"
+                for c in seg:
+                    chars.append((c, in_str))
+                    if c == "\n":
+                        line_start, ws_only = len(chars), True
+                    elif not (c in " \t" and not in_str):
+                        ws_only = False
             lines, cur, has_str = [], [], False
             for c, in_str in chars:
                 if c == "\n":
@@ -1056,6 +1063,10 @@ def lex_markup(text):
             i += 1
     return segs.done()
 
+
+# level-data-comments, data path: the file types whose runtime ignores a comment line by line (not YAML, JSX, TSX)
+SH_EXT = (".sh", ".bash", ".zsh")
+DATA_COMMENT_EXT = (".js", ".cjs", ".mjs", ".ts", ".py") + SH_EXT
 
 COMMENT_FAMILIES = {}
 for _ext in SLASH_EXT:
