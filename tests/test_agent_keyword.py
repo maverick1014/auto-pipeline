@@ -15,6 +15,7 @@ CASES = {
     "/auto-pipeline:clean-up": ["clean up files", "清理文件"],
     "/auto-pipeline:city": ["open city", "看 agent"],
     # owner 2026-11-26 (TELL 9b0472cb): "can you teach me about xxxxx", "can you explain to me"
+    "/auto-pipeline:design-plan": ["rethink", "redesign", "think again", "plan the design", "重新想", "重新设计", "重新规划", "规划一下"],
     "/auto-pipeline:teacher-teach-me": ["teach me", "explain to me", "can you explain", "教我", "解释一下", "给我讲讲"],
 }
 
@@ -147,3 +148,36 @@ class TestApprovalHook(ScriptCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDesignPlanSkill(unittest.TestCase):
+    """v4plus-issues row 12 (owner 2026-12-01): the design-plan skill, its keyword and its text."""
+
+    def skill(self):
+        with open(os.path.join(HERE, "..", "skills", "design-plan", "SKILL.md")) as f:
+            return f.read()
+
+    def test_keyword_prints_the_line_and_plain_prompt_prints_nothing(self):
+        for prompt in ("let us rethink the migration", "请重新设计这个流程"):
+            rc, out, err = run(prompt)
+            self.assertEqual((rc, err), (0, ""))
+            self.assertIn("/auto-pipeline:design-plan", out)
+        self.assertNotIn("design-plan", run("fix the bug in the parser")[1])
+
+    def test_skill_holds_the_five_steps_and_the_two_quotes(self):
+        t = self.skill()
+        self.assertTrue(t.startswith("---\nname: design-plan\n"))
+        self.assertIn("Use when", t.split("---")[1])
+        for q in ("you dont consider my own idea first. You just base on the flow and think will do.",
+                  "then cannot make use the result of 25 nov as the prove that migration no problem ya. "
+                  "because that on is only migrate those company alreayd being verified as no problem"):
+            self.assertIn(q, t)
+        for n in range(1, 6):
+            self.assertRegex(t, r"(?m)^%d\. " % n)
+        for w in ("flow-diagram", "question", "Recommendation", "建议", "decide"):
+            self.assertIn(w, t)
+
+    def test_skill_is_listed_for_readers(self):
+        for path in (("README.md",), ("rules", "map.md")):
+            with open(os.path.join(HERE, "..", *path)) as f:
+                self.assertIn("design-plan", f.read(), path)
