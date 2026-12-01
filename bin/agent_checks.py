@@ -376,7 +376,7 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
         else:
             held = [raw] if isinstance(raw, dict) else []     # the old shape: one dict per key
         for first in held:
-            if all(norm(first.get(k)) == value[k] for k in ("task", "means", "block")):
+            if all(norm(first.get(k)) == value[k] for k in ("command", "task", "means", "block")):
                 return
         if held:
             first = held[0]

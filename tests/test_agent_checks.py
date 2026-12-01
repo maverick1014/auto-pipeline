@@ -2088,6 +2088,21 @@ class TestApprovalPromptKey(ApprovalCase):
         r = self.sign(task="u", question=self.QB)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
+    def test_block_pair_publish_with_the_signs_means_is_refused(self):
+        self.ok("todo", "checks", "t", "DATA CHECK")
+        self.assertEqual(self.remove_dc(question=self.QB).returncode, 0)
+        self.assertEqual(self.sign(question=self.QB).returncode, 0)
+        r = self.af("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "merge t", "--question", self.QB)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used", r.stderr)
+
+    def test_sign_alone_then_publish_with_the_same_means_is_refused(self):
+        self.assertEqual(self.sign(question="1. Merge t? A. yes B. wait").returncode, 0)
+        r = self.af("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "merge t",
+                    "--question", "1. Merge t? A. yes B. wait")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for check OWNER SIGN on t", r.stderr)
+
     def test_two_runs_at_once_keep_both_claims(self):
         # two real processes (the case flock must handle); never threads: run_py changes the process cwd and env
         procs = [self.repo.popen("agent-file.sh", "todo", "target", t, "production", "--owner-quote", "q" + t,
