@@ -766,11 +766,21 @@ class Sweep(object):
     def pane_why(term, gone):
         if term.get("connected") is False:
             return "exited"
-        if term.get("orphaned") is True:
+        # a pane made by `orca terminal create` from a script is headless: Orca calls it
+        # orphaned while it is connected. A connected pane is never closed for that.
+        if term.get("orphaned") is True and term.get("connected") is not True:
             return "orphaned"
         if gone:
             return "worktree gone"
         return None
+
+    def pane_in_use(self, path, states):
+        """A live agent runs in the worktree, or its task has an open
+        agent_todo.txt line: its panes are not closed."""
+        if any(st != "done" for st in states):
+            return True
+        name, human, _ = self.path_lines(path)
+        return any(f[0] == name for f in self.read_fields("agent_todo.txt"))
 
     def do_panes(self):
         if self.kind != "orca" or not self.term_ok or not self.repo_id:
@@ -793,7 +803,8 @@ class Sweep(object):
             gone = known is not None and (real(path) not in known
                                           or not os.path.isdir(path))
             why = self.pane_why(term, gone)
-            if why:
+            if why and (gone or not self.pane_in_use(
+                    path, self.ps.get(real(path), []))):
                 self.close_pane(str(handle), path, why)
 
     # ---- done panes: a finished agent idle in a worktree the sweep kept
@@ -905,8 +916,10 @@ class Sweep(object):
                     term.get("worktreePath") or wid.split("::", 1)[1])
                 if path in machine["mains"]:
                     continue
-                why = self.pane_why(term, path not in machine["paths"])
-                if why:
+                gone = path not in machine["paths"]
+                why = self.pane_why(term, gone)
+                if why and (gone or not self.pane_in_use(
+                        path, machine["ps"].get(path, []))):
                     self.close_pane(str(handle), path, why, name)
 
     # ---- LAUNCH records: read, live, prune

@@ -840,11 +840,29 @@ class TestPanes(CleanupCase):
         self.assertIn("closed: pane t1 in %s (exited)" % self.wip,
                       self.lines(out))
 
-    def test_an_orphaned_pane_is_closed(self):
-        out = self.run_with([self.term("t2", self.wip, orphaned=True)])
+    def test_an_orphaned_disconnected_pane_of_a_done_task_is_closed(self):
+        out = self.run_with([self.term("t2", self.wip, connected=False,
+                                       orphaned=True)])
         self.assertEqual(self.closed(), ["t2"])
-        self.assertIn("closed: pane t2 in %s (orphaned)" % self.wip,
+        self.assertIn("closed: pane t2 in %s (exited)" % self.wip,
                       self.lines(out))
+
+    def test_a_connected_orphaned_pane_is_kept(self):
+        # a pane made by `orca terminal create` from a script is headless: orphaned, but connected
+        self.run_with([self.term("t2", self.wip, orphaned=True)])
+        self.assertEqual(self.closed(), [])
+
+    def test_a_pane_of_a_worktree_with_an_open_todo_line_is_kept(self):
+        self.repo.set_worktree_lines([(self.wip, "wip", "idle")])
+        with open(self.repo.path("agent_todo.txt"), "w") as fh:
+            fh.write("wip | big | the work | est 60m | opened 2026-11-02 10:00 | by main\n")
+        self.run_with([self.term("t2o", self.wip, connected=False, orphaned=True)])
+        self.assertEqual(self.closed(), [])
+
+    def test_a_pane_with_a_live_agent_is_kept(self):
+        self.repo.set_panes([{"path": self.wip, "agents": ["working"]}])
+        self.run_with([self.term("t2l", self.wip, connected=False, orphaned=True)])
+        self.assertEqual(self.closed(), [])
 
     def test_a_pane_whose_worktree_is_gone_is_closed(self):
         out = self.run_with([self.term("t3", self.gone, agent="claude")])

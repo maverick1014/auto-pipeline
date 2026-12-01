@@ -364,6 +364,22 @@ class TestLaunchWithOrca(RuntimeCase):
               "--command", "claude --model opus",
               "--json"]])
 
+    def test_the_pane_is_switched_to_after_create(self):
+        """A pane made from a script is headless until it is mounted: switch to it."""
+        self.repo.set_orca_answer(
+            "create.json", {"ok": True, "result": {"terminal": {"handle": "term_9"}}})
+        result = self.launch()
+        self.assertOk(result)
+        calls = self.repo.calls()
+        self.assertEqual([c[:2] for c in calls],
+                         [["terminal", "create"], ["terminal", "switch"]])
+        self.assertEqual(calls[1], ["terminal", "switch", "--terminal", "term_9"])
+        self.assertIn("term_9", result.stdout, "the create answer still reaches the caller")
+
+    def test_no_handle_means_no_switch(self):
+        self.assertOk(self.launch())
+        self.assertEqual([c[:2] for c in self.repo.calls()], [["terminal", "create"]])
+
 
 class TestLaunchWithoutTerminals(RuntimeCase):
     """plain and cloud cannot open a terminal, and must say so."""
