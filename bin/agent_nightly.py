@@ -1957,8 +1957,11 @@ def released_commits(root):
 # ------------------------------------------------------------------ the test-only re-run (fullrun-testonly-rerun)
 
 SAFE_PATH = re.compile(r"[A-Za-z0-9._/][A-Za-z0-9._/-]*")     # A-Z a-z 0-9 . _ / - and not a leading - (use fullmatch)
-SCAN_MARKS = ('glob(,glob.,iglob(,rglob(,os.walk(,walk(,iterdir(,listdir(,scandir(,readdir,opendir(,globSync(,'
-              'fast-glob,tinyglobby,ls-files,"find",\'find\'')
+SCAN_MARKS = ("glob(", "glob.", "iglob(", "rglob(", "os.walk(", "walk(", "iterdir(", "listdir(", "scandir(", "readdir",
+              "opendir(", "globSync(", "fast-glob", "tinyglobby", "ls-files", '"find"', "'find'", "globby(", "fdir",
+              "walkSync(", "walk-sync", "opendirSync(", "addSourceFilesAtPaths(", "createProgram(", "madge(",
+              "require.context(", "git grep", "`find", '"find ', "'find ", "discover(", "iter_modules(", "eslint", "ruff",
+              "flake8", "pyflakes", "mypy", "compileall", "tsc ", '"tsc"', "'tsc'")
 
 
 def rerun_test_file(path):
@@ -2050,7 +2053,9 @@ def not_run_entries(lines, text, planned, matched=False):
             continue
         if matched or text in line:
             for path in planned:
-                if agent_level.is_test_file(path) and path in line and "not run: " + path not in found:
+                # the connected machine cleans its rows (@ -> "@ ", characters outside space..~ dropped): clean the path too
+                shown = re.sub(r"[^ -~]", "", path).replace("@", "@ ") if matched else path
+                if agent_level.is_test_file(path) and shown in line and "not run: " + path not in found:
                     found.append("not run: " + path)
     return found
 
@@ -2144,13 +2149,13 @@ def rerun_plan(root, rec, tip):
         for pat in (path, os.path.basename(path)) + ((stem,) if len(stem) >= 4 else ()):
             if pat not in patterns:
                 patterns.append(pat)
-    marks = [m.strip() for v in (conf_lines(body, "scan_marks") or [SCAN_MARKS]) for m in v.split(",") if m.strip()]
+    marks = [m.strip() for v in conf_lines(body, "scan_marks") for m in v.split(",") if m.strip()] or list(SCAN_MARKS)
     for what, pats in (("name a changed test file", patterns), ("scan the tree", marks)):
         hits = grep_tip(root, tip, pats) if pats else []
         if hits is None:
             return None, "git could not search the tip for the test files that %s" % what
         for hit in hits:
-            if rerun_test_file(hit):
+            if agent_level.is_test_file(hit):      # by name only: the setup/mock rule is for changed and failed files
                 if agent_level.first_glob(conf_globs, hit) is not None:
                     return None, "%s is a test config file (test_config)" % hit
                 planned.add(hit)

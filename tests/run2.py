@@ -659,7 +659,7 @@ def run_all(args, tests_dir, root, names, logs):
             blocks = re.findall(r"^(?:FAIL|ERROR): .*$", text, re.M)
             for block in blocks:
                 print("  " + block)
-            if not blocks:       # a process that died or gave no result: one line the nightly reads (maps to no file)
+            if not blocks or code not in (0, 1) or verdict == "NO RESULT":   # a crash, with or without a failure block: one line the nightly reads
                 print("  ERROR: run2 process %d exit %s without a test result" % (i + 1, code))
             for line in capped(failure_lines(text), budget):
                 print(line)
