@@ -514,7 +514,7 @@ class ReviewOneMixin:
                                        "tests/test_setup_names.py", "tests/test_setup_scan.py"], st)
 
     def test_28_more_scan_forms_are_planned_and_an_empty_scan_marks_is_the_default(self):
-        self.prepare(scan_marks="")
+        self.prepare(scan_marks="", full_cmd="python3 -m unittest tests.test_a")
         self.red_full({"tests/test_g1.py": "x = globby(['a'])\n", "tests/test_g2.py": "execSync(`find x`)\n",
                        "tests/test_g3.py": "y = discover(a)\n", "tests/test_g4.py": "z = glob('a')\n",
                        "tests/test_none.py": "x = 1\n"})
