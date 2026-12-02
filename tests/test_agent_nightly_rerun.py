@@ -218,11 +218,14 @@ class RerunMixin:
                 self.refused("not safe")
                 self.assertFalse(os.path.exists(os.path.join(self.repo.dir, "pwned")))
 
-    def test_7b_an_unsafe_test_file_that_names_a_changed_test_file_needs_the_full_run(self):
+    def test_7b_an_odd_path_that_names_a_changed_test_file_is_quoted_not_refused(self):
         self.prepare()
         self.red_full({"tests/test_b;c.py": "import test_a  # names test_a\n"})
         self.fix()
-        self.refused("not safe")
+        st = self.rerun()
+        self.assertEqual(st["tests"], ["tests/test_a.py", "tests/test_b;c.py"], st)
+        self.assertEqual(self.ran(), st["tests"])
+        self.assertFalse(os.path.exists(os.path.join(self.repo.dir, "c.py")))
 
     def test_8_a_red_rerun_is_red_and_the_chain_ends_at_the_full_run(self):
         self.prepare(related_cmd="python3 -m unittest {modules}")

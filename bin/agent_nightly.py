@@ -900,7 +900,7 @@ def running(st):
 def last_stamp(st):
     st = st or {}
     if st.get("kind") == "rerun":           # a re-run never stands in for the night's full run: the full run's time counts
-        return parse(st.get("base_finished")) or parse(st.get("started"))
+        return parse(st.get("base_finished"))      # none recorded: no full run time, never the re-run's own
     return parse(st.get("finished")) or parse(st.get("started"))
 
 
@@ -993,6 +993,9 @@ def failed_tests(output):
     return found
 
 
+TEST_FOLDERS = ("tests", "test", "__tests__", "spec", "e2e")      # run2 prints `test_x (test_a.T.test_x)`: the file is under one
+
+
 def test_file(root, test_id, exists=None):
     """The repo file a failing test lives in, or "". EXISTS (a function of a repo path) replaces the check of the
     working tree, e.g. a check at one commit."""
@@ -1006,9 +1009,10 @@ def test_file(root, test_id, exists=None):
     path = re.split(r"::", test_id)[0]
     if "::" in test_id:
         cands.insert(0, path)
-    for rel in cands:
-        if (exists(rel) if exists else os.path.isfile(os.path.join(root, rel))):
-            return rel
+    for cand in cands:
+        for rel in [cand] + [d + "/" + cand for d in TEST_FOLDERS]:
+            if (exists(rel) if exists else os.path.isfile(os.path.join(root, rel))):
+                return rel
     return ""
 
 
@@ -1379,9 +1383,11 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64=""):
         "while IFS= read -r L; do L=$(printf %s \"$L\" | LC_ALL=C tr -cd ' -~' | sed 's/@/@ /g'); "
         "printf '@@NIGHTLY-FAIL %s %s\\n' \"$T\" \"$L\"; done",
         "N=$(wc -l < \"$O.f\" | tr -d ' '); [ \"$N\" -gt 50 ] && printf '@@NIGHTLY-FAIL %s ... and %s more failing rows\\n' \"$T\" \"$((N-50))\"; rm -f \"$O.f\"",
-        "if [ -n \"$K\" ]; then grep -aF -- \"$K\" \"$O\" | head -n 2000 | "
+        "if [ -n \"$K\" ]; then grep -aF -- \"$K\" \"$O\" > \"$O.k\"; head -n 200 \"$O.k\" | "
         "while IFS= read -r L; do L=$(printf %s \"$L\" | LC_ALL=C tr -cd ' -~' | sed 's/@/@ /g'); "
-        "printf '@@NIGHTLY-SKIP %s %s\\n' \"$T\" \"$L\"; done; fi",
+        "printf '@@NIGHTLY-SKIP %s %s\\n' \"$T\" \"$L\"; done; "
+        "N=$(wc -l < \"$O.k\" | tr -d ' '); [ \"$N\" -gt 200 ] && printf '@@NIGHTLY-SKIP %s ... and %s more\\n' \"$T\" \"$((N-200))\"; "
+        "rm -f \"$O.k\"; fi",
         "tail -n 3 \"$O\" | while IFS= read -r L; do L=$(printf %s \"$L\" | LC_ALL=C tr -cd ' -~' | sed 's/@/@ /g'); "
         "printf '@@NIGHTLY-TAIL %s %s\\n' \"$T\" \"$L\"; done",
         "printf '@@NIGHTLY-%s %s\\n' END \"$T\"",
@@ -1547,6 +1553,7 @@ def remote_try(root, env, commit, cmd, job=None):
         else:
             full, key = os.environ.get("AGENT_NIGHTLY_CMD") or conf_at(root, commit, "full_cmd") or cmd, weight_key()
         setup = conf_at(root, commit, "full_setup_cmd")
+        label = "related_cmd" if job else "full_cmd"
         skip = (job or {}).get("skip_text", "")
         lines = remote_lines(b64(remote_script(token, key, b64(full), b64(setup) if setup else "",
                                                b64(skip) if skip else "")))
@@ -1599,7 +1606,9 @@ def remote_try(root, env, commit, cmd, job=None):
             names = failed_tests("\n".join(got["fail"]))
             names += [r for r in got["fail"] if r.startswith("... and ")][:1]     # the count line after a cut list stays
             out.update(state="ok", weight=got["weight"], exit=got["exit"], skip=got["skip"],
-                       failed=[] if got["exit"] == 0 else (names or ["full_cmd exit %d" % got["exit"]]))
+                       failed=[] if got["exit"] == 0 else (names or ["%s exit %d" % (label, got["exit"])]))
+            if got["exit"] not in (0, 1) and not any(f.startswith(label + " exit") for f in out["failed"]):
+                out["failed"].append("%s exit %d" % (label, got["exit"]))
         return out
     finally:
         out["note"] = remote_cleanup(env, path, handle)
@@ -1667,7 +1676,7 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either, job=None):
             pass
     failed = list(res["failed"])
     if job and res["state"] == "ok":
-        failed += [n for n in job["judge"](res.get("skip") or []) if n not in failed]
+        failed += [n for n in job["judge_remote"](res.get("skip") or []) if n not in failed]
     ok = res["state"] == "ok" and not failed
     extra = dict((job or {}).get("extra") or {})
     extra["where"] = WHERE_LABEL
@@ -1707,7 +1716,8 @@ def do_run(cwd, rerun=False):
             return 1
         cmd, extra = got["cmd"], got["extra"]
         job = {"key": "rerun", "extra": extra, "skip_text": got["not_run"],
-               "judge": lambda lines: not_run_entries(lines, got["not_run"], got["tests"])}
+               "judge": lambda lines: not_run_entries(lines, got["not_run"], got["tests"]),
+               "judge_remote": lambda lines: not_run_entries(lines, got["not_run"], got["tests"], matched=True)}
     elif not os.environ.get("AGENT_NIGHTLY_CMD"):
         # runner-integrity2 B4: the command of the commit the run runs, not the main checkout's working tree
         # (the remote run reads it so too); a commit without agent_repo.conf or full_cmd keeps the tree's command
@@ -1800,7 +1810,10 @@ def do_run(cwd, rerun=False):
             fh.write(output[-200000:])
     except OSError:
         pass
-    failed = [] if code == 0 else (failed_tests(output) or ["%s exit %d" % ("related_cmd" if rerun else "full_cmd", code)])
+    label = "related_cmd" if rerun else "full_cmd"
+    failed = [] if code == 0 else (failed_tests(output) or ["%s exit %d" % (label, code)])
+    if code not in (0, 1) and not any(f.startswith(label + " exit") for f in failed):
+        failed.append("%s exit %d" % (label, code))         # a signal or an early stop: the names read are not the whole list
     if job:
         failed += [n for n in job["judge"](output.splitlines()) if n not in failed]
     good = code == 0 and not failed
@@ -1943,7 +1956,29 @@ def released_commits(root):
 
 # ------------------------------------------------------------------ the test-only re-run (fullrun-testonly-rerun)
 
-SAFE_PATH = re.compile(r"^[A-Za-z0-9._/][A-Za-z0-9._/-]*$")     # A-Z a-z 0-9 . _ / - and not a leading -
+SAFE_PATH = re.compile(r"[A-Za-z0-9._/][A-Za-z0-9._/-]*")     # A-Z a-z 0-9 . _ / - and not a leading - (use fullmatch)
+SCAN_MARKS = ('glob(,glob.,iglob(,rglob(,os.walk(,walk(,iterdir(,listdir(,scandir(,readdir,opendir(,globSync(,'
+              'fast-glob,tinyglobby,ls-files,"find",\'find\'')
+
+
+def rerun_test_file(path):
+    """A test file for the re-run: a test file by name, and no setup, mock, snapshot or fixture file."""
+    import agent_level
+    if not agent_level.is_test_file(path):
+        return False
+    parts = path.split("/")
+    return not ("setup" in parts[-1].lower() or any(p in ("__mocks__", "__snapshots__", "fixtures") for p in parts[:-1]))
+
+
+def grep_tip(root, tip, patterns):
+    """The files at TIP that hold any of the plain PATTERNS (git grep -l -F, one call), or None on a git failure."""
+    args = ["grep", "-l", "-z", "-I", "-F"]
+    for pat in patterns:
+        args += ["-e", pat]
+    raw = git_raw(root, *(args + [tip, "--"]), timeout=300, codes=(0, 1))     # 1 = no file holds one
+    if raw is None:
+        return None
+    return [h[len(tip) + 1:] for h in raw.split("\0") if h.startswith(tip + ":")]
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 
 
@@ -2001,14 +2036,19 @@ def skip_names(body):
     return names
 
 
-def not_run_entries(lines, text, planned):
-    """The `not run: <path>` entries: an output line that holds the repo's not-run TEXT and names a planned test file."""
+def not_run_entries(lines, text, planned, matched=False):
+    """The `not run: <path>` entries: an output line that holds the repo's not-run TEXT and names a planned test file.
+    MATCHED: the lines were already picked by the text (the connected machine's SKIP rows): judged by the path only;
+    a `... and <n> more` row there (more than 200 rows) is red."""
     import agent_level
     found = []
     if not text:
         return found
     for line in lines:
-        if text in line:
+        if matched and line.startswith("... and ") and "not run: too many lines" not in found:
+            found.append("not run: too many lines")
+            continue
+        if matched or text in line:
             for path in planned:
                 if agent_level.is_test_file(path) and path in line and "not run: " + path not in found:
                     found.append("not run: " + path)
@@ -2047,7 +2087,7 @@ def rerun_plan(root, rec, tip):
     if diff is None:
         return None, "git could not list the changes since the red full run on %s" % base[:7]
     body = git(root, "show", "%s:agent_repo.conf" % tip)
-    conf_globs = agent_level.split_globs(" ".join(conf_lines(body, "test_config")))
+    conf_globs = [g for g in agent_level.split_globs(",".join(conf_lines(body, "test_config"))) if g]
     changed = []
     for status, path in diff:
         if path == PLUGIN_JSON and status == "M" and version_only(root, base, tip):
@@ -2056,20 +2096,20 @@ def rerun_plan(root, rec, tip):
             return None, "%s is %s, not added or changed" % (path, {"D": "deleted", "R": "renamed", "T": "type-changed"}.get(status, "status " + status))
         if agent_level.first_glob(conf_globs, path) is not None:
             return None, "%s is a test config file (test_config)" % path
-        if not agent_level.is_test_file(path):
+        if not rerun_test_file(path):
             return None, "%s is not a test file" % path
-        if not SAFE_PATH.match(path):
+        if not SAFE_PATH.fullmatch(path):
             return None, "%s has a character that is not safe in a command" % path
         changed.append(path)
     fresh = changed
     if last != base:
         since = name_status(root, last, tip)
-        fresh = [p for s_, p in (since or []) if s_ in ("A", "M") and agent_level.is_test_file(p)]
+        fresh = [p for s_, p in (since or []) if s_ in ("A", "M") and rerun_test_file(p)]
     if not fresh:
         return None, "no test file changed since the red run on %s" % last[:7]
     # 3. every failed entry maps to a test file at the tip
     def usable(rel):
-        return bool(rel) and at_commit(root, tip, rel) and agent_level.is_test_file(rel)
+        return bool(rel) and at_commit(root, tip, rel) and rerun_test_file(rel)
 
     failed_files = []
     if not entries:
@@ -2082,12 +2122,12 @@ def rerun_plan(root, rec, tip):
             rel = ""
             for token in entry.split():
                 head = token.split("::")[0]
-                if head and SAFE_PATH.match(head) and usable(head):
+                if head and SAFE_PATH.fullmatch(head) and usable(head):
                     rel = head
                     break
         if not rel:
             return None, "failed entry '%s' maps to no test file at the tip" % entry[:80]
-        if not SAFE_PATH.match(rel):
+        if not SAFE_PATH.fullmatch(rel):
             return None, "%s has a character that is not safe in a command" % rel
         if agent_level.first_glob(conf_globs, rel) is not None:
             return None, "%s is a test config file (test_config)" % rel
@@ -2097,27 +2137,20 @@ def rerun_plan(root, rec, tip):
     planned = set(failed_files) | set(changed)
     for guard in [g.strip() for v in conf_lines(body, "guard_tests") for g in v.split(",") if g.strip()]:
         if at_commit(root, tip, guard):
-            if not SAFE_PATH.match(guard):
-                return None, "the guard test %s has a character that is not safe in a command" % guard
-            planned.add(guard)
+            planned.add(guard)                  # quoted when the command is filled, never refused for its characters
     patterns = []
     for path in changed:
         stem = os.path.splitext(os.path.basename(path))[0]
         for pat in (path, os.path.basename(path)) + ((stem,) if len(stem) >= 4 else ()):
             if pat not in patterns:
                 patterns.append(pat)
-    if patterns:
-        args = ["grep", "-l", "-z", "-I", "-F"]
-        for pat in patterns:
-            args += ["-e", pat]
-        raw = git_raw(root, *(args + [tip, "--"]), timeout=300, codes=(0, 1))     # 1 = no file names one
-        if raw is None:
-            return None, "git could not search the tip for the test files that name a changed test file"
-        hits = [h[len(tip) + 1:] for h in raw.split("\0") if h.startswith(tip + ":")]
+    marks = [m.strip() for v in (conf_lines(body, "scan_marks") or [SCAN_MARKS]) for m in v.split(",") if m.strip()]
+    for what, pats in (("name a changed test file", patterns), ("scan the tree", marks)):
+        hits = grep_tip(root, tip, pats) if pats else []
+        if hits is None:
+            return None, "git could not search the tip for the test files that %s" % what
         for hit in hits:
-            if agent_level.is_test_file(hit):
-                if not SAFE_PATH.match(hit):
-                    return None, "%s names a changed test file and has a character that is not safe in a command" % hit
+            if rerun_test_file(hit):
                 if agent_level.first_glob(conf_globs, hit) is not None:
                     return None, "%s is a test config file (test_config)" % hit
                 planned.add(hit)
@@ -2128,10 +2161,10 @@ def rerun_plan(root, rec, tip):
         name = os.path.basename(path)
         if (name[:-3] if name.endswith(".py") else name) in skips:
             return None, "%s is in all_skip_ok: its tests run only in the full run" % path
-    # 5. related_cmd at the tip
-    related = (conf_lines(body, "related_cmd") or [""])[-1]
+    # 5. rerun_cmd (default related_cmd) at the tip
+    related = (conf_lines(body, "rerun_cmd") or conf_lines(body, "related_cmd") or [""])[-1]
     if not related:
-        return None, "related_cmd is not set in agent_repo.conf at the tip"
+        return None, "related_cmd (or rerun_cmd) is not set in agent_repo.conf at the tip"
     shown = ", ".join(changed[:5]) + (" + %d more" % (len(changed) - 5) if len(changed) > 5 else "")
     extra = {"kind": "rerun", "base": base, "base_failed": base_failed, "base_finished": base_finished, "tests": planned,
              "why": "only test files changed since the red full run on %s: %s" % (base[:7], shown)}
