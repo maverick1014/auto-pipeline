@@ -17,6 +17,7 @@ import math
 import os
 import re
 import resource
+import shlex
 import shutil
 import signal
 import socket
@@ -897,7 +898,10 @@ def running(st):
 
 
 def last_stamp(st):
-    return parse((st or {}).get("finished")) or parse((st or {}).get("started"))
+    st = st or {}
+    if st.get("kind") == "rerun":           # a re-run never stands in for the night's full run: the full run's time counts
+        return parse(st.get("base_finished")) or parse(st.get("started"))
+    return parse(st.get("finished")) or parse(st.get("started"))
 
 
 def status_line(st):
@@ -912,8 +916,11 @@ def status_line(st):
             return "NIGHTLY: none"
     else:
         when = st.get("finished", "")
-    return "NIGHTLY: %s %s %s%s" % (res, str(st.get("commit", ""))[:7], when,
-                                  (" on a %s" % st["where"] if st.get("where") else ""))
+    tail = ""
+    if st.get("kind") == "rerun" and res != "none":
+        tail = " (re-run of %d test files after the red full run %s)" % (len(st.get("tests") or []), str(st.get("base", ""))[:7])
+    return "NIGHTLY: %s %s %s%s%s" % (res, str(st.get("commit", ""))[:7], when,
+                                    (" on a %s" % st["where"] if st.get("where") else ""), tail)
 
 
 def overridden():
@@ -986,8 +993,9 @@ def failed_tests(output):
     return found
 
 
-def test_file(root, test_id):
-    """The repo file a failing test lives in, or ""."""
+def test_file(root, test_id, exists=None):
+    """The repo file a failing test lives in, or "". EXISTS (a function of a repo path) replaces the check of the
+    working tree, e.g. a check at one commit."""
     cands = []
     m = re.search(r"\(([\w.]+)\)", test_id)
     if m:
@@ -999,7 +1007,7 @@ def test_file(root, test_id):
     if "::" in test_id:
         cands.insert(0, path)
     for rel in cands:
-        if os.path.isfile(os.path.join(root, rel)):
+        if (exists(rel) if exists else os.path.isfile(os.path.join(root, rel))):
             return rel
     return ""
 
@@ -1010,10 +1018,12 @@ def names(body, path):
     return path in body or base in body or (len(stem) >= 4 and stem in body)
 
 
-def fill(cmd, tests):
-    """related_cmd with {tests} and {modules} filled; the paths are added when it has no slot."""
-    paths = " ".join(tests)
-    modules = " ".join(os.path.splitext(t)[0].replace("/", ".") for t in tests)
+def fill(cmd, tests, quote=False):
+    """related_cmd with {tests} and {modules} filled; the paths are added when it has no slot. QUOTE: each path and
+    module is one shell-quoted word."""
+    q = shlex.quote if quote else (lambda w: w)
+    paths = " ".join(q(t) for t in tests)
+    modules = " ".join(q(os.path.splitext(t)[0].replace("/", ".")) for t in tests)
     if "{tests}" not in cmd and "{modules}" not in cmd:
         return (cmd + " " + paths).strip()
     return cmd.replace("{tests}", paths).replace("{modules}", modules)
@@ -1206,7 +1216,7 @@ class RunLock:
 
 WHERE_VALUES = ("either", "remote", "local")
 WHERE_LABEL = "connected machine"
-NOTE_PREFIXES = ("full_cmd exit", "full_setup_cmd failed", "the connected machine", "no room on the connected machine", "... and ")   # a failed row that is not a test name
+NOTE_PREFIXES = ("full_cmd exit", "related_cmd exit", "full_setup_cmd failed", "the connected machine", "no room on the connected machine", "... and ")   # a failed row that is not a test name
 SET_LINE = "set Full run machine in /plugin Configure"
 REMOTE = {}                     # the remote run going on (env, path, handle): a stop signal removes it
 
@@ -1331,7 +1341,7 @@ def weight_key():
     return "nightly-override" if overridden() else "nightly"
 
 
-def remote_script(token, key="nightly", cmd_b64="", setup_b64=""):
+def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64=""):
     """The one line the connected machine runs in its worktree. Markers carry the commit it ran and the result;
     the output itself stays in a file inside the worktree, so a long run never has to be read back.
     What is closed: the token is in this text only (never an argument, never exported, the file removes itself
@@ -1343,9 +1353,10 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64=""):
     command exits before BEGIN, never a green run of nothing.
     The setup command (full_setup_cmd, base64, may be empty) runs first in the same worktree; its failure ends the run
     with one ERROR line and its exit code, the suite never starts. npm_config_yes=false is exported (never CI=1,
-    npx reads that as yes) so a missing package fails at once instead of asking."""
+    npx reads that as yes) so a missing package fails at once instead of asking.
+    The not-run text (related_not_run, base64, may be empty): every output line holding it comes back as a SKIP row."""
     lines = [
-        'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; S=$(printf %%s \'%s\' | base64 -d); O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64, setup_b64),
+        'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; S=$(printf %%s \'%s\' | base64 -d); K=$(printf %%s \'%s\' | base64 -d); O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64, setup_b64, skip_b64),
         "printf '@@NIGHTLY-%s %s\\n' BEGIN \"$T\"",
         'R=$(git rev-parse HEAD)',
         '[ -n "$B" ] && git checkout -q --detach HEAD && git branch -q -D "$B"',
@@ -1368,6 +1379,9 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64=""):
         "while IFS= read -r L; do L=$(printf %s \"$L\" | LC_ALL=C tr -cd ' -~' | sed 's/@/@ /g'); "
         "printf '@@NIGHTLY-FAIL %s %s\\n' \"$T\" \"$L\"; done",
         "N=$(wc -l < \"$O.f\" | tr -d ' '); [ \"$N\" -gt 50 ] && printf '@@NIGHTLY-FAIL %s ... and %s more failing rows\\n' \"$T\" \"$((N-50))\"; rm -f \"$O.f\"",
+        "if [ -n \"$K\" ]; then grep -aF -- \"$K\" \"$O\" | head -n 2000 | "
+        "while IFS= read -r L; do L=$(printf %s \"$L\" | LC_ALL=C tr -cd ' -~' | sed 's/@/@ /g'); "
+        "printf '@@NIGHTLY-SKIP %s %s\\n' \"$T\" \"$L\"; done; fi",
         "tail -n 3 \"$O\" | while IFS= read -r L; do L=$(printf %s \"$L\" | LC_ALL=C tr -cd ' -~' | sed 's/@/@ /g'); "
         "printf '@@NIGHTLY-TAIL %s %s\\n' \"$T\" \"$L\"; done",
         "printf '@@NIGHTLY-%s %s\\n' END \"$T\"",
@@ -1381,7 +1395,7 @@ RESULT = re.compile(r"^commit=(\S*) exit=(-?\d+)$")
 
 def parse_remote(lines, token):
     """What the markers of this run's token say: begin, end, commit, exit, weight, fail rows, tail rows."""
-    out = {"stray": False, "results": 0, "begin": False, "end": False, "commit": None, "exit": None, "weight": "", "fail": [], "tail": []}
+    out = {"stray": False, "results": 0, "begin": False, "end": False, "commit": None, "exit": None, "weight": "", "fail": [], "skip": [], "tail": []}
     for line in lines:
         m = MARK.match(str(line).strip())
         if not m or m.group(2) != token:
@@ -1403,6 +1417,8 @@ def parse_remote(lines, token):
             out["weight"] = rest
         elif kind == "FAIL":
             out["fail"].append(rest)
+        elif kind == "SKIP":
+            out["skip"].append(rest)
         elif kind == "TAIL":
             out["tail"].append(rest)
     return out
@@ -1464,12 +1480,12 @@ def remote_lines(script_b64):
     return lines
 
 
-def remote_run(root, env, commit, cmd):
+def remote_run(root, env, commit, cmd, job=None):
     """Run CMD at COMMIT on the connected machine ENV; a try that never prints BEGIN is cleaned and tried once more.
     {"state": ok | failed | noroom | nocreate, "failed": [...], "note": ..., "weight": ...}. Always cleans up."""
     notes, tries = [], 2
     for attempt in range(tries):
-        out = remote_try(root, env, commit, cmd)
+        out = remote_try(root, env, commit, cmd, job)
         if out.get("note"):
             notes.append(out["note"])
         if not out.pop("never", False):
@@ -1492,8 +1508,8 @@ def wait_prompt(env, handle):
         time.sleep(min(poll, 1.0))
 
 
-def remote_try(root, env, commit, cmd):
-    """One try of remote_run. "never": True in the answer when no BEGIN marker arrived (the run did not start)."""
+def remote_try(root, env, commit, cmd, job=None):
+    """One try of remote_run. JOB (a re-run): its weight key, its exact command and the not-run text. "never": True in the answer when no BEGIN marker arrived (the run did not start)."""
     out = {"state": "failed", "failed": [], "note": "", "weight": ""}
     try:
         remote_stale(env, root)
@@ -1526,9 +1542,14 @@ def remote_try(root, env, commit, cmd):
         token = uuid.uuid4().hex
         # only letters, digits, + / = are typed into the remote shell: no quote of any shell can break the line
         b64 = lambda text: base64.b64encode(text.encode("utf-8")).decode("ascii")
-        full = os.environ.get("AGENT_NIGHTLY_CMD") or conf_at(root, commit, "full_cmd") or cmd
+        if job:
+            full, key = cmd, job["key"]             # a re-run: the filled related_cmd, not the commit's full_cmd
+        else:
+            full, key = os.environ.get("AGENT_NIGHTLY_CMD") or conf_at(root, commit, "full_cmd") or cmd, weight_key()
         setup = conf_at(root, commit, "full_setup_cmd")
-        lines = remote_lines(b64(remote_script(token, weight_key(), b64(full), b64(setup) if setup else "")))
+        skip = (job or {}).get("skip_text", "")
+        lines = remote_lines(b64(remote_script(token, key, b64(full), b64(setup) if setup else "",
+                                               b64(skip) if skip else "")))
         wait_prompt(env, handle)
         for line in lines:
             sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
@@ -1538,7 +1559,7 @@ def remote_try(root, env, commit, cmd):
                 return out
         poll = env_seconds("AGENT_NIGHTLY_POLL_S", 5)
         begin_s = env_seconds("AGENT_NIGHTLY_BEGIN_S", 60)
-        limit = run_limit(common_dir(root), weight_key())
+        limit = run_limit(common_dir(root), key)
         begin_by, end, bad, got = time.time() + begin_s, None, 0, None
         while True:
             lines = read_terminal(env, handle)
@@ -1577,7 +1598,7 @@ def remote_try(root, env, commit, cmd):
         else:
             names = failed_tests("\n".join(got["fail"]))
             names += [r for r in got["fail"] if r.startswith("... and ")][:1]     # the count line after a cut list stays
-            out.update(state="ok", weight=got["weight"], exit=got["exit"],
+            out.update(state="ok", weight=got["weight"], exit=got["exit"], skip=got["skip"],
                        failed=[] if got["exit"] == 0 else (names or ["full_cmd exit %d" % got["exit"]]))
         return out
     finally:
@@ -1593,7 +1614,7 @@ def write_final(root, gitdir, base, prev, commit, result, failed, extra=None):
         final.update(result="override", outcome=result, override=True)   # neither green nor red: older readers see no finished run
     final.update(extra or {})
     names = [f for f in failed if not f.startswith("... and ")]     # the count line of a cut list is no test
-    if result != "green" and not any(is_note(f) for f in names):
+    if result != "green" and not any(is_note(f) for f in names) and final.get("kind") != "rerun":
         try:
             record_misses(root, gitdir, prev, names, commit, stamp)
         except Exception:
@@ -1601,7 +1622,7 @@ def write_final(root, gitdir, base, prev, commit, result, failed, extra=None):
     atomic_write(status_path(gitdir), json.dumps(final))
 
 
-def do_remote(root, gitdir, env, commit, cmd, base, prev, either):
+def do_remote(root, gitdir, env, commit, cmd, base, prev, either, job=None):
     """The run on the connected machine, recorded here. 0 when recorded, 3 when there was no room (status put back),
     None when the run is to go on here instead (full_run_where=either: no room, no worktree there)."""
 
@@ -1619,7 +1640,7 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either):
     for sig in STOP_SIGNALS:
         signal.signal(sig, on_stop)
     try:
-        res = remote_run(root, env, commit, cmd)
+        res = remote_run(root, env, commit, cmd, job)
     except Exception as exc:
         res = {"state": "failed", "failed": ["the connected machine: the run broke (%s)" % exc], "note": "",
                "weight": ""}
@@ -1641,22 +1662,28 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either):
     if got:
         try:
             with locked():
-                write_weight(gitdir, weight_key(), got[0], got[1], good=(res.get("exit") == 0))
+                write_weight(gitdir, job["key"] if job else weight_key(), got[0], got[1], good=(res.get("exit") == 0))
         except OSError:
             pass
-    ok = res["state"] == "ok" and not res["failed"]
-    extra = {"where": WHERE_LABEL}
+    failed = list(res["failed"])
+    if job and res["state"] == "ok":
+        failed += [n for n in job["judge"](res.get("skip") or []) if n not in failed]
+    ok = res["state"] == "ok" and not failed
+    extra = dict((job or {}).get("extra") or {})
+    extra["where"] = WHERE_LABEL
     if res.get("note"):
         extra["note"] = res["note"]
-    write_final(root, gitdir, base, prev, commit, "green" if ok else "red", [] if ok else res["failed"], extra)
+    write_final(root, gitdir, base, prev, commit, "green" if ok else "red", [] if ok else failed, extra)
     return 0
 
 
-def do_run(cwd):
-    """The foreground run: lock, gate, command (monitored), status, misses. Exit 0 whatever the result."""
+def do_run(cwd, rerun=False):
+    """The foreground run: lock, gate, command (monitored), status, misses. Exit 0 whatever the result.
+    RERUN (fullrun-testonly-rerun): the same path, only the command (related_cmd on the planned files), the weight
+    key and the record differ; it is planned again under the lock, from the record the lock holder left."""
     root, gitdir = main_root(cwd), common_dir(cwd)
     cmd = full_cmd(root)
-    if not cmd:
+    if not cmd and not rerun:
         sys.stdout.write("NIGHTLY: no full_cmd in agent_repo.conf of %s, nothing to run\n" % root)
         return 0
     mode, env = plan(root)
@@ -1670,22 +1697,35 @@ def do_run(cwd):
     st = read_status(gitdir) or {}
     prev = st.get("prev") if st.get("result") == "running" else st
     commit = tip_of(root)
-    if not os.environ.get("AGENT_NIGHTLY_CMD"):
+    job, extra = None, {}
+    if rerun:
+        got, why = rerun_plan(root, prev, commit)
+        if not got:
+            if lock.fh:
+                lock.fh.close()
+            print("NIGHTLY: full run needed: " + why)
+            return 1
+        cmd, extra = got["cmd"], got["extra"]
+        job = {"key": "rerun", "extra": extra, "skip_text": got["not_run"],
+               "judge": lambda lines: not_run_entries(lines, got["not_run"], got["tests"])}
+    elif not os.environ.get("AGENT_NIGHTLY_CMD"):
         # runner-integrity2 B4: the command of the commit the run runs, not the main checkout's working tree
         # (the remote run reads it so too); a commit without agent_repo.conf or full_cmd keeps the tree's command
         cmd = conf_at(root, commit, "full_cmd") or cmd
     base = {"started": now().strftime(FMT), "commit": commit, "finished": "", "result": "running", "failed": [],
             "last_green": (prev or {}).get("last_green", ""), "pid": os.getpid(), "prev": prev}
+    base.update(extra)
     atomic_write(status_path(gitdir), json.dumps(base))
     if mode == "remote":
-        done = do_remote(root, gitdir, env, commit, cmd, base, prev, full_where(root) == "either")
+        done = do_remote(root, gitdir, env, commit, cmd, base, prev, full_where(root) == "either", job)
         if done is not None:
             return done
         sys.stdout.flush()
     elif env:
         print(env)                  # a run that could have gone remote says why it runs here
         sys.stdout.flush()
-    weight, measured = weight_of(gitdir, os.path.join(root, "agent_repo.conf"), "nightly")
+    wkey = "rerun" if rerun else weight_key()
+    weight, measured = weight_of(gitdir, os.path.join(root, "agent_repo.conf"), "rerun" if rerun else "nightly")
     me = os.getpid()
     wt = scratch_path(gitdir, SCRATCH)
     log = os.path.join(gitdir, "agent_nightly.log")
@@ -1709,7 +1749,7 @@ def do_run(cwd):
     code, output = 0, ""
     try:
         while True:
-            ok, why = wait_room(need, entry(me, need, "the nightly", "test", measured))
+            ok, why = wait_room(need, entry(me, need, "the nightly re-run" if rerun else "the nightly", "test", measured))
             if not ok:
                 if prev:
                     atomic_write(status_path(gitdir), json.dumps(prev))
@@ -1736,7 +1776,7 @@ def do_run(cwd):
                                                        stdout=out_fh, stderr=subprocess.STDOUT)
                     try:
                         with locked():
-                            write_weight(gitdir, weight_key(), int(round(time.time() - began)), mb,
+                            write_weight(gitdir, wkey, int(round(time.time() - began)), mb,
                                          good=(stop is None and code == 0), stopped=(stop is not None))
                     except OSError:
                         pass
@@ -1760,14 +1800,18 @@ def do_run(cwd):
             fh.write(output[-200000:])
     except OSError:
         pass
-    failed = [] if code == 0 else (failed_tests(output) or ["full_cmd exit %d" % code])
+    failed = [] if code == 0 else (failed_tests(output) or ["%s exit %d" % ("related_cmd" if rerun else "full_cmd", code)])
+    if job:
+        failed += [n for n in job["judge"](output.splitlines()) if n not in failed]
+    good = code == 0 and not failed
     stamp = now().strftime(FMT)
     final = {"started": base["started"], "commit": commit, "finished": stamp,
-             "result": "green" if code == 0 else "red", "failed": failed,
-             "last_green": commit if code == 0 and not overridden() else base["last_green"]}
+             "result": "green" if good else "red", "failed": failed,
+             "last_green": commit if good and not overridden() else base["last_green"]}
+    final.update(extra)
     if overridden():
-        final.update(result="override", outcome="green" if code == 0 else "red", override=True)
-    if code != 0:
+        final.update(result="override", outcome="green" if good else "red", override=True)
+    if not good and not rerun:
         try:
             record_misses(root, gitdir, prev, failed, commit, stamp)
         except Exception:
@@ -1897,12 +1941,249 @@ def released_commits(root):
     return [tip]
 
 
+# ------------------------------------------------------------------ the test-only re-run (fullrun-testonly-rerun)
+
+SAFE_PATH = re.compile(r"^[A-Za-z0-9._/][A-Za-z0-9._/-]*$")     # A-Z a-z 0-9 . _ / - and not a leading -
+PLUGIN_JSON = ".claude-plugin/plugin.json"
+
+
+def git_raw(root, *args, timeout=120, codes=(0,)):
+    """stdout of a git command exactly (NUL separated output keeps its edges), None on a failure."""
+    try:
+        res = subprocess.run(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return res.stdout if res.returncode in codes else None
+
+
+def is_ancestor(root, old, new):
+    try:
+        return subprocess.run(["git", "-C", root, "merge-base", "--is-ancestor", old, new], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def at_commit(root, commit, path):
+    return git(root, "cat-file", "-t", "%s:%s" % (commit, path)) == "blob"
+
+
+def name_status(root, old, new):
+    """[(status, path)] of git diff --no-renames --name-status old new (None when git failed)."""
+    raw = git_raw(root, "diff", "--no-renames", "--name-status", "-z", old, new)
+    if raw is None:
+        return None
+    parts = raw.split("\0")
+    return [(parts[i], parts[i + 1]) for i in range(0, len(parts) - 1, 2) if parts[i]]
+
+
+def conf_lines(body, key):
+    """Every value of KEY= in an agent_repo.conf text (a key may repeat), in file order."""
+    out = []
+    for line in body.splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            if k.strip() == key:
+                out.append(v.strip())
+    return out
+
+
+def skip_names(body):
+    """The file names (no folder, no .py) of the all_skip_ok= lines that have a reason, as tests/run2.py reads them."""
+    names = set()
+    for value in conf_lines(body, "all_skip_ok"):
+        entry, _, reason = value.partition(":")
+        if reason.strip():
+            name = os.path.basename(entry.strip())
+            names.add(name[:-3] if name.endswith(".py") else name)
+    return names
+
+
+def not_run_entries(lines, text, planned):
+    """The `not run: <path>` entries: an output line that holds the repo's not-run TEXT and names a planned test file."""
+    import agent_level
+    found = []
+    if not text:
+        return found
+    for line in lines:
+        if text in line:
+            for path in planned:
+                if agent_level.is_test_file(path) and path in line and "not run: " + path not in found:
+                    found.append("not run: " + path)
+    return found
+
+
+def rerun_plan(root, rec, tip):
+    """(plan, "") when `--rerun` may start on TIP after the last finished record REC, else (None, why). The rule and
+    its six points: requirements/fullrun-testonly-rerun.md. Reads git only."""
+    import agent_level
+    if overridden():
+        return None, "AGENT_NIGHTLY_CMD is set (a run with a command override never counts)"
+    rec = rec or {}
+    if rec.get("result") != "red" or rec.get("override"):
+        return None, "the last finished run is not a red full run (a re-run only follows a red full run)"
+    rerun = rec.get("kind") == "rerun"
+    last = rec.get("commit") or ""
+    if rerun:
+        base, base_failed, base_finished = rec.get("base") or "", rec.get("base_failed"), rec.get("base_finished", "")
+        if not base or not isinstance(base_failed, list):
+            return None, "the red re-run records no base full run"
+        entries = list(base_failed) + [f for f in (rec.get("failed") or []) if f not in base_failed]
+    else:
+        base, base_failed, base_finished = last, list(rec.get("failed") or []), rec.get("finished", "")
+        entries = list(base_failed)
+    if not tip or not base or git(root, "cat-file", "-t", base) != "commit" or git(root, "cat-file", "-t", last) != "commit":
+        return None, "the red run's commit is not in this repo"
+    # 1. the red full run is an ancestor of the tip (and the red re-run too, when it is the last record)
+    for c in dict.fromkeys([base, last]):
+        if not is_ancestor(root, c, tip):
+            return None, "the red run's commit %s is not an ancestor of the tip %s" % (c[:7], tip[:7])
+    if tip == last:
+        return None, "nothing changed since the red run on %s" % last[:7]
+    # 2. every change is an added or changed test file (or a version-only plugin.json)
+    diff = name_status(root, base, tip)
+    if diff is None:
+        return None, "git could not list the changes since the red full run on %s" % base[:7]
+    body = git(root, "show", "%s:agent_repo.conf" % tip)
+    conf_globs = agent_level.split_globs(" ".join(conf_lines(body, "test_config")))
+    changed = []
+    for status, path in diff:
+        if path == PLUGIN_JSON and status == "M" and version_only(root, base, tip):
+            continue
+        if status not in ("A", "M"):
+            return None, "%s is %s, not added or changed" % (path, {"D": "deleted", "R": "renamed", "T": "type-changed"}.get(status, "status " + status))
+        if agent_level.first_glob(conf_globs, path) is not None:
+            return None, "%s is a test config file (test_config)" % path
+        if not agent_level.is_test_file(path):
+            return None, "%s is not a test file" % path
+        if not SAFE_PATH.match(path):
+            return None, "%s has a character that is not safe in a command" % path
+        changed.append(path)
+    fresh = changed
+    if last != base:
+        since = name_status(root, last, tip)
+        fresh = [p for s_, p in (since or []) if s_ in ("A", "M") and agent_level.is_test_file(p)]
+    if not fresh:
+        return None, "no test file changed since the red run on %s" % last[:7]
+    # 3. every failed entry maps to a test file at the tip
+    def usable(rel):
+        return bool(rel) and at_commit(root, tip, rel) and agent_level.is_test_file(rel)
+
+    failed_files = []
+    if not entries:
+        return None, "the red run lists no failed test"
+    for entry in entries:
+        if is_note(entry):
+            return None, "failed entry '%s' is a note, not a test" % entry[:80]
+        rel = test_file(root, entry, lambda r: at_commit(root, tip, r))
+        if not usable(rel):
+            rel = ""
+            for token in entry.split():
+                head = token.split("::")[0]
+                if head and SAFE_PATH.match(head) and usable(head):
+                    rel = head
+                    break
+        if not rel:
+            return None, "failed entry '%s' maps to no test file at the tip" % entry[:80]
+        if not SAFE_PATH.match(rel):
+            return None, "%s has a character that is not safe in a command" % rel
+        if agent_level.first_glob(conf_globs, rel) is not None:
+            return None, "%s is a test config file (test_config)" % rel
+        if rel not in failed_files:
+            failed_files.append(rel)
+    # planned files: failed, changed, guard tests, test files that name a changed test file
+    planned = set(failed_files) | set(changed)
+    for guard in [g.strip() for v in conf_lines(body, "guard_tests") for g in v.split(",") if g.strip()]:
+        if at_commit(root, tip, guard):
+            if not SAFE_PATH.match(guard):
+                return None, "the guard test %s has a character that is not safe in a command" % guard
+            planned.add(guard)
+    patterns = []
+    for path in changed:
+        stem = os.path.splitext(os.path.basename(path))[0]
+        for pat in (path, os.path.basename(path)) + ((stem,) if len(stem) >= 4 else ()):
+            if pat not in patterns:
+                patterns.append(pat)
+    if patterns:
+        args = ["grep", "-l", "-z", "-I", "-F"]
+        for pat in patterns:
+            args += ["-e", pat]
+        raw = git_raw(root, *(args + [tip, "--"]), timeout=300, codes=(0, 1))     # 1 = no file names one
+        if raw is None:
+            return None, "git could not search the tip for the test files that name a changed test file"
+        hits = [h[len(tip) + 1:] for h in raw.split("\0") if h.startswith(tip + ":")]
+        for hit in hits:
+            if agent_level.is_test_file(hit):
+                if not SAFE_PATH.match(hit):
+                    return None, "%s names a changed test file and has a character that is not safe in a command" % hit
+                if agent_level.first_glob(conf_globs, hit) is not None:
+                    return None, "%s is a test config file (test_config)" % hit
+                planned.add(hit)
+    planned = sorted(planned)
+    # 4. a file named in all_skip_ok skips its tests when named
+    skips = skip_names(body)
+    for path in planned:
+        name = os.path.basename(path)
+        if (name[:-3] if name.endswith(".py") else name) in skips:
+            return None, "%s is in all_skip_ok: its tests run only in the full run" % path
+    # 5. related_cmd at the tip
+    related = (conf_lines(body, "related_cmd") or [""])[-1]
+    if not related:
+        return None, "related_cmd is not set in agent_repo.conf at the tip"
+    shown = ", ".join(changed[:5]) + (" + %d more" % (len(changed) - 5) if len(changed) > 5 else "")
+    extra = {"kind": "rerun", "base": base, "base_failed": base_failed, "base_finished": base_finished, "tests": planned,
+             "why": "only test files changed since the red full run on %s: %s" % (base[:7], shown)}
+    return {"base": base, "tests": planned, "cmd": fill(related, planned, quote=True), "extra": extra,
+            "not_run": ((conf_lines(body, "related_not_run") or [""])[-1])}, ""
+
+
+def rerun_start(cwd, wait):
+    """agent-nightly.sh --rerun [--wait]: the refusal is printed here, before anything starts."""
+    root, gitdir = main_root(cwd), common_dir(cwd)
+    st = read_status(gitdir)
+    if running(st):
+        print("NIGHTLY: already running")
+        return 0
+    rec = st.get("prev") if st and st.get("result") == "running" else st
+    got, why = rerun_plan(root, rec, tip_of(root))
+    if not got:
+        print("NIGHTLY: full run needed: " + why)
+        return 1
+    if wait:
+        return do_run(cwd, rerun=True)
+    mode, line = plan(root)
+    if mode == "refuse":
+        print(line)
+        return 1
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "run", "--rerun"], cwd=cwd, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if mode == "local" and line:
+        print(line)
+    print("NIGHTLY: re-run of %d test files started in the background" % len(got["tests"]))
+    return 0
+
+
+def start_fix(root, st):
+    """The fix text of a refused release: --rerun when it would start on the tip now, else --start."""
+    try:
+        got, _ = rerun_plan(root, st, tip_of(root))
+    except Exception:
+        got = None
+    if got:
+        return "run %s/agent-nightly.sh --rerun (only test files changed since the red full run on %s)" % (
+            HERE, got["base"][:7])
+    return "run %s/agent-nightly.sh --start" % HERE
+
+
 def release_ok(cwd):
     root, gitdir = main_root(cwd), common_dir(cwd)
-    fix = "run %s/agent-nightly.sh --start" % HERE
     accept = released_commits(root)
     target = accept[-1] if accept else ""
     st = read_status(gitdir)
+    fix = start_fix(root, st) if st and st.get("result") == "red" and not st.get("override") else \
+        "run %s/agent-nightly.sh --start" % HERE
     if not target:
         print("NIGHTLY: release not ok: no commit to release; %s" % fix)
         return 1
@@ -1925,6 +2206,10 @@ def release_ok(cwd):
         print("NIGHTLY: release not ok: the nightly on %s is red (%s); fix it, then %s"
               % (target[:7], ", ".join(st.get("failed", [])[:3]), fix))
         return 1
+    if st.get("kind") == "rerun":
+        print("NIGHTLY: release ok: green on the commit released %s (test-only re-run of %d files after the red full run on %s)"
+              % (target[:7], len(st.get("tests") or []), str(st.get("base", ""))[:7]))
+        return 0
     print("NIGHTLY: release ok: green on the commit released %s" % target[:7])
     return 0
 
@@ -2059,10 +2344,10 @@ def main(argv):
     if argv and argv[0] in ("check", "reserve", "reserve-pane", "release-pane", "release", "list", "numbers", "relief", "measure-pane",
                                           "health", "sweep"):
         return room_main(argv, cwd)
-    if argv and argv[0] in ("run", "--start", "--release-ok", "--failures") and not need_stored(main_root(cwd)):
+    if argv and argv[0] in ("run", "--start", "--rerun", "--release-ok", "--failures") and not need_stored(main_root(cwd)):
         return 1
     if argv and argv[0] == "run":
-        return do_run(cwd)
+        return do_run(cwd, "--rerun" in argv[1:])
     if not argv or argv[0] == "--status":
         print(status_line(read_status(common_dir(cwd))))
         if not auto_on(main_root(cwd)):
@@ -2070,6 +2355,8 @@ def main(argv):
         return 0
     if argv[0] == "--start":
         return start(cwd, "--wait" in argv[1:])
+    if argv[0] == "--rerun":
+        return rerun_start(cwd, "--wait" in argv[1:])
     if argv[0] == "--due":
         return 0 if due(cwd) else 1
     if argv[0] == "--release-ok":
@@ -2083,7 +2370,7 @@ def main(argv):
         return misses(cwd)
     if argv[0] == "--failures":
         return failures(cwd)
-    sys.stderr.write("usage: agent-nightly.sh --start [--wait] | --status | --due | --release-ok | --misses | "
+    sys.stderr.write("usage: agent-nightly.sh --start [--wait] | --rerun [--wait] | --status | --due | --release-ok | --misses | "
                      "--failures | --where\n")
     return 2
 

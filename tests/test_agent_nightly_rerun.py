@@ -202,18 +202,18 @@ class RerunMixin:
     def test_7_a_path_with_shell_characters_never_reaches_a_shell(self):
         self.prepare()
         r_commit = self.red_full()
-        for rel in ("tests/test a.py", "tests/test;a.py", "tests/test$(touch pwned).py", "tests/-test_b.py"):
+        for rel in ("tests/test_a b.py", "tests/test_b;c.py", "tests/test_b$(touch pwned).py", "-t/test_b.py"):
             with self.subTest(rel=rel):
                 self.git("reset", "-q", "--hard", r_commit)
                 self.fix({rel: PASSING})
-                self.refused("test")
+                self.refused("not safe")
                 self.assertFalse(os.path.exists(os.path.join(self.repo.dir, "pwned")))
 
     def test_7b_an_unsafe_test_file_that_names_a_changed_test_file_needs_the_full_run(self):
         self.prepare()
-        self.red_full({"tests/test;b.py": "import test_a  # names test_a\n"})
+        self.red_full({"tests/test_b;c.py": "import test_a  # names test_a\n"})
         self.fix()
-        self.refused("test;b.py")
+        self.refused("not safe")
 
     def test_8_a_red_rerun_is_red_and_the_chain_ends_at_the_full_run(self):
         self.prepare(related_cmd="python3 -m unittest {modules}")
@@ -237,7 +237,7 @@ class RerunMixin:
     def test_8b_a_code_commit_after_a_red_rerun_needs_the_full_run(self):
         self.prepare(related_cmd="python3 -m unittest {modules}")
         self.red_full()
-        self.fix({"tests/test_a.py": FAILING}, "a wrong fix")
+        self.fix({"tests/test_a.py": FAILING.replace("red", "again")}, "a wrong fix")
         self.assertEqual(self.rerun()["result"], "red")
         self.commit({"tests/test_a.py": PASSING, "bin/x.py": "x = 1\n"})
         self.refused("bin/x.py")
