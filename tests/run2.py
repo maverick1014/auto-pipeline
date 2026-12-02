@@ -10,6 +10,7 @@
                                                and rewrites tests/timings.txt
     --root DIR                                 the repo whose tests/ to run (default: this one)
     --out FILE                                 --time writes here instead of tests/timings.txt
+    --full-env                                 named files run with AGENT_FULL_RUN=1 too (as in the full run)
 
 Split: the files are dealt to the processes by the seconds in tests/timings.txt,
 slowest first, each to the process with the least time so far, so all end at
@@ -21,7 +22,7 @@ Load (owner 2026-11-25): CPU stays under 80% (the default -j), and a process is
 started only while memory in use + about 30 MB for it stays under 80%; else it
 waits for a running one to end. No slot or lock: long light runs just go.
 
-With no test file named (the full suite: the release run, the nightly) every process it starts gets AGENT_FULL_RUN=1; named files do not.
+With no test file named (the full suite: the release run, the nightly) every process it starts gets AGENT_FULL_RUN=1; named files do not, unless --full-env is given (the nightly re-run).
 
 Plain `python3 -m unittest discover -s tests` still runs everything in one process.
 Exit code: 0 when every process passed and, for each file, the tests run equal the tests
@@ -553,9 +554,10 @@ def main():
     ap.add_argument("--time", action="store_true")
     ap.add_argument("--root")
     ap.add_argument("--out")
+    ap.add_argument("--full-env", action="store_true")
     args = ap.parse_args()
     TOOLS[0] = direct_tools()   # test-slim-3: git and python3 without the macOS xcrun shim, for every process started
-    if not args.files:
+    if not args.files or args.full_env:
         os.environ["AGENT_FULL_RUN"] = "1"
     else:
         os.environ.pop("AGENT_FULL_RUN", None)
@@ -654,8 +656,11 @@ def run_all(args, tests_dir, root, names, logs):
               % (i + 1, len(mods), tests, secs, est, verdict))
         if code != 0 or verdict == "NO RESULT":
             failed = True
-            for block in re.findall(r"^(?:FAIL|ERROR): .*$", text, re.M):
+            blocks = re.findall(r"^(?:FAIL|ERROR): .*$", text, re.M)
+            for block in blocks:
                 print("  " + block)
+            if not blocks or code not in (0, 1) or verdict == "NO RESULT":   # a crash, with or without a failure block: one line the nightly reads
+                print("  ERROR: run2 process %d exit %s without a test result" % (i + 1, code))
             for line in capped(failure_lines(text), budget):
                 print(line)
     print("wall %.0f s, %d processes (-j %d)" % (time.time() - start, len(groups), args.j))
@@ -673,6 +678,7 @@ def run_all(args, tests_dir, root, names, logs):
             line = count_mismatch(found, ran)
             if line:
                 print("%s in %s" % (line, n))
+                print("  ERROR: %s (tests.%s) %s" % (n, n, line))
                 failed = True
     not_run = [n for n in names if n in reasons]
     for n in runnable:
