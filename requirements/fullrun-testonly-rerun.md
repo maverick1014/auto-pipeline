@@ -95,6 +95,16 @@ Blockers, fixed in round 1:
 
 Accepted limits (decided; the owner may veto): the re-run proves the failed and changed test files, the tests that name them and the tests that scan the tree, against product code that did not change. It does not see hidden coupling between test files: state one test leaves behind in a shared process, or an import through a helper that is not a test file. The next full run (batch, release or nightly) finds those. Product code is never less checked. The stop rule counts holes outside these limits.
 
+## Main manager's decisions after CORE REVIEW 2 (2026-12-02, on ca22abc; the last fix round)
+
+- B4 (a crashing file stays unnamed when its process also has a real failure): run2 prints `  ERROR: run2 process <n> exit <code> without a test result` whenever the process exit is not 0 or 1, or its verdict is NO RESULT, also when the process printed FAIL or ERROR blocks.
+- B5 (hits dropped by the S7 rule): a (d) or (e) hit is planned when it is a test file by name (`agent_level.is_test_file`); the S7 rule (`setup`, `__mocks__`, `__snapshots__`, `fixtures`) applies only to the changed and the failed files, where it refuses the re-run.
+- B6 (default scan marks miss common forms): the default `scan_marks` list adds `globby(`, `fdir`, `walkSync(`, `walk-sync`, `opendirSync(`, `addSourceFilesAtPaths(`, `createProgram(`, `madge(`, `require.context(`, `git grep`, `` `find ``, `"find `, `'find `, `discover(`, `iter_modules(`, `eslint`, `ruff`, `flake8`, `pyflakes`, `mypy`, `compileall`, `tsc `, `"tsc"`, `'tsc'`. A repo checks its own tree-reading tests against the list or sets `scan_marks`.
+- Should-fix 1: an empty `scan_marks=` value counts as unset (the default list).
+- Should-fix 2: on the connected machine a planned path is cleaned the way the SKIP rows are (`@` -> `@ `, characters outside space to `~` dropped) before it is compared.
+- Accepted limits, one more case of hidden coupling between test files (within the owner's "1. accept"): a test that reads test files through a helper module or in a form the scan marks do not name. The next full run finds it.
+- Known cost: here the scan marks plan most test files (about 80% of the full run's seconds), so the re-run saves little in this repo; the saving is for repos with few tree-reading tests (v4-plus).
+
 ## Examples (the failing tests come from these)
 
 1. Red full run on R, failed `test_x (tests.test_a.T)`; one commit changes `tests/test_a.py`: `--rerun` runs `related_cmd` with `tests/test_a.py` and the guard tests on the tip; green: `--release-ok` passes on the tip and its line names the re-run, R and the file count; the record holds base, tests, why.
@@ -122,6 +132,10 @@ Accepted limits (decided; the owner may veto): the re-run proves the failed and 
 23. A guard path `apps/x/[module]/a.guard.test.ts`: planned, quoted, not refused (S1).
 24. `test_x (test_a.T.test_x)` maps to `tests/test_a.py` (S2).
 25. Two `test_config=` lines: both files count as config (S6). `src/setupTests.ts` changed: full run (S7).
+26. run2 `-j 1`: `test_e` fails and `test_d` kills the process (SIGSEGV at exit): the output holds the process ERROR line besides the FAIL block; the record has a note; `--rerun` refuses (B4).
+27. `tests/test_setup_scan.py` holds `glob(`, `tests/test_setup_names.py` imports a changed `test_a`: both are planned (B5).
+28. A test file holding `globby(` (or `execSync(`find ...`)`, `discover(`): planned (B6). `scan_marks=` empty: the default list is used.
+29. Connected machine: planned path `apps/@scope/x.test.ts`, SKIP row `apps/@ scope/x.test.ts (no runner)`: `not run: apps/@scope/x.test.ts`.
 
 ## Not in this task
 
