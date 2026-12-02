@@ -435,7 +435,7 @@ class ReviewOneMixin:
         self.assertEqual((st["kind"], st["result"]), ("rerun", "red"), st)
         self.assertTrue(any("test_full_only" in f for f in st["failed"]), st)
 
-    def full_cmd_exit(self, code):
+    def full_cmd_ends(self, code):
         self.prepare(full_cmd="echo 'FAIL: tests/test_a.py'; exit %d" % code)
         self.commit({"tests/test_a.py": PASSING}, "R")
         self.nightly("--start", "--wait")
@@ -448,11 +448,11 @@ class ReviewOneMixin:
 
     def test_21_a_runner_that_died_after_one_name_needs_the_full_run_137(self):
         self.prepare()
-        self.full_cmd_exit(137)
+        self.full_cmd_ends(137)
 
     def test_21b_a_runner_that_stopped_early_needs_the_full_run_2(self):
         self.prepare()
-        self.full_cmd_exit(2)
+        self.full_cmd_ends(2)
 
     def test_21c_exit_1_with_names_is_no_note(self):
         self.prepare(full_cmd="echo 'FAIL: tests/test_a.py'; exit 1")
