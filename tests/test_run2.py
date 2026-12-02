@@ -1113,6 +1113,18 @@ class TestFullEnvAndErrorLines(unittest.TestCase):
         self.assertTrue([l for l in out.stdout.splitlines()
                          if re.match(r"^  ERROR: run2 process \d+ exit -?\d+ without a test result$", l)], out.stdout)
 
+    def test_a_crash_at_exit_in_a_process_with_a_failure_prints_the_process_line_too(self):
+        crash = ("import atexit\nimport os\nimport signal\nimport unittest\n\n"
+                 "atexit.register(lambda: os.kill(os.getpid(), signal.SIGSEGV))\n\n\n"
+                 "class T(unittest.TestCase):\n    def test_d(self):\n        pass\n")
+        fail = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_e(self):\n        self.fail('red')\n"
+        root = fixture_root(self, {"test_e.py": fail, "test_d.py": crash})
+        out = run_run2(root, own_tmp(self), "-j", "1")
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn("test_e", out.stdout)
+        self.assertTrue([l for l in out.stdout.splitlines()
+                         if re.match(r"^  ERROR: run2 process \d+ exit -?\d+ without a test result$", l)], out.stdout)
+
     def test_a_failing_test_needs_no_process_line(self):
         root = fixture_root(self, {"test_fe.py": FULL_ONLY})
         out = run_run2(root, own_tmp(self), "-j", "1", "--full-env", "test_fe")

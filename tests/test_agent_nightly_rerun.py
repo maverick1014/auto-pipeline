@@ -503,6 +503,26 @@ class ReviewOneMixin:
                 self.fix({rel: "y\n"})
                 self.refused(rel)
 
+    def test_27_hits_are_planned_by_name_even_when_they_look_like_setup_files(self):
+        self.prepare()
+        self.red_full({"tests/test_setup_scan.py": "import glob\nglob.glob('x')\n",
+                       "tests/test_setup_names.py": "from tests import test_a  # noqa\n",
+                       "src/__tests__/setup-wizard.test.ts": "fs.readdirSync('x')\n"})
+        self.fix()
+        st = self.rerun()
+        self.assertEqual(st["tests"], ["src/__tests__/setup-wizard.test.ts", "tests/test_a.py",
+                                       "tests/test_setup_names.py", "tests/test_setup_scan.py"], st)
+
+    def test_28_more_scan_forms_are_planned_and_an_empty_scan_marks_is_the_default(self):
+        self.prepare(scan_marks="")
+        self.red_full({"tests/test_g1.py": "x = globby(['a'])\n", "tests/test_g2.py": "execSync(`find x`)\n",
+                       "tests/test_g3.py": "y = discover(a)\n", "tests/test_g4.py": "z = glob('a')\n",
+                       "tests/test_none.py": "x = 1\n"})
+        self.fix()
+        st = self.rerun()
+        self.assertEqual(st["tests"], ["tests/test_a.py", "tests/test_g1.py", "tests/test_g2.py", "tests/test_g3.py",
+                                       "tests/test_g4.py"], st)
+
     def test_s9_a_rerun_record_without_base_finished_is_no_full_run_time(self):
         self.prepare()
         self.record(kind="rerun", result="green", started="2026-11-25 22:10", finished="2026-11-25 22:30")
@@ -593,6 +613,16 @@ class TestRerunRemote(ReviewOneMixin, RerunMixin, RemoteCase):
         self.commit({TSX: "fixed\n"}, "fix")
         st = self.rerun()
         self.assertEqual((st["kind"], st["result"], st["tests"]), ("rerun", "green", [TSX]), st)
+
+    def test_29_a_planned_path_with_an_at_sign_is_compared_the_way_the_row_is_cleaned(self):
+        said = "(no runner)"
+        guard = "apps/@scope/x.test.ts"
+        self.prepare(related_not_run=said, guard_tests=guard,
+                     related_cmd='echo "%s %s"; : {tests}' % (guard, said))
+        self.red_full({guard: "x\n"})
+        self.fix()
+        st = self.rerun()
+        self.assertEqual((st["result"], st["failed"]), ("red", ["not run: " + guard]), st)
 
     def test_s5_more_than_200_not_run_rows_make_the_rerun_red(self):
         said = "skipped (no runner)"
