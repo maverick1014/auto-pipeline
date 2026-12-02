@@ -4,6 +4,7 @@
 #   agent-nightly.sh --start [--wait]   run full_cmd of the main repo agent_repo.conf in a scratch worktree at the tip of the working branch
 #                                       (full_run_where=remote: in a worktree of that commit on the connected machine, through Orca),
 #                                       in the background (returns at once); --wait runs in the foreground
+#   agent-nightly.sh --rerun [--wait]   after a red full run whose fix changed only test files: related_cmd on the failed + changed + guard test files (else: NIGHTLY: full run needed: <why>, exit 1)
 #   agent-nightly.sh --status           NIGHTLY: green|red|running|none <commit> <finished>
 #   agent-nightly.sh --due              exit 0 when a start is due, else 1
 #   agent-nightly.sh --release-ok       exit 0 only when the last nightly is green on the working branch tip (or its parent when the tip only bumps plugin.json)

@@ -6,7 +6,7 @@ Agent skills: `/auto-pipeline:dispatch` (route one task), `/auto-pipeline:merge`
 ```
 Scripts, not agents (cost no tokens):
   bin/agent-start.sh   RAM/CPU guard, prints the rules, 38-question quiz gate, main-manager lock
-  bin/agent-nightly.sh  the nightly run of all tests: gates nothing, records selection misses, --release-ok
+  bin/agent-nightly.sh  the nightly run of all tests: gates nothing, records selection misses, --release-ok, --rerun (test-only fix after a red run)
   bin/agent-test-run.sh  every test run: reserves its measured memory, a monitor watches it (S3, S5)
   bin/agent-room.sh  the memory gate: check, reserve, release, list, relief, measure-pane
   bin/agent-level.sh   the blocks a diff triggers (R8): agent-level.sh check --base <ref>
@@ -56,7 +56,7 @@ bin/agent-file.sh backtest          # estimator, blend and rubric on the finishe
 bin/agent-file.sh retrain           # learn the estimate again from the finished tasks (after every 10 new ones, also by itself); a worse model is never kept
 bin/agent-file.sh next              # the queued tasks that can start now, then the board warnings
 bin/agent-file.sh checks gate <task> --dir <path>  # the merge gate
-bin/agent-nightly.sh --status | --misses | --release-ok   # the nightly run of all tests: its state, the selection misses, the release check
+bin/agent-nightly.sh --status | --misses | --release-ok | --rerun   # the nightly run of all tests: its state, the selection misses, the release check, the test-only re-run after a red run
 bin/agent-file.sh board             # the todo board: open tasks, waits on the owner, owner to-dos, parked questions
 bin/agent-file.sh questions         # the question list: every question pending on the owner (--self, --json, --page <file>, --url <url>, answer <id> "<answer>")
 bin/agent-city.sh install-shim      # one time: puts the agent-city command in ~/.local/bin; nothing installs it by itself, the init skill offers it

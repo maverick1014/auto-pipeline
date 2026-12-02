@@ -14,6 +14,7 @@ R8 (branches, the net, release)
 - A failure the nightly finds that the causing task's own RELATED or MODULE run did not find is a selection miss: one line, the test and the merge (`agent-nightly.sh --misses`)
 - After two weeks the owner reads the selection miss count and decides whether the nightly goes too
 - The watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
+- The repo fact `nightly_auto` (agent_repo.conf): `on` (default) or `off` (no automatic nightly; `--start` and `--release-ok` unchanged)
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
@@ -38,6 +39,9 @@ R8 (branches, the net, release)
 - A repo with a release build runs it right after, so merged to production = published
 - RELEASE RUN: the full suite runs once on the working branch before such a publish (the batch run on that commit counts)
 - Release run failures: `agent-nightly.sh --failures` names, for each failing test, the merge that introduced it (it runs that test across the merges since the last green run)
+- A red full run whose fix changed only test files: `agent-nightly.sh --rerun` (failed + changed test files + guard tests, on the tip); green counts for the publish; any other changed file needs the full run
+- `full_cmd` prints `FAIL: <repo-relative test file> [text]` per failing file (a re-run needs it); repo fact `related_not_run` = the text `related_cmd` prints for a file it did not run (re-run red)
+- A step that fails without naming files prints `FAIL: <step> exit <n>` (no file: full run); repo facts `rerun_cmd` (default related_cmd) and `scan_marks` (tests that scan the tree join the re-run)
 - The new fixer agent gets the test, the merge and that task's requirement, and labels each failure
 - "test out of date": update it, cite the requirement line or commit that changed the behaviour on purpose; "real break": fix the code
 - No check is deleted without a twin; the fixer's report is a table of these labels: test | merge | task | label | cite or fix
