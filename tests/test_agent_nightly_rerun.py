@@ -25,7 +25,7 @@ class RerunMixin:
     """Methods shared by the local and the connected-machine cases. self.git, self.put, self.nightly,
     self.status_file come from the case this is mixed into."""
 
-    def prepare(self, **conf):
+    def prepare(self, raw=(), **conf):
         """Write agent_repo.conf: the base keys, a recording related_cmd, and CONF on top (a None value drops a key)."""
         self.rec = os.path.join(self.repo.base, "rec.log")
         path = os.path.join(self.repo.dir, "agent_repo.conf")
@@ -35,7 +35,7 @@ class RerunMixin:
                                % self.rec}
         keys.update(conf)
         lines = [l for l in lines if l.split("=", 1)[0] not in keys]
-        lines += ["%s=%s" % (k, v) for k, v in keys.items() if v is not None]
+        lines += ["%s=%s" % (k, v) for k, v in keys.items() if v is not None] + list(raw)
         with open(path, "w") as fh:
             fh.write("\n".join(lines) + "\n")
 
@@ -97,6 +97,14 @@ class RerunMixin:
         r = self.nightly("--rerun", "--wait", env=env)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return self.status_file()
+
+    def runner_files(self):
+        tests = os.path.dirname(HERE + os.sep)
+        out = {}
+        for name in ("run2.py", "fasttools.py"):
+            with open(os.path.join(HERE, name)) as fh:
+                out["tests/" + name] = fh.read()
+        return out
 
     # ---- the examples
 
@@ -387,7 +395,118 @@ class RerunMixin:
         self.refused("nothing")
 
 
-class TestRerunLocal(RerunMixin, NetCase):
+FULL_ONLY = ("import os\nimport unittest\n\n\nclass T(unittest.TestCase):\n    def test_plain(self):\n        pass\n\n"
+             "    @unittest.skipUnless(os.environ.get('AGENT_FULL_RUN') == '1', 'full run only')\n"
+             "    def test_full_only(self):\n        self.fail('%s')\n")
+
+
+class ReviewOneMixin:
+    """The examples 19-25 (decisions after CORE REVIEW 1)."""
+
+    def test_19_a_test_that_scans_the_tree_joins_the_run(self):
+        self.prepare(full_cmd="python3 -m unittest tests.test_a")
+        self.red_full({"tests/test_scan.py": "import glob\nNAMES = glob.glob('tests/test_*.py')\n",
+                       "tests/test_s[x];can.py": "import os\nNAMES = os.listdir('tests')\n",
+                       "tests/test_plain.py": "x = 1\n"})
+        self.fix()
+        st = self.rerun()
+        self.assertEqual(st["tests"], ["tests/test_a.py", "tests/test_s[x];can.py", "tests/test_scan.py"], st)
+        self.assertEqual(self.ran(), st["tests"])
+
+    def test_19b_scan_marks_is_a_repo_fact(self):
+        self.prepare(scan_marks="MYSCAN,OTHER")
+        self.red_full({"tests/test_scan.py": "# MYSCAN\n", "tests/test_g.py": "import glob\nglob.glob('x')\n"})
+        self.fix()
+        self.assertEqual(self.rerun()["tests"], ["tests/test_a.py", "tests/test_scan.py"])
+
+    def test_20_a_full_run_only_test_inside_a_planned_file_runs_in_the_rerun(self):
+        self.prepare(full_cmd="python3 tests/run2.py", related_cmd="python3 tests/run2.py {tests}",
+                     rerun_cmd="python3 tests/run2.py --full-env {tests}")
+        runner = self.runner_files()
+        r_commit = self.red_full(dict(runner, **{"tests/test_a.py": FULL_ONLY % "red-1"}))
+        st = self.status_file()
+        self.assertTrue(any("test_full_only" in f for f in st["failed"]), st)
+        self.fix({"tests/test_a.py": FULL_ONLY % "red-2"}, "a wrong fix")
+        # red_full put FAILING first: write the real files over it
+        st = self.rerun()
+        self.assertEqual((st["kind"], st["result"]), ("rerun", "red"), st)
+        self.assertTrue(any("test_full_only" in f for f in st["failed"]), st)
+
+    def full_cmd_exit(self, code):
+        self.prepare(full_cmd="echo 'FAIL: tests/test_a.py'; exit %d" % code)
+        self.commit({"tests/test_a.py": PASSING}, "R")
+        self.nightly("--start", "--wait")
+        st = self.status_file()
+        self.assertEqual(st["result"], "red", st)
+        self.assertIn("tests/test_a.py", st["failed"])
+        self.assertIn("full_cmd exit %d" % code, st["failed"], st)
+        self.commit({"tests/test_a.py": PASSING + "\n# fix\n"}, "fix")
+        self.refused("full_cmd exit %d" % code)
+
+    def test_21_a_runner_that_died_after_one_name_needs_the_full_run_137(self):
+        self.prepare()
+        self.full_cmd_exit(137)
+
+    def test_21b_a_runner_that_stopped_early_needs_the_full_run_2(self):
+        self.prepare()
+        self.full_cmd_exit(2)
+
+    def test_21c_exit_1_with_names_is_no_note(self):
+        self.prepare(full_cmd="echo 'FAIL: tests/test_a.py'; exit 1")
+        self.commit({"tests/test_a.py": PASSING}, "R")
+        self.nightly("--start", "--wait")
+        self.assertEqual(self.status_file()["failed"], ["tests/test_a.py"])
+
+    def test_22_the_run2_error_lines_name_the_file_and_the_process(self):
+        lines = ["  ERROR: test_c.py (tests.test_c) COUNT MISMATCH: discovered 3, ran 2 in test_c",
+                 "  ERROR: run2 process 2 exit 137 without a test result"]
+        self.prepare(full_cmd="printf '%%s\\n' '%s' '%s'; exit 1" % tuple(lines))
+        self.commit({"tests/test_c.py": PASSING}, "R")
+        self.nightly("--start", "--wait")
+        st = self.status_file()
+        self.assertEqual(st["failed"], [l.strip()[len("ERROR: "):] for l in lines], st)
+        self.commit({"tests/test_c.py": PASSING + "\n# fix\n"}, "fix")
+        self.refused("run2 process 2")
+
+    def test_23_a_guard_path_with_brackets_is_planned_and_quoted(self):
+        guard = "apps/x/[module]/a.guard.test.ts"
+        self.prepare(guard_tests=guard)
+        self.red_full({guard: "x\n"})
+        self.fix()
+        st = self.rerun()
+        self.assertEqual(st["tests"], sorted(["tests/test_a.py", guard]), st)
+        self.assertEqual(self.ran(), st["tests"])
+
+    def test_24_a_run2_test_id_maps_to_the_file_under_tests(self):
+        self.prepare()
+        r_commit = self.red_full()
+        self.fix()
+        self.record(commit=r_commit, failed=["test_ok (test_a.T.test_ok)"])
+        st = self.rerun()
+        self.assertEqual((st["result"], st["tests"]), ("green", ["tests/test_a.py"]), st)
+
+    def test_25_every_test_config_line_counts_and_setup_or_mock_files_are_no_tests(self):
+        self.prepare(raw=["test_config=apps/a.test.ts", "test_config=apps/b.test.ts"])
+        r_commit = self.red_full({"apps/a.test.ts": "x\n", "apps/b.test.ts": "x\n"})
+        for rel in ("apps/a.test.ts", "apps/b.test.ts"):
+            with self.subTest(rel=rel):
+                self.git("reset", "-q", "--hard", r_commit)
+                self.fix({rel: "y\n"})
+                self.refused(rel)
+        for rel in ("src/setupTests.ts", "apps/plus/vitest.SETUP.test.ts", "apps/__mocks__/a.test.ts",
+                    "apps/fixtures/a.test.ts", "apps/__snapshots__/a.test.js"):
+            with self.subTest(rel=rel):
+                self.git("reset", "-q", "--hard", r_commit)
+                self.fix({rel: "y\n"})
+                self.refused(rel)
+
+    def test_s9_a_rerun_record_without_base_finished_is_no_full_run_time(self):
+        self.prepare()
+        self.record(kind="rerun", result="green", started="2026-11-25 22:10", finished="2026-11-25 22:30")
+        self.assertEqual(self.nightly("--due", env={"AGENT_FAKE_NOW": "2026-11-25 23:00"}).returncode, 0)
+
+
+class TestRerunLocal(ReviewOneMixin, RerunMixin, NetCase):
     """The re-run on this machine (no connected machine named)."""
 
     def setUp(self):
@@ -433,7 +552,7 @@ class TestRerunLocal(RerunMixin, NetCase):
         self.assertIn("tests.test_a", out)
 
 
-class TestRerunRemote(RerunMixin, RemoteCase):
+class TestRerunRemote(ReviewOneMixin, RerunMixin, RemoteCase):
     """Example 14: the same on the connected machine (full_run_where=remote)."""
 
     def setUp(self):
@@ -471,6 +590,15 @@ class TestRerunRemote(RerunMixin, RemoteCase):
         self.commit({TSX: "fixed\n"}, "fix")
         st = self.rerun()
         self.assertEqual((st["kind"], st["result"], st["tests"]), ("rerun", "green", [TSX]), st)
+
+    def test_s5_more_than_200_not_run_rows_make_the_rerun_red(self):
+        said = "skipped (no runner)"
+        self.prepare(related_not_run=said,
+                     related_cmd='for i in $(seq 250); do echo "row $i %s"; done; : {tests}' % said)
+        self.red_full()
+        self.fix()
+        st = self.rerun()
+        self.assertEqual((st["result"], st["failed"]), ("red", ["not run: too many lines"]), st)
 
     def test_18c_the_remote_rerun_reads_the_not_run_text(self):
         said = "skipped (no runner)"

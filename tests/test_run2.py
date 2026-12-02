@@ -1074,5 +1074,50 @@ class TestStaleFolders(unittest.TestCase):
         self.assertNotIn(own, left(tmp), text)
 
 
+FULL_ONLY = (
+    "import os\nimport unittest\n\n\n"
+    "class T(unittest.TestCase):\n"
+    "    def test_plain(self):\n        pass\n\n"
+    "    @unittest.skipUnless(os.environ.get('AGENT_FULL_RUN') == '1', 'full run only')\n"
+    "    def test_full_only(self):\n        self.fail('red in the full run')\n")
+
+DEAD = ("import os\nimport sys\nimport unittest\n\n"
+        "if sys.argv[0] != '-c':     # the lister imports it, the run dies\n    os._exit(3)\n\n\n"
+        "class T(unittest.TestCase):\n    def test_one(self):\n        pass\n")
+
+
+class TestFullEnvAndErrorLines(unittest.TestCase):
+    """fullrun-testonly-rerun B2, B3: --full-env keeps AGENT_FULL_RUN=1 for named files; a count mismatch and a
+    process that died print an ERROR line the nightly can read."""
+
+    def test_named_files_skip_a_full_only_test_unless_full_env(self):
+        root = fixture_root(self, {"test_fe.py": FULL_ONLY})
+        out = run_run2(root, own_tmp(self), "-j", "1", "test_fe")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        out = run_run2(root, own_tmp(self), "-j", "1", "--full-env", "test_fe")
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertIn("test_full_only", out.stdout)
+
+    def test_a_count_mismatch_prints_an_error_line_naming_the_file(self):
+        root = fixture_root(self, {"test_skipshrink.py": SKIP_AND_SHRINK, "test_small.py": SMALL})
+        out = run_run2(root, own_tmp(self), "-j", "1")
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        lines = [l for l in out.stdout.splitlines()
+                 if l.startswith("  ERROR: test_skipshrink (tests.test_skipshrink) COUNT MISMATCH")]
+        self.assertEqual(len(lines), 1, out.stdout)
+
+    def test_a_dead_process_prints_an_error_line(self):
+        root = fixture_root(self, {"test_dead.py": DEAD, "test_small.py": SMALL})
+        out = run_run2(root, own_tmp(self), "-j", "1")
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+        self.assertTrue([l for l in out.stdout.splitlines()
+                         if re.match(r"^  ERROR: run2 process \d+ exit -?\d+ without a test result$", l)], out.stdout)
+
+    def test_a_failing_test_needs_no_process_line(self):
+        root = fixture_root(self, {"test_fe.py": FULL_ONLY})
+        out = run_run2(root, own_tmp(self), "-j", "1", "--full-env", "test_fe")
+        self.assertNotIn("without a test result", out.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
