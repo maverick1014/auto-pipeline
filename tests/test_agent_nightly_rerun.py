@@ -164,7 +164,8 @@ class RerunMixin:
         self.fix()
         for failed in (["full_cmd exit 1"], ["the connected machine: the run stopped half way, timed out after 9 s"],
                        ["full_setup_cmd failed, exit 3"], ["test_ok (tests.test_a.T.test_ok)", "... and 3 more failing rows"],
-                       ["no room on the connected machine: x"], [], ["something (that.maps.nowhere)"]):
+                       ["no room on the connected machine: x"], ["the connected machine ran abc, not def tests/test_a.py"],
+                       ["full_cmd exit 1 tests/test_a.py"], [], ["something (that.maps.nowhere)"]):
             with self.subTest(failed=failed):
                 self.record(commit=r_commit, failed=failed)
                 self.refused()
@@ -247,7 +248,10 @@ class RerunMixin:
         self.commit({"tests/test_a.py": PASSING}, "ok")
         self.nightly("--start", "--wait")
         self.assertEqual(self.status_file()["result"], "green")
+        green = self.git("rev-parse", "HEAD")
         self.commit({"tests/test_b.py": PASSING})
+        self.refused()
+        self.record(commit=green, result="green", failed=["test_ok (tests.test_a.T.test_ok)"])   # even with a failed list
         self.refused()
 
     def test_10_a_rerun_never_stands_in_for_the_nights_full_run(self):
