@@ -41,7 +41,8 @@ The run: the same path as the full run, only the command differs.
 - Placement by `full_run_where` (the connected machine first), a scratch worktree of the exact tip, `full_setup_cmd` first on the connected machine, the memory monitor, the run lock.
 - A different or missing commit, unreadable output or a run cut short is a red re-run, never green.
 - Its own weight key `rerun`: it never writes the `nightly` weight.
-- Green = exit 0. Red = the failed tests read from the output, as the full run reads them.
+- Green = exit 0 and no "not run" line (below). Red = the failed tests read from the output, as the full run reads them.
+- New optional repo fact `related_not_run` (agent_repo.conf, read at the tip): the plain text the repo's `related_cmd` prints for a named path it did not run (v4-plus: `skipped (no runner)`). Empty or missing = no such check. When an output line holds that text and names a planned file that is a test file, the re-run is red, its failed entry `not run: <path>`. A planned guard test that is not a test file by name is not judged so (every task's GUARD TESTS runs it the same way).
 
 The record (the nightly status file): `kind: rerun`, `commit` (the tip), `result`, `failed`, `base` (R), `base_failed` (the failed list of the full run on R), `base_finished` (its finish time), `tests` (the planned files), `why` (one line: "only test files changed since the red full run on R: <files, first 5, then + n more>"), `where`.
 - A green re-run sets `last_green` to the tip; a red one keeps the old `last_green`.
@@ -93,6 +94,7 @@ The re-run needs the failing test FILES of the full run. The reader takes them f
 15. `AGENT_NIGHTLY_CMD` set: `--rerun` refuses.
 16. A changed file named in `test_config` (e.g. `apps/plus/vitest.setup.test.ts` listed there): full run.
 17. A full run (local and remote) whose output holds `FAIL: apps/plus/lib/utils/r19-01-hardcoded-english.test.tsx > R19-01 > case`: its record's failed list holds that entry and point 3 maps it to the file.
+18. `related_not_run=skipped (no runner)` and the re-run output holds `tests/test_a.py skipped (no runner)` for a planned test file, exit 0: a red re-run, failed `not run: tests/test_a.py`; the same text for a non-test guard path: no effect; `related_not_run` unset: no effect.
 
 ## Not in this task
 
