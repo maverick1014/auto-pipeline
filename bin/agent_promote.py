@@ -230,6 +230,44 @@ def release_at(root, prod, sha):
 
 # ------------------------------------------------------------------ sync (C48)
 
+def union_resolve(root, wb):
+    """release-sync-rerun E: a merge in conflict where every conflicted path matches the repo fact sync_union and is
+    text (both sides there): each is resolved with git merge-file --union (the working branch's lines first), and the
+    merge is committed with git's default message. The resolved paths, or [] (nothing changed: the caller aborts)."""
+    import agent_level
+    union = agent_nightly.sync_union_globs(run(root, "show", "refs/heads/%s:agent_repo.conf" % wb)[1])
+    if not union:
+        return []
+    rc, raw, _ = run(root, "ls-files", "-u", "-z")
+    stages = {}
+    for item in (raw or "").split("\0"):
+        if "\t" in item:
+            meta, path = item.split("\t", 1)
+            mode, sha, stage = meta.split()
+            stages.setdefault(path, {})[stage] = (mode, sha)
+    if rc != 0 or not stages:
+        return []
+    results = {}
+    for path, st in stages.items():
+        if agent_level.first_glob(union, path) is None or "2" not in st or "3" not in st:
+            return []
+        if not (st["2"][0] == st["3"][0] and st["2"][0] in agent_nightly.REGULAR_MODES) or \
+                ("1" in st and st["1"][0] not in agent_nightly.REGULAR_MODES):
+            return []
+        body = agent_nightly.merged_bytes(root, st["2"][1], st["1"][1] if "1" in st else "", st["3"][1], True)
+        if body is None:
+            return []
+        results[path] = body
+    for path, body in results.items():
+        with open(os.path.join(root, path), "wb") as fh:
+            fh.write(body)
+        if run(root, "add", "--", path)[0] != 0:
+            return []
+    if run(root, "commit", "--no-edit", "--no-verify")[0] != 0:
+        return []
+    return sorted(results)
+
+
 def merge_production_in(root, wb, prod):
     """Merge origin/<prod> into the working branch in the main checkout and push it. ('merged', short) | ('in', '')
     | ('waits', why) | ('conflict', why). Nothing is pushed on anything but 'merged'."""
@@ -249,10 +287,15 @@ def merge_production_in(root, wb, prod):
     if d:
         return "waits", "the main checkout has changes (%s)" % d
     rc, so, se = run(root, "merge", "--no-edit", ref)
+    union = []
     if rc != 0:
-        run(root, "merge", "--abort")
-        return "conflict", "merging %s into %s conflicts; merge aborted, nothing pushed" % (ref, wb)
+        union = union_resolve(root, wb)
+        if not union:
+            run(root, "merge", "--abort")
+            return "conflict", "merging %s into %s conflicts; merge aborted, nothing pushed" % (ref, wb)
     short = run(root, "rev-parse", "--short=7", "HEAD")[1]
+    if union:
+        short += "; union of " + ", ".join(union)
     rc, _, se = run(root, "push", "-q", "origin", wb, timeout=300)
     if rc != 0:
         return "waits", "merged locally (%s) but the push of %s failed: %s" % (short, wb, last_line(se))
@@ -293,13 +336,8 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
            "relayed_by_leader": leader}
     out(words_line("publish " + wb, rec))
     rc, kind = sync(root, wb, prod)
-    if kind == "merged":
-        tip = run(root, "rev-parse", "--short=7", "refs/heads/" + wb)[1]
-        out("refused: production moved on: merge production back into the working branch first (the sync above did it); "
-            "the green run no longer covers the tip %s: run agent-nightly.sh --start, then publish again" % tip)
-        return 1
     ref = "refs/remotes/origin/" + prod
-    if kind != "in":
+    if kind not in ("in", "merged"):                # release-sync-rerun E: after a sync the publish asks --release-ok below
         if run(root, "rev-parse", "--verify", "-q", ref + "^{commit}")[0] == 0 \
                 and not is_ancestor(root, ref, "refs/heads/" + wb):
             out("refused: production is not in %s: merge production back into the working branch first" % wb)
@@ -308,7 +346,8 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
         return 1
     tip = run(root, "rev-parse", "refs/heads/" + wb)[1]          # the sha release_ok checks, and the one pushed (F8)
     if agent_nightly.release_ok(root) != 0:
-        out("refused: the last nightly is not green on the tip of %s" % wb)
+        out("refused: %sthe last nightly is not green on the tip of %s" % (
+            "production moved on (merged in by the sync above) and " if kind == "merged" else "", wb))
         return 1
     rc, _, se = run(root, "push", "origin", "%s:refs/heads/%s" % (tip, prod), timeout=300)
     if rc != 0:
