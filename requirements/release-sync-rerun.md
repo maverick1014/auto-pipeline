@@ -1,0 +1,111 @@
+# release-sync-rerun: a sync of production into the working branch needs no new full run
+
+Cross-repo task from the v4-plus main manager. Owner order relayed and verified here (v4-plus transcript, typed 2026-12-03 12:23): "send to autopipeline manager to fix this issues. too waste of time". Same prompt: "why i though in autopipeline already fix this issues already, no need everytime main have chages then need torerun the full test ya."
+
+## The case (v4-plus, plugin 0.52.0, 2026-12-03)
+
+1. Green full run on 4a58f00. Publish: production had gained PR #360 (code). `agent-promote.sh --sync` conflicted on PROJECT_STATUS.md only, so the sync waited. A hand merge (a7041a5) followed, then `--release-ok` wanted a new full run (26 min on pc2).
+2. Publish again: production had gained one commit, docs/AUTO_SYNC_LOG.md (18 lines). The sync merged it (ba2620f), then the publish refused: "the green run no longer covers the tip". Another 26-min full run.
+
+Every production deploy in v4-plus writes such a log commit, so a busy production branch can hold a publish for ever.
+
+## History (the owner asked)
+
+Not fixed before. release-check-loosen (2026-11-26) built a top-up run for text-only changes and dropped it after four reviews. fullrun-testonly-rerun (2026-12-02) covers only a red full run whose fix changed only test files. A sync of production was never covered.
+
+## The rule
+
+### A. A sync step, checked from git alone
+
+A sync step is a merge commit S, first parent W (working branch), second parent P, with:
+- exactly one merge base B of W and P (`git merge-base --all`), and P an ancestor of `origin/<production>` (after the fetch);
+- for every path X where S differs from W (`git diff --no-renames --name-status W S`):
+  - W(X) equals B(X) (only production changed it): S(X) equals P(X), a deletion included;
+  - W(X) and P(X) both differ from B(X): S(X) equals `git merge-file -p` of W, B, P with no conflict, or, when X matches the repo fact `sync_union`, `git merge-file --union -p`;
+  - anything else (a hand edit, a path only the working branch changed, a binary changed on both sides): not a sync step.
+
+### B. The sync chain
+
+G = the commit of the last finished green record (a full run or a green re-run). T = the tip of the working branch. G is an ancestor of T, and every commit on the first-parent line from T down to G (G excluded) is a sync step. The changed files are `git diff --no-renames --name-status G T`.
+
+### C. Production docs only: no run
+
+Docs only: every changed file is a `.md` file outside a test folder (`tests/`, `test/`, `__tests__/`, `__mocks__/`, `__snapshots__/`, `fixtures/`). Its plan:
+- the tests the RELATED TESTS picker (`agent_level.related_tests`) names for those files;
+- every guard test (`guard_tests`) and every tree-scanning test (scan marks, as `--rerun`) whose source holds the text `.md`.
+
+An empty plan: `agent-nightly.sh --release-ok` accepts T on G's green run, nothing runs, nothing is written. Its line: `NIGHTLY: release ok: green on <G7>; since then only production docs no test reads (<first 3 files> + <n> more)`.
+
+A plan that is not empty: as D, the re-run of those files.
+
+### D. Production code: the sync re-run
+
+`agent-nightly.sh --rerun` also starts on a green base G when B holds and C does not accept. Planned files, sorted, each once:
+- (a) the test files added or changed since G (`rerun_test_file`);
+- (b) the RELATED TESTS picker over every changed file, deleted ones included;
+- (c) `guard_tests`;
+- (d) every tree-scanning test file at T (scan marks).
+
+Full run needed (`NIGHTLY: full run needed: <reason>`, exit 1, nothing starts) when:
+- a changed file is `agent_repo.conf`, matches `test_config`, or is a dependency, lockfile, CI or test-config file (the picker's `deps` or `ci` kind: the MODULE TESTS all-modules trigger);
+- a planned file is in `all_skip_ok`; `rerun_cmd` and `related_cmd` are both unset; `AGENT_NIGHTLY_CMD` is set (as `--rerun` today);
+- a changed code file gets no test at all from (a)-(d) (the reason names it).
+
+The run, its placement, its lock, its monitor and its `rerun` weight key: as `--rerun` today. The record: `kind: rerun`, `trigger: sync`, `base` G, `base_failed` [], `base_finished`, `tests`, `why` = `production merged in since the green run on <G7>: <first 5 files> + <n> more`.
+
+Readers:
+- `--release-ok` takes a green sync re-run on T: `NIGHTLY: release ok: green on the commit released <T7> (sync re-run of <n> files after the green run on <G7>)`.
+- `--release-ok` refusing where D would start: fix text `run agent-nightly.sh --rerun (production merged in since the green run on <G7>)`.
+- A red sync re-run: fix text `--start` (the test-only re-run needs a red FULL run as its base).
+- `--status`: `(sync re-run of <n> files after the green run <G7>)`. `--due` counts full runs only, as today.
+
+### E. The publish and the sync
+
+- `agent-promote.sh` publish: when its sync merged production in, it no longer refuses outright. It asks `--release-ok` like any tip: C accepts → it publishes in the same call; D → refused with the `--rerun` fix text; else the `--start` fix text.
+- New optional repo fact `sync_union` (agent_repo.conf, globs, default empty). A sync conflict (`--sync` or the publish's sync) where every conflicted path matches `sync_union` and is text: each is resolved with `git merge-file --union` (in each conflicting hunk the working branch's lines first, then production's), the merge is committed with git's default message and pushed. Line: `sync: <production> merged into <working> (<short>; union of <files>)`.
+- Any other conflicted path, or a binary one: as today (merge aborted, nothing pushed, `sync waits`).
+
+## Accepted limits (inside the owner's words: no new full run each time production moves)
+
+- Production code that breaks the batch through a module no planned test names (an indirect import) is found by the next full run (the next batch run or the nightly), not before the publish.
+- A docs file read by a test that neither names it nor holds `.md` (a scan reading every file) is not re-run.
+- A sync merge resolved by hand (other than the sync's own union) needs the full run.
+- A red full run, then a sync: the full run.
+- The MODULE TESTS group commands (`group.<module>`) do not run in the sync re-run; a dependency, lockfile, CI or test-config change needs the full run.
+
+## Examples (EXAMPLES TEST)
+
+1. Green full run on G. Production adds lines to docs/AUTO_SYNC_LOG.md, the sync merges it cleanly, no test names it → `--release-ok` exit 0 with the docs line; the publish pushes in the same call.
+2. As 1, but a test file holds the string `docs/AUTO_SYNC_LOG.md` → `--release-ok` refuses with the `--rerun` fix text; `--rerun` plans that test.
+3. As 1, but a guard test holds `.md` → `--rerun` plans that guard test.
+4. Production changes src/a.py; tests/test_a.py imports it → `--rerun` plans tests/test_a.py, the guard tests and the tree-scanning tests; green → `--release-ok` exit 0 with the sync re-run line.
+5. Production changes src/a.py and the working branch changed src/a.py elsewhere; the clean merge-file result equals S → a sync step; the picker's tests run.
+6. The sync merge holds a hand edit in src/b.py (the merge-file result differs, or only the working branch changed it) → full run needed, the reason names the merge and src/b.py.
+7. Production changes package.json, a lockfile, CI config or agent_repo.conf → full run needed.
+8. A plain commit (not a merge) on the working branch after G → full run needed.
+9. A merge whose second parent is not reachable from `origin/<production>` → full run needed.
+10. Two merge bases (a criss-cross merge) → full run needed.
+11. Two syncs after G (docs, then code) → one `--rerun` plans for every file changed since G.
+12. The last record is a red full run, then a sync → full run needed.
+13. A red sync re-run → `--release-ok` fix text `--start`.
+14. A .md file under tests/fixtures/ changed by production → not docs only, it goes to D.
+15. `sync_union=PROJECT_STATUS.md`, a sync conflict only in PROJECT_STATUS.md → both sides' lines kept (working first), committed, pushed; that merge passes A.
+16. Conflicts in PROJECT_STATUS.md and src/x.py → merge aborted, `sync waits`, nothing pushed (as today).
+17. `sync_union` empty or missing → any conflict as today.
+18. A production change to a code file that no test names, with no guard or scan-marked test → full run needed, the reason names the file.
+
+## Rule text
+
+rules/branches.md, R8:
+- Replace "Other people publish ... and the full suite runs on that result" by:
+  - Other people publish to the production branch meanwhile: it is merged into the working branch at the start of a batch and again before a publish (`agent-promote.sh --sync`)
+  - After a sync the publish needs no new full run: production docs no test reads → no run; production code → `agent-nightly.sh --rerun` (its tests, the related tests of what it brought, guard and tree-scanning tests); a hand-edited merge, a config or dependency change → the full run
+  - A sync conflict only in files of the repo fact `sync_union` keeps both sides' lines (working branch first); any other conflict: the sync waits
+- "A release needs a green full run on the tip ..." also names: a green re-run on the tip, or the green run before syncs that brought only docs no test reads.
+
+rules/map.md: the sync re-run in the `agent-nightly.sh --rerun` line; `sync_union` with the repo facts. skills/merge/SKILL.md: the publish step follows `--release-ok`'s fix text.
+
+## v4-plus contract
+
+- Plugin version: 0.53.0 (this repo's next release).
+- agent_repo.conf: add `sync_union=PROJECT_STATUS.md,docs/AUTO_SYNC_LOG.md` (their own list of files where keeping both sides is right). `related_cmd`, `rerun_cmd`, `guard_tests`, `related_not_run`: as set for fullrun-testonly-rerun. Nothing else.
