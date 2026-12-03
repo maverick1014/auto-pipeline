@@ -292,5 +292,149 @@ class Example7Skills(unittest.TestCase):
         self.assertIn("store_play_dev_id", s)
 
 
+class FakeOrca(Work):
+    """A PATH with an orca that always fails, and a stub opener that records every call."""
+
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.dir, "fakebin")
+        os.makedirs(self.bin)
+        orca = os.path.join(self.bin, "orca")
+        with open(orca, "w") as fh:
+            fh.write("#!/bin/sh\nexit 1\n")
+        os.chmod(orca, 0o755)
+        self.stub = os.path.join(self.dir, "opened")
+        self.opener = os.path.join(self.dir, "opener.sh")
+        with open(self.opener, "w") as fh:
+            fh.write("#!/bin/sh\necho \"$1\" >> %s\n" % self.stub)
+        os.chmod(self.opener, 0o755)
+        self.aab = os.path.join(self.dir, "x.aab")
+        with open(self.aab, "w") as fh:
+            fh.write("x")
+
+    def play(self, args, env=None):
+        e = {"PATH": self.bin + os.pathsep + os.environ["PATH"], "STORE_OPEN_CMD": self.opener}
+        e.update(env or {})
+        return self.run_script([PLAY] + args, e)
+
+
+class FixB1OwnerGuard(FakeOrca):
+    def test_alpha_beta_production_refused_without_owner_word(self):
+        self.write_conf(PLAY_FACTS)
+        for track in ("alpha", "beta", "production"):
+            r = self.play([self.aab, track])
+            self.assertEqual(r.returncode, 1, track)
+            self.assertIn("PLAY_OWNER_OK", r.stdout + r.stderr, track)
+        self.assertFalse(os.path.exists(self.stub))
+
+    def test_internal_is_not_refused_by_the_guard(self):
+        self.write_conf(PLAY_FACTS)
+        r = self.play([self.aab, "internal"])
+        self.assertNotIn("PLAY_OWNER_OK", r.stdout + r.stderr)
+        self.assertIn("Orca", r.stdout + r.stderr)   # it got as far as the orca preflight
+        self.assertFalse(os.path.exists(self.stub))
+
+    def test_owner_word_lets_the_guard_pass(self):
+        self.write_conf(PLAY_FACTS)
+        for track in ("alpha", "beta", "production"):
+            r = self.play([self.aab, track], {"PLAY_OWNER_OK": "1"})
+            self.assertNotIn("PLAY_OWNER_OK", r.stdout + r.stderr, track)
+
+    def test_staging_is_not_refused(self):
+        self.write_conf(PLAY_FACTS)
+        r = self.play([self.aab, "production"], {"PLAY_PUBLISH": "0"})
+        self.assertNotIn("PLAY_OWNER_OK", r.stdout + r.stderr)
+
+
+class FixS3PlayArguments(FakeOrca):
+    def test_unknown_flag_refused(self):
+        self.write_conf(PLAY_FACTS)
+        r = self.play(["--dry-runn", self.aab])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--dry-runn", r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.stub))
+
+    def test_missing_notes_file_refused_before_anything_opens(self):
+        self.write_conf(PLAY_FACTS)
+        r = self.play([self.aab, "internal", os.path.join(self.dir, "none.txt")])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("none.txt", r.stdout + r.stderr)
+        self.assertNotIn("Orca", r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.stub))
+
+    def test_notes_with_no_listing_language_refused(self):
+        self.write_conf(PLAY_FACTS)
+        notes = os.path.join(self.dir, "n.txt")
+        with open(notes, "w") as fh:
+            fh.write("<id-ID>x</id-ID>\n")
+        for extra in ([], ["--dry-run"]):
+            r = self.play(extra + [self.aab, "internal", notes])
+            self.assertEqual(r.returncode, 1)
+            self.assertNotIn("Orca", r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(self.stub))
+
+
+class FixS6EmptyFact(Work):
+    def test_empty_value_counts_as_missing(self):
+        facts = dict(PLAY_FACTS)
+        facts["store_play_dev_id"] = ""
+        self.write_conf(facts)
+        r = self.run_script([PLAY, "--dry-run", "x.aab"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("store_play_dev_id", r.stdout + r.stderr)
+
+
+def fake_ipa(path, bundle, short, build):
+    import plistlib
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("Payload/App.app/Info.plist", plistlib.dumps(
+            {"CFBundleIdentifier": bundle, "CFBundleShortVersionString": short, "CFBundleVersion": build}))
+
+
+class FixIos(Work):
+    def test_version_and_build_come_from_the_ipa(self):
+        self.write_conf(IOS_FACTS)
+        d = os.path.join(self.dir, "build", "ios", "ipa")
+        os.makedirs(d)
+        fake_ipa(os.path.join(d, "a.ipa"), "com.example.app", "4.5.6", "77")
+        r = self.run_script([IOS, "--dry-run"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertRegex(r.stdout, r"4\.5\.6")
+        self.assertRegex(r.stdout, r"build 77")
+
+    def test_other_bundle_id_refused(self):
+        self.write_conf(IOS_FACTS)
+        d = os.path.join(self.dir, "build", "ios", "ipa")
+        os.makedirs(d)
+        fake_ipa(os.path.join(d, "a.ipa"), "com.other.app", "1.0.0", "1")
+        r = self.run_script([IOS, "--dry-run"])
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("com.other.app", r.stdout + r.stderr)
+
+    def test_build_dry_run_without_ipa_shows_build_line(self):
+        self.write_conf(IOS_FACTS, "store_build_args = --dart-define=A=b\n")
+        r = self.run_script([IOS, "--build", "--dry-run"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("flutter build ipa", r.stdout)
+        self.assertIn("--dart-define=A=b", r.stdout)
+
+
+class FixSkillText(unittest.TestCase):
+    def read(self, p):
+        with open(p) as fh:
+            return fh.read()
+
+    def test_play_skill_gates_and_dry_run(self):
+        play = self.read(SKILLS[0])
+        for w in ("PLAY_OWNER_OK", "--dry-run", "alpha, beta and production", "burns", "Add from library",
+                  "last guard", "release name", "500", "licence"):
+            self.assertIn(w, play, w)
+
+    def test_ios_skill_lessons(self):
+        ios = self.read(SKILLS[1])
+        for w in ("Sending analysis", "empty draft", "500", "licence", "--dry-run"):
+            self.assertIn(w, ios, w)
+
+
 if __name__ == "__main__":
     unittest.main()
