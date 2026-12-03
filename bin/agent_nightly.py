@@ -2215,6 +2215,151 @@ def start_fix(root, st):
     return "run %s/agent-nightly.sh --start" % HERE
 
 
+# ------------------------------------------------------------------ clean merges of production (release-sync-rerun)
+# Requirement: requirements/release-sync-rerun.md, "Owner rule after the outcome". Since the last green record G the tip
+# needs no run when every first-parent commit down to G is a version-only plugin.json bump or a clean sync step.
+
+REGULAR_MODES = ("100644", "100755")
+
+
+def tree_entries(root, commit, paths):
+    """{path: (mode, blob)} of PATHS at COMMIT (a missing path is not in it), or None when git failed."""
+    found = {}
+    for i in range(0, len(paths), 100):
+        raw = git_raw(root, "--literal-pathspecs", "ls-tree", "-r", "-z", commit, "--", *paths[i:i + 100])
+        if raw is None:
+            return None
+        for item in raw.split("\0"):
+            if item:
+                meta, _, path = item.partition("\t")
+                parts = meta.split()
+                if len(parts) == 3:
+                    found[path] = (parts[0], parts[2])
+    return found
+
+
+def blob_bytes(root, sha):
+    try:
+        res = subprocess.run(["git", "-C", root, "cat-file", "blob", sha], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return res.stdout if res.returncode == 0 else None
+
+
+def merged_bytes(root, mine, base, theirs, union):
+    """git merge-file -p (--union) of three blobs: the bytes of a clean result, else None (a binary file included)."""
+    texts = [blob_bytes(root, sha) if sha else b"" for sha in (mine, base, theirs)]
+    if any(t is None or b"\0" in t[:8192] for t in texts):
+        return None
+    tmp = tempfile.mkdtemp(prefix="sync_step_")
+    try:
+        names = []
+        for n, text in zip("mbt", texts):
+            names.append(os.path.join(tmp, n))
+            with open(names[-1], "wb") as fh:
+                fh.write(text)
+        cmd = ["git", "merge-file", "-p"] + (["--union"] if union else []) + names
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return res.stdout if res.returncode == 0 else None
+
+
+def sync_union_globs(body):
+    import agent_level
+    values = conf_lines(body, "sync_union")
+    return [g for g in agent_level.split_globs(values[-1]) if g] if values else []
+
+
+def beyond_clean(short, path):
+    return "merge %s changed %s beyond a clean merge (a conflict outside documents)" % (short, path)
+
+
+def sync_step(root, s, prod):
+    """(True, "") when commit S is a clean sync step, else (False, why). A document (agent_level.TEXT_EXT) or a path of
+    the repo fact sync_union passes with any content; every other path must be what a clean merge gives."""
+    import agent_level
+    short = s[:7]
+    parents = git(root, "rev-list", "--parents", "-n", "1", s).split()[1:]
+    if len(parents) != 2:
+        return False, "commit %s is not a merge of production (a commit of its own after the green run)" % short
+    w, p = parents
+    if not is_ancestor(root, p, "refs/remotes/origin/" + prod):
+        return False, "merge %s: its second parent %s is not in origin/%s" % (short, p[:7], prod)
+    bases = git(root, "merge-base", "--all", w, p).split()
+    if len(bases) != 1:
+        return False, "merge %s has %d merge bases (a criss-cross merge)" % (short, len(bases))
+    diff = name_status(root, w, s)
+    prod_diff = name_status(root, bases[0], p)
+    if diff is None or prod_diff is None:
+        return False, "git could not list the changes of merge %s" % short
+    paths = sorted(set(path for _, path in diff) | set(path for _, path in prod_diff))
+    if not paths:
+        return True, ""
+    ents = [tree_entries(root, c, paths) for c in (w, bases[0], p, s)]
+    if any(e is None for e in ents):
+        return False, "git could not read the files of merge %s" % short
+    union = sync_union_globs(git(root, "show", "%s:agent_repo.conf" % w))
+    for path in paths:
+        if agent_level.ext_of(path) in agent_level.TEXT_EXT or agent_level.first_glob(union, path) is not None:
+            continue
+        wv, bv, pv, sv = [e.get(path) for e in ents]
+        if wv == bv:
+            ok = sv == pv                       # only production changed it (a deletion included)
+        elif pv == bv or wv == pv:
+            ok = sv == wv                       # only the working branch changed it, or both the same way
+        else:
+            ok = bool(wv and pv and sv and wv[0] == pv[0] == sv[0] and wv[0] in REGULAR_MODES
+                      and (not bv or bv[0] in REGULAR_MODES))
+            if ok:
+                want = merged_bytes(root, wv[1], bv[1] if bv else "", pv[1], False)
+                ok = want is not None and want == blob_bytes(root, sv[1])
+        if not ok:
+            return False, beyond_clean(short, path)
+    return True, ""
+
+
+def is_version_bump(root, c):
+    """True when commit C only changes the version value of .claude-plugin/plugin.json (a chain step)."""
+    parents = git(root, "rev-list", "--parents", "-n", "1", c).split()[1:]
+    return (len(parents) == 1 and git(root, "diff", "--name-only", c + "^", c).splitlines() == [PLUGIN_JSON]
+            and version_only(root, c + "^", c))
+
+
+def sync_chain(root, g, t, prod):
+    """(number of merges, "") when every first-parent commit from T down to G (G excluded) is a version-only bump or a
+    clean sync step, else (None, why)."""
+    if g == t:
+        return None, "nothing changed since the green run on %s" % g[:7]
+    if not is_ancestor(root, g, t):
+        return None, "the green run's commit %s is not an ancestor of the tip %s" % (g[:7], t[:7])
+    commits = git(root, "rev-list", "--first-parent", "%s..%s" % (g, t)).split()
+    if not commits or git(root, "rev-parse", "%s^" % commits[-1]) != g:
+        return None, "the green run on %s is not on the first-parent line of the tip %s" % (g[:7], t[:7])
+    merges = 0
+    for c in reversed(commits):
+        if is_version_bump(root, c):
+            continue
+        ok, why = sync_step(root, c, prod)
+        if not ok:
+            return None, why
+        merges += 1
+    return merges, ""
+
+
+def clean_merges_line(root, g, tip):
+    """(line, "") when TIP needs no run after the green record on G, else (None, why)."""
+    merges, why = sync_chain(root, g, tip, production_branch(root))
+    if merges is None:
+        return None, why
+    diff = name_status(root, g, tip)
+    return "NIGHTLY: release ok: green on %s; since then only clean merges of production (%d merges, %d files)" % (
+        g[:7], merges, len(diff or [])), ""
+
+
 def release_ok(cwd):
     root, gitdir = main_root(cwd), common_dir(cwd)
     accept = released_commits(root)
@@ -2232,6 +2377,17 @@ def release_ok(cwd):
         print("NIGHTLY: release not ok: no finished nightly; %s" % fix)
         return 1
     if st.get("commit") not in accept:
+        if st.get("result") == "green" and not st.get("override"):
+            try:
+                line, why = clean_merges_line(root, st.get("commit") or "", accept[0])
+            except Exception:
+                line, why = None, ""
+            if line:
+                print(line)
+                return 0
+            if "beyond a clean merge" in why:
+                print("NIGHTLY: release not ok: %s: run %s/agent-nightly.sh --start" % (why, HERE))
+                return 1
         print("NIGHTLY: release not ok: the last nightly ran on %s, the commit released is %s; %s"
               % (str(st.get("commit"))[:7], target[:7], fix))
         return 1

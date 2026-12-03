@@ -316,8 +316,25 @@ class TestPromote(PromoteCase):
         self.git("push", "-q", "origin", "hot:main")
         self.git("switch", "-q", self.wb)
         r = self.promote()
+        # release-sync-rerun (owner rule): the sync merges production in cleanly; the publish asks --release-ok, which
+        # accepts clean merges of production since the green run, and publishes in the same call
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("sync: main merged into", r.stdout)
+        self.git("fetch", "-q", "origin")
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.git("rev-parse", self.wb))
+
+    def test_production_not_merged_back_with_a_code_conflict_waits(self):
+        self.green()
+        self.git("switch", "-q", "-c", "hot", "main")
+        self.put("src/a.py", "x = 3\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "a fix on production in the file the working branch changed too")
+        self.git("push", "-q", "origin", "hot:main")
+        self.git("switch", "-q", self.wb)
+        r = self.promote()
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("merge production back into the working branch first", r.stdout + r.stderr)
+        self.assertIn("sync waits", r.stdout)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.git("rev-parse", self.wb))
 
     def test_production_branch_from_the_repo_file(self):
         self.git("push", "-q", "origin", "main:refs/heads/prod")
@@ -442,7 +459,7 @@ class TestSync(PromoteCase):
         self.production_moves()
         self.green()                                   # green on the old tip: after the sync it is not the tip
         r = self.promote()
-        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(r.returncode, 0, r.stdout)     # release-sync-rerun: the clean merge needs no new run
         self.assertIn("sync: main merged into %s" % self.wb, r.stdout)
 
 

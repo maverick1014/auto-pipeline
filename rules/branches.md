@@ -16,6 +16,7 @@ R8 (branches, the net, release)
 - The watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
 - The repo fact `nightly_auto` (agent_repo.conf): `on` (default) or `off` (no automatic nightly; `--start` and `--release-ok` unchanged)
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
+- A release also takes a green re-run on the tip, or the green run before clean merges of production
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
 - The connected machine is the person's setting "Load: Full run machine" (an Orca environment name); it is never written into a repo file
@@ -31,7 +32,9 @@ R8 (branches, the net, release)
 - The working branch is per person (<name> = the git user name in lower case, only letters, digits and "-"): worked out once per clone and stored, pushed to origin
 - A task manager or deputy on another machine never derives it again (git user names differ between machines); every brief names the branch
 - It belongs to that person: the sweep never deletes it, nobody else merges into it
-- Other people publish to the production branch meanwhile: it is merged into the working branch at the start of a batch and again before a publish (`agent-promote.sh --sync`), and the full suite runs on that result
+- Other people publish to the production branch meanwhile: it is merged into the working branch at the start of a batch and again before a publish (`agent-promote.sh --sync`)
+- After a sync the publish needs no new full run when every merge of production since the green run is clean (no conflict outside documents); a conflict resolved by hand in any other file -> the full run
+- A sync conflict only in files of the repo fact `sync_union` keeps both sides' lines (working branch first); any other conflict: the sync waits
 - Batches: tasks given together merge into the working branch; when the last one of the batch is merged, ONE full suite runs on the working branch (`agent-nightly.sh --start`)
 - A red batch run goes to a new fixer agent, never back to the builder
 - The fixer is a normal task: todo add first, a brief with target, base and both branches, its own PR REVIEW and gate; then `agent-nightly.sh --start` again
