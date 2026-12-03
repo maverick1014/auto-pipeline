@@ -158,3 +158,41 @@ Kept, because no review round after their fix found a break in them:
 Changed: any changed file that is not such a doc (code, tests, a `.md` inside a test folder, config, anything) → `NIGHTLY: full run needed: production brought <path>, not only docs (only production docs skip the full run)`; the fix text is `--start`. The code-path helpers that become unused are removed. The D examples (4, 5, 11 code part, 14, 18, 20-30 code cases) assert that refusal instead; none is deleted.
 
 Rule text: "production code -> `agent-nightly.sh --rerun`" becomes "production code or any other file -> the full run"; the sync re-run line names only the tests that read production docs.
+
+## Owner rule after the outcome (2026-12-03; replaces C and D)
+
+Owner words (typed 2026-12-03 in this repo's main manager session): "hermm for this result i not satisfy ya. what i want is when the PR merged to main, exmaple i doing a quick agent for uI fixing, it will also affect the progrmaming code right, then this case i still need to rerun. actually is not needed ya. actually the cases is when both parties is done the testing, then when merging no conflict then can just merge only ya. it is very less possibility caused error. except it have conflict, but if it have conflict with others than document file, then it should have the riskchnaged the same logic. else just pass it will do"
+
+The rule:
+- Both sides tested: the working branch by the last green record G (a full run, or a green re-run); production by its own checks (every commit on the production branch counts as tested; default, logged).
+- `--release-ok` accepts the tip T with no run when every first-parent commit from T down to G is a version-only `.claude-plugin/plugin.json` bump or a clean sync step. Line: `NIGHTLY: release ok: green on <G7>; since then only clean merges of production (<n> merges, <m> files)`.
+- A clean sync step: a merge commit S, first parent W, second parent P reachable from `origin/<production>`, one merge base B; for every path X in `git diff --no-renames W S` and `git diff --no-renames B P`:
+  - X is a document (`agent_level.TEXT_EXT`: .md .markdown .txt .rst .adoc) or matches `sync_union`: any content passes (a conflict there, resolved by hand or by union, is fine);
+  - otherwise: W(X)==B(X) → S(X)==P(X); P(X)==B(X) or W(X)==P(X) → S(X)==W(X); both changed → S(X) equals the clean `git merge-file` result of W, B, P (no conflict, regular file modes on all sides).
+  - Anything else is a conflict resolved by hand or a hand edit in a non-document file → refused: `NIGHTLY: release not ok: merge <S7> changed <path> beyond a clean merge (a conflict outside documents): run agent-nightly.sh --start`.
+- Production code, tests, config, dependencies and lockfiles that merge cleanly all pass with no run (owner: "very less possibility caused error").
+- Removed: the C and D plans (sync_plan's plans, name_hits, runner_closure, command_words, need_full_file, package_json_changed, pick_related, the sync re-run and its record/readers). `--rerun` stays the test-only re-run after a red full run, unchanged.
+- Kept: E (the publish asks `--release-ok` right after its own sync, so a clean sync publishes in the same call; `sync_union` conflicts kept on both sides with `--no-verify`), S4, the version-only chain step.
+- Accepted limit (owner): production code that breaks the working branch without a text conflict (a renamed function, a changed dependency or lockfile, a schema change) is found by the next full run (the next batch run or the nightly), not before the publish.
+
+Rule text, rules/branches.md R8: replace the sync bullets by
+- After a sync the publish needs no new full run when every merge of production since the green run is clean (no conflict outside documents); a conflict resolved by hand in any other file -> the full run
+- A sync conflict only in files of the repo fact `sync_union` keeps both sides' lines (working branch first); any other conflict: the sync waits
+and "A release also takes ..." names: a green re-run on the tip, or the green run before clean merges of production.
+
+Examples (EXAMPLES TEST; they replace examples 1-31, every old test file case is turned into one of these or kept as a twin, none deleted without one):
+1. Production merges a UI fix (src/Button.tsx, src/Button.test.tsx), the sync is clean → `--release-ok` exit 0 with the clean-merge line; the publish pushes in the same call.
+2. Production changes package.json and the lockfile, clean → release ok (owner's limit).
+3. Both sides changed src/x.ts in different places, git merges it cleanly → release ok.
+4. A conflict in src/x.ts resolved by hand → refused, names the merge and src/x.ts.
+5. A conflict only in PROJECT_STATUS.md resolved by hand, no sync_union → release ok.
+6. sync_union=PROJECT_STATUS.md: the sync resolves its conflict by union, commits and pushes → release ok.
+7. A hand edit in src/y.ts that neither side made (an evil merge) → refused.
+8. A `-s ours` merge that drops production's change to src/z.ts → refused.
+9. A plain commit on the working branch after G → refused (as today: `--start`).
+10. A merge whose second parent is not in origin/<production>, or two merge bases → refused.
+11. A version-only plugin.json bump between G and the sync → release ok.
+12. A green test-only re-run, then a clean sync → release ok.
+13. The last record is red → as today (`--rerun` for a test-only fix, else `--start`).
+14. A .txt document changed on both sides and resolved by hand → release ok; a binary file changed on both sides → refused.
+15. Two clean syncs after G → release ok, n = 2.
