@@ -109,3 +109,23 @@ rules/map.md: the sync re-run in the `agent-nightly.sh --rerun` line; `sync_unio
 
 - Plugin version: 0.53.0 (this repo's next release).
 - agent_repo.conf: add `sync_union=PROJECT_STATUS.md,docs/AUTO_SYNC_LOG.md` (their own list of files where keeping both sides is right). `related_cmd`, `rerun_cmd`, `guard_tests`, `related_not_run`: as set for fullrun-testonly-rerun. Nothing else.
+
+## Decisions after CORE REVIEW 1 (main manager, 2026-12-03, at be4040e)
+
+Each break is closed by planning more or by the full run; no accepted limit is widened, so no owner question.
+- B1 (a test that reads a changed .md by its name parts is never planned): for every changed file (docs and code), plan every test file at T whose source holds its path, its base name, or its stem of 4 or more characters (`git grep -l -F` on T, as (d) of the test-only re-run). For a docs-only sync this list joins the C plan; an empty C plan still means no run.
+- B2 (test config and runners count as code): full run needed for a changed file that is
+  - named in `full_cmd`, `full_setup_cmd`, `rerun_cmd` or `related_cmd` at G or T (any word of the command that is a path in the repo);
+  - `package.json` with any change other than its `version` value;
+  - a file whose name holds `setup` (as `rerun_test_file`);
+  - `tsconfig*.json`, `jsconfig*.json`, `babel.config.*`, `.babelrc*`, `.swcrc`, `vite.config.*`, `vitest.workspace.*`, `webpack.config.*`, `turbo.json`, `nx.json`, `pnpm-workspace.yaml`, `pyproject.toml`, `setup.cfg`, `Makefile`, `.env*`;
+  - a file inside a test folder (`tests/`, `test/`, `__tests__/`, `__mocks__/`, `__snapshots__/`, `fixtures/`) that is not a test file by `rerun_test_file` (a helper, fixture or snapshot).
+- B3 (a short-named module is not found): full run needed for a changed code file whose stem is shorter than 4 characters or is `index`, `__init__`, `main` or `mod` (an import names its folder, or a name too short to search).
+- Schema and migrations (reviewer question 2): full run needed for a changed `.sql` or `.prisma` file or any file inside a folder named `migrations` or `migration`.
+- S1: every git-only refusal (`related_cmd`/`rerun_cmd` unset, `all_skip_ok` of the files known before the picker) comes before `pick_related`.
+- S2: `union_resolve` commits with `--no-verify` (a merge commit runs no pre-commit hook either).
+- S3: `release_ok` never names `--rerun` while `AGENT_NIGHTLY_CMD` is set (`--start` text, as `rerun_plan`).
+- S4: A also checks every path production changed (`git diff --no-renames B P`): where W(X) equals B(X), S(X) must equal P(X). A `-s ours` merge or a dropped production change is not a sync step.
+- S5: before it makes its worktree, `pick_related` removes a left `_plan_<pid>` scratch tree whose process is gone (and `git worktree prune`).
+- Reviewer note 3: a commit whose only change is a version-only `.claude-plugin/plugin.json` edit counts as a chain step in B (this repo's flow: full run, bump, publish with its sync).
+- Examples 19-26 (EXAMPLES TEST): 19 B1 P1 (stem in a joined path) and P4 (base name in a path split in parts); 20 B2 `scripts/full.sh` named in `full_cmd`; 21 B2 package.json `scripts` change, and a `version`-only change that stays allowed; 22 B2 `src/setupTests.ts`, `tsconfig.json`, `tests/helpers.py`; 23 B3 `src/db.py` and `src/index.ts`; 24 `db/migrations/001.sql`; 25 S4 a `-s ours` merge; 26 a version-only bump between G and the sync.
