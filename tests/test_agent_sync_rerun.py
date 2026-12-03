@@ -1,8 +1,8 @@
-"""release-sync-rerun: a sync of production into the working branch needs no new full run.
+"""release-sync-rerun: clean merges of production into the working branch need no new full run.
 
-Requirement: requirements/release-sync-rerun.md (the 18 examples, named test_<n>_...). Real git repos with an origin
-and a production branch (main); the nightly runs for real (agent-nightly.sh), related_cmd records the files it got.
-Examples 1 (publish part), 15, 16 and 17 use the promote fixture (agent-promote.sh).
+Requirement: requirements/release-sync-rerun.md, "Owner rule after the outcome" (examples 1-15, named test_<n>_...).
+Real git repos with an origin and a production branch (main); the nightly runs for real (agent-nightly.sh).
+Examples 1 (publish part) and 6 use the promote fixture (agent-promote.sh).
 """
 
 import json
@@ -47,7 +47,9 @@ class SyncCase(NetCase):
         self.prepare()                    # on production: files both sides may change are there before the branch is cut
         self.commit({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST, "package.json": PKG,
                      "tests/fixtures/f.md": "f\n", "scripts/full.sh": FULL_SH, "qa/check_all.py": "import sys\n", "qa/pkgcheck.py": "import sys\n",
-                     "apps/x/package.json": '{"name": "x", "version": "1.0.0"}\n'}, "shared files")
+                     "apps/x/package.json": '{"name": "x", "version": "1.0.0"}\n',
+                     "PROJECT_STATUS.md": "head\nl1\nl2\nl3\n", "notes.txt": "n1\nn2\nn3\n",
+                     "a.bin": "base\0\n"}, "shared files")
         self.git("push", "-q", "origin", "main")
         self.git("checkout", "-q", "-b", "ap-main-t")
         self.git("config", "--local", "auto-pipeline.workingbranch", "ap-main-t")
@@ -111,155 +113,115 @@ class SyncCase(NetCase):
         self.git("merge", "-q", "--no-edit", "origin/main")
         return self.git("rev-parse", "HEAD")
 
-    def fix_text(self, g, what="--rerun"):
-        return "agent-nightly.sh " + what
-
     def release(self):
         return self.nightly("--release-ok")
 
-    def refused(self, part=""):
-        before = self.raw_status()
-        r = self.nightly("--rerun", "--wait")
-        lines = [l for l in r.stdout.splitlines() if l.startswith("NIGHTLY: full run needed: ")]
+    def not_ok(self, part):
+        """--release-ok refuses (exit 1): one `NIGHTLY: release not ok:` line holding PART and the --start fix."""
+        r = self.nightly("--release-ok")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertEqual(len(lines), 1, r.stdout)
-        self.assertIn(part, lines[0])
-        self.assertEqual(self.raw_status(), before)
-        self.assertEqual(self.ran(), [])
-        self.assertEqual(len(self.git("worktree", "list").splitlines()), 1, "no worktree is left")
-        return lines[0]
-
-    def rerun(self):
-        r = self.nightly("--rerun", "--wait")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        return self.status_file()
-
-    # ---- the examples
-    def test_1_production_docs_no_test_reads_need_no_run(self):
-        g = self.green_full()
-        self.prod({LOG: "a\nb\n"})
-        self.sync()
-        before = self.raw_status()
-        r = self.release()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertEqual(r.stdout.strip(), "NIGHTLY: release ok: green on %s; since then only production docs no test "
-                                           "reads (%s)" % (g[:7], LOG))
-        self.assertEqual(self.raw_status(), before, "nothing is written")
-        self.assertEqual(self.ran(), [])
-
-    def test_1b_more_than_three_docs_are_counted(self):
-        g = self.green_full()
-        self.prod({"docs/%s.md" % c: c for c in "abcde"})
-        self.sync()
-        r = self.release()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("(docs/a.md, docs/b.md, docs/c.md + 2 more)", r.stdout)
-
-    def test_2_a_test_that_holds_the_docs_path_gets_the_rerun(self):
-        g = self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST,
-                             "tests/test_log.py": PASSING + "\nPATH = '%s'\n" % LOG})
-        self.prod({LOG: "a\n"})
-        self.sync()
-        r = self.release()
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("agent-nightly.sh --rerun (production merged in since the green run on %s)" % g[:7], r.stdout)
-        st = self.rerun()
-        self.assertEqual((st["kind"], st["trigger"], st["result"], st["tests"]),
-                         ("rerun", "sync", "green", ["tests/test_log.py"]), st)
-        self.assertEqual(self.ran(), ["tests/test_log.py"])
-
-    def test_3_a_guard_test_that_holds_md_is_planned(self):
-        self.prepare(guard_tests="tests/test_g.py")
-        g = self.green_full({"tests/test_g.py": GUARD_TEST, "tests/test_alpha.py": ALPHA_TEST})
-        self.prod({LOG: "a\n"})
-        self.sync()
-        self.assertEqual(self.release().returncode, 1)
-        st = self.rerun()
-        self.assertEqual((st["tests"], st["base"], st["base_failed"]), (["tests/test_g.py"], g, []), st)
-
-    def test_3b_a_tree_scanning_test_that_holds_md_is_planned_and_one_without_is_not(self):
-        g = self.green_full({"tests/test_scan.py": SCAN_MD_TEST, "tests/test_scan2.py": SCAN_TEST})
-        self.prod({LOG: "a\n"})
-        self.sync()
-        st = self.rerun()
-        self.assertEqual(st["tests"], ["tests/test_scan.py"], st)
-
-    def test_4_production_code_runs_the_picker_guard_and_scan_tests(self):
-        self.prepare(guard_tests="tests/test_g.py")
-        g = self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST, "tests/test_g.py": PASSING,
-                             "tests/test_scan.py": SCAN_TEST})
-        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
-        self.sync()
-        self.assertIn("production brought src/alpha.py, not only docs (only production docs skip the full run)",
-                      self.refused("src/alpha.py"))
-        r = self.release()
-        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue(r.stdout.startswith("NIGHTLY: release not ok: "), r.stdout)
+        self.assertIn(part, r.stdout)
         self.assertIn("agent-nightly.sh --start", r.stdout)
         self.assertNotIn("--rerun", r.stdout)
+        self.assertEqual(self.ran(), [])
+        return r.stdout
 
-    def test_5_a_clean_merge_of_both_sides_is_a_sync_step(self):
-        alpha_wb = ALPHA.replace("line 1\n", "line 1 wb\n")
+    def ok(self, g, merges, files):
+        r = self.nightly("--release-ok")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.strip(), "NIGHTLY: release ok: green on %s; since then only clean merges of production "
+                                           "(%d merges, %d files)" % (g[:7], merges, files))
+        self.assertEqual(self.ran(), [], "nothing runs")
+
+    def hand_merge(self, files):
+        """Merge origin/main, whatever it says; FILES are written as the resolution (an evil merge when none conflicts)."""
+        subprocess.run(["git", "-C", self.repo.dir, "merge", "-q", "--no-commit", "--no-ff", "origin/main"],
+                       capture_output=True)
+        self.put(files)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "merge production by hand")
+        return self.git("rev-parse", "HEAD")
+
+
+    # ---- the examples
+    def test_1_a_clean_merge_of_production_code_and_tests_needs_no_run(self):
+        g = self.green_full()
+        self.prod({"src/Button.tsx": "export const B = 1\n", "src/Button.test.tsx": "test('b', () => {})\n"})
+        self.sync()
+        self.ok(g, 1, 2)
+
+    def test_2_package_json_and_the_lockfile_merge_cleanly_without_a_run(self):
+        g = self.green_full()
+        self.prod({"package.json": pkg(dependencies={"x": "1"}), "package-lock.json": "{}\n"})
+        self.sync()
+        self.ok(g, 1, 2)
+
+    def test_3_both_sides_changed_a_file_in_different_places_and_git_merges_it(self):
         self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST})
-        self.commit({"src/alpha.py": alpha_wb}, "wb edit")
+        self.commit({"src/alpha.py": ALPHA.replace("line 1\n", "line 1 wb\n")}, "wb edit")
         self.nightly("--start", "--wait")
+        g = self.status_file()["commit"]
         self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
         self.sync()
         self.assertEqual(self.git("show", "HEAD:src/alpha.py").count("wb"), 1)
-        self.assertIn("production brought src/alpha.py, not only docs", self.refused("src/alpha.py"))
+        self.ok(g, 1, 1)
 
-    def test_6_a_hand_edit_in_the_sync_merge_needs_the_full_run(self):
+    def conflict_on_alpha(self):
+        self.green_full()
+        self.commit({"src/alpha.py": ALPHA.replace("line 5\n", "line 5 wb\n")}, "wb edit")
+        self.nightly("--start", "--wait")
+        g = self.status_file()["commit"]
+        self.prod({"src/alpha.py": ALPHA.replace("line 5\n", "line 5 prod\n")})
+        return g
+
+    def test_4_a_conflict_in_code_resolved_by_hand_is_refused(self):
+        self.conflict_on_alpha()
+        merge = self.hand_merge({"src/alpha.py": ALPHA.replace("line 5\n", "line 5 both\n")})
+        out = self.not_ok("merge %s changed src/alpha.py beyond a clean merge (a conflict outside documents)" % merge[:7])
+        self.assertIn(": run ", out)
+
+    def test_5_a_conflict_only_in_a_document_resolved_by_hand_passes(self):
+        g = self.green_full()
+        self.commit({"PROJECT_STATUS.md": "head\nl1\nl2 wb\nl3\n"}, "wb status")
+        self.nightly("--start", "--wait")
+        g = self.status_file()["commit"]
+        self.prod({"PROJECT_STATUS.md": "head\nl1\nl2 prod\nl3\n"})
+        self.hand_merge({"PROJECT_STATUS.md": "head\nl1\nwhatever I like\nl3\n"})
+        self.ok(g, 1, 1)
+
+    def test_6_hand_edit_in_a_non_document_file_neither_side_made_is_refused(self):
         self.green_full()
         self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
-        self.git("merge", "-q", "--no-commit", "--no-ff", "origin/main")
-        self.put({"src/b.py": "by hand\n"})
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "merge production by hand")
-        merge = self.git("rev-parse", "HEAD")
-        line = self.refused("src/b.py")
-        self.assertIn(merge[:7], line)
+        merge = self.hand_merge({"src/y.ts": "by hand\n"})
+        self.not_ok("merge %s changed src/y.ts beyond a clean merge" % merge[:7])
 
-    def test_6b_a_changed_merge_result_and_a_path_only_the_working_branch_changed(self):
+    def test_6b_a_changed_merge_result_in_a_file_both_sides_changed_is_refused(self):
         self.green_full()
         self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
-        self.git("merge", "-q", "--no-commit", "--no-ff", "origin/main")
-        self.put({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod").replace("line 1\n", "line 1 hand\n")})
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "merge production by hand")
+        merge = self.hand_merge({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod").replace("line 1\n", "line 1 hand\n")})
+        self.not_ok("merge %s changed src/alpha.py beyond a clean merge" % merge[:7])
+
+    def test_7_an_evil_merge_in_a_new_file_is_refused(self):
+        self.green_full()
+        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
+        merge = self.hand_merge({"src/y.ts": "evil\n"})
+        self.not_ok("src/y.ts")
+
+    def test_8_a_merge_that_dropped_a_production_change_is_refused(self):
+        self.green_full()
+        self.prod({"src/z.ts": "z\n"})
+        self.git("merge", "-q", "-s", "ours", "--no-edit", "origin/main")
         merge = self.git("rev-parse", "HEAD")
-        line = self.refused("src/alpha.py")
-        self.assertIn(merge[:7], line)
+        self.not_ok("merge %s changed src/z.ts beyond a clean merge" % merge[:7])
 
-    def needs_full_run(self, path, body=None):
-        self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST, "package.json": PKG})
-        if body is None:
-            with open(os.path.join(self.repo.dir, path)) as fh:
-                body = fh.read() + "# production\n"
-        self.prod({path: body})
-        self.sync()
-        self.refused(path)
-        r = self.release()
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("--start", r.stdout)
-        self.assertNotIn("--rerun", r.stdout)
-
-    def test_7_a_lockfile_needs_the_full_run(self):
-        self.needs_full_run("package-lock.json", "{}\n")
-
-    def test_7b_ci_config_needs_the_full_run(self):
-        self.needs_full_run(".github/workflows/ci.yml", "on: push\n")
-
-    def test_7c_agent_repo_conf_needs_the_full_run(self):
-        self.needs_full_run("agent_repo.conf")
-
-    def test_7d_package_json_dependencies_need_the_full_run(self):
-        self.needs_full_run("package.json", pkg(dependencies={"x": "1"}))
-
-    def test_8_a_plain_commit_after_g_needs_the_full_run(self):
+    def test_9_a_plain_commit_after_g_is_refused(self):
         self.green_full()
         plain = self.commit({"docs/x.md": "hand\n"})
-        self.refused(plain[:7])
+        out = self.not_ok("the last nightly ran on")
+        self.assertIn(plain[:7], out)
 
-    def test_9_a_second_parent_not_reachable_from_production_needs_the_full_run(self):
+    def test_10_a_second_parent_not_in_production_is_refused(self):
         self.green_full()
         self.git("switch", "-q", "-c", "q", "origin/main")
         self.put({"docs/q.md": "q\n"})
@@ -267,298 +229,85 @@ class SyncCase(NetCase):
         self.git("commit", "-q", "-m", "not in production")
         self.git("switch", "-q", "ap-main-t")
         self.git("merge", "-q", "--no-edit", "q")
-        self.refused("origin/main")
+        self.not_ok("the last nightly ran on")
 
-    def test_10_two_merge_bases_need_the_full_run(self):
+    def test_10b_two_merge_bases_are_refused(self):
         self.commit({"wb-a.txt": "a\n"}, "a1")
         a1 = self.git("rev-parse", "HEAD")
         self.prod({"prod-b.txt": "b\n"})
-        self.git("merge", "-q", "--no-edit", "origin/main")                    # M1
+        self.git("merge", "-q", "--no-edit", "origin/main")
         self.git("switch", "-q", "-c", "pm", "origin/main")
-        self.git("merge", "-q", "--no-edit", a1)                               # M2 on production
+        self.git("merge", "-q", "--no-edit", a1)
         self.git("push", "-q", "origin", "HEAD:main")
         self.git("switch", "-q", "ap-main-t")
         self.green_full()
         self.git("merge", "-q", "--no-edit", "origin/main")
         self.assertEqual(len(self.git("merge-base", "--all", "HEAD^1", "HEAD^2").split()), 2)
-        self.refused("merge base")
+        self.not_ok("the last nightly ran on")
 
-    def test_11_two_syncs_after_g_need_one_rerun_for_every_file(self):
-        self.green_full()
-        self.prod({"docs/a.md": "a\n"})
-        self.sync()
-        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
-        self.sync()
-        self.assertIn("production brought src/alpha.py, not only docs", self.refused("src/alpha.py"))
-
-    def test_11b_two_syncs_after_g_docs_only_are_one_decision(self):
+    def test_11_a_version_only_bump_between_g_and_the_sync_is_a_chain_step(self):
         g = self.green_full()
-        self.prod({"docs/a.md": "a\n"})
+        self.commit({".claude-plugin/plugin.json": '{"name": "p", "version": "0.1.1"}\n'}, "bump")
+        self.prod({"src/new.py": "x = 1\n"})
         self.sync()
-        self.prod({"docs/b.md": "b\n"})
-        self.sync()
-        r = self.release()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("(docs/a.md, docs/b.md)", r.stdout)
+        self.ok(g, 1, 2)
 
-    def test_12_a_red_full_run_then_a_sync_needs_the_full_run(self):
+    def test_12_a_green_test_only_rerun_then_a_clean_sync_passes(self):
+        self.commit({"tests/test_red.py": "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_r(self):\n"
+                                           "        self.fail('red')\n"})
+        self.nightly("--start", "--wait")
+        self.assertEqual(self.status_file()["result"], "red")
+        self.commit({"tests/test_red.py": PASSING}, "fix the test")
+        r = self.nightly("--rerun", "--wait")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        st = self.status_file()
+        self.assertEqual((st["kind"], st["result"]), ("rerun", "green"), st)
+        self.ran_clear()
+        self.prod({"src/new.py": "x = 1\n"})
+        self.sync()
+        self.ok(st["commit"], 1, 1)
+
+    def ran_clear(self):
+        if os.path.exists(self.log):
+            os.remove(self.log)
+
+    def test_13_a_red_last_record_is_as_today(self):
         self.commit({"tests/test_red.py": "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_r(self):\n"
                                            "        self.fail('red')\n"})
         self.nightly("--start", "--wait")
         self.assertEqual(self.status_file()["result"], "red")
         self.prod({"docs/a.md": "a\n"})
         self.sync()
-        self.refused()
-        r = self.release()
+        r = self.nightly("--release-ok")
         self.assertEqual(r.returncode, 1)
         self.assertIn("agent-nightly.sh --start", r.stdout)
         self.assertNotIn("--rerun", r.stdout)
 
-    def test_13_a_red_sync_rerun_says_start(self):
-        reader = ("import unittest, os\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n"
-                  "        p = 'docs/notes.md'\n        if os.path.exists(p):\n"
-                  "            self.assertNotIn('BAD', open(p).read())\n")
-        self.prepare(related_cmd="python3 -m unittest {modules}")
-        self.green_full({"tests/test_notes.py": reader})
-        self.prod({"docs/notes.md": "BAD\n"})
-        self.sync()
-        st = self.rerun()
-        self.assertEqual((st["kind"], st["trigger"], st["result"]), ("rerun", "sync", "red"), st)
-        r = self.release()
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("agent-nightly.sh --start", r.stdout)
-        self.assertNotIn("--rerun", r.stdout)
-        again = self.nightly("--rerun", "--wait")
-        self.assertEqual(again.returncode, 1)
-        self.assertIn("NIGHTLY: full run needed: ", again.stdout)
-
-    def test_14_a_md_under_fixtures_is_not_docs_only(self):
-        self.prepare(guard_tests="tests/test_g.py")
-        self.green_full({"tests/test_g.py": PASSING})
-        self.prod({"tests/fixtures/f.md": "changed\n"})
-        self.sync()
-        self.assertIn("production brought tests/fixtures/f.md, not only docs", self.refused("tests/fixtures/f.md"))
-
-    def test_18_a_production_code_file_no_test_names_needs_the_full_run(self):
+    def test_14_a_text_document_changed_on_both_sides_passes_and_a_binary_does_not(self):
         self.green_full()
-        self.prod({"src/orphan.py": "x = 1\n"})
-        self.sync()
-        self.refused("src/orphan.py")
-        r = self.release()
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("--start", r.stdout)
+        self.commit({"notes.txt": "n1\nn2 wb\nn3\n"}, "wb notes")
+        self.nightly("--start", "--wait")
+        g = self.status_file()["commit"]
+        self.prod({"notes.txt": "n1\nn2 prod\nn3\n"})
+        self.hand_merge({"notes.txt": "n1\nboth\nn3\n"})
+        self.ok(g, 1, 1)
 
-
-    # ---- examples 19-26 (decisions after CORE REVIEW 1)
-    def test_19_a_test_that_builds_the_doc_path_or_holds_its_base_name_is_planned(self):
-        reader = ("import os, unittest\nNAMES = ['AUTO_SYNC_LOG']\n\n\nclass T(unittest.TestCase):\n"
-                  "    def test_no_secret(self):\n        for n in NAMES:\n"
-                  "            p = os.path.join('docs', n + '.md')\n            if os.path.exists(p):\n"
-                  "                self.assertNotIn('SECRET', open(p).read())\n")
-        self.green_full({"tests/test_docs.py": reader})
-        self.prod({LOG: "deploy 1\n"})
-        self.sync()
-        r = self.release()
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("--rerun", r.stdout)
-        self.assertEqual(self.rerun()["tests"], ["tests/test_docs.py"])
-
-    def test_19b_a_base_name_in_a_path_split_in_parts_is_planned(self):
-        reader = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.assertTrue(('skills', 'merge', 'SKILL.md'))\n"
-        self.green_full({"tests/test_skill.py": reader})
-        self.prod({"skills/merge/SKILL.md": "b\n"})
-        self.sync()
-        self.assertEqual(self.release().returncode, 1)
-        self.assertEqual(self.rerun()["tests"], ["tests/test_skill.py"])
-
-    def test_20_a_file_named_in_full_cmd_needs_the_full_run(self):
-        self.prepare(full_cmd="sh scripts/full.sh")
+    def test_14b_a_binary_file_changed_on_both_sides_is_refused(self):
         self.green_full()
-        self.prod({"scripts/full.sh": FULL_SH + "echo more\n"})
-        self.sync()
-        self.refused("scripts/full.sh")
-        r = self.release()
-        self.assertEqual(r.returncode, 1)
-        self.assertNotIn("--rerun", r.stdout)
+        self.commit({"a.bin": "wb\0\n"}, "wb bin")
+        self.nightly("--start", "--wait")
+        self.prod({"a.bin": "prod\0\n"})
+        merge = self.hand_merge({"a.bin": "wb\0\n"})
+        self.not_ok("merge %s changed a.bin beyond a clean merge" % merge[:7])
 
-    def test_21_package_json_other_than_its_version_needs_the_full_run(self):
-        self.green_full()
-        self.prod({"package.json": pkg(scripts={"x": "y"})})
-        self.sync()
-        self.refused("package.json")
-
-    def test_21b_a_version_only_package_json_change_stays_allowed(self):
-        self.prepare(guard_tests="tests/test_g.py")
-        self.green_full({"tests/test_g.py": PASSING})
-        self.prod({"package.json": pkg(version="1.0.1")})
-        self.sync()
-        self.assertIn("production brought package.json, not only docs", self.refused("package.json"))
-
-    def needs_full_new(self, path, body="x\n", files=None, why=""):
-        """Production brought a file that is no doc: the one refusal (a guard test exists, so it is not a plan issue)."""
-        self.prepare(guard_tests="tests/test_g.py")
-        self.green_full(files or {"tests/test_g.py": PASSING})
-        self.prod({path: body})
-        self.sync()
-        self.assertIn("production brought %s, not only docs (only production docs skip the full run)" % path,
-                      self.refused(path))
-        r = self.release()
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("--start", r.stdout)
-        self.assertNotIn("--rerun", r.stdout)
-
-    def test_22_test_config_runner_and_helper_files_need_the_full_run(self):
-        self.needs_full_new("src/setupTests.ts", why="setup file")
-
-    def test_22b_tsconfig_needs_the_full_run(self):
-        self.needs_full_new("tsconfig.json", "{}\n", why="config file")
-
-    def test_22c_a_helper_inside_tests_needs_the_full_run(self):
-        self.needs_full_new("tests/helpers.py", why="helper")
-
-    def test_22d_an_env_test_file_and_a_vite_config_need_the_full_run(self):
-        self.needs_full_new(".env.test", why="dotfile")
-
-    def test_22e_a_vite_config_needs_the_full_run(self):
-        self.needs_full_new("vite.config.ts", why="config file")
-
-    def test_23_a_short_or_index_stem_needs_the_full_run(self):
-        self.needs_full_new("src/db.py", "x = 1\n", why="too short")
-
-    def test_23b_index_needs_the_full_run(self):
-        self.needs_full_new("src/index.ts", "x\n", why="too short")
-
-    def test_24_schema_and_migration_files_need_the_full_run(self):
-        self.needs_full_new("db/migrations/001.sql", "select 1;\n", why="schema or migration")
-
-    def test_24b_a_prisma_file_needs_the_full_run(self):
-        self.needs_full_new("db/model.prisma", "model A {}\n", why="schema or migration")
-
-    def test_25_a_merge_that_dropped_a_production_change_is_no_sync_step(self):
-        self.green_full()
-        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
-        self.git("merge", "-q", "-s", "ours", "--no-edit", "origin/main")
-        merge = self.git("rev-parse", "HEAD")
-        self.assertIn(merge[:7], self.refused("src/alpha.py"))
-
-    def test_26_a_version_bump_between_g_and_the_sync_is_a_chain_step(self):
+    def test_15_two_clean_syncs_after_g_pass_with_n_2(self):
         g = self.green_full()
-        self.commit({".claude-plugin/plugin.json": '{"name": "p", "version": "0.1.1"}\n'}, "bump")
-        self.prod({LOG: "a\n"})
+        self.prod({"docs/a.md": "a\n"})
         self.sync()
-        r = self.release()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("only production docs no test reads (%s)" % LOG, r.stdout)
-
-    def test_s3_no_rerun_text_while_the_command_is_overridden(self):
-        self.green_full()
         self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
         self.sync()
-        r = self.nightly("--release-ok", env={"AGENT_NIGHTLY_CMD": "true"})
-        self.assertEqual(r.returncode, 1)
-        self.assertNotIn("--rerun", r.stdout)
+        self.ok(g, 2, 2)
 
-    def test_s1_a_refusal_made_before_the_picker_leaves_no_worktree_even_with_a_missing_related_cmd(self):
-        reader = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.assertTrue('docs/notes.md')\n"
-        self.prepare(related_cmd=None)
-        self.green_full({"tests/test_notes.py": reader})
-        self.prod({"docs/notes.md": "x\n"})
-        self.sync()
-        self.refused("related_cmd")
-
-    def test_s5_a_left_plan_tree_of_a_dead_process_is_removed(self):
-        import subprocess as sp
-        self.green_full()
-        self.prod({"rules/zz.md": "x\n"})
-        self.sync()
-        import hashlib, tempfile
-        key = hashlib.sha1(os.path.realpath(self.gitdir()).encode()).hexdigest()[:8]
-        stale = os.path.join(tempfile.gettempdir(), "agent_nightly_wt_plan_999999_%s" % key)
-        sp.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "--detach", stale, "HEAD"], check=True)
-        self.addCleanup(lambda: sp.run(["git", "-C", self.repo.dir, "worktree", "remove", "--force", stale],
-                                       capture_output=True))
-        self.rerun()                      # a rule doc needs the picker: the stale tree goes first
-        self.assertFalse(os.path.exists(stale))
-        self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
-
-    def test_27_a_short_doc_stem_plans_every_test_that_holds_md(self):
-        reader = ("import os, unittest\nNAMES = ['api']\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n"
-                  "        for n in NAMES:\n            p = os.path.join('docs', n + '.md')\n"
-                  "            if os.path.exists(p):\n                self.assertNotIn('SECRET', open(p).read())\n")
-        self.green_full({"tests/test_api.py": reader})
-        self.prod({"docs/api.md": "x\n"})
-        self.sync()
-        r = self.release()
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("--rerun", r.stdout)
-        self.assertEqual(self.rerun()["tests"], ["tests/test_api.py"])
-
-    def test_28_a_file_in_the_runner_closure_needs_the_full_run(self):
-        self.prepare(full_cmd="sh scripts/full.sh")
-        self.green_full()
-        self.prod({"scripts/steps/lint-step.sh": "echo lint\n"})
-        self.sync()
-        self.refused("scripts/steps/lint-step.sh")
-
-    def test_28b_a_file_named_inside_the_full_script_needs_the_full_run(self):
-        self.prepare(full_cmd="sh scripts/full.sh", guard_tests="tests/test_g.py")
-        self.green_full({"tests/test_g.py": PASSING})
-        self.prod({"qa/check_all.py": "import sys\nprint('more')\n"})
-        self.sync()
-        self.assertIn("not only docs", self.refused("qa/check_all.py"))
-
-    def test_28c_a_file_named_in_a_package_json_script_needs_the_full_run(self):
-        self.prepare(guard_tests="tests/test_g.py")
-        self.green_full({"tests/test_g.py": PASSING})
-        self.prod({"qa/pkgcheck.py": "import sys\nprint('more')\n"})
-        self.sync()
-        self.assertIn("not only docs", self.refused("qa/pkgcheck.py"))
-
-    def test_29_dotfiles_config_names_data_and_unknown_files_need_the_full_run(self):
-        self.needs_full_new(".eslintrc.json", "{}\n", why="dotfile")
-
-    def test_29b_eslint_config_js(self):
-        self.needs_full_new("eslint.config.js", "module.exports = []\n", why="config file")
-
-    def test_29c_jest_preset_js(self):
-        self.needs_full_new("jest.preset.js", "module.exports = {}\n", why="config file")
-
-    def test_29d_a_locale_json(self):
-        self.needs_full_new("locales/en.json", "{}\n", why="not code")
-
-    def test_29e_a_file_with_no_extension(self):
-        self.needs_full_new("Dockerfile", "FROM x\n", why="not code")
-
-    def test_30_alembic_versions(self):
-        self.needs_full_new("alembic/versions/0002_x.py", "x = 1\n", why="schema or migration")
-
-    def test_30b_a_migrate_folder(self):
-        self.needs_full_new("db/migrate/1_x.rb", "x\n", why="schema or migration")
-
-    def test_30c_a_schema_file(self):
-        self.needs_full_new("src/db/schema.ts", "x\n", why="schema or migration")
-
-    def test_31_a_doc_named_setup_stays_a_doc(self):
-        g = self.green_full()
-        self.prod({"docs/setup.md": "x\n"})
-        self.sync()
-        r = self.release()
-        self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn("only production docs no test reads (docs/setup.md)", r.stdout)
-
-    def test_31b_a_version_only_package_json_in_a_folder_stays_allowed(self):
-        self.prepare(guard_tests="tests/test_g.py")
-        self.green_full({"tests/test_g.py": PASSING})
-        self.prod({"apps/x/package.json": '{"name": "x", "version": "1.0.1"}\n'})
-        self.sync()
-        self.assertIn("production brought apps/x/package.json, not only docs", self.refused("apps/x/package.json"))
-
-    def test_s3b_the_override_does_not_stop_the_docs_no_run_accept(self):
-        self.green_full()
-        self.prod({LOG: "a\n"})
-        self.sync()
-        r = self.nightly("--release-ok", env={"AGENT_NIGHTLY_CMD": "true"})
-        self.assertEqual(r.returncode, 0, r.stdout)
 
 
 class UnionCase(tp.PromoteCase):
@@ -582,23 +331,15 @@ class UnionCase(tp.PromoteCase):
     def wb_change(self, files):
         self.commit_wb(files, "working change")
 
-    def test_1_the_publish_goes_through_after_production_docs(self):
+    def test_1_the_publish_goes_through_after_a_clean_production_merge(self):
         self.green()
-        self.prod({"docs/AUTO_SYNC_LOG.md": "log\n"})
+        self.prod({"src/Button.tsx": "export const B = 1\n", "src/Button.test.tsx": "test('b')\n"})
         r = self.promote()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("sync: main merged into %s" % self.wb, r.stdout)
         self.assertNotIn("refused", r.stdout)
         self.git("fetch", "-q", "origin")
         self.assertEqual(self.git("rev-parse", "origin/main"), self.git("rev-parse", self.wb))
-
-    def test_1b_the_publish_after_production_code_says_rerun(self):
-        self.green()
-        self.prod({"src/zzz.py": "x = 1\n"})
-        r = self.promote()
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("sync: main merged into %s" % self.wb, r.stdout)
-        self.assertIn("agent-nightly.sh --start", r.stdout)
 
     def test_15_a_conflict_only_in_a_sync_union_file_keeps_both_sides(self):
         self.seed("PROJECT_STATUS.md")
@@ -618,7 +359,7 @@ class UnionCase(tp.PromoteCase):
         self.assertEqual(len(self.git("rev-list", "--parents", "-n1", "HEAD").split()), 3)
         rel = self.repo.run("agent-nightly.sh", "--release-ok")
         self.assertEqual(rel.returncode, 0, rel.stdout)
-        self.assertIn("since then only production docs no test reads (PROJECT_STATUS.md)", rel.stdout)
+        self.assertIn("only clean merges of production (1 merges, 1 files)", rel.stdout)
 
     def test_s2_a_failing_pre_commit_hook_does_not_stop_the_union_merge(self):
         self.seed("PROJECT_STATUS.md")
