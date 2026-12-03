@@ -18,6 +18,8 @@ from test_agent_room import NetCase, PASSING  # noqa: E402
 import test_agent_promote as tp  # noqa: E402
 
 LOG = "docs/AUTO_SYNC_LOG.md"
+PKG = '{"version": "1.0.0", "dependencies": {}}\n'
+FULL_SH = "python3 -m unittest discover -s tests -t .\n"
 ALPHA = "".join("line %d\n" % i for i in range(1, 21))
 ALPHA_TEST = "import unittest\n\nNAME = 'alpha'\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(NAME)\n"
 GUARD_TEST = "import unittest\n\nMARK = '.md'\n\n\nclass G(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(MARK)\n"
@@ -34,8 +36,8 @@ class SyncCase(NetCase):
         self.log = os.path.join(self.repo.base, "rec.log")
         self.n = 0
         self.prepare()                    # on production: files both sides may change are there before the branch is cut
-        self.commit({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST, "package.json": '{"dependencies": {}}\n',
-                     "tests/fixtures/f.md": "f\n"}, "shared files")
+        self.commit({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST, "package.json": PKG,
+                     "tests/fixtures/f.md": "f\n", "scripts/full.sh": FULL_SH}, "shared files")
         self.git("push", "-q", "origin", "main")
         self.git("checkout", "-q", "-b", "ap-main-t")
         self.git("config", "--local", "auto-pipeline.workingbranch", "ap-main-t")
@@ -233,7 +235,7 @@ class SyncCase(NetCase):
         self.assertIn(merge[:7], line)
 
     def needs_full_run(self, path, body=None):
-        self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST, "package.json": '{"dependencies": {}}\n'})
+        self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST, "package.json": PKG})
         if body is None:
             with open(os.path.join(self.repo.dir, path)) as fh:
                 body = fh.read() + "# production\n"
@@ -347,6 +349,132 @@ class SyncCase(NetCase):
         self.assertIn("--start", r.stdout)
 
 
+    # ---- examples 19-26 (decisions after CORE REVIEW 1)
+    def test_19_a_test_that_builds_the_doc_path_or_holds_its_base_name_is_planned(self):
+        reader = ("import os, unittest\nNAMES = ['AUTO_SYNC_LOG']\n\n\nclass T(unittest.TestCase):\n"
+                  "    def test_no_secret(self):\n        for n in NAMES:\n"
+                  "            p = os.path.join('docs', n + '.md')\n            if os.path.exists(p):\n"
+                  "                self.assertNotIn('SECRET', open(p).read())\n")
+        self.green_full({"tests/test_docs.py": reader})
+        self.prod({LOG: "deploy 1\n"})
+        self.sync()
+        r = self.release()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("--rerun", r.stdout)
+        self.assertEqual(self.rerun()["tests"], ["tests/test_docs.py"])
+
+    def test_19b_a_base_name_in_a_path_split_in_parts_is_planned(self):
+        reader = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.assertTrue(('skills', 'merge', 'SKILL.md'))\n"
+        self.green_full({"tests/test_skill.py": reader})
+        self.prod({"skills/merge/SKILL.md": "b\n"})
+        self.sync()
+        self.assertEqual(self.release().returncode, 1)
+        self.assertEqual(self.rerun()["tests"], ["tests/test_skill.py"])
+
+    def test_20_a_file_named_in_full_cmd_needs_the_full_run(self):
+        self.prepare(full_cmd="sh scripts/full.sh")
+        self.green_full()
+        self.prod({"scripts/full.sh": FULL_SH + "echo more\n"})
+        self.sync()
+        self.refused("scripts/full.sh")
+        r = self.release()
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("--rerun", r.stdout)
+
+    def test_21_package_json_other_than_its_version_needs_the_full_run(self):
+        self.green_full()
+        self.prod({"package.json": '{"version": "1.0.0", "dependencies": {}, "scripts": {"x": "y"}}\n'})
+        self.sync()
+        self.refused("package.json")
+
+    def test_21b_a_version_only_package_json_change_stays_allowed(self):
+        self.prepare(guard_tests="tests/test_g.py")
+        self.green_full({"tests/test_g.py": PASSING})
+        self.prod({"package.json": '{"version": "1.0.1", "dependencies": {}}\n'})
+        self.sync()
+        st = self.rerun()
+        self.assertEqual((st["result"], st["tests"]), ("green", ["tests/test_g.py"]), st)
+
+    def needs_full_new(self, path, body="x\n", files=None):
+        self.green_full(files)
+        self.prod({path: body})
+        self.sync()
+        self.refused(path)
+
+    def test_22_test_config_runner_and_helper_files_need_the_full_run(self):
+        self.needs_full_new("src/setupTests.ts")
+
+    def test_22b_tsconfig_needs_the_full_run(self):
+        self.needs_full_new("tsconfig.json", "{}\n")
+
+    def test_22c_a_helper_inside_tests_needs_the_full_run(self):
+        self.needs_full_new("tests/helpers.py")
+
+    def test_22d_an_env_test_file_and_a_vite_config_need_the_full_run(self):
+        self.needs_full_new(".env.test")
+
+    def test_23_a_short_or_index_stem_needs_the_full_run(self):
+        self.prepare(guard_tests="tests/test_g.py")
+        self.needs_full_new("src/db.py", "x = 1\n", {"tests/test_g.py": PASSING})
+
+    def test_23b_index_needs_the_full_run(self):
+        self.prepare(guard_tests="tests/test_g.py")
+        self.needs_full_new("src/index.ts", "x\n", {"tests/test_g.py": PASSING})
+
+    def test_24_schema_and_migration_files_need_the_full_run(self):
+        self.needs_full_new("db/migrations/001.sql", "select 1;\n")
+
+    def test_24b_a_prisma_file_needs_the_full_run(self):
+        self.needs_full_new("db/model.prisma", "model A {}\n")
+
+    def test_25_a_merge_that_dropped_a_production_change_is_no_sync_step(self):
+        self.green_full()
+        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
+        self.git("merge", "-q", "-s", "ours", "--no-edit", "origin/main")
+        merge = self.git("rev-parse", "HEAD")
+        self.assertIn(merge[:7], self.refused("src/alpha.py"))
+
+    def test_26_a_version_bump_between_g_and_the_sync_is_a_chain_step(self):
+        g = self.green_full()
+        self.commit({".claude-plugin/plugin.json": '{"name": "p", "version": "0.1.1"}\n'}, "bump")
+        self.prod({LOG: "a\n"})
+        self.sync()
+        r = self.release()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("only production docs no test reads (%s)" % LOG, r.stdout)
+
+    def test_s3_no_rerun_text_while_the_command_is_overridden(self):
+        self.green_full()
+        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
+        self.sync()
+        r = self.nightly("--release-ok", env={"AGENT_NIGHTLY_CMD": "true"})
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("--rerun", r.stdout)
+
+    def test_s1_a_refusal_made_before_the_picker_leaves_no_worktree_even_with_a_missing_related_cmd(self):
+        self.prepare(related_cmd=None)
+        self.green_full()
+        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
+        self.sync()
+        self.refused("related_cmd")
+
+    def test_s5_a_left_plan_tree_of_a_dead_process_is_removed(self):
+        import subprocess as sp
+        self.green_full()
+        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
+        self.sync()
+        self.nightly("--release-ok")
+        import hashlib, tempfile
+        key = hashlib.sha1(os.path.realpath(self.gitdir()).encode()).hexdigest()[:8]
+        stale = os.path.join(tempfile.gettempdir(), "agent_nightly_wt_plan_999999_%s" % key)
+        sp.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "--detach", stale, "HEAD"], check=True)
+        self.addCleanup(lambda: sp.run(["git", "-C", self.repo.dir, "worktree", "remove", "--force", stale],
+                                       capture_output=True))
+        self.rerun()
+        self.assertFalse(os.path.exists(stale))
+        self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
+
+
 class UnionCase(tp.PromoteCase):
     """Examples 15-17 and the publish part of example 1."""
 
@@ -405,6 +533,19 @@ class UnionCase(tp.PromoteCase):
         rel = self.repo.run("agent-nightly.sh", "--release-ok")
         self.assertEqual(rel.returncode, 0, rel.stdout)
         self.assertIn("since then only production docs no test reads (PROJECT_STATUS.md)", rel.stdout)
+
+    def test_s2_a_failing_pre_commit_hook_does_not_stop_the_union_merge(self):
+        self.seed("PROJECT_STATUS.md")
+        self.wb_change({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 wb")})
+        hook = os.path.join(self.repo.dir, ".git", "hooks", "pre-commit")
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        with open(hook, "w") as fh:
+            fh.write("#!/bin/sh\nexit 1\n")
+        os.chmod(hook, 0o755)
+        self.prod({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 prod")})
+        r = self.pr("--sync")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("union of PROJECT_STATUS.md", r.stdout)
 
     def test_15b_a_union_merge_is_no_sync_step_without_the_fact(self):
         self.seed("PROJECT_STATUS.md")
