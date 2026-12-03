@@ -1,0 +1,19 @@
+# Release signing. COPY this file to <app>/android/key.properties and fill in the four values.
+# That copy is git-ignored; this example is not, so NEVER put a real password here.
+#
+# Where the keystore and the real key.properties come from is the repo fact store_keystore_where.
+# Put the keystore where that says (a *.keystore in the repo root is git-ignored).
+#
+# storeFile must be the keystore's FULL path. A relative path is resolved from android/app/
+# (Gradle's file() in app/build.gradle.kts), not from android/.
+#
+# To read the alias out of the keystore:
+#   keytool -list -v -keystore <full path to the keystore>
+#
+# BACK THE KEYSTORE UP SOMEWHERE THAT IS NOT THIS MACHINE. Google Play will not accept an update
+# signed with a different key. Losing it means a new listing and every install stranded.
+
+storeFile=<full path to the keystore>
+storePassword=<store password>
+keyAlias=<key alias>
+keyPassword=<key password>
