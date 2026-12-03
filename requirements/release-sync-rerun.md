@@ -144,3 +144,17 @@ The name lists keep leaking, so D becomes an allow list: a sync re-run (or the d
 - R1: a changed doc whose stem is shorter than 4 characters plans every test file at T that holds `.md`.
 - Should-fix: the `setup` rule applies to code and config only (`docs/setup.md` stays a doc); the package.json version-only exception compares the file name; the `AGENT_NIGHTLY_CMD` refusal applies to the re-run only, never to the docs no-run accept; `test_22d` also covers the vite config.
 - Examples 27-31: 27 R1 `docs/api.md` read through `n + '.md'`; 28 R2 `scripts/steps/lint-step.sh` called by `scripts/full.sh`, and a `tools/check.py` named only inside a package.json `scripts` value; 29 R3 `.eslintrc.json`, `eslint.config.js`, `jest.preset.js`, `locales/en.json`, `Dockerfile`; 30 R5 `alembic/versions/0002_x.py`, `db/migrate/1_x.rb`, `src/db/schema.ts`; 31 `docs/setup.md` docs-only accept, and `apps/x/package.json` version-only.
+
+## Outcome after CORE REVIEW 3 (main manager, 2026-12-03, at b756f26)
+
+The code sync re-run (D) is DROPPED (stop rule: a break in the final review drops it). Round 3 found four more ways a production code file is really part of the runner: a setup file named only in the runner's own config found by convention (`jest.config.*` setupFiles, a package.json `jest` field), a path relative to a folder the runner script `cd`s into, a quoted `bash -c` command, a path behind a shell variable. Each round found another such class; a list or closure of runner files does not end.
+
+Kept, because no review round after their fix found a break in them:
+- A, B: the sync step and chain check (with S4, the version-only bump as a chain step).
+- C: production docs only (`.md` outside a test folder, not named by a command or the runner closure) → no run when no test reads them; when tests read them (name hits, guard and tree-scanning tests holding `.md`, every `.md` test for a stem under 4 characters, the picker for rule files) → the sync re-run of exactly those tests.
+- E: the publish asks `--release-ok` after its sync; `sync_union` conflicts kept on both sides with `--no-verify`.
+- The readers' lines and fix texts for these cases.
+
+Changed: any changed file that is not such a doc (code, tests, a `.md` inside a test folder, config, anything) → `NIGHTLY: full run needed: production brought <path>, not only docs (only production docs skip the full run)`; the fix text is `--start`. The code-path helpers that become unused are removed. The D examples (4, 5, 11 code part, 14, 18, 20-30 code cases) assert that refusal instead; none is deleted.
+
+Rule text: "production code -> `agent-nightly.sh --rerun`" becomes "production code or any other file -> the full run"; the sync re-run line names only the tests that read production docs.
