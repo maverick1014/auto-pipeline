@@ -16,7 +16,7 @@ R8 (branches, the net, release)
 - The watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
 - The repo fact `nightly_auto` (agent_repo.conf): `on` (default) or `off` (no automatic nightly; `--start` and `--release-ok` unchanged)
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
-- A release also takes a green re-run on the tip, or the green run before syncs that brought only docs no test reads
+- A release also takes a green re-run on the tip, or the green run before clean merges of production
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
 - The connected machine is the person's setting "Load: Full run machine" (an Orca environment name); it is never written into a repo file
@@ -33,9 +33,7 @@ R8 (branches, the net, release)
 - A task manager or deputy on another machine never derives it again (git user names differ between machines); every brief names the branch
 - It belongs to that person: the sweep never deletes it, nobody else merges into it
 - Other people publish to the production branch meanwhile: it is merged into the working branch at the start of a batch and again before a publish (`agent-promote.sh --sync`)
-- After a sync the publish needs no new full run only for production docs: docs no test reads -> no run; docs a test reads -> `agent-nightly.sh --rerun`
-- Production code or any other file, or a hand-edited merge -> the full run
-- The sync re-run runs only the tests that read production docs (by name, guard and tree-scanning tests holding `.md`)
+- After a sync the publish needs no new full run when every merge of production since the green run is clean (no conflict outside documents); a conflict resolved by hand in any other file -> the full run
 - A sync conflict only in files of the repo fact `sync_union` keeps both sides' lines (working branch first); any other conflict: the sync waits
 - Batches: tasks given together merge into the working branch; when the last one of the batch is merged, ONE full suite runs on the working branch (`agent-nightly.sh --start`)
 - A red batch run goes to a new fixer agent, never back to the builder

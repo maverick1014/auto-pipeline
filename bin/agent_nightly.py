@@ -917,9 +917,7 @@ def status_line(st):
     else:
         when = st.get("finished", "")
     tail = ""
-    if st.get("kind") == "rerun" and st.get("trigger") == "sync" and res != "none":
-        tail = " (sync re-run of %d files after the green run %s)" % (len(st.get("tests") or []), str(st.get("base", ""))[:7])
-    elif st.get("kind") == "rerun" and res != "none":
+    if st.get("kind") == "rerun" and res != "none":
         tail = " (re-run of %d test files after the red full run %s)" % (len(st.get("tests") or []), str(st.get("base", ""))[:7])
     return "NIGHTLY: %s %s %s%s%s" % (res, str(st.get("commit", ""))[:7], when,
                                     (" on a %s" % st["where"] if st.get("where") else ""), tail)
@@ -1716,12 +1714,6 @@ def do_run(cwd, rerun=False):
                 lock.fh.close()
             print("NIGHTLY: full run needed: " + why)
             return 1
-        if got.get("accept"):
-            if lock.fh:
-                lock.fh.close()
-            print("NIGHTLY: no run needed: only production docs no test reads since the green run on %s; --release-ok "
-                  "accepts" % got["base"][:7])
-            return 0
         cmd, extra = got["cmd"], got["extra"]
         job = {"key": "rerun", "extra": extra, "skip_text": got["not_run"],
                "judge": lambda lines: not_run_entries(lines, got["not_run"], got["tests"]),
@@ -2068,383 +2060,6 @@ def not_run_entries(lines, text, planned, matched=False):
     return found
 
 
-# ------------------------------------------------------------------ the sync re-run (release-sync-rerun)
-# Requirement: requirements/release-sync-rerun.md. A sync of production into the working branch needs no new full
-# run when the change since the last green run comes only from production: docs no test reads -> none; code -> the
-# sync re-run. Everything below A-C reads git only; the picker (D) runs in a scratch worktree made only after them.
-
-DOC_SKIP_DIRS = ("tests", "test", "__tests__", "__mocks__", "__snapshots__", "fixtures")
-REGULAR_MODES = ("100644", "100755")
-
-
-def is_prod_doc(path):
-    """A .md file outside a test folder."""
-    return path.endswith(".md") and not any(p in DOC_SKIP_DIRS for p in path.split("/")[:-1])
-
-
-def tree_entries(root, commit, paths):
-    """{path: (mode, blob)} of PATHS at COMMIT (a missing path is not in it), or None when git failed."""
-    found = {}
-    for i in range(0, len(paths), 100):
-        raw = git_raw(root, "--literal-pathspecs", "ls-tree", "-r", "-z", commit, "--", *paths[i:i + 100])
-        if raw is None:
-            return None
-        for item in raw.split("\0"):
-            if item:
-                meta, _, path = item.partition("\t")
-                parts = meta.split()
-                if len(parts) == 3:
-                    found[path] = (parts[0], parts[2])
-    return found
-
-
-def blob_bytes(root, sha):
-    try:
-        res = subprocess.run(["git", "-C", root, "cat-file", "blob", sha], stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return res.stdout if res.returncode == 0 else None
-
-
-def merged_bytes(root, mine, base, theirs, union):
-    """git merge-file -p (--union) of three blobs: the bytes of a clean result, else None."""
-    texts = [blob_bytes(root, sha) if sha else b"" for sha in (mine, base, theirs)]
-    if any(t is None or b"\0" in t[:8192] for t in texts):
-        return None
-    tmp = tempfile.mkdtemp(prefix="sync_step_")
-    try:
-        names = []
-        for n, text in zip("mbt", texts):
-            names.append(os.path.join(tmp, n))
-            with open(names[-1], "wb") as fh:
-                fh.write(text)
-        cmd = ["git", "merge-file", "-p"] + (["--union"] if union else []) + names
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    return res.stdout if res.returncode == 0 else None
-
-
-def sync_union_globs(body):
-    import agent_level
-    values = conf_lines(body, "sync_union")
-    return [g for g in agent_level.split_globs(values[-1]) if g] if values else []
-
-
-def sync_step(root, s, prod):
-    """(True, "") when commit S is a sync step (A of the requirement), else (False, why)."""
-    import agent_level
-    short = s[:7]
-    parents = git(root, "rev-list", "--parents", "-n", "1", s).split()[1:]
-    if len(parents) != 2:
-        return False, "commit %s is not a merge of production (a commit of its own after the green run)" % short
-    w, p = parents
-    if not is_ancestor(root, p, "refs/remotes/origin/" + prod):
-        return False, "merge %s: its second parent %s is not in origin/%s" % (short, p[:7], prod)
-    bases = git(root, "merge-base", "--all", w, p).split()
-    if len(bases) != 1:
-        return False, "merge %s has %d merge bases (a criss-cross merge)" % (short, len(bases))
-    diff = name_status(root, w, s)
-    prod_diff = name_status(root, bases[0], p)             # S4: every path production changed is checked too
-    if diff is None or prod_diff is None:
-        return False, "git could not list the changes of merge %s" % short
-    paths = sorted(set(path for _, path in diff) | set(path for _, path in prod_diff))
-    if not paths:
-        return True, ""
-    ents = [tree_entries(root, c, paths) for c in (w, bases[0], p, s)]
-    if any(e is None for e in ents):
-        return False, "git could not read the files of merge %s" % short
-    union = sync_union_globs(git(root, "show", "%s:agent_repo.conf" % w))
-    for path in paths:
-        wv, bv, pv, sv = [e.get(path) for e in ents]
-        if wv == bv:
-            ok = sv == pv                       # only production changed it (a deletion included)
-        elif pv == bv or wv == pv:
-            ok = sv == wv                       # only the working branch changed it (or both the same): S keeps it
-        else:
-            ok = bool(wv and pv and sv and wv[0] == pv[0] == sv[0] and wv[0] in REGULAR_MODES
-                      and (not bv or bv[0] in REGULAR_MODES))
-            if ok:
-                want = merged_bytes(root, wv[1], bv[1] if bv else "", pv[1], agent_level.first_glob(union, path) is not None)
-                ok = want is not None and want == blob_bytes(root, sv[1])
-        if not ok:
-            return False, "merge %s holds a hand edit in %s (not what merging production gives)" % (short, path)
-    return True, ""
-
-
-def is_version_bump(root, c):
-    """True when commit C only changes the version value of .claude-plugin/plugin.json (a chain step in B)."""
-    parents = git(root, "rev-list", "--parents", "-n", "1", c).split()[1:]
-    return (len(parents) == 1 and git(root, "diff", "--name-only", c + "^", c).splitlines() == [PLUGIN_JSON]
-            and version_only(root, c + "^", c))
-
-
-def sync_chain(root, g, t, prod):
-    """(commits, "") when every first-parent commit from T down to G (G excluded) is a sync step (or a version-only
-    plugin.json bump), else (None, why)."""
-    if g == t:
-        return None, "nothing changed since the green run on %s" % g[:7]
-    if not is_ancestor(root, g, t):
-        return None, "the green run's commit %s is not an ancestor of the tip %s" % (g[:7], t[:7])
-    commits = git(root, "rev-list", "--first-parent", "%s..%s" % (g, t)).split()
-    if not commits or git(root, "rev-parse", "%s^" % commits[-1]) != g:
-        return None, "the green run on %s is not on the first-parent line of the tip %s" % (g[:7], t[:7])
-    for c in reversed(commits):
-        if is_version_bump(root, c):
-            continue
-        ok, why = sync_step(root, c, prod)
-        if not ok:
-            return None, why
-    return commits, ""
-
-
-def files_shown(files, n):
-    return ", ".join(files[:n]) + (" + %d more" % (len(files) - n) if len(files) > n else "")
-
-
-def command_words(body):
-    """Every word of the full/setup/rerun/related commands of an agent_repo.conf text, without a leading ./"""
-    import shlex
-    words = set()
-    for key in ("full_cmd", "full_setup_cmd", "rerun_cmd", "related_cmd"):
-        for value in conf_lines(body, key):
-            try:
-                parts = shlex.split(value)
-            except ValueError:
-                parts = value.split()
-            words |= set(w[2:] if w.startswith("./") else w for w in parts)
-    return words
-
-
-TOKEN = re.compile(r"[A-Za-z0-9_@./\-]+")
-CLOSURE_DEPTH, CLOSURE_MAX = 5, 300
-
-
-def runner_closure(root, t, words):
-    """The runner closure at T: the repo files named by WORDS (the words of the full/setup/rerun/related commands) and
-    by every "scripts" value of every package.json at T, then the repo files named inside those files, recursively
-    (depth 5, at most 300 files). A token counts when it is an existing file at T, read from the repo root or from the
-    folder of the file that names it. A set of paths, or None when git failed."""
-    import posixpath
-    listing = git_raw(root, "ls-tree", "-r", "--name-only", "-z", t)
-    if listing is None:
-        return None
-    files = set(x for x in listing.split("\0") if x)
-
-    def resolve(tok, folder):
-        tok = tok.strip("'\"`;,()[]{}<>=:")
-        if not tok or len(tok) > 300:
-            return None
-        if tok.startswith("./"):
-            tok = tok[2:]
-        for cand in (posixpath.normpath(tok), posixpath.normpath(posixpath.join(folder, tok))):
-            if cand in files:
-                return cand
-        return None
-
-    seen, frontier = set(), []
-
-    def add(path, into):
-        if path and path not in seen and len(seen) < CLOSURE_MAX:
-            seen.add(path)
-            into.append(path)
-
-    for word in sorted(words):
-        add(resolve(word, ""), frontier)
-    for f in sorted(files):
-        if os.path.basename(f) == "package.json":
-            try:
-                data = json.loads(git(root, "show", "%s:%s" % (t, f)))
-            except ValueError:
-                continue
-            scripts = data.get("scripts") if isinstance(data, dict) else None
-            for value in (scripts.values() if isinstance(scripts, dict) else []):
-                for tok in str(value).split():
-                    add(resolve(tok, posixpath.dirname(f)), frontier)
-    for _ in range(CLOSURE_DEPTH):
-        nxt = []
-        for f in frontier:
-            raw = git_raw(root, "show", "%s:%s" % (t, f))
-            if raw is None or len(raw) > 1000000 or "\0" in raw[:8192]:
-                continue
-            for tok in TOKEN.findall(raw):
-                add(resolve(tok, posixpath.dirname(f)), nxt)
-        frontier = nxt
-        if not frontier:
-            break
-    return seen
-
-
-def drop_stale_plan_trees(root, gitdir):
-    """S5: a _plan_<pid> scratch tree whose process is gone is removed, then git worktree prune."""
-    import glob
-    key = scratch_path(gitdir, "x").rsplit("_", 1)[1]
-    for path in glob.glob(os.path.join(os.path.dirname(scratch_path(gitdir, "x")), "%s_plan_*_%s" % (SCRATCH, key))):
-        m = re.search(r"_plan_(\d+)_", os.path.basename(path))
-        if m and not pid_alive(m.group(1)):
-            drop_scratch(root, path)
-    git(root, "worktree", "prune")
-
-
-def pick_related(root, gitdir, tip, g, changed):
-    """{path: ([related tests], kinds)} from agent_level in a scratch worktree at TIP (the tests the RELATED TESTS
-    picker names for each changed file, taken one file at a time), or None when it cannot run."""
-    import agent_level
-    wt = scratch_path(gitdir, "%s_plan_%d" % (SCRATCH, os.getpid()))
-    SCRATCH_TREES.append((root, wt))
-    saved = {}
-
-    def on_stop(signum, frame):
-        try:
-            drop_scratch(root, wt)
-        finally:
-            os._exit(128 + signum)
-
-    try:
-        try:
-            for sig in STOP_SIGNALS:
-                saved[sig] = signal.signal(sig, on_stop)
-        except ValueError:                  # not the main thread: the finally below still cleans
-            saved = {}
-        drop_stale_plan_trees(root, gitdir)
-        drop_scratch(root, wt)
-        added = subprocess.run(["git", "-C", root, "worktree", "add", "--detach", wt, tip], stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL)
-        if added.returncode != 0:
-            return None
-        conf, _ = agent_conf.repo_conf(wt)
-        repo = agent_level.Repo(wt, g, conf)
-        out = {}
-        for path, status in sorted(changed.items()):
-            kinds = {path: repo.kinds(path, status)}
-            out[path] = (agent_level.related_tests(repo, {path: status}, kinds), kinds[path][0].split("+"))
-        return out
-    except Exception:
-        return None
-    finally:
-        for sig, old in saved.items():
-            signal.signal(sig, old)
-        try:
-            drop_scratch(root, wt)
-        finally:
-            SCRATCH_TREES[:] = [x for x in SCRATCH_TREES if x[1] != wt]
-
-
-def name_hits(root, tip, files):
-    """B1: the test files at TIP that hold the path, the base name or a stem of 4+ characters of any of FILES
-    (git grep -l -F), or None on a git failure."""
-    import agent_level
-    pats = []
-    for path in files:
-        stem = os.path.splitext(os.path.basename(path))[0]
-        for pat in (path, os.path.basename(path)) + ((stem,) if len(stem) >= 4 else ()):
-            if pat not in pats:
-                pats.append(pat)
-    found = set()
-    for i in range(0, len(pats), 150):
-        hits = grep_tip(root, tip, pats[i:i + 150])
-        if hits is None:
-            return None
-        found |= set(h for h in hits if agent_level.is_test_file(h))
-    return found
-
-
-def sync_plan(root, rec, tip):
-    """(plan, "") for a sync of production after the green record REC, else (None, why). The plan is {"accept": True,
-    "line": ...} (docs no test reads: no run) or a re-run plan as rerun_plan's. Reads git only until the picker; every
-    refusal git alone can decide comes before it (S1)."""
-    import agent_level
-    rec = rec or {}
-    gitdir = common_dir(root)
-    g = rec.get("commit") or ""
-    if not tip or not g or git(root, "cat-file", "-t", g) != "commit":
-        return None, "the green run's commit is not in this repo"
-    prod = production_branch(root)
-    commits, why = sync_chain(root, g, tip, prod)
-    if not commits:
-        return None, why
-    diff = name_status(root, g, tip)
-    if diff is None:
-        return None, "git could not list the changes since the green run on %s" % g[:7]
-    if any(path == PLUGIN_JSON for _, path in diff) and version_only(root, g, tip):
-        diff = [(s_, p_) for s_, p_ in diff if p_ != PLUGIN_JSON]       # a version-only bump changes no code
-    if not diff:
-        return None, "nothing but the plugin version changed since the green run on %s" % g[:7]
-    body = git(root, "show", "%s:agent_repo.conf" % tip)
-    words = command_words(body) | command_words(git(root, "show", "%s:agent_repo.conf" % g))
-    closure = runner_closure(root, tip, words)
-    if closure is None:
-        return None, "git could not list the files at the tip"
-    for status, path in diff:                   # only production docs skip the full run: anything else needs it
-        if not is_prod_doc(path) or path in words or path in closure:
-            return None, "production brought %s, not only docs (only production docs skip the full run)" % path
-    files = sorted(path for _, path in diff)
-    changed = {path: ("A" if status == "A" else "D" if status == "D" else "M") for status, path in diff}
-    guards = [x for v in conf_lines(body, "guard_tests") for x in v.split(",") if x.strip()]
-    guards = [x.strip() for x in guards if at_commit(root, tip, x.strip())]
-    marks = [m.strip() for v in conf_lines(body, "scan_marks") for m in v.split(",") if m.strip()] or list(SCAN_MARKS)
-    scans = grep_tip(root, tip, marks)
-    if scans is None:
-        return None, "git could not search the tip for the test files that scan the tree"
-    scans = sorted(h for h in scans if agent_level.is_test_file(h))
-    named = name_hits(root, tip, files)
-    if named is None:
-        return None, "git could not search the tip for the test files that name the changed files"
-    md = grep_tip(root, tip, [".md"])
-    if md is None:
-        return None, "git could not search the tip for the tests that hold .md"
-    planned = set(named) | ((set(guards) | set(scans)) & set(md))
-    if any(len(os.path.splitext(os.path.basename(p))[0]) < 4 for p in files):
-        planned |= set(h for h in md if agent_level.is_test_file(h))     # a short doc name cannot be searched
-    picker = any(agent_level.is_rule(p) for p in files)               # a rule file is named by its section codes too
-    accept = {"accept": True, "base": g,
-              "line": "NIGHTLY: release ok: green on %s; since then only production docs no test reads (%s)"
-                      % (g[:7], files_shown(files, 3))}
-    if not planned and not picker:
-        return accept, ""
-    related = (conf_lines(body, "rerun_cmd") or conf_lines(body, "related_cmd") or [""])[-1]
-    if not related:
-        return None, "related_cmd (or rerun_cmd) is not set in agent_repo.conf at the tip"
-    conf_globs = [x for x in agent_level.split_globs(",".join(conf_lines(body, "test_config"))) if x]
-    skips = skip_names(body)
-
-    def refuse_planned(paths):
-        for path in sorted(paths):
-            if agent_level.first_glob(conf_globs, path) is not None:
-                return "%s is a test config file (test_config)" % path
-            name = os.path.basename(path)
-            if (name[:-3] if name.endswith(".py") else name) in skips:
-                return "%s is in all_skip_ok: its tests run only in the full run" % path
-        return ""
-
-    why = refuse_planned(planned)
-    if why:
-        return None, why
-    if picker:
-        picked = pick_related(root, gitdir, tip, g, changed)
-        if picked is None:
-            return None, "the RELATED TESTS picker could not run at the tip"
-        for tests, _ in picked.values():
-            planned |= set(tests)
-        why = refuse_planned(planned)
-        if why:
-            return None, why
-        if not planned:
-            return accept, ""
-    if overridden():
-        return None, "AGENT_NIGHTLY_CMD is set (a run with a command override never counts)"
-    planned = sorted(planned)
-    base_finished = rec.get("finished", "") if rec.get("kind") != "rerun" else rec.get("base_finished", "")
-    extra = {"kind": "rerun", "trigger": "sync", "base": g, "base_failed": [], "base_finished": base_finished,
-             "tests": planned,
-             "why": "production merged in since the green run on %s: %s" % (g[:7], files_shown(files, 5))}
-    return {"base": g, "tests": planned, "cmd": fill(related, planned, quote=True), "extra": extra,
-            "not_run": ((conf_lines(body, "related_not_run") or [""])[-1])}, ""
-
-
 def rerun_plan(root, rec, tip):
     """(plan, "") when `--rerun` may start on TIP after the last finished record REC, else (None, why). The rule and
     its six points: requirements/fullrun-testonly-rerun.md. Reads git only."""
@@ -2452,10 +2067,6 @@ def rerun_plan(root, rec, tip):
     if overridden():
         return None, "AGENT_NIGHTLY_CMD is set (a run with a command override never counts)"
     rec = rec or {}
-    if rec.get("result") == "green" and not rec.get("override"):
-        return sync_plan(root, rec, tip)         # release-sync-rerun: the change since a green run came from production
-    if rec.get("result") == "red" and rec.get("trigger") == "sync" and not rec.get("override"):
-        return None, "the last run is a red sync re-run (the test-only re-run needs a red full run as its base): run --start"
     if rec.get("result") != "red" or rec.get("override"):
         return None, "the last finished run is not a red full run (a re-run only follows a red full run)"
     rerun = rec.get("kind") == "rerun"
@@ -2578,10 +2189,6 @@ def rerun_start(cwd, wait):
     if not got:
         print("NIGHTLY: full run needed: " + why)
         return 1
-    if got.get("accept"):
-        print("NIGHTLY: no run needed: only production docs no test reads since the green run on %s; --release-ok accepts"
-              % got["base"][:7])
-        return 0
     if wait:
         return do_run(cwd, rerun=True)
     mode, line = plan(root)
@@ -2596,30 +2203,161 @@ def rerun_start(cwd, wait):
     return 0
 
 
-def start_fix(root, st, got=False):
+def start_fix(root, st):
     """The fix text of a refused release: --rerun when it would start on the tip now, else --start."""
     try:
-        got = rerun_plan(root, st, tip_of(root))[0] if got is False else got
+        got, _ = rerun_plan(root, st, tip_of(root))
     except Exception:
         got = None
-    if got and not got.get("accept"):
-        if st.get("result") == "green":
-            return "run %s/agent-nightly.sh --rerun (production merged in since the green run on %s)" % (
-                HERE, got["base"][:7])
+    if got:
         return "run %s/agent-nightly.sh --rerun (only test files changed since the red full run on %s)" % (
             HERE, got["base"][:7])
     return "run %s/agent-nightly.sh --start" % HERE
 
 
-class LazyFix(object):
-    def __init__(self, root, st):
-        self.root, self.st, self.known = root, st, False
+# ------------------------------------------------------------------ clean merges of production (release-sync-rerun)
+# Requirement: requirements/release-sync-rerun.md, "Owner rule after the outcome". Since the last green record G the tip
+# needs no run when every first-parent commit down to G is a version-only plugin.json bump or a clean sync step.
 
-    def __str__(self):
-        st = self.st
-        if st and st.get("result") in ("red", "green") and not st.get("override"):
-            return start_fix(self.root, st, self.known)
-        return "run %s/agent-nightly.sh --start" % HERE
+REGULAR_MODES = ("100644", "100755")
+
+
+def tree_entries(root, commit, paths):
+    """{path: (mode, blob)} of PATHS at COMMIT (a missing path is not in it), or None when git failed."""
+    found = {}
+    for i in range(0, len(paths), 100):
+        raw = git_raw(root, "--literal-pathspecs", "ls-tree", "-r", "-z", commit, "--", *paths[i:i + 100])
+        if raw is None:
+            return None
+        for item in raw.split("\0"):
+            if item:
+                meta, _, path = item.partition("\t")
+                parts = meta.split()
+                if len(parts) == 3:
+                    found[path] = (parts[0], parts[2])
+    return found
+
+
+def blob_bytes(root, sha):
+    try:
+        res = subprocess.run(["git", "-C", root, "cat-file", "blob", sha], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return res.stdout if res.returncode == 0 else None
+
+
+def merged_bytes(root, mine, base, theirs, union):
+    """git merge-file -p (--union) of three blobs: the bytes of a clean result, else None (a binary file included)."""
+    texts = [blob_bytes(root, sha) if sha else b"" for sha in (mine, base, theirs)]
+    if any(t is None or b"\0" in t[:8192] for t in texts):
+        return None
+    tmp = tempfile.mkdtemp(prefix="sync_step_")
+    try:
+        names = []
+        for n, text in zip("mbt", texts):
+            names.append(os.path.join(tmp, n))
+            with open(names[-1], "wb") as fh:
+                fh.write(text)
+        cmd = ["git", "merge-file", "-p"] + (["--union"] if union else []) + names
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return res.stdout if res.returncode == 0 else None
+
+
+def sync_union_globs(body):
+    import agent_level
+    values = conf_lines(body, "sync_union")
+    return [g for g in agent_level.split_globs(values[-1]) if g] if values else []
+
+
+def beyond_clean(short, path):
+    return "merge %s changed %s beyond a clean merge (a conflict outside documents)" % (short, path)
+
+
+def sync_step(root, s, prod):
+    """(True, "") when commit S is a clean sync step, else (False, why). A document (agent_level.TEXT_EXT) or a path of
+    the repo fact sync_union passes with any content; every other path must be what a clean merge gives."""
+    import agent_level
+    short = s[:7]
+    parents = git(root, "rev-list", "--parents", "-n", "1", s).split()[1:]
+    if len(parents) != 2:
+        return False, "commit %s is not a merge of production (a commit of its own after the green run)" % short
+    w, p = parents
+    if not is_ancestor(root, p, "refs/remotes/origin/" + prod):
+        return False, "merge %s: its second parent %s is not in origin/%s" % (short, p[:7], prod)
+    bases = git(root, "merge-base", "--all", w, p).split()
+    if len(bases) != 1:
+        return False, "merge %s has %d merge bases (a criss-cross merge)" % (short, len(bases))
+    diff = name_status(root, w, s)
+    prod_diff = name_status(root, bases[0], p)
+    if diff is None or prod_diff is None:
+        return False, "git could not list the changes of merge %s" % short
+    paths = sorted(set(path for _, path in diff) | set(path for _, path in prod_diff))
+    if not paths:
+        return True, ""
+    ents = [tree_entries(root, c, paths) for c in (w, bases[0], p, s)]
+    if any(e is None for e in ents):
+        return False, "git could not read the files of merge %s" % short
+    union = sync_union_globs(git(root, "show", "%s:agent_repo.conf" % w))
+    for path in paths:
+        if agent_level.ext_of(path) in agent_level.TEXT_EXT or agent_level.first_glob(union, path) is not None:
+            continue
+        wv, bv, pv, sv = [e.get(path) for e in ents]
+        if wv == bv:
+            ok = sv == pv                       # only production changed it (a deletion included)
+        elif pv == bv or wv == pv:
+            ok = sv == wv                       # only the working branch changed it, or both the same way
+        else:
+            ok = bool(wv and pv and sv and wv[0] == pv[0] == sv[0] and wv[0] in REGULAR_MODES
+                      and (not bv or bv[0] in REGULAR_MODES))
+            if ok:
+                want = merged_bytes(root, wv[1], bv[1] if bv else "", pv[1], False)
+                ok = want is not None and want == blob_bytes(root, sv[1])
+        if not ok:
+            return False, beyond_clean(short, path)
+    return True, ""
+
+
+def is_version_bump(root, c):
+    """True when commit C only changes the version value of .claude-plugin/plugin.json (a chain step)."""
+    parents = git(root, "rev-list", "--parents", "-n", "1", c).split()[1:]
+    return (len(parents) == 1 and git(root, "diff", "--name-only", c + "^", c).splitlines() == [PLUGIN_JSON]
+            and version_only(root, c + "^", c))
+
+
+def sync_chain(root, g, t, prod):
+    """(number of merges, "") when every first-parent commit from T down to G (G excluded) is a version-only bump or a
+    clean sync step, else (None, why)."""
+    if g == t:
+        return None, "nothing changed since the green run on %s" % g[:7]
+    if not is_ancestor(root, g, t):
+        return None, "the green run's commit %s is not an ancestor of the tip %s" % (g[:7], t[:7])
+    commits = git(root, "rev-list", "--first-parent", "%s..%s" % (g, t)).split()
+    if not commits or git(root, "rev-parse", "%s^" % commits[-1]) != g:
+        return None, "the green run on %s is not on the first-parent line of the tip %s" % (g[:7], t[:7])
+    merges = 0
+    for c in reversed(commits):
+        if is_version_bump(root, c):
+            continue
+        ok, why = sync_step(root, c, prod)
+        if not ok:
+            return None, why
+        merges += 1
+    return merges, ""
+
+
+def clean_merges_line(root, g, tip):
+    """(line, "") when TIP needs no run after the green record on G, else (None, why)."""
+    merges, why = sync_chain(root, g, tip, production_branch(root))
+    if merges is None:
+        return None, why
+    diff = name_status(root, g, tip)
+    return "NIGHTLY: release ok: green on %s; since then only clean merges of production (%d merges, %d files)" % (
+        g[:7], merges, len(diff or [])), ""
 
 
 def release_ok(cwd):
@@ -2627,7 +2365,8 @@ def release_ok(cwd):
     accept = released_commits(root)
     target = accept[-1] if accept else ""
     st = read_status(gitdir)
-    fix = LazyFix(root, st)       # worked out only when a refusal prints it (the sync plan may make a scratch worktree)
+    fix = start_fix(root, st) if st and st.get("result") == "red" and not st.get("override") else \
+        "run %s/agent-nightly.sh --start" % HERE
     if not target:
         print("NIGHTLY: release not ok: no commit to release; %s" % fix)
         return 1
@@ -2640,12 +2379,15 @@ def release_ok(cwd):
     if st.get("commit") not in accept:
         if st.get("result") == "green" and not st.get("override"):
             try:
-                got = fix.known = sync_plan(root, st, accept[0])[0]
+                line, why = clean_merges_line(root, st.get("commit") or "", accept[0])
             except Exception:
-                got = None
-            if got and got.get("accept"):
-                print(got["line"])
+                line, why = None, ""
+            if line:
+                print(line)
                 return 0
+            if "beyond a clean merge" in why:
+                print("NIGHTLY: release not ok: %s: run %s/agent-nightly.sh --start" % (why, HERE))
+                return 1
         print("NIGHTLY: release not ok: the last nightly ran on %s, the commit released is %s; %s"
               % (str(st.get("commit"))[:7], target[:7], fix))
         return 1
@@ -2658,10 +2400,6 @@ def release_ok(cwd):
         print("NIGHTLY: release not ok: the nightly on %s is red (%s); fix it, then %s"
               % (target[:7], ", ".join(st.get("failed", [])[:3]), fix))
         return 1
-    if st.get("kind") == "rerun" and st.get("trigger") == "sync":
-        print("NIGHTLY: release ok: green on the commit released %s (sync re-run of %d files after the green run on %s)"
-              % (target[:7], len(st.get("tests") or []), str(st.get("base", ""))[:7]))
-        return 0
     if st.get("kind") == "rerun":
         print("NIGHTLY: release ok: green on the commit released %s (test-only re-run of %d files after the red full run on %s)"
               % (target[:7], len(st.get("tests") or []), str(st.get("base", ""))[:7]))
