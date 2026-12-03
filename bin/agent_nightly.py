@@ -2148,9 +2148,10 @@ def sync_step(root, s, prod):
     if len(bases) != 1:
         return False, "merge %s has %d merge bases (a criss-cross merge)" % (short, len(bases))
     diff = name_status(root, w, s)
-    if diff is None:
+    prod_diff = name_status(root, bases[0], p)             # S4: every path production changed is checked too
+    if diff is None or prod_diff is None:
         return False, "git could not list the changes of merge %s" % short
-    paths = [path for _, path in diff]
+    paths = sorted(set(path for _, path in diff) | set(path for _, path in prod_diff))
     if not paths:
         return True, ""
     ents = [tree_entries(root, c, paths) for c in (w, bases[0], p, s)]
@@ -2162,7 +2163,7 @@ def sync_step(root, s, prod):
         if wv == bv:
             ok = sv == pv                       # only production changed it (a deletion included)
         elif pv == bv or wv == pv:
-            ok = False                          # only the working branch changed it, or S differs from both
+            ok = sv == wv                       # only the working branch changed it (or both the same): S keeps it
         else:
             ok = bool(wv and pv and sv and wv[0] == pv[0] == sv[0] and wv[0] in REGULAR_MODES
                       and (not bv or bv[0] in REGULAR_MODES))
@@ -2174,8 +2175,16 @@ def sync_step(root, s, prod):
     return True, ""
 
 
+def is_version_bump(root, c):
+    """True when commit C only changes the version value of .claude-plugin/plugin.json (a chain step in B)."""
+    parents = git(root, "rev-list", "--parents", "-n", "1", c).split()[1:]
+    return (len(parents) == 1 and git(root, "diff", "--name-only", c + "^", c).splitlines() == [PLUGIN_JSON]
+            and version_only(root, c + "^", c))
+
+
 def sync_chain(root, g, t, prod):
-    """(commits, "") when every first-parent commit from T down to G (G excluded) is a sync step, else (None, why)."""
+    """(commits, "") when every first-parent commit from T down to G (G excluded) is a sync step (or a version-only
+    plugin.json bump), else (None, why)."""
     if g == t:
         return None, "nothing changed since the green run on %s" % g[:7]
     if not is_ancestor(root, g, t):
@@ -2184,6 +2193,8 @@ def sync_chain(root, g, t, prod):
     if not commits or git(root, "rev-parse", "%s^" % commits[-1]) != g:
         return None, "the green run on %s is not on the first-parent line of the tip %s" % (g[:7], t[:7])
     for c in reversed(commits):
+        if is_version_bump(root, c):
+            continue
         ok, why = sync_step(root, c, prod)
         if not ok:
             return None, why
@@ -2194,18 +2205,84 @@ def files_shown(files, n):
     return ", ".join(files[:n]) + (" + %d more" % (len(files) - n) if len(files) > n else "")
 
 
-def need_full_file(root, g, t, status, path):
-    """Why a changed file always needs the full run (a dependency, lockfile, CI file), else ''."""
+RUNNER_NAMES = ("tsconfig*.json", "jsconfig*.json", "babel.config.*", ".babelrc*", ".swcrc", "vite.config.*",
+                "vitest.workspace.*", "webpack.config.*", "turbo.json", "nx.json", "pnpm-workspace.yaml",
+                "pyproject.toml", "setup.cfg", "Makefile", ".env*")
+SHORT_STEMS = ("index", "__init__", "main", "mod")
+
+
+def command_words(body):
+    """Every word of the full/setup/rerun/related commands of an agent_repo.conf text, without a leading ./"""
+    import shlex
+    words = set()
+    for key in ("full_cmd", "full_setup_cmd", "rerun_cmd", "related_cmd"):
+        for value in conf_lines(body, key):
+            try:
+                parts = shlex.split(value)
+            except ValueError:
+                parts = value.split()
+            words |= set(w[2:] if w.startswith("./") else w for w in parts)
+    return words
+
+
+def package_json_changed(root, g, t, status, path):
+    """True when package.json changed in anything but its version value."""
+    if status in ("A", "D"):
+        return True
+    old, new = [], []
+    for c, acc in ((g, old), (t, new)):
+        try:
+            data = json.loads(git(root, "show", "%s:%s" % (c, path)))
+        except ValueError:
+            return True
+        if not isinstance(data, dict):
+            return True
+        data.pop("version", None)
+        acc.append(data)
+    return old != new
+
+
+def need_full_file(root, g, t, status, path, words):
+    """Why a changed file always needs the full run (a dependency, lockfile, CI, test-config, runner, schema or
+    short-named file), else ''. Reads git only."""
+    import fnmatch
     import agent_level
-    if os.path.basename(path) == "package.json":
-        old, new = (agent_level.deps_of(git(root, "show", "%s:%s" % (c, path))) for c in (g, t))
-        return "%s changes the dependencies" % path if status in ("A", "D") or old is None or new is None or old != new else ""
+    name = os.path.basename(path)
+    stem = os.path.splitext(name)[0]
+    parts = path.split("/")
+    if path in words:
+        return "%s is named in a full, setup, rerun or related command" % path
+    if name == "package.json":
+        return "%s changes more than its version" % path if package_json_changed(root, g, t, status, path) else ""
     built = agent_level.builtin_kind(path)
     if built and built[0] == "deps":
         return "%s is a %s (every module's tests need it)" % (path, built[1])
     if agent_level.is_ci(path):
         return "%s is a CI or test-runner file" % path
+    if "setup" in name.lower():
+        return "%s is a setup file" % path
+    if any(fnmatch.fnmatchcase(name, g_) for g_ in RUNNER_NAMES):
+        return "%s is a test-runner or build config file" % path
+    if (path.endswith(".sql") or path.endswith(".prisma")
+            or any(p.lower() in ("migrations", "migration") for p in parts[:-1])):
+        return "%s is a schema or migration file (the full run checks the database)" % path
+    if any(p in DOC_SKIP_DIRS for p in parts[:-1]) and not rerun_test_file(path) and not path.endswith(".md"):
+        return "%s is a helper, fixture or snapshot inside a test folder" % path
+    if (agent_level.ext_of(path) in agent_level.CODE_EXT and not agent_level.is_test_file(path)
+            and (len(stem) < 4 or stem in SHORT_STEMS)):
+        return "%s has a stem too short or too common to find its tests by name" % path
     return ""
+
+
+def drop_stale_plan_trees(root, gitdir):
+    """S5: a _plan_<pid> scratch tree whose process is gone is removed, then git worktree prune."""
+    import glob
+    key = scratch_path(gitdir, "x").rsplit("_", 1)[1]
+    for path in glob.glob(os.path.join(os.path.dirname(scratch_path(gitdir, "x")), "%s_plan_*_%s" % (SCRATCH, key))):
+        m = re.search(r"_plan_(\d+)_", os.path.basename(path))
+        if m and not pid_alive(m.group(1)):
+            drop_scratch(root, path)
+    git(root, "worktree", "prune")
 
 
 def pick_related(root, gitdir, tip, g, changed):
@@ -2228,6 +2305,7 @@ def pick_related(root, gitdir, tip, g, changed):
                 saved[sig] = signal.signal(sig, on_stop)
         except ValueError:                  # not the main thread: the finally below still cleans
             saved = {}
+        drop_stale_plan_trees(root, gitdir)
         drop_scratch(root, wt)
         added = subprocess.run(["git", "-C", root, "worktree", "add", "--detach", wt, tip], stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
@@ -2251,33 +2329,57 @@ def pick_related(root, gitdir, tip, g, changed):
             SCRATCH_TREES[:] = [x for x in SCRATCH_TREES if x[1] != wt]
 
 
+def name_hits(root, tip, files):
+    """B1: the test files at TIP that hold the path, the base name or a stem of 4+ characters of any of FILES
+    (git grep -l -F), or None on a git failure."""
+    import agent_level
+    pats = []
+    for path in files:
+        stem = os.path.splitext(os.path.basename(path))[0]
+        for pat in (path, os.path.basename(path)) + ((stem,) if len(stem) >= 4 else ()):
+            if pat not in pats:
+                pats.append(pat)
+    found = set()
+    for i in range(0, len(pats), 150):
+        hits = grep_tip(root, tip, pats[i:i + 150])
+        if hits is None:
+            return None
+        found |= set(h for h in hits if agent_level.is_test_file(h))
+    return found
+
+
 def sync_plan(root, rec, tip):
     """(plan, "") for a sync of production after the green record REC, else (None, why). The plan is {"accept": True,
-    "line": ...} (docs no test reads: no run) or a re-run plan as rerun_plan's. Reads git only until the picker."""
+    "line": ...} (docs no test reads: no run) or a re-run plan as rerun_plan's. Reads git only until the picker; every
+    refusal git alone can decide comes before it (S1)."""
     import agent_level
+    if overridden():
+        return None, "AGENT_NIGHTLY_CMD is set (a run with a command override never counts)"
     rec = rec or {}
     gitdir = common_dir(root)
     g = rec.get("commit") or ""
     if not tip or not g or git(root, "cat-file", "-t", g) != "commit":
         return None, "the green run's commit is not in this repo"
-    t = tip
-    if git(root, "diff", "--name-only", tip + "^", tip).splitlines() == [PLUGIN_JSON] and version_only(root, tip + "^", tip):
-        t = git(root, "rev-parse", tip + "^") or tip          # a version-only tip stands for its parent
     prod = production_branch(root)
-    commits, why = sync_chain(root, g, t, prod)
+    commits, why = sync_chain(root, g, tip, prod)
     if not commits:
         return None, why
-    diff = name_status(root, g, t)
+    diff = name_status(root, g, tip)
     if diff is None:
         return None, "git could not list the changes since the green run on %s" % g[:7]
+    if any(path == PLUGIN_JSON for _, path in diff) and version_only(root, g, tip):
+        diff = [(s_, p_) for s_, p_ in diff if p_ != PLUGIN_JSON]       # a version-only bump changes no code
+    if not diff:
+        return None, "nothing but the plugin version changed since the green run on %s" % g[:7]
     body = git(root, "show", "%s:agent_repo.conf" % tip)
+    words = command_words(body) | command_words(git(root, "show", "%s:agent_repo.conf" % g))
     conf_globs = [x for x in agent_level.split_globs(",".join(conf_lines(body, "test_config"))) if x]
     for status, path in diff:
         if path == "agent_repo.conf":
             return None, "agent_repo.conf changed since the green run on %s (the full run reads it)" % g[:7]
         if agent_level.first_glob(conf_globs, path) is not None:
             return None, "%s is a test config file (test_config)" % path
-        why = need_full_file(root, g, t, status, path)
+        why = need_full_file(root, g, tip, status, path, words)
         if why:
             return None, why
     files = sorted(path for _, path in diff)
@@ -2289,53 +2391,64 @@ def sync_plan(root, rec, tip):
     if scans is None:
         return None, "git could not search the tip for the test files that scan the tree"
     scans = sorted(h for h in scans if agent_level.is_test_file(h))
+    named = name_hits(root, tip, files)
+    if named is None:
+        return None, "git could not search the tip for the test files that name the changed files"
     docs_only = all(is_prod_doc(p) for p in files)
-    planned = set()
+    planned = set(named)
+    cover = set()
+    picker = False
     if docs_only:
         md = grep_tip(root, tip, [".md"])
         if md is None:
             return None, "git could not search the tip for the tests that hold .md"
         planned |= (set(guards) | set(scans)) & set(md)
-        names = [os.path.basename(p) for p in files]
-        hits = grep_tip(root, tip, names)       # the picker names a doc by its path or file name: no hit, no picker
-        if hits is None:
-            return None, "git could not search the tip for the tests that name the docs"
-        if any(agent_level.is_rule(p) for p in files) or any(agent_level.is_test_file(h) for h in hits):
-            picked = pick_related(root, gitdir, tip, g, changed)
-            if picked is None:
-                return None, "the RELATED TESTS picker could not run at the tip"
-            for tests, _ in picked.values():
-                planned |= set(tests)
-        if not planned:
+        picker = any(agent_level.is_rule(p) for p in files)       # a rule file is named by its section codes too
+        if not planned and not picker:
             return {"accept": True, "base": g,
                     "line": "NIGHTLY: release ok: green on %s; since then only production docs no test reads (%s)"
                             % (g[:7], files_shown(files, 3))}, ""
     else:
-        fresh = [p for status, p in diff if status in ("A", "M") and rerun_test_file(p)]
-        picked = pick_related(root, gitdir, tip, g, changed)
-        if picked is None:
-            return None, "the RELATED TESTS picker could not run at the tip"
-        extra = set(fresh) | set(guards) | set(scans)
-        planned |= extra
-        for path, (tests, kinds) in picked.items():
-            planned |= set(tests)
-            if "code" in kinds and not extra and not tests and not agent_level.is_test_file(path):
-                return None, "%s is a changed code file and no test is planned for it (no test names it, no guard or " \
-                             "tree-scanning test)" % path
-    planned = sorted(planned)
-    for path in planned:
-        if agent_level.first_glob(conf_globs, path) is not None:
-            return None, "%s is a test config file (test_config)" % path
-    if not planned:
-        return None, "no test is planned for the changes since the green run on %s" % g[:7]
-    skips = skip_names(body)
-    for path in planned:
-        name = os.path.basename(path)
-        if (name[:-3] if name.endswith(".py") else name) in skips:
-            return None, "%s is in all_skip_ok: its tests run only in the full run" % path
+        cover = set(p for status, p in diff if status in ("A", "M") and rerun_test_file(p)) | set(guards) | set(scans)
+        planned |= cover
+        picker = True
     related = (conf_lines(body, "rerun_cmd") or conf_lines(body, "related_cmd") or [""])[-1]
     if not related:
         return None, "related_cmd (or rerun_cmd) is not set in agent_repo.conf at the tip"
+    skips = skip_names(body)
+
+    def refuse_planned(paths):
+        for path in sorted(paths):
+            if agent_level.first_glob(conf_globs, path) is not None:
+                return "%s is a test config file (test_config)" % path
+            name = os.path.basename(path)
+            if (name[:-3] if name.endswith(".py") else name) in skips:
+                return "%s is in all_skip_ok: its tests run only in the full run" % path
+        return ""
+
+    why = refuse_planned(planned)
+    if why:
+        return None, why
+    if picker:
+        picked = pick_related(root, gitdir, tip, g, changed)
+        if picked is None:
+            return None, "the RELATED TESTS picker could not run at the tip"
+        for path, (tests, kinds) in picked.items():
+            planned |= set(tests)
+            if not docs_only and "code" in kinds and not cover and not tests and not agent_level.is_test_file(path) \
+                    and path != "package.json":
+                return None, "%s is a changed code file and no test is planned for it (no test names it, no guard or " \
+                             "tree-scanning test)" % path
+        why = refuse_planned(planned)
+        if why:
+            return None, why
+        if docs_only and not planned:
+            return {"accept": True, "base": g,
+                    "line": "NIGHTLY: release ok: green on %s; since then only production docs no test reads (%s)"
+                            % (g[:7], files_shown(files, 3))}, ""
+    planned = sorted(planned)
+    if not planned:
+        return None, "no test is planned for the changes since the green run on %s" % g[:7]
     base_finished = rec.get("finished", "") if rec.get("kind") != "rerun" else rec.get("base_finished", "")
     extra = {"kind": "rerun", "trigger": "sync", "base": g, "base_failed": [], "base_finished": base_finished,
              "tests": planned,

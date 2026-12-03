@@ -263,7 +263,7 @@ def union_resolve(root, wb):
             fh.write(body)
         if run(root, "add", "--", path)[0] != 0:
             return []
-    if run(root, "commit", "--no-edit")[0] != 0:
+    if run(root, "commit", "--no-edit", "--no-verify")[0] != 0:
         return []
     return sorted(results)
 

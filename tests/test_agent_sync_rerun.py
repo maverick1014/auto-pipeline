@@ -537,12 +537,12 @@ class UnionCase(tp.PromoteCase):
     def test_s2_a_failing_pre_commit_hook_does_not_stop_the_union_merge(self):
         self.seed("PROJECT_STATUS.md")
         self.wb_change({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 wb")})
+        self.prod({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 prod")})
         hook = os.path.join(self.repo.dir, ".git", "hooks", "pre-commit")
         os.makedirs(os.path.dirname(hook), exist_ok=True)
         with open(hook, "w") as fh:
             fh.write("#!/bin/sh\nexit 1\n")
         os.chmod(hook, 0o755)
-        self.prod({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 prod")})
         r = self.pr("--sync")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("union of PROJECT_STATUS.md", r.stdout)
