@@ -2242,36 +2242,107 @@ def package_json_changed(root, g, t, status, path):
     return old != new
 
 
-def need_full_file(root, g, t, status, path, words):
-    """Why a changed file always needs the full run (a dependency, lockfile, CI, test-config, runner, schema or
-    short-named file), else ''. Reads git only."""
+TOKEN = re.compile(r"[A-Za-z0-9_@./\-]+")
+CLOSURE_DEPTH, CLOSURE_MAX = 5, 300
+
+
+def runner_closure(root, t, words):
+    """The runner closure at T: the repo files named by WORDS (the words of the full/setup/rerun/related commands) and
+    by every "scripts" value of every package.json at T, then the repo files named inside those files, recursively
+    (depth 5, at most 300 files). A token counts when it is an existing file at T, read from the repo root or from the
+    folder of the file that names it. A set of paths, or None when git failed."""
+    import posixpath
+    listing = git_raw(root, "ls-tree", "-r", "--name-only", "-z", t)
+    if listing is None:
+        return None
+    files = set(x for x in listing.split("\0") if x)
+
+    def resolve(tok, folder):
+        tok = tok.strip("'\"`;,()[]{}<>=:")
+        if not tok or len(tok) > 300:
+            return None
+        if tok.startswith("./"):
+            tok = tok[2:]
+        for cand in (posixpath.normpath(tok), posixpath.normpath(posixpath.join(folder, tok))):
+            if cand in files:
+                return cand
+        return None
+
+    seen, frontier = set(), []
+
+    def add(path, into):
+        if path and path not in seen and len(seen) < CLOSURE_MAX:
+            seen.add(path)
+            into.append(path)
+
+    for word in sorted(words):
+        add(resolve(word, ""), frontier)
+    for f in sorted(files):
+        if os.path.basename(f) == "package.json":
+            try:
+                data = json.loads(git(root, "show", "%s:%s" % (t, f)))
+            except ValueError:
+                continue
+            scripts = data.get("scripts") if isinstance(data, dict) else None
+            for value in (scripts.values() if isinstance(scripts, dict) else []):
+                for tok in str(value).split():
+                    add(resolve(tok, posixpath.dirname(f)), frontier)
+    for _ in range(CLOSURE_DEPTH):
+        nxt = []
+        for f in frontier:
+            raw = git_raw(root, "show", "%s:%s" % (t, f))
+            if raw is None or len(raw) > 1000000 or "\0" in raw[:8192]:
+                continue
+            for tok in TOKEN.findall(raw):
+                add(resolve(tok, posixpath.dirname(f)), nxt)
+        frontier = nxt
+        if not frontier:
+            break
+    return seen
+
+
+def need_full_file(root, g, t, status, path, words, closure):
+    """Why a changed file always needs the full run, else ''. An allow list: only a doc (.md), a test file, product
+    code that passes every rule here, and a style or asset file may use the re-run or the docs no-run. Git only."""
     import fnmatch
-    import agent_level
+    import agent_level as L
     name = os.path.basename(path)
+    ext = L.ext_of(path)
     stem = os.path.splitext(name)[0]
     parts = path.split("/")
-    if path in words:
-        return "%s is named in a full, setup, rerun or related command" % path
+    if path in words or path in closure:
+        return "%s is named by the full, setup, rerun or related command (or by a file the runner reads)" % path
     if name == "package.json":
         return "%s changes more than its version" % path if package_json_changed(root, g, t, status, path) else ""
-    built = agent_level.builtin_kind(path)
+    if ext == ".md":
+        return ""                                        # a doc, or a doc inside a test folder (planned by its name)
+    built = L.builtin_kind(path)
     if built and built[0] == "deps":
         return "%s is a %s (every module's tests need it)" % (path, built[1])
-    if agent_level.is_ci(path):
+    if L.is_ci(path):
         return "%s is a CI or test-runner file" % path
+    if name.startswith("."):
+        return "%s is a dotfile" % path
+    if any(fnmatch.fnmatchcase(name, pat) for pat in RUNNER_NAMES + ("*.config.*", "*.conf.*", "*.preset.*", "*.workspace.*")):
+        return "%s is a test-runner or build config file" % path
+    if ext in (".sh", ".bash", ".zsh") or any(d in L.SCRIPT_DIRS for d in parts[:-1]):
+        return "%s is a script (the full run runs the scripts)" % path
+    if (ext in (".sql", ".prisma") or L.is_schema_name(name)
+            or any(d.lower() in L.MIGRATION_DIRS for d in parts[:-1])):
+        return "%s is a schema or migration file (the full run checks the database)" % path
     if "setup" in name.lower():
         return "%s is a setup file" % path
-    if any(fnmatch.fnmatchcase(name, g_) for g_ in RUNNER_NAMES):
-        return "%s is a test-runner or build config file" % path
-    if (path.endswith(".sql") or path.endswith(".prisma")
-            or any(p.lower() in ("migrations", "migration") for p in parts[:-1])):
-        return "%s is a schema or migration file (the full run checks the database)" % path
-    if any(p in DOC_SKIP_DIRS for p in parts[:-1]) and not rerun_test_file(path) and not path.endswith(".md"):
+    if any(d in DOC_SKIP_DIRS for d in parts[:-1]) and not rerun_test_file(path):
         return "%s is a helper, fixture or snapshot inside a test folder" % path
-    if (agent_level.ext_of(path) in agent_level.CODE_EXT and not agent_level.is_test_file(path)
-            and (len(stem) < 4 or stem in SHORT_STEMS)):
-        return "%s has a stem too short or too common to find its tests by name" % path
-    return ""
+    if rerun_test_file(path):
+        return ""
+    if ext in L.STYLE_EXT or ext in L.ASSET_EXT:
+        return ""
+    if ext in L.CODE_EXT or ext in L.MARKUP_EXT:
+        if len(stem) < 4 or stem in SHORT_STEMS:
+            return "%s has a stem too short or too common to find its tests by name" % path
+        return ""
+    return "%s is not code, a test, a doc, a style or an asset file" % path
 
 
 def drop_stale_plan_trees(root, gitdir):
@@ -2353,8 +2424,6 @@ def sync_plan(root, rec, tip):
     "line": ...} (docs no test reads: no run) or a re-run plan as rerun_plan's. Reads git only until the picker; every
     refusal git alone can decide comes before it (S1)."""
     import agent_level
-    if overridden():
-        return None, "AGENT_NIGHTLY_CMD is set (a run with a command override never counts)"
     rec = rec or {}
     gitdir = common_dir(root)
     g = rec.get("commit") or ""
@@ -2374,12 +2443,15 @@ def sync_plan(root, rec, tip):
     body = git(root, "show", "%s:agent_repo.conf" % tip)
     words = command_words(body) | command_words(git(root, "show", "%s:agent_repo.conf" % g))
     conf_globs = [x for x in agent_level.split_globs(",".join(conf_lines(body, "test_config"))) if x]
+    closure = runner_closure(root, tip, words)
+    if closure is None:
+        return None, "git could not list the files at the tip"
     for status, path in diff:
         if path == "agent_repo.conf":
             return None, "agent_repo.conf changed since the green run on %s (the full run reads it)" % g[:7]
         if agent_level.first_glob(conf_globs, path) is not None:
             return None, "%s is a test config file (test_config)" % path
-        why = need_full_file(root, g, tip, status, path, words)
+        why = need_full_file(root, g, tip, status, path, words, closure)
         if why:
             return None, why
     files = sorted(path for _, path in diff)
@@ -2396,6 +2468,11 @@ def sync_plan(root, rec, tip):
         return None, "git could not search the tip for the test files that name the changed files"
     docs_only = all(is_prod_doc(p) for p in files)
     planned = set(named)
+    if any(p.endswith(".md") and len(os.path.splitext(os.path.basename(p))[0]) < 4 for p in files):
+        short_md = grep_tip(root, tip, [".md"])      # a short doc name cannot be searched: every test that holds .md
+        if short_md is None:
+            return None, "git could not search the tip for the tests that hold .md"
+        planned |= set(h for h in short_md if agent_level.is_test_file(h))
     cover = set()
     picker = False
     if docs_only:
@@ -2429,6 +2506,8 @@ def sync_plan(root, rec, tip):
     why = refuse_planned(planned)
     if why:
         return None, why
+    if overridden() and not docs_only:
+        return None, "AGENT_NIGHTLY_CMD is set (a run with a command override never counts)"
     if picker:
         picked = pick_related(root, gitdir, tip, g, changed)
         if picked is None:
@@ -2436,7 +2515,7 @@ def sync_plan(root, rec, tip):
         for path, (tests, kinds) in picked.items():
             planned |= set(tests)
             if not docs_only and "code" in kinds and not cover and not tests and not agent_level.is_test_file(path) \
-                    and path != "package.json":
+                    and os.path.basename(path) != "package.json":
                 return None, "%s is a changed code file and no test is planned for it (no test names it, no guard or " \
                              "tree-scanning test)" % path
         why = refuse_planned(planned)
@@ -2446,6 +2525,8 @@ def sync_plan(root, rec, tip):
             return {"accept": True, "base": g,
                     "line": "NIGHTLY: release ok: green on %s; since then only production docs no test reads (%s)"
                             % (g[:7], files_shown(files, 3))}, ""
+    if overridden():
+        return None, "AGENT_NIGHTLY_CMD is set (a run with a command override never counts)"
     planned = sorted(planned)
     if not planned:
         return None, "no test is planned for the changes since the green run on %s" % g[:7]
