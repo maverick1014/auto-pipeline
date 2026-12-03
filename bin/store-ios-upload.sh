@@ -79,6 +79,12 @@ case "$APPDIR_FACT" in /*) APPDIR="$APPDIR_FACT" ;; *) APPDIR="$CONF_DIR/$APPDIR
 APPDIR="${APPDIR%/.}"
 IPA_DIR="$APPDIR/build/ios/ipa"
 
+# The facts first: before --build and before any dry-run exit, a missing one stops with one line.
+need_facts store_ios_bundle store_ios_apple_id store_ios_team
+BUNDLE="$(fact store_ios_bundle)"
+APPLE_ID="$(fact store_ios_apple_id)"
+TEAM="$(fact store_ios_team)"
+
 # ---- 1. the IPA -------------------------------------------------------------
 if [ "$BUILD" = "1" ] && [ -z "$IPA" ]; then
   if [ "$DRY" = "1" ]; then
@@ -101,10 +107,6 @@ fi
 [ -f "$IPA" ] || die "no such IPA: $IPA"
 IPA="$(cd "$(dirname "$IPA")" && pwd)/$(basename "$IPA")"
 
-need_facts store_ios_bundle store_ios_apple_id store_ios_team
-BUNDLE="$(fact store_ios_bundle)"
-APPLE_ID="$(fact store_ios_apple_id)"
-TEAM="$(fact store_ios_team)"
 
 log "IPA     : $IPA ($(du -h "$IPA" | cut -f1))"
 log "bundle  : $BUNDLE   apple id: $APPLE_ID   team: $TEAM"

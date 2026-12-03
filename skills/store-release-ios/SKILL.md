@@ -75,8 +75,8 @@ The iOS build and every upload run on the laptop. An Android build from the conn
 5. Rejected under 2.3.10: Android words in the App Store text (section 5).
 6. A released version cannot take a new build: bump the marketing version, which also needs its own version record and demo entry.
 7. The agent drives native panels with `orca computer` and targets the window by id; keystrokes go to the FRONTMOST window.
-8. Transporter shows "Sending analysis" and loops: quit Transporter, reopen it and add the package again; do not DELIVER twice, a package that did deliver burned its build number.
+8. Transporter loops on "Sending analysis to App Store Connect": the first send hit a network error and every retry fails its checksum, while the row still says uploading and the network meter shows traffic (it looks like progress and is not). Read the log, not the spinner: the ContentDelivery log folder of the Transporter app (under the user's Group Containers, `group.com.apple.contentdelivery`), and grep it for `ERROR`. The fix: the row's Stop button, then DELIVER again. The first send never finished, so no number was burned; the second send finishes in seconds. Stop deletes the first run's log, so read it first.
 9. An "add for review" error leaves an empty draft submission behind: open it, remove it or finish it, then retry. Do not start a second draft beside it.
 10. Notes are capped per store (Play: 500 characters per language) and App Store fields have their own limits: an over-long text is refused on Save, so shorten it rather than cutting it by hand in the page.
-11. A licence banner (an updated developer program licence agreement) blocks delivery and submission until the account holder accepts it: tell the owner, never click it yourself.
+11. A licence banner (an updated Apple Developer Program License Agreement) says the account holder must accept it before apps can be updated or submitted; only the owner can accept it, never the agent. It did not block twice; check it, do not assume either way.
 12. bash 3.2 (macOS): no `declare -A`, no `mapfile`, no `${x,,}`. Prove a snippet with `/bin/bash -c`. Dry-run first.

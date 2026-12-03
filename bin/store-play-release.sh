@@ -218,8 +218,15 @@ click_label () {  # $1 = label, $2 = human description, $3 = last
   log "clicked $2 (element $i)"
 }
 
+# The window tree in $s must name the asked track by its page heading or address-bar path (never the
+# menu, which lists every track); anything else, or no evidence, stops the run. See store-check-track.py.
+check_track () {  # $1 = where, for the message
+  python3 "$(dirname "${BASH_SOURCE[0]}")/store-check-track.py" "$s" "$TRACK" >"$TMP/track.out" 2>&1 \
+    || die "wrong track or no proof of it ($1): $(head -1 "$TMP/track.out") - not going on"
+}
+
 # ---- preflight --------------------------------------------------------------
-log "AAB   : $AAB ($(du -h "$AAB" | cut -f1))"
+log "AAB  : $AAB ($(du -h "$AAB" | cut -f1))"
 log "track : $TRACK"
 orca computer permissions --json 2>/dev/null \
   | grep -q '"status": *"granted"' || die "grant Orca accessibility: orca computer permissions"
@@ -260,6 +267,7 @@ for i in $(seq 1 15); do
   sleep 4
 done
 ax_has "$s" "button Upload" || die "the Prepare release page never showed 'Upload'"
+check_track "before the upload"
 click_label "button Upload" "Upload"
 sleep 3
 s="$(ax_state)" || die "cannot read Chrome after Upload"
@@ -349,18 +357,9 @@ if [ "$ERRN" != "0" ]; then
   die "Play reported $ERRN ERROR(S) on this release - not publishing. Read the console."
 fi
 
-# The page must be the asked track's: refuse before any Save when it names another one.
-case "$TRACK" in
-  internal) TRACK_WORDS="internal testing" ;;
-  alpha) TRACK_WORDS="closed testing" ;;
-  beta) TRACK_WORDS="open testing" ;;
-  production) TRACK_WORDS="production" ;;
-esac
-python3 -c "
-import json,sys
-t=json.load(open('$s'))['result']['snapshot'].get('treeText','').lower()
-sys.exit(0 if '$TRACK_WORDS' in t else 1)" \
-  || die "the review page does not name the $TRACK track ('$TRACK_WORDS') - wrong track, not saving"
+# The page must be the asked track's: refuse before any Save when it is not (bin/store-check-track.py:
+# the page heading or the address-bar path, never the menu; no evidence at all also refuses).
+check_track "review page"
 
 # ---- 6. publish -------------------------------------------------------------
 if [ "${PLAY_PUBLISH:-1}" != "1" ]; then
