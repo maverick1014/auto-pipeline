@@ -9,7 +9,7 @@
 #   store_build_args     extra build flags for --build, e.g. --dart-define=KEY=value
 #   store_ios_bundle     the bundle id (checked against the IPA)
 #   store_ios_apple_id   the App Store Connect app (Apple) id
-#   store_ios_team       the team id (checked against DistributionSummary.plist when it is there)
+#   store_ios_team       the team id (shown in the log)
 # A missing fact stops the script with one line that names it.
 #
 # WHY TRANSPORTER AND NOT altool: `xcrun altool --upload-app` needs an App Store
@@ -83,6 +83,8 @@ IPA_DIR="$APPDIR/build/ios/ipa"
 if [ "$BUILD" = "1" ] && [ -z "$IPA" ]; then
   if [ "$DRY" = "1" ]; then
     log "dry run: would build in $APPDIR (flutter build ipa --release $(fact store_build_args) --obfuscate --split-debug-info=build/symbols-ios)"
+    log "dry run: Transporter not opened"
+    exit 0
   else
     log "building a release IPA (this signs for App Store)"
     # --obfuscate needs --split-debug-info; build/symbols-ios decodes a Dart trace from this build:
@@ -107,30 +109,21 @@ TEAM="$(fact store_ios_team)"
 log "IPA     : $IPA ($(du -h "$IPA" | cut -f1))"
 log "bundle  : $BUNDLE   apple id: $APPLE_ID   team: $TEAM"
 
-# The bundle id inside the IPA must be the fact: a wrong app burns a build number for nothing.
-# An IPA that cannot be read here (not a zip, no plist) is skipped, never failed.
-if command -v unzip >/dev/null 2>&1; then
-  _got="$(unzip -p "$IPA" 'Payload/*.app/Info.plist' 2>/dev/null | python3 -c "
+# The IPA's own Info.plist: the bundle id must be the fact (a wrong app burns a build number for
+# nothing), and its version and build are what Apple will see. An IPA that cannot be read here
+# (not a zip, no plist) is skipped, never failed.
+_info="$(unzip -p "$IPA" 'Payload/*.app/Info.plist' 2>/dev/null | python3 -c "
 import plistlib,sys
-try: print(plistlib.loads(sys.stdin.buffer.read()).get('CFBundleIdentifier',''))
+try:
+    d=plistlib.loads(sys.stdin.buffer.read())
+    print('%s|%s|%s' % (d.get('CFBundleIdentifier',''), d.get('CFBundleShortVersionString',''), d.get('CFBundleVersion','')))
 except Exception: pass" 2>/dev/null)"
+if [ -n "$_info" ]; then
+  _got="${_info%%|*}"; _rest="${_info#*|}"; _ver="${_rest%%|*}"; _bld="${_rest#*|}"
+  log "in the IPA: version $_ver build $_bld (bundle $_got)"
   if [ -n "$_got" ] && [ "$_got" != "$BUNDLE" ]; then
     die "the IPA's bundle id is $_got, the fact store_ios_bundle says $BUNDLE"
   fi
-fi
-
-# Show what is inside, so the build number is never a surprise.
-if [ -f "$IPA_DIR/DistributionSummary.plist" ]; then
-  python3 - "$IPA_DIR/DistributionSummary.plist" "$TEAM" <<'PY'
-import plistlib,sys
-d=plistlib.load(open(sys.argv[1],'rb'))
-for k,v in d.items():
-    for it in v:
-        t=it.get('team',{}) or {}
-        flag='' if sys.argv[2] in (t.get('id'), t.get('name'), None) else '   <- not the team in store_ios_team'
-        print("   %s: version %s build %s team %s profile %s%s" % (k, it.get('versionNumber'), it.get('buildNumber'),
-              t.get('name'), (it.get('profile',{}) or {}).get('name'), flag))
-PY
 fi
 
 if [ "$DRY" = "1" ]; then

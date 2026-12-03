@@ -17,9 +17,10 @@
 #     track       internal (default) | alpha | beta | production
 #     notes-file  plain text; wrapped in the first notes language if it has no tags
 #     --dry-run   print the Play URL (and the notes languages) and stop: nothing is opened, no tool is called
-#   PLAY_PUBLISH=0  stage the release, do not publish
+#   PLAY_PUBLISH=0  upload the bundle and stage the release, do not publish (it still burns the build number; only --dry-run opens nothing)
 #   PLAY_RESUME=1   the "Prepare release" page is already the front tab: start at the upload
-#   PLAY_OWNER_OK=1 the owner's verified word for a production run (a production run is refused without it)
+#   PLAY_OWNER_OK=1 the owner's verified word: alpha, beta and production that would publish are refused without it
+#   PLAY_RELEASE_NAME  the release name expected on the track page at the end (with "Available to")
 #   STORE_OPEN_CMD  a command that takes the URL and opens it (default: open -a "Google Chrome")
 #   STORE_CONF      the agent_repo.conf to read (default: the git top level, else the current folder)
 #
@@ -84,6 +85,7 @@ for _a in "$@"; do
   case "$_a" in
     --dry-run) DRY=1 ;;
     -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+    -*) die "unknown flag: $_a" ;;
     *) ARGS="$ARGS|$_a" ;;
   esac
 done
@@ -124,6 +126,13 @@ print("\n".join("<%s>%s</%s>" % (t, b, t) for t, b in keep))
 ' "$LANGS"
 }
 
+# The notes are checked before anything opens: a typo must never lead to a real upload.
+if [ -n "$NOTES_FILE" ]; then
+  [ -f "$NOTES_FILE" ] || die "no such notes file: $NOTES_FILE"
+  [ -n "$(filter_notes < "$NOTES_FILE" 2>/dev/null)" ] \
+    || die "no release-notes block of the listing languages ($LANGS) in $NOTES_FILE"
+fi
+
 if [ "$DRY" = "1" ]; then
   log "package : $PKG"
   log "track   : $TRACK"
@@ -139,8 +148,10 @@ if [ "$DRY" = "1" ]; then
   exit 0
 fi
 
-if [ "$TRACK" = "production" ] && [ "${PLAY_PUBLISH:-1}" = "1" ] && [ "${PLAY_OWNER_OK:-0}" != "1" ]; then
-  die "production needs the owner's verified word: set PLAY_OWNER_OK=1 after it (PLAY_PUBLISH=0 stages without publishing)"
+# The agent alone publishes only the internal track. alpha, beta (open testing is public) and
+# production need the owner's verified word, each time.
+if [ "$TRACK" != "internal" ] && [ "${PLAY_PUBLISH:-1}" = "1" ] && [ "${PLAY_OWNER_OK:-0}" != "1" ]; then
+  die "$TRACK needs the owner's verified word: set PLAY_OWNER_OK=1 after it (PLAY_PUBLISH=0 stages without publishing, but it still uploads the bundle and burns the build number)"
 fi
 
 APP="Google Chrome"
@@ -278,7 +289,6 @@ log "bundle accepted by Play"
 
 # ---- 4. release notes -------------------------------------------------------
 if [ -n "$NOTES_FILE" ]; then
-  [ -f "$NOTES_FILE" ] || die "no such notes file: $NOTES_FILE"
   NOTES="$(filter_notes < "$NOTES_FILE")" || die "cannot read the notes file"
   [ -n "$NOTES" ] || die "no release-notes block is in the listing languages ($LANGS)"
   log "writing release notes (languages: $LANGS)"
@@ -339,6 +349,19 @@ if [ "$ERRN" != "0" ]; then
   die "Play reported $ERRN ERROR(S) on this release - not publishing. Read the console."
 fi
 
+# The page must be the asked track's: refuse before any Save when it names another one.
+case "$TRACK" in
+  internal) TRACK_WORDS="internal testing" ;;
+  alpha) TRACK_WORDS="closed testing" ;;
+  beta) TRACK_WORDS="open testing" ;;
+  production) TRACK_WORDS="production" ;;
+esac
+python3 -c "
+import json,sys
+t=json.load(open('$s'))['result']['snapshot'].get('treeText','').lower()
+sys.exit(0 if '$TRACK_WORDS' in t else 1)" \
+  || die "the review page does not name the $TRACK track ('$TRACK_WORDS') - wrong track, not saving"
+
 # ---- 6. publish -------------------------------------------------------------
 if [ "${PLAY_PUBLISH:-1}" != "1" ]; then
   log "PLAY_PUBLISH=0 - stopping with the release staged but unpublished"; exit 0
@@ -349,6 +372,7 @@ fi
 # after approval is the owner's word, every time.
 s="$(ax_state)" || die "cannot read the review page"
 if ax_has "$s" "ready for you to send for review"; then
+  [ "$TRACK" = "production" ] || die "the page offers the managed-publishing Save on the $TRACK track - not saving"
   click_label "button Save" "Save (managed publishing)"
   sleep 6
   s="$(ax_state)"
@@ -369,7 +393,8 @@ sleep 12
 
 # ---- 7. prove it ------------------------------------------------------------
 s="$(ax_state)" || die "cannot verify - check the console yourself"
-if ax_has "$s" "Available to"; then
+# PLAY_RELEASE_NAME (e.g. the "N (X.Y.Z)" name): when set it must be on screen too.
+if ax_has "$s" "Available to" && { [ -z "${PLAY_RELEASE_NAME:-}" ] || ax_has "$s" "$PLAY_RELEASE_NAME"; }; then
   log "PUBLISHED to $TRACK"
   python3 - "$s" <<'PY'
 import json,sys

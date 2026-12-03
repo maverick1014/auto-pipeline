@@ -40,7 +40,7 @@ ${CLAUDE_PLUGIN_ROOT}/bin/store-ios-upload.sh [path-to.ipa]            # deliver
 IOS_DELIVER=0 ${CLAUDE_PLUGIN_ROOT}/bin/store-ios-upload.sh            # load into Transporter, stop before DELIVER
 ```
 
-By hand, from `store_app_dir`: `flutter build ipa --release <store_build_args> --obfuscate --split-debug-info=build/symbols-ios`. The output is `build/ios/ipa/*.ipa`. Dry-run first (`IOS_DELIVER=0`) on any path not driven before.
+By hand, from `store_app_dir`: `flutter build ipa --release <store_build_args> --obfuscate --split-debug-info=build/symbols-ios`. The output is `build/ios/ipa/*.ipa`. `--dry-run` is the run that opens nothing; `--build --dry-run` shows the build line even before any IPA exists. `IOS_DELIVER=0` loads the package into Transporter, so use it for the first real run of any path. The script prints the version and build read from the IPA's own Info.plist: check them against `pubspec.yaml` before DELIVER.
 
 Commit `build/symbols-ios` as `store_symbols_dir/<v>+<b>/symbols-ios-<b>.tgz` with the version's other crash-decoding files (see `/store-release-play`).
 
@@ -75,4 +75,8 @@ The iOS build and every upload run on the laptop. An Android build from the conn
 5. Rejected under 2.3.10: Android words in the App Store text (section 5).
 6. A released version cannot take a new build: bump the marketing version, which also needs its own version record and demo entry.
 7. The agent drives native panels with `orca computer` and targets the window by id; keystrokes go to the FRONTMOST window.
-8. bash 3.2 (macOS): no `declare -A`, no `mapfile`, no `${x,,}`. Prove a snippet with `/bin/bash -c`. Dry-run first.
+8. Transporter shows "Sending analysis" and loops: quit Transporter, reopen it and add the package again; do not DELIVER twice, a package that did deliver burned its build number.
+9. An "add for review" error leaves an empty draft submission behind: open it, remove it or finish it, then retry. Do not start a second draft beside it.
+10. Notes are capped per store (Play: 500 characters per language) and App Store fields have their own limits: an over-long text is refused on Save, so shorten it rather than cutting it by hand in the page.
+11. A licence banner (an updated developer program licence agreement) blocks delivery and submission until the account holder accepts it: tell the owner, never click it yourself.
+12. bash 3.2 (macOS): no `declare -A`, no `mapfile`, no `${x,,}`. Prove a snippet with `/bin/bash -c`. Dry-run first.

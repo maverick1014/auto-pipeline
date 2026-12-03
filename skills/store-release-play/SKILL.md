@@ -22,8 +22,8 @@ A missing fact stops the script with one line that names it. Each is a `store_x 
 
 ## 1. Who presses what
 
-- The agent: the Play INTERNAL track "Save and publish". It reaches a named tester list and the next upload supersedes it.
-- The owner's verified word, every time: the Play PRODUCTION final Publish (after approval), and any write to a production database (the owner runs it himself, with `!` in the session). Approval for one release is not approval for the next, nor for another track.
+- The agent alone publishes only the INTERNAL track ("Save and publish"). It reaches a named tester list and the next upload supersedes it.
+- The owner's verified word, every time: alpha, beta and production (open testing is public). That covers the production final Publish after approval, and the script refuses any of those tracks that would publish unless `PLAY_OWNER_OK=1`, set only after he said it. Also any write to a production database (the owner runs it himself, with `!` in the session). Approval for one release is not approval for the next, nor for another track.
 - The agent never creates a store API key or a service account: that is an owner account-settings action.
 
 ## 2. Before you build
@@ -60,23 +60,25 @@ Release notes: only the listing languages, in `<xx-XX>` tags, kept beside the ar
 ## 4. Upload
 
 ```sh
-${CLAUDE_PLUGIN_ROOT}/bin/store-play-release.sh --dry-run <aab> internal <notes>   # prints the Play URL, opens nothing
-PLAY_PUBLISH=0 ${CLAUDE_PLUGIN_ROOT}/bin/store-play-release.sh <aab> internal <notes>   # stage, do not publish
+${CLAUDE_PLUGIN_ROOT}/bin/store-play-release.sh --dry-run <aab> internal <notes>   # the run that opens nothing: prints the Play URL and the notes languages
+PLAY_PUBLISH=0 ${CLAUDE_PLUGIN_ROOT}/bin/store-play-release.sh <aab> internal <notes>   # uploads the bundle and stages it; burns the build number
 ${CLAUDE_PLUGIN_ROOT}/bin/store-play-release.sh <aab> internal <notes>                   # stage and publish
 PLAY_RESUME=1 ${CLAUDE_PLUGIN_ROOT}/bin/store-play-release.sh <aab> internal <notes>    # continue on the open Prepare page
 ```
 
-Tracks: `internal` -> `tracks/internal-testing`, `alpha` -> `tracks/closed-testing`, `beta` -> `tracks/open-testing`, `production` -> `tracks/production`. Dry-run first on any path not driven before. A production run without the owner's word is refused (`PLAY_OWNER_OK=1` only after he said it).
+Tracks: `internal` -> `tracks/internal-testing`, `alpha` -> `tracks/closed-testing`, `beta` -> `tracks/open-testing`, `production` -> `tracks/production`. `--dry-run` first on any path not driven before: it is the only run that opens nothing. `PLAY_PUBLISH=0` is not a dry run: it uploads the bundle, so that build number is burned on Play. alpha, beta and production that would publish are refused without `PLAY_OWNER_OK=1` (the owner's word, each time). An unknown flag, a missing notes file, or notes with no listing-language block stops the script before anything opens. Before any Save the script checks the review page names the asked track and refuses when it does not; the managed-publishing Save is refused unless the track is production.
 
-Success is the track page reading "Available to ..." with the release name and time, not the click returning. Quote that line back. Did not see it: say so.
+Success is the track page reading "Available to ..." together with the release name (set `PLAY_RELEASE_NAME` and the script requires both) and time, not the click returning. Quote that line back. Did not see it: say so.
 
 Warnings on the review page are printed; ERRORS stop the script. Two warnings are standing and non-blocking: devices dropped against the previous release, and a missing deobfuscation file on a release that predates the mapping.
 
 ## 5. Production
 
-Managed publishing is ON for production: the review page ends in Save, then "Go to Publishing overview", then "Submit N change(s) for review". Submit right away; do not wait for the "Running quick checks" to end, the button is already clickable. The final Publish after approval is the owner's word.
+Keep managed publishing ON for production (an owner setting); it is the last guard. The review page ends in Save, then "Go to Publishing overview", then "Submit N change(s) for review". Submit right away; do not wait for the "Running quick checks" to end, the button is already clickable. The final Publish after approval is the owner's word.
 
-The Play production promote from internal carries only the first language's notes: re-enter every language and check "Release notes provided for <n> language".
+Production reuses the bundle already on Play: promote the internal release, or pick it with "Add from library". Never upload the same bundle again for production.
+
+The Play production promote from internal carries only the first language's notes: re-enter every language and check "Release notes provided for <n> language". Release notes are capped at 500 characters per language: count before pasting.
 
 Before a store review, when `store_demo_check` is set, run it: it must exit 0. A missing demo entry means a certain rejection. The rows behind it need the owner's word.
 
@@ -99,4 +101,5 @@ Needed: Flutter SDK, Android SDK platform and build-tools, a pinned NDK, JDK 21,
 7. Notes typed by keystrokes lose their tail ("tag not closed", Next greyed): the script pastes from the clipboard.
 8. Play says "Unsupported language translation found": a language not in the listing. Drop that block.
 9. The review page says "does not support 16 KB memory page sizes" and names nothing: run `store-check-16kb.py`.
-10. bash 3.2 (macOS): no `declare -A` (bash 3.2 reads `X[internal]` as arithmetic and dies with "internal: unbound variable"), no `mapfile`, no `${x,,}`. Prove a snippet with `/bin/bash -c`, never by reading it. Dry-run first.
+10. A licence or policy banner on the console (an updated developer agreement, a policy notice) can disable Save or Publish until the account holder accepts it: the owner does that, never the agent. Read the banner before blaming the script.
+11. bash 3.2 (macOS): no `declare -A` (bash 3.2 reads `X[internal]` as arithmetic and dies with "internal: unbound variable"), no `mapfile`, no `${x,,}`. Prove a snippet with `/bin/bash -c`, never by reading it. Dry-run first.
