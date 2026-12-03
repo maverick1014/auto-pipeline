@@ -317,7 +317,11 @@ class TestPromote(PromoteCase):
         self.git("switch", "-q", self.wb)
         r = self.promote()
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("merge production back into the working branch first", r.stdout + r.stderr)
+        # release-sync-rerun E: the sync merges production in; the publish then asks --release-ok (hotfix.txt: no
+        # test names it, so the full run is needed) instead of refusing outright
+        self.assertIn("sync: main merged into", r.stdout)
+        self.assertIn("production moved on (merged in by the sync above) and the last nightly is not green", r.stdout)
+        self.assertIn("agent-nightly.sh --start", r.stdout)
 
     def test_production_branch_from_the_repo_file(self):
         self.git("push", "-q", "origin", "main:refs/heads/prod")
