@@ -436,5 +436,92 @@ class FixSkillText(unittest.TestCase):
             self.assertIn(w, ios, w)
 
 
+TRACK = os.path.join(ROOT, "bin", "store-check-track.py")
+
+
+def tree_json(lines):
+    import json
+    return json.dumps({"ok": True, "result": {"snapshot": {"treeText": "\n".join(lines)}}})
+
+
+MENU = ["  3 link Dashboard", "  4 link Internal testing", "  5 link Closed testing", "  6 link Open testing",
+        "  7 link Production"]
+
+
+class R1TrackHelper(Work):
+    def check(self, track, lines):
+        path = os.path.join(self.dir, "tree.json")
+        with open(path, "w") as fh:
+            fh.write(tree_json(lines))
+        return subprocess.run([sys.executable, "-I", TRACK, path, track], capture_output=True, text=True, timeout=30)
+
+    def test_matching_heading_passes(self):
+        r = self.check("internal", MENU + ["  9 heading Create internal testing release"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for track, head in (("alpha", "Create closed testing release"), ("beta", "Edit open testing release"),
+                            ("production", "Create production release")):
+            self.assertEqual(self.check(track, MENU + ["  9 heading " + head]).returncode, 0, track)
+
+    def test_other_track_heading_fails_even_with_menu_text(self):
+        r = self.check("internal", MENU + ["  9 heading Create production release"])
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(len([l for l in (r.stdout + r.stderr).splitlines() if l.strip()]), 1)
+
+    def test_no_heading_and_no_path_fails_closed(self):
+        r = self.check("internal", MENU)
+        self.assertEqual(r.returncode, 1)
+
+    def test_path_in_address_bar_maps_to_the_track(self):
+        bar = "  2 text field Address and search bar https://x.test/console/developers/1/app/2/tracks/internal-testing/releases/3/prepare"
+        self.assertEqual(self.check("internal", MENU + [bar]).returncode, 0)
+        self.assertEqual(self.check("production", MENU + [bar]).returncode, 1)
+
+    def test_menu_link_path_is_not_the_address_bar(self):
+        r = self.check("internal", MENU + ["  8 link https://x.test/app/2/tracks/internal-testing"])
+        self.assertEqual(r.returncode, 1)
+
+    def test_heading_beats_path_when_they_differ(self):
+        bar = "  2 text field Address and search bar https://x.test/app/2/tracks/internal-testing"
+        r = self.check("internal", MENU + [bar, "  9 heading Create production release"])
+        self.assertEqual(r.returncode, 1)
+
+    def test_bad_input_fails_closed(self):
+        path = os.path.join(self.dir, "t.json")
+        with open(path, "w") as fh:
+            fh.write("not json")
+        r = subprocess.run([sys.executable, "-I", TRACK, path, "internal"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+
+
+class R2IosFactsFirst(Work):
+    def test_missing_fact_stops_before_build_and_dry_run(self):
+        for gone in ("store_ios_bundle", "store_ios_team"):
+            facts = dict(IOS_FACTS)
+            del facts[gone]
+            self.write_conf(facts)
+            r = self.run_script([IOS, "--build", "--dry-run"])
+            self.assertEqual(r.returncode, 1, gone)
+            lines = [l for l in (r.stdout + r.stderr).splitlines() if l.strip()]
+            self.assertEqual(len(lines), 1, lines)
+            self.assertIn(gone, lines[0])
+
+
+class R3R4SkillText(unittest.TestCase):
+    def read(self, p):
+        with open(p) as fh:
+            return fh.read()
+
+    def test_ios_wording(self):
+        ios = self.read(SKILLS[1])
+        for w in ("ContentDelivery", "Stop", "no number was burned", "did not block twice; check it, do not assume"):
+            self.assertIn(w, ios, w)
+
+    def test_play_track_check_and_managed_save(self):
+        play = self.read(SKILLS[0])
+        for w in ("store-check-track.py", "heading", "fails closed", "finish those tracks by hand"):
+            self.assertIn(w, play, w)
+
+
 if __name__ == "__main__":
     unittest.main()
