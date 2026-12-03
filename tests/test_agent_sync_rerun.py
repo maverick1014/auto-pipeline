@@ -405,40 +405,40 @@ class SyncCase(NetCase):
         st = self.rerun()
         self.assertEqual((st["result"], st["tests"]), ("green", ["tests/test_g.py"]), st)
 
-    def needs_full_new(self, path, body="x\n", files=None):
-        self.green_full(files)
+    def needs_full_new(self, path, body="x\n", files=None, why=""):
+        """A guard test exists, so "no test is planned" can never be the reason: WHY is the rule's own text."""
+        self.prepare(guard_tests="tests/test_g.py")
+        self.green_full(files or {"tests/test_g.py": PASSING})
         self.prod({path: body})
         self.sync()
-        self.refused(path)
+        self.assertIn(why, self.refused(path))
 
     def test_22_test_config_runner_and_helper_files_need_the_full_run(self):
-        self.needs_full_new("src/setupTests.ts")
+        self.needs_full_new("src/setupTests.ts", why="setup file")
 
     def test_22b_tsconfig_needs_the_full_run(self):
-        self.needs_full_new("tsconfig.json", "{}\n")
+        self.needs_full_new("tsconfig.json", "{}\n", why="config file")
 
     def test_22c_a_helper_inside_tests_needs_the_full_run(self):
-        self.needs_full_new("tests/helpers.py")
+        self.needs_full_new("tests/helpers.py", why="helper")
 
     def test_22d_an_env_test_file_and_a_vite_config_need_the_full_run(self):
-        self.needs_full_new(".env.test")
+        self.needs_full_new(".env.test", why="dotfile")
 
     def test_22e_a_vite_config_needs_the_full_run(self):
-        self.needs_full_new("vite.config.ts")
+        self.needs_full_new("vite.config.ts", why="config file")
 
     def test_23_a_short_or_index_stem_needs_the_full_run(self):
-        self.prepare(guard_tests="tests/test_g.py")
-        self.needs_full_new("src/db.py", "x = 1\n", {"tests/test_g.py": PASSING})
+        self.needs_full_new("src/db.py", "x = 1\n", why="too short")
 
     def test_23b_index_needs_the_full_run(self):
-        self.prepare(guard_tests="tests/test_g.py")
-        self.needs_full_new("src/index.ts", "x\n", {"tests/test_g.py": PASSING})
+        self.needs_full_new("src/index.ts", "x\n", why="too short")
 
     def test_24_schema_and_migration_files_need_the_full_run(self):
-        self.needs_full_new("db/migrations/001.sql", "select 1;\n")
+        self.needs_full_new("db/migrations/001.sql", "select 1;\n", why="schema or migration")
 
     def test_24b_a_prisma_file_needs_the_full_run(self):
-        self.needs_full_new("db/model.prisma", "model A {}\n")
+        self.needs_full_new("db/model.prisma", "model A {}\n", why="schema or migration")
 
     def test_25_a_merge_that_dropped_a_production_change_is_no_sync_step(self):
         self.green_full()
@@ -509,41 +509,42 @@ class SyncCase(NetCase):
         self.refused("scripts/steps/lint-step.sh")
 
     def test_28b_a_file_named_inside_the_full_script_needs_the_full_run(self):
-        self.prepare(full_cmd="sh scripts/full.sh")
-        self.green_full()
+        self.prepare(full_cmd="sh scripts/full.sh", guard_tests="tests/test_g.py")
+        self.green_full({"tests/test_g.py": PASSING})
         self.prod({"qa/check_all.py": "import sys\nprint('more')\n"})
         self.sync()
-        self.refused("qa/check_all.py")
+        self.assertIn("named by", self.refused("qa/check_all.py"))
 
     def test_28c_a_file_named_in_a_package_json_script_needs_the_full_run(self):
-        self.green_full()
+        self.prepare(guard_tests="tests/test_g.py")
+        self.green_full({"tests/test_g.py": PASSING})
         self.prod({"qa/pkgcheck.py": "import sys\nprint('more')\n"})
         self.sync()
-        self.refused("qa/pkgcheck.py")
+        self.assertIn("named by", self.refused("qa/pkgcheck.py"))
 
     def test_29_dotfiles_config_names_data_and_unknown_files_need_the_full_run(self):
-        self.needs_full_new(".eslintrc.json", "{}\n")
+        self.needs_full_new(".eslintrc.json", "{}\n", why="dotfile")
 
     def test_29b_eslint_config_js(self):
-        self.needs_full_new("eslint.config.js", "module.exports = []\n")
+        self.needs_full_new("eslint.config.js", "module.exports = []\n", why="config file")
 
     def test_29c_jest_preset_js(self):
-        self.needs_full_new("jest.preset.js", "module.exports = {}\n")
+        self.needs_full_new("jest.preset.js", "module.exports = {}\n", why="config file")
 
     def test_29d_a_locale_json(self):
-        self.needs_full_new("locales/en.json", "{}\n")
+        self.needs_full_new("locales/en.json", "{}\n", why="not code")
 
     def test_29e_a_file_with_no_extension(self):
-        self.needs_full_new("Dockerfile", "FROM x\n")
+        self.needs_full_new("Dockerfile", "FROM x\n", why="not code")
 
     def test_30_alembic_versions(self):
-        self.needs_full_new("alembic/versions/0002_x.py", "x = 1\n")
+        self.needs_full_new("alembic/versions/0002_x.py", "x = 1\n", why="schema or migration")
 
     def test_30b_a_migrate_folder(self):
-        self.needs_full_new("db/migrate/1_x.rb", "x\n")
+        self.needs_full_new("db/migrate/1_x.rb", "x\n", why="schema or migration")
 
     def test_30c_a_schema_file(self):
-        self.needs_full_new("src/db/schema.ts", "x\n")
+        self.needs_full_new("src/db/schema.ts", "x\n", why="schema or migration")
 
     def test_31_a_doc_named_setup_stays_a_doc(self):
         g = self.green_full()
