@@ -189,38 +189,23 @@ class SyncCase(NetCase):
         g = self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST, "tests/test_g.py": PASSING,
                              "tests/test_scan.py": SCAN_TEST})
         self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
-        tip = self.sync()
+        self.sync()
+        self.assertIn("production brought src/alpha.py, not only docs (only production docs skip the full run)",
+                      self.refused("src/alpha.py"))
         r = self.release()
         self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("run ", r.stdout)
-        self.assertIn("agent-nightly.sh --rerun (production merged in since the green run on %s)" % g[:7], r.stdout)
-        st = self.rerun()
-        want = ["tests/test_alpha.py", "tests/test_g.py", "tests/test_scan.py"]
-        self.assertEqual((st["kind"], st["trigger"], st["result"], st["commit"], st["tests"]),
-                         ("rerun", "sync", "green", tip, want), st)
-        self.assertEqual((st["base"], st["base_failed"], st["last_green"]), (g, [], tip))
-        self.assertTrue(st["base_finished"])
-        self.assertEqual(st["why"], "production merged in since the green run on %s: src/alpha.py" % g[:7])
-        self.assertEqual(self.ran(), want)
-        rel = self.release()
-        self.assertEqual(rel.returncode, 0, rel.stdout)
-        self.assertEqual(rel.stdout.strip(), "NIGHTLY: release ok: green on the commit released %s (sync re-run of 3 "
-                                             "files after the green run on %s)" % (tip[:7], g[:7]))
-        status = self.nightly("--status").stdout.splitlines()[0]
-        self.assertTrue(status.endswith("(sync re-run of 3 files after the green run %s)" % g[:7]), status)
+        self.assertIn("agent-nightly.sh --start", r.stdout)
+        self.assertNotIn("--rerun", r.stdout)
 
     def test_5_a_clean_merge_of_both_sides_is_a_sync_step(self):
         alpha_wb = ALPHA.replace("line 1\n", "line 1 wb\n")
-        g = self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST})
-        # the working branch changed the file elsewhere before the green run: redo G on a changed file
+        self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST})
         self.commit({"src/alpha.py": alpha_wb}, "wb edit")
         self.nightly("--start", "--wait")
-        g = self.status_file()["commit"]
         self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
         self.sync()
         self.assertEqual(self.git("show", "HEAD:src/alpha.py").count("wb"), 1)
-        st = self.rerun()
-        self.assertEqual((st["result"], st["tests"]), ("green", ["tests/test_alpha.py"]), st)
+        self.assertIn("production brought src/alpha.py, not only docs", self.refused("src/alpha.py"))
 
     def test_6_a_hand_edit_in_the_sync_merge_needs_the_full_run(self):
         self.green_full()
@@ -299,14 +284,22 @@ class SyncCase(NetCase):
         self.refused("merge base")
 
     def test_11_two_syncs_after_g_need_one_rerun_for_every_file(self):
-        g = self.green_full()
+        self.green_full()
         self.prod({"docs/a.md": "a\n"})
         self.sync()
         self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
         self.sync()
-        st = self.rerun()
-        self.assertEqual(st["why"], "production merged in since the green run on %s: docs/a.md, src/alpha.py" % g[:7], st)
-        self.assertEqual(st["tests"], ["tests/test_alpha.py"])
+        self.assertIn("production brought src/alpha.py, not only docs", self.refused("src/alpha.py"))
+
+    def test_11b_two_syncs_after_g_docs_only_are_one_decision(self):
+        g = self.green_full()
+        self.prod({"docs/a.md": "a\n"})
+        self.sync()
+        self.prod({"docs/b.md": "b\n"})
+        self.sync()
+        r = self.release()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("(docs/a.md, docs/b.md)", r.stdout)
 
     def test_12_a_red_full_run_then_a_sync_needs_the_full_run(self):
         self.commit({"tests/test_red.py": "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_r(self):\n"
@@ -322,11 +315,12 @@ class SyncCase(NetCase):
         self.assertNotIn("--rerun", r.stdout)
 
     def test_13_a_red_sync_rerun_says_start(self):
-        guard = "import unittest, os\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n" \
-                "        self.assertNotIn('BAD', open(os.path.join('src', 'alpha.py')).read())\n"
+        reader = ("import unittest, os\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n"
+                  "        p = 'docs/notes.md'\n        if os.path.exists(p):\n"
+                  "            self.assertNotIn('BAD', open(p).read())\n")
         self.prepare(related_cmd="python3 -m unittest {modules}")
-        self.green_full({"src/alpha.py": ALPHA, "tests/test_alpha.py": guard})
-        self.prod({"src/alpha.py": ALPHA.replace("line 20", "BAD")})
+        self.green_full({"tests/test_notes.py": reader})
+        self.prod({"docs/notes.md": "BAD\n"})
         self.sync()
         st = self.rerun()
         self.assertEqual((st["kind"], st["trigger"], st["result"]), ("rerun", "sync", "red"), st)
@@ -340,14 +334,10 @@ class SyncCase(NetCase):
 
     def test_14_a_md_under_fixtures_is_not_docs_only(self):
         self.prepare(guard_tests="tests/test_g.py")
-        g = self.green_full({"tests/test_g.py": PASSING})
+        self.green_full({"tests/test_g.py": PASSING})
         self.prod({"tests/fixtures/f.md": "changed\n"})
         self.sync()
-        r = self.release()
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertIn("--rerun", r.stdout)
-        st = self.rerun()
-        self.assertEqual((st["kind"], st["tests"]), ("rerun", ["tests/test_g.py"]), st)
+        self.assertIn("production brought tests/fixtures/f.md, not only docs", self.refused("tests/fixtures/f.md"))
 
     def test_18_a_production_code_file_no_test_names_needs_the_full_run(self):
         self.green_full()
@@ -402,16 +392,20 @@ class SyncCase(NetCase):
         self.green_full({"tests/test_g.py": PASSING})
         self.prod({"package.json": pkg(version="1.0.1")})
         self.sync()
-        st = self.rerun()
-        self.assertEqual((st["result"], st["tests"]), ("green", ["tests/test_g.py"]), st)
+        self.assertIn("production brought package.json, not only docs", self.refused("package.json"))
 
     def needs_full_new(self, path, body="x\n", files=None, why=""):
-        """A guard test exists, so "no test is planned" can never be the reason: WHY is the rule's own text."""
+        """Production brought a file that is no doc: the one refusal (a guard test exists, so it is not a plan issue)."""
         self.prepare(guard_tests="tests/test_g.py")
         self.green_full(files or {"tests/test_g.py": PASSING})
         self.prod({path: body})
         self.sync()
-        self.assertIn(why, self.refused(path))
+        self.assertIn("production brought %s, not only docs (only production docs skip the full run)" % path,
+                      self.refused(path))
+        r = self.release()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--start", r.stdout)
+        self.assertNotIn("--rerun", r.stdout)
 
     def test_22_test_config_runner_and_helper_files_need_the_full_run(self):
         self.needs_full_new("src/setupTests.ts", why="setup file")
@@ -465,30 +459,28 @@ class SyncCase(NetCase):
         self.assertNotIn("--rerun", r.stdout)
 
     def test_s1_a_refusal_made_before_the_picker_leaves_no_worktree_even_with_a_missing_related_cmd(self):
+        reader = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.assertTrue('docs/notes.md')\n"
         self.prepare(related_cmd=None)
-        self.green_full()
-        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
+        self.green_full({"tests/test_notes.py": reader})
+        self.prod({"docs/notes.md": "x\n"})
         self.sync()
         self.refused("related_cmd")
 
     def test_s5_a_left_plan_tree_of_a_dead_process_is_removed(self):
         import subprocess as sp
         self.green_full()
-        self.prod({"src/alpha.py": ALPHA.replace("line 20", "line 20 prod")})
+        self.prod({"rules/zz.md": "x\n"})
         self.sync()
-        self.nightly("--release-ok")
         import hashlib, tempfile
         key = hashlib.sha1(os.path.realpath(self.gitdir()).encode()).hexdigest()[:8]
         stale = os.path.join(tempfile.gettempdir(), "agent_nightly_wt_plan_999999_%s" % key)
         sp.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "--detach", stale, "HEAD"], check=True)
         self.addCleanup(lambda: sp.run(["git", "-C", self.repo.dir, "worktree", "remove", "--force", stale],
                                        capture_output=True))
-        self.rerun()
+        self.rerun()                      # a rule doc needs the picker: the stale tree goes first
         self.assertFalse(os.path.exists(stale))
         self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
 
-
-    # ---- examples 27-31 (decisions after CORE REVIEW 2)
     def test_27_a_short_doc_stem_plans_every_test_that_holds_md(self):
         reader = ("import os, unittest\nNAMES = ['api']\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n"
                   "        for n in NAMES:\n            p = os.path.join('docs', n + '.md')\n"
@@ -513,14 +505,14 @@ class SyncCase(NetCase):
         self.green_full({"tests/test_g.py": PASSING})
         self.prod({"qa/check_all.py": "import sys\nprint('more')\n"})
         self.sync()
-        self.assertIn("named by", self.refused("qa/check_all.py"))
+        self.assertIn("not only docs", self.refused("qa/check_all.py"))
 
     def test_28c_a_file_named_in_a_package_json_script_needs_the_full_run(self):
         self.prepare(guard_tests="tests/test_g.py")
         self.green_full({"tests/test_g.py": PASSING})
         self.prod({"qa/pkgcheck.py": "import sys\nprint('more')\n"})
         self.sync()
-        self.assertIn("named by", self.refused("qa/pkgcheck.py"))
+        self.assertIn("not only docs", self.refused("qa/pkgcheck.py"))
 
     def test_29_dotfiles_config_names_data_and_unknown_files_need_the_full_run(self):
         self.needs_full_new(".eslintrc.json", "{}\n", why="dotfile")
@@ -559,8 +551,7 @@ class SyncCase(NetCase):
         self.green_full({"tests/test_g.py": PASSING})
         self.prod({"apps/x/package.json": '{"name": "x", "version": "1.0.1"}\n'})
         self.sync()
-        st = self.rerun()
-        self.assertEqual((st["result"], st["tests"]), ("green", ["tests/test_g.py"]), st)
+        self.assertIn("production brought apps/x/package.json, not only docs", self.refused("apps/x/package.json"))
 
     def test_s3b_the_override_does_not_stop_the_docs_no_run_accept(self):
         self.green_full()

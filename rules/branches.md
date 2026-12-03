@@ -33,8 +33,9 @@ R8 (branches, the net, release)
 - A task manager or deputy on another machine never derives it again (git user names differ between machines); every brief names the branch
 - It belongs to that person: the sweep never deletes it, nobody else merges into it
 - Other people publish to the production branch meanwhile: it is merged into the working branch at the start of a batch and again before a publish (`agent-promote.sh --sync`)
-- After a sync the publish needs no new full run: production docs no test reads -> no run; production code -> `agent-nightly.sh --rerun`; a hand-edited merge, a config or dependency change -> the full run
-- The sync re-run runs its tests, the related tests of what production brought, the guard tests and the tree-scanning tests
+- After a sync the publish needs no new full run only for production docs: docs no test reads -> no run; docs a test reads -> `agent-nightly.sh --rerun`
+- Production code or any other file, or a hand-edited merge -> the full run
+- The sync re-run runs only the tests that read production docs (by name, guard and tree-scanning tests holding `.md`)
 - A sync conflict only in files of the repo fact `sync_union` keeps both sides' lines (working branch first); any other conflict: the sync waits
 - Batches: tasks given together merge into the working branch; when the last one of the batch is merged, ONE full suite runs on the working branch (`agent-nightly.sh --start`)
 - A red batch run goes to a new fixer agent, never back to the builder

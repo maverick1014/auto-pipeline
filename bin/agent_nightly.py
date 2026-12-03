@@ -2205,12 +2205,6 @@ def files_shown(files, n):
     return ", ".join(files[:n]) + (" + %d more" % (len(files) - n) if len(files) > n else "")
 
 
-RUNNER_NAMES = ("tsconfig*.json", "jsconfig*.json", "babel.config.*", ".babelrc*", ".swcrc", "vite.config.*",
-                "vitest.workspace.*", "webpack.config.*", "turbo.json", "nx.json", "pnpm-workspace.yaml",
-                "pyproject.toml", "setup.cfg", "Makefile", ".env*")
-SHORT_STEMS = ("index", "__init__", "main", "mod")
-
-
 def command_words(body):
     """Every word of the full/setup/rerun/related commands of an agent_repo.conf text, without a leading ./"""
     import shlex
@@ -2223,23 +2217,6 @@ def command_words(body):
                 parts = value.split()
             words |= set(w[2:] if w.startswith("./") else w for w in parts)
     return words
-
-
-def package_json_changed(root, g, t, status, path):
-    """True when package.json changed in anything but its version value."""
-    if status in ("A", "D"):
-        return True
-    old, new = [], []
-    for c, acc in ((g, old), (t, new)):
-        try:
-            data = json.loads(git(root, "show", "%s:%s" % (c, path)))
-        except ValueError:
-            return True
-        if not isinstance(data, dict):
-            return True
-        data.pop("version", None)
-        acc.append(data)
-    return old != new
 
 
 TOKEN = re.compile(r"[A-Za-z0-9_@./\-]+")
@@ -2299,50 +2276,6 @@ def runner_closure(root, t, words):
         if not frontier:
             break
     return seen
-
-
-def need_full_file(root, g, t, status, path, words, closure):
-    """Why a changed file always needs the full run, else ''. An allow list: only a doc (.md), a test file, product
-    code that passes every rule here, and a style or asset file may use the re-run or the docs no-run. Git only."""
-    import fnmatch
-    import agent_level as L
-    name = os.path.basename(path)
-    ext = L.ext_of(path)
-    stem = os.path.splitext(name)[0]
-    parts = path.split("/")
-    if path in words or path in closure:
-        return "%s is named by the full, setup, rerun or related command (or by a file the runner reads)" % path
-    if name == "package.json":
-        return "%s changes more than its version" % path if package_json_changed(root, g, t, status, path) else ""
-    if ext == ".md":
-        return ""                                        # a doc, or a doc inside a test folder (planned by its name)
-    built = L.builtin_kind(path)
-    if built and built[0] == "deps":
-        return "%s is a %s (every module's tests need it)" % (path, built[1])
-    if L.is_ci(path):
-        return "%s is a CI or test-runner file" % path
-    if name.startswith("."):
-        return "%s is a dotfile" % path
-    if any(fnmatch.fnmatchcase(name, pat) for pat in RUNNER_NAMES + ("*.config.*", "*.conf.*", "*.preset.*", "*.workspace.*")):
-        return "%s is a test-runner or build config file" % path
-    if ext in (".sh", ".bash", ".zsh") or any(d in L.SCRIPT_DIRS for d in parts[:-1]):
-        return "%s is a script (the full run runs the scripts)" % path
-    if (ext in (".sql", ".prisma") or L.is_schema_name(name)
-            or any(d.lower() in L.MIGRATION_DIRS for d in parts[:-1])):
-        return "%s is a schema or migration file (the full run checks the database)" % path
-    if "setup" in name.lower():
-        return "%s is a setup file" % path
-    if any(d in DOC_SKIP_DIRS for d in parts[:-1]) and not rerun_test_file(path):
-        return "%s is a helper, fixture or snapshot inside a test folder" % path
-    if rerun_test_file(path):
-        return ""
-    if ext in L.STYLE_EXT or ext in L.ASSET_EXT:
-        return ""
-    if ext in L.CODE_EXT or ext in L.MARKUP_EXT:
-        if len(stem) < 4 or stem in SHORT_STEMS:
-            return "%s has a stem too short or too common to find its tests by name" % path
-        return ""
-    return "%s is not code, a test, a doc, a style or an asset file" % path
 
 
 def drop_stale_plan_trees(root, gitdir):
@@ -2442,18 +2375,12 @@ def sync_plan(root, rec, tip):
         return None, "nothing but the plugin version changed since the green run on %s" % g[:7]
     body = git(root, "show", "%s:agent_repo.conf" % tip)
     words = command_words(body) | command_words(git(root, "show", "%s:agent_repo.conf" % g))
-    conf_globs = [x for x in agent_level.split_globs(",".join(conf_lines(body, "test_config"))) if x]
     closure = runner_closure(root, tip, words)
     if closure is None:
         return None, "git could not list the files at the tip"
-    for status, path in diff:
-        if path == "agent_repo.conf":
-            return None, "agent_repo.conf changed since the green run on %s (the full run reads it)" % g[:7]
-        if agent_level.first_glob(conf_globs, path) is not None:
-            return None, "%s is a test config file (test_config)" % path
-        why = need_full_file(root, g, tip, status, path, words, closure)
-        if why:
-            return None, why
+    for status, path in diff:                   # only production docs skip the full run: anything else needs it
+        if not is_prod_doc(path) or path in words or path in closure:
+            return None, "production brought %s, not only docs (only production docs skip the full run)" % path
     files = sorted(path for _, path in diff)
     changed = {path: ("A" if status == "A" else "D" if status == "D" else "M") for status, path in diff}
     guards = [x for v in conf_lines(body, "guard_tests") for x in v.split(",") if x.strip()]
@@ -2466,32 +2393,22 @@ def sync_plan(root, rec, tip):
     named = name_hits(root, tip, files)
     if named is None:
         return None, "git could not search the tip for the test files that name the changed files"
-    docs_only = all(is_prod_doc(p) for p in files)
-    planned = set(named)
-    if any(p.endswith(".md") and len(os.path.splitext(os.path.basename(p))[0]) < 4 for p in files):
-        short_md = grep_tip(root, tip, [".md"])      # a short doc name cannot be searched: every test that holds .md
-        if short_md is None:
-            return None, "git could not search the tip for the tests that hold .md"
-        planned |= set(h for h in short_md if agent_level.is_test_file(h))
-    cover = set()
-    picker = False
-    if docs_only:
-        md = grep_tip(root, tip, [".md"])
-        if md is None:
-            return None, "git could not search the tip for the tests that hold .md"
-        planned |= (set(guards) | set(scans)) & set(md)
-        picker = any(agent_level.is_rule(p) for p in files)       # a rule file is named by its section codes too
-        if not planned and not picker:
-            return {"accept": True, "base": g,
-                    "line": "NIGHTLY: release ok: green on %s; since then only production docs no test reads (%s)"
-                            % (g[:7], files_shown(files, 3))}, ""
-    else:
-        cover = set(p for status, p in diff if status in ("A", "M") and rerun_test_file(p)) | set(guards) | set(scans)
-        planned |= cover
-        picker = True
+    md = grep_tip(root, tip, [".md"])
+    if md is None:
+        return None, "git could not search the tip for the tests that hold .md"
+    planned = set(named) | ((set(guards) | set(scans)) & set(md))
+    if any(len(os.path.splitext(os.path.basename(p))[0]) < 4 for p in files):
+        planned |= set(h for h in md if agent_level.is_test_file(h))     # a short doc name cannot be searched
+    picker = any(agent_level.is_rule(p) for p in files)               # a rule file is named by its section codes too
+    accept = {"accept": True, "base": g,
+              "line": "NIGHTLY: release ok: green on %s; since then only production docs no test reads (%s)"
+                      % (g[:7], files_shown(files, 3))}
+    if not planned and not picker:
+        return accept, ""
     related = (conf_lines(body, "rerun_cmd") or conf_lines(body, "related_cmd") or [""])[-1]
     if not related:
         return None, "related_cmd (or rerun_cmd) is not set in agent_repo.conf at the tip"
+    conf_globs = [x for x in agent_level.split_globs(",".join(conf_lines(body, "test_config"))) if x]
     skips = skip_names(body)
 
     def refuse_planned(paths):
@@ -2506,30 +2423,20 @@ def sync_plan(root, rec, tip):
     why = refuse_planned(planned)
     if why:
         return None, why
-    if overridden() and not docs_only:
-        return None, "AGENT_NIGHTLY_CMD is set (a run with a command override never counts)"
     if picker:
         picked = pick_related(root, gitdir, tip, g, changed)
         if picked is None:
             return None, "the RELATED TESTS picker could not run at the tip"
-        for path, (tests, kinds) in picked.items():
+        for tests, _ in picked.values():
             planned |= set(tests)
-            if not docs_only and "code" in kinds and not cover and not tests and not agent_level.is_test_file(path) \
-                    and os.path.basename(path) != "package.json":
-                return None, "%s is a changed code file and no test is planned for it (no test names it, no guard or " \
-                             "tree-scanning test)" % path
         why = refuse_planned(planned)
         if why:
             return None, why
-        if docs_only and not planned:
-            return {"accept": True, "base": g,
-                    "line": "NIGHTLY: release ok: green on %s; since then only production docs no test reads (%s)"
-                            % (g[:7], files_shown(files, 3))}, ""
+        if not planned:
+            return accept, ""
     if overridden():
         return None, "AGENT_NIGHTLY_CMD is set (a run with a command override never counts)"
     planned = sorted(planned)
-    if not planned:
-        return None, "no test is planned for the changes since the green run on %s" % g[:7]
     base_finished = rec.get("finished", "") if rec.get("kind") != "rerun" else rec.get("base_finished", "")
     extra = {"kind": "rerun", "trigger": "sync", "base": g, "base_failed": [], "base_finished": base_finished,
              "tests": planned,
