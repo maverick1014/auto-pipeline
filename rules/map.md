@@ -1,7 +1,7 @@
 # Map: scripts and commands
 Read when: you need which script, skill or command does a job. Rules: PRINCIPLES.md and rules/.
 
-Agent skills: `/auto-pipeline:dispatch` (route one task), `/auto-pipeline:merge` (a full-lane task: the reviewer and the check deputy where planned; then the merge deputy for both lanes), `/auto-pipeline:cloud-pack`, `/auto-pipeline:slim-test-case` (slim a repo's tests), `/auto-pipeline:slim-markdown`, `/auto-pipeline:design-plan`, `/auto-pipeline:teacher-teach-me`. A second session in a repo becomes a task manager by itself (W10).
+Agent skills: `/auto-pipeline:dispatch` (route one task), `/auto-pipeline:merge` (a full-lane task: the reviewer and the check deputy where planned; then the merge deputy for both lanes), `/auto-pipeline:cloud-pack`, `/auto-pipeline:slim-test-case` (slim a repo's tests), `/auto-pipeline:slim-markdown`, `/auto-pipeline:design-plan`, `/auto-pipeline:teacher-teach-me`, `/auto-pipeline:store-release-play` (a signed Android bundle into Play Console) and `/auto-pipeline:store-release-ios` (an IPA to App Store Connect, up to submit). A second session in a repo becomes a task manager by itself (W10).
 
 ```
 Scripts, not agents (cost no tokens):
@@ -41,6 +41,9 @@ Scripts, not agents (cost no tokens):
   bin/agent-release.sh   builds, checks and pushes the `release` branch, one commit per version
   bin/agent-statusline.sh  the Claude Code status line: one line per running task
   bin/agent-roots.sh     the two roots every script needs (project and plugin), sourced
+  bin/store-play-release.sh  the store-release-play script: an AAB to a Play track through Chrome and `orca computer`; reads the store_* repo facts; --dry-run, PLAY_PUBLISH=0, PLAY_RESUME=1
+  bin/store-ios-upload.sh    the store-release-ios script: an IPA into Transporter and DELIVER; reads the store_* repo facts; --dry-run, IOS_DELIVER=0
+  bin/store-check-16kb.py    Play's 16 KB page-size gate on an AAB or APK: names every 64-bit .so below 16384
   bin/agent-version.sh   UserPromptSubmit hook + check: a session running an older plugin than installed gets one STALE PLUGIN line; the start text names old scopes; an old version never retrains
 ```
 
