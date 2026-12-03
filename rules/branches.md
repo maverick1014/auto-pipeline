@@ -48,4 +48,4 @@ R8 (branches, the net, release)
 - The new fixer agent gets the test, the merge and that task's requirement, and labels each failure
 - "test out of date": update it, cite the requirement line or commit that changed the behaviour on purpose; "real break": fix the code
 - No check is deleted without a twin; the fixer's report is a table of these labels: test | merge | task | label | cite or fix
-- RELEASE SMOKE after every release: a fresh session uses the released version for real (start, one subagent launch and finish, the user-facing flows that changed)
+- RELEASE SMOKE after every release: a session on the released version (after /reload-plugins, or a fresh one) uses it for real (start, one subagent launch and finish, the user-facing flows that changed)
