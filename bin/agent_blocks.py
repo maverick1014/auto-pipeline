@@ -77,7 +77,7 @@ NET = [
              "counts); failures go to a new fixer agent, never back to the builder; the release waits "
              "until it is green"},
     {"name": "RELEASE SMOKE",
-     "runs": "after every release a fresh session uses the released version for real: start, one "
+     "runs": "after every release a session on the released version (after /reload-plugins, or a fresh one) uses it for real: start, one "
              "subagent launch and finish, the user-facing flows that changed"},
 ]
 

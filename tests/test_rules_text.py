@@ -642,12 +642,28 @@ class TestHooksJsonVersion(unittest.TestCase):
 class TestRuleAndReleaseVersion(unittest.TestCase):
     def test_one_w16_line(self):
         lines = [l for l in part(read("rules", "traps.md"), "W16. ").splitlines()
-                 if l.startswith("- ") and "STALE PLUGIN" in l]
-        self.assertEqual(len(lines), 1, "W16: one bullet names STALE PLUGIN")
-        line = lines[0]
-        for word in ("newest", "brief", "restart", "retrain"):
-            self.assertIn(word, line)
-        self.assertLessEqual(len(line), 200, line)
+                 if l.startswith("- ") and ("STALE PLUGIN" in l or "/reload-plugins" in l)]
+        self.assertEqual(len(lines), 2, "W16: two bullets, the STALE PLUGIN rule and the /reload-plugins line")
+        text = " ".join(lines)
+        for word in ("STALE PLUGIN", "newest", "brief", "/reload-plugins", "no restart", "retrain"):
+            self.assertIn(word, text)
+        for line in lines:
+            self.assertLessEqual(len(line), 200, line)
+
+    def test_reload_not_restart_examples(self):
+        hook = read("bin", "agent-version.sh")
+        self.assertIn("/reload-plugins", hook)
+        self.assertIn("claude --resume", hook)
+        traps = part(read("rules", "traps.md"), "W16. ")
+        self.assertIn("/reload-plugins", traps)
+        self.assertIn("no restart", traps)
+        smoke = [l for l in read("rules", "branches.md").splitlines() if "RELEASE SMOKE after every release" in l]
+        self.assertEqual(len(smoke), 1)
+        self.assertIn("/reload-plugins", smoke[0])
+        self.assertIn("/reload-plugins", read("agents", "check-deputy.md"))
+        self.assertIn("run /reload-plugins to apply", read("bin", "agent_update.py"))
+        self.assertIn("after every release a session on the released version (after /reload-plugins, or a fresh one) uses it for real",
+                      " ".join(read("bin", "agent_blocks.py").replace('"\n             "', "").split()))
 
     def test_readme_lists_the_script(self):
         self.assertIn("bin/agent-version.sh", read("rules", "map.md"))

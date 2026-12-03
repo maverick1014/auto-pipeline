@@ -329,9 +329,9 @@ def _update_all(stale, folders, newest, env, cdir):
             if why:
                 lines.append(_stale_line(scope, path, old, newest, why))
             elif path:
-                lines.append("updated %s %s: %s -> %s, restart to apply" % (scope, path, old, newest))
+                lines.append("updated %s %s: %s -> %s, run /reload-plugins to apply" % (scope, path, old, newest))
             else:
-                lines.append("updated user: %s -> %s, restart to apply" % (old, newest))
+                lines.append("updated user: %s -> %s, run /reload-plugins to apply" % (old, newest))
     finally:
         shutil.rmtree(lock, ignore_errors=True)
     return lines
