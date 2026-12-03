@@ -170,9 +170,9 @@ class TestHook(Versions, ScriptCase):
         return r.stdout
 
     def line(self, cache, sid="s-1", running="0.34.1", newest="0.35.0"):
-        tail = "(claude --resume %s)." % sid if sid else "(claude --resume)."
+        tail = "(no restart; only if this line comes back: claude --resume %s)." % sid if sid else "(no restart; only if this line comes back: claude --resume)."
         return ("STALE PLUGIN: this session runs %s, %s is installed. Call %s/%s/bin/... for "
-                "every script and in every subagent brief. Restart this session at the next "
+                "every script and in every subagent brief. Type /reload-plugins at the next "
                 "quiet point %s Rule: rules/traps.md (W16).\n" % (running, newest, cache, newest, tail))
 
     def test_stale_prints_one_line(self):
@@ -302,30 +302,30 @@ class TestStartText(Versions, ScriptCase):
         self.installed([self.entry("project", "0.32.0", self.repo.dir),
                         self.entry("user", "0.35.0")])
         self.assertEqual(self.sync_lines(self.start()),
-                         ["updated project %s: 0.32.0 -> 0.35.0, restart to apply" % self.repo.dir])
+                         ["updated project %s: 0.32.0 -> 0.35.0, run /reload-plugins to apply" % self.repo.dir])
         self.assertEqual([c["args"][-1] for c in self.updates()], ["project"])
 
     def test_an_old_user_scope(self):
         self.installed([self.entry("user", "0.34.1")])
-        self.assertEqual(self.sync_lines(self.start()), ["updated user: 0.34.1 -> 0.35.0, restart to apply"])
+        self.assertEqual(self.sync_lines(self.start()), ["updated user: 0.34.1 -> 0.35.0, run /reload-plugins to apply"])
 
     def test_both_old(self):
         self.installed([self.entry("user", "0.34.1"),
                         self.entry("project", "0.32.0", self.repo.dir)])
         self.assertEqual(sorted(self.sync_lines(self.start())),
-                         sorted(["updated user: 0.34.1 -> 0.35.0, restart to apply",
-                                 "updated project %s: 0.32.0 -> 0.35.0, restart to apply" % self.repo.dir]))
+                         sorted(["updated user: 0.34.1 -> 0.35.0, run /reload-plugins to apply",
+                                 "updated project %s: 0.32.0 -> 0.35.0, run /reload-plugins to apply" % self.repo.dir]))
 
     def test_a_local_scope(self):
         self.installed([self.entry("local", "0.31.0", self.repo.dir)])
         self.assertEqual(self.sync_lines(self.start()),
-                         ["updated local %s: 0.31.0 -> 0.35.0, restart to apply" % self.repo.dir])
+                         ["updated local %s: 0.31.0 -> 0.35.0, run /reload-plugins to apply" % self.repo.dir])
 
     def test_a_worktree_entry_counts_from_inside_it(self):
         wt = self.repo.detach_scripts_to_worktree()
         self.installed([self.entry("project", "0.29.0", wt)])
         self.assertEqual(self.sync_lines(self.start(cwd=wt)),
-                         ["updated project %s: 0.29.0 -> 0.35.0, restart to apply" % os.path.realpath(wt)])
+                         ["updated project %s: 0.29.0 -> 0.35.0, run /reload-plugins to apply" % os.path.realpath(wt)])
 
     def test_other_repos_and_current_entries_say_nothing(self):
         other = self.repo.make_project("other")
@@ -344,7 +344,7 @@ class TestStartText(Versions, ScriptCase):
         self.installed([self.entry("project", "0.32.0", self.repo.dir)])
         out = self.start({"AGENT_ROLE": "task-manager"})
         self.assertEqual(self.sync_lines(out),
-                         ["updated project %s: 0.32.0 -> 0.35.0, restart to apply" % self.repo.dir])
+                         ["updated project %s: 0.32.0 -> 0.35.0, run /reload-plugins to apply" % self.repo.dir])
 
     def test_the_scopes_cli_is_gone(self):
         r = self.ver("scopes", self.repo.dir)
