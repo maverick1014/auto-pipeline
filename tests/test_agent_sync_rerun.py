@@ -18,8 +18,17 @@ from test_agent_room import NetCase, PASSING  # noqa: E402
 import test_agent_promote as tp  # noqa: E402
 
 LOG = "docs/AUTO_SYNC_LOG.md"
-PKG = '{"version": "1.0.0", "dependencies": {}}\n'
-FULL_SH = "python3 -m unittest discover -s tests -t .\n"
+PKG_BODY = {"version": "1.0.0", "dependencies": {}, "scripts": {"lint": "python3 qa/pkgcheck.py"}}
+
+
+def pkg(**over):
+    body = dict(PKG_BODY)
+    body.update(over)
+    return json.dumps(body) + "\n"
+
+
+PKG = pkg()
+FULL_SH = "python3 -m unittest discover -s tests -t .\npython3 qa/check_all.py\n"
 ALPHA = "".join("line %d\n" % i for i in range(1, 21))
 ALPHA_TEST = "import unittest\n\nNAME = 'alpha'\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(NAME)\n"
 GUARD_TEST = "import unittest\n\nMARK = '.md'\n\n\nclass G(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(MARK)\n"
@@ -37,7 +46,8 @@ class SyncCase(NetCase):
         self.n = 0
         self.prepare()                    # on production: files both sides may change are there before the branch is cut
         self.commit({"src/alpha.py": ALPHA, "tests/test_alpha.py": ALPHA_TEST, "package.json": PKG,
-                     "tests/fixtures/f.md": "f\n", "scripts/full.sh": FULL_SH}, "shared files")
+                     "tests/fixtures/f.md": "f\n", "scripts/full.sh": FULL_SH, "qa/check_all.py": "import sys\n", "qa/pkgcheck.py": "import sys\n",
+                     "apps/x/package.json": '{"name": "x", "version": "1.0.0"}\n'}, "shared files")
         self.git("push", "-q", "origin", "main")
         self.git("checkout", "-q", "-b", "ap-main-t")
         self.git("config", "--local", "auto-pipeline.workingbranch", "ap-main-t")
@@ -257,7 +267,7 @@ class SyncCase(NetCase):
         self.needs_full_run("agent_repo.conf")
 
     def test_7d_package_json_dependencies_need_the_full_run(self):
-        self.needs_full_run("package.json", '{"dependencies": {"x": "1"}}\n')
+        self.needs_full_run("package.json", pkg(dependencies={"x": "1"}))
 
     def test_8_a_plain_commit_after_g_needs_the_full_run(self):
         self.green_full()
@@ -383,14 +393,14 @@ class SyncCase(NetCase):
 
     def test_21_package_json_other_than_its_version_needs_the_full_run(self):
         self.green_full()
-        self.prod({"package.json": '{"version": "1.0.0", "dependencies": {}, "scripts": {"x": "y"}}\n'})
+        self.prod({"package.json": pkg(scripts={"x": "y"})})
         self.sync()
         self.refused("package.json")
 
     def test_21b_a_version_only_package_json_change_stays_allowed(self):
         self.prepare(guard_tests="tests/test_g.py")
         self.green_full({"tests/test_g.py": PASSING})
-        self.prod({"package.json": '{"version": "1.0.1", "dependencies": {}}\n'})
+        self.prod({"package.json": pkg(version="1.0.1")})
         self.sync()
         st = self.rerun()
         self.assertEqual((st["result"], st["tests"]), ("green", ["tests/test_g.py"]), st)
@@ -412,6 +422,9 @@ class SyncCase(NetCase):
 
     def test_22d_an_env_test_file_and_a_vite_config_need_the_full_run(self):
         self.needs_full_new(".env.test")
+
+    def test_22e_a_vite_config_needs_the_full_run(self):
+        self.needs_full_new("vite.config.ts")
 
     def test_23_a_short_or_index_stem_needs_the_full_run(self):
         self.prepare(guard_tests="tests/test_g.py")
@@ -473,6 +486,87 @@ class SyncCase(NetCase):
         self.rerun()
         self.assertFalse(os.path.exists(stale))
         self.assertEqual(len(self.git("worktree", "list").splitlines()), 1)
+
+
+    # ---- examples 27-31 (decisions after CORE REVIEW 2)
+    def test_27_a_short_doc_stem_plans_every_test_that_holds_md(self):
+        reader = ("import os, unittest\nNAMES = ['api']\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n"
+                  "        for n in NAMES:\n            p = os.path.join('docs', n + '.md')\n"
+                  "            if os.path.exists(p):\n                self.assertNotIn('SECRET', open(p).read())\n")
+        self.green_full({"tests/test_api.py": reader})
+        self.prod({"docs/api.md": "x\n"})
+        self.sync()
+        r = self.release()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("--rerun", r.stdout)
+        self.assertEqual(self.rerun()["tests"], ["tests/test_api.py"])
+
+    def test_28_a_file_in_the_runner_closure_needs_the_full_run(self):
+        self.prepare(full_cmd="sh scripts/full.sh")
+        self.green_full()
+        self.prod({"scripts/steps/lint-step.sh": "echo lint\n"})
+        self.sync()
+        self.refused("scripts/steps/lint-step.sh")
+
+    def test_28b_a_file_named_inside_the_full_script_needs_the_full_run(self):
+        self.prepare(full_cmd="sh scripts/full.sh")
+        self.green_full()
+        self.prod({"qa/check_all.py": "import sys\nprint('more')\n"})
+        self.sync()
+        self.refused("qa/check_all.py")
+
+    def test_28c_a_file_named_in_a_package_json_script_needs_the_full_run(self):
+        self.green_full()
+        self.prod({"qa/pkgcheck.py": "import sys\nprint('more')\n"})
+        self.sync()
+        self.refused("qa/pkgcheck.py")
+
+    def test_29_dotfiles_config_names_data_and_unknown_files_need_the_full_run(self):
+        self.needs_full_new(".eslintrc.json", "{}\n")
+
+    def test_29b_eslint_config_js(self):
+        self.needs_full_new("eslint.config.js", "module.exports = []\n")
+
+    def test_29c_jest_preset_js(self):
+        self.needs_full_new("jest.preset.js", "module.exports = {}\n")
+
+    def test_29d_a_locale_json(self):
+        self.needs_full_new("locales/en.json", "{}\n")
+
+    def test_29e_a_file_with_no_extension(self):
+        self.needs_full_new("Dockerfile", "FROM x\n")
+
+    def test_30_alembic_versions(self):
+        self.needs_full_new("alembic/versions/0002_x.py", "x = 1\n")
+
+    def test_30b_a_migrate_folder(self):
+        self.needs_full_new("db/migrate/1_x.rb", "x\n")
+
+    def test_30c_a_schema_file(self):
+        self.needs_full_new("src/db/schema.ts", "x\n")
+
+    def test_31_a_doc_named_setup_stays_a_doc(self):
+        g = self.green_full()
+        self.prod({"docs/setup.md": "x\n"})
+        self.sync()
+        r = self.release()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("only production docs no test reads (docs/setup.md)", r.stdout)
+
+    def test_31b_a_version_only_package_json_in_a_folder_stays_allowed(self):
+        self.prepare(guard_tests="tests/test_g.py")
+        self.green_full({"tests/test_g.py": PASSING})
+        self.prod({"apps/x/package.json": '{"name": "x", "version": "1.0.1"}\n'})
+        self.sync()
+        st = self.rerun()
+        self.assertEqual((st["result"], st["tests"]), ("green", ["tests/test_g.py"]), st)
+
+    def test_s3b_the_override_does_not_stop_the_docs_no_run_accept(self):
+        self.green_full()
+        self.prod({LOG: "a\n"})
+        self.sync()
+        r = self.nightly("--release-ok", env={"AGENT_NIGHTLY_CMD": "true"})
+        self.assertEqual(r.returncode, 0, r.stdout)
 
 
 class UnionCase(tp.PromoteCase):
