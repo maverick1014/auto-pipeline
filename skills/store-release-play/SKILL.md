@@ -82,6 +82,8 @@ Before a store review, when `store_demo_check` is set, run it: it must exit 0. A
 
 ## 6. Machines
 
+The scripts drive native windows with `orca computer`. Ask `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh kind` first: `orca` means the driver is there; `plain` or `cloud` has no `orca computer` here, so run only the dry-run and the build, and tell the owner the upload needs a laptop session with Orca.
+
 The Android build may run on the connected machine or on the laptop. The upload runs on the laptop (Chrome signed in to Play Console, the Open panel). Move artefacts from the connected machine through a throwaway orphan branch, push with `git -c http.postBuffer=524288000 push`, fetch on the laptop, `git cat-file` the files out, delete the branch.
 
 Needed: Flutter SDK, Android SDK platform and build-tools, a pinned NDK, JDK 21, Chrome signed in to Play Console, Claude in Chrome, `orca computer` with accessibility permission. Not used: fastlane, bundletool, a service-account JSON.

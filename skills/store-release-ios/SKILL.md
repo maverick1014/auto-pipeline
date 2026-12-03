@@ -62,6 +62,8 @@ Every App Store field is metadata: What's New, promotional text, description, ke
 
 ## 6. Machines
 
+The scripts drive native windows with `orca computer`. Ask `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh kind` first: `orca` means the driver is there; `plain` or `cloud` has no `orca computer` here, so run only the dry-run and the build, and tell the owner the upload needs a laptop session with Orca.
+
 The iOS build and every upload run on the laptop. An Android build from the connected machine moves through a throwaway orphan branch (push with `git -c http.postBuffer=524288000 push`, fetch on the laptop, `git cat-file` the files out, delete the branch). Needed: Flutter SDK, Xcode, CocoaPods, Transporter, Chrome signed in to App Store Connect, `orca computer` with accessibility permission.
 
 ## 7. When it goes wrong
