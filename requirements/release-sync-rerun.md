@@ -129,3 +129,18 @@ Each break is closed by planning more or by the full run; no accepted limit is w
 - S5: before it makes its worktree, `pick_related` removes a left `_plan_<pid>` scratch tree whose process is gone (and `git worktree prune`).
 - Reviewer note 3: a commit whose only change is a version-only `.claude-plugin/plugin.json` edit counts as a chain step in B (this repo's flow: full run, bump, publish with its sync).
 - Examples 19-26 (EXAMPLES TEST): 19 B1 P1 (stem in a joined path) and P4 (base name in a path split in parts); 20 B2 `scripts/full.sh` named in `full_cmd`; 21 B2 package.json `scripts` change, and a `version`-only change that stays allowed; 22 B2 `src/setupTests.ts`, `tsconfig.json`, `tests/helpers.py`; 23 B3 `src/db.py` and `src/index.ts`; 24 `db/migrations/001.sql`; 25 S4 a `-s ours` merge; 26 a version-only bump between G and the sync.
+
+## Decisions after CORE REVIEW 2 (main manager, 2026-12-03, at ccaa7f8; the last fix round)
+
+The name lists keep leaking, so D becomes an allow list: a sync re-run (or the docs no-run) only covers the file classes below; every other changed file needs the full run. A CORE REVIEW 3 break outside the accepted limits drops the feature.
+- Allowed classes (anything else: `NIGHTLY: full run needed: <path> is not code, a test, a doc, a style or an asset file`):
+  1. docs: `.md` outside a test folder (C);
+  2. test files (`rerun_test_file`);
+  3. product code: `CODE_EXT` (and `MARKUP_EXT`) files that pass every full-run rule below;
+  4. style and asset files: `agent_level.STYLE_EXT`, `agent_level.ASSET_EXT`.
+  So data and config files (`.json`, `.yaml`, `.toml`, `.ini`, `.env*`, files with no extension, `locales/*.json`) need the full run. That cost is accepted to keep the gate safe.
+- Full run also for (R3, R2): a dotfile (name starts with `.`); a name matching `*.config.*`, `*.conf.*`, `*.preset.*`, `*.workspace.*`; any file inside a folder of `agent_level.SCRIPT_DIRS`; any shell script (`.sh`, `.bash`, `.zsh`); any file in the runner closure: the repo paths named by the words of `full_cmd`, `full_setup_cmd`, `rerun_cmd`, `related_cmd` (at G and T) and by every `scripts` value of every `package.json` at T, then the repo paths named inside those files, recursively (depth 5, at most 300 files; a path token is a word that is an existing file at T, from the repo root or from the naming file's folder).
+- R5: migrations and schema use `agent_level.MIGRATION_DIRS` and `agent_level.is_schema_name`, besides `.sql` and `.prisma`.
+- R1: a changed doc whose stem is shorter than 4 characters plans every test file at T that holds `.md`.
+- Should-fix: the `setup` rule applies to code and config only (`docs/setup.md` stays a doc); the package.json version-only exception compares the file name; the `AGENT_NIGHTLY_CMD` refusal applies to the re-run only, never to the docs no-run accept; `test_22d` also covers the vite config.
+- Examples 27-31: 27 R1 `docs/api.md` read through `n + '.md'`; 28 R2 `scripts/steps/lint-step.sh` called by `scripts/full.sh`, and a `tools/check.py` named only inside a package.json `scripts` value; 29 R3 `.eslintrc.json`, `eslint.config.js`, `jest.preset.js`, `locales/en.json`, `Dockerfile`; 30 R5 `alembic/versions/0002_x.py`, `db/migrate/1_x.rb`, `src/db/schema.ts`; 31 `docs/setup.md` docs-only accept, and `apps/x/package.json` version-only.
