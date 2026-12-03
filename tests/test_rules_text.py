@@ -662,6 +662,8 @@ class TestRuleAndReleaseVersion(unittest.TestCase):
         self.assertIn("/reload-plugins", smoke[0])
         self.assertIn("/reload-plugins", read("agents", "check-deputy.md"))
         self.assertIn("run /reload-plugins to apply", read("bin", "agent_update.py"))
+        self.assertIn("after every release a session on the released version (after /reload-plugins, or a fresh one) uses it for real",
+                      " ".join(read("bin", "agent_blocks.py").replace('"\n             "', "").split()))
 
     def test_readme_lists_the_script(self):
         self.assertIn("bin/agent-version.sh", read("rules", "map.md"))
