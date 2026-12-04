@@ -64,6 +64,12 @@ class TestExample6TodoAndBoard(tb.BoardCase):
 class TestExample6BoardChinese(tb.BoardCase):
     lang = "zh"
 
+    def test_the_what_field_called_design_is_not_the_flag(self):
+        self.af("todo", "add", "xx", "big", "design", "40")
+        result = self.af("design", "done", "xx", ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("DESIGN DONE", self.state_text())
+
     def test_the_chinese_board_names_the_stage(self):
         self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
         self.assertEqual(self.row(self.rows(), task="dl")["Status"], "设计中")
@@ -145,6 +151,34 @@ class TestExample7Skill(unittest.TestCase):
             self.assertIn(tool, tools)
         self.assertRegex(text, r"(?i)desktop")
         self.assertRegex(text, r"(?i)phone")
+
+
+class TestFixOrder1(unittest.TestCase):
+    def test_dispatch_2c_places_the_task_manager_by_steps_6_and_7(self):
+        text = read("skills", "dispatch", "SKILL.md")
+        c = [l for l in text.splitlines() if l.startswith("2c. ")][0]
+        for want in ("steps 6 and 7", "origin/<task>", "todo where", "WATCH STALL", "Task Manager"):
+            self.assertIn(want, c)
+        self.assertNotIn("in the same worktree", c)
+
+    def test_the_skill_keeps_drafts_out_of_git_and_stages_by_path(self):
+        text = read("skills", "design-lane", "SKILL.md")
+        self.assertIn("info/exclude", text)
+        self.assertIn("mock/<task>-", text)
+        self.assertRegex(text, r"(?i)remove `?design/<task>/")
+
+    def test_the_start_text_tells_a_design_helper_to_report_into_the_state_file(self):
+        text = read("bin", "agent-start.sh")
+        self.assertIn("design-helper", text)
+        self.assertIn("design done", text)
+
+    def test_roles_says_the_laptop(self):
+        line = [l for l in read("rules", "roles.md").splitlines() if l.startswith("- Design Helper")][0]
+        self.assertIn("the laptop", line)
+        self.assertNotIn("machine with Chrome", line)
+
+    def test_the_mock_agent_asks_for_no_png_file(self):
+        self.assertNotIn(".png", read("agents", "design-mock.md"))
 
 
 class TestExample8TaskManagerBrief(unittest.TestCase):

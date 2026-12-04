@@ -5,7 +5,7 @@ R8. Check blocks
 - Owner 2026-11-25: "let other agents verify the outcome of the code instead of letting test cases do it"; tests only show old things still work and cost memory and time; an urgent fix must not wait for a test flow
 - PR REVIEW, the main check of every task: an agent that did not build it reads the diff against the approved requirement
 - Fast lane (built by a `<task> Deputy`, no task manager): the main manager is the reviewer. Its PR REVIEW line (`--by` its name) counts with no launched reviewer; no FLOW CHECK or UI CHECK is asked
-- Fast lane, a reviewer (CORE REVIEW) only when the diff touches money, permissions, deleting data, publish, or the start or hook scripts
+- Fast lane, a reviewer (CORE REVIEW) only when the diff touches money, permissions, deleting data, publish, or the start or hook scripts; a planned SECURITY or CONTRACT CHECK also needs a launched reviewer (only PR REVIEW is exempt)
 - It asks: does it do what was asked, nothing else; are the edge list lines covered; is no check deleted; no secret; its cost follows the diff size, one more reason for small tasks
 - A fix round fixes blockers only; a should-fix item becomes a follow-up (`agent-file.sh idea add`), not a fix order (owner 2026-11-27, weekly limit)
 - A docs-only diff (only `.md` files, no `bin/` or `tests/` change) is reviewed at opus-5.5:medium: the one downgrade of the Reviewer model setting

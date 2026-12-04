@@ -1568,7 +1568,8 @@ design_run() {
   [ $# -le 2 ] || refuse "design done: too many arguments"
   line=$(first "$TODO" "$name")
   [ -n "$line" ] || refuse "no todo line named: $name"
-  case "$line" in *" | design | "*|*" | design") ;; *) refuse "design done: $name has no design field (todo add ... --design)";; esac
+  printf '%s\n' "$line" | awk -F' \\| ' '{ for (i = 4; i <= NF; i++) if ($i == "design") f = 1 } END { exit !f }' \
+    || refuse "design done: $name has no design field (todo add ... --design)"
   state_py add "DESIGN DONE $name" >/dev/null || exit 1
   awk -F' \\| ' -v OFS=' | ' -v k="$name" '
     $1 == k && !hit { hit = 1; for (i = 4; i <= NF; i++) if ($i == "design") { $i = "designed"; break } }

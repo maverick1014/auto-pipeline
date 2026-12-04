@@ -1,7 +1,7 @@
 # Map: scripts and commands
 Read when: you need which script, skill or command does a job. Rules: PRINCIPLES.md and rules/.
 
-Agent skills: `/auto-pipeline:dispatch` (route one task), `/auto-pipeline:merge` (a full-lane task: the reviewer and the check deputy where planned; then the merge deputy for both lanes), `/auto-pipeline:cloud-pack`, `/auto-pipeline:slim-test-case` (slim a repo's tests), `/auto-pipeline:slim-markdown`, `/auto-pipeline:design-plan`, `/auto-pipeline:design-lane` (the Design Helper's skill; agents `agents/design-<slot>.md`; `agent-file.sh design done`), `/auto-pipeline:teacher-teach-me`, `/auto-pipeline:store-release-play` (a signed Android bundle into Play Console) and `/auto-pipeline:store-release-ios` (an IPA to App Store Connect, up to submit). A second session in a repo becomes a task manager by itself (W10).
+Agent skills: `/auto-pipeline:dispatch` (route one task), `/auto-pipeline:merge` (a full-lane task: the reviewer and the check deputy where planned; then the merge deputy for both lanes), `/auto-pipeline:cloud-pack`, `/auto-pipeline:slim-test-case` (slim a repo's tests), `/auto-pipeline:slim-markdown`, `/auto-pipeline:design-plan`, `/auto-pipeline:design-slots` (the repo's own agent per design slot), `/auto-pipeline:design-lane` (the Design Helper's skill; agents `agents/design-<slot>.md`; `agent-file.sh design done`), `/auto-pipeline:teacher-teach-me`, `/auto-pipeline:store-release-play` (a signed Android bundle into Play Console) and `/auto-pipeline:store-release-ios` (an IPA to App Store Connect, up to submit). A second session in a repo becomes a task manager by itself (W10).
 
 ```
 Scripts, not agents (cost no tokens):
@@ -26,6 +26,7 @@ Scripts, not agents (cost no tokens):
   bin/agent-city-shim     the ~/.local/bin/agent-city command; runs the newest installed plugin's agent-city.sh
   bin/agent-city-hook.sh  hook that feeds the city; off costs a `test -f`, on appends one JSON line
   bin/agent-close-case.sh  UserPromptSubmit hook: tells a released or replaced main manager once
+  bin/agent-design-slots.sh  `resolve` (the agent per design slot: repo, plugin default or none), `check`, `set <slot> <agent>`; the 5 slots are fixed, keys `design.<slot>` in agent_repo.conf
   bin/agent-keyword.sh  UserPromptSubmit hook: a keyword in the prompt adds one line pointing to its skill or rule (E4)
   bin/agent-board-warn.sh  hook: a new or changed board warning into the main manager's context
   bin/agent_board.py     the todo board: one table of every open task, wait, owner to-do and parked question
