@@ -1135,6 +1135,84 @@ class TestF2Launches(TestGate):
 
 
 @only_own
+class TestSecurityGate(TestGate):
+    """phase-a-design-lane example 5: the gate refuses a task whose plan has SECURITY (or CONTRACT CHECK) and no
+    such result line; it passes once the reviewer files it."""
+
+    def api_diff(self, ui=False):
+        files = {"agent_repo.conf": "api_paths=apps/api/**\nui_paths=apps/web/**\n",
+                 "apps/api/users.ts": "a()\n"}
+        if ui:
+            files["apps/web/page.ts"] = "a()\n"
+        self.commit_push(files)
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "read it")
+
+    def line(self, block, who="t Reviewer"):
+        self.ok("check", "t", block, "pass", "--by", who, "--evidence", "read the checklist")
+
+    def test_an_api_diff_without_a_security_line_is_refused(self):
+        self.api_diff()
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("SECURITY: missing", r.stdout.splitlines())
+        self.assertNotIn("CONTRACT CHECK: missing", r.stdout)
+
+    def test_it_passes_once_the_reviewer_files_the_line(self):
+        self.api_diff()
+        self.line("SECURITY")
+        r = self.gate()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("SECURITY: pass (by t Reviewer)", r.stdout.splitlines())
+
+    def test_api_and_ui_need_both_lines(self):
+        self.api_diff(ui=True)
+        self.line("SECURITY")
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("CONTRACT CHECK: missing", r.stdout.splitlines())
+        self.line("CONTRACT CHECK")
+        self.assertEqual(self.gate().returncode, 0)
+
+    def test_the_builder_cannot_pass_either_block(self):
+        self.api_diff(ui=True)
+        self.ok("todo", "builder", "t", "t Task Manager")
+        self.line("SECURITY", "t Task Manager")
+        self.line("CONTRACT CHECK", "t Task Manager")
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("SECURITY: pass by the builder (t Task Manager), not accepted", r.stdout.splitlines())
+        self.assertIn("CONTRACT CHECK: pass by the builder (t Task Manager), not accepted", r.stdout.splitlines())
+
+    def test_a_line_needs_a_launched_reviewer(self):
+        self.api_diff()
+        os.remove(os.path.join(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip(),
+                               "agent_launches.jsonl"))
+        self.line("SECURITY")
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("SECURITY: no reviewer launched by the main manager for t, not accepted", r.stdout.splitlines())
+
+    def test_a_pass_at_an_older_commit_is_not_accepted_at_the_head(self):
+        self.api_diff(ui=True)
+        self.line("SECURITY")
+        self.line("CONTRACT CHECK")
+        self.commit_push({"apps/api/users.ts": "b()\n"})
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "read it")
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        for b in ("SECURITY", "CONTRACT CHECK"):
+            self.assertTrue([l for l in r.stdout.splitlines()
+                             if re.match(r"^%s: pass at \w+, not at the head \w+, not accepted$" % b, l)], r.stdout)
+
+    def test_the_block_names_are_known_to_check_and_todo_checks(self):
+        for b in ("SECURITY", "CONTRACT CHECK"):
+            self.ok("check", "t", b, "pass", "--by", "t Reviewer", "--evidence", "x")
+            self.ok("todo", "checks", "t", b)
+
+
+@only_own
 class TestFastLaneGate(TestGate):
     """fast-lane-simple: a fast-lane task takes the main manager's own PR REVIEW and no FLOW or UI CHECK."""
     PLAN = "FLOW CHECK,UI CHECK"
