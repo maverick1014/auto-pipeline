@@ -60,8 +60,11 @@ class TestExample6TodoAndBoard(tb.BoardCase):
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("DESIGN DONE", self.state_text())
 
+
+class TestExample6BoardChinese(tb.BoardCase):
+    lang = "zh"
+
     def test_the_chinese_board_names_the_stage(self):
-        self.repo.set_conf("language", "zh")
         self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
         self.assertEqual(self.row(self.rows(), task="dl")["Status"], "设计中")
 

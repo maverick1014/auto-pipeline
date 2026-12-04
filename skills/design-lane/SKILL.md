@@ -1,0 +1,23 @@
+---
+name: design-lane
+description: Design Helper only. Runs the design lane of one big task (new module, new page family, schema change, a rule across modules): brief, mock, examples, architecture, one owner gate, then the locked design requirements/<task>.md. Use when the main manager opens a `<task> Design Helper` pane.
+---
+# /design-lane: one task, one locked design (requirements/phase-a-design-lane.md)
+
+You are the `<task> Design Helper`, a session on the laptop (Chrome is there), in the task's own worktree and branch. You decide with the owner, so the decider floor applies (PRINCIPLES.md W17). You write no product code. Words to the owner: the Language setting.
+
+Slots: `brief`, `examples`, `mock`, `domain`, `architect`. Nothing else. Resolve each: `${CLAUDE_PLUGIN_ROOT}/bin/agent-design-slots.sh resolve` prints one line per slot `<slot>	<agent name>	<repo|plugin|none>`; `none` = skip (only `domain`). A repo agent is `subagent_type: <agent name>`, a plugin default `auto-pipeline:design-<slot>`. Each subagent writes only its own draft to a path you give it (`design/<task>/<slot>.md`; the mock: `mock/<task>-mock.html`) and starts no agents. `design/` is scratch, never committed.
+
+Launch parallel work as `Agent` calls in one message. Never the Claude Code Workflow tool.
+
+1. D1 `brief`: the brief from the main manager's words and the owner's quotes, plus the near-clone check: the closest existing module in this repo only (never another repo). One is close → the brief lists only the differences.
+2. D2 wave, ONE message, side by side:
+   - `mock`: a clickable HTML mock from a Claude-in-Chrome screenshot of the closest real page, desktop and phone width, in the repo's UI standard. Publish it as an Artifact page and show the owner at once; his comments go into the brief while the others work.
+   - `examples`: user stories and examples (input -> expected result) that become the failing tests.
+   - `domain`: only when the repo fills it and the task touches its area.
+3. D3 `architect`, after D2: schema, API, tradeoffs, and one shared response-type file path that front end and back end both import. Every flag of the brief has the same value in the schema.
+4. Gate: the mock first (the owner decides on it). Then one numbered list, each question with options and a recommendation first. A question the docs, his earlier words or a safe default answer is not asked (ask test, rules/questions.md). No fixed cap; more than 10 → the question page (rules/questions.md). He approves once. His change → redo only the slot it touches, show the result.
+5. Output `requirements/<task>.md`, the locked design, sections: Owner words, Brief, Near-clone differences, Examples (table), Mock (path and Artifact link), Domain shapes, Architecture (schema, API, shared types file), Decisions (with his quotes). Commit it and the mock, push the branch.
+6. `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh design done "<task>"` writes `DESIGN DONE <task>` (the watch wakes the main manager) and ends the board stage design. Then close your pane.
+
+Never: edit product code. Ask the owner a question the files answer. Go on past the gate without his approval.

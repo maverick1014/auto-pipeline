@@ -8,6 +8,7 @@ W6. Roles
 - Reviewer (Reviewer model, default opus-5.5:high) = `agents/reviewer.md`: PR REVIEW of every full-lane task and CORE REVIEW (the main manager reviews a fast-lane diff itself); read only; a fail is a fix order to the builder
 - Check deputy (the "Helper model" setting) = `agents/check-deputy.md`, read and browser tools only: FLOW CHECK, UI CHECK, re-checks after a bounce, RELEASE SMOKE; a verdict with evidence, the main manager decides
 - The main manager stays free for the human: it runs no long check itself; it sends the check deputy and gets a short verdict with evidence
+- Design Helper (the "Task manager model" setting: it decides with the owner, so the decider floor applies) = one session `<task> Design Helper` per design-lane task, opened by the main manager on the machine with Chrome. Runs `/auto-pipeline:design-lane`: design subagents, the mock, the owner's gate, `requirements/<task>.md`, then `DESIGN DONE <task>`; no product code; closes itself
 - Task manager (the "Task manager model" setting) = one agent per big feature, in its own worktree (exception: human-direct, W10)
 - It writes the tests, briefs workers, judges, verifies every worker result before reporting done to the main manager. Never writes product code
 - Worker (the "Helper model" setting) = `agents/worker.md`, subagent of a task manager. Writes code until the task manager's tests pass

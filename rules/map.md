@@ -1,7 +1,7 @@
 # Map: scripts and commands
 Read when: you need which script, skill or command does a job. Rules: PRINCIPLES.md and rules/.
 
-Agent skills: `/auto-pipeline:dispatch` (route one task), `/auto-pipeline:merge` (a full-lane task: the reviewer and the check deputy where planned; then the merge deputy for both lanes), `/auto-pipeline:cloud-pack`, `/auto-pipeline:slim-test-case` (slim a repo's tests), `/auto-pipeline:slim-markdown`, `/auto-pipeline:design-plan`, `/auto-pipeline:teacher-teach-me`, `/auto-pipeline:store-release-play` (a signed Android bundle into Play Console) and `/auto-pipeline:store-release-ios` (an IPA to App Store Connect, up to submit). A second session in a repo becomes a task manager by itself (W10).
+Agent skills: `/auto-pipeline:dispatch` (route one task), `/auto-pipeline:merge` (a full-lane task: the reviewer and the check deputy where planned; then the merge deputy for both lanes), `/auto-pipeline:cloud-pack`, `/auto-pipeline:slim-test-case` (slim a repo's tests), `/auto-pipeline:slim-markdown`, `/auto-pipeline:design-plan`, `/auto-pipeline:design-lane` (the Design Helper's skill; agents `agents/design-<slot>.md`; `agent-file.sh design done`), `/auto-pipeline:teacher-teach-me`, `/auto-pipeline:store-release-play` (a signed Android bundle into Play Console) and `/auto-pipeline:store-release-ios` (an IPA to App Store Connect, up to submit). A second session in a repo becomes a task manager by itself (W10).
 
 ```
 Scripts, not agents (cost no tokens):

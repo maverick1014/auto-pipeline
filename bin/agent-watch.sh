@@ -19,7 +19,7 @@
 # the watch goes on. A STAGE line is never a signal.
 #
 # Exits (all code 0, the WATCH line first, then the evidence):
-#   WATCH SIGNAL <name>: <line>   a new file line: DONE PASS/FAIL, CLOSE CASE,
+#   WATCH SIGNAL <name>: <line>   a new file line: DONE PASS/FAIL, DESIGN DONE, CLOSE CASE,
 #                                 QUESTION: or MOCK READY (then the last 15
 #                                 screen lines)
 #   WATCH STALL <name>            3 sweeps, same screen, file unchanged
@@ -111,7 +111,7 @@ E=()
 ERRF=$(mktemp "${TMPDIR:-/tmp}/agent-watch.XXXXXX")
 trap 'rm -f "$ERRF"' EXIT
 
-RE='^([[][^]]*[]] )?(DONE (PASS|FAIL)|CLOSE CASE|QUESTION:|MOCK READY)'
+RE='^([[][^]]*[]] )?(DONE (PASS|FAIL)|DESIGN DONE|CLOSE CASE|QUESTION:|MOCK READY)'
 LASTERR=""
 LASTSTAGE=""; FSTAGE=""
 

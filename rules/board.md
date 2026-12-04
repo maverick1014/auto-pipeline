@@ -15,7 +15,7 @@ W14. Todo board
 - Done by = p50 / p85 clock time (work left + review and merge tail, each from history), `eta` the same
 - Today's cell (under 10 clean rows): now + est - work; over est: by progress, else 超出 <n>m
 - Progress: `agent-file.sh todo stage <name> <stage> [i/m]` at each step boundary.
-- Stages, task manager: brief register mock tests workers verify push report. Main manager: e2e (the review and the checks), merge
+- Stage design (design lane, `todo add --design`): the board shows it from the add until `agent-file.sh design done <task>` (the Design Helper's DESIGN DONE line). Stages, task manager: brief register mock tests workers verify push report. Main manager: e2e (the review and the checks), merge
 - Stage weights are fixed (`bin/agent_conf.py`)
 - Live: `board --watch` · `statusline` on or off, 5 lines at most (a warning line counts), queued/held/not started own row if room, rest `+N tasks`. Language: the Language setting
 - Record as it happens: `todo wait <name> on <kind> ["<note>"] [--who <name>] [--after <task>]|off` at every mock check, owner question, owner review, hold, queue; `todo where` at dispatch
