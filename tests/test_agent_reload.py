@@ -206,6 +206,7 @@ class TestSelf(ReloadCase):
     def test_5b_a_dead_pid_file_does_not_block(self):
         self.reload("self")
         self.wait_ended()
+        os.remove(os.path.join(self.repo.orca_dir, "sent"))   # the stub pane shows the empty box again
         pf = self.repo.path(".git", "agent_reload_%s.pid" % HANDLE)
         with open(pf, "w") as fh:
             fh.write("999999\n")

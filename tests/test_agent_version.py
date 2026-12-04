@@ -438,30 +438,30 @@ class TestStartText(Versions, ScriptCase):
         self.installed([self.entry("project", "0.32.0", self.repo.dir),
                         self.entry("user", "0.35.0")])
         self.assertEqual(self.sync_lines(self.start()),
-                         ["updated project %s: 0.32.0 -> 0.35.0, run /reload-plugins to apply" % self.repo.dir])
+                         ["updated project %s: 0.32.0 -> 0.35.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % self.repo.dir])
         self.assertEqual([c["args"][-1] for c in self.updates()], ["project"])
 
     def test_an_old_user_scope(self):
         self.installed([self.entry("user", "0.34.1")])
-        self.assertEqual(self.sync_lines(self.start()), ["updated user: 0.34.1 -> 0.35.0, run /reload-plugins to apply"])
+        self.assertEqual(self.sync_lines(self.start()), ["updated user: 0.34.1 -> 0.35.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins"])
 
     def test_both_old(self):
         self.installed([self.entry("user", "0.34.1"),
                         self.entry("project", "0.32.0", self.repo.dir)])
         self.assertEqual(sorted(self.sync_lines(self.start())),
-                         sorted(["updated user: 0.34.1 -> 0.35.0, run /reload-plugins to apply",
-                                 "updated project %s: 0.32.0 -> 0.35.0, run /reload-plugins to apply" % self.repo.dir]))
+                         sorted(["updated user: 0.34.1 -> 0.35.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins",
+                                 "updated project %s: 0.32.0 -> 0.35.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % self.repo.dir]))
 
     def test_a_local_scope(self):
         self.installed([self.entry("local", "0.31.0", self.repo.dir)])
         self.assertEqual(self.sync_lines(self.start()),
-                         ["updated local %s: 0.31.0 -> 0.35.0, run /reload-plugins to apply" % self.repo.dir])
+                         ["updated local %s: 0.31.0 -> 0.35.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % self.repo.dir])
 
     def test_a_worktree_entry_counts_from_inside_it(self):
         wt = self.repo.detach_scripts_to_worktree()
         self.installed([self.entry("project", "0.29.0", wt)])
         self.assertEqual(self.sync_lines(self.start(cwd=wt)),
-                         ["updated project %s: 0.29.0 -> 0.35.0, run /reload-plugins to apply" % os.path.realpath(wt)])
+                         ["updated project %s: 0.29.0 -> 0.35.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % os.path.realpath(wt)])
 
     def test_other_repos_and_current_entries_say_nothing(self):
         other = self.repo.make_project("other")
@@ -480,7 +480,7 @@ class TestStartText(Versions, ScriptCase):
         self.installed([self.entry("project", "0.32.0", self.repo.dir)])
         out = self.start({"AGENT_ROLE": "task-manager"})
         self.assertEqual(self.sync_lines(out),
-                         ["updated project %s: 0.32.0 -> 0.35.0, run /reload-plugins to apply" % self.repo.dir])
+                         ["updated project %s: 0.32.0 -> 0.35.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % self.repo.dir])
 
     def test_the_scopes_cli_is_gone(self):
         r = self.ver("scopes", self.repo.dir)

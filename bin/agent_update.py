@@ -215,7 +215,7 @@ def notice_line(plugin_root, cdir, cache):
             if len(subject) > 80:
                 subject = subject[:77] + "..."
             head += ": " + subject
-        return head + (". Auto update on: installs by itself within 10 min, then /reload-plugins. "
+        return head + (". Auto update on: installs by itself within 10 min, then Orca sessions reload themselves at their next idle point, elsewhere /reload-plugins. "
                        "Off: claude plugin update auto-pipeline@auto-pipeline")
     except Exception:
         return None
@@ -329,9 +329,9 @@ def _update_all(stale, folders, newest, env, cdir):
             if why:
                 lines.append(_stale_line(scope, path, old, newest, why))
             elif path:
-                lines.append("updated %s %s: %s -> %s, run /reload-plugins to apply" % (scope, path, old, newest))
+                lines.append("updated %s %s: %s -> %s, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % (scope, path, old, newest))
             else:
-                lines.append("updated user: %s -> %s, run /reload-plugins to apply" % (old, newest))
+                lines.append("updated user: %s -> %s, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % (old, newest))
     finally:
         shutil.rmtree(lock, ignore_errors=True)
     return lines

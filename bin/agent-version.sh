@@ -5,7 +5,9 @@
 #   agent-version.sh newest           "<NEWEST>\t<CACHE>/<NEWEST>", or nothing
 #   agent-version.sh check            STALE -> "<RUNNING>\t<NEWEST>\t<CACHE>/<NEWEST>", exit 0
 #                                     else nothing, exit 1
-#   agent-version.sh hook             UserPromptSubmit hook: one STALE PLUGIN line per session
+#   agent-version.sh hook             UserPromptSubmit hook: one STALE PLUGIN line per session; in an Orca pane it
+#                                     also starts agent-reload.sh self (the session reloads itself), and says once
+#                                     when that reload did not take
 #
 # CACHE = <claude dir>/plugins/cache/auto-pipeline/auto-pipeline, <claude dir> =
 # $CLAUDE_CONFIG_DIR (when not empty) else $HOME/.claude. Versions are dotted digits
@@ -71,7 +73,7 @@ usage() {
 }
 
 cmd_hook() {
-  local IN="" sid cwd line tail told
+  local IN="" sid cwd line tail told rf reloads
   [ -t 0 ] || IN=$(cat)
   is_stale || return 0
   sid=$(printf '%s' "$IN" | sed -n 's/.*"session_id" *: *"\([^"]*\)".*/\1/p' | head -1)
@@ -80,16 +82,37 @@ cmd_hook() {
   . "$SELF_DIR/agent-roots.sh" || return 0
   roots_read "$cwd" || return 0
   [ -f "$PROJECT_ROOT/agent_todo.txt" ] || return 0
+  rf=""
   if [ -n "$sid" ]; then
+    rf="$PROJECT_GITDIR/agent_stale_$sid.reload"
     told=""
     [ -f "$PROJECT_GITDIR/agent_stale_$sid" ] && told=$(head -1 "$PROJECT_GITDIR/agent_stale_$sid")
-    [ "$told" = "$NEWEST" ] && return 0
+    if [ "$told" = "$NEWEST" ]; then
+      # told before; the one more line: a reload sent for this version that did not take (once)
+      if [ -f "$rf" ] && [ "$(sed -n 1p "$rf")" = "$NEWEST" ] && [ -z "$(sed -n 2p "$rf")" ]; then
+        printf '%s\ntold\n' "$NEWEST" > "$rf" 2>/dev/null
+        printf 'STALE PLUGIN: the auto reload to %s did not take: restart with claude --resume %s. Rule: rules/traps.md (W16).\n' "$NEWEST" "$sid"
+      fi
+      return 0
+    fi
+    rm -f "$rf" 2>/dev/null
     tail="(no restart; only if this line comes back: claude --resume $sid)."
   else
     tail="(no restart; only if this line comes back: claude --resume)."
   fi
-  printf 'STALE PLUGIN: this session runs %s, %s is installed. Call %s/%s/bin/... for every script and in every subagent brief. Type /reload-plugins at the next quiet point %s Rule: rules/traps.md (W16).\n' \
-    "$RUNNING" "$NEWEST" "$CACHE" "$NEWEST" "$tail"
+  # in an Orca pane the session reloads itself (agent-reload.sh): the waiter is detached, the hook returns at once
+  reloads=0
+  if [ -x "$SELF_DIR/agent-reload.sh" ]; then
+    if ( [ -d "$cwd" ] && cd "$cwd" 2>/dev/null; AGENT_RELOAD_SID="$sid" AGENT_RELOAD_ONLY_IF_STALE=1 \
+         "$SELF_DIR/agent-reload.sh" self ) </dev/null >/dev/null 2>&1; then reloads=1; fi
+  fi
+  if [ "$reloads" = 1 ]; then
+    printf 'STALE PLUGIN: this session runs %s, %s is installed. Call %s/%s/bin/... for every script and in every subagent brief. This session reloads itself at the next idle point: type nothing, no restart. Rule: rules/traps.md (W16).\n' \
+      "$RUNNING" "$NEWEST" "$CACHE" "$NEWEST"
+  else
+    printf 'STALE PLUGIN: this session runs %s, %s is installed. Call %s/%s/bin/... for every script and in every subagent brief. Type /reload-plugins at the next quiet point %s Rule: rules/traps.md (W16).\n' \
+      "$RUNNING" "$NEWEST" "$CACHE" "$NEWEST" "$tail"
+  fi
   if [ -n "$sid" ]; then
     mkdir -p "$PROJECT_GITDIR" 2>/dev/null
     printf '%s\n' "$NEWEST" > "$PROJECT_GITDIR/agent_stale_$sid" 2>/dev/null
