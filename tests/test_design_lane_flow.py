@@ -172,6 +172,14 @@ class TestFixOrder1(unittest.TestCase):
         self.assertIn("design-helper", text)
         self.assertIn("design done", text)
 
+    def test_exclude_path_works_in_a_linked_worktree(self):
+        self.assertIn("rev-parse --git-common-dir", read("skills", "design-lane", "SKILL.md"))
+
+    def test_dispatch_names_the_fetch_and_the_reviewer_blocks(self):
+        text = read("skills", "dispatch", "SKILL.md")
+        self.assertIn("fetch origin <task>", text)
+        self.assertIn("a CORE REVIEW, SECURITY or CONTRACT CHECK", text)
+
     def test_roles_says_the_laptop(self):
         line = [l for l in read("rules", "roles.md").splitlines() if l.startswith("- Design Helper")][0]
         self.assertIn("the laptop", line)
