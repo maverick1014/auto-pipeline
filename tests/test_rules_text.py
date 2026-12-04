@@ -4296,3 +4296,66 @@ class TestUserGuide(unittest.TestCase):
         self.assertTrue(text.lstrip().lower().startswith("<!doctype html>"))
         self.assertIn('<meta charset="utf-8">', text.split("<title>")[0])
         self.assertIn("</body>", text)
+
+
+class TestSecurityContractText(unittest.TestCase):
+    """phase-a-design-lane (Checks; examples 4, 5, 9): SECURITY and CONTRACT CHECK in the table, the reviewer,
+    the two repo facts. Public repo: no private value in the new text."""
+
+    FILES = (("agents", "reviewer.md"), ("rules", "checks.md"), ("rules", "setup.md"), ("bin", "agent_blocks.py"))
+
+    def test_the_reviewer_has_the_security_checklist_and_the_contract_check(self):
+        text = read("agents", "reviewer.md")
+        for phrase in ("SECURITY", "CONTRACT CHECK", "api_paths", "ui_paths", "login and permission",
+                       "tenant or company", "input is validated", "no secret or personal data in logs or responses",
+                       "shared response types", "own result line"):
+            self.assertIn(phrase, text)
+        for name in ("SECURITY", "CONTRACT CHECK"):
+            self.assertIn('check "<name>" "%s" pass|fail' % name, text)
+        self.assertIn("`CHECK PASS <name>: PR REVIEW`", text)
+
+    def test_checks_rule_names_the_blocks_triggers_and_who_runs_them(self):
+        text = read("rules", "checks.md")
+        rows = [l for l in text.splitlines() if l.startswith("| SECURITY |") or l.startswith("| CONTRACT CHECK |")]
+        self.assertEqual(len(rows), 2, rows)
+        self.assertIn("api_paths", rows[0])
+        self.assertIn("api_paths", rows[1])
+        self.assertIn("ui_paths", rows[1])
+        self.assertIn("PR REVIEW, CORE REVIEW, SECURITY, CONTRACT CHECK, FLOW CHECK and UI CHECK pass only by someone "
+                      "who did not build the task", text)
+
+    def test_the_table_in_the_rule_is_the_table_of_the_tool(self):
+        out = subprocess.run([sys.executable, os.path.join(BIN, "agent_blocks.py"), "table"], capture_output=True,
+                             text=True, check=True).stdout.splitlines()
+        text = read("rules", "checks.md")
+        for row in out:
+            self.assertIn(row, text)
+
+    def test_setup_names_the_two_repo_facts(self):
+        text = read("rules", "setup.md")
+        self.assertIn("api_paths", text)
+        self.assertIn("ui_paths", text)
+
+    def test_the_conf_reader_takes_the_two_facts_as_globs(self):
+        sys.path.insert(0, BIN)
+        import agent_conf
+        d = tempfile.mkdtemp(prefix="apui_")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("api_paths=apps/api/**,services/**\nui_paths=apps/web/**\n")
+        found, notes = agent_conf.repo_conf(d)
+        self.assertEqual(found["api_paths"], "apps/api/**,services/**")
+        self.assertEqual(found["ui_paths"], "apps/web/**")
+        self.assertEqual(notes, [])
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("api_paths=a b**{\n")
+        found, notes = agent_conf.repo_conf(d)
+        self.assertNotIn("api_paths", found)
+        self.assertEqual(len(notes), 1)
+
+    def test_no_private_value_in_the_changed_text(self):
+        for parts in self.FILES:
+            text = read(*parts)
+            with self.subTest(file="/".join(parts)):
+                self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text.replace("noreply@anthropic.com", "")))
+                self.assertIsNone(re.search(r"(?<![\w.-])\d{10,}(?![\w.-])", text))

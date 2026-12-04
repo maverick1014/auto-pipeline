@@ -102,7 +102,7 @@ class TestG12LocaleFiles(TestF10StringLiterals):
 # owner 1A 2026-11-25 (requirement section 15): FULL SUITE is gone, MODULE TESTS is the largest per-task check
 # section 21 (owner, 2026-11-25): the PR-style review heads the table and is the main check of every task
 TOOL = ["PR REVIEW", "DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS", "DB CHECK",
-        "DATA CHECK", "CORE REVIEW"]
+        "DATA CHECK", "CORE REVIEW", "SECURITY", "CONTRACT CHECK"]
 
 
 BRIEF = ["EXAMPLES TEST", "FLOW CHECK", "UI CHECK", "REAL DATA COUNT"]
@@ -689,6 +689,66 @@ class TestTriggers(BlocksCase):
         self.assertIn("CORE REVIEW", self.blocks(r))
         self.assertEqual(self.detail(r, "CORE REVIEW"), "src/auth/login.py")
         self.assertNotIn("OWNER SIGN", self.blocks(r))
+
+
+class TestSecurityContract(BlocksCase):
+    """phase-a-design-lane example 4: api_paths plans SECURITY; api_paths and ui_paths in one diff also plan
+    CONTRACT CHECK; empty facts plan neither."""
+
+    CONF = "api_paths=apps/api/**\nui_paths=apps/web/**\n"
+    API = ({"apps/api/users.ts": "a()\n"}, {"apps/api/users.ts": "b()\n"})
+    WEB = ({"apps/web/page.ts": "a()\n"}, {"apps/web/page.ts": "b()\n"})
+
+    def case(self, *parts, conf=None):
+        before, after = {}, {}
+        for b, a in parts:
+            before.update(b)
+            after.update(a)
+        return self.run_case(before, after, conf=self.CONF if conf is None else conf)
+
+    def test_api_only_plans_security_not_contract_check(self):
+        got = self.blocks(self.case(self.API))
+        self.assertIn("SECURITY", got)
+        self.assertNotIn("CONTRACT CHECK", got)
+
+    def test_api_and_ui_plan_both(self):
+        r = self.case(self.API, self.WEB)
+        got = self.blocks(r)
+        self.assertIn("SECURITY", got)
+        self.assertIn("CONTRACT CHECK", got)
+        self.assertEqual(self.detail(r, "SECURITY"), "apps/api/users.ts")
+        self.assertEqual(self.detail(r, "CONTRACT CHECK"), "apps/api/users.ts, apps/web/page.ts")
+
+    def test_ui_only_plans_neither(self):
+        got = self.blocks(self.case(self.WEB))
+        self.assertNotIn("SECURITY", got)
+        self.assertNotIn("CONTRACT CHECK", got)
+
+    def test_empty_or_missing_facts_plan_neither(self):
+        for conf in ("", "api_paths=\nui_paths=\n"):
+            with self.subTest(conf=conf):
+                TestKinds.tearDown_repo(self)
+                got = self.blocks(self.case(self.API, self.WEB, conf=conf or "x=1\n"))
+                self.assertNotIn("SECURITY", got)
+                self.assertNotIn("CONTRACT CHECK", got)
+
+    def test_ui_paths_alone_in_the_facts_plan_neither(self):
+        got = self.blocks(self.case(self.API, self.WEB, conf="ui_paths=apps/web/**\n"))
+        self.assertNotIn("SECURITY", got)
+        self.assertNotIn("CONTRACT CHECK", got)
+
+    def test_the_blocks_are_tool_blocks_in_table_order_and_listed_when_not_triggered(self):
+        r = self.case(self.WEB)
+        self.assertIn("SECURITY", self.not_triggered(r))
+        self.assertIn("CONTRACT CHECK", self.not_triggered(r))
+        names = self.blocks(self.case(self.API, self.WEB))
+        self.assertLess(names.index("CORE REVIEW") if "CORE REVIEW" in names else -1, names.index("SECURITY"))
+
+    def test_the_planned_names_come_from_the_block_table(self):
+        import agent_blocks
+        self.assertEqual(agent_blocks.NAMES.index("SECURITY") + 1, agent_blocks.NAMES.index("CONTRACT CHECK"))
+        self.assertIn("SECURITY", agent_blocks.TOOL_NAMES)
+        self.assertIn("CONTRACT CHECK", agent_blocks.TOOL_NAMES)
 
 
 class TestBudget(BlocksCase):
