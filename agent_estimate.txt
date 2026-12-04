@@ -1115,6 +1115,19 @@
    "p85": 83,
    "live_small": 17,
    "live_big": 55
+  },
+  {
+   "date": "2026-12-04",
+   "tasks": 410,
+   "n": 400,
+   "winner": "fit",
+   "work_bias": -0.11,
+   "work_spread": 1.18,
+   "end_bias": 0.17,
+   "end_spread": 1.28,
+   "p85": 83,
+   "live_small": 17,
+   "live_big": 55
   }
  ],
  "checked_date": "2026-12-04"
