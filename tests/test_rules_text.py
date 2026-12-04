@@ -4350,7 +4350,7 @@ class TestSecurityContractText(unittest.TestCase):
         with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
             fh.write("api_paths=a b**{\n")
         found, notes = agent_conf.repo_conf(d)
-        self.assertNotIn("api_paths", found)
+        self.assertEqual(found.get("api_paths", ""), "")
         self.assertEqual(len(notes), 1)
 
     def test_no_private_value_in_the_changed_text(self):

@@ -286,7 +286,7 @@ class TestTheTable(unittest.TestCase):
         lines = r.stdout.splitlines()
         self.assertEqual(lines[0], "| Block | Picked | Trigger | What runs | Owner signs |")
         self.assertRegex(lines[1], r"^\|(-+\|){5}$")
-        self.assertEqual(len(lines), 2 + 13)
+        self.assertEqual(len(lines), 2 + 15)
         for b, line in zip(self.mod.BLOCKS, lines[2:]):
             self.assertEqual(line, "| %s | %s | %s | %s | %s |"
                              % (b["name"], b["picked"], b["trigger"], b["runs"], b["sign"]))
