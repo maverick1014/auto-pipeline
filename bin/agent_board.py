@@ -112,10 +112,10 @@ HEAD = {
 STATUS = {
     "zh": {"running": "进行中", "owner": "你的待办", "parked": "搁置的问题", "waiting": "等待", "hold": "暂缓",
            "queue": "排队", "notstarted": "未开始", "after": "在 %s 之后", "waited": "已等 %s", "you": "你",
-           "fold": "+%d 个任务", "fold_one": "+%d 个任务", "idle": "闲置 %s"},
+           "fold": "+%d 个任务", "fold_one": "+%d 个任务", "idle": "闲置 %s", "design": "设计中"},
     "en": {"running": "running", "owner": "your to-do", "parked": "parked question", "waiting": "waiting",
            "hold": "hold", "queue": "queue", "notstarted": "not started", "after": "after %s",
-           "waited": "waited %s", "you": "you", "fold": "+%d tasks", "fold_one": "+%d task", "idle": "idle %s"},
+           "waited": "waited %s", "you": "you", "fold": "+%d tasks", "fold_one": "+%d task", "idle": "idle %s", "design": "design"},
 }
 DEFAULT_WHAT = {
     "zh": {"mock": "确认样稿或规则表", "question": "回答问题", "review": "合并前签字"},
@@ -672,8 +672,11 @@ class Board:
         t = {"name": f[0].strip(), "size": f[1].strip() if len(f) > 1 else "", "what": f[2] if len(f) > 2 else "", "est": None,
              "opened": None, "wkind": None, "wsince": None, "wnote": "", "waited": 0,
              "machine": None, "path": None, "stage": None, "since": None, "wis": 0, "level": None, "checks": None,
-             "who": None, "owner": None, "after": None, "wrun": None, "started": None, "swaited": 0, "beat": "", "slog": [], "p50": None, "added": None}
+             "who": None, "owner": None, "after": None, "wrun": None, "started": None, "swaited": 0, "beat": "", "slog": [], "p50": None, "added": None, "design": False}
         for x in f[3:]:
+            if x.strip() == "design":      # phase-a-design-lane: the Design Helper works; "designed" ends it
+                t["design"] = True
+                continue
             m = re.match(r"est (\d+)m$", x)
             if m and t["est"] is None:
                 t["est"] = int(m.group(1))
@@ -855,6 +858,11 @@ class Board:
                 info = {"type": "wait", "name": t["name"], "text": self.wait_text(t, kind, owner, None)}
             else:
                 info = {"type": "short", "name": t["name"], "text": self.wait_text(t, kind, owner, None)}
+        elif t["design"] and t["since"] is None:
+            group, when = G_RUNNING, t["opened"]
+            status = self.word("design")
+            wait = None
+            info = {"type": "plain", "name": t["name"], "text": status}
         elif t["since"] is None and started is None:
             group, when = G_QUEUE, t["opened"]
             status = self.word("notstarted")
@@ -889,7 +897,7 @@ class Board:
             if p is not None and t["beat"]:
                 progress += " " + collapse(t["beat"])      # the last heartbeat: "<m>m <what runs now>"
         if info is not None:
-            info["group"], info["notstarted"] = group, bool(t["since"] is None and started is None and not kind)
+            info["group"], info["notstarted"] = group, bool(t["since"] is None and started is None and not kind and not t["design"])
         status += self.watch_warn(t, group)
         status += slip
         if t["machine"]:

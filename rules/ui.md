@@ -7,6 +7,7 @@ W2. UI
 - No existing page to screenshot → the mock follows the project's current style (theme, components); the agent proceeds without asking
 - Human says yes
 - A mock only for a new page or a whole-page re-layout; the approved mock is what UI CHECK compares with (R8)
+- A design-lane task (W9): the design lane's `mock` slot makes the mock with Chrome, desktop and phone width, published as an Artifact page; every task there that changes what a user sees has one. Its task manager has no mock step
 - The approved mock is the acceptance criterion of the task
 - Then real code
 
