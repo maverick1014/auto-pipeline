@@ -103,7 +103,46 @@ class RefuseTest(SlotsCase):
         self.assertEqual(self.run_s("check").returncode, 1)
 
 
+class ResolveRefuseTest(SlotsCase):
+    def refused(self, line):
+        self.conf(line)
+        p = self.run_s("resolve")
+        self.assertEqual(p.returncode, 1)
+        out = (p.stdout + p.stderr).strip().splitlines()
+        self.assertEqual(len(out), 1, out)
+        self.assertNotIn("\t", out[0])
+
+    def test_resolve_missing_file(self):
+        self.refused("design.mock=ghost")
+
+    def test_resolve_path_name(self):
+        self.refused("design.brief=../../etc/passwd")
+
+    def test_resolve_unknown_slot(self):
+        self.refused("design.reviewer=x")
+
+
 class SetTest(SlotsCase):
+    def test_set_matches_indented_key(self):
+        self.conf("version=1", "  design.brief=old")
+        self.assertEqual(self.run_s("set", "brief", "").returncode, 0)
+        self.assertEqual(self.rows(self.run_s("resolve"))[0], ["brief", "design-brief", "plugin"])
+        self.assertEqual(self.read_conf(), "version=1\n")
+
+    def test_set_matches_tab_before_equals(self):
+        self.conf("version=1", "design.brief\t=old")
+        self.agent("new")
+        self.assertEqual(self.run_s("set", "brief", "new").returncode, 0)
+        self.assertEqual(self.read_conf().count("design.brief"), 1)
+        self.assertEqual(self.rows(self.run_s("resolve"))[0], ["brief", "new", "repo"])
+
+    def test_set_without_agent_argument_is_usage_error(self):
+        self.conf("design.mock=a1")
+        self.agent("a1")
+        p = self.run_s("set", "mock")
+        self.assertEqual(p.returncode, 2)
+        self.assertEqual(self.read_conf(), "design.mock=a1\n")
+
     def test_set_writes_key_and_keeps_rest(self):
         self.conf("# facts", "version=1", "core_paths=a/,b/", "edge=empty value")
         self.agent("requirements-agent")

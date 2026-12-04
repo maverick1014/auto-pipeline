@@ -485,7 +485,7 @@ def repo_conf(project_root):
         with open(os.path.join(project_root, REPO_FILE), "r", encoding="utf-8") as fh:
             body = fh.read()
     except Exception:
-        return {"groups": groups, "weights": {}}, notes
+        return {"groups": groups, "weights": {}, "design": {}}, notes
     values = {}
     weights = {}
     for line in body.splitlines():
@@ -1080,7 +1080,7 @@ def shared_lines(project_root, env=None):
 # ------------------------------------------------------------------ CLI
 
 USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | migrate <project root> "
-         "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | stored-working-branch <repo>\n")
+         "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | stored-working-branch <repo> | design-keys <project root>\n")
 
 
 def _cmd_get(key):

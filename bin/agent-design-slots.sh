@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # agent-design-slots.sh — which agent fills each design slot of this repo (requirements/phase-a-design-lane.md, Slots).
 #
-#   agent-design-slots.sh resolve            one line per slot, in the order brief examples mock domain architect:
+#   agent-design-slots.sh resolve            when check fails: that one check line, exit 1, no rows. Else one line per slot, in the order brief examples mock domain architect:
 #                                            <slot>TAB<agent name>TAB<repo|plugin|none>
 #                                            repo   = design.<slot> in agent_repo.conf names an existing .claude/agents/<name>.md
 #                                            plugin = no key (or an empty one): the plugin's default agent design-<slot>
@@ -55,7 +55,8 @@ value_of() {
 }
 
 cmd_resolve() {
-  local K s v kind name
+  local K s v kind name bad
+  bad=$(cmd_check) || { printf '%s\n' "$bad"; return 1; }
   K=$(keys)
   for s in $SLOTS; do
     v=$(value_of "$s" "$K")
@@ -87,7 +88,7 @@ cmd_check() {
 }
 
 cmd_set() {
-  local slot=$1 agent=${2-} tmp line wrote=0
+  local slot=$1 agent=${2-} tmp line lk wrote=0
   if ! is_slot "$slot"; then bad_slot "$slot"; return 1; fi
   if [ -n "$agent" ] && { ! valid_name "$agent" || [ ! -f "$AGENTS/$agent.md" ]; }; then
     bad_file "$slot" "$agent"; return 1
@@ -96,8 +97,17 @@ cmd_set() {
   : > "$tmp" || { echo "design-slots: cannot write $CONF"; return 1; }
   if [ -f "$CONF" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
+      # the same key reading as agent_conf.py design_keys: a comment is skipped, the key is trimmed
+      lk=${line%%=*}; lk=${lk#"${lk%%[![:space:]]*}"}; lk=${lk%"${lk##*[![:space:]]}"}
       case "$line" in
-        "design.$slot="*|"design.$slot ="*)
+        *=*) ;;
+        *) lk="";;
+      esac
+      case "${line#"${line%%[![:space:]]*}"}" in
+        "#"*) lk="";;
+      esac
+      case "$lk" in
+        "design.$slot")
           if [ -n "$agent" ] && [ "$wrote" = 0 ]; then printf 'design.%s=%s\n' "$slot" "$agent" >> "$tmp"; wrote=1; fi;;
         *) printf '%s\n' "$line" >> "$tmp";;
       esac
@@ -112,7 +122,7 @@ case "${1:-}" in
   resolve) cmd_resolve;;
   check)   cmd_check;;
   set)
-    [ $# -ge 2 ] || { echo "usage: agent-design-slots.sh set <slot> <agent>"; exit 2; }
-    cmd_set "$2" "${3-}";;
+    [ $# -ge 3 ] || { echo "usage: agent-design-slots.sh set <slot> <agent>"; exit 2; }
+    cmd_set "$2" "$3";;
   *) echo "usage: agent-design-slots.sh resolve | check | set <slot> <agent>"; exit 2;;
 esac
