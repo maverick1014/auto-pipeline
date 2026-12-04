@@ -297,7 +297,7 @@ class TestAutoReload(Versions, ScriptCase):
 
     def env(self, **extra):
         env = {"ORCA_TERMINAL_HANDLE": self.HANDLE, "AGENT_RELOAD_TRIES": "2", "AGENT_RELOAD_SLEEP": "0.2",
-               "AGENT_RELOAD_CONFIRM_SLEEP": "0", "AGENT_RELOAD_WAIT_MS": "5000"}
+               "AGENT_RELOAD_CONFIRM_SLEEP": "0", "AGENT_RELOAD_WAIT_MS": "5000", "AGENT_RELOAD_SETTLE": "0"}
         env.update(extra)
         return env
 

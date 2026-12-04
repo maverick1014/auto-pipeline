@@ -33,6 +33,7 @@ case "${1:-} ${2:-}" in
   "terminal wait")
     [ -f "$d/wait_sleep" ] && sleep "$(cat "$d/wait_sleep")"
     if [ -f "$d/wait_fail" ]; then echo '{"ok":false,"error":{"code":"timeout"}}'; exit 1; fi
+    if [ -f "$d/wait_unsat" ]; then echo '{"ok":true,"result":{"wait":{"satisfied":false}}}'; exit 0; fi
     echo '{"ok":true,"result":{"wait":{"satisfied":true}}}';;
   "terminal read")
     f="$d/read.json"; [ -f "$d/sent" ] && [ -f "$d/read_after.json" ] && f="$d/read_after.json"
@@ -45,11 +46,13 @@ esac
 """
 
 KNOBS = {"AGENT_RELOAD_TRIES": "2", "AGENT_RELOAD_SLEEP": "0.2", "AGENT_RELOAD_CONFIRM_SLEEP": "0",
-         "AGENT_RELOAD_WAIT_MS": "5000"}
+         "AGENT_RELOAD_WAIT_MS": "5000", "AGENT_RELOAD_SETTLE": "0"}
 
 
-def tail_json(lines):
-    return json.dumps({"ok": True, "result": {"terminal": {"tail": lines}}})
+def tail_json(lines, **extra):
+    term = {"tail": lines}
+    term.update(extra)
+    return json.dumps({"ok": True, "result": {"terminal": term}})
 
 
 EMPTY_BOX = ["  some output", NAME_RULE, BAR, RULE, "  ⏵⏵ auto mode on"]
@@ -74,8 +77,15 @@ class ReloadCase(ScriptCase):
         with open(os.path.join(self.repo.orca_dir, name), "w") as fh:
             fh.write(text)
 
-    def set_read(self, lines):
-        self.stub_file("read.json", tail_json(lines))
+    def set_read(self, lines, **extra):
+        self.stub_file("read.json", tail_json(lines, **extra))
+
+    def fail_marker(self, sid="s-1"):
+        path = self.repo.path(".git", "agent_stale_%s.reload" % sid)
+        if not os.path.exists(path):
+            return None
+        with open(path) as fh:
+            return fh.read().splitlines()
 
     def set_after(self, lines):
         self.stub_file("read_after.json", tail_json(lines))
@@ -192,6 +202,89 @@ class TestSelf(ReloadCase):
         self.set_read(EMPTY_BOX)
         self.wait_ended()
         self.assertEqual(len(self.sends()), 1)
+
+    def run_once(self, **extra):
+        self.reload("self", env=self.env(AGENT_RELOAD_TRIES="1", AGENT_RELOAD_SID="s-1", **extra))
+        self.wait_ended()
+
+    def test_3b_a_draft_in_the_composer_is_never_overwritten(self):
+        # real Orca: the typed text is in draft, the tail shows a lone mark
+        self.set_read(EMPTY_BOX, draft="hello", source="screen")
+        self.run_once()
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(self.fail_marker(), ["fail", "input box not empty"])
+
+    def test_3c_an_empty_or_missing_draft_is_an_empty_box(self):
+        for extra in ({"draft": "  ", "source": "screen"}, {"source": "screen"}, {}):
+            with self.subTest(extra=extra):
+                self.set_read(EMPTY_BOX, **extra)
+                try:
+                    os.remove(os.path.join(self.repo.orca_dir, "sent"))
+                except OSError:
+                    pass
+                before = len(self.sends())
+                self.run_once()
+                self.assertEqual(len(self.sends()), before + 1)
+
+    def test_3d_a_stream_read_is_not_the_screen(self):
+        self.set_read(EMPTY_BOX, source="stream")
+        self.run_once()
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(self.fail_marker(), ["fail", "pane unreadable"])
+        self.set_read(EMPTY_BOX, source="screen-unavailable")
+        self.run_once()
+        self.assertEqual(self.sends(), [])
+
+    def test_3e_the_read_asks_for_the_screen(self):
+        self.run_once()
+        reads = [c for c in self.repo.calls() if c[:2] == ["terminal", "read"]]
+        self.assertTrue(reads)
+        for c in reads:
+            self.assertIn("--screen", c)
+
+    def test_3f_not_satisfied_is_not_idle(self):
+        self.stub_file("wait_unsat", "1")
+        self.run_once()
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(self.kinds().count("terminal read"), 0)
+        self.assertEqual(self.fail_marker(), ["fail", "pane not idle"])
+
+    def test_3g_give_up_reason_follows_the_last_state(self):
+        self.set_read(["  no box here"])
+        self.run_once()
+        self.assertEqual(self.fail_marker(), ["fail", "no input box"])
+
+    def test_3h_a_stopped_waiter_leaves_a_mark(self):
+        self.stub_file("wait_sleep", "5")
+        self.reload("self", env=self.env(AGENT_RELOAD_SID="s-1"))
+        with open(self.pidfiles()[0]) as fh:
+            pid = int(fh.read().strip())
+        time.sleep(0.6)
+        os.kill(pid, signal.SIGTERM)
+        end = time.time() + 10
+        while time.time() < end and self.fail_marker() is None:
+            time.sleep(0.1)
+        self.assertEqual(self.fail_marker(), ["fail", "waiter stopped"])
+        self.assertEqual(self.sends(), [])
+
+    def test_3i_a_pid_file_that_cannot_be_written_exits_1(self):
+        os.makedirs(self.repo.path(".git", "agent_reload_%s.pid" % HANDLE))
+        r = self.reload("self")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not write the pid file", r.stdout)
+        time.sleep(0.5)
+        self.assertEqual(self.sends(), [])
+
+    def test_3j_the_log_stays_short(self):
+        with open(self.repo.path(".git", "agent_reload.log"), "w") as fh:
+            for i in range(250):
+                fh.write("2026-01-01 00:00:00 old line %d\n" % i)
+        self.reload("self")
+        self.wait_ended()
+        lines = self.log().splitlines()
+        self.assertLess(len(lines), 110)
+        self.assertIn("old line 249", self.log())
+        self.assertNotIn("old line 100\n", self.log())
 
     def test_5_a_second_self_starts_nothing(self):
         self.stub_file("wait_sleep", "4")

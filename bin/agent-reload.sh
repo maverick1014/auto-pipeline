@@ -15,7 +15,7 @@
 # Files in the project's git dir: agent_reload_<handle>.pid (the waiter), agent_reload.log (one line per event),
 # agent_stale_<session id>.reload (the version a reload was sent for, or "fail" and the reason when the waiter ended
 # without a send; agent-version.sh hook reads it and tells the human once).
-# Knobs for tests: AGENT_RELOAD_TRIES, AGENT_RELOAD_SLEEP, AGENT_RELOAD_CONFIRM_SLEEP (3), AGENT_RELOAD_WAIT_MS.
+# Knobs for tests: AGENT_RELOAD_SETTLE (5 s before the first wait), AGENT_RELOAD_TRIES, AGENT_RELOAD_SLEEP, AGENT_RELOAD_CONFIRM_SLEEP (3), AGENT_RELOAD_WAIT_MS.
 # Spec: requirements/auto-reload-plugins.md. bash 3.2 safe.
 set -u
 
@@ -65,7 +65,10 @@ cmd_self() {
   fi
   pid=$( ( AGENT_RELOAD_GITDIR="$GITDIR" nohup "$SELF_DIR/agent-reload.sh" run "$H" </dev/null >/dev/null 2>&1 & echo $! ) 2>/dev/null )
   [ -n "$pid" ] || { echo "RELOAD: could not start the waiter: type /reload-plugins"; exit 1; }
-  printf '%s\n' "$pid" > "$pf" 2>/dev/null
+  if ! printf '%s\n' "$pid" > "$pf" 2>/dev/null; then
+    kill "$pid" 2>/dev/null
+    echo "RELOAD: could not write the pid file: type /reload-plugins"; exit 1
+  fi
   # keep the log small: one line per event, never grows without end
   local lf="$GITDIR/agent_reload.log"
   if [ -f "$lf" ] && [ "$(wc -l < "$lf" 2>/dev/null | tr -d ' ')" -gt 200 ] 2>/dev/null; then
@@ -111,7 +114,8 @@ except Exception:
 }
 
 # box_state: empty | text | none | ERR for the last prompt-mark line of the pane tail (JSON on stdin).
-# "empty" only for a lone mark with a rule line right above and right below.
+# "empty" only for a lone mark with a rule line right above and right below, no composer draft (Orca moves the
+# human's typed text into result.terminal.draft, out of the tail), and source "screen" (or absent: an older host).
 box_state() {
   python3 -I -c '
 import json, sys
@@ -124,6 +128,13 @@ if isinstance(t, str):
     t = t.split("\n")
 if not isinstance(t, list):
     print("ERR"); sys.exit(0)
+term = d["result"]["terminal"]
+src = term.get("source")
+if src is not None and src != "screen":
+    print("ERR"); sys.exit(0)
+draft = term.get("draft")
+if isinstance(draft, str) and draft.strip():
+    print("text"); sys.exit(0)
 last = None
 for i, l in enumerate(t):
     if isinstance(l, str) and l.startswith("❯"):
@@ -137,6 +148,17 @@ else:
 ' 2>/dev/null || echo ERR
 }
 
+# idle_yes: yes when the wait answer says result.wait.satisfied is true (JSON on stdin), else no
+idle_yes() {
+  python3 -I -c '
+import json, sys
+try:
+    print("yes" if json.loads(sys.stdin.read())["result"]["wait"]["satisfied"] is True else "no")
+except Exception:
+    print("no")
+' 2>/dev/null || echo no
+}
+
 # fail_mark <short reason>: the waiter ends without a send; the hook tells the human once at the next prompt
 fail_mark() {
   local sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
@@ -146,7 +168,7 @@ fail_mark() {
 }
 
 cmd_run() {
-  local H=${1:-} tries=0 st code newest sid i
+  local H=${1:-} tries=0 st="" code newest sid i why
   [ -n "$H" ] || usage
   gitdir_find || exit 0
   KEY=${H//[^A-Za-z0-9._-]/_}
@@ -154,13 +176,19 @@ cmd_run() {
   LOGF="$GITDIR/agent_reload.log"
   TMPO="${TMPDIR:-/tmp}/agent_reload_$$.out"
   trap cleanup EXIT
-  trap 'trap - TERM INT HUP; cleanup; exit 143' TERM INT HUP
+  trap 'trap - TERM INT HUP; fail_mark "waiter stopped"; cleanup; exit 143' TERM INT HUP
   # self writes this pid into the pid file; wait for that (at most 2 s), so an early end cleans up after itself
   i=0
   while [ "$i" -lt 100 ] && [ "$(head -1 "$PF" 2>/dev/null)" != "$$" ]; do
     sleep 0.02; i=$((i + 1))
   done
-  [ "$(head -1 "$PF" 2>/dev/null)" = "$$" ] || { PF=""; exit 0; }
+  if [ "$(head -1 "$PF" 2>/dev/null)" != "$$" ]; then
+    # not ours: when no live agent-reload owns the pid file, nobody waits; say so
+    alive "$(head -1 "$PF" 2>/dev/null)" || { log "waiter could not take the pid file, no send"; fail_mark "waiter could not start"; }
+    PF=""; exit 0
+  fi
+  # the hook starts this at the prompt, beside Orca's own hooks that mark the pane busy: let that settle first
+  bg sleep "${AGENT_RELOAD_SETTLE:-5}"
 
   while [ "$tries" -lt "$TRIES" ]; do
     tries=$((tries + 1))
@@ -170,17 +198,21 @@ cmd_run() {
       fail_mark "orca wait failed: $code"
       exit 1
     fi
-    if ! bg orca terminal read --terminal "$H" --json; then
-      log "read failed: $(printf '%s' "$OUT" | errcode), no send"
-      fail_mark "orca read failed"
-      exit 1
-    fi
-    st=$(printf '%s' "$OUT" | box_state)
-    if [ "$st" = "empty" ]; then
+    if [ "$(printf '%s' "$OUT" | idle_yes)" != "yes" ]; then
+      st="notidle"
+    else
       if [ "${AGENT_RELOAD_ONLY_IF_STALE:-}" = "1" ] && ! "$SELF_DIR/agent-version.sh" check >/dev/null 2>&1; then
         log "no longer stale, no send"
         exit 0
       fi
+      if ! bg orca terminal read --terminal "$H" --screen --json; then
+        log "read failed: $(printf '%s' "$OUT" | errcode), no send"
+        fail_mark "orca read failed"
+        exit 1
+      fi
+      st=$(printf '%s' "$OUT" | box_state)
+    fi
+    if [ "$st" = "empty" ]; then
       if ! bg orca terminal send --terminal "$H" --text "/reload-plugins" --enter --json; then
         log "send failed: $(printf '%s' "$OUT" | errcode)"
         fail_mark "orca send failed"
@@ -193,7 +225,7 @@ cmd_run() {
       if [ -n "$sid" ] && [ -n "$newest" ]; then
         printf '%s\n' "$newest" > "$GITDIR/agent_stale_$sid.reload" 2>/dev/null
       fi
-      if bg orca terminal read --terminal "$H" --json && case "$OUT" in *Reloaded:*) true;; *) false;; esac; then
+      if bg orca terminal read --terminal "$H" --screen --json && case "$OUT" in *Reloaded:*) true;; *) false;; esac; then
         log "sent"
       else
         log "sent, not confirmed"
@@ -202,8 +234,14 @@ cmd_run() {
     fi
     [ "$tries" -lt "$TRIES" ] && bg sleep "$SLEEP"
   done
-  log "gave up after $tries tries: input box not empty (state: ${st:-unknown}), no send"
-  fail_mark "input box not empty"
+  case "$st" in
+    ERR) why="pane unreadable";;
+    none) why="no input box";;
+    notidle) why="pane not idle";;
+    *) why="input box not empty";;
+  esac
+  log "gave up after $tries tries: $why, no send"
+  fail_mark "$why"
   exit 1
 }
 
