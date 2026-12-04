@@ -26,7 +26,7 @@ A background script in this session's own pane (`$ORCA_TERMINAL_HANDLE`): `orca 
 
 1. No `$ORCA_TERMINAL_HANDLE`: `agent-reload.sh self` exits 1 with the one `not in an Orca pane` line; the stub is never called.
 2. Stub wait satisfied, stub read tail ends with `─── name ─`, `❯`, `───`: exactly one send, text `/reload-plugins`, with --enter; the log says `sent`.
-3. Stub read shows `❯ hello` in the box (the human is typing): no send. With the try limit set to 1 for the test, the waiter ends with a log line `input box not empty`.
+3. The human has typed a draft: real Orca's read shows the box as a lone `❯` and puts the text in `result.terminal.draft` (found by the reviewer on 2026-12-04 in orcad-server.js and on a live pane). Stub read with a lone `❯` box and `"draft":"hello"`: no send. The old shape `❯ hello` in the box: no send too. With the try limit set to 1 for the test, the waiter ends with a log line `input box not empty`. A read whose `source` is not `screen`: no send.
 4. Stub read shows a permission dialog (`❯ 1. Yes` with no lone `❯` box line): no send.
 5. A second `self` for the same handle while the first waiter lives: `RELOAD: already waiting`, the stub sees one waiter only.
 6. Stub wait fails (exit 1 or a timeout): no send, one log line, the waiter ends.
