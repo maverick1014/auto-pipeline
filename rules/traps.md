@@ -13,4 +13,4 @@ W16. Known traps
 - A send while the target is mid-turn can be lost → re-read and resend
 - Screen locked → the Chrome extension tab is hidden → use headless Chrome and tell the owner
 - STALE PLUGIN line → call the newest bin path, in every brief too; no restart; an older version never retrains agent_estimate.txt
-- `/reload-plugins`: in an Orca pane the session types it itself at its next idle point (agent-reload.sh); elsewhere the human types it; restart only on the "did not take" line
+- `/reload-plugins`: in Orca the session types it itself at its next idle point (agent-reload.sh); elsewhere, or on a "did not run" line, the human types it; restart only on "did not take"

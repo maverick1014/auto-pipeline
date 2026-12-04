@@ -13,7 +13,8 @@
 # With AGENT_RELOAD_ONLY_IF_STALE=1 (the hook) it sends only while this plugin copy is still older than the newest one.
 #
 # Files in the project's git dir: agent_reload_<handle>.pid (the waiter), agent_reload.log (one line per event),
-# agent_stale_<session id>.reload (the version a reload was sent for; agent-version.sh hook reads it).
+# agent_stale_<session id>.reload (the version a reload was sent for, or "fail" and the reason when the waiter ended
+# without a send; agent-version.sh hook reads it and tells the human once).
 # Knobs for tests: AGENT_RELOAD_TRIES, AGENT_RELOAD_SLEEP, AGENT_RELOAD_CONFIRM_SLEEP (3), AGENT_RELOAD_WAIT_MS.
 # Spec: requirements/auto-reload-plugins.md. bash 3.2 safe.
 set -u
@@ -136,6 +137,14 @@ else:
 ' 2>/dev/null || echo ERR
 }
 
+# fail_mark <short reason>: the waiter ends without a send; the hook tells the human once at the next prompt
+fail_mark() {
+  local sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
+  case "$sid" in ''|*[!A-Za-z0-9._-]*) return 0;; esac
+  printf 'fail\n%s\n' "$1" > "$GITDIR/agent_stale_$sid.reload" 2>/dev/null
+  return 0
+}
+
 cmd_run() {
   local H=${1:-} tries=0 st code newest sid i
   [ -n "$H" ] || usage
@@ -158,10 +167,12 @@ cmd_run() {
     if ! bg orca terminal wait --terminal "$H" --for tui-idle --timeout-ms "$WAIT_MS" --json; then
       code=$(printf '%s' "$OUT" | errcode)
       log "wait failed: $code, no send"
+      fail_mark "orca wait failed: $code"
       exit 1
     fi
     if ! bg orca terminal read --terminal "$H" --json; then
       log "read failed: $(printf '%s' "$OUT" | errcode), no send"
+      fail_mark "orca read failed"
       exit 1
     fi
     st=$(printf '%s' "$OUT" | box_state)
@@ -172,6 +183,7 @@ cmd_run() {
       fi
       if ! bg orca terminal send --terminal "$H" --text "/reload-plugins" --enter --json; then
         log "send failed: $(printf '%s' "$OUT" | errcode)"
+        fail_mark "orca send failed"
         exit 1
       fi
       bg sleep "$CONFIRM_SLEEP"
@@ -191,6 +203,7 @@ cmd_run() {
     [ "$tries" -lt "$TRIES" ] && bg sleep "$SLEEP"
   done
   log "gave up after $tries tries: input box not empty (state: ${st:-unknown}), no send"
+  fail_mark "input box not empty"
   exit 1
 }
 

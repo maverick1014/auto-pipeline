@@ -372,13 +372,37 @@ class TestAutoReload(Versions, ScriptCase):
         self.assertEqual(self.hook(), "")
         self.assertEqual(self.hook(), "")
 
-    def test_8b_no_reload_sent_no_did_not_take(self):
+    def did_not_run(self, reason):
+        return ("STALE PLUGIN: the auto reload to 0.35.0 did not run (%s): type /reload-plugins at the next "
+                "quiet point. Rule: rules/traps.md (W16).\n" % reason)
+
+    def test_8d_a_failed_wait_is_told_once(self):
         with open(os.path.join(self.repo.orca_dir, "wait_fail"), "w") as fh:
             fh.write("1")
         self.stale_setup()
         self.hook()
         self.wait_ended()
+        calls = len(self.repo.calls())
+        self.assertEqual(self.hook(), self.did_not_run("orca wait failed: timeout"))
         self.assertEqual(self.hook(), "")
+        self.assertEqual(self.hook(), "")
+        self.assertEqual(len(self.repo.calls()), calls, "no new waiter")
+
+    def test_8e_giving_up_is_told_once(self):
+        from test_agent_reload import TYPED_BOX, tail_json
+        with open(os.path.join(self.repo.orca_dir, "read.json"), "w") as fh:
+            fh.write(tail_json(TYPED_BOX))
+        self.stale_setup()
+        self.hook(env=self.env(AGENT_RELOAD_TRIES="1"))
+        self.wait_ended()
+        self.assertEqual(self.hook(), self.did_not_run("input box not empty"))
+        self.assertEqual(self.hook(), "")
+
+    def test_8f_no_longer_stale_is_not_a_failure(self):
+        self.stale_setup()
+        self.hook()
+        self.wait_ended()
+        self.assertFalse(os.path.exists(self.marker()) and open(self.marker()).read().startswith("fail"))
 
     def test_8c_a_newer_install_starts_over(self):
         cache = self.stale_setup()

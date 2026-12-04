@@ -89,6 +89,11 @@ cmd_hook() {
     [ -f "$PROJECT_GITDIR/agent_stale_$sid" ] && told=$(head -1 "$PROJECT_GITDIR/agent_stale_$sid")
     if [ "$told" = "$NEWEST" ]; then
       # told before; the one more line: a reload sent for this version that did not take (once)
+      if [ -f "$rf" ] && [ "$(sed -n 1p "$rf")" = "fail" ] && [ -z "$(sed -n 3p "$rf")" ]; then
+        printf 'fail\n%s\ntold\n' "$(sed -n 2p "$rf")" > "$rf" 2>/dev/null
+        printf 'STALE PLUGIN: the auto reload to %s did not run (%s): type /reload-plugins at the next quiet point. Rule: rules/traps.md (W16).\n' "$NEWEST" "$(sed -n 2p "$rf" | head -1)"
+        return 0
+      fi
       if [ -f "$rf" ] && [ "$(sed -n 1p "$rf")" = "$NEWEST" ] && [ -z "$(sed -n 2p "$rf")" ]; then
         printf '%s\ntold\n' "$NEWEST" > "$rf" 2>/dev/null
         printf 'STALE PLUGIN: the auto reload to %s did not take: restart with claude --resume %s. Rule: rules/traps.md (W16).\n' "$NEWEST" "$sid"
