@@ -96,6 +96,7 @@ COPY_BIN = [
     "agent-housekeep.sh",
     "agent_housekeep.py",
     "agent-version.sh",      # stale-plugin-guard: running vs installed version, the hook
+    "agent-reload.sh",       # auto-reload-plugins: the session types /reload-plugins into its own pane
     "agent-level.sh",        # test-levels: the risk level a diff needs
     "agent_level.py",
     "agent_blocks.py",       # check-blocks: the one table of blocks and triggers
