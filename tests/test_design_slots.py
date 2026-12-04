@@ -153,8 +153,9 @@ class ShippedFilesTest(unittest.TestCase):
                 body = fh.read()
             self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", body), rel)
             self.assertIsNone(re.search(r"\d{10,}", body), rel)
-            for word in ("niagawan", "v4-plus", "v4-office", "posp", "shiyawase", "maverick"):
-                self.assertNotIn(word, body.lower(), rel)
+            if rel in SHIPPED:  # this file names the words it looks for
+                for word in ("niagawan", "v4-plus", "v4-office", "posp", "shiyawase", "maverick"):
+                    self.assertNotIn(word, body.lower(), rel)
 
     def test_skill_has_frontmatter_and_names_slots(self):
         with open(os.path.join(ROOT, "skills", "design-slots", "SKILL.md"), encoding="utf-8") as fh:
