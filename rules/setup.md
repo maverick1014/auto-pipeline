@@ -8,6 +8,7 @@ S1. Settings
 - Why: the plugin is a developer workflow, one setup for every repo
 - Configure holds the 22 settings
 - Repo facts (core paths, guard tests, test commands, edges, real-data access) live in the committed `agent_repo.conf` at the main repo root, not in Configure (R8)
+- Store release facts (the store-release-play and store-release-ios skills read them from `agent_repo.conf`; a missing one stops the script with one line naming it): `store_app_dir`, `store_build_args`, `store_android_package`, `store_play_dev_id`, `store_play_app_id`, `store_play_account`, `store_play_notes_langs`, `store_ios_bundle`, `store_ios_apple_id`, `store_ios_team`, `store_ios_notes_langs`, `store_keystore_where`, `store_export_compliance`, `store_demo_check`, `store_symbols_dir`
 - New terminals use the "Permissions: Permission mode" setting, default bypassPermissions
 - `/auto-pipeline:settings` shows them as a table and never changes them
 - No settings file in a repo, none on a machine: start and init move an old repo or machine settings file into Configure once (keys still unset there only, a value the human set is never overwritten) and say each move
