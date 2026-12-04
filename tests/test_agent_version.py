@@ -257,6 +257,142 @@ class TestHook(Versions, ScriptCase):
         self.assertEqual(self.hook(self.payload()), "")
 
 
+# ------------------------------------------------------------ 4: the auto reload (auto-reload-plugins)
+
+class TestAutoReload(Versions, ScriptCase):
+    """The hook starts agent-reload.sh self in an Orca pane; the stub orca never reaches a real pane."""
+    script = "agent-version.sh"
+    HANDLE = "term_fake0001"
+
+    def setUp(self):
+        super().setUp()
+        from test_agent_reload import RELOAD_STUB, EMPTY_BOX, RELOADED, tail_json
+        self.repo.stub_tool("orca", RELOAD_STUB)
+        os.makedirs(self.repo.orca_dir, exist_ok=True)
+        for name, lines in (("read.json", EMPTY_BOX), ("read_after.json", RELOADED)):
+            with open(os.path.join(self.repo.orca_dir, name), "w") as fh:
+                fh.write(tail_json(lines))
+        self.addCleanup(self.kill_waiters)
+
+    def pidfiles(self):
+        import glob
+        return glob.glob(self.repo.path(".git", "agent_reload_*.pid"))
+
+    def kill_waiters(self):
+        import signal
+        for pf in self.pidfiles():
+            try:
+                with open(pf) as fh:
+                    os.kill(int(fh.read().strip()), signal.SIGTERM)
+            except (OSError, ValueError):
+                pass
+
+    def wait_ended(self, secs=15):
+        end = time.time() + secs
+        while time.time() < end:
+            if not self.pidfiles():
+                return
+            time.sleep(0.1)
+        self.fail("the waiter did not end")
+
+    def env(self, **extra):
+        env = {"ORCA_TERMINAL_HANDLE": self.HANDLE, "AGENT_RELOAD_TRIES": "2", "AGENT_RELOAD_SLEEP": "0.2",
+               "AGENT_RELOAD_CONFIRM_SLEEP": "0", "AGENT_RELOAD_WAIT_MS": "5000"}
+        env.update(extra)
+        return env
+
+    def payload(self, sid="s-1", prompt="hello"):
+        return json.dumps({"session_id": sid, "cwd": self.repo.cwd, "prompt": prompt,
+                           "hook_event_name": "UserPromptSubmit"})
+
+    def hook(self, sid="s-1", env=None):
+        t = time.time()
+        r = self.ver("hook", stdin=self.payload(sid), env=self.env() if env is None else env)
+        self.assertOk(r)
+        self.assertEqual(r.stderr, "")
+        self.assertLess(time.time() - t, 3.0)
+        return r.stdout
+
+    def kinds(self):
+        return [" ".join(c[:2]) for c in self.repo.calls()]
+
+    def marker(self, sid="s-1"):
+        return self.repo.path(".git", "agent_stale_%s.reload" % sid)
+
+    def wait_marker(self, secs=15):
+        end = time.time() + secs
+        while time.time() < end:
+            if os.path.exists(self.marker()):
+                return
+            time.sleep(0.1)
+        self.fail("no reload marker")
+
+    def test_7_stale_in_orca_says_it_reloads_itself_and_starts_the_waiter(self):
+        cache = self.stale_setup()
+        out = self.hook()
+        self.assertEqual(out, (
+            "STALE PLUGIN: this session runs 0.34.1, 0.35.0 is installed. Call %s/0.35.0/bin/... for every "
+            "script and in every subagent brief. This session reloads itself at the next idle point: type "
+            "nothing, no restart. Rule: rules/traps.md (W16).\n" % cache))
+        self.wait_ended()
+        self.assertEqual(self.kinds().count("terminal wait"), 1, self.repo.calls())
+        self.assertEqual(self.kinds().count("terminal send"), 1, self.repo.calls())
+
+    def test_7b_outside_orca_the_human_types_it(self):
+        self.stale_setup()
+        out = self.hook(env={})
+        self.assertIn("Type /reload-plugins at the next quiet point", out)
+        self.assertNotIn("reloads itself", out)
+        self.assertEqual(self.repo.calls(), [])
+
+    def test_7c_not_stale_starts_nothing(self):
+        cache = self.stale_setup("0.35.0", None)
+        self.add_version(cache, "0.34.1")
+        self.assertEqual(self.hook(), "")
+        self.assertEqual(self.repo.calls(), [])
+        self.assertEqual(self.pidfiles(), [])
+
+    def test_7d_the_same_version_starts_one_waiter_only(self):
+        self.stale_setup()
+        self.hook()
+        self.wait_ended()
+        self.hook()
+        self.hook()
+        self.assertEqual(self.kinds().count("terminal wait"), 1, self.repo.calls())
+
+    def test_8_a_reload_that_did_not_take_is_told_once(self):
+        self.stale_setup()
+        self.hook()
+        self.wait_marker()
+        self.wait_ended()
+        with open(self.marker()) as fh:
+            self.assertEqual(fh.read().split()[0], "0.35.0")
+        self.assertEqual(self.hook(), "STALE PLUGIN: the auto reload to 0.35.0 did not take: restart with "
+                                      "claude --resume s-1. Rule: rules/traps.md (W16).\n")
+        self.assertEqual(self.hook(), "")
+        self.assertEqual(self.hook(), "")
+
+    def test_8b_no_reload_sent_no_did_not_take(self):
+        with open(os.path.join(self.repo.orca_dir, "wait_fail"), "w") as fh:
+            fh.write("1")
+        self.stale_setup()
+        self.hook()
+        self.wait_ended()
+        self.assertEqual(self.hook(), "")
+
+    def test_8c_a_newer_install_starts_over(self):
+        cache = self.stale_setup()
+        self.hook()
+        self.wait_marker()
+        self.wait_ended()
+        self.add_version(cache, "0.36.0")
+        out = self.hook()
+        self.assertIn("0.36.0 is installed", out)
+        self.assertIn("reloads itself", out)
+        self.assertFalse(os.path.exists(self.marker()) and "0.35.0" in open(self.marker()).read())
+        self.wait_ended()
+
+
 # ------------------------------------------------------------ 3: start text
 
 class TestStartText(Versions, ScriptCase):

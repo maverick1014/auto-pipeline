@@ -3390,7 +3390,7 @@ class TestStart(SharedRepoMixin, StartCase):
         self.installed([{"scope": "user", "version": "0.44.0"},
                         {"scope": "project", "projectPath": here, "version": "0.43.0"}])
         out = self.assertOk(self.start())
-        self.assertIn("updated project %s: 0.43.0 -> 0.44.0, run /reload-plugins to apply" % here, out)
+        self.assertIn("updated project %s: 0.43.0 -> 0.44.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % here, out)
         calls = [c for c in self.repo.claude_calls() if c["args"][:2] == ["plugin", "update"]]
         self.assertEqual(len(calls), 1)
         self.assertNotIn("OLD PLUGIN:", out)
