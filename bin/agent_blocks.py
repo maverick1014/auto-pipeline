@@ -4,7 +4,7 @@
 requirements/check-blocks.md section 1 and C1. agent_level.py imports the names and the order from here;
 rules/checks.md R8, the skills and the quiz are tested against it.
 
-    agent_blocks.py names     the 13 block names, one per line, table order
+    agent_blocks.py names     the block names, one per line, table order
     agent_blocks.py table     the markdown table | Block | Picked | Trigger | What runs | Owner signs |
 
 sign: "no", "yes", or the condition text. OWNER SIGN is no row: the tool plans it when a sign fires.
@@ -50,6 +50,13 @@ BLOCKS = [
        "what changes, or a posting rule changes",
        "an independent read-only agent reads the logic against the rules the owner approved",
        "a permission change"),
+    _b("SECURITY", "tool", "a path in the repo fact api_paths is touched",
+       "the reviewer that does PR REVIEW checks, as its own result line: every new or changed endpoint "
+       "checks login and permission, data is scoped to the tenant or company, input is validated, no "
+       "secret or personal data in logs or responses"),
+    _b("CONTRACT CHECK", "tool", "one diff touches a path in api_paths and a path in ui_paths",
+       "the reviewer checks, as its own result line, that the front end uses the shared response types "
+       "(or the same field names and types as the API)"),
     _b("EXAMPLES TEST", "brief", "behaviour or logic changes",
        "failing tests first, written from the examples in the requirement doc; they cover the fitting "
        "lines of the repo's edge list. Money and permission rules: the owner approves the examples "

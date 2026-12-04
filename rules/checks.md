@@ -25,12 +25,16 @@ R8. Check blocks
 | DB CHECK | tool | a migration or schema file is in the diff | dry run on a data copy, counts before and after, rollback plan | only when the migration changes or removes data or columns |
 | DATA CHECK | tool | a script that changes live data | preview of the rows (the count must match the expected one), backup | yes |
 | CORE REVIEW | tool | a core path of the repo is touched (money, permission), or the brief says who can see or do what changes, or a posting rule changes | an independent read-only agent reads the logic against the rules the owner approved | a permission change |
+| SECURITY | tool | a path in the repo fact api_paths is touched | the reviewer that does PR REVIEW checks, as its own result line: every new or changed endpoint checks login and permission, data is scoped to the tenant or company, input is validated, no secret or personal data in logs or responses | no |
+| CONTRACT CHECK | tool | one diff touches a path in api_paths and a path in ui_paths | the reviewer checks, as its own result line, that the front end uses the shared response types (or the same field names and types as the API) | no |
 | EXAMPLES TEST | brief | behaviour or logic changes | failing tests first, written from the examples in the requirement doc; they cover the fitting lines of the repo's edge list. Money and permission rules: the owner approves the examples before code | no |
 | FLOW CHECK | brief | what a user does changes | someone who did not build it runs 1 normal path + 1 error path: only the approved items, a 15-minute time box, extra finds go to the ideas file | no |
 | UI CHECK | brief | what a user sees changes: new page, re-layout, size or responsive change | compare with the approved mock or the before screenshot, desktop and phone width. Style change of a shared component: look at a few different usages only. A 15-minute time box, extra finds go to the ideas file | no |
 | REAL DATA COUNT | brief | a rule, limit or validation is added or tightened, or a list, print or export changes | one read-only count on real data: how many existing records would be refused, and the largest real size. No read access: skipped with one printed line, never silently | no |
 
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
+- SECURITY and CONTRACT CHECK: the launched reviewer of PR REVIEW files each as its own line (agents/reviewer.md)
+- They are planned from the repo facts `api_paths` and `ui_paths`; empty facts, neither; the gate refuses without the line
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff
 - Blocks are only added; removing one needs a verified owner order: `todo checks <task> --remove <BLOCK> --owner-quote "<his words>" --means "<the action>"`
@@ -42,7 +46,7 @@ R8. Check blocks
 - Threat model: the gate guards against mistakes and shortcuts made through the documented commands
 - It does not stop an agent that forges files by hand; a forgery is a breach the main manager reports to the owner
 - The merge gate `agent-file.sh checks gate <task>` refuses while a planned block has no pass line
-- PR REVIEW, CORE REVIEW, FLOW CHECK and UI CHECK pass only by someone who did not build the task: not the builder (the todo line's builder or its LAUNCH records)
+- PR REVIEW, CORE REVIEW, SECURITY, CONTRACT CHECK, FLOW CHECK and UI CHECK pass only by someone who did not build the task: not the builder (the todo line's builder or its LAUNCH records)
 - No task runs the full suite (owner 1A 2026-11-25): MODULE TESTS is the largest per-task check
 - OWNER SIGN is planned when a sign fires: MODULE TESTS on a dependency, lockfile, CI or test-config change, DATA CHECK, DB CHECK on a data change, CORE REVIEW on a permission change
 - Dispatch plans OWNER SIGN with CORE REVIEW when the brief changes who can see or do what

@@ -2045,6 +2045,13 @@ def run(argv):
                                                          " ; ".join(c for _, c in light))
     if of("core"):
         triggered["CORE REVIEW"] = ", ".join(of("core"))
+    api_globs, ui_globs = split_globs(conf.get("api_paths", "")), split_globs(conf.get("ui_paths", ""))
+    api = sorted(p for p in changed if first_glob(api_globs, p) is not None)
+    ui = sorted(p for p in changed if first_glob(ui_globs, p) is not None)
+    if api:
+        triggered["SECURITY"] = ", ".join(api)
+        if ui:
+            triggered["CONTRACT CHECK"] = ", ".join(sorted(set(api + ui)))
     if signs:
         order = agent_blocks.NAMES
         signs.sort(key=lambda s: order.index(s[0]))
