@@ -105,8 +105,11 @@ errcode() {   # the error code of an orca JSON answer, else its first line
 import json, sys
 raw = sys.stdin.read()
 try:
-    e = json.loads(raw).get("error")
+    j = json.loads(raw)
+    e = j.get("error")
     c = e.get("code") if isinstance(e, dict) else e
+    if not c:
+        c = ((j.get("result") or {}).get("wait") or {}).get("blockedReason")
     print(c or "error")
 except Exception:
     print((raw.strip().splitlines() or ["error"])[0][:60])
@@ -115,7 +118,7 @@ except Exception:
 
 # box_state: empty | text | none | ERR for the last prompt-mark line of the pane tail (JSON on stdin).
 # "empty" only for a lone mark with a rule line right above and right below, no composer draft (Orca moves the
-# human's typed text into result.terminal.draft, out of the tail), and source "screen" (or absent: an older host).
+# human's typed text into result.terminal.draft, out of the tail), and source "screen" (a missing or other source: no send).
 box_state() {
   python3 -I -c '
 import json, sys
@@ -130,10 +133,10 @@ if not isinstance(t, list):
     print("ERR"); sys.exit(0)
 term = d["result"]["terminal"]
 src = term.get("source")
-if src is not None and src != "screen":
+if src != "screen":
     print("ERR"); sys.exit(0)
 draft = term.get("draft")
-if isinstance(draft, str) and draft.strip():
+if draft is not None and draft != "":
     print("text"); sys.exit(0)
 last = None
 for i, l in enumerate(t):
@@ -160,7 +163,9 @@ except Exception:
 }
 
 # fail_mark <short reason>: the waiter ends without a send; the hook tells the human once at the next prompt
+SENT=0
 fail_mark() {
+  [ "$SENT" = 0 ] || return 0   # once the send went out, a later end never overwrites the sent marker
   local sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
   case "$sid" in ''|*[!A-Za-z0-9._-]*) return 0;; esac
   printf 'fail\n%s\n' "$1" > "$GITDIR/agent_stale_$sid.reload" 2>/dev/null
@@ -176,7 +181,7 @@ cmd_run() {
   LOGF="$GITDIR/agent_reload.log"
   TMPO="${TMPDIR:-/tmp}/agent_reload_$$.out"
   trap cleanup EXIT
-  trap 'trap - TERM INT HUP; fail_mark "waiter stopped"; cleanup; exit 143' TERM INT HUP
+  trap 'trap - TERM INT HUP; [ -n "$PF" ] && [ "$(head -1 "$PF" 2>/dev/null)" = "$$" ] && fail_mark "waiter stopped"; cleanup; exit 143' TERM INT HUP
   # self writes this pid into the pid file; wait for that (at most 2 s), so an early end cleans up after itself
   i=0
   while [ "$i" -lt 100 ] && [ "$(head -1 "$PF" 2>/dev/null)" != "$$" ]; do
@@ -218,6 +223,7 @@ cmd_run() {
         fail_mark "orca send failed"
         exit 1
       fi
+      SENT=1
       bg sleep "$CONFIRM_SLEEP"
       newest=$("$SELF_DIR/agent-version.sh" newest 2>/dev/null | cut -f1)
       sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}

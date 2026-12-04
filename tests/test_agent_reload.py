@@ -50,8 +50,9 @@ KNOBS = {"AGENT_RELOAD_TRIES": "2", "AGENT_RELOAD_SLEEP": "0.2", "AGENT_RELOAD_C
 
 
 def tail_json(lines, **extra):
-    term = {"tail": lines}
+    term = {"tail": lines, "source": "screen"}
     term.update(extra)
+    term = {k: v for k, v in term.items() if v is not None}   # source=None: the key is missing
     return json.dumps({"ok": True, "result": {"terminal": term}})
 
 
@@ -215,7 +216,7 @@ class TestSelf(ReloadCase):
         self.assertEqual(self.fail_marker(), ["fail", "input box not empty"])
 
     def test_3c_an_empty_or_missing_draft_is_an_empty_box(self):
-        for extra in ({"draft": "  ", "source": "screen"}, {"source": "screen"}, {}):
+        for extra in ({"draft": ""}, {"source": "screen"}, {}):
             with self.subTest(extra=extra):
                 self.set_read(EMPTY_BOX, **extra)
                 try:
@@ -225,6 +226,18 @@ class TestSelf(ReloadCase):
                 before = len(self.sends())
                 self.run_once()
                 self.assertEqual(len(self.sends()), before + 1)
+
+    def test_3c2_a_missing_source_or_a_odd_draft_sends_nothing(self):
+        for extra in ({"source": None}, {"draft": "  "}, {"draft": {"x": 1}}, {"draft": 0}):
+            with self.subTest(extra=extra):
+                self.set_read(EMPTY_BOX, **extra)
+                self.run_once()
+                self.assertEqual(self.sends(), [])
+
+    def test_3c3_a_missing_source_is_unreadable(self):
+        self.set_read(EMPTY_BOX, source=None)
+        self.run_once()
+        self.assertEqual(self.fail_marker(), ["fail", "pane unreadable"])
 
     def test_3d_a_stream_read_is_not_the_screen(self):
         self.set_read(EMPTY_BOX, source="stream")
@@ -266,6 +279,37 @@ class TestSelf(ReloadCase):
             time.sleep(0.1)
         self.assertEqual(self.fail_marker(), ["fail", "waiter stopped"])
         self.assertEqual(self.sends(), [])
+
+    def test_3h2_a_stop_after_the_send_keeps_the_sent_marker(self):
+        self.reload("self", env=self.env(AGENT_RELOAD_SID="s-1", AGENT_RELOAD_CONFIRM_SLEEP="3"))
+        end = time.time() + 10
+        while time.time() < end and not self.sends():
+            time.sleep(0.05)
+        self.assertEqual(len(self.sends()), 1)
+        with open(self.pidfiles()[0]) as fh:
+            os.kill(int(fh.read().strip()), signal.SIGTERM)
+        self.wait_ended()
+        self.assertNotEqual((self.fail_marker() or ["none"])[0], "fail")
+
+    def test_3h3_the_hand_over_without_an_owner_leaves_a_mark(self):
+        env = self.env(AGENT_RELOAD_SID="s-1", AGENT_RELOAD_GITDIR=self.repo.path(".git"))
+        r = self.repo.run("agent-reload.sh", "run", HANDLE, env=env, timeout=30)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(self.fail_marker(), ["fail", "waiter could not start"])
+        self.assertEqual(self.repo.calls(), [])
+
+    def test_3h4_the_settle_default_waits_before_the_first_wait(self):
+        env = self.env()
+        del env["AGENT_RELOAD_SETTLE"]
+        self.reload("self", env=env)
+        time.sleep(1.5)
+        self.assertEqual(self.repo.calls(), [])
+
+    def test_3h5_a_failed_pid_write_leaves_no_stopped_mark(self):
+        os.makedirs(self.repo.path(".git", "agent_reload_%s.pid" % HANDLE))
+        self.reload("self", env=self.env(AGENT_RELOAD_SID="s-1"))
+        time.sleep(0.8)
+        self.assertIsNone(self.fail_marker())
 
     def test_3i_a_pid_file_that_cannot_be_written_exits_1(self):
         os.makedirs(self.repo.path(".git", "agent_reload_%s.pid" % HANDLE))
