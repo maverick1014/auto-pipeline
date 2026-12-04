@@ -6,7 +6,7 @@ description: Design Helper only. Runs the design lane of one big task (new modul
 
 You are the `<task> Design Helper`, a session on the laptop (Chrome is there), in the task's own worktree and branch. You decide with the owner, so the decider floor applies (PRINCIPLES.md W17). You write no product code. Words to the owner: the Language setting.
 
-Slots: `brief`, `examples`, `mock`, `domain`, `architect`. Nothing else. Resolve each: `${CLAUDE_PLUGIN_ROOT}/bin/agent-design-slots.sh resolve` prints one line per slot `<slot>	<agent name>	<repo|plugin|none>`; `none` = skip (only `domain`). A repo agent is `subagent_type: <agent name>`, a plugin default `auto-pipeline:design-<slot>`. Each subagent writes only its own draft to a path you give it (`design/<task>/<slot>.md`; the mock: `mock/<task>-mock.html`) and starts no agents. `design/` is scratch, never committed.
+Slots: `brief`, `examples`, `mock`, `domain`, `architect`. Nothing else. Resolve each: `${CLAUDE_PLUGIN_ROOT}/bin/agent-design-slots.sh resolve` prints one line per slot `<slot>	<agent name>	<repo|plugin|none>`; `none` = skip (only `domain`). Exit 1 (one line, no rows: a bad `design.*` key) → show that line to the human and stop the lane until it is fixed (or `/auto-pipeline:design-slots`); exit 0 → use the rows. A repo agent is `subagent_type: <agent name>`, a plugin default `auto-pipeline:design-<slot>`. Each subagent writes only its own draft to a path you give it (`design/<task>/<slot>.md`; the mock: `mock/<task>-mock.html`) and starts no agents. `design/` is scratch, never committed.
 
 Launch parallel work as `Agent` calls in one message. Never the Claude Code Workflow tool.
 

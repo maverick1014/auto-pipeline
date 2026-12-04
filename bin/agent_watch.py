@@ -557,9 +557,9 @@ def remote_command(path):
     VALID STAGE|HEARTBEAT|STEP line (a malformed one is skipped, C50), its first 99 chars>|<last wake line> FEND <newest STAGE line date, "YYYY-MM-DDHH:MM", or empty> (R1: no task name in it; Python picks the task's own stage).
     board-eta: newest by the line's own time = its last two words "<date> <hh:mm>" (a STAGE line's "since" date, a
     heartbeat's "| date"); a tie goes to the later line; a line with no date wins and keeps the time seen so far.
-    Under 500 chars or the task is not watched
+    Under 500 chars or the task is not watched; a DESIGN DONE line is not read here (no room in 500; the Design Helper runs on the laptop, its state file is local)
     (R1: a send is cut only near 4 KB (W16), the tell chunks are 300; a state path of 127 chars must fit)."""
-    return ("awk '/^(\\[[^]]*\\] )?(DONE (PASS|FAIL)|DESIGN DONE|CLOSE CASE|QUESTION:|MOCK READY)/"
+    return ("awk '/^(\\[[^]]*\\] )?(DONE (PASS|FAIL)|CLOSE CASE|QUESTION:|MOCK READY)/"
             "{n++;l=$0;w=/^(\\[[^]]*\\] )?[QM]/?1:2}/^TELL |^ *(\\[[^]]*\\] +)?ANSWER:/{if(w==1||/^T/)w=0}"
             "/^(STAGE [^ ]+:|HEARTBEAT [^ ]+: step [0-7]|STEP [0-7])/"
             "{d=$(NF-1)$NF;if(d~/^20[0-9]*-/){if(/^STA/&&d>s)s=d;if(d<m)next;m=d}v=substr($0,1,99);t=/tarted/}"

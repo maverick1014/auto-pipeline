@@ -128,8 +128,15 @@ class TestExample7Skill(unittest.TestCase):
             text = read("agents", "design-%s.md" % slot)
             self.assertTrue(re.match(r"---\nname: design-%s\ndescription: .+\n(?:.*\n)*?tools: .+\n" % slot, text), slot)
             self.assertNotIn("Agent", re.search(r"^tools: (.*)$", text, re.M).group(1).split(", "))
-            self.assertRegex(text, r"(?i)start no agents")
+            self.assertRegex(text, r"(?is)\nNever\n.*start agents")
         self.assertFalse(os.path.exists(os.path.join(ROOT, "agents", "design-domain.md")))
+
+    def test_the_resolver_defaults_exist(self):
+        for slot in ("brief", "examples", "mock", "architect"):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "agents", "design-%s.md" % slot)), slot)
+
+    def test_a_bad_resolver_result_stops_the_lane(self):
+        self.assertRegex(self.text, r"(?s)Exit 1.*stop the lane")
 
     def test_the_mock_agent_has_chrome(self):
         text = read("agents", "design-mock.md")
