@@ -1454,7 +1454,7 @@ class TestB3StepOneChecksTheBuildersBlocks(unittest.TestCase):
         m = read(*MERGE)
         self.assertNotIn("a tool block with no pass line → bounce it", m)
         self.assertIn("a block the builder owns with no pass line", m)
-        self.assertIn("PR REVIEW, CORE REVIEW, FLOW CHECK and UI CHECK are checked by the gate after the reviewer and "
+        self.assertIn("PR REVIEW, CORE REVIEW, SECURITY, CONTRACT CHECK, FLOW CHECK and UI CHECK are checked by the gate after the reviewer and "
                       "the check deputy ran", m)
 
 
@@ -1601,7 +1601,7 @@ class TestD4WaitExceptions(unittest.TestCase):
 
 
 NAMES = ["DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS", "DB CHECK", "DATA CHECK",
-         "CORE REVIEW", "PR REVIEW", "EXAMPLES TEST", "FLOW CHECK", "UI CHECK",
+         "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "PR REVIEW", "EXAMPLES TEST", "FLOW CHECK", "UI CHECK",
          "REAL DATA COUNT"]
 
 

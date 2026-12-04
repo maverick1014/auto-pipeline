@@ -10,13 +10,13 @@ Owner 2026-11-25: "use the most fast and efficiency way for any of your works". 
 - One exception: a follow-up on the logic an agent is changing right now goes to that agent. Two agents changing the same logic is a disaster
 - The owner's words, a rule or a loggable default answers it → decide, go on. Ask the owner only an owner-level or irreversible call (W1)
 - Challenged on a decision: check the facts, then keep it with the evidence, or change it and say what was wrong
-- Independent work runs in parallel; take the smallest change and the cheapest tool that give the same result
+- Independent work runs in parallel; take the smallest change and cheapest tool
 - Fast never means less: no required check skipped, no failure hidden, no cleanup left. A wrong result is the slowest way
 
 ## Roles (W6, detail: `rules/roles.md`)
 - Decides: main manager, task manager, reviewer
 - Builds: worker (full lane), fast-lane deputy (fast lane)
-- Checks: reviewer (PR REVIEW, CORE REVIEW); check deputy (FLOW CHECK, UI CHECK, RELEASE SMOKE)
+- Checks: reviewer (PR REVIEW, CORE REVIEW, SECURITY, CONTRACT CHECK); check deputy (FLOW CHECK, UI CHECK, RELEASE SMOKE)
 - Merges: merge deputy (merge, then cleanup)
 - Managers never write product code; workers never write tests (W3, W6). The main manager assigns, talks to the human, reports and decides; its exceptions: `rules/roles.md`
 

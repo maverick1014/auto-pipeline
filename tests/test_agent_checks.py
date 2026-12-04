@@ -1193,6 +1193,19 @@ class TestSecurityGate(TestGate):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("SECURITY: no reviewer launched by the main manager for t, not accepted", r.stdout.splitlines())
 
+    def test_a_pass_at_an_older_commit_is_not_accepted_at_the_head(self):
+        self.api_diff(ui=True)
+        self.line("SECURITY")
+        self.line("CONTRACT CHECK")
+        self.commit_push({"apps/api/users.ts": "b()\n"})
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "read it")
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        for b in ("SECURITY", "CONTRACT CHECK"):
+            self.assertTrue([l for l in r.stdout.splitlines()
+                             if re.match(r"^%s: pass at \w+, not at the head \w+, not accepted$" % b, l)], r.stdout)
+
     def test_the_block_names_are_known_to_check_and_todo_checks(self):
         for b in ("SECURITY", "CONTRACT CHECK"):
             self.ok("check", "t", b, "pass", "--by", "t Reviewer", "--evidence", "x")
