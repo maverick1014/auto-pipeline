@@ -12,5 +12,5 @@ W16. Known traps
 - Linux outside Orca: bare `orca` is the screen reader → use `orca-ide`
 - A send while the target is mid-turn can be lost → re-read and resend
 - Screen locked → the Chrome extension tab is hidden → use headless Chrome and tell the owner
-- STALE PLUGIN line → call the newest bin path, in every brief too; at a quiet point `/reload-plugins` in that session, no restart; an older version never retrains agent_estimate.txt
-- `/reload-plugins`: the human types it, or the main manager sends it with `orca terminal send`; restart (`claude --resume <id>`) only when the STALE PLUGIN line comes back
+- STALE PLUGIN line → call the newest bin path, in every brief too; no restart; an older version never retrains agent_estimate.txt
+- `/reload-plugins`: in Orca the session types it itself at its next idle point (agent-reload.sh); elsewhere, or on a "did not run" line, the human types it; restart only on "did not take"

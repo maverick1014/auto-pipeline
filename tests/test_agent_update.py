@@ -25,7 +25,7 @@ import agent_conf  # noqa: E402
 from scripthelp import ScriptCase  # noqa: E402
 import agent_update  # noqa: E402
 
-TAIL = (". Auto update on: installs by itself within 10 min, then /reload-plugins. "
+TAIL = (". Auto update on: installs by itself within 10 min, then Orca sessions reload themselves at their next idle point, elsewhere /reload-plugins. "
         "Off: claude plugin update auto-pipeline@auto-pipeline")
 
 
@@ -569,14 +569,14 @@ class TestScopes(unittest.TestCase):
         self.assertEqual(len(calls), 1, self.h.calls())
         self.assertEqual(calls[0]["args"], ["plugin", "update", "auto-pipeline@auto-pipeline", "--scope", "project"])
         self.assertEqual(os.path.realpath(calls[0]["cwd"]), self.wt)
-        self.assertEqual(out, ["updated project %s: 0.43.0 -> 0.44.0, run /reload-plugins to apply" % self.wt])
+        self.assertEqual(out, ["updated project %s: 0.43.0 -> 0.44.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % self.wt])
 
     def test_stale_user_scope(self):
         self.h.installed([{"scope": "user", "version": "0.43.0"},
                           {"scope": "project", "projectPath": self.repo, "version": "0.44.0"}])
         out = self.sync([self.repo])
         self.assertEqual(self.updates()[0]["args"][-2:], ["--scope", "user"])
-        self.assertEqual(out, ["updated user: 0.43.0 -> 0.44.0, run /reload-plugins to apply"])
+        self.assertEqual(out, ["updated user: 0.43.0 -> 0.44.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins"])
 
     def test_versions_compare_as_numbers(self):
         self.h.installed([{"scope": "user", "version": "0.9.0"},
@@ -666,7 +666,7 @@ class TestScopes(unittest.TestCase):
         open(os.path.join(folder, ".claude-plugin", "plugin.json"), "w").write("{}")
         os.makedirs(os.path.join(self.h.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline", "0.99.0"))
         out = self.sync([self.repo])
-        self.assertEqual(out, ["updated user: 0.44.0 -> 0.45.0, run /reload-plugins to apply"])
+        self.assertEqual(out, ["updated user: 0.44.0 -> 0.45.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins"])
 
 
 if __name__ == "__main__":
