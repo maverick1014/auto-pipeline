@@ -1148,7 +1148,7 @@ session_end_files() {
   local sid=$1 n=0 f
   for f in "$PROJECT_GITDIR/agent_started_$sid" "$PROJECT_GITDIR/agent_rules_$sid" "$PROJECT_GITDIR/agent_compact_$sid" \
            "$PROJECT_GITDIR/agent_quiz_$sid" "$PROJECT_GITDIR/agent_stale_$sid" "$PROJECT_GITDIR/agent_autoclear_$sid" \
-           "$PROJECT_GITDIR/agent_helper_task_$sid" "$PROJECT_GITDIR/agent_helper_title_$sid" "$PROJECT_GITDIR/agent_point_${sid}_"*; do
+           "$PROJECT_GITDIR/agent_mode_$sid" "$PROJECT_GITDIR/agent_helper_task_$sid" "$PROJECT_GITDIR/agent_helper_title_$sid" "$PROJECT_GITDIR/agent_point_${sid}_"*; do
     case "$f" in "$PROJECT_GITDIR/agent_point_${sid}_"*) case "${f#"$PROJECT_GITDIR/agent_point_${sid}_"}" in *_*) continue;; esac;; esac   # the moment has no "_": agent_point_abc_def_watch is session abc_def's
     if [ -f "$f" ] || [ -L "$f" ]; then rm -f "$f" 2>/dev/null && n=$((n + 1)); fi
   done

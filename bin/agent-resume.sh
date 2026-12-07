@@ -47,7 +47,8 @@ esac
 settings_read max_usage_percent task_manager permission_mode runtime
 max_usage_percent=$(setting max_usage_percent) || max_usage_percent=80
 task_manager=$(setting task_manager) || task_manager=opus-5.5:high
-permission_mode=$(setting permission_mode) || permission_mode=bypassPermissions
+permission_mode=$("$PLUGIN_ROOT/bin/agent-settings.sh" pane-mode 2>/dev/null </dev/null) && [ -n "$permission_mode" ] \
+  || permission_mode=$(setting permission_mode) || permission_mode=bypassPermissions   # pane-mode: the setting capped at this session's own mode
 case "$max_usage_percent" in ''|*[!0-9]*) max_usage_percent=80;; esac
 
 . "$PLUGIN_ROOT/bin/agent-resources.sh"

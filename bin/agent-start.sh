@@ -419,7 +419,7 @@ Q18. The Permission mode setting: where is it changed, and which --permission-mo
   A. A repo settings file edited by hand and committed; new terminals use auto
   B. ~/.claude/settings.json written by hand; new terminals copy the session that opens them
   C. A worker changes it; new terminals use bypassPermissions, always
-  D. /plugin -> Installed -> auto-pipeline -> Configure (Permissions: Permission mode; /auto-pipeline:settings only shows it); every new terminal uses that setting
+  D. /plugin -> Installed -> auto-pipeline -> Configure (Permissions: Permission mode; /auto-pipeline:settings only shows it); every new terminal uses that setting, capped at the mode of the session that opens it (agent-settings.sh pane-mode)
 
 Q19. You start a new session. agent-start.sh says a main manager is already running.
   A. Become a second main manager
@@ -747,6 +747,13 @@ auto-pipeline: run /auto-pipeline:init once to see the permission block and the 
 fi
 
 [ -d "$PROJECT_GITDIR" ] || mkdir -p "$PROJECT_GITDIR" 2>/dev/null || true
+# pane-mode-cap: this session's own mode, one word, for agent-settings.sh pane-mode. Fail-open, no output.
+if [ -n "$SESSION_MODE" ] && [ -n "$SID" ]; then
+  case "$SID$SESSION_MODE" in
+    *[!A-Za-z0-9_-]*) ;;
+    *) case "$SID" in [A-Za-z0-9]*) printf '%s\n' "$SESSION_MODE" > "$PROJECT_GITDIR/agent_mode_$SID" 2>/dev/null || true;; esac;;
+  esac
+fi
 # a setting as a bare value ("4" from "4 (from default)"); the default when the read fails
 setting_value() {
   local v
@@ -1299,11 +1306,11 @@ fi
 # `2>/dev/null || true` so a failure here never breaks the hook. ----
 MARKER_DAYS="${AGENT_MARKER_DAYS:-7}"
 if [ -n "$SID" ]; then
-  find "$PROJECT_GITDIR" -maxdepth 1 \( -name 'agent_started_*' -o -name 'agent_rules_*' -o -name 'agent_compact_*' -o -name 'agent_quiz_*' -o -name 'agent_stale_*' -o -name 'agent_autoclear_*' -o -name 'agent_point_*' \) \
-    ! -name "agent_started_$SID" ! -name "agent_rules_$SID" ! -name "agent_compact_$SID" ! -name "agent_quiz_$SID" ! -name "agent_stale_$SID" ! -name "agent_autoclear_$SID" ! -name "agent_point_${SID}_*" \
+  find "$PROJECT_GITDIR" -maxdepth 1 \( -name 'agent_started_*' -o -name 'agent_rules_*' -o -name 'agent_compact_*' -o -name 'agent_quiz_*' -o -name 'agent_stale_*' -o -name 'agent_autoclear_*' -o -name 'agent_point_*' -o -name 'agent_mode_*' \) \
+    ! -name "agent_started_$SID" ! -name "agent_rules_$SID" ! -name "agent_compact_$SID" ! -name "agent_quiz_$SID" ! -name "agent_stale_$SID" ! -name "agent_autoclear_$SID" ! -name "agent_mode_$SID" ! -name "agent_point_${SID}_*" \
     -mtime "+$MARKER_DAYS" -delete 2>/dev/null || true
 else
-  find "$PROJECT_GITDIR" -maxdepth 1 \( -name 'agent_started_*' -o -name 'agent_rules_*' -o -name 'agent_compact_*' -o -name 'agent_quiz_*' -o -name 'agent_stale_*' -o -name 'agent_autoclear_*' -o -name 'agent_point_*' \) \
+  find "$PROJECT_GITDIR" -maxdepth 1 \( -name 'agent_started_*' -o -name 'agent_rules_*' -o -name 'agent_compact_*' -o -name 'agent_quiz_*' -o -name 'agent_stale_*' -o -name 'agent_autoclear_*' -o -name 'agent_point_*' -o -name 'agent_mode_*' \) \
     -mtime "+$MARKER_DAYS" -delete 2>/dev/null || true
 fi
 

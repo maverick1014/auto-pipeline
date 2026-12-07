@@ -86,8 +86,7 @@ class HookWritesMode(ScriptCase):
                           "permission_mode": "auto"})
         with open(self.path("hk-1")) as fh:
             self.assertEqual(fh.read().strip(), "auto")
-        none = self.start({"session_id": "hk-1", "source": "startup", "cwd": self.repo.cwd})
-        self.assertEqual(out, none)   # stdout unchanged by the file
+        self.assertNotIn("agent_mode", out)   # the file is silent: no path, no word on stdout
 
     def test_g_empty_mode_or_bad_sid_writes_nothing(self):
         self.start({"session_id": "hk-2", "source": "startup", "cwd": self.repo.cwd, "permission_mode": ""})

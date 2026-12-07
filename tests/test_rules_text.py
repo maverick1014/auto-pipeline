@@ -579,12 +579,12 @@ class TestLaunchTextPermission(unittest.TestCase):
     def test_dispatch_reads_the_setting(self):
         text = read("skills", "dispatch", "SKILL.md")
         line = next(l for l in text.splitlines() if "**orca**" in l and "<mode>" in l)
-        self.assertIn("${CLAUDE_PLUGIN_ROOT}/bin/agent-settings.sh get permission_mode", line)
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/bin/agent-settings.sh pane-mode", line)
         self.assertIn("--permission-mode <mode>", text)
 
     def test_w10_helper_line(self):
         line = next(l for l in read("rules", "roles.md").splitlines() if l.startswith("- Open a second session"))
-        self.assertIn("agent-settings.sh get permission_mode", line)
+        self.assertIn("agent-settings.sh pane-mode", line)
         self.assertIn("--permission-mode <mode>", line)
 
     def test_w10_new_terminals_line(self):
