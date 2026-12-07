@@ -1,6 +1,6 @@
 ---
 name: store-release-play
-description: Build a signed Flutter Android App Bundle, check it, upload it to Google Play Console through the browser (internal track first), then promote it to production. Use when an Android build must reach a Play track. Every app value is a store_* repo fact in agent_repo.conf. Dry-run first with PLAY_PUBLISH=0.
+description: Build a signed Flutter Android App Bundle, check it, upload it to Google Play Console through the browser (internal track first), then promote it to production. Use when an Android build must reach a Play track. Every app value is a store_* repo fact in agent_repo.conf. Run --dry-run first (PLAY_PUBLISH=0 is not a dry run: it uploads).
 ---
 # /store-release-play — an AAB into Play, with no hands
 
