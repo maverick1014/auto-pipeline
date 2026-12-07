@@ -149,6 +149,75 @@ class TestDesignCancel(CancelCase):
         self.assertEqual(self.repo.read("agent_todo.txt"), todo)
         self.assertEqual(self.wstate(), state)
 
+    def only(self, which):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        self.drafts()
+        if which == "design":
+            os.remove(os.path.join(self.work, "mock", "dl-mock.html"))
+        else:
+            os.remove(os.path.join(self.work, "design", "dl", "x.md"))
+        result = self.cancel("dl", "no")
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "design cancelled: dl")
+        self.assertIsNone(self.todo_line("dl"))
+        self.assertIn("DESIGN CANCELLED dl at", self.wstate())
+        return self.git("show", "--name-only", "--format=", "HEAD").split()
+
+    def test_k_design_drafts_alone_are_committed(self):
+        self.assertEqual(self.only("design"), ["design/dl/x.md"])
+
+    def test_l_a_mock_alone_is_committed(self):
+        self.assertEqual(self.only("mock"), ["mock/dl-mock.html"])
+
+    def test_m_another_tasks_worktree_is_refused_and_nothing_changes(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        remote = os.path.join(self.repo.base, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True, capture_output=True)
+        self.git("remote", "add", "origin", remote)
+        other = os.path.join(self.repo.base, "wt-other")
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "other", other],
+                       check=True, capture_output=True)
+        self.work = other
+        self.drafts("dl")
+        head, todo, state = self.git("rev-parse", "HEAD"), self.repo.read("agent_todo.txt"), self.state_text(folder=other)
+        result = self.af("design", "cancel", "dl", "no", cwd=other, ok=False)
+        self.assertEqual(result.returncode, 1)
+        out = result.stderr + result.stdout
+        self.assertIn("dl", out)
+        self.assertIn("other", out)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+        self.assertEqual(self.repo.read("agent_todo.txt"), todo)
+        self.assertEqual(self.state_text(folder=other), state)
+        self.assertEqual(os.listdir(os.path.join(remote, "refs", "heads")), [])
+
+    def test_m_the_todo_where_path_also_names_the_folder(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        other = os.path.join(self.repo.base, "wt-other")
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "other", other],
+                       check=True, capture_output=True)
+        self.af("todo", "where", "dl", "laptop", other)
+        self.work = other
+        self.af("design", "cancel", "dl", "no", cwd=other)
+        self.assertIsNone(self.todo_line("dl"))
+
+    def test_n_the_mock_is_staged_from_a_subfolder(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        self.drafts()
+        sub = os.path.join(self.work, "sub")
+        os.makedirs(sub)
+        self.af("design", "cancel", "dl", "no", cwd=sub)
+        self.assertIn("mock/dl-mock.html", self.git("show", "--name-only", "--format=", "HEAD").split())
+
+    def test_o_a_bad_name_is_refused_before_any_git_add(self):
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write(".. | big | x | est 5m | opened 2026-11-20 08:00 | by main | design\n")
+        self.drafts()
+        result = self.cancel("..", "no", ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+        self.assertEqual(self.completed(), "")
+
     def test_usage_names_cancel(self):
         result = self.af("design", "nope", ok=False)
         self.assertIn("design done|cancel", result.stderr + result.stdout)
@@ -211,6 +280,10 @@ class TestWatchSignal(tw.WatchCase):
 
 
 class TestText(unittest.TestCase):
+    def test_design_cancelled_stands_next_to_design_done(self):
+        for parts in (("skills", "dispatch", "SKILL.md"), ("bin", "agent-start.sh"), ("GLOSSARY.md",), ("rules", "roles.md")):
+            self.assertIn("DESIGN CANCELLED", read(*parts), parts)
+
     def test_principles_names_state_block(self):
         line = [l for l in read("PRINCIPLES.md").splitlines() if l.startswith("- A state line:")][0]
         self.assertIn("agent-file.sh state block", line)
