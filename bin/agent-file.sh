@@ -1581,7 +1581,7 @@ todo_drop() {
   echo "todo dropped: $1"
 }
 design_run() {
-  local sub="${1:-}" name="${2:-}" reason="${3:-}" line top sha branch cur here want
+  local sub="${1:-}" name="${2:-}" reason="${3:-}" line top sha branch cur here want plist
   case "$sub" in done|cancel) ;; *) refuse "design: usage: design done|cancel <task> [<reason>]";; esac
   [ -n "$name" ] || refuse "design $sub: needs a todo name"
   if [ "$sub" = done ]; then
@@ -1611,9 +1611,13 @@ design_run() {
     [ ! -d "$top/design/$name" ] || git -C "$top" add -f -- "design/$name/" >/dev/null 2>&1 || true
     git -C "$top" add -- "mock/$name-*" >/dev/null 2>&1 || true
     if ! git -C "$top" diff --cached --quiet -- "design/$name" "mock/$name-*" 2>/dev/null; then
-      git -C "$top" diff --cached --name-only -z -- "design/$name" "mock/$name-*" \
-        | git -C "$top" commit -q -m "design cancelled: $name" --pathspec-from-file=- --pathspec-file-nul >/dev/null 2>&1 \
-        || refuse "design cancel: the commit failed"
+      plist=$(mktemp "${TMPDIR:-/tmp}/design-cancel.XXXXXX") || refuse "design cancel: no temp file"
+      if ! git -C "$top" diff --cached --name-only -z -- "design/$name" "mock/$name-*" > "$plist" 2>/dev/null || [ ! -s "$plist" ]; then
+        rm -f "$plist"; refuse "design cancel: could not list the staged drafts; nothing was committed"
+      fi
+      git -C "$top" commit -q -m "design cancelled: $name" --pathspec-from-file="$plist" --pathspec-file-nul >/dev/null 2>&1 \
+        || { rm -f "$plist"; refuse "design cancel: the commit failed"; }
+      rm -f "$plist"
     fi
     sha=$(git -C "$top" rev-parse --short=12 HEAD 2>/dev/null) || refuse "design cancel: no commit to name"
     branch=$(git -C "$top" rev-parse --abbrev-ref HEAD 2>/dev/null)
