@@ -26,7 +26,7 @@ SECRET_PROMPT = "please refactor the zebra module"
 def run(script, args=(), stdin="", cwd=None, env=None):
     e = dict(os.environ)
     e.update(env or {})
-    return subprocess.run(["bash", script] + list(args), input=stdin.encode(), cwd=cwd, env=e,
+    return subprocess.run(["/bin/bash", script] + list(args), input=stdin.encode(), cwd=cwd, env=e,
                           capture_output=True, timeout=60)
 
 
