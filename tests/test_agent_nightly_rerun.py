@@ -139,7 +139,7 @@ class RerunMixin:
         r_commit = self.red_full()
         self.fix()
         out = self.nightly("--release-ok").stdout
-        self.assertIn("agent-nightly.sh --rerun (only test files changed since the red full run on %s)" % r_commit[:7], out)
+        self.assertIn("agent-nightly.sh --rerun (only test files and documents changed since the red full run on %s)" % r_commit[:7], out)
         self.commit({"bin/x.py": "x = 1\n"})
         out = self.nightly("--release-ok").stdout
         self.assertIn("agent-nightly.sh --start", out)
@@ -155,12 +155,11 @@ class RerunMixin:
         self.assertIn("agent-nightly.sh --start", out)
         self.assertNotIn("--rerun", out)
 
-    def test_3_config_helpers_fixtures_and_docs_need_the_full_run(self):
+    def test_3_config_helpers_and_fixtures_need_the_full_run(self):
         self.prepare()
         r_commit = self.red_full({"tests/run2.py": "# runner\n", "conftest.py": "", "jest.config.js": "x\n",
-                                  "tests/fixtures/a.json": "{}\n", "README.md": "a\n"})
-        for rel in ("tests/run2.py", "conftest.py", "agent_repo.conf", "jest.config.js", "tests/fixtures/a.json",
-                    "README.md"):
+                                  "tests/fixtures/a.json": "{}\n"})
+        for rel in ("tests/run2.py", "conftest.py", "agent_repo.conf", "jest.config.js", "tests/fixtures/a.json"):
             with self.subTest(rel=rel):
                 self.git("reset", "-q", "--hard", r_commit)
                 self.fix({rel: "# changed\nreal_data=none\n" if rel == "agent_repo.conf" else "changed\n"})
@@ -529,7 +528,110 @@ class ReviewOneMixin:
         self.assertEqual(self.nightly("--due", env={"AGENT_FAKE_NOW": "2026-11-25 23:00"}).returncode, 0)
 
 
-class TestRerunLocal(ReviewOneMixin, RerunMixin, NetCase):
+READER = "import unittest\n\n\nclass R(unittest.TestCase):\n    def test_r(self):\n        self.assertTrue(%r)\n"
+
+
+class DocsMixin:
+    """rerun-docs (owner rule 2026-12-07): a changed documentation file never blocks the re-run; the tests that read it
+    join the plan."""
+
+    def test_d_a_test_fix_with_a_status_doc_and_a_changelog_starts_and_names_the_docs(self):
+        self.prepare()
+        r_commit = self.red_full({"PROJECT_STATUS.md": "a\n"})
+        self.fix({"PROJECT_STATUS.md": "b\n", "changelog/x.md": "x\n", "docs/y.md": "y\n"})
+        st = self.rerun()
+        self.assertEqual((st["kind"], st["result"]), ("rerun", "green"), st)
+        self.assertEqual(st["tests"], ["tests/test_a.py"])
+        self.assertEqual(st["why"], "only test files and documentation changed since the red full run on %s: "
+                                    "tests/test_a.py (docs: PROJECT_STATUS.md, changelog/x.md, docs/y.md)" % r_commit[:7])
+
+    def test_d_many_docs_are_cut_after_three(self):
+        self.prepare()
+        self.red_full()
+        self.fix({"d/%d.md" % i: "x\n" for i in range(5)})
+        why = self.rerun()["why"]
+        self.assertIn("(docs: d/0.md, d/1.md, d/2.md + 2 more)", why)
+
+    def test_d_a_test_naming_a_changed_doc_by_path_or_basename_joins_the_plan(self):
+        self.prepare()
+        self.red_full({"docs/UI_STANDARDS.md": "a\n", "docs/A.md": "a\n",
+                       "tests/test_p.py": READER % "docs/UI_STANDARDS.md",
+                       "tests/test_q.py": READER % "UI_STANDARDS.md",
+                       "tests/test_s.py": READER % "A.md"})
+        self.fix({"docs/UI_STANDARDS.md": "b\n", "docs/A.md": "b\n"})
+        st = self.rerun()
+        # a short basename (A.md) is not searched alone: test_s names it by basename only
+        self.assertEqual(st["tests"], ["tests/test_a.py", "tests/test_p.py", "tests/test_q.py"], st)
+
+    def test_d_a_short_basename_is_found_by_its_path(self):
+        self.prepare()
+        self.red_full({"docs/A.md": "a\n", "tests/test_s.py": READER % "docs/A.md"})
+        self.fix({"docs/A.md": "b\n"})
+        self.assertEqual(self.rerun()["tests"], ["tests/test_a.py", "tests/test_s.py"])
+
+    def test_d_only_a_doc_changed_and_no_test_reads_it_needs_the_full_run(self):
+        self.prepare()
+        self.red_full({"PROJECT_STATUS.md": "a\n"})
+        self.commit({"PROJECT_STATUS.md": "b\n"})
+        self.refused("no test file changed")
+
+    def test_d_only_a_doc_changed_and_a_test_reads_it_starts_with_that_test(self):
+        self.prepare()
+        self.red_full({"docs/UI_STANDARDS.md": "a\n", "tests/test_p.py": READER % "docs/UI_STANDARDS.md"})
+        self.commit({"docs/UI_STANDARDS.md": "b\n"})
+        st = self.rerun()
+        self.assertEqual(st["tests"], ["tests/test_a.py", "tests/test_p.py"], st)
+        self.assertEqual(self.ran(), ["tests/test_a.py", "tests/test_p.py"])
+        self.assertIn("documentation", st["why"])
+
+    def test_d_a_deleted_doc_passes_too(self):
+        self.prepare()
+        self.red_full({"docs/old.md": "a\n"})
+        self.commit({"tests/test_a.py": PASSING}, delete=("docs/old.md",))
+        self.assertIn("docs/old.md", self.rerun()["why"])
+
+    def test_d_a_txt_file_or_a_doc_in_a_test_folder_is_no_document(self):
+        self.prepare()
+        base = {"tests/data/out.txt": "a\n", "tests/fixtures/a.md": "a\n", "requirements.txt": "a\n",
+                "CMakeLists.txt": "a\n", "qa/x/e2e/plan.md": "a\n"}
+        r_commit = self.red_full(base)
+        for rel in ("tests/data/out.txt", "tests/fixtures/a.md", "requirements.txt", "CMakeLists.txt"):
+            with self.subTest(rel=rel):
+                self.git("reset", "-q", "--hard", r_commit)
+                self.fix({rel: "changed\n"})
+                self.refused(rel + " is not a test file")
+
+    def test_d_a_qa_md_under_an_e2e_folder_is_a_document(self):
+        self.prepare()
+        self.red_full({"qa/x/e2e/plan.md": "a\n"})
+        self.fix({"qa/x/e2e/plan.md": "b\n"})
+        self.assertIn("docs: qa/x/e2e/plan.md", self.rerun()["why"])
+
+    def test_d_a_doc_read_by_a_test_after_a_red_rerun_starts_with_the_reader(self):
+        self.prepare(related_cmd="python3 -m unittest {modules}")
+        self.red_full({"docs/UI_STANDARDS.md": "a\n", "tests/test_p.py": READER % "docs/UI_STANDARDS.md"})
+        self.fix({"tests/test_a.py": FAILING.replace("red", "still red")}, "a wrong fix")
+        self.assertEqual(self.rerun()["result"], "red")
+        self.commit({"docs/UI_STANDARDS.md": "b\n"})
+        st = self.rerun()
+        self.assertEqual(st["kind"], "rerun", st)
+        self.assertIn("tests/test_p.py", st["tests"])
+
+    def test_d_a_code_file_with_a_comment_only_change_still_needs_the_full_run(self):
+        self.prepare()
+        self.red_full({"bin/x.py": "x = 1\n"})
+        self.fix({"bin/x.py": "x = 1  # a note\n"})
+        self.assertEqual(self.refused("bin/x.py is not a test file"),
+                         "NIGHTLY: full run needed: bin/x.py is not a test file")
+
+    def test_d_a_doc_named_in_test_config_needs_the_full_run(self):
+        self.prepare(test_config="docs/cfg.md")
+        self.red_full({"docs/cfg.md": "a\n"})
+        self.fix({"docs/cfg.md": "b\n", "PROJECT_STATUS.md": "x\n"})
+        self.refused("docs/cfg.md")
+
+
+class TestRerunLocal(DocsMixin, ReviewOneMixin, RerunMixin, NetCase):
     """The re-run on this machine (no connected machine named)."""
 
     def setUp(self):
