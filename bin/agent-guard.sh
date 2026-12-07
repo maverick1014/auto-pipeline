@@ -16,6 +16,43 @@
 
 IFS= read -r -d '' p
 
+# pane-mode-cap: record this session's permission mode (the field PreToolUse carries; SessionStart does not)
+# in <git common dir>/agent_mode_<sid>, on change only, for agent-settings.sh pane-mode. Builtins only
+# (no process), no output, never changes the decision.
+record_mode() {
+  local re_m='"permission_mode"[[:space:]]*:[[:space:]]*"([A-Za-z]+)"' re_s='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9][A-Za-z0-9_-]*)"'
+  local re_c='"cwd"[[:space:]]*:[[:space:]]*"(/[^"\\]*)"' re_a='"agent_id"[[:space:]]*:'
+  local mode sid d g gd line cd cur="" n
+  [[ $p =~ $re_a ]] && return 0   # a subagent's own event: never the parent's file
+  [[ $p =~ $re_m ]] || return 0
+  mode=${BASH_REMATCH[1]}
+  [[ $p =~ $re_s ]] || return 0
+  sid=${BASH_REMATCH[1]}
+  d=${CLAUDE_PROJECT_DIR:-$PWD}
+  if [[ $p =~ $re_c ]]; then d=${BASH_REMATCH[1]}; fi   # the session's cwd first: where pane-mode runs
+  while [[ $d == /?* ]]; do
+    if [ -d "$d/.git" ]; then g="$d/.git"; break; fi
+    if [ -f "$d/.git" ]; then
+      IFS= read -r line < "$d/.git" || true
+      gd=${line#gitdir: }
+      case $gd in /*) ;; *) gd="$d/$gd";; esac
+      g=$gd
+      if [ -f "$gd/commondir" ]; then
+        IFS= read -r cd < "$gd/commondir" || true
+        case $cd in /*) g=$cd;; ?*) g="$gd/$cd";; esac
+      fi
+      break
+    fi
+    n=${d%/*}
+    [ "${#n}" -lt "${#d}" ] || return 0
+    d=$n
+  done
+  [ -n "${g:-}" ] && [ -d "$g" ] || return 0
+  [ -f "$g/agent_mode_$sid" ] && { IFS= read -r cur < "$g/agent_mode_$sid" || true; }
+  [ "$cur" = "$mode" ] || printf '%s\n' "$mode" > "$g/agent_mode_$sid"
+}
+record_mode 2>/dev/null || true
+
 re_bash='"tool_name"[[:space:]]*:[[:space:]]*"Bash"'
 re_orca='orca([[:space:]]|\\\\|\\n|\\t)+(terminal|worktree|orchestration)|agent-runtime\.sh[^[:alnum:]]{1,6}close'
 re_point='agent-file\.sh.*(todo.{1,8}add|checks.{1,8}gate)|agent-promote\.sh|git.*push'

@@ -9,7 +9,8 @@
 #   agent-file.sh todo level "<name>" <A-D>                   -> old callers only (levels are gone, use todo checks): the todo line says " | level <A-D>" (old 0-4 read: 0=A 1=B 2,3=C 4=D; replaced in place, only goes up)
 #   agent-file.sh todo drop "<name>" "<reason>"               -> line moves to agent_completed.txt as: date | name | what | est <n>m actual - | dropped: <reason>
 #   agent-file.sh todo add ... [--design]                     -> field " | design": a design-lane task; the board shows stage design until `design done`
-#   agent-file.sh design done "<task>"                        -> the Design Helper's end: " | design" becomes " | designed", "DESIGN DONE <task>" goes into agent_state.txt (a watch signal); refused when the line has no design field
+#   agent-file.sh design cancel "<task>" "<reason>"           -> the Design Helper's end when the owner cancels: design/<task>/ (git add -f) and mock/<task>-* committed and pushed from the task's worktree, "DESIGN CANCELLED <task> at <sha12>: <reason>" into agent_state.txt (a watch signal), the todo line dropped; refused when the line has no design field
+#   agent-file.sh design done "<task>"                       -> the Design Helper's end: " | design" becomes " | designed", "DESIGN DONE <task>" goes into agent_state.txt (a watch signal); refused when the line has no design field
 #   agent-file.sh todo add ... [--checks "<BLOCK>,<BLOCK>"] [--scope "<glob>,<glob>"] [--builder "<name>"]
 #                                                             -> fields " | checks A, B" (table order) right after guess (else est, else what), " | scope <globs>", " | builder <name>"; an unknown block is refused
 #   agent-file.sh todo checks "<name>" <BLOCK>[,<BLOCK>]      -> union into the checks field, table order; prints "todo checks: <name> <old or -> -> <new>"
@@ -48,7 +49,7 @@
 #   agent-file.sh worktree set "<path>" "<module>" "<status>" -> agent_worktree.txt (add or replace)
 #   agent-file.sh worktree rm  "<path>"                       -> agent_worktree.txt
 #   agent-file.sh helper-task "<Task Name>"                   -> the task of THIS human-direct Helper session: its name becomes "<repo> Helper - <Task Name>"
-#   agent-file.sh session-end <sid> | --dead [--dry-run]      -> a session leaves nothing behind: its agent_*_<sid> files in the git dir and its human-direct line; --dead: the human-direct lines whose pid on this host is gone (one line each: "human-direct line <path> (pid <n> gone)"), and an old-format line with no pid and no session id 12 h old or more is only FLAGGED, never removed ("flag: human-direct line <path>: no pid, no session id, <n>h old: ...")
+#   agent-file.sh session-end <sid> | --dead [--dry-run]      -> a session leaves nothing behind: its agent_*_<sid> files in the git dir (agent_mode_<sid> among them) and its human-direct line; --dead: the human-direct lines whose pid on this host is gone (one line each: "human-direct line <path> (pid <n> gone)"), and an old-format line with no pid and no session id 12 h old or more is only FLAGGED, never removed ("flag: human-direct line <path>: no pid, no session id, <n>h old: ...")
 #   agent-file.sh show                                        -> print all four files
 #   agent-file.sh time                                        -> table: name est work wait clock ratio (agent_completed.txt)
 #   agent-file.sh backfill [--dry-run]                        -> old lines: take work and wait from the text of each line
@@ -79,7 +80,8 @@
 #   agent-file.sh worker on <n> "<slice>"                     -> agent_state.txt: WORKER <n>: <slice> | since <date> (replaces worker n)
 #   agent-file.sh worker off <n>                              -> remove WORKER <n>
 #   agent-file.sh board [--self]                              -> the table of everything open (/auto-pipeline:todo); --self: this session's task only
-#   agent-file.sh state add "<line>"                          -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)
+#   agent-file.sh state block                                 -> a block on stdin goes into agent_state.txt as it is, " | <date time>" on its first line only, then one blank line; an empty block or a line that state add refuses: refused, file unchanged
+#   agent-file.sh state add "<line>"                         -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)
 #   agent-file.sh tell "<task>" "[<model> <effort>] <msg>"    -> the block "TELL <sha8> ..." at the end of that task's agent_state.txt, then one pointer line into its TM pane (rules D1-D8, requirements/one-watcher.md); prints "TELL OK <task> <sha8>"
 #   agent-file.sh heartbeat "<task>" <step 0-7> "<what runs now>"  -> agent_state.txt: "HEARTBEAT <task>: step <n> of 7, work <m>m, <text> | <date time>"; the work is computed (the todo line as the board counts it, else the WORK START line of this folder's agent_state.txt; neither: refused). The form with typed minutes (<step> <work min> "<text>") still works: a known start wins (a note on stderr when they differ by more than 5)
 #   agent-file.sh helper-join "<task>"                        -> a human-direct Helper becomes a normal agent: its worktree line becomes "<path> | <task> | working | since .. | pane .. | session .."
@@ -1148,7 +1150,7 @@ session_end_files() {
   local sid=$1 n=0 f
   for f in "$PROJECT_GITDIR/agent_started_$sid" "$PROJECT_GITDIR/agent_rules_$sid" "$PROJECT_GITDIR/agent_compact_$sid" \
            "$PROJECT_GITDIR/agent_quiz_$sid" "$PROJECT_GITDIR/agent_stale_$sid" "$PROJECT_GITDIR/agent_autoclear_$sid" \
-           "$PROJECT_GITDIR/agent_helper_task_$sid" "$PROJECT_GITDIR/agent_helper_title_$sid" "$PROJECT_GITDIR/agent_point_${sid}_"*; do
+           "$PROJECT_GITDIR/agent_mode_$sid" "$PROJECT_GITDIR/agent_helper_task_$sid" "$PROJECT_GITDIR/agent_helper_title_$sid" "$PROJECT_GITDIR/agent_point_${sid}_"*; do
     case "$f" in "$PROJECT_GITDIR/agent_point_${sid}_"*) case "${f#"$PROJECT_GITDIR/agent_point_${sid}_"}" in *_*) continue;; esac;; esac   # the moment has no "_": agent_point_abc_def_watch is session abc_def's
     if [ -f "$f" ] || [ -L "$f" ]; then rm -f "$f" 2>/dev/null && n=$((n + 1)); fi
   done
@@ -1561,15 +1563,72 @@ state_py() {
 }
 # design done <task>: the Design Helper's end (requirements/phase-a-design-lane.md). The todo line's " | design" field becomes
 # " | designed", "DESIGN DONE <task>" goes into this folder's agent_state.txt (a watch signal).
+# design cancel <task> <reason>: the owner cancelled the task. From the task's worktree: design/<task>/ (git add -f: design/ is in
+# info/exclude) and mock/<task>-* are committed and pushed (a failed push is one line, the commit stands), "DESIGN CANCELLED <task>
+# at <sha12>: <reason>" goes into agent_state.txt (a watch signal), the todo line is dropped.
+# todo_drop <name> <reason>: the line moves to agent_completed.txt as dropped (todo drop; design cancel)
+todo_drop() {
+  local line what est est_disp date
+  line=$(first "$TODO" "$1")
+  [ -n "$line" ] || { echo "no todo line named: $1" >&2; exit 1; }
+  what=$(printf '%s\n' "$line" | awk -F' \\| ' '{print $3}')
+  est=$(printf '%s' "$line" | grep -o 'est [0-9][0-9]*m' | head -1 | sed 's/est //;s/m//')
+  [ -n "$est" ] || est="-"
+  [ "$est" = "-" ] && est_disp="-" || est_disp="${est}m"
+  date="${NOW%% *}"
+  drop "$TODO" "$1"; append "$DONE" "$date | $1 | $what | est $est_disp actual - | dropped: $2"
+  checks_py task-end drop "$1" || true        # its removals and stored owner words end (G2, G4)
+  echo "todo dropped: $1"
+}
 design_run() {
-  local sub="${1:-}" name="${2:-}" line
-  [ "$sub" = done ] || refuse "design: usage: design done <task>"
-  [ -n "$name" ] || refuse "design done: needs a todo name"
-  [ $# -le 2 ] || refuse "design done: too many arguments"
+  local sub="${1:-}" name="${2:-}" reason="${3:-}" line top sha branch cur here want plist
+  case "$sub" in done|cancel) ;; *) refuse "design: usage: design done|cancel <task> [<reason>]";; esac
+  [ -n "$name" ] || refuse "design $sub: needs a todo name"
+  if [ "$sub" = done ]; then
+    [ $# -le 2 ] || refuse "design done: too many arguments"
+  else
+    [ -n "$reason" ] || refuse "design cancel: needs a reason (the owner's words)"
+    [ $# -le 3 ] || refuse "design cancel: too many arguments"
+    case "$reason" in *$'\n'*|*$'\r'*) refuse "design cancel: the reason must not hold a line break";; esac
+  fi
   line=$(first "$TODO" "$name")
   [ -n "$line" ] || refuse "no todo line named: $name"
   printf '%s\n' "$line" | awk -F' \\| ' '{ for (i = 4; i <= NF; i++) if ($i == "design") f = 1 } END { exit !f }' \
-    || refuse "design done: $name has no design field (todo add ... --design)"
+    || refuse "design $sub: $name has no design field (todo add ... --design)"
+  if [ "$sub" = cancel ]; then
+    name_bad "$name" && refuse "design cancel: $name is not a task name"
+    top="$STATE_DIR"
+    git -C "$top" rev-parse --git-dir >/dev/null 2>&1 || refuse "design cancel: $top is not a git worktree"
+    [ "$(git -C "$top" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$(git -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] \
+      || refuse "design cancel: $top is the main checkout; run it in the task's worktree (its own branch)"
+    git -C "$top" symbolic-ref -q HEAD >/dev/null 2>&1 || refuse "design cancel: HEAD is detached in $top; run it on the task's branch in its worktree"
+    cur=$(git -C "$top" symbolic-ref -q --short HEAD)
+    here=$(cd "$top" && pwd -P)
+    want=$(printf '%s\n' "$line" | awk -F' \\| ' '{ for (i = 4; i <= NF; i++) if ($i ~ /^on [^ ]+ /) { sub(/^on [^ ]+ /, "", $i); print $i; exit } }')
+    [ -z "$want" ] || want=$(cd "$want" 2>/dev/null && pwd -P || printf '%s' "$want")
+    [ "$cur" = "$name" ] || [ "$want" = "$here" ] \
+      || refuse "design cancel: $top is on branch $cur, not the task's own ($name${want:+, worktree $want}); run it in $name's worktree"
+    [ ! -d "$top/design/$name" ] || git -C "$top" add -f -- "design/$name/" >/dev/null 2>&1 || true
+    git -C "$top" add -- "mock/$name-*" >/dev/null 2>&1 || true
+    if ! git -C "$top" diff --cached --quiet -- "design/$name" "mock/$name-*" 2>/dev/null; then
+      plist=$(mktemp "${TMPDIR:-/tmp}/design-cancel.XXXXXX") || refuse "design cancel: no temp file"
+      if ! git -C "$top" diff --cached --name-only -z -- "design/$name" "mock/$name-*" > "$plist" 2>/dev/null || [ ! -s "$plist" ]; then
+        rm -f "$plist"; refuse "design cancel: could not list the staged drafts; nothing was committed"
+      fi
+      git -C "$top" commit -q -m "design cancelled: $name" --pathspec-from-file="$plist" --pathspec-file-nul >/dev/null 2>&1 \
+        || { rm -f "$plist"; refuse "design cancel: the commit failed"; }
+      rm -f "$plist"
+    fi
+    sha=$(git -C "$top" rev-parse --short=12 HEAD 2>/dev/null) || refuse "design cancel: no commit to name"
+    branch=$(git -C "$top" rev-parse --abbrev-ref HEAD 2>/dev/null)
+    if ! GIT_TERMINAL_PROMPT=0 git -C "$top" push -q -u origin HEAD >/dev/null 2>&1; then
+      echo "design cancel: push failed (the commit $sha stays on $branch; push it by hand)"
+    fi
+    state_py add "DESIGN CANCELLED $name at $sha: $reason" >/dev/null || exit 1
+    todo_drop "$name" "design cancelled: $reason; drafts $branch@$sha" >/dev/null
+    echo "design cancel: $name at $sha"
+    return 0
+  fi
   state_py add "DESIGN DONE $name" >/dev/null || exit 1
   awk -F' \\| ' -v OFS=' | ' -v k="$name" '
     $1 == k && !hit { hit = 1; for (i = 4; i <= NF; i++) if ($i == "design") { $i = "designed"; break } }
@@ -1578,8 +1637,8 @@ design_run() {
 }
 state_run() {
   case "${1:-}" in
-    add|trim) state_py "$@";;
-    *) refuse "state: unknown command: ${1:-} (add or trim)";;
+    add|trim|block) state_py "$@";;
+    *) refuse "state: unknown command: ${1:-} (add, block or trim)";;
   esac
 }
 questions_run() {
@@ -2011,16 +2070,7 @@ case "${1:-}:${2:-}" in
     shift
     exec python3 "$AF_DIR/agent_share.py" "$ROOT" "$@";;
   todo:drop)
-    need 5 "$@"; line=$(first "$TODO" "$3")
-    [ -n "$line" ] || { echo "no todo line named: $3" >&2; exit 1; }
-    what=$(printf '%s\n' "$line" | awk -F' \\| ' '{print $3}')
-    est=$(printf '%s' "$line" | grep -o 'est [0-9][0-9]*m' | head -1 | sed 's/est //;s/m//')
-    [ -n "$est" ] || est="-"
-    [ "$est" = "-" ] && est_disp="-" || est_disp="${est}m"
-    date="${NOW%% *}"
-    drop "$TODO" "$3"; append "$DONE" "$date | $3 | $what | est $est_disp actual - | dropped: $4"
-    checks_py task-end drop "$3" || true        # its removals and stored owner words end (G2, G4)
-    echo "todo dropped: $3";;
+    need 5 "$@"; todo_drop "$3" "$4";;
   idea:add)
     need 3 "$@"; by=$(python3 "$AF_DIR/agent_share.py" "$ROOT" name 2>/dev/null | head -n 1 || true)
     append "$IDEAS" "$3 | $NOW | by ${by:-$WHO}"

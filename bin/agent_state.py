@@ -5,6 +5,7 @@ Run by agent-file.sh, never by hand:
 
     agent_state.py <project root> <state dir> <now> add "<line>"
     agent_state.py <project root> <state dir> <now> trim [--dry-run | --auto]
+    agent_state.py <project root> <state dir> <now> block      (the block on stdin)
 
   project root  the main repo: agent_todo.txt, agent_completed.txt
   state dir     the git toplevel of the cwd: agent_state.txt and the day archives
@@ -230,6 +231,35 @@ def add(state_dir, now, args, allow_check=False):
     guess = guessed_time(text)
     if guess:
         sys.stdout.write('state add: warning: "%s" looks guessed; the stamp is the time\n' % guess)
+
+
+def block(state_dir, now, args, stream=None):
+    """state block: the block on stdin goes into agent_state.txt as it is, " | <now>" on its first line only, then one
+    blank line. An empty block, or a line `state add` would refuse (blank, CR, CHECK ), is refused: file unchanged."""
+    if args:
+        raise Refuse("state block: takes no argument (the block is read on stdin)")
+    data = (stream or sys.stdin.buffer).read()
+    text = to_text(data)
+    lines = text.split("\n")
+    while lines and lines[-1] == "":
+        lines.pop()
+    if not lines or not any(l.strip() for l in lines):
+        raise Refuse("state block: the block is empty")
+    for i, l in enumerate(lines, 1):
+        if not l.strip():
+            raise Refuse("state block: line %d is empty (one block, no blank line inside)" % i)
+        if "\r" in l:
+            raise Refuse("state block: line %d holds a carriage return" % i)
+        if l.startswith("CHECK "):
+            raise Refuse("state block: line %d is a CHECK line: written by agent-file.sh check only" % i)
+    lines[0] = "%s | %s" % (lines[0], now)
+    path = os.path.join(state_dir, STATE_NAME)
+    with Lock(state_dir):
+        old = read_bytes(path) or b""
+        prefix = b"\n" if old and not old.endswith(b"\n") else b""
+        with open(path, "ab") as fh:
+            fh.write(prefix + to_bytes("\n".join(lines) + "\n\n"))
+    sys.stdout.write("state block: %d lines\n" % len(lines))
 
 
 # ---------------------------------------------------------------- reading the project files
@@ -663,6 +693,9 @@ def main(argv):
         if cmd == "add":
             add(state_dir, now, args)
             return 0
+        if cmd == "block":
+            block(state_dir, now, args)
+            return 0
         if cmd == "trim":
             auto = args == ["--auto"]
             if args not in ([], ["--dry-run"], ["--auto"]):
@@ -677,7 +710,7 @@ def main(argv):
                 return 0
             sys.stdout.write(res.message.rstrip("\n") + "\n")
             return 0
-        raise Refuse("state: unknown command: %s (add or trim)" % cmd)
+        raise Refuse("state: unknown command: %s (add, block or trim)" % cmd)
     except Refuse as e:
         sys.stderr.write("%s\n" % e)
         return 1

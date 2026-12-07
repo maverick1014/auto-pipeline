@@ -11,6 +11,8 @@ Your brief names: the task `<name>`, the owner's words, the todo line, and the d
 Do
 - Write the brief: what the user gets, who uses it, scope in, scope out, every flag or option with its exact name and values, open points.
 - Near-clone check: search this repo only for the closest existing module or page family. One is close → name it, and list only the differences from it. None → say so in one line. Never look at another repo.
+- Every count or fact taken from the main manager's words is checked in the repo before you repeat it. Count product call sites only, tests and comments apart. A different number → give the checked one and note the tell's.
+- Every UI element the brief fixes (row icon, action, layout) is checked against the repo's UI rule doc (UI_STANDARD.md or its UI rules) and names the rule it follows. A conflict → an open point, never a silent pick.
 - Quote the owner's words as given; never reword a decision.
 - Open points go to the end under "Questions", each with options and a recommendation; leave out what the docs or his words answer.
 

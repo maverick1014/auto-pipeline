@@ -1,11 +1,12 @@
 # Known traps
-Read when: a push is denied, a cross-session message is held, a pane send is cut or lost, you look for another agent's pane, read a terminal, work on Linux outside Orca, the screen is locked, or the start text shows MODE MISMATCH or STALE PLUGIN.
+Read when: a push is denied, a pane launch is refused, a cross-session message is held, a pane send is cut or lost, you look for another agent's pane, read a terminal, work on Linux outside Orca, the screen is locked, or the start text shows MODE MISMATCH or STALE PLUGIN.
 
 W16. Known traps
 - A push to the working branch denied by the auto-mode classifier → never retry or work around
 - Hand the owner one `! git push ...` line, or ask for an allow rule (init prints `Bash(git push origin <working branch>)` as optional)
 - A cross-session message held because permission modes differ → say so, ask the owner to click Deliver, never type it into the pane
 - MODE MISMATCH line at start (this session's mode differs from the Permission mode setting) → tell the owner once, plainly; never change a mode, never skip the approval
+- A pane launch refused by the auto-mode classifier → never retry with a higher mode or another route; launch with the mode `agent-settings.sh pane-mode` prints and tell the owner in one line
 - Remote Orca pane: a long `terminal send` (~4 KB) arrives cut → write the brief into the worktree's `agent_state.txt` in chunks, send a one-line pointer
 - Find another agent's pane with `orca worktree ps --json`, never by its title (titles are often from an old task)
 - `terminal read` shows only the visible screen → use `--cursor`
