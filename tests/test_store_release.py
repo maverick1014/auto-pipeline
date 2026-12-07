@@ -340,10 +340,31 @@ class FixB1OwnerGuard(FakeOrca):
             r = self.play([self.aab, track], {"PLAY_OWNER_OK": "1"})
             self.assertNotIn("PLAY_OWNER_OK", r.stdout + r.stderr, track)
 
-    def test_staging_is_not_refused(self):
+    def test_staging_is_refused_too_without_owner_word(self):
+        # PLAY_PUBLISH=0 still uploads a new bundle and burns the build number
         self.write_conf(PLAY_FACTS)
-        r = self.play([self.aab, "production"], {"PLAY_PUBLISH": "0"})
+        for track in ("alpha", "beta", "production"):
+            r = self.play([self.aab, track], {"PLAY_PUBLISH": "0"})
+            self.assertEqual(r.returncode, 1, track)
+            self.assertIn("PLAY_OWNER_OK", r.stdout + r.stderr, track)
+        self.assertFalse(os.path.exists(self.stub))
+
+    def test_staging_with_owner_word_passes_the_guard(self):
+        self.write_conf(PLAY_FACTS)
+        for track in ("alpha", "beta", "production"):
+            r = self.play([self.aab, track], {"PLAY_PUBLISH": "0", "PLAY_OWNER_OK": "1"})
+            self.assertNotIn("PLAY_OWNER_OK", r.stdout + r.stderr, track)
+
+    def test_internal_staging_is_not_refused(self):
+        self.write_conf(PLAY_FACTS)
+        r = self.play([self.aab, "internal"], {"PLAY_PUBLISH": "0"})
         self.assertNotIn("PLAY_OWNER_OK", r.stdout + r.stderr)
+
+    def test_dry_run_production_still_passes(self):
+        self.write_conf(PLAY_FACTS)
+        r = self.play(["--dry-run", self.aab, "production"], {"PLAY_PUBLISH": "0"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(self.stub))
 
 
 class FixS3PlayArguments(FakeOrca):
