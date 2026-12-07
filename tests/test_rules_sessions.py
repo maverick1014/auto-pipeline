@@ -10,6 +10,7 @@ never at the real ~/.claude. The reports hold counts, short session ids and repo
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -66,18 +67,19 @@ class Fixture(unittest.TestCase):
         with open(self.log_path()) as fh:
             return fh.read().splitlines()
 
-    def transcript(self, sid, records, folder=None):
+    def transcript(self, sid, records, folder=None, cwd=None):
         """records: list of (kind, rel path, iso time); kind is edit, write, read or multi. A prompt line comes first."""
         d = os.path.join(self.cfg, "projects", folder or self.folder())
         os.makedirs(d, exist_ok=True)
-        lines = [{"type": "user", "cwd": self.repo, "sessionId": sid, "timestamp": "2026-12-01T09:00:00Z",
+        cwd = cwd or self.repo
+        lines = [{"type": "user", "cwd": cwd, "sessionId": sid, "timestamp": "2026-12-01T09:00:00Z",
                   "message": {"role": "user", "content": SECRET_PROMPT}}]
         names = {"edit": "Edit", "write": "Write", "read": "Read", "multi": "MultiEdit"}
         for i, (kind, rel, ts) in enumerate(records):
-            lines.append({"type": "assistant", "cwd": self.repo, "sessionId": sid, "timestamp": ts,
+            lines.append({"type": "assistant", "cwd": cwd, "sessionId": sid, "timestamp": ts,
                           "message": {"role": "assistant", "content": [
                               {"type": "tool_use", "id": "t%d" % i, "name": names[kind],
-                               "input": {"file_path": os.path.join(self.repo, rel)}}]}})
+                               "input": {"file_path": os.path.join(cwd, rel)}}]}})
         with open(os.path.join(d, sid + ".jsonl"), "w") as fh:
             fh.write("\n".join(json.dumps(x) for x in lines) + "\n")
 
@@ -298,6 +300,51 @@ class TestSessions(Fixture):
         with open(p, "a") as fh:
             fh.write("{broken\n\n[1]\n")
         self.assertIn("1 of 1", self.ui_line(self.audit()))
+
+    def test_a_load_in_the_same_second_as_the_edit_counts_as_before(self):
+        self.conf()
+        self.transcript("a1a1a1a1-1", [("edit", "apps/web/x.tsx", "2026-12-01T09:05:00.100Z")])
+        self.transcript("b2b2b2b2-2", [("edit", "apps/web/x.tsx", "2026-12-01T09:05:00.100Z")])
+        self.log_load("a1a1a1a1-1", "UI_STANDARD.md", "path_glob_match", ts="2026-12-01T09:05:00Z")   # tie: before
+        self.log_load("b2b2b2b2-2", "UI_STANDARD.md", "path_glob_match", ts="2026-12-01T09:05:01Z")   # next second: after
+        line = self.ui_line(self.audit())
+        self.assertIn("1 of 2", line)
+        self.assertIn("b2b2b2b2", line)
+        self.assertNotIn("a1a1a1a1", line)
+
+    def test_a_folder_shared_by_two_repo_names_keeps_only_this_repos_files(self):
+        dotted = os.path.join(self.base, "w", "my.repo")
+        dashed = os.path.join(self.base, "w", "my-repo")
+        for d in (dotted, dashed):
+            os.makedirs(d)
+        with open(os.path.join(dotted, "UI_STANDARD.md"), "w") as fh:
+            fh.write("# UI\n")
+        with open(os.path.join(dotted, "agent_repo.conf"), "w") as fh:
+            fh.write("ui_paths=apps/web/**\n")
+        subprocess.run(["git", "init", "-q", dotted], check=True)
+        folder = re.sub(r"[^A-Za-z0-9]", "-", dotted)
+        self.assertEqual(folder, re.sub(r"[^A-Za-z0-9]", "-", dashed))
+        self.transcript("c3c3c3c3-1", [("edit", "apps/web/x.tsx", "2026-12-01T09:05:00Z")], folder=folder, cwd=dotted)
+        for i in range(3):
+            self.transcript("d4d4d4d4-%d" % i, [("edit", "apps/web/x.tsx", "2026-12-01T09:05:00Z")], folder=folder, cwd=dashed)
+        r = run(TOOL, ["sessions", "--root", dotted], env=self.env)
+        out = r.stdout.decode()
+        self.assertIn("1 of 1", self.ui_line(out))
+        self.assertNotIn("d4d4d4d4", out)
+
+    def test_an_adr_area_counts_edits_before_the_adr_was_read(self):
+        self.write("docs/adr/0001-api.md", "# 1\n\nArea: `apps/api/**`\n\nUse REST.\n")
+        self.write("docs/adr/0002-none.md", "# 2\n\nNo area named.\n")
+        self.transcript("e5e5e5e5-1", [("edit", "apps/api/a.ts", "2026-12-01T09:05:00Z")])
+        self.transcript("f6f6f6f6-2", [("read", "docs/adr/0001-api.md", "2026-12-01T09:04:00Z"),
+                                       ("edit", "apps/api/a.ts", "2026-12-01T09:05:00Z")])
+        self.transcript("a7a7a7a7-3", [("edit", "other/b.ts", "2026-12-01T09:05:00Z")])
+        out = self.audit()
+        line = next(l for l in out.splitlines() if l.startswith("docs/adr/0001-api.md"))
+        self.assertIn("1 of 3", line)
+        self.assertIn("e5e5e5e5", line)
+        self.assertNotIn("f6f6f6f6", line)
+        self.assertNotIn("0002-none", "\n".join(l for l in out.splitlines() if l.startswith("docs/adr/0002") and "1 of" in l))
 
 
 class TestHelp(Fixture):
