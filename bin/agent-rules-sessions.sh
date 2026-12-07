@@ -13,7 +13,8 @@ loads      each rule doc of the repo (CLAUDE.md, AGENTS.md, ARCHITECTURE.md, UI_
            from the log; a doc never loaded says `never loaded`.
 sessions   the last N session transcripts (default 20): per scoped doc, how many sessions edited in scope before
            the doc was read or loaded. UI_STANDARD.md scope = ui_paths of agent_repo.conf; ARCHITECTURE.md scope =
-           any code edit. Reading a doc is not obeying it: check 4 grades the result.
+           any code edit; docs/adr/*.md scope = the paths the ADR names in backticks. A Bash read
+           (cat, sed, grep, ...) naming a doc counts as a read (heuristic). Reading a doc is not obeying it: check 4 grades the result.
 --root     the repo (default: the repo of the current directory).
 USAGE
 }
