@@ -168,6 +168,16 @@ def ui_globs(root):
     return []
 
 
+def adr_area(root, adr):
+    """The repo paths an ADR names in backticks (globs allowed): its area. A token has a / or a glob character."""
+    try:
+        with open(os.path.join(root, adr), encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return []
+    return [t for t in re.findall(r"`([^`\s]+)`", text) if ("/" in t or "*" in t) and not t.startswith("/")]
+
+
 def glob_match(glob, path):
     parts = path.split("/")
     if "/" not in glob:
@@ -282,10 +292,9 @@ def transcripts(root):
             continue
         if not files:
             continue
-        by_name = f == enc or f.startswith(enc + "-")
         for p in files:
-            c = first_cwd(p) if (not by_name or f != enc) else None
-            if f == enc or (c and under(c, root)):
+            c = first_cwd(p)     # every file is checked: two repo names can encode to one folder name
+            if (c is None and f == enc) or (c and under(c, root)):
                 out.append(p)
     out.sort(key=lambda p: os.path.getmtime(p), reverse=True)
     return out
@@ -358,6 +367,11 @@ def cmd_sessions(args):
                        lambda rel: any(glob_match(g, rel) for g in uig)))
     if os.path.isfile(os.path.join(root, "ARCHITECTURE.md")):
         scopes.append(("ARCHITECTURE.md", "code edit without the map", is_code))
+    for adr in sorted(d for d in rule_docs(root) if d.startswith("docs/adr/")):
+        areas = adr_area(root, adr)
+        if areas:
+            scopes.append((adr, "ADR area edit without the ADR",
+                           lambda rel, areas=areas: any(glob_match(g, rel) for g in areas)))
     print("sessions audited: %d (newest, max %d)" % (len(files), last))
     counts = {s[0]: [] for s in scopes}
     first_edit = {s[0]: {} for s in scopes}
@@ -376,7 +390,7 @@ def cmd_sessions(args):
                     continue
                 seen = any(k == "read" and r == doc for k, r, _t in events[:i])
                 if not seen:
-                    seen = any((t <= ts) if (t and ts) else True for t in loads.get((sid, doc), []))
+                    seen = any((t[:19] <= ts[:19]) if (t and ts) else True for t in loads.get((sid, doc), []))   # whole seconds, a tie is before
                 if not seen:
                     hit = rel
                 break
