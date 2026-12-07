@@ -34,22 +34,23 @@ class CancelCase(tb.BoardCase):
     lang = "en"
 
     def git(self, *args):
-        out = subprocess.run(["git", "-C", self.repo.dir] + list(args), capture_output=True, text=True)
+        out = subprocess.run(["git", "-C", self.work] + list(args), capture_output=True, text=True)
         return out.stdout.strip()
 
     def setUp(self):
         super().setUp()
+        self.work = self.repo.dir
         path = os.path.join(self.repo.dir, ".git", "info", "exclude")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "a") as fh:
             fh.write("design/\nagent_*.txt\n")
 
     def drafts(self, task="dl"):
-        os.makedirs(os.path.join(self.repo.dir, "design", task))
-        os.makedirs(os.path.join(self.repo.dir, "mock"), exist_ok=True)
-        with open(os.path.join(self.repo.dir, "design", task, "x.md"), "w") as fh:
+        os.makedirs(os.path.join(self.work, "design", task))
+        os.makedirs(os.path.join(self.work, "mock"), exist_ok=True)
+        with open(os.path.join(self.work, "design", task, "x.md"), "w") as fh:
             fh.write("draft\n")
-        with open(os.path.join(self.repo.dir, "mock", task + "-mock.html"), "w") as fh:
+        with open(os.path.join(self.work, "mock", task + "-mock.html"), "w") as fh:
             fh.write("<html></html>\n")
 
     def completed(self):
@@ -57,17 +58,29 @@ class CancelCase(tb.BoardCase):
 
 
 class TestDesignCancel(CancelCase):
+    def setUp(self):
+        super().setUp()
+        self.work = os.path.join(self.repo.base, "wt-dl")     # the task's linked worktree, its own branch
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "dl", self.work],
+                       check=True, capture_output=True)
+
+    def cancel(self, *args, ok=True):
+        return self.af("design", "cancel", *args, cwd=self.work, ok=ok)
+
+    def wstate(self):
+        return self.state_text(folder=self.work)
+
     def test_a_commit_state_line_and_drop(self):
         self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
         self.drafts()
         before = self.git("rev-parse", "HEAD")
-        self.af("design", "cancel", "dl", "owner said no")
+        self.cancel("dl", "owner said no")
         files = self.git("show", "--name-only", "--format=%s", "HEAD").splitlines()
         self.assertEqual(files[0], "design cancelled: dl")
         self.assertEqual(sorted(f for f in files[1:] if f),["design/dl/x.md", "mock/dl-mock.html"])
         self.assertNotEqual(self.git("rev-parse", "HEAD"), before)
         sha = self.git("rev-parse", "--short=12", "HEAD")
-        self.assertRegex(self.state_text(), r"DESIGN CANCELLED dl at %s: owner said no \| " % sha)
+        self.assertRegex(self.wstate(), r"DESIGN CANCELLED dl at %s: owner said no \| " % sha)
         self.assertIsNone(self.todo_line("dl"))
         done = [l for l in self.completed().splitlines() if " | dl | " in l][0]
         self.assertIn("dropped: design cancelled: owner said no; drafts ", done)
@@ -77,12 +90,12 @@ class TestDesignCancel(CancelCase):
         self.af("todo", "add", "dl", "big", "a plain task", "40")
         self.drafts()
         before, todo = self.git("rev-parse", "HEAD"), self.repo.read("agent_todo.txt")
-        state, status = self.state_text(), self.git("status", "--short")
-        result = self.af("design", "cancel", "dl", "no", ok=False)
+        state, status = self.wstate(), self.git("status", "--short")
+        result = self.cancel("dl", "no", ok=False)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(self.git("rev-parse", "HEAD"), before)
         self.assertEqual(self.repo.read("agent_todo.txt"), todo)
-        self.assertEqual(self.state_text(), state)
+        self.assertEqual(self.wstate(), state)
         self.assertEqual(self.git("status", "--short"), status)
         self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
         self.assertNotIn("dl", self.completed())
@@ -90,21 +103,51 @@ class TestDesignCancel(CancelCase):
     def test_c_nothing_to_stage_no_commit_but_line_and_drop(self):
         self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
         head = self.git("rev-parse", "HEAD")
-        self.af("design", "cancel", "dl", "changed his mind")
+        self.cancel("dl", "changed his mind")
         self.assertEqual(self.git("rev-parse", "HEAD"), head)
-        self.assertIn("DESIGN CANCELLED dl at %s: changed his mind" % head[:12], self.state_text())
+        self.assertIn("DESIGN CANCELLED dl at %s: changed his mind" % head[:12], self.wstate())
         self.assertIsNone(self.todo_line("dl"))
         self.assertIn("dropped: design cancelled: changed his mind", self.completed())
 
     def test_d_push_failure_is_one_line_and_the_commit_stays(self):
         self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
         self.drafts()
-        result = self.af("design", "cancel", "dl", "no")
+        result = self.cancel("dl", "no")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(self.git("log", "-1", "--format=%s"), "design cancelled: dl")
         pushes = [l for l in (result.stdout + result.stderr).splitlines() if "push" in l.lower()]
         self.assertEqual(len(pushes), 1, pushes)
         self.assertIsNone(self.todo_line("dl"))
+
+    def test_i_the_main_checkout_is_refused_and_nothing_changes(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        self.work = self.repo.dir
+        self.drafts("dl")
+        remote = os.path.join(self.repo.base, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True, capture_output=True)
+        self.git("remote", "add", "origin", remote)
+        head, todo, state = self.git("rev-parse", "HEAD"), self.repo.read("agent_todo.txt"), self.state_text()
+        result = self.af("design", "cancel", "dl", "no", ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("worktree", result.stderr + result.stdout)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+        self.assertEqual(self.repo.read("agent_todo.txt"), todo)
+        self.assertEqual(self.state_text(), state)
+        self.assertEqual(self.completed(), "")
+        self.assertEqual(os.listdir(os.path.join(remote, "refs", "heads")), [])
+
+    def test_j_a_detached_head_is_refused_and_nothing_changes(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        self.git("checkout", "-q", "--detach")
+        self.drafts("dl")
+        head, todo, state = self.git("rev-parse", "HEAD"), self.repo.read("agent_todo.txt"), self.wstate()
+        result = self.cancel("dl", "no", ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+        self.assertEqual(self.repo.read("agent_todo.txt"), todo)
+        self.assertEqual(self.wstate(), state)
 
     def test_usage_names_cancel(self):
         result = self.af("design", "nope", ok=False)
@@ -112,7 +155,7 @@ class TestDesignCancel(CancelCase):
 
     def test_a_reason_is_needed(self):
         self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
-        result = self.af("design", "cancel", "dl", ok=False)
+        result = self.cancel("dl", ok=False)
         self.assertEqual(result.returncode, 1)
         self.assertIsNotNone(self.todo_line("dl"))
 
