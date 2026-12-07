@@ -1755,6 +1755,15 @@ class RulesCase(ScriptCase):
         return PATHS_LINE % self.repo.plugin
 
 
+class TestDesignHelperRulesBlock(RulesCase):
+    def test_the_design_helper_reading_line_names_its_real_guide(self):
+        out = self.rules(env={"AGENT_ROLE": "design-helper"})
+        line = [l for l in self.lines(out) if l.startswith("READ NOW")][-1]
+        for want in ("/auto-pipeline:design-lane", "rules/ui.md", "rules/questions.md"):
+            self.assertIn(want, line)
+        self.assertNotIn("rules/tests.md", line)
+
+
 class TestTheRulesBlock(SharedRepoMixin, RulesCase):
     # five tests read the one startup rules block of the main manager (session s-rules)
     SHARED = "rules"

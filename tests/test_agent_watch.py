@@ -897,6 +897,18 @@ class TestTargets(AllCase):
         st = self.status()["tasks"]["alpha"]
         self.assertEqual((st["watched"], st["why"]), (False, "no task manager pane"))
 
+    def test_a4_from_the_list_the_title_with_design_helper(self):
+        t = self.task("alpha", pane="term_d", launch=False)
+        self.screens("term_c", moving())
+        self.terminals([{"handle": "term_c", "title": "✳ Claude Code", "worktreePath": t["path"],
+                         "agentIdentity": "claude"},
+                        {"handle": "term_d", "title": "◑ alpha Design Helper", "worktreePath": t["path"],
+                         "agentIdentity": "claude"}])
+        self.on_read("term_d", t["state"], {2: "DESIGN DONE alpha"})
+        text = self.text(self.run_all())
+        self.assertEqual(self.one_watch(text), "WATCH SIGNAL alpha: DESIGN DONE alpha")
+        self.assertEqual(self.status()["tasks"]["alpha"]["pane"], "term_d")
+
     def test_a4_no_pane_is_not_watched(self):
         self.task("alpha", launch=False)
         text = self.text(self.run_all(max_sweeps="2"))

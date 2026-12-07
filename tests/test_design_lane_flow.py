@@ -189,6 +189,30 @@ class TestFixOrder1(unittest.TestCase):
         self.assertNotIn(".png", read("agents", "design-mock.md"))
 
 
+class TestHardening(tb.BoardCase):
+    lang = "en"
+
+    def test_2c_says_the_todo_line_exists_so_skip_todo_add(self):
+        text = read("skills", "dispatch", "SKILL.md")
+        c = [l for l in text.splitlines() if l.startswith("2c. ")][0]
+        self.assertRegex(c, r"(?i)already exists.*skip `todo add`.*`todo where`")
+
+    def test_todo_add_on_an_open_design_line_is_refused_and_keeps_the_line(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        self.af("todo", "where", "dl", "laptop", "/tmp/dl")
+        before = self.todo_line("dl")
+        self.af("design", "done", "dl")
+        done = self.todo_line("dl")
+        self.assertIn(" | designed", done)
+        r = self.af("todo", "add", "dl", "big", "a design task", "40", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.todo_line("dl"), done)
+        self.assertIn("/tmp/dl", done)
+        r = self.af("todo", "add", "dl", "big", "again", "40", "--design", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotEqual(before, done)
+
+
 class TestExample8TaskManagerBrief(unittest.TestCase):
     def setUp(self):
         self.text = read("skills", "dispatch", "SKILL.md")
