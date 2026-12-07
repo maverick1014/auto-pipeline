@@ -111,6 +111,14 @@ class Examples(LintCase):
         r = self.lint()
         self.assertEqual((r.returncode, self.findings(r)), (0, []), r.stdout)
 
+    def test_5d_bare_file_name_found_in_a_sub_folder_is_fine(self):
+        self.clean()
+        self.write("apps/api/build.gradle", "x\n")
+        self.write("CLAUDE.md", CLEAN_CLAUDE + "Edit `build.gradle` and `missing.gradle`.\n")
+        out = self.lint().stdout
+        self.assertIn("stale path: missing.gradle", out)
+        self.assertNotIn("stale path: build.gradle", out)
+
     def test_5c_missing_file_in_existing_dir_is_stale(self):
         self.clean()
         os.makedirs(os.path.join(self.dir, "src"))
