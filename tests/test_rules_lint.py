@@ -281,6 +281,29 @@ class Tune(LintCase):
         self.write("agent_repo.conf", "version=1\nrule_docs=agents/*.md,rules/*.md\n")
         self.assertIn("said twice", self.lint().stdout)
 
+    def test_h_an_extension_alone_is_not_a_pointer(self):
+        self.clean()
+        self.write("rules/a.md", "# A\n\nEvery doc ends in `.md` or `.py` here.\n")
+        self.write("agent_repo.conf", "version=1\nrule_docs=rules/*.md\n")
+        r = self.lint()
+        self.assertNotIn("missing file", r.stdout)
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_i_a_shared_line_in_two_skill_files_is_fine(self):
+        self.clean()
+        self.write("skills/a/SKILL.md", "# A\n\n" + self.RULE + "\n")
+        self.write("skills/b/SKILL.md", "# B\n\n" + self.RULE + "\n")
+        self.write(".claude/skills/c/SKILL.md", "# C\n\n" + self.RULE + "\n")
+        self.write("agent_repo.conf", "version=1\nrule_docs=skills/*/SKILL.md,.claude/skills/*/SKILL.md\n")
+        self.assertNotIn("said twice", self.lint().stdout)
+
+    def test_j_a_skill_and_a_rule_file_are_still_said_twice(self):
+        self.clean()
+        self.write("skills/a/SKILL.md", "# A\n\n" + self.RULE + "\n")
+        self.write("rules/b.md", "# B\n\n" + self.RULE + "\n")
+        self.write("agent_repo.conf", "version=1\nrule_docs=skills/*/SKILL.md,rules/*.md\n")
+        self.assertIn("said twice", self.lint().stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
