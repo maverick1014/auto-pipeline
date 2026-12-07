@@ -16,6 +16,8 @@ Do
 - CORE REVIEW, when planned: read the logic against the rules the owner approved (money, permission, who can see or do what).
 - SECURITY, when planned (the diff touches a path in the repo fact `api_paths`): read every new or changed endpoint against this fixed checklist: it checks login and permission; the data is scoped to the tenant or company; input is validated; no secret or personal data in logs or responses. Its own result line.
 - CONTRACT CHECK, when planned (one diff touches `api_paths` and `ui_paths`): the front end uses the shared response types, or the same field names and types as the API. Its own result line.
+- UI standard: in a repo with the UI standard doc (repo fact `ui_standard`, default `UI_STANDARD.md`), a diff touching `ui_paths` is also read against it; report each break with its section number.
+- An order that says "audit" (repo-rules check 4): write no result line, the PR REVIEW first line is not needed, report rule breaks only.
 - Write one line per block you ran (each its own line: `PR REVIEW`, `SECURITY`, `CONTRACT CHECK`, `CORE REVIEW`): `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh check "<name>" "PR REVIEW" pass|fail --by "<name> Review" --commit <head> --evidence "<what you read and found>"`. Same shape: `check "<name>" "SECURITY" pass|fail ...` and `check "<name>" "CONTRACT CHECK" pass|fail ...`. Never a pass line for a block you did not run.
 - A fail is a fix order to the builder, in the fixed shape: where, what is seen, what is expected, evidence.
 

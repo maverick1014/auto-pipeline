@@ -684,7 +684,11 @@ print_rules_block() {
   if by_hand && [ -n "$qsid" ] && [ -f "$PROJECT_GITDIR/agent_quiz_$qsid" ]; then
     read_line="READ NOW: the quiz already passed in this session; a worker, deputy or reviewer reads nothing at start: its brief and its agent file name what to read"
   elif [ -n "${AGENT_ROLE:-}" ]; then
-    read_line="READ NOW (task manager): ${TASK_READS// /, }"
+    if [ "$AGENT_ROLE" = design-helper ]; then
+      read_line="READ NOW (design helper): /auto-pipeline:design-lane (your guide), rules/ui.md, rules/questions.md"
+    else
+      read_line="READ NOW (task manager): ${TASK_READS// /, }"
+    fi
   else
     case $role in
       main|takeover) read_line="READ NOW (main manager): ${MAIN_READS// /, }";;

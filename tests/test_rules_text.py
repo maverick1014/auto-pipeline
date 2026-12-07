@@ -1839,7 +1839,9 @@ class TestDispatchSkill(unittest.TestCase):
         self.assertIn("never open a second", text)
 
     def test_requirement_defaults_from_the_released_template(self):
-        text = self.text()
+        # rules-say-once: the rule lives in rules/checks.md; the dispatch skill points at it
+        self.assertIn("rules/checks.md", self.text())
+        text = read("rules", "checks.md")
         self.assertIn("released template", text)
         self.assertIn("every changed default", text)
 
@@ -2579,7 +2581,9 @@ class TestCityHooks(unittest.TestCase):
         self.assertNotIn("agent-city", json.dumps(entries))
 
     def test_nothing_else_is_hooked(self):
-        self.assertEqual(sorted(self.hooks()), sorted(["SessionStart"] + self.EVENTS))
+        # repo-rules-sessions: InstructionsLoaded is the rule-load logger's own event (tests/test_rules_sessions.py)
+        events = [e for e in self.hooks() if e != "InstructionsLoaded"]
+        self.assertEqual(sorted(events), sorted(["SessionStart"] + self.EVENTS))
 
     def test_readme_names_the_city_script(self):
         self.assertIn("bin/agent-city.sh", read("rules", "map.md"))   # md-slim-principles: the map is rules/map.md

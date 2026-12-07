@@ -379,7 +379,9 @@ class TestTheTwoSkills(unittest.TestCase):
         self.assertIn("SendMessage", step3)
 
     def test_dispatch_names_the_two_options(self):
-        text = read("skills", "dispatch", "SKILL.md")
+        # rules-say-once: the rule lives in rules/routing.md; the dispatch skill points at it
+        self.assertIn("rules/routing.md", read("skills", "dispatch", "SKILL.md"))
+        text = read("rules", "routing.md")
         line = [l for l in text.splitlines() if "cannot ship alone" in l][0]
         self.assertIn("(ship them together, or move that part into the urgent task)", line)
         self.assertIn("never guess", line)
