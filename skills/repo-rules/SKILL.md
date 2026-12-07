@@ -30,7 +30,7 @@ Run 1-4 by default. Check 5 only on request.
 1. **Static lint**: `${CLAUDE_PLUGIN_ROOT}/bin/agent-rules-lint.sh` (`--json` for JSON). Flags: CLAUDE.md over 200 lines, pointer to a missing file, AGENTS.md as a second copy, empty doc, stale backticked path, same rule sentence in two docs, ADR marked superseded, a must-always rule in prose only (hint).
 2. **Load map**: `${CLAUDE_PLUGIN_ROOT}/bin/agent-rules-sessions.sh loads`. Each rule doc with its load count and reasons, and the docs never loaded.
 3. **Transcript audit**: `${CLAUDE_PLUGIN_ROOT}/bin/agent-rules-sessions.sh sessions [--last N]`. Per pointer doc with a scope, the sessions that edited in that scope before the doc was read or loaded. Say in the report: reading a doc is not obeying it.
-4. **Diff audit**: launch the plugin `reviewer` agent with fresh context on the last N commits (default 20) against the rule docs. It reports rule breaks only, each with file:line and the rule broken, never style. A repo with `UI_STANDARD.md` gets its UI diffs checked against it.
+4. **Diff audit**: first `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "repo-rules-audit" small "<one line>" <est>` (the board guard refuses a launch with no open todo line); launch the plugin `reviewer` agent with the description `repo-rules-audit Review`, fresh context, on the last N commits (default 20) against the rule docs; at the end `todo done "repo-rules-audit"` (or `todo drop "repo-rules-audit" "<reason>"`). It reports rule breaks only, each with file:line and the rule broken, never style. A repo with `UI_STANDARD.md` gets its UI diffs checked against it.
 5. **Golden task** (on request only): a fresh agent does one small real task; grade the result against the rules. No script.
 
 A script missing or failing: say so in the findings, go on with the other checks.
@@ -38,7 +38,7 @@ A script missing or failing: say so in the findings, go on with the other checks
 ## Flow
 
 1. Explore the repo, run checks 1-4, show ONE numbered findings list (rules/human.md). Each item has a recommendation.
-2. Pure staleness (a dead path, a pointer to a moved file) is fixed directly and listed as done.
+2. A dead path or pointer is fixed directly, and listed as done, only when its new place is certain (`git log --follow` or exactly one file of that name finds it). The fix updates the path; it never removes text. A path with no certain new place (a runtime file missing from a fresh clone, say) goes into the numbered list.
 3. The human picks items ("1A 2B").
 4. Drafts are short, built from the templates. The human confirms each one before it is written.
 5. Commit on the repo's working branch. Never publish.
