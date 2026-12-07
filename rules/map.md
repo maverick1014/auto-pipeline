@@ -27,14 +27,13 @@ Scripts, not agents (cost no tokens):
   bin/agent-city-hook.sh  hook that feeds the city; off costs a `test -f`, on appends one JSON line
   bin/agent-close-case.sh  UserPromptSubmit hook: tells a released or replaced main manager once
   bin/agent-design-slots.sh  `resolve` (the agent per design slot: repo, plugin default or none), `check`, `set <slot> <agent>`; the 5 slots are fixed, keys `design.<slot>` in agent_repo.conf
-  bin/agent-rules-lint.sh  static lint of a repo's rule docs (python helper bin/agent_rules_lint.py): `[--root <dir>] [--json]`; CLAUDE.md over 200 lines, missing pointer, second AGENTS.md copy, empty doc, stale path, said twice, superseded ADR, `hint:` lines for prose-only rules; exit 0 clean, 1 findings, 2 usage (requirements/repo-rules.md)
+  bin/agent-rules-lint.sh  static lint of a repo's rule docs (python helper bin/agent_rules_lint.py): `[--root <dir>] [--json]`; CLAUDE.md over 200 lines, missing pointer, second AGENTS.md copy, empty doc, stale path, said twice, superseded ADR, `hint:` lines for prose-only rules; exit 0 clean, 1 findings, 2 usage (requirements/repo-rules.md); also bin/agent-rules-sessions.sh  `loads` (rule docs: load count, reasons, `never loaded`) and `sessions [--last N]` (edits in scope before the scoped doc was read or loaded; counts only); the hook bin/agent-rules-loaded.sh (InstructionsLoaded) writes the log
   bin/agent-keyword.sh  UserPromptSubmit hook: a keyword in the prompt adds one line pointing to its skill or rule (E4)
   bin/agent-board-warn.sh  hook: a new or changed board warning into the main manager's context
   bin/agent_board.py     the todo board: one table of every open task, wait, owner to-do and parked question
   bin/agent_questions.py  the question list: every question pending on the owner, as a chat list, JSON or an Artifact page; records the answers
   bin/agent-questions-page.html  the page template (one page grouped by task, lettered options, answer bar)
   bin/agent-name.sh       SessionStart + UserPromptSubmit hook: names the session by role (W6; a human-direct one is `<repo> Helper - <Task Name>`), also the Orca tab
-  bin/agent-rules-sessions.sh  `loads` (rule docs: load count, reasons, `never loaded`) and `sessions [--last N]` (edits in scope before the scoped doc was read or loaded; counts only); the hook bin/agent-rules-loaded.sh (InstructionsLoaded) writes the log
   bin/agent-session-end.sh  SessionEnd hook: a session leaves nothing behind (its git-dir markers, a Helper's line and files; agent-file.sh session-end)
   bin/agent-guard.sh     hook: records every Agent launch and orca pane on the board, refuses a manager's launch that names no open todo task when the Todo before agent setting is on; off records only
   bin/agent-promote.sh   the working branch to production, only on the owner's verified words (--owner-quote), `--task` for a direct merge, `--sync` for production into the working branch
