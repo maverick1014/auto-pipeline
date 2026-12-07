@@ -17,9 +17,9 @@
 #     track       internal (default) | alpha | beta | production
 #     notes-file  plain text; wrapped in the first notes language if it has no tags
 #     --dry-run   print the Play URL (and the notes languages) and stop: nothing is opened, no tool is called
-#   PLAY_PUBLISH=0  upload the bundle and stage the release, do not publish (it still burns the build number; only --dry-run opens nothing)
+#   PLAY_PUBLISH=0  upload the bundle and stage the release, do not publish (it still uploads and burns the build number, so on alpha, beta and production it needs PLAY_OWNER_OK=1 too; only --dry-run opens nothing)
 #   PLAY_RESUME=1   the "Prepare release" page is already the front tab: start at the upload
-#   PLAY_OWNER_OK=1 the owner's verified word: alpha, beta and production that would publish are refused without it
+#   PLAY_OWNER_OK=1 the owner's verified word: any upload to alpha, beta or production (PLAY_PUBLISH=0 too) is refused without it
 #   PLAY_RELEASE_NAME  the release name expected on the track page at the end (with "Available to")
 #   STORE_OPEN_CMD  a command that takes the URL and opens it (default: open -a "Google Chrome")
 #   STORE_CONF      the agent_repo.conf to read (default: the git top level, else the current folder)
@@ -148,10 +148,10 @@ if [ "$DRY" = "1" ]; then
   exit 0
 fi
 
-# The agent alone publishes only the internal track. alpha, beta (open testing is public) and
-# production need the owner's verified word, each time.
-if [ "$TRACK" != "internal" ] && [ "${PLAY_PUBLISH:-1}" = "1" ] && [ "${PLAY_OWNER_OK:-0}" != "1" ]; then
-  die "$TRACK needs the owner's verified word: set PLAY_OWNER_OK=1 after it (PLAY_PUBLISH=0 stages without publishing, but it still uploads the bundle and burns the build number)"
+# The agent alone uploads only to the internal track. Any upload to alpha, beta (open testing is
+# public) or production needs the owner's verified word, each time, whatever PLAY_PUBLISH says.
+if [ "$TRACK" != "internal" ] && [ "${PLAY_OWNER_OK:-0}" != "1" ]; then
+  die "$TRACK needs the owner's verified word: set PLAY_OWNER_OK=1 after it (PLAY_PUBLISH=0 does not lift this: staging still uploads the bundle and burns the build number; only --dry-run opens nothing)"
 fi
 
 APP="Google Chrome"
