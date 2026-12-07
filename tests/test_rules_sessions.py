@@ -68,18 +68,19 @@ class Fixture(unittest.TestCase):
             return fh.read().splitlines()
 
     def transcript(self, sid, records, folder=None, cwd=None):
-        """records: list of (kind, rel path, iso time); kind is edit, write, read or multi. A prompt line comes first."""
+        """records: list of (kind, rel path, iso time); kind is edit, write, read, multi or bash (then the second item is the command). A prompt line comes first."""
         d = os.path.join(self.cfg, "projects", folder or self.folder())
         os.makedirs(d, exist_ok=True)
         cwd = cwd or self.repo
         lines = [{"type": "user", "cwd": cwd, "sessionId": sid, "timestamp": "2026-12-01T09:00:00Z",
                   "message": {"role": "user", "content": SECRET_PROMPT}}]
-        names = {"edit": "Edit", "write": "Write", "read": "Read", "multi": "MultiEdit"}
+        names = {"edit": "Edit", "write": "Write", "read": "Read", "multi": "MultiEdit", "bash": "Bash"}
         for i, (kind, rel, ts) in enumerate(records):
             lines.append({"type": "assistant", "cwd": cwd, "sessionId": sid, "timestamp": ts,
                           "message": {"role": "assistant", "content": [
                               {"type": "tool_use", "id": "t%d" % i, "name": names[kind],
-                               "input": {"file_path": os.path.join(cwd, rel)}}]}})
+                               "input": {"command": rel} if kind == "bash"
+                               else {"file_path": os.path.join(cwd, rel)}}]}})
         with open(os.path.join(d, sid + ".jsonl"), "w") as fh:
             fh.write("\n".join(json.dumps(x) for x in lines) + "\n")
 
@@ -345,6 +346,50 @@ class TestSessions(Fixture):
         self.assertIn("e5e5e5e5", line)
         self.assertNotIn("f6f6f6f6", line)
         self.assertNotIn("0002-none", "\n".join(l for l in out.splitlines() if l.startswith("docs/adr/0002") and "1 of" in l))
+
+
+class TestBashReads(Fixture):
+    """A Bash read of a scoped doc counts as a read (heuristic)."""
+
+    conf = TestSessions.conf
+    audit = TestSessions.audit
+    ui_line = TestSessions.ui_line
+
+    def bash_then_edit(self, cmd):
+        self.conf()
+        self.transcript("b1b1b1b1-1", [("bash", cmd, "2026-12-01T09:04:00Z"),
+                                       ("edit", "apps/web/x.tsx", "2026-12-01T09:05:00Z")])
+        return self.audit()
+
+    def test_a_cat_of_the_doc_counts_as_a_read(self):
+        out = self.bash_then_edit("cat UI_STANDARD.md")
+        self.assertIn("0 of 1", self.ui_line(out))
+        self.assertIn("reads 1", out)
+
+    def test_a_sed_head_pipe_naming_the_doc_by_its_path_counts(self):
+        self.write("docs/UI_STANDARD.md", "# UI\n")
+        out = self.bash_then_edit("sed -n 1,40p docs/UI_STANDARD.md | head")
+        self.assertIn("0 of 1", self.ui_line(out))
+
+    def test_an_append_into_the_doc_is_not_a_read(self):
+        self.assertIn("1 of 1", self.ui_line(self.bash_then_edit("echo x >> UI_STANDARD.md")))
+
+    def test_a_read_of_another_file_is_not_a_read(self):
+        self.assertIn("1 of 1", self.ui_line(self.bash_then_edit("grep -n foo apps/web/x.tsx")))
+
+    def test_write_only_forms_are_not_reads(self):
+        for cmd in ("cat a.txt > UI_STANDARD.md", "sed -i s/a/b/ UI_STANDARD.md", "echo x | tee UI_STANDARD.md"):
+            self.assertIn("1 of 1", self.ui_line(self.bash_then_edit(cmd)), cmd)
+
+    def test_a_read_after_an_and_and_counts(self):
+        self.assertIn("0 of 1", self.ui_line(self.bash_then_edit("cd /tmp && grep -c x ./UI_STANDARD.md")))
+
+    def test_the_output_says_it_is_a_heuristic(self):
+        self.assertIn("heuristic", self.bash_then_edit("ls"))
+
+    def test_the_usage_names_the_adr_scope(self):
+        out = run(TOOL, ["--help"]).stdout.decode()
+        self.assertIn("ADR", out)
 
 
 class TestHelp(Fixture):
