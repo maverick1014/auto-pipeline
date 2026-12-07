@@ -1,6 +1,6 @@
 {
  "current": 2,
- "checked_tasks": 432,
+ "checked_tasks": 442,
  "versions": [
   {
    "version": 1,
@@ -230,6 +230,16 @@
   {
    "date": "2026-12-07",
    "tasks": 432,
+   "new": 10,
+   "current": 2,
+   "current_error": 11.0,
+   "new_error": 11.0,
+   "kept": 2,
+   "basis": "backtest"
+  },
+  {
+   "date": "2026-12-07",
+   "tasks": 442,
    "new": 10,
    "current": 2,
    "current_error": 11.0,
@@ -1303,6 +1313,19 @@
    "end_spread": 1.24,
    "p85": 84,
    "live_small": 16,
+   "live_big": 55
+  },
+  {
+   "date": "2026-12-07",
+   "tasks": 442,
+   "n": 432,
+   "winner": "fit",
+   "work_bias": -0.15,
+   "work_spread": 1.14,
+   "end_bias": 0.15,
+   "end_spread": 1.24,
+   "p85": 84,
+   "live_small": 15,
    "live_big": 55
   }
  ],
