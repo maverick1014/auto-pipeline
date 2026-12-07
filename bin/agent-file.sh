@@ -1581,7 +1581,7 @@ todo_drop() {
   echo "todo dropped: $1"
 }
 design_run() {
-  local sub="${1:-}" name="${2:-}" reason="${3:-}" line top sha branch
+  local sub="${1:-}" name="${2:-}" reason="${3:-}" line top sha branch cur here want
   case "$sub" in done|cancel) ;; *) refuse "design: usage: design done|cancel <task> [<reason>]";; esac
   [ -n "$name" ] || refuse "design $sub: needs a todo name"
   if [ "$sub" = done ]; then
@@ -1596,15 +1596,23 @@ design_run() {
   printf '%s\n' "$line" | awk -F' \\| ' '{ for (i = 4; i <= NF; i++) if ($i == "design") f = 1 } END { exit !f }' \
     || refuse "design $sub: $name has no design field (todo add ... --design)"
   if [ "$sub" = cancel ]; then
+    name_bad "$name" && refuse "design cancel: $name is not a task name"
     top="$STATE_DIR"
     git -C "$top" rev-parse --git-dir >/dev/null 2>&1 || refuse "design cancel: $top is not a git worktree"
     [ "$(git -C "$top" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$(git -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] \
       || refuse "design cancel: $top is the main checkout; run it in the task's worktree (its own branch)"
     git -C "$top" symbolic-ref -q HEAD >/dev/null 2>&1 || refuse "design cancel: HEAD is detached in $top; run it on the task's branch in its worktree"
+    cur=$(git -C "$top" symbolic-ref -q --short HEAD)
+    here=$(cd "$top" && pwd -P)
+    want=$(printf '%s\n' "$line" | awk -F' \\| ' '{ for (i = 4; i <= NF; i++) if ($i ~ /^on [^ ]+ /) { sub(/^on [^ ]+ /, "", $i); print $i; exit } }')
+    [ -z "$want" ] || want=$(cd "$want" 2>/dev/null && pwd -P || printf '%s' "$want")
+    [ "$cur" = "$name" ] || [ "$want" = "$here" ] \
+      || refuse "design cancel: $top is on branch $cur, not the task's own ($name${want:+, worktree $want}); run it in $name's worktree"
     [ ! -d "$top/design/$name" ] || git -C "$top" add -f -- "design/$name/" >/dev/null 2>&1 || true
-    git -C "$top" add -- "mock/$name-"* >/dev/null 2>&1 || true
+    git -C "$top" add -- "mock/$name-*" >/dev/null 2>&1 || true
     if ! git -C "$top" diff --cached --quiet -- "design/$name" "mock/$name-*" 2>/dev/null; then
-      git -C "$top" commit -q -m "design cancelled: $name" -- "design/$name" "mock/$name-*" >/dev/null 2>&1 \
+      git -C "$top" diff --cached --name-only -z -- "design/$name" "mock/$name-*" \
+        | git -C "$top" commit -q -m "design cancelled: $name" --pathspec-from-file=- --pathspec-file-nul >/dev/null 2>&1 \
         || refuse "design cancel: the commit failed"
     fi
     sha=$(git -C "$top" rev-parse --short=12 HEAD 2>/dev/null) || refuse "design cancel: no commit to name"
