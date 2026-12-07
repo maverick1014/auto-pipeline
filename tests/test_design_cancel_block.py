@@ -12,6 +12,8 @@ h  the watch treats DESIGN CANCELLED as a signal
 """
 
 import os
+import shutil
+import stat
 import subprocess
 import sys
 import unittest
@@ -205,9 +207,32 @@ class TestDesignCancel(CancelCase):
         self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
         self.drafts()
         sub = os.path.join(self.work, "sub")
-        os.makedirs(sub)
+        os.makedirs(os.path.join(sub, "mock"))      # a look-alike under the cwd: an unquoted glob would expand to it
+        with open(os.path.join(sub, "mock", "dl-other.html"), "w") as fh:
+            fh.write("other\n")
         self.af("design", "cancel", "dl", "no", cwd=sub)
         self.assertIn("mock/dl-mock.html", self.git("show", "--name-only", "--format=", "HEAD").split())
+
+    def test_p_an_empty_staged_list_commits_nothing_else(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        self.drafts()
+        with open(os.path.join(self.work, "other.txt"), "w") as fh:
+            fh.write("unrelated\n")
+        self.git("add", "other.txt")
+        stubs = os.path.join(self.repo.base, "gitstub")
+        os.makedirs(stubs)
+        stub = os.path.join(stubs, "git")
+        with open(stub, "w") as fh:     # `diff --name-only` prints nothing (a race), the rest is the real git
+            fh.write('#!/bin/bash\ncase " $* " in *" diff "*" --name-only "*) exit 0;; esac\nexec %s "$@"\n' % shutil.which("git"))
+        os.chmod(stub, os.stat(stub).st_mode | stat.S_IXUSR)
+        head, todo = self.git("rev-parse", "HEAD"), self.repo.read("agent_todo.txt")
+        result = self.repo.run("agent-file.sh", "design", "cancel", "dl", "no", cwd=self.work,
+                               env={"AGENT_FAKE_NOW": tb.NOW, "AGENT_FAKE_HOST": tb.HOST,
+                                    "PATH": stubs + os.pathsep + os.environ["PATH"]})
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("ls-tree", "-r", "--name-only", "HEAD").count("other.txt"), 0)
+        self.assertEqual(self.repo.read("agent_todo.txt"), todo)
 
     def test_o_a_bad_name_is_refused_before_any_git_add(self):
         with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
