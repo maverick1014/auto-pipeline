@@ -1,0 +1,184 @@
+"""design-cancel-block: `agent-file.sh design cancel` and `agent-file.sh state block`.
+
+a  design cancel on a design line: one commit with design/<task>/x.md and mock/<task>-mock.html, the DESIGN CANCELLED
+   line, the todo line moved to agent_completed.txt as dropped with the reason
+b  no design field: refused, no file or git change
+c  nothing to stage: no commit, sha = HEAD, still the line and the drop
+d  push fails (no remote): one line, exit 0, the commit stays
+e  state block of 3 lines: 3 lines + one blank line, the date on the first only
+f  empty stdin: refused
+g  a line starting with "CHECK ": refused, file unchanged
+h  the watch treats DESIGN CANCELLED as a signal
+"""
+
+import os
+import subprocess
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import test_agent_board as tb  # noqa: E402
+import test_agent_watch as tw  # noqa: E402
+from scripthelp import ROOT  # noqa: E402
+
+
+def read(*parts):
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as fh:
+        return fh.read()
+
+
+class CancelCase(tb.BoardCase):
+    lang = "en"
+
+    def git(self, *args):
+        out = subprocess.run(["git", "-C", self.repo.dir] + list(args), capture_output=True, text=True)
+        return out.stdout.strip()
+
+    def setUp(self):
+        super().setUp()
+        path = os.path.join(self.repo.dir, ".git", "info", "exclude")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as fh:
+            fh.write("design/\nagent_*.txt\n")
+
+    def drafts(self, task="dl"):
+        os.makedirs(os.path.join(self.repo.dir, "design", task))
+        os.makedirs(os.path.join(self.repo.dir, "mock"), exist_ok=True)
+        with open(os.path.join(self.repo.dir, "design", task, "x.md"), "w") as fh:
+            fh.write("draft\n")
+        with open(os.path.join(self.repo.dir, "mock", task + "-mock.html"), "w") as fh:
+            fh.write("<html></html>\n")
+
+    def completed(self):
+        return self.repo.read("agent_completed.txt") or ""
+
+
+class TestDesignCancel(CancelCase):
+    def test_a_commit_state_line_and_drop(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        self.drafts()
+        before = self.git("rev-parse", "HEAD")
+        self.af("design", "cancel", "dl", "owner said no")
+        files = self.git("show", "--name-only", "--format=%s", "HEAD").splitlines()
+        self.assertEqual(files[0], "design cancelled: dl")
+        self.assertEqual(sorted(files[1:]), ["design/dl/x.md", "mock/dl-mock.html"])
+        self.assertNotEqual(self.git("rev-parse", "HEAD"), before)
+        sha = self.git("rev-parse", "--short=12", "HEAD")
+        self.assertRegex(self.state_text(), r"DESIGN CANCELLED dl at %s: owner said no \| " % sha)
+        self.assertIsNone(self.todo_line("dl"))
+        done = [l for l in self.completed().splitlines() if " | dl | " in l][0]
+        self.assertIn("dropped: design cancelled: owner said no; drafts ", done)
+        self.assertIn("@" + sha, done)
+
+    def test_b_no_design_field_is_refused_and_nothing_changes(self):
+        self.af("todo", "add", "dl", "big", "a plain task", "40")
+        self.drafts()
+        before, todo = self.git("rev-parse", "HEAD"), self.repo.read("agent_todo.txt")
+        state, status = self.state_text(), self.git("status", "--short")
+        result = self.af("design", "cancel", "dl", "no", ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.git("rev-parse", "HEAD"), before)
+        self.assertEqual(self.repo.read("agent_todo.txt"), todo)
+        self.assertEqual(self.state_text(), state)
+        self.assertEqual(self.git("status", "--short"), status)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+        self.assertNotIn("dl", self.completed())
+
+    def test_c_nothing_to_stage_no_commit_but_line_and_drop(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        head = self.git("rev-parse", "HEAD")
+        self.af("design", "cancel", "dl", "changed his mind")
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertIn("DESIGN CANCELLED dl at %s: changed his mind" % head[:12], self.state_text())
+        self.assertIsNone(self.todo_line("dl"))
+        self.assertIn("dropped: design cancelled: changed his mind", self.completed())
+
+    def test_d_push_failure_is_one_line_and_the_commit_stays(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        self.drafts()
+        result = self.af("design", "cancel", "dl", "no")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "design cancelled: dl")
+        pushes = [l for l in (result.stdout + result.stderr).splitlines() if "push" in l.lower()]
+        self.assertEqual(len(pushes), 1, pushes)
+        self.assertIsNone(self.todo_line("dl"))
+
+    def test_usage_names_cancel(self):
+        result = self.af("design", "nope", ok=False)
+        self.assertIn("design done|cancel", result.stderr + result.stdout)
+
+    def test_a_reason_is_needed(self):
+        self.af("todo", "add", "dl", "big", "a design task", "40", "--design")
+        result = self.af("design", "cancel", "dl", ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIsNotNone(self.todo_line("dl"))
+
+
+class TestStateBlock(CancelCase):
+    NOW_TAG = "2026-11-20 12:00"
+
+    def block(self, text, ok=True):
+        result = self.repo.run("agent-file.sh", "state", "block", stdin=text, env={"AGENT_FAKE_NOW": self.NOW_TAG})
+        if ok:
+            self.assertOk(result)
+        return result
+
+    def test_e_three_lines_one_blank_line_date_on_the_first(self):
+        self.block("=== REPORT x\n  line two\n  line three\n")
+        self.assertEqual(self.state_text(), "=== REPORT x | %s\n  line two\n  line three\n\n" % self.NOW_TAG)
+
+    def test_e_two_blocks_are_separated_by_one_blank_line(self):
+        self.block("a\nb\n")
+        self.block("c\n")
+        self.assertEqual(self.state_text(), "a | %s\nb\n\nc | %s\n\n" % (self.NOW_TAG, self.NOW_TAG))
+
+    def test_f_empty_stdin_is_refused(self):
+        for text in ("", "\n\n"):
+            result = self.block(text, ok=False)
+            self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.state_text(), "")
+
+    def test_g_a_check_line_is_refused_file_unchanged(self):
+        self.block("keep\n")
+        before = self.state_text()
+        result = self.block("fine\nCHECK dl BUILD: pass\n", ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.state_text(), before)
+
+    def test_a_blank_line_inside_is_refused(self):
+        result = self.block("a\n\nb\n", ok=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(self.state_text(), "")
+
+
+class TestWatchSignal(tw.WatchCase):
+    def test_h_a_design_cancelled_line_wakes_the_watch(self):
+        line = "DESIGN CANCELLED feat at abcdef123456: owner said no"
+        self.screens(self.moving())
+        self.append_on_read(2, line)
+        text = self.out(self.watch())
+        self.assertEqual(self.watch_line(text), "WATCH SIGNAL feat: " + line)
+
+    def test_h_the_watch_patterns_name_it(self):
+        self.assertIn("DESIGN CANCELLED", read("bin", "agent-watch.sh"))
+        self.assertIn("DESIGN CANCELLED", read("bin", "agent_watch.py"))
+
+
+class TestText(unittest.TestCase):
+    def test_principles_names_state_block(self):
+        line = [l for l in read("PRINCIPLES.md").splitlines() if l.startswith("- A state line:")][0]
+        self.assertIn("agent-file.sh state block", line)
+
+    def test_design_lane_skill_has_the_cancel_step(self):
+        self.assertIn('design cancel "<task>"', read("skills", "design-lane", "SKILL.md"))
+
+    def test_dispatch_2c_handles_design_cancelled(self):
+        c = [l for l in read("skills", "dispatch", "SKILL.md").splitlines() if l.startswith("2c. ")][0]
+        self.assertIn("DESIGN CANCELLED", c)
+
+
+if __name__ == "__main__":
+    unittest.main()
