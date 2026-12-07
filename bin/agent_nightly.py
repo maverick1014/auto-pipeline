@@ -1973,6 +1973,17 @@ def rerun_test_file(path):
     return not ("setup" in parts[-1].lower() or any(p in ("__mocks__", "__snapshots__", "fixtures") for p in parts[:-1]))
 
 
+DOC_EXT = (".md", ".markdown", ".rst", ".adoc")       # not .txt: requirements.txt, CMakeLists.txt, test data
+NOT_DOC_DIRS = ("tests", "test", "__tests__", "spec", "fixtures", "__fixtures__", "__snapshots__", "__mocks__",
+                "testdata", "test_data")
+
+
+def rerun_doc(path):
+    """A document for the re-run: a markdown-like file outside every test data folder (e2e stays: QA plans live there)."""
+    import agent_level
+    return agent_level.ext_of(path) in DOC_EXT and not any(p in NOT_DOC_DIRS for p in path.split("/")[:-1])
+
+
 def grep_tip(root, tip, patterns):
     """The files at TIP that hold any of the plain PATTERNS (git grep -l -F, one call), or None on a git failure."""
     args = ["grep", "-l", "-z", "-I", "-F"]
@@ -2097,7 +2108,7 @@ def rerun_plan(root, rec, tip):
     for status, path in diff:
         if path == PLUGIN_JSON and status == "M" and version_only(root, base, tip):
             continue
-        if agent_level.ext_of(path) in agent_level.TEXT_EXT:      # a document is never code (owner rule 2026-12-07)
+        if rerun_doc(path):                    # a document is never code (owner rule 2026-12-07)
             if agent_level.first_glob(conf_globs, path) is not None:
                 return None, "%s is a test config file (test_config)" % path
             docs.append(path)
@@ -2132,7 +2143,7 @@ def rerun_plan(root, rec, tip):
     if last != base:
         since = name_status(root, last, tip)
         fresh = [p for s_, p in (since or []) if s_ in ("A", "M") and rerun_test_file(p)]
-        fresh_docs = [p for s_, p in (since or []) if agent_level.ext_of(p) in agent_level.TEXT_EXT]
+        fresh_docs = [p for s_, p in (since or []) if rerun_doc(p)]
         fresh_readers = doc_readers([p for p in fresh_docs if p in docs])
         if fresh_readers is None:
             return None, "git could not search the tip for the test files that read a changed document"
@@ -2245,7 +2256,7 @@ def start_fix(root, st):
     except Exception:
         got = None
     if got:
-        return "run %s/agent-nightly.sh --rerun (only test files changed since the red full run on %s)" % (
+        return "run %s/agent-nightly.sh --rerun (only test files and documents changed since the red full run on %s)" % (
             HERE, got["base"][:7])
     return "run %s/agent-nightly.sh --start" % HERE
 
