@@ -108,3 +108,64 @@ class SessionEndRemovesMode(ScriptCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(os.path.exists(os.path.join(gd, "agent_mode_se-1")))
         self.assertTrue(os.path.exists(os.path.join(gd, "agent_mode_se-2")))
+
+
+class GuardRecordsMode(ScriptCase):
+    """The SessionStart stdin has no permission_mode in practice; the PreToolUse hook (agent-guard.sh) does."""
+    script = "agent-guard.sh"
+
+    def payload(self, mode="auto", sid="gd-1", command="true"):
+        d = {"hook_event_name": "PreToolUse", "session_id": sid, "tool_name": "Bash",
+             "tool_input": {"command": command}}
+        if mode is not None:
+            d["permission_mode"] = mode
+        return json.dumps(d)
+
+    def guard(self, **kw):
+        return self.repo.run("agent-guard.sh", stdin=self.payload(**kw))
+
+    def path(self, sid="gd-1"):
+        return os.path.join(self.repo.path(".git"), "agent_mode_%s" % sid)
+
+    def read(self, sid="gd-1"):
+        with open(self.path(sid)) as fh:
+            return fh.read().strip()
+
+    def test_k_writes_the_file(self):
+        r = self.guard()
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.read(), "auto")
+
+    def test_l_same_mode_not_rewritten(self):
+        self.guard()
+        os.utime(self.path(), (1000000000, 1000000000))
+        self.guard()
+        self.assertEqual(int(os.stat(self.path()).st_mtime), 1000000000)
+
+    def test_m_new_mode_rewritten(self):
+        self.guard(mode="auto")
+        r = self.guard(mode="default")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.read(), "default")
+
+    def test_n_no_mode_no_write_and_bad_sid(self):
+        r = self.guard(mode=None)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse(os.path.exists(self.path()))
+        self.guard(sid="a.b")
+        self.guard(sid="-x")
+        left = [n for n in os.listdir(self.repo.path(".git")) if n.startswith("agent_mode_")]
+        self.assertEqual(left, [])
+
+    def test_o_python_path_same(self):
+        # a Bash call that reaches the python part (orca terminal) records too, and decides as before
+        r = self.guard(command="orca terminal list --json")
+        self.assertIn(r.returncode, (0, 2))
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(self.read(), "auto")
+
+    def test_p_end_to_end(self):
+        self.repo.set_conf("permission_mode", "bypassPermissions")
+        self.guard(mode="auto", sid="e2e-1")
+        r = self.repo.run("agent-settings.sh", "pane-mode", env={"CLAUDE_CODE_SESSION_ID": "e2e-1"})
+        self.assertEqual(r.stdout.strip(), "auto")
