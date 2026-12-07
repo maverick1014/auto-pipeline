@@ -27,10 +27,10 @@ Never create an empty doc: create one only when its first real content exists. T
 
 Run 1-4 by default. Check 5 only on request.
 
-1. **Static lint**: `${CLAUDE_PLUGIN_ROOT}/bin/agent-rules-lint.sh` (`--json` for JSON). Flags: CLAUDE.md over 200 lines, pointer to a missing file, AGENTS.md as a second copy, empty doc, stale backticked path, same rule sentence in two docs, ADR marked superseded, a must-always rule in prose only (hint).
+1. **Static lint**: `${CLAUDE_PLUGIN_ROOT}/bin/agent-rules-lint.sh` (`--json` for JSON, `--hints` to add the hint lines). The doc set is the repo fact `rule_docs` when set. Flags: CLAUDE.md over 200 lines, pointer to a missing file, AGENTS.md as a second copy, empty doc, stale backticked path, same rule sentence in two docs, ADR marked superseded, a must-always rule in prose only (hint, only with `--hints`). Agent files under `agents/` may share a line.
 2. **Load map**: `${CLAUDE_PLUGIN_ROOT}/bin/agent-rules-sessions.sh loads`. Each rule doc with its load count and reasons, and the docs never loaded.
 3. **Transcript audit**: `${CLAUDE_PLUGIN_ROOT}/bin/agent-rules-sessions.sh sessions [--last N]`. Per pointer doc with a scope, the sessions that edited in that scope before the doc was read or loaded. Say in the report: reading a doc is not obeying it.
-4. **Diff audit**: first `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "repo-rules-audit" small "<one line>" <est>` (the board guard refuses a launch with no open todo line); launch the plugin `reviewer` agent with the description `repo-rules-audit Review`, fresh context, on the last N commits (default 20) against the rule docs; at the end `todo done "repo-rules-audit"` (or `todo drop "repo-rules-audit" "<reason>"`). It reports rule breaks only, each with file:line and the rule broken, never style. A repo with `UI_STANDARD.md` gets its UI diffs checked against it.
+4. **Diff audit**: first `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "repo-rules-audit" small "<one line>" <est>` (the board guard refuses a launch with no open todo line); launch the plugin `reviewer` agent with the description `repo-rules-audit Review`, fresh context, on the last N commits (default 20) against the rule docs; at the end `todo drop "repo-rules-audit" "audit run"`, never `todo done`, so the estimator does not learn from an audit. The order to the reviewer says "audit". It reports rule breaks only, each with file:line and the rule broken, never style. A repo with a UI standard doc (the repo fact `ui_standard`, default `UI_STANDARD.md`) gets its UI diffs checked against it.
 5. **Golden task** (on request only): a fresh agent does one small real task; grade the result against the rules. No script.
 
 A script missing or failing: say so in the findings, go on with the other checks.
@@ -46,4 +46,4 @@ A script missing or failing: say so in the findings, go on with the other checks
 ## Privacy
 
 - Transcripts and load logs never leave the machine.
-- Reports hold counts and repo-relative paths only: no prompt text, no user names, no home paths.
+- Reports hold counts, short session ids and repo-relative paths only: no prompt text, no user names, no home paths.

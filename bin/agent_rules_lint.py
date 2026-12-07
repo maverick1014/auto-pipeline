@@ -1,19 +1,23 @@
 """Static lint of a repo's rule docs (requirements/repo-rules.md, Checks item 1).
 
-usage: agent-rules-lint.sh [--root <dir>] [--json]
+usage: agent-rules-lint.sh [--root <dir>] [--json] [--hints]
 
 Scans CLAUDE.md, AGENTS.md, ARCHITECTURE.md, UI_STANDARD.md, CODING_STANDARDS.md,
-GLOSSARY.md, docs/adr/*.md, .claude/rules/*.md and nested */CLAUDE.md. One line per
-finding, `<file>[:line]: <finding>`, repo-relative paths only. A `hint:` line never
+GLOSSARY.md, docs/adr/*.md, .claude/rules/*.md and nested */CLAUDE.md, or exactly the globs of the repo fact `rule_docs` when set. One line per
+finding, `<file>[:line]: <finding>`, repo-relative paths only. A `hint:` line shows only with --hints and never
 changes the exit code. Exit 0 no findings, 1 findings, 2 usage.
 """
+import glob
 import json
 import os
 import re
 import subprocess
 import sys
 
-USAGE = "usage: agent-rules-lint.sh [--root <dir>] [--json]"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agent_conf  # noqa: E402
+
+USAGE = "usage: agent-rules-lint.sh [--root <dir>] [--json] [--hints]"
 ROOT_DOCS = ["CLAUDE.md", "AGENTS.md", "ARCHITECTURE.md", "UI_STANDARD.md", "CODING_STANDARDS.md", "GLOSSARY.md"]
 SKIP_DIRS = {"node_modules", ".git", "build", "dist", "vendor", "target", "out", ".next", "worktrees", "__pycache__", ".venv", "venv"}
 # first path segments that are build output or scratch: a path under them may be generated, so never "stale"
@@ -29,7 +33,40 @@ TICK = re.compile(r"`([^`\n]+)`")
 PLAIN_PATH = re.compile(r"^[A-Za-z0-9_.@\-/]+$")
 
 
+def conf_facts(root):
+    """The repo facts of agent_repo.conf, read through agent_conf (spaces around the key, last line wins)."""
+    try:
+        return agent_conf.repo_conf(root)[0]
+    except Exception:
+        return {}
+
+
+def expand_docs(root, globs):
+    """Repo-relative files matching the globs, in glob order, no repeats."""
+    out, seen = [], set()
+    for g in globs:
+        for p in sorted(glob.glob(os.path.join(glob.escape(root), g), recursive=True)):
+            if os.path.isfile(p) or os.path.islink(p):
+                rel = os.path.relpath(p, root).replace(os.sep, "/")
+                if rel not in seen:
+                    seen.add(rel)
+                    out.append(rel)
+    return out
+
+
+def rule_doc_globs(root):
+    """The repo fact rule_docs as a list; [] = the default set."""
+    return [g.strip() for g in conf_facts(root).get("rule_docs", "").split(",") if g.strip()]
+
+
+def under_agents(doc):
+    return "agents" in doc.split("/")[:-1]
+
+
 def find_docs(root):
+    globs = rule_doc_globs(root)
+    if globs:
+        return expand_docs(root, globs)
     found = [n for n in ROOT_DOCS if os.path.lexists(os.path.join(root, n))]
     for sub in ("docs/adr", ".claude/rules"):
         d = os.path.join(root, sub)
@@ -239,7 +276,7 @@ def lint(root):
                 prev = seen_sent.get(n)
                 if prev is None:
                     seen_sent[n] = (doc, i)
-                elif prev[0] != doc:
+                elif prev[0] != doc and not (under_agents(prev[0]) and under_agents(doc)):
                     add(doc, i, "said-twice", "said twice (also in %s:%d)" % prev)
             if words >= 4 and RULE_WORD.search(s) and not ENFORCER.search(s):
                 add(doc, i, "hint", "must-always rule in prose only, no hook, lint, test or CI named: " + s.strip()[:100])
@@ -258,17 +295,20 @@ def render(f):
 
 
 def main(argv):
-    root, as_json, i = ".", False, 0
+    root, as_json, hints, i = ".", False, False, 0
     while i < len(argv):
         a = argv[i]
         if a in ("-h", "--help"):
             print(USAGE)
             print("Lints the rule docs of the repo at <dir> (default: the current directory).")
             print("Exit 0 no findings, 1 findings, 2 usage. A hint: line never changes the exit code.")
+            print("--hints adds the hint: lines (off by default).")
             print("--json prints the same findings as a JSON list of {file, line, kind, text}.")
             return 0
         if a == "--json":
             as_json = True
+        elif a == "--hints":
+            hints = True
         elif a == "--root" and i + 1 < len(argv):
             i += 1
             root = argv[i]
@@ -280,6 +320,8 @@ def main(argv):
         print(USAGE)
         return 2
     F = lint(os.path.abspath(root))
+    if not hints:
+        F = [f for f in F if f["kind"] != "hint"]
     if as_json:
         print(json.dumps(F, indent=2))
     else:
