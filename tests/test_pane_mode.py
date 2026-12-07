@@ -24,6 +24,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from scripthelp import ScriptCase
+import proccount as pc
 
 SID = "pm-sid-1"
 
@@ -278,6 +279,26 @@ class GuardModeEdges(ScriptCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         calls = self.repo.create_calls()
         self.assertEqual(len(calls), 1, calls)
+        command = calls[0][calls[0].index("--command") + 1]
+        self.assertIn("--permission-mode auto", command)
+        self.assertNotIn("bypassPermissions", command)
+
+    # pane-mode-speed: the cap in agent-resume.sh starts no agent-settings.sh (nor bash/python3 for it)
+    def test_resume_cap_starts_no_agent_settings_process(self):
+        path = self.repo.make_worktree("alpha")
+        self.repo.set_conf("permission_mode", "bypassPermissions")
+        with open(os.path.join(self.repo.path(".git"), "agent_mode_rs-2"), "w") as fh:
+            fh.write("auto\n")
+        self.repo.set_worktree_lines([(path, "alpha", "working")])
+        self.repo.set_panes([])
+        self.repo.stub_tool("pgrep", "#!/bin/bash\nexit 1\n")
+        log = pc.count_starts(self.repo)
+        pc.reset_starts(log)
+        r = self.repo.run("agent-resume.sh", env={"CLAUDE_CODE_SESSION_ID": "rs-2"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        starts = pc.read_starts(log)
+        self.assertEqual([s for s in starts if any("agent-settings" in a for a in s[1])], [], pc.summary(starts))
+        calls = self.repo.create_calls()
         command = calls[0][calls[0].index("--command") + 1]
         self.assertIn("--permission-mode auto", command)
         self.assertNotIn("bypassPermissions", command)
