@@ -42,7 +42,7 @@ R8 (branches, the net, release)
 - A repo with a release build runs it right after, so merged to production = published
 - RELEASE RUN: the full suite runs once on the working branch before such a publish (the batch run on that commit counts)
 - Release run failures: `agent-nightly.sh --failures` names, for each failing test, the merge that introduced it (it runs that test across the merges since the last green run)
-- A red full run whose fix changed only test files: `agent-nightly.sh --rerun` (failed + changed test files + guard tests, on the tip); green counts for the publish; any other changed file needs the full run
+- A red full run whose fix changed only test files and documents (`.md` etc.; owner 2026-12-07): `agent-nightly.sh --rerun` (failed + changed test files + guard tests + tests that read a changed document, on the tip); green counts for the publish; any other changed file, also a comment-only code change, needs the full run
 - `full_cmd` prints `FAIL: <repo-relative test file> [text]` per failing file (a re-run needs it); repo fact `related_not_run` = the text `related_cmd` prints for a file it did not run (re-run red)
 - A step that fails without naming files prints `FAIL: <step> exit <n>` (no file: full run); repo facts `rerun_cmd` (default related_cmd) and `scan_marks` (tests that scan the tree join the re-run)
 - The new fixer agent gets the test, the merge and that task's requirement, and labels each failure

@@ -140,3 +140,10 @@ Accepted limits (decided; the owner may veto): the re-run proves the failed and 
 ## Not in this task
 
 Which tests a task runs. The full run's command. Who may publish. A top-up after a green run.
+
+## Owner rule 2026-12-07 (documents never block the re-run)
+
+Owner (relayed from v4-plus, verified): "errr but them PROJECT_STATUS.md is just a change log. why it will block too. for those documenttion all no need to block ya". A merge there always updates PROJECT_STATUS.md and adds changelog/*.md, so the rerun could never start.
+- Point 2 changes: a changed, added or deleted document (`agent_level.TEXT_EXT`) no longer needs the full run, except one named in `test_config` (still refused). Code stays refused, also a comment-only change.
+- Planned files (f): every test file at the tip that names a changed document (its path, or its base name when the stem has 6 or more characters). "No test file changed" now also passes when such a reader exists; only documents and no reader: still refused.
+- `why`: "only test files and documentation changed since ... on R: <test files> (docs: <first 3> + n more)".

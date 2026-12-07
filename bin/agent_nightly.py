@@ -2093,9 +2093,14 @@ def rerun_plan(root, rec, tip):
         return None, "git could not list the changes since the red full run on %s" % base[:7]
     body = git(root, "show", "%s:agent_repo.conf" % tip)
     conf_globs = [g for g in agent_level.split_globs(",".join(conf_lines(body, "test_config"))) if g]
-    changed = []
+    changed, docs = [], []
     for status, path in diff:
         if path == PLUGIN_JSON and status == "M" and version_only(root, base, tip):
+            continue
+        if agent_level.ext_of(path) in agent_level.TEXT_EXT:      # a document is never code (owner rule 2026-12-07)
+            if agent_level.first_glob(conf_globs, path) is not None:
+                return None, "%s is a test config file (test_config)" % path
+            docs.append(path)
             continue
         if status not in ("A", "M"):
             return None, "%s is %s, not added or changed" % (path, {"D": "deleted", "R": "renamed", "T": "type-changed"}.get(status, "status " + status))
@@ -2106,11 +2111,32 @@ def rerun_plan(root, rec, tip):
         if not SAFE_PATH.fullmatch(path):
             return None, "%s has a character that is not safe in a command" % path
         changed.append(path)
-    fresh = changed
+    def doc_patterns(paths):
+        pats = []
+        for path in paths:
+            stem = os.path.splitext(os.path.basename(path))[0]
+            for pat in (path,) + ((os.path.basename(path),) if len(stem) >= 6 else ()):
+                if pat not in pats:
+                    pats.append(pat)
+        return pats
+
+    def doc_readers(paths):
+        """The test files at the tip that name one of the documents PATHS (path, or a long enough base name)."""
+        hits = grep_tip(root, tip, doc_patterns(paths)) if paths else []
+        return None if hits is None else [h for h in hits if agent_level.is_test_file(h)]
+
+    readers = doc_readers(docs)
+    if readers is None:
+        return None, "git could not search the tip for the test files that read a changed document"
+    fresh, fresh_readers = changed, readers
     if last != base:
         since = name_status(root, last, tip)
         fresh = [p for s_, p in (since or []) if s_ in ("A", "M") and rerun_test_file(p)]
-    if not fresh:
+        fresh_docs = [p for s_, p in (since or []) if agent_level.ext_of(p) in agent_level.TEXT_EXT]
+        fresh_readers = doc_readers([p for p in fresh_docs if p in docs])
+        if fresh_readers is None:
+            return None, "git could not search the tip for the test files that read a changed document"
+    if not fresh and not fresh_readers:
         return None, "no test file changed since the red run on %s" % last[:7]
     # 3. every failed entry maps to a test file at the tip
     def usable(rel):
@@ -2140,6 +2166,10 @@ def rerun_plan(root, rec, tip):
             failed_files.append(rel)
     # planned files: failed, changed, guard tests, test files that name a changed test file
     planned = set(failed_files) | set(changed)
+    for hit in readers:                         # a test that reads a changed document
+        if agent_level.first_glob(conf_globs, hit) is not None:
+            return None, "%s is a test config file (test_config)" % hit
+        planned.add(hit)
     for guard in [g.strip() for v in conf_lines(body, "guard_tests") for g in v.split(",") if g.strip()]:
         if at_commit(root, tip, guard):
             planned.add(guard)                  # quoted when the command is filled, never refused for its characters
@@ -2171,8 +2201,13 @@ def rerun_plan(root, rec, tip):
     if not related:
         return None, "related_cmd (or rerun_cmd) is not set in agent_repo.conf at the tip"
     shown = ", ".join(changed[:5]) + (" + %d more" % (len(changed) - 5) if len(changed) > 5 else "")
+    what = "only test files changed"
+    if docs:
+        what = "only test files and documentation changed"
+        note = "docs: " + ", ".join(docs[:3]) + (" + %d more" % (len(docs) - 3) if len(docs) > 3 else "")
+        shown = (shown + " (%s)" % note) if shown else "(%s)" % note
     extra = {"kind": "rerun", "base": base, "base_failed": base_failed, "base_finished": base_finished, "tests": planned,
-             "why": "only test files changed since the red full run on %s: %s" % (base[:7], shown)}
+             "why": "%s since the red full run on %s: %s" % (what, base[:7], shown)}
     return {"base": base, "tests": planned, "cmd": fill(related, planned, quote=True), "extra": extra,
             "not_run": ((conf_lines(body, "related_not_run") or [""])[-1])}, ""
 
