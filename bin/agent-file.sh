@@ -1863,6 +1863,11 @@ case "${1:-}:${2:-}" in
       checks=$(checks_py plan-add "$3" "$checks") || exit 1
       owner=user
     fi
+    # a design line that exists is never replaced: the replacement would lose designed, on <machine> and opened
+    if [ -n "$(first "$TODO" "$3")" ]; then
+      split_line "$(first "$TODO" "$3")"
+      if fld_re '^designed?$'; then refuse "todo add: $3 is an open design task ($FLD): its line stays; run todo where for the place, never todo add again"; fi
+    fi
     drop "$TODO" "$3"
     what="$5"
     [ -n "${6:-}" ] && what="$5 | est ${6}m"
