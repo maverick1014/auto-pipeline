@@ -12,7 +12,7 @@ Launch parallel work as `Agent` calls in one message. Never the Claude Code Work
 
 1. D1 `brief`: the brief from the main manager's words and the owner's quotes, plus the near-clone check: the closest existing module in this repo only (never another repo). One is close → the brief lists only the differences.
 2. D2 wave, ONE message, side by side:
-   - `mock`: a clickable HTML mock from a Claude-in-Chrome screenshot of the closest real page, desktop and phone width, in the repo's UI standard. Publish it as an Artifact page and show the owner at once; his comments go into the brief while the others work.
+   - `mock`: a clickable HTML mock from a Claude-in-Chrome screenshot of the closest real page, desktop and phone width (phone in an iframe, the window is not resized), in the repo's UI standard. You publish the mock file itself (Artifact tool, `file_path` = the mock), never a copy, and show the owner at once; a fix = edit the mock, publish the same path again. His comments go into the brief while the others work. He says no to the task itself on the mock → stop the running slots at once (TaskStop), start no more.
    - `examples`: user stories and examples (input -> expected result) that become the failing tests.
    - `domain`: only when the repo fills it and the task touches its area.
 3. D3 `architect`, after D2: schema, API, tradeoffs, and one shared response-type file path that front end and back end both import. Every flag of the brief has the same value in the schema.
