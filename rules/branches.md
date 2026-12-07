@@ -16,7 +16,7 @@ R8 (branches, the net, release)
 - The watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
 - The repo fact `nightly_auto` (agent_repo.conf): `on` (default) or `off` (no automatic nightly; `--start` and `--release-ok` unchanged)
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
-- A release also takes a green re-run on the tip, or the green run before clean merges of production
+- A release also takes a green re-run on the tip (after a sync of production: see the sync line below)
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
 - The connected machine is the person's setting "Load: Full run machine" (an Orca environment name); it is never written into a repo file
@@ -42,7 +42,7 @@ R8 (branches, the net, release)
 - A repo with a release build runs it right after, so merged to production = published
 - RELEASE RUN: the full suite runs once on the working branch before such a publish (the batch run on that commit counts)
 - Release run failures: `agent-nightly.sh --failures` names, for each failing test, the merge that introduced it (it runs that test across the merges since the last green run)
-- A red full run whose fix changed only test files: `agent-nightly.sh --rerun` (failed + changed test files + guard tests, on the tip); green counts for the publish; any other changed file needs the full run
+- A red full run whose fix changed only test files and documents: `agent-nightly.sh --rerun` (failed + changed + guard + doc-reading tests); green counts for the publish; any code change needs the full run
 - `full_cmd` prints `FAIL: <repo-relative test file> [text]` per failing file (a re-run needs it); repo fact `related_not_run` = the text `related_cmd` prints for a file it did not run (re-run red)
 - A step that fails without naming files prints `FAIL: <step> exit <n>` (no file: full run); repo facts `rerun_cmd` (default related_cmd) and `scan_marks` (tests that scan the tree join the re-run)
 - The new fixer agent gets the test, the merge and that task's requirement, and labels each failure

@@ -19,7 +19,7 @@ The report's TIME line keeps work and wait apart: est, actual (agent work only),
      - Close its pane (orca only): `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh close <terminal handle>`.
      - Remove the worktree: orca → `orca worktree rm --worktree path:<worktree path> --json`; plain → `git worktree remove <worktree path>`, then `git worktree prune`.
      - `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh worktree rm "<worktree path>"`.
-     - Keep the todo line open with the next steps and the time so far: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "<name>" big "<what>; next: <next steps>; branch <branch>; work so far <n>m, wait <n>m" <est_minutes>` (todo add replaces the line; never put " | " inside the text).
+     - Keep the todo line open with the next steps and the time so far: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "<name>" big "<what>; next: <next steps>; branch <branch>; work so far <n>m, wait <n>m" <est_minutes>` (todo add replaces the line; never put " | " inside the text). A design or designed line is refused by todo add: put the next steps into agent_state.txt only and leave the line as it is.
 3. Log the decision in your `agent_state.txt` (date, name, decision, why). Human away → decide by the requirement doc, add "owner not seen".
 
 ## C. Task manager or human-direct session: settle down
@@ -35,7 +35,7 @@ The report's TIME line keeps work and wait apart: est, actual (agent work only),
 2. Hold new dispatches. Collect every CLOSE CASE report, wait max 30 min each, then record it "no report".
 3. Apply part A to each report. Merge what passes with `/merge`.
 4. Close every pane and worktree left. Stop the crons you started: `CronList` then `CronDelete` each. Then `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh show` to check the agent files.
-5. Then ONE final table to the human: task · result · what changed · what is left · decisions taken for the human. Every task one row, nothing dropped.
+5. Then ONE final table to the human, every task one row (rules/close-case.md).
 6. Under the final table, ask the human in his language: clean this session for the next round, yes or no? No, or no answer: nothing changes.
 7. Yes → `${CLAUDE_PLUGIN_ROOT}/bin/agent-start.sh --clean "<open decision for the owner>" ...` (one argument per carry line). It checks first: LEFT RUNNING → stop it, run `--clean` again. Then do its NEXT line as your last action, nothing after it (orca: it types /clear into your own pane; plain, cloud: the human types /clear). Same lock, same name: you stay the main manager.
 8. The other choice, rare: the human types a line that makes this session stop being main manager; never run it yourself. Get the line with `${CLAUDE_PLUGIN_ROOT}/bin/agent-close-case.sh --release-line` (the hook script prints the path of the plugin installed now) and show it as printed.

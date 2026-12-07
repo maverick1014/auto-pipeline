@@ -394,7 +394,8 @@ def resolve_tm(ctx, target, env, skip=()):
         return recs[-1]["pane"]
     terms = [t for t in list_terminals(env, target.path) if t["handle"] not in skip]
     for t in terms:
-        if "Task Manager" in str(t.get("title") or ""):
+        title = str(t.get("title") or "")
+        if "Task Manager" in title or ("%s Design Helper" % target.name) in title:
             return t["handle"]
     claude = [t for t in terms if t.get("agentIdentity") == "claude"]
     if len(claude) == 1:

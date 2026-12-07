@@ -1,12 +1,12 @@
 # Map: scripts and commands
 Read when: you need which script, skill or command does a job. Rules: PRINCIPLES.md and rules/.
 
-Agent skills: `/auto-pipeline:dispatch` (route one task), `/auto-pipeline:merge` (a full-lane task: the reviewer and the check deputy where planned; then the merge deputy for both lanes), `/auto-pipeline:cloud-pack`, `/auto-pipeline:slim-test-case` (slim a repo's tests), `/auto-pipeline:slim-markdown`, `/auto-pipeline:design-plan`, `/auto-pipeline:design-slots` (the repo's own agent per design slot), `/auto-pipeline:design-lane` (the Design Helper's skill; agents `agents/design-<slot>.md`; `agent-file.sh design done`), `/auto-pipeline:teacher-teach-me`, `/auto-pipeline:store-release-play` (a signed Android bundle into Play Console) and `/auto-pipeline:store-release-ios` (an IPA to App Store Connect, up to submit). A second session in a repo becomes a task manager by itself (W10).
+Agent skills: `/auto-pipeline:dispatch` (route one task), `/auto-pipeline:merge` (a full-lane task: the reviewer and the check deputy where planned; then the merge deputy for both lanes), `/auto-pipeline:cloud-pack`, `/auto-pipeline:slim-test-case` (slim a repo's tests), `/auto-pipeline:slim-markdown`, `/auto-pipeline:design-plan`, `/auto-pipeline:design-slots` (the repo's own agent per design slot), `/auto-pipeline:design-lane` (the Design Helper's skill; agents `agents/design-<slot>.md`; `agent-file.sh design done`), `/auto-pipeline:repo-rules` (set up or audit a repo's rule docs; manual only), `/auto-pipeline:teacher-teach-me`, `/auto-pipeline:store-release-play` (a signed Android bundle into Play Console) and `/auto-pipeline:store-release-ios` (an IPA to App Store Connect, up to submit). A second session in a repo becomes a task manager by itself (W10).
 
 ```
 Scripts, not agents (cost no tokens):
   bin/agent-start.sh   RAM/CPU guard, prints the rules, 38-question quiz gate, main-manager lock
-  bin/agent-nightly.sh  the nightly run of all tests: gates nothing, records selection misses, --release-ok, --rerun (test-only fix after a red run); --release-ok also accepts clean merges of production since the green run
+  bin/agent-nightly.sh  the nightly run of all tests: gates nothing, records selection misses, --release-ok, --rerun (test-and-docs-only fix after a red run); --release-ok also accepts clean merges of production since the green run
   bin/agent-test-run.sh  every test run: reserves its measured memory, a monitor watches it (S3, S5)
   bin/agent-room.sh  the memory gate: check, reserve, release, list, relief, measure-pane
   bin/agent-level.sh   the blocks a diff triggers (R8): agent-level.sh check --base <ref>
@@ -27,6 +27,7 @@ Scripts, not agents (cost no tokens):
   bin/agent-city-hook.sh  hook that feeds the city; off costs a `test -f`, on appends one JSON line
   bin/agent-close-case.sh  UserPromptSubmit hook: tells a released or replaced main manager once
   bin/agent-design-slots.sh  `resolve` (the agent per design slot: repo, plugin default or none), `check`, `set <slot> <agent>`; the 5 slots are fixed, keys `design.<slot>` in agent_repo.conf
+  bin/agent-rules-lint.sh  static lint of a repo's rule docs (python helper bin/agent_rules_lint.py): `[--root <dir>] [--json]`; CLAUDE.md over 200 lines, missing pointer, second AGENTS.md copy, empty doc, stale path, said twice, superseded ADR, `hint:` lines for prose-only rules; exit 0 clean, 1 findings, 2 usage (requirements/repo-rules.md); also bin/agent-rules-sessions.sh  `loads` (rule docs: load count, reasons, `never loaded`) and `sessions [--last N]` (edits in scope before the scoped doc was read or loaded; counts only); the hook bin/agent-rules-loaded.sh (InstructionsLoaded) writes the log
   bin/agent-keyword.sh  UserPromptSubmit hook: a keyword in the prompt adds one line pointing to its skill or rule (E4)
   bin/agent-board-warn.sh  hook: a new or changed board warning into the main manager's context
   bin/agent_board.py     the todo board: one table of every open task, wait, owner to-do and parked question
