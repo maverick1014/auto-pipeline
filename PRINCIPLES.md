@@ -55,7 +55,7 @@ Before the flow: the main manager writes the requirement doc, the owner approves
 ## S8. Memory is the file
 - Memory is the file, not the chat. Brief, decisions, next step live in `agent_state.txt`. Re-read it before every step, write it after every step
 - First action of every agent: copy its brief into `agent_state.txt`
-- A state line: `agent-file.sh state add "<line>"` (it adds the date), never `echo >>`. A brief or report block: one append, then one blank line
+- A state line: `agent-file.sh state add "<line>"` (it adds the date), never `echo >>`. A brief or report block: `agent-file.sh state block` (stdin)
 - After a compaction the startup hook re-prints PRINCIPLES.md and `agent_state.txt`. No quiz then. Continue from the file, not from memory; then re-read the rules file of your current step
 - A rule or correction the owner gives → rule text, never only an auto memory (rules/files.md)
 

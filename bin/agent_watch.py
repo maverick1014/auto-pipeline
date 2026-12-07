@@ -30,7 +30,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-WAKE = re.compile(r"^(\[[^\]]*\] )?(DONE (PASS|FAIL)|DESIGN DONE|CLOSE CASE|QUESTION:|MOCK READY)")
+WAKE = re.compile(r"^(\[[^\]]*\] )?(DONE (PASS|FAIL)|DESIGN DONE|DESIGN CANCELLED|CLOSE CASE|QUESTION:|MOCK READY)")
 ANSWER = re.compile(r"^ *(\[[^\]]*\] +)?(ANSWER:|ACK\b|[mM]ock yes\b)")
 OPEN_WAKE = re.compile(r"^(\[[^\]]*\] )?(MOCK READY|QUESTION:)")
 TELL_LINE = re.compile(r"^TELL [0-9a-f]{8} ")
