@@ -203,11 +203,11 @@ class Examples(LintCase):
     def test_hint_does_not_change_exit(self):
         self.clean()
         self.write("CLAUDE.md", CLEAN_CLAUDE + "You must always format the code by hand.\nNever push without the lint hook.\n")
-        r = self.lint()
+        r = self.lint("--hints")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("hint: CLAUDE.md:5:", r.stdout)
         self.assertNotIn("CLAUDE.md:6", r.stdout)
-        js = json.loads(self.lint("--json").stdout)
+        js = json.loads(self.lint("--json", "--hints").stdout)
         self.assertEqual([d["kind"] for d in js], ["hint"])
 
     def test_root_option_and_usage(self):
@@ -231,6 +231,55 @@ class Examples(LintCase):
             self.assertNotIn(self.dir, out)
             self.assertNotIn(os.path.expanduser("~"), out)
             self.assertNotIn("/private/", out)
+
+
+class Tune(LintCase):
+    """repo-rules-tune: rule_docs, hints only with --hints, agent files may share a line."""
+
+    RULE = "Every handler must validate its input before it touches the database."
+
+    def test_d_rule_docs_set_scans_only_those_files(self):
+        self.clean()
+        self.write("CLAUDE.md", CLEAN_CLAUDE + "The entry is `src/old.ts`.\n")
+        self.write("ARCHITECTURE.md", CLEAN_ARCH + "The entry is `src/older.ts`.\n")
+        self.write("rules/a.md", "# A\n\nThe entry is `src/oldest.ts`.\n")
+        self.write("agent_repo.conf", "version=1\nrule_docs = rules/*.md\n")
+        out = self.lint().stdout
+        self.assertIn("rules/a.md:3: stale path: src/oldest.ts", out)
+        self.assertNotIn("CLAUDE.md", out)
+        self.assertNotIn("ARCHITECTURE.md", out)
+
+    def test_d2_rule_docs_empty_uses_the_default_set(self):
+        self.clean()
+        self.write("CLAUDE.md", CLEAN_CLAUDE + "The entry is `src/old.ts`.\n")
+        self.write("agent_repo.conf", "version=1\nrule_docs=\n")
+        self.assertIn("CLAUDE.md:5: stale path: src/old.ts", self.lint().stdout)
+
+    def test_f_no_hint_line_without_hints_flag(self):
+        self.clean()
+        self.write("CLAUDE.md", CLEAN_CLAUDE + "You must always format the code by hand.\n")
+        r = self.lint()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(json.loads(self.lint("--json").stdout), [])
+        r = self.lint("--hints")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("hint: CLAUDE.md:5:", r.stdout)
+        self.assertEqual([d["kind"] for d in json.loads(self.lint("--json", "--hints").stdout)], ["hint"])
+
+    def test_g_a_shared_line_in_two_agent_files_is_fine(self):
+        self.clean()
+        self.write("agents/a.md", "# A\n\n" + self.RULE + "\n")
+        self.write("agents/b.md", "# B\n\n" + self.RULE + "\n")
+        self.write(".claude/agents/c.md", "# C\n\n" + self.RULE + "\n")
+        self.write("agent_repo.conf", "version=1\nrule_docs=agents/*.md,.claude/agents/*.md\n")
+        self.assertNotIn("said twice", self.lint().stdout)
+
+    def test_g2_a_pair_in_different_folders_is_still_said_twice(self):
+        self.clean()
+        self.write("agents/a.md", "# A\n\n" + self.RULE + "\n")
+        self.write("rules/b.md", "# B\n\n" + self.RULE + "\n")
+        self.write("agent_repo.conf", "version=1\nrule_docs=agents/*.md,rules/*.md\n")
+        self.assertIn("said twice", self.lint().stdout)
 
 
 if __name__ == "__main__":

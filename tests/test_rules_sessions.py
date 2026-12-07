@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -346,6 +347,113 @@ class TestSessions(Fixture):
         self.assertIn("e5e5e5e5", line)
         self.assertNotIn("f6f6f6f6", line)
         self.assertNotIn("0002-none", "\n".join(l for l in out.splitlines() if l.startswith("docs/adr/0002") and "1 of" in l))
+
+
+class TestTune(Fixture):
+    """repo-rules-tune: scope facts read through agent_conf, not-audited lines, the silent-hook warning."""
+
+    def audit(self):
+        r = run(TOOL, ["sessions", "--root", self.repo], env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.decode()
+
+    def edit_session(self):
+        self.transcript("a1a1a1a1-1", [("edit", "apps/web/x.tsx", "2026-12-01T09:05:00Z")])
+
+    def test_a_empty_ui_paths_says_not_audited(self):
+        self.write("agent_repo.conf", "version=1\nui_paths=\n")
+        self.write("UI_STANDARD.md", "# UI\n")
+        self.edit_session()
+        out = self.audit()
+        self.assertIn("UI_STANDARD.md: not audited (ui_paths is empty in agent_repo.conf)", out)
+        self.assertNotIn("0 of", out)
+
+    def test_a2_no_ui_paths_line_at_all_says_not_audited(self):
+        self.write("UI_STANDARD.md", "# UI\n")
+        self.edit_session()
+        out = self.audit()
+        self.assertIn("UI_STANDARD.md: not audited (ui_paths is empty in agent_repo.conf)", out)
+
+    def test_b_ui_paths_with_spaces_is_read(self):
+        self.write("agent_repo.conf", "version=1\nui_paths = apps/web/**\n")
+        self.write("UI_STANDARD.md", "# UI\n")
+        self.edit_session()
+        out = self.audit()
+        self.assertIn("UI_STANDARD.md: 1 of 1", out)
+        self.assertNotIn("not audited", out)
+
+    def test_b2_the_last_ui_paths_line_wins(self):
+        self.write("agent_repo.conf", "version=1\nui_paths=other/**\nui_paths = apps/web/**\n")
+        self.write("UI_STANDARD.md", "# UI\n")
+        self.edit_session()
+        self.assertIn("UI_STANDARD.md: 1 of 1", self.audit())
+
+    def test_c_an_adr_with_no_area_says_not_audited(self):
+        self.write("docs/adr/x.md", "# X\n\nNo area named.\n")
+        self.edit_session()
+        out = self.audit()
+        self.assertIn("docs/adr/x.md: not audited (no Area: path)", out)
+        self.assertNotIn("docs/adr/x.md: 0 of", out)
+
+    def test_e_ui_standard_names_the_ui_scope_doc(self):
+        self.write("agent_repo.conf", "version=1\nui_paths=apps/web/**\nui_standard=docs/UI_STANDARDS.md\n")
+        self.write("docs/UI_STANDARDS.md", "# UI\n")
+        self.edit_session()
+        out = self.audit()
+        self.assertIn("docs/UI_STANDARDS.md: 1 of 1", out)
+
+    def test_e2_ui_standard_set_but_default_file_ignored(self):
+        self.write("agent_repo.conf", "version=1\nui_paths=apps/web/**\nui_standard=docs/UI_STANDARDS.md\n")
+        self.write("UI_STANDARD.md", "# UI\n")
+        self.edit_session()
+        self.assertNotIn("UI_STANDARD.md: 1 of", self.audit().replace("docs/UI_STANDARDS.md", ""))
+
+    def test_d_loads_with_rule_docs_lists_only_those(self):
+        self.write("CLAUDE.md")
+        self.write("ARCHITECTURE.md")
+        self.write("rules/a.md")
+        self.write("agent_repo.conf", "version=1\nrule_docs=rules/*.md\n")
+        self.log_load("s1", "rules/a.md")
+        out = run(TOOL, ["loads", "--root", self.repo], env=self.env).stdout.decode()
+        self.assertIn("rules/a.md  1 load", out)
+        self.assertNotIn("CLAUDE.md", out)
+        self.assertNotIn("ARCHITECTURE.md", out)
+
+    WARN = "hook set but no load logged in 7 days: check the hook"
+
+    def hooks(self, root):
+        self.write(os.path.relpath(os.path.join(root, "hooks", "hooks.json"), self.repo),
+                   json.dumps({"hooks": {"InstructionsLoaded": [{"hooks": [{"type": "command", "command": "x"}]}]}}))
+
+    def loads(self, plugin):
+        env = dict(self.env, CLAUDE_PLUGIN_ROOT=plugin)
+        return run(TOOL, ["loads", "--root", self.repo], env=env).stdout.decode()
+
+    def test_h_old_log_and_hook_set_in_the_plugin_warns(self):
+        self.write("CLAUDE.md")
+        plugin = os.path.join(self.base, "plugin")
+        self.hooks(plugin)
+        self.log_load("s1", "CLAUDE.md", ts="2020-01-01T00:00:00Z")
+        out = self.loads(plugin)
+        self.assertEqual(out.splitlines().count(self.WARN), 1, out)
+
+    def test_h2_hook_set_in_this_repo_warns(self):
+        self.write("CLAUDE.md")
+        self.hooks(self.repo)
+        self.log_load("s1", "CLAUDE.md", ts="2020-01-01T00:00:00Z")
+        self.assertIn(self.WARN, self.loads(os.path.join(self.base, "nowhere")))
+
+    def test_h3_a_fresh_log_line_does_not_warn(self):
+        self.write("CLAUDE.md")
+        plugin = os.path.join(self.base, "plugin")
+        self.hooks(plugin)
+        self.log_load("s1", "CLAUDE.md", ts=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        self.assertNotIn(self.WARN, self.loads(plugin))
+
+    def test_h4_no_hook_entry_anywhere_does_not_warn(self):
+        self.write("CLAUDE.md")
+        self.log_load("s1", "CLAUDE.md", ts="2020-01-01T00:00:00Z")
+        self.assertNotIn(self.WARN, self.loads(os.path.join(self.base, "nowhere")))
 
 
 class TestBashReads(Fixture):

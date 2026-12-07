@@ -14,6 +14,7 @@ Privacy: reports hold counts, short session ids and repo-relative paths only. Ne
 user name, never a home path. Transcripts are read from $CLAUDE_CONFIG_DIR (else ~/.claude)/projects.
 """
 
+import calendar
 import fnmatch
 import json
 import os
@@ -21,6 +22,9 @@ import re
 import shlex
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agent_rules_lint  # noqa: E402
 
 LOG_NAME = "agent_instructions_loaded.log"
 LOG_KEEP = 5000          # lines kept
@@ -143,7 +147,15 @@ def read_log(gitdir):
 
 
 def rule_docs(root):
-    """Repo-relative rule docs that exist, in a stable order."""
+    """Repo-relative rule docs that exist: exactly the repo fact `rule_docs` when set, else the default set."""
+    globs = agent_rules_lint.rule_doc_globs(root)
+    if globs:
+        return agent_rules_lint.expand_docs(root, globs)
+    return default_rule_docs(root)
+
+
+def default_rule_docs(root):
+    """The default set, in a stable order."""
     found = [d for d in ROOT_DOCS if os.path.isfile(os.path.join(root, d))]
     for sub in ("docs/adr", ".claude/rules"):
         p = os.path.join(root, sub)
@@ -160,14 +172,14 @@ def rule_docs(root):
 
 
 def ui_globs(root):
-    try:
-        with open(os.path.join(root, "agent_repo.conf")) as fh:
-            for line in fh:
-                if line.startswith("ui_paths="):
-                    return [g.strip() for g in line[9:].strip().split(",") if g.strip()]
-    except OSError:
-        pass
-    return []
+    """ui_paths of agent_repo.conf, read the way the gate reads it (agent_conf: spaces around the key, last line wins)."""
+    v = agent_rules_lint.conf_facts(root).get("ui_paths", "")
+    return [g.strip() for g in v.split(",") if g.strip()]
+
+
+def ui_standard(root):
+    """The UI standard doc: the repo fact ui_standard, default UI_STANDARD.md."""
+    return agent_rules_lint.conf_facts(root).get("ui_standard", "").strip() or "UI_STANDARD.md"
 
 
 def adr_area(root, adr):
@@ -222,6 +234,34 @@ def resolve_root(root):
 
 # ------------------------------------------------------------------ loads
 
+SILENT_DAYS = 7
+
+
+def hook_set(plugin_root):
+    try:
+        with open(os.path.join(plugin_root, "hooks", "hooks.json"), encoding="utf-8") as fh:
+            h = json.load(fh).get("hooks")
+        return isinstance(h, dict) and bool(h.get("InstructionsLoaded"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def silent_hook_warning(root, entries):
+    """One line when hooks.json of the installed plugin or of this repo has InstructionsLoaded but no log line is
+    newer than 7 days; else ''."""
+    plugin = os.environ.get("CLAUDE_PLUGIN_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not (hook_set(plugin) or hook_set(root)):
+        return ""
+    limit = time.time() - SILENT_DAYS * 86400
+    for e in entries:
+        try:
+            if calendar.timegm(time.strptime(e["time"], "%Y-%m-%dT%H:%M:%SZ")) >= limit:
+                return ""
+        except ValueError:
+            continue
+    return "hook set but no load logged in %d days: check the hook" % SILENT_DAYS
+
+
 def cmd_loads(args):
     _, root_arg = parse_args(args)
     root, gitdir = resolve_root(root_arg)
@@ -229,12 +269,15 @@ def cmd_loads(args):
     if not entries:
         print("no load log yet: the InstructionsLoaded hook has not logged yet in this repo")
         return 0
+    warn = silent_hook_warning(root, entries)
     by_file = {}
     for e in entries:
         by_file.setdefault(e["file"], []).append(e)
     docs = rule_docs(root)
     if not docs:
         print("no rule docs in this repo")
+        if warn:
+            print(warn)
         return 0
     for d in docs:
         es = by_file.get(d)
@@ -247,6 +290,8 @@ def cmd_loads(args):
         text = ", ".join("%s %d" % (r, reasons[r]) for r in sorted(reasons))
         print("%s  %d load%s in %d session%s: %s" % (d, len(es), "" if len(es) == 1 else "s",
               len({e["sid"] for e in es}), "" if len({e["sid"] for e in es}) == 1 else "s", text))
+    if warn:
+        print(warn)
     return 0
 
 
@@ -420,16 +465,23 @@ def cmd_sessions(args):
         loads.setdefault((e["sid"], e["file"]), []).append(e["time"])
     uig = ui_globs(root)
     scopes = []     # (doc, label, scope test)
-    if os.path.isfile(os.path.join(root, "UI_STANDARD.md")):
-        scopes.append(("UI_STANDARD.md", "UI edit without the standard",
-                       lambda rel: any(glob_match(g, rel) for g in uig)))
+    notes = []      # (doc, why) a scoped doc that cannot be audited: one line, no "0 of N"
+    uidoc = ui_standard(root)
+    if os.path.isfile(os.path.join(root, uidoc)):
+        if uig:
+            scopes.append((uidoc, "UI edit without the standard",
+                           lambda rel: any(glob_match(g, rel) for g in uig)))
+        else:
+            notes.append((uidoc, "ui_paths is empty in agent_repo.conf"))
     if os.path.isfile(os.path.join(root, "ARCHITECTURE.md")):
         scopes.append(("ARCHITECTURE.md", "code edit without the map", is_code))
-    for adr in sorted(d for d in rule_docs(root) if d.startswith("docs/adr/")):
+    for adr in sorted(d for d in default_rule_docs(root) if d.startswith("docs/adr/")):
         areas = adr_area(root, adr)
         if areas:
             scopes.append((adr, "ADR area edit without the ADR",
                            lambda rel, areas=areas: any(glob_match(g, rel) for g in areas)))
+        else:
+            notes.append((adr, "no Area: path"))
     print("sessions audited: %d (newest, max %d)" % (len(files), last))
     counts = {s[0]: [] for s in scopes}
     first_edit = {s[0]: {} for s in scopes}
@@ -462,8 +514,10 @@ def cmd_sessions(args):
         if shorts:
             line += ": " + ", ".join("%s (%s)" % (s, first_edit[doc][s]) for s in shorts)
         print(line)
-    if not scopes:
-        print("no scoped doc (UI_STANDARD.md, ARCHITECTURE.md) in this repo")
+    for doc, why in notes:
+        print("%s: not audited (%s)" % (doc, why))
+    if not scopes and not notes:
+        print("no scoped doc (%s, ARCHITECTURE.md) in this repo" % uidoc)
     print("read is not obeyed: check 4 grades the result")
     print("heuristic: a Bash cat/sed/head/tail/less/more/grep/egrep/rg/awk/bat/nl/wc/view naming a scoped doc counts as a read")
     return 0

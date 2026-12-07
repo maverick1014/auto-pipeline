@@ -470,13 +470,13 @@ def design_keys(project_root):
 
 REPO_V1_SINGLE = ("version", "production_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "nightly_auto", "api_paths", "ui_paths")
-REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths")
+                  "full_run_where", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard")
+REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard")
 
 
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
-    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), production_branch (optional; missing = the repo default branch)
+    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), rule_docs (globs; the doc set of repo-rules), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch)
     (the last value of a repeated key wins). "groups": [(module, command)] from group.<module>=, in file
     order. Old level3_paths and level4_paths are read as core paths (joined into core_paths). A bad glob
     list is left out with one warning. Never raises."""
@@ -503,7 +503,7 @@ def repo_conf(project_root):
     for key in REPO_V1_SINGLE + REPO_KEYS:
         if key not in values:
             continue
-        if key in ("core_paths", "api_paths", "ui_paths") or key in REPO_KEYS:   # one bad item never drops the others
+        if key in ("core_paths", "api_paths", "ui_paths", "rule_docs") or key in REPO_KEYS:   # one bad item never drops the others
             good, bad = _split_globs(values[key])
             for item, why in bad:
                 notes.append("SETTINGS: %s item '%s' in %s is not valid (%s), left out"
