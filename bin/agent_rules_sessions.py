@@ -18,6 +18,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import sys
 import time
 
@@ -28,6 +29,7 @@ EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 ROOT_DOCS = ("CLAUDE.md", "AGENTS.md", "ARCHITECTURE.md", "UI_STANDARD.md", "CODING_STANDARDS.md", "GLOSSARY.md")
 SKIP_DIRS = {".git", "node_modules", ".claude", "vendor", "dist", "build", ".venv", "venv", "__pycache__",
              ".next", "target", "Pods"}
+READ_CMDS = {"cat", "sed", "head", "tail", "less", "more", "grep", "egrep", "rg", "awk", "bat", "nl", "wc", "view"}
 CODE_EXT = {".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".sh", ".bash", ".zsh", ".go", ".rs", ".java",
             ".kt", ".swift", ".dart", ".rb", ".php", ".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".vue", ".svelte",
             ".css", ".scss", ".html", ".sql", ".m", ".mm", ".scala", ".lua", ".ex", ".exs"}
@@ -309,7 +311,59 @@ def session_rel(root, path):
     return m.group(1) if m else r
 
 
-def parse_session(root, path):
+def bash_reads(command, docs):
+    """Docs a Bash command reads (heuristic). A segment (split at | && || ;) is a read when its command is read-like
+    and an argument names the doc (repo path, absolute path or plain file name: same file name). A doc that is only
+    a redirect target (> >>), or in a sed -i, is not read; tee is not a read-like command."""
+    try:
+        lex = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        toks = list(lex)
+    except ValueError:
+        toks = command.split()
+    segs, cur = [], []
+    for t in toks:
+        if t and set(t) <= set("|&;"):
+            segs.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    segs.append(cur)
+    found = set()
+    for seg in segs:
+        i = 0
+        while i < len(seg) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", seg[i]):
+            i += 1       # leading VAR=value
+        if i >= len(seg) or os.path.basename(seg[i]) not in READ_CMDS:
+            continue
+        cmd, args = os.path.basename(seg[i]), seg[i + 1:]
+        if cmd == "sed" and any(a == "--in-place" or a.startswith("--in-place=") or
+                                (re.fullmatch(r"-[A-Za-z]*i.*", a)) for a in args if a.startswith("-")):
+            continue
+        targets, k = [], 0
+        while k < len(args):
+            a = args[k]
+            if a and a[0] in "<>" or re.match(r"\d[<>]", a):
+                body = a.lstrip("0123456789").lstrip("<>&")
+                if a.lstrip("0123456789")[0] == ">":
+                    k += 1 if body else 2      # a write target: not an argument that is read
+                    continue
+                if body:
+                    targets.append("<" + body)
+                    k += 1
+                    continue
+            targets.append(a)
+            k += 1
+        for a in targets:
+            if a.startswith("<"):
+                a = a[1:]
+            for d in docs:
+                if os.path.basename(a) == os.path.basename(d) and a not in ("", "-"):
+                    found.add(d)
+    return found
+
+
+def parse_session(root, path, docs=()):
     """{'events': [(kind, rel, ts)], 'cwd'}; kind is edit or read. Prompt text is never kept."""
     events = []
     try:
@@ -330,6 +384,10 @@ def parse_session(root, path):
                     if not isinstance(c, dict) or c.get("type") != "tool_use":
                         continue
                     inp = c.get("input")
+                    if c.get("name") == "Bash" and isinstance(inp, dict) and isinstance(inp.get("command"), str):
+                        for d in sorted(bash_reads(inp["command"], docs)):
+                            events.append(("read", d, ts))
+                        continue
                     fp = inp.get("file_path") if isinstance(inp, dict) else None
                     if c.get("name") == "NotebookEdit" and isinstance(inp, dict):
                         fp = inp.get("notebook_path")
@@ -378,7 +436,7 @@ def cmd_sessions(args):
     for p in files:
         sid = os.path.splitext(os.path.basename(p))[0]
         short = sid[:8]
-        events = parse_session(root, p)
+        events = parse_session(root, p, [sc[0] for sc in scopes])
         edits = [e for e in events if e[0] == "edit"]
         reads = [e for e in events if e[0] == "read"]
         sess_loads = sum(len(v) for (s, _f), v in loads.items() if s == sid)
@@ -407,6 +465,7 @@ def cmd_sessions(args):
     if not scopes:
         print("no scoped doc (UI_STANDARD.md, ARCHITECTURE.md) in this repo")
     print("read is not obeyed: check 4 grades the result")
+    print("heuristic: a Bash cat/sed/head/tail/less/more/grep/egrep/rg/awk/bat/nl/wc/view naming a scoped doc counts as a read")
     return 0
 
 
