@@ -9,7 +9,7 @@ agent-file.sh session-end <sid>
     "--dry-run" are refused), else refused (exit 1, one line on stderr, nothing removed).
     Removes, in the project's shared git dir, every file of that session:
         agent_started_<sid> agent_rules_<sid> agent_compact_<sid> agent_quiz_<sid> agent_stale_<sid>
-        agent_autoclear_<sid> agent_helper_task_<sid> agent_helper_title_<sid> agent_point_<sid>_<moment>
+        agent_autoclear_<sid> agent_mode_<sid> agent_helper_task_<sid> agent_helper_title_<sid> agent_point_<sid>_<moment>
     (<moment> has no "_": session abc never takes agent_point_abc_def_watch of session abc_def)
     and every human-direct line of agent_worktree.txt whose field "session <sid>" names it. Every other
     file and line stays as it was (byte for byte, in its order). Nothing found: exit 0.
