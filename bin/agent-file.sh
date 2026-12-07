@@ -1846,6 +1846,11 @@ case "${1:-}:${2:-}" in
     if [ -n "$guess" ] && [ -z "$why" ] && is_num "${6:-}" && [ "${#6}" -le 9 ] && [ $((10#$6)) -eq "$guess" ]; then
       refuse "todo add: est $((10#$6)) is the --guess; give the number the estimate printed, or --why \"<reason>\""
     fi
+    # a design line that exists is never replaced: the replacement would lose design/designed, on <machine> and opened
+    if [ -n "$(first "$TODO" "$3")" ]; then
+      split_line "$(first "$TODO" "$3")"
+      if fld_re '^design(ed)?$'; then refuse "todo add: $3 is an open design task ($FLD): its line stays; run todo where for the place, never todo add again"; fi
+    fi
     if [ "$target" = production ]; then   # the direct path is bound to the owner's words, verified at once (F1)
       flush_norm
       checks_py owner-words "$3" "$oquote" "$otime" "$omeans" "$oquestion" "$orelay" "$oleader" || exit 1
@@ -1862,11 +1867,6 @@ case "${1:-}:${2:-}" in
       flush_norm
       checks=$(checks_py plan-add "$3" "$checks") || exit 1
       owner=user
-    fi
-    # a design line that exists is never replaced: the replacement would lose designed, on <machine> and opened
-    if [ -n "$(first "$TODO" "$3")" ]; then
-      split_line "$(first "$TODO" "$3")"
-      if fld_re '^designed?$'; then refuse "todo add: $3 is an open design task ($FLD): its line stays; run todo where for the place, never todo add again"; fi
     fi
     drop "$TODO" "$3"
     what="$5"

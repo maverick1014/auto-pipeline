@@ -213,6 +213,33 @@ class TestHardening(tb.BoardCase):
         self.assertNotEqual(before, done)
 
 
+    def git_files(self):
+        out = {}
+        for n in ("agent_task_blocks.json", "agent_owner_claims.json", "agent_owner_words.json"):
+            path = os.path.join(self.repo.dir, ".git", n)
+            out[n] = open(path, "rb").read() if os.path.exists(path) else None
+        return out
+
+    def test_a_re_add_before_design_done_is_refused_and_design_done_still_works(self):
+        self.af("todo", "add", "e1", "big", "design task", "40", "--design")
+        self.af("todo", "where", "e1", "laptop", "/tmp/e1")
+        before = self.todo_line("e1")
+        r = self.af("todo", "add", "e1", "big", "design task", "40", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.todo_line("e1"), before)
+        self.af("design", "done", "e1")
+        self.assertIn("DESIGN DONE e1", self.state_text())
+
+    def test_a_refused_re_add_writes_nothing(self):
+        self.af("todo", "add", "e2", "big", "design task", "40", "--design")
+        before_line, before_files = self.todo_line("e2"), self.git_files()
+        r = self.af("todo", "add", "e2", "big", "design task", "40", "--checks", "PR REVIEW,CORE REVIEW",
+                    "--target", "production", "--owner-quote", "ship it", "--means", "publish", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.todo_line("e2"), before_line)
+        self.assertEqual(self.git_files(), before_files)
+
+
 class TestExample8TaskManagerBrief(unittest.TestCase):
     def setUp(self):
         self.text = read("skills", "dispatch", "SKILL.md")
