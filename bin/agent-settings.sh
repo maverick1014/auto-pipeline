@@ -24,27 +24,19 @@ except KeyError:
 PY
 }
 
-# pane_mode: the Permission mode setting, capped at this session's own mode (agent_mode_<session id> in the git dir,
-# written by agent-start.sh). Rank: plan < default < acceptEdits < auto < bypassPermissions. Own mode missing or not
-# in the rank: the setting. Capped: one line on stderr.
-rank() { case "$1" in plan) echo 1;; default|manual) echo 2;; acceptEdits) echo 3;; auto) echo 4;; bypassPermissions) echo 5;; *) echo 0;; esac; }
+# pane_mode: the Permission mode setting, capped at this session's own mode (rank + cap: agent-panemode.sh, shared
+# with agent-resume.sh). Capped: one line on stderr.
 pane_mode() {
-  local want own="" sid="${CLAUDE_CODE_SESSION_ID:-}" f rw ro
+  local want
   want=$(getv permission_mode) || exit 1
   want=${want%% (from *}
-  case "$sid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_-]*) sid="";; esac
-  if [ -n "$sid" ]; then
+  if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
     { . "$PLUGIN_ROOT/bin/agent-roots.sh" && roots_read "${CLAUDE_PROJECT_DIR:-$PWD}"; } 2>/dev/null || true
-    f="${PROJECT_GITDIR:-}/agent_mode_$sid"
-    if [ -n "${PROJECT_GITDIR:-}" ] && [ -f "$f" ]; then IFS= read -r own < "$f" 2>/dev/null || own=""; fi
   fi
-  rw=$(rank "$want"); ro=$(rank "$own")
-  if [ "$ro" -gt 0 ] && [ "$rw" -gt "$ro" ]; then
-    echo "pane mode: $own (setting $want, capped at this session's mode)" >&2
-    echo "$own"
-  else
-    echo "$want"
-  fi
+  . "$PLUGIN_ROOT/bin/agent-panemode.sh"
+  pane_mode_cap "$want" "${PROJECT_GITDIR:-}"
+  [ "$PANE_CAPPED" -eq 0 ] || echo "pane mode: $PANE_MODE (setting $want, capped at this session's mode)" >&2
+  echo "$PANE_MODE"
 }
 
 statusline() {
