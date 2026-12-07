@@ -19,7 +19,7 @@ The report's TIME line keeps work and wait apart: est, actual (agent work only),
      - Close its pane (orca only): `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh close <terminal handle>`.
      - Remove the worktree: orca → `orca worktree rm --worktree path:<worktree path> --json`; plain → `git worktree remove <worktree path>`, then `git worktree prune`.
      - `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh worktree rm "<worktree path>"`.
-     - Keep the todo line open with the next steps and the time so far: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "<name>" big "<what>; next: <next steps>; branch <branch>; work so far <n>m, wait <n>m" <est_minutes>` (todo add replaces the line; never put " | " inside the text).
+     - Keep the todo line open with the next steps and the time so far: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "<name>" big "<what>; next: <next steps>; branch <branch>; work so far <n>m, wait <n>m" <est_minutes>` (todo add replaces the line; never put " | " inside the text). A design or designed line is refused by todo add: put the next steps into agent_state.txt only and leave the line as it is.
 3. Log the decision in your `agent_state.txt` (date, name, decision, why). Human away → decide by the requirement doc, add "owner not seen".
 
 ## C. Task manager or human-direct session: settle down

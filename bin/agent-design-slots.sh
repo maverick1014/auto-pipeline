@@ -7,7 +7,8 @@
 #                                            plugin = no key (or an empty one): the plugin's default agent design-<slot>
 #                                            none   = domain with no key (that slot is skipped)
 #   agent-design-slots.sh check              exit 0 when the keys are fine; else exit 1 with ONE line: an unknown
-#                                            design.* key (names the 5 slots) or an agent file that is missing
+#                                            design.* key (names the 5 slots), an agent file that is missing, or one whose
+#                                            frontmatter name: is absent or differs from the file name (launch is by that name)
 #   agent-design-slots.sh set <slot> <agent> writes design.<slot>=<agent> into agent_repo.conf (the rest of the file stays);
 #                                            an empty <agent> removes the key. Refuses an unknown slot or a missing file.
 #
@@ -28,6 +29,34 @@ AGENTS="$PROJECT_ROOT/.claude/agents"
 
 bad_slot() { printf 'design slot "%s" is not one of: %s\n' "$1" "$SLOT_LIST"; }
 bad_file() { printf 'design.%s=%s: .claude/agents/%s.md not found\n' "$1" "$2" "$2"; }
+
+# bad_name <file name> <frontmatter name or empty>: Claude Code launches an agent by its frontmatter name
+bad_name() {
+  if [ -z "$2" ]; then printf '.claude/agents/%s.md has no name: in its frontmatter (it must be "%s")\n' "$1" "$1"
+  else printf '.claude/agents/%s.md: frontmatter name "%s" differs from the file name "%s"\n' "$1" "$2" "$1"; fi
+}
+
+# fm_name <file>: the name: of the frontmatter (first block between --- lines), empty when none
+fm_name() {
+  local line n=0 v
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    if [ "$n" = 0 ]; then [ "$line" = "---" ] || return 0; n=1; continue; fi
+    [ "$line" = "---" ] && return 0
+    case "$line" in
+      name:*) v=${line#name:}; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+              v=${v#[\"\']}; v=${v%[\"\']}; printf '%s' "$v"; return 0;;
+    esac
+  done < "$1"
+}
+
+# name_ok <agent>: 0 when the file's frontmatter name is the file name; else prints the one refusing line, returns 1
+name_ok() {
+  local fm
+  fm=$(fm_name "$AGENTS/$1.md")
+  [ "$fm" = "$1" ] && return 0
+  bad_name "$1" "$fm"; return 1
+}
 
 # valid_name <name>: a plain file name, no path part
 valid_name() {
@@ -83,6 +112,7 @@ cmd_check() {
     if ! valid_name "$v" || [ ! -f "$AGENTS/$v.md" ]; then
       bad_file "$k" "$v"; return 1
     fi
+    name_ok "$v" || return 1
   done <<<"$K"
   return 0
 }
@@ -93,6 +123,7 @@ cmd_set() {
   if [ -n "$agent" ] && { ! valid_name "$agent" || [ ! -f "$AGENTS/$agent.md" ]; }; then
     bad_file "$slot" "$agent"; return 1
   fi
+  if [ -n "$agent" ]; then name_ok "$agent" || return 1; fi
   tmp="$CONF.tmp.$$"
   : > "$tmp" || { echo "design-slots: cannot write $CONF"; return 1; }
   if [ -f "$CONF" ]; then

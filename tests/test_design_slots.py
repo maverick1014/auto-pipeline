@@ -95,6 +95,44 @@ class RefuseTest(SlotsCase):
         p = self.run_s("check")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
 
+    def raw_agent(self, name, text):
+        d = os.path.join(self.dir, ".claude", "agents")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, name + ".md"), "w") as fh:
+            fh.write(text)
+
+    def test_frontmatter_name_that_differs_from_the_file_is_refused(self):
+        self.conf("design.mock=ux")
+        self.raw_agent("ux", "---\nname: ux-mocker\ndescription: x\n---\nbody\n")
+        for cmd in (("check",), ("resolve",)):
+            p = self.run_s(*cmd)
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            lines = (p.stdout + p.stderr).strip().splitlines()
+            self.assertEqual(len(lines), 1, lines)
+            for want in ("ux.md", "ux-mocker", "ux"):
+                self.assertIn(want, lines[0])
+
+    def test_no_frontmatter_name_is_refused_in_one_line(self):
+        self.conf("design.mock=ux")
+        for body in ("---\ndescription: x\n---\nbody\n", "just a body\n"):
+            self.raw_agent("ux", body)
+            p = self.run_s("check")
+            self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+            lines = (p.stdout + p.stderr).strip().splitlines()
+            self.assertEqual(len(lines), 1, lines)
+            self.assertIn("ux.md", lines[0])
+
+    def test_matching_frontmatter_name_passes(self):
+        self.conf("design.mock=ux")
+        self.agent("ux")
+        self.assertEqual(self.run_s("check").returncode, 0)
+
+    def test_set_refuses_a_name_that_differs(self):
+        self.raw_agent("ux", "---\nname: ux-mocker\n---\n")
+        p = self.run_s("set", "mock", "ux")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "agent_repo.conf")))
+
     def test_check_passes_without_conf(self):
         self.assertEqual(self.run_s("check").returncode, 0)
 
