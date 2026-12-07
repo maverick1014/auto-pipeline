@@ -10,6 +10,7 @@ changes the exit code. Exit 0 no findings, 1 findings, 2 usage.
 import json
 import os
 import re
+import subprocess
 import sys
 
 USAGE = "usage: agent-rules-lint.sh [--root <dir>] [--json]"
@@ -148,11 +149,29 @@ def norm(s):
     return " ".join(re.findall(r"[a-z0-9]+", s.lower()))
 
 
+def git_ignored(root, paths):
+    """The subset of paths that git ignores (runtime files, build output): one batched call. Outside git: none."""
+    if not paths:
+        return set()
+    try:
+        r = subprocess.run(["git", "-C", root, "check-ignore", "--stdin", "-z"], input="\0".join(paths) + "\0",
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return set(x for x in r.stdout.split("\0") if x) if r.returncode in (0, 1) else set()
+
+
 def lint(root):
     F = []
 
+    cand = []  # (finding, [paths it names, repo-relative]) for the git-ignore filter
+
     def add(file, line, kind, text):
         F.append({"file": file, "line": line or None, "kind": kind, "text": text})
+        if kind in ("stale-path", "missing-pointer"):
+            name = text.rsplit(": ", 1)[1]
+            d = os.path.dirname(file)
+            cand.append((F[-1], [name, os.path.normpath(os.path.join(d, name)).replace(os.sep, "/")]))
 
     seen_sent = {}
     for doc in find_docs(root):
@@ -224,6 +243,10 @@ def lint(root):
                     add(doc, i, "said-twice", "said twice (also in %s:%d)" % prev)
             if words >= 4 and RULE_WORD.search(s) and not ENFORCER.search(s):
                 add(doc, i, "hint", "must-always rule in prose only, no hook, lint, test or CI named: " + s.strip()[:100])
+    ignored = git_ignored(root, sorted({p for _, ps in cand for p in ps}))
+    if ignored:
+        drop = [f for f, ps in cand if any(p in ignored for p in ps)]
+        F = [f for f in F if not any(f is d for d in drop)]
     F.sort(key=lambda f: (f["file"], f["line"] or 0, f["kind"]))
     return F
 

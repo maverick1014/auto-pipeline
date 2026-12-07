@@ -119,6 +119,15 @@ class Examples(LintCase):
         self.assertIn("stale path: missing.gradle", out)
         self.assertNotIn("stale path: build.gradle", out)
 
+    def test_5e_git_ignored_path_is_not_stale(self):
+        self.clean()
+        subprocess.run(["git", "init", "-q", self.dir], check=True)
+        self.write(".gitignore", "agent_*.txt\n")
+        self.write("CLAUDE.md", CLEAN_CLAUDE + "State is in `agent_state.txt` and `src/old.ts`.\n")
+        out = self.lint().stdout
+        self.assertNotIn("agent_state.txt", out)
+        self.assertIn("stale path: src/old.ts", out)
+
     def test_5c_missing_file_in_existing_dir_is_stale(self):
         self.clean()
         os.makedirs(os.path.join(self.dir, "src"))
