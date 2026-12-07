@@ -12,7 +12,7 @@ _Avoid_: TM in rule text
 **Worker**: a subagent of a task manager that writes code for one slice until the given tests pass. `agents/worker.md`.
 **Fast-lane deputy**: a subagent that does one small task start to finish in its own git worktree and pushes a branch. `agents/fast-lane-deputy.md`.
 _Avoid_: deputy subagent, small-task subagent
-**Reviewer**: a read-only subagent that does PR REVIEW and CORE REVIEW. `agents/reviewer.md`.
+**Reviewer**: a read-only subagent that does PR REVIEW, CORE REVIEW, SECURITY and CONTRACT CHECK. `agents/reviewer.md`.
 **Check deputy**: a read-and-browser subagent that runs FLOW CHECK, UI CHECK, re-checks and RELEASE SMOKE. `agents/check-deputy.md`.
 **Merge deputy**: a subagent that merges a finished branch and does the cleanup. `agents/merge-deputy.md`.
 **Deputy**: any fast-lane, check or merge deputy: a subagent that executes and never decides.
@@ -21,6 +21,8 @@ _Avoid_: deputy subagent, small-task subagent
 **Decision maker**: an agent whose order, decision or approval another agent acts on: main manager, task manager, reviewer, any such session.
 _Avoid_: decider
 **Decider floor**: the lowest model and effort a decision maker may run on: Opus 5.5 or above, or any Fable, effort medium or above.
+**Design Helper**: the session `<task> Design Helper` that runs the design lane of one big task: briefs design subagents, shows the owner the mock, writes the locked design `requirements/<task>.md`, then `DESIGN DONE <task>`. `skills/design-lane`.
+_Avoid_: Helper (that is a human-direct session)
 **Human-direct**: a session the human opened by hand in a repo that already has a live main manager; it acts as a task manager the human drives. Agent-spawned sessions are never human-direct.
 **Helper**: the name of a human-direct session: `<repo> Helper - <Task Name>`. The "Helper model" setting is a different thing: the model of workers and deputies.
 _Avoid_: Helper for a worker or deputy

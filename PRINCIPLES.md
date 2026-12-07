@@ -16,7 +16,7 @@ Owner 2026-11-25: "use the most fast and efficiency way for any of your works". 
 ## Roles (W6, detail: `rules/roles.md`)
 - Decides: main manager, task manager, reviewer
 - Builds: worker (full lane), fast-lane deputy (fast lane)
-- Checks: reviewer (PR REVIEW, CORE REVIEW); check deputy (FLOW CHECK, UI CHECK, RELEASE SMOKE)
+- Checks: reviewer (the review blocks, R8); check deputy (FLOW CHECK, UI CHECK, RELEASE SMOKE)
 - Merges: merge deputy (merge, then cleanup)
 - Managers never write product code; workers never write tests (W3, W6). The main manager assigns, talks to the human, reports and decides; its exceptions: `rules/roles.md`
 

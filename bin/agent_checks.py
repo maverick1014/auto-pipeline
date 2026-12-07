@@ -28,9 +28,9 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 FALLBACK = ["DIFF SCAN", "BUILD", "RELATED TESTS", "GUARD TESTS", "DB CHECK", "DATA CHECK", "FULL SUITE",
-            "CORE REVIEW", "DIFF READ", "EXAMPLES TEST", "FLOW CHECK", "UI CHECK", "REAL DATA COUNT"]
+            "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "DIFF READ", "EXAMPLES TEST", "FLOW CHECK", "UI CHECK", "REAL DATA COUNT"]
 SIGN = "OWNER SIGN"
-BUILDER_BLOCKS = ("PR REVIEW", "CORE REVIEW", "FLOW CHECK", "UI CHECK")
+BUILDER_BLOCKS = ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK")
 NO_WB_NOTE = "note: no working branch stored in this clone: give --base origin/<working branch> (the brief names it)"
 DATE_RE = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"
 
@@ -1190,8 +1190,9 @@ def default_base(root, d, f):
     return prod
 
 
-HEAD_BLOCKS = ("PR REVIEW", "FLOW CHECK", "UI CHECK", "OWNER SIGN", "DB CHECK", "DATA CHECK")
-LAUNCH_KIND = {"PR REVIEW": ("reviewer", "reviewer"), "FLOW CHECK": ("check-deputy", "check deputy"),
+HEAD_BLOCKS = ("PR REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK", "OWNER SIGN", "DB CHECK", "DATA CHECK")
+LAUNCH_KIND = {"PR REVIEW": ("reviewer", "reviewer"), "SECURITY": ("reviewer", "reviewer"),
+               "CONTRACT CHECK": ("reviewer", "reviewer"), "FLOW CHECK": ("check-deputy", "check deputy"),
                "UI CHECK": ("check-deputy", "check deputy")}
 
 
@@ -1459,7 +1460,7 @@ def cmd_gate(ctx, a):
         elif main_built and b in main_built_blocks() and by_main_manager(r[1]):
             lines.append("%s: pass by the builder (%s), not accepted" % (b, r[1]))
             refused.append("%s by the builder" % b)
-        elif gate_files and b in ("PR REVIEW", "CORE REVIEW") \
+        elif gate_files and b in ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK") \
                 and (by_main_manager(r[1]) or not launched(launches, "reviewer", r[4])):
             lines.append("%s: a gate change needs a launched reviewer" % b)
             refused.append("%s needs a launched reviewer (gate change)" % b)

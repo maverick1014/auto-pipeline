@@ -440,15 +440,43 @@ def repo_paths(project_root):
     return found, notes
 
 
+DESIGN_SLOTS = ("brief", "examples", "mock", "domain", "architect")
+
+
+def design_keys(project_root):
+    """([(slot, agent name)], [bad key]) from the design.<slot> keys of <project root>/agent_repo.conf, in file
+    order (the last value of a repeated key wins, an empty value is kept as ""). A bad key is any design.* key
+    that is not one of the 5 DESIGN_SLOTS. Never raises."""
+    slots, bad = {}, []
+    try:
+        with open(os.path.join(project_root, REPO_FILE), "r", encoding="utf-8") as fh:
+            body = fh.read()
+    except Exception:
+        return [], bad
+    for line in body.splitlines():
+        if line.strip().startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip()
+        if not key.startswith("design."):
+            continue
+        slot = key[7:]
+        if slot in DESIGN_SLOTS:
+            slots[slot] = value
+        elif key not in bad:
+            bad.append(key)
+    return [(s, slots[s]) for s in DESIGN_SLOTS if s in slots], bad
+
+
 REPO_V1_SINGLE = ("version", "production_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "nightly_auto")
-REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts")
+                  "full_run_where", "nightly_auto", "api_paths", "ui_paths")
+REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths")
 
 
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
-    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, production_branch (optional; missing = the repo default branch)
+    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), production_branch (optional; missing = the repo default branch)
     (the last value of a repeated key wins). "groups": [(module, command)] from group.<module>=, in file
     order. Old level3_paths and level4_paths are read as core paths (joined into core_paths). A bad glob
     list is left out with one warning. Never raises."""
@@ -457,7 +485,7 @@ def repo_conf(project_root):
         with open(os.path.join(project_root, REPO_FILE), "r", encoding="utf-8") as fh:
             body = fh.read()
     except Exception:
-        return {"groups": groups, "weights": {}}, notes
+        return {"groups": groups, "weights": {}, "design": {}}, notes
     values = {}
     weights = {}
     for line in body.splitlines():
@@ -475,7 +503,7 @@ def repo_conf(project_root):
     for key in REPO_V1_SINGLE + REPO_KEYS:
         if key not in values:
             continue
-        if key == "core_paths" or key in REPO_KEYS:
+        if key in ("core_paths", "api_paths", "ui_paths") or key in REPO_KEYS:   # one bad item never drops the others
             good, bad = _split_globs(values[key])
             for item, why in bad:
                 notes.append("SETTINGS: %s item '%s' in %s is not valid (%s), left out"
@@ -495,6 +523,7 @@ def repo_conf(project_root):
         found["core_paths"] = ",".join(core)
     found["groups"] = groups
     found["weights"] = weights
+    found["design"] = dict(design_keys(project_root)[0])
     return found, notes
 
 
@@ -1051,7 +1080,7 @@ def shared_lines(project_root, env=None):
 # ------------------------------------------------------------------ CLI
 
 USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | migrate <project root> "
-         "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | stored-working-branch <repo>\n")
+         "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | stored-working-branch <repo> | design-keys <project root>\n")
 
 
 def _cmd_get(key):
@@ -1110,6 +1139,13 @@ def main(argv):
         return _cmd_get(argv[1])
     if len(argv) > 2 and argv[0] == "get":
         return _cmd_get_many(argv[1:])
+    if len(argv) == 2 and argv[0] == "design-keys":
+        slots, bad = design_keys(argv[1])
+        for slot, value in slots:
+            sys.stdout.write("%s\t%s\n" % (slot, value))
+        for key in bad:
+            sys.stdout.write("?\t%s\n" % key)
+        return 0
     if len(argv) == 2 and argv[0] == "stored-working-branch":
         sys.stdout.write((working_branch(argv[1]) or "") + "\n")
         return 0

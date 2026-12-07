@@ -881,6 +881,8 @@ print_role_and_project() {
     spawned)
       if [ "${AGENT_ROLE:-}" = task-manager ]; then
         report_how="Report into agent_state.txt in your worktree; the main manager's watch reads it."
+      elif [ "${AGENT_ROLE:-}" = design-helper ]; then
+        report_how="Report into agent_state.txt in your worktree; the end signal is DESIGN DONE, written by agent-file.sh design done \"<task>\"."
       else
         report_how="Report to it with SendMessage."
       fi

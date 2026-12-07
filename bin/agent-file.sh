@@ -8,6 +8,8 @@
 #                 [--merge <commit> | --range <a>..<b>]       -> line moves to agent_completed.txt as one data line
 #   agent-file.sh todo level "<name>" <A-D>                   -> old callers only (levels are gone, use todo checks): the todo line says " | level <A-D>" (old 0-4 read: 0=A 1=B 2,3=C 4=D; replaced in place, only goes up)
 #   agent-file.sh todo drop "<name>" "<reason>"               -> line moves to agent_completed.txt as: date | name | what | est <n>m actual - | dropped: <reason>
+#   agent-file.sh todo add ... [--design]                     -> field " | design": a design-lane task; the board shows stage design until `design done`
+#   agent-file.sh design done "<task>"                        -> the Design Helper's end: " | design" becomes " | designed", "DESIGN DONE <task>" goes into agent_state.txt (a watch signal); refused when the line has no design field
 #   agent-file.sh todo add ... [--checks "<BLOCK>,<BLOCK>"] [--scope "<glob>,<glob>"] [--builder "<name>"]
 #                                                             -> fields " | checks A, B" (table order) right after guess (else est, else what), " | scope <globs>", " | builder <name>"; an unknown block is refused
 #   agent-file.sh todo checks "<name>" <BLOCK>[,<BLOCK>]      -> union into the checks field, table order; prints "todo checks: <name> <old or -> -> <new>"
@@ -1557,6 +1559,23 @@ state_py() {
   command -v python3 >/dev/null 2>&1 || refuse "state: python3 is needed and was not found"
   python3 "$AF_DIR/agent_state.py" "$PROJECT_ROOT" "$STATE_DIR" "$NOW" "$@"
 }
+# design done <task>: the Design Helper's end (requirements/phase-a-design-lane.md). The todo line's " | design" field becomes
+# " | designed", "DESIGN DONE <task>" goes into this folder's agent_state.txt (a watch signal).
+design_run() {
+  local sub="${1:-}" name="${2:-}" line
+  [ "$sub" = done ] || refuse "design: usage: design done <task>"
+  [ -n "$name" ] || refuse "design done: needs a todo name"
+  [ $# -le 2 ] || refuse "design done: too many arguments"
+  line=$(first "$TODO" "$name")
+  [ -n "$line" ] || refuse "no todo line named: $name"
+  printf '%s\n' "$line" | awk -F' \\| ' '{ for (i = 4; i <= NF; i++) if ($i == "design") f = 1 } END { exit !f }' \
+    || refuse "design done: $name has no design field (todo add ... --design)"
+  state_py add "DESIGN DONE $name" >/dev/null || exit 1
+  awk -F' \\| ' -v OFS=' | ' -v k="$name" '
+    $1 == k && !hit { hit = 1; for (i = 4; i <= NF; i++) if ($i == "design") { $i = "designed"; break } }
+    { print }' "$TODO" > "$TODO.tmp" && mv "$TODO.tmp" "$TODO"
+  echo "design done: $name"
+}
 state_run() {
   case "${1:-}" in
     add|trim) state_py "$@";;
@@ -1776,7 +1795,7 @@ case "${1:-}:${2:-}" in
   session-end:*)
     shift; session_end "$@";;
   todo:add)
-    shift 2; guess=""; why=""; haswhy=""; level=""; rest=(); checks=""; scope=""; builder=""; target=""; batch=""; oquote=""; otime=""; omeans=""; oquestion=""; orelay=""; oleader=""
+    shift 2; guess=""; why=""; haswhy=""; level=""; rest=(); checks=""; scope=""; builder=""; target=""; batch=""; design=""; oquote=""; otime=""; omeans=""; oquestion=""; orelay=""; oleader=""
     # --checks is normalised (python3) in the one start that plans the blocks; a refusal that would have come after its
     # normalising still waits for it: flush_norm runs it first (every refusal below, the usage, the owner words)
     norm_raw=""; norm_pend=""
@@ -1809,6 +1828,8 @@ case "${1:-}:${2:-}" in
         [ $# -ge 2 ] && [ -n "$2" ] || refuse "todo add: $1 needs a value"
         case "$1" in --owner-quote) oquote=$2;; --time) otime=$2;; --means) omeans=$2;; --relayed-from) orelay=$2;; --relayed-by-leader) oleader=$2;; *) oquestion=$2;; esac
         shift 2
+      elif [ "$1" = "--design" ]; then
+        design=1; shift
       elif [ "$1" = "--batch" ]; then
         [ $# -ge 2 ] && [ -n "$2" ] || refuse "todo add: --batch needs a name"
         if bad_text "$2"; then refuse "todo add: the --batch value must not hold \" | \" or a line break"; fi
@@ -1853,6 +1874,7 @@ case "${1:-}:${2:-}" in
     [ -z "$builder" ] || what="$what | builder $builder"
     [ -z "$target" ] || what="$what | target $target"
     [ -z "$batch" ] || what="$what | batch $batch"
+    [ -z "$design" ] || what="$what | design"
     by="${7:-$WHO}"
     append "$TODO" "$3 | $4 | $what | opened $NOW | by $by | owner ${owner:-user}"
     echo "todo added: $3";;
@@ -1973,6 +1995,8 @@ case "${1:-}:${2:-}" in
     shift; questions_run "$@";;
   state:*)
     shift; state_run "$@";;
+  design:*)
+    shift; design_run "$@";;
   files:*)
     command -v python3 >/dev/null 2>&1 || refuse "files: python3 is needed and was not found"
     case "${2:-}" in
