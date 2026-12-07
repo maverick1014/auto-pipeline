@@ -27,7 +27,7 @@ PY
 # pane_mode: the Permission mode setting, capped at this session's own mode (agent_mode_<session id> in the git dir,
 # written by agent-start.sh). Rank: plan < default < acceptEdits < auto < bypassPermissions. Own mode missing or not
 # in the rank: the setting. Capped: one line on stderr.
-rank() { case "$1" in plan) echo 1;; default) echo 2;; acceptEdits) echo 3;; auto) echo 4;; bypassPermissions) echo 5;; *) echo 0;; esac; }
+rank() { case "$1" in plan) echo 1;; default|manual) echo 2;; acceptEdits) echo 3;; auto) echo 4;; bypassPermissions) echo 5;; *) echo 0;; esac; }
 pane_mode() {
   local want own="" sid="${CLAUDE_CODE_SESSION_ID:-}" f rw ro
   want=$(getv permission_mode) || exit 1
