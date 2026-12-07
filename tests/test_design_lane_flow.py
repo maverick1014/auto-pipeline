@@ -147,8 +147,9 @@ class TestExample7Skill(unittest.TestCase):
     def test_the_mock_agent_has_chrome(self):
         text = read("agents", "design-mock.md")
         tools = re.search(r"^tools: (.*)$", text, re.M).group(1)
-        for tool in ("mcp__claude-in-chrome__navigate", "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__resize_window"):
+        for tool in ("mcp__claude-in-chrome__navigate", "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__javascript_tool"):
             self.assertIn(tool, tools)
+        self.assertNotIn("resize_window", tools)
         self.assertRegex(text, r"(?i)desktop")
         self.assertRegex(text, r"(?i)phone")
 
