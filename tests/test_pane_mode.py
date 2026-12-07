@@ -12,6 +12,10 @@ CONTRACT
 """
 
 import json
+import shutil
+import subprocess
+import tempfile
+import time
 import os
 import sys
 
@@ -169,3 +173,138 @@ class GuardRecordsMode(ScriptCase):
         self.guard(mode="auto", sid="e2e-1")
         r = self.repo.run("agent-settings.sh", "pane-mode", env={"CLAUDE_CODE_SESSION_ID": "e2e-1"})
         self.assertEqual(r.stdout.strip(), "auto")
+
+
+def _git(*args, cwd=None):
+    subprocess.run(["git", "-c", "user.email=a@b", "-c", "user.name=x", *args], cwd=cwd, check=True,
+                   capture_output=True)
+
+
+class GuardModeEdges(ScriptCase):
+    """fix order 2: dirs, layouts, subagents, rank word, resume, sweep."""
+    script = "agent-guard.sh"
+
+    def setUp(self):
+        super().setUp()
+        self.fx = tempfile.mkdtemp(prefix="pm-fx-")
+        self.addCleanup(shutil.rmtree, self.fx, True)
+
+    def payload(self, mode="plan", sid="ed-1", scwd=None, extra=None, command="true"):
+        d = {"hook_event_name": "PreToolUse", "session_id": sid, "tool_name": "Bash",
+             "tool_input": {"command": command}}
+        if mode is not None:
+            d["permission_mode"] = mode
+        if scwd:
+            d["cwd"] = scwd
+        d.update(extra or {})
+        return json.dumps(d)
+
+    def run_guard(self, cwd, env=None, **kw):
+        return self.repo.run("agent-guard.sh", cwd=cwd, stdin=self.payload(**kw), env=env, timeout=10)
+
+    # MUST 1: no endless loop
+    def test_relative_or_non_git_dirs_return_at_once(self):
+        os.makedirs(os.path.join(self.fx, "proj", "sub"))
+        for cdp in ("proj", ".", "proj/sub"):
+            for cmd in ("true", "orca terminal list --json"):
+                with self.subTest(dir=cdp, command=cmd):
+                    t = time.time()
+                    r = self.run_guard(self.fx, env={"CLAUDE_PROJECT_DIR": cdp}, command=cmd)
+                    self.assertLess(time.time() - t, 3)
+                    base = self.run_guard(self.fx, env={"CLAUDE_PROJECT_DIR": cdp}, command=cmd, mode=None)
+                    self.assertEqual((r.returncode, r.stdout, r.stderr), (base.returncode, base.stdout, base.stderr))
+
+    # MUST 2: main repo under a path with /worktrees/, linked worktree beside it
+    def test_common_dir_through_commondir(self):
+        main = os.path.join(self.fx, "worktrees", "mainrepo")
+        wt = os.path.join(self.fx, "orcawt")
+        os.makedirs(main)
+        _git("init", "-q", cwd=main)
+        _git("commit", "-q", "--allow-empty", "-m", "i", cwd=main)
+        _git("worktree", "add", "-q", wt, cwd=main)
+        self.run_guard(wt)
+        self.assertEqual(open(os.path.join(main, ".git", "agent_mode_ed-1")).read().strip(), "plan")
+        self.assertFalse(os.path.exists(os.path.join(self.fx, "agent_mode_ed-1")))
+
+    def test_absolute_submodule_gitdir_without_commondir(self):
+        gd = os.path.join(self.fx, "worktrees", "modules", "sm")
+        proj = os.path.join(self.fx, "proj")
+        os.makedirs(gd)
+        os.makedirs(proj)
+        with open(os.path.join(proj, ".git"), "w") as fh:
+            fh.write("gitdir: %s\n" % gd)
+        self.run_guard(proj)
+        self.assertEqual(open(os.path.join(gd, "agent_mode_ed-1")).read().strip(), "plan")
+
+    # s1: the stdin cwd comes first
+    def test_stdin_cwd_beats_project_dir_and_pwd(self):
+        a = os.path.join(self.fx, "a")
+        b = os.path.join(self.fx, "b")
+        for d in (a, b):
+            os.makedirs(d)
+            _git("init", "-q", cwd=d)
+        self.run_guard(a, env={"CLAUDE_PROJECT_DIR": a}, scwd=b)
+        self.assertTrue(os.path.exists(os.path.join(b, ".git", "agent_mode_ed-1")))
+        self.assertFalse(os.path.exists(os.path.join(a, ".git", "agent_mode_ed-1")))
+
+    # s2: a subagent's own event never overwrites the parent's file
+    def test_agent_id_payload_is_skipped(self):
+        gd = self.repo.path(".git")
+        self.run_guard(self.repo.dir, mode="auto")
+        self.run_guard(self.repo.dir, mode="plan", extra={"agent_id": "sub-1"})
+        self.assertEqual(open(os.path.join(gd, "agent_mode_ed-1")).read().strip(), "auto")
+
+    # s3: "manual" ranks like default
+    def test_manual_ranks_with_default(self):
+        self.repo.set_conf("permission_mode", "auto")
+        with open(os.path.join(self.repo.path(".git"), "agent_mode_mn-1"), "w") as fh:
+            fh.write("manual\n")
+        r = self.repo.run("agent-settings.sh", "pane-mode", env={"CLAUDE_CODE_SESSION_ID": "mn-1"})
+        self.assertEqual(r.stdout.strip(), "manual")
+        self.assertIn("capped", r.stderr)
+        self.repo.set_conf("permission_mode", "plan")
+        r = self.repo.run("agent-settings.sh", "pane-mode", env={"CLAUDE_CODE_SESSION_ID": "mn-1"})
+        self.assertEqual((r.stdout.strip(), r.stderr), ("plan", ""))
+
+    # s4: resume launches with the capped mode
+    def test_resume_launches_with_the_capped_mode(self):
+        path = self.repo.make_worktree("alpha")
+        self.repo.set_conf("permission_mode", "bypassPermissions")
+        with open(os.path.join(self.repo.path(".git"), "agent_mode_rs-1"), "w") as fh:
+            fh.write("auto\n")
+        self.repo.set_worktree_lines([(path, "alpha", "working")])
+        self.repo.set_panes([])
+        r = self.repo.run("agent-resume.sh", env={"CLAUDE_CODE_SESSION_ID": "rs-1"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = self.repo.create_calls()
+        self.assertEqual(len(calls), 1, calls)
+        command = calls[0][calls[0].index("--command") + 1]
+        self.assertIn("--permission-mode auto", command)
+        self.assertNotIn("bypassPermissions", command)
+
+    # s4: the 7-day sweep removes old agent_mode_*, keeps the current session's
+    def test_sweep_removes_old_mode_files(self):
+        gd = self.repo.path(".git")
+        old = os.path.join(gd, "agent_mode_old-1")
+        own = os.path.join(gd, "agent_mode_cur-1")
+        for f in (old, own):
+            with open(f, "w") as fh:
+                fh.write("auto\n")
+            os.utime(f, (time.time() - 8 * 86400,) * 2)
+        self.assertOk(self.repo.run("agent-start.sh", env={"AGENT_ROLE": "task-manager"}, stdin=json.dumps(
+            {"session_id": "cur-1", "source": "startup", "cwd": self.repo.cwd})))
+        self.assertFalse(os.path.exists(old))
+        self.assertTrue(os.path.exists(own))
+
+    # s4: with the setting equal to the session mode, the hook's stdout is the same with or without the field
+    def test_g_stdout_identical_when_setting_is_auto(self):
+        self.repo.set_conf("permission_mode", "auto")
+        outs = []
+        for sid, mode in (("so-1", "auto"), ("so-2", None)):
+            d = {"session_id": sid, "source": "startup", "cwd": self.repo.cwd}
+            if mode:
+                d["permission_mode"] = mode
+            r = self.repo.run("agent-start.sh", env={"AGENT_ROLE": "task-manager"}, stdin=json.dumps(d))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            outs.append(r.stdout.replace("so-1", "SID").replace("so-2", "SID"))
+        self.assertEqual(outs[0], outs[1])
