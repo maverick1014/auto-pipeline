@@ -64,7 +64,7 @@ class TestDesignCancel(CancelCase):
         self.af("design", "cancel", "dl", "owner said no")
         files = self.git("show", "--name-only", "--format=%s", "HEAD").splitlines()
         self.assertEqual(files[0], "design cancelled: dl")
-        self.assertEqual(sorted(files[1:]), ["design/dl/x.md", "mock/dl-mock.html"])
+        self.assertEqual(sorted(f for f in files[1:] if f),["design/dl/x.md", "mock/dl-mock.html"])
         self.assertNotEqual(self.git("rev-parse", "HEAD"), before)
         sha = self.git("rev-parse", "--short=12", "HEAD")
         self.assertRegex(self.state_text(), r"DESIGN CANCELLED dl at %s: owner said no \| " % sha)
