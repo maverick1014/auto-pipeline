@@ -63,6 +63,10 @@ def under_agents(doc):
     return "agents" in doc.split("/")[:-1]
 
 
+def is_skill(doc):
+    return re.match(r"^(\.claude/)?skills/[^/]+/SKILL\.md$", doc) is not None
+
+
 def find_docs(root):
     globs = rule_doc_globs(root)
     if globs:
@@ -245,6 +249,8 @@ def lint(root):
                     add(doc, i, "missing-pointer", "pointer to a missing file: " + t)
             for m in TICK.finditer(l):
                 tok = m.group(1).strip()
+                if re.match(r"^\.[A-Za-z0-9]+$", tok):
+                    continue
                 t = md_target(tok)
                 if t:
                     if PLAIN_PATH.match(t) and not exists_near(root, doc, t) and t not in reported:
@@ -276,7 +282,7 @@ def lint(root):
                 prev = seen_sent.get(n)
                 if prev is None:
                     seen_sent[n] = (doc, i)
-                elif prev[0] != doc and not (under_agents(prev[0]) and under_agents(doc)):
+                elif prev[0] != doc and not (under_agents(prev[0]) and under_agents(doc)) and not (is_skill(prev[0]) and is_skill(doc)):
                     add(doc, i, "said-twice", "said twice (also in %s:%d)" % prev)
             if words >= 4 and RULE_WORD.search(s) and not ENFORCER.search(s):
                 add(doc, i, "hint", "must-always rule in prose only, no hook, lint, test or CI named: " + s.strip()[:100])
