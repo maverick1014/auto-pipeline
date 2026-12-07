@@ -1839,7 +1839,9 @@ class TestDispatchSkill(unittest.TestCase):
         self.assertIn("never open a second", text)
 
     def test_requirement_defaults_from_the_released_template(self):
-        text = self.text()
+        # rules-say-once: the rule lives in rules/checks.md; the dispatch skill points at it
+        self.assertIn("rules/checks.md", self.text())
+        text = read("rules", "checks.md")
         self.assertIn("released template", text)
         self.assertIn("every changed default", text)
 

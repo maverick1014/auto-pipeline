@@ -16,7 +16,7 @@ R8 (branches, the net, release)
 - The watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
 - The repo fact `nightly_auto` (agent_repo.conf): `on` (default) or `off` (no automatic nightly; `--start` and `--release-ok` unchanged)
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
-- A release also takes a green re-run on the tip, or the green run before clean merges of production
+- A release also takes a green re-run on the tip (after a sync of production: see the sync line below)
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
 - The connected machine is the person's setting "Load: Full run machine" (an Orca environment name); it is never written into a repo file
