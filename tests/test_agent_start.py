@@ -1508,7 +1508,7 @@ QUIZ_Q18 = """Q18. The Permission mode setting: where is it changed, and which -
   A. A repo settings file edited by hand and committed; new terminals use auto
   B. ~/.claude/settings.json written by hand; new terminals copy the session that opens them
   C. A worker changes it; new terminals use bypassPermissions, always
-  D. /plugin -> Installed -> auto-pipeline -> Configure (Permissions: Permission mode; /auto-pipeline:settings only shows it); every new terminal uses that setting"""
+  D. /plugin -> Installed -> auto-pipeline -> Configure (Permissions: Permission mode; /auto-pipeline:settings only shows it); every new terminal uses that setting, capped at the mode of the session that opens it (agent-settings.sh pane-mode)"""
 
 QUIZ_Q25 = """Q25. Before a release the full suite runs once on the working branch, and two tests fail. The tasks that caused them are merged and their builders are idle. You:
   A. Send each failure back to the agent that built it
