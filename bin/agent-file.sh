@@ -1598,6 +1598,9 @@ design_run() {
   if [ "$sub" = cancel ]; then
     top="$STATE_DIR"
     git -C "$top" rev-parse --git-dir >/dev/null 2>&1 || refuse "design cancel: $top is not a git worktree"
+    [ "$(git -C "$top" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$(git -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" ] \
+      || refuse "design cancel: $top is the main checkout; run it in the task's worktree (its own branch)"
+    git -C "$top" symbolic-ref -q HEAD >/dev/null 2>&1 || refuse "design cancel: HEAD is detached in $top; run it on the task's branch in its worktree"
     [ ! -d "$top/design/$name" ] || git -C "$top" add -f -- "design/$name/" >/dev/null 2>&1 || true
     git -C "$top" add -- "mock/$name-"* >/dev/null 2>&1 || true
     if ! git -C "$top" diff --cached --quiet -- "design/$name" "mock/$name-*" 2>/dev/null; then
