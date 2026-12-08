@@ -2239,6 +2239,29 @@ class TestEstimateClockReviewQueue(EstimateClockCase):
         self.stage("a", "merge", "10:45")                # nobody is queued after a any more: nothing breaks
         self.assertIn(" | waited 8m", self.todo_line("c"))
 
+    def test_a_hand_set_queue_wait_stays_until_todo_done(self):
+        # fix order b046e319: a real dependency (todo wait y on queue --after x) is not the review queue
+        self.small("x", "10:00")
+        self.small("y", "10:00")
+        self.wait("y", "on", "queue", "needs the code of x", "--after", "x", now=ec("10:05"))
+        self.stage("x", "e2e", "10:30")
+        self.stage("x", "merge", "10:40")
+        self.assertEqual(self.waiting("y"), "waiting queue since %s: needs the code of x" % ec("10:05"))
+        self.assertEqual(self.after("y"), "x")
+        out = self.done("x", "10:50").stdout
+        self.assertIn("released: y", out)
+        self.assertEqual(self.waiting("y"), "")
+
+    def test_a_big_line_leaving_e2e_releases_nothing(self):
+        # fix order b046e319: big lines are not changed by rule 2
+        self.big("x", "10:00")
+        self.small("y", "10:00")
+        self.wait("y", "on", "queue", "review queue", "--after", "x", now=ec("10:05"))
+        self.stage("x", "e2e", "10:30")
+        self.stage("x", "merge", "10:40")
+        self.assertEqual(self.waiting("y"), "waiting queue since %s: review queue" % ec("10:05"))
+        self.assertEqual(self.after("y"), "x")
+
     def test_the_same_stage_again_changes_nothing(self):
         self.small("a", "10:00")
         self.small("b", "10:00")
