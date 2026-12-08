@@ -256,6 +256,16 @@
    "new_error": 11.0,
    "kept": 2,
    "basis": "backtest"
+  },
+  {
+   "date": "2026-12-08",
+   "tasks": 453,
+   "new": 0,
+   "current": 2,
+   "current_error": 10.0,
+   "new_error": 10.0,
+   "kept": 2,
+   "basis": "backtest"
   }
  ],
  "measures": [
@@ -1404,5 +1414,5 @@
    "live_big": 55
   }
  ],
- "checked_date": "2026-12-07"
+ "checked_date": "2026-12-08"
 }
