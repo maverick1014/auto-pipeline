@@ -1454,6 +1454,8 @@ class TestVertical(VerticalCase):
                 self.clear_todo()
                 self.add("alpha", "the login form", None, opened="2026-11-02 14:00")
                 self.stage("alpha", stage)
+                if stage == "report":   # estimate-clock rule 1: report opens a review wait; the stage word shows once it closes
+                    self.af("todo", "wait", "alpha", "off", now=NOW)
                 self.assertEqual(self.stage_col(self.line()), word)
 
     def test_workers_with_and_without_slices(self):
@@ -1539,6 +1541,8 @@ class TestVerticalEnglish(VerticalCase):
                 self.clear_todo()
                 self.add("alpha", "the login form", None, opened="2026-11-02 14:00")
                 self.stage("alpha", stage)
+                if stage == "report":   # estimate-clock rule 1: report opens a review wait; the stage word shows once it closes
+                    self.af("todo", "wait", "alpha", "off", now=NOW)
                 self.assertEqual(self.stage_col(self.line()), stage)
 
 

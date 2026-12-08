@@ -88,6 +88,14 @@
 #   agent-file.sh todo est "<name>" +<minutes>                -> adds minutes to the estimate (guess stays); todo add also takes --target production|working (production needs --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"], verified at once) and --batch <name>
 #   agent-file.sh state trim [--dry-run]                      -> old lines of agent_state.txt move to agent_state.trim-<date>.txt (rules: requirements/state-trim.md); --dry-run only counts
 #
+# todo stage <name> <stage>: the report stage is a wait: a line that has no open wait gets one, kind review, who main manager, note
+#   "builder done, waiting for pick-up"; the next todo stage (any), todo done or todo drop closes it (an open wait of another kind stays).
+#   One fast-lane review at a time: a small line that enters stage e2e while another small line is in e2e gets a queue wait
+#   "review queue" --after <the last small line in e2e> (a line that already waits keeps its wait; big lines never queue).
+#   A line leaving e2e (any new stage, todo drop) closes the queue wait of the line queued after it, and only that one.
+#   A line leaving e2e also closes its own review queue wait.
+# todo done: work over 480m (estimate_suspect_work_min) and wait 0: one stderr line, the line still moves, exit 0:
+#   todo done: warning: <name> work <m>m with no wait recorded; a wait not recorded? fix: agent-file.sh backfill <name> --wait <m> --force
 # todo done also closes the queue wait of every open line whose " | after <name>" field is that task, drops the after field, and prints "released: <line name>" per line.
 # todo done: every option is optional; a number is a whole number, 0 or more. "<result>" is not stored.
 #   work = agent minutes, MEASURED: minutes(started, now) - max(0, W - n) (n = the " after <n>m waited" of the started field), else
@@ -1416,6 +1424,36 @@ last_waiting() {
   done
   return 0
 }
+# queued_after <name>: the lines (one name a line) that wait in a queue right after <name>
+queued_after() {
+  awk -F' \\| ' -v a="$1" '$1 != a { aft = 0; wq = 0; for (i = 4; i <= NF; i++) { if ($i == "after " a) aft = 1; if ($i ~ /^waiting queue /) wq = 1 } if (aft && wq) print $1 }' "$TODO"
+}
+# release_queued <name>: close the queue wait of the line(s) queued after <name> (leaving e2e, todo drop)
+release_queued() {
+  local n
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    todo_wait "$n" off >/dev/null
+  done <<< "$(queued_after "$1")"
+}
+# review_tail <name>: the last small line (not <name>) in stage e2e: the one no other small e2e line is queued after;
+# several: the latest stage since, then file order
+review_tail() {
+  awk -F' \\| ' -v me="$1" '
+    $1 == me || $2 != "small" { next }
+    { cur = ""; af = ""
+      for (i = 4; i <= NF; i++) {
+        if (cur == "" && $i ~ /^stage / && $i !~ /^stage log /) cur = $i
+        if ($i ~ /^after /) af = substr($i, 7)
+      }
+      if (cur !~ /^stage e2e since /) next
+      n++; nm[n] = $1; sn[n] = substr(cur, 17); aft[n] = af }
+    END {
+      for (i = 1; i <= n; i++) named[aft[i]] = 1
+      best = 0
+      for (i = 1; i <= n; i++) if (!(nm[i] in named) && (!best || sn[i] > sn[best])) best = i
+      if (best) print nm[best] }' "$TODO"
+}
 # todo_stage <name> <stage> [<i>/<m>]
 STAGE_WORDS="brief register mock tests workers verify push report e2e merge"
 todo_stage() {
@@ -1451,6 +1489,21 @@ todo_stage() {
       fi
     done
     if [ "$cur" != "$val" ]; then
+      if [ "${cur%% *}" = report ]; then   # leaving report: its own wait (kind review, the builder note) closes; any other wait stays
+        for ((i = 3; i < LFN; i++)); do
+          if [[ ${LF[$i]} == "waiting review since "*": builder done, waiting for pick-up" ]]; then
+            todo_wait "$name" off >/dev/null; line=$(first "$TODO" "$name"); break
+          fi
+        done
+      fi
+      if [ "${cur%% *}" = e2e ]; then   # leaving e2e: its own review queue wait closes, and the line queued after it is released
+        for ((i = 3; i < LFN; i++)); do
+          if [[ ${LF[$i]} == "waiting queue since "*": review queue" ]]; then
+            todo_wait "$name" off >/dev/null; line=$(first "$TODO" "$name"); break
+          fi
+        done
+        release_queued "$name"
+      fi
       tsince=$NOW; keep=0; started=
       if [ -z "$cur" ] && [ -z "$hasst" ] && [ -z "$hasstart" ]; then
         wn=0
@@ -1495,6 +1548,20 @@ todo_stage() {
           }
         }
         { print }' "$TODO" > "$TODO.tmp" && mv "$TODO.tmp" "$TODO"
+      case "$stage" in   # queue time is wait: the report stage waits for pick-up, a second small line in e2e waits after the first
+        report|e2e)
+          line=$(first "$TODO" "$name"); split_line "$line"
+          case "$line" in
+            *' | waiting '*) ;;
+            *)
+              if [ "$stage" = report ]; then
+                todo_wait "$name" on review "builder done, waiting for pick-up" --who "main manager" >/dev/null
+              elif [ "${LF[1]:-}" = small ]; then
+                keep=$(review_tail "$name")
+                if [ -n "$keep" ]; then todo_wait "$name" on queue "review queue" --after "$keep" >/dev/null; fi
+              fi;;
+          esac;;
+      esac
       # the slip flag: the board's p50 clock of this line, kept as " | p50 <time> at <now>" (no forecast: the line stays)
       if [ -z "$wt_here" ] && command -v python3 >/dev/null 2>&1; then
         local p50
@@ -1578,6 +1645,7 @@ todo_drop() {
   date="${NOW%% *}"
   drop "$TODO" "$1"; append "$DONE" "$date | $1 | $what | est $est_disp actual - | dropped: $2"
   checks_py task-end drop "$1" || true        # its removals and stored owner words end (G2, G4)
+  release_queued "$1"                         # the line queued after it is released
   echo "todo dropped: $1"
 }
 design_run() {
@@ -1968,6 +2036,12 @@ case "${1:-}:${2:-}" in
       fi
     fi
     [ "$d_typed" = - ] || d_typed=$((10#$d_typed))
+    if is_num "$d_work" && [ $((10#$d_work)) -gt 1 ] && { [ "$d_wait" = - ] || [ "$d_wait" = 0 ]; }; then   # a long task with no wait: one warning, the line still moves (N is 1 or more: no setting read for work 0 or 1)
+      wn=$(conf_num estimate_suspect_work_min 1 100000) || wn=480
+      if [ $((10#$d_work)) -gt "$wn" ]; then
+        echo "todo done: warning: $name work ${d_work}m with no wait recorded; a wait not recorded? fix: agent-file.sh backfill $name --wait <m> --force" >&2
+      fi
+    fi
     split_line "$line"
     d_est0=""; d_added=""; d_guess=""
     if fld_re '^est0 ([0-9]+)m$'; then d_est0=${BASH_REMATCH[1]}; fi

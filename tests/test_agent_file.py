@@ -2223,6 +2223,22 @@ class TestEstimateClockReviewQueue(EstimateClockCase):
         self.assertEqual(self.waiting("b"), "")
         self.assertIn(" | waited 9m", self.todo_line("b"))
 
+    def test_a_queued_line_that_moves_on_closes_its_own_queue_wait(self):
+        # default (task manager, logged): reviewed out of order, its queue wait must not run on into merge
+        for n in ("a", "b", "c"):
+            self.small(n, "10:00")
+        self.stage("a", "e2e", "10:30")
+        self.stage("b", "e2e", "10:31")
+        self.stage("c", "e2e", "10:32")
+        self.stage("b", "merge", "10:40")
+        self.assertEqual(self.waiting("b"), "")
+        self.assertIsNone(self.after("b"))
+        self.assertIn(" | waited 9m", self.todo_line("b"))
+        self.assertEqual(self.waiting("c"), "")          # c was queued after b, which left e2e
+        self.assertTrue(self.waiting("a") == "", self.todo_line("a"))
+        self.stage("a", "merge", "10:45")                # nobody is queued after a any more: nothing breaks
+        self.assertIn(" | waited 8m", self.todo_line("c"))
+
     def test_the_same_stage_again_changes_nothing(self):
         self.small("a", "10:00")
         self.small("b", "10:00")
