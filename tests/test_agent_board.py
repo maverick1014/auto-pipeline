@@ -1768,6 +1768,8 @@ class TestProgressColumn(StageCase):
         for name, args, _ in self.WANT:
             self.add(name, "task " + name, 60)
             self.stage(name, *args)
+            if args == ("report",):   # estimate-clock rule 1: report opens a review wait; the bar shows once it closes
+                self.af("todo", "wait", name, "off")
         self.add("no-stage", "a task with no stage", 60)
         rows = self.rows()
         for name, _, want in self.WANT:

@@ -21,6 +21,9 @@ import statistics
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agent_conf  # noqa: E402
+
+CONF = agent_conf.CONSTANTS   # estimate_suspect_work_min, estimate_shared_rows, estimate_shared_work_min, estimate_shared_gap_min
 
 MIN_TASKS = 30        # tasks needed for the first version
 RETRAIN_EVERY = 10    # finished clean tasks between two checks
@@ -106,9 +109,41 @@ def read_tasks(stream):
             "todo": est,                                   # the est of the todo line only
         })
     tasks.sort(key=lambda t: t["date"])          # stable: the table order breaks ties
+    mark_suspect(tasks)
     for i, t in enumerate(tasks):
         t["pos"] = i
     return tasks
+
+
+def mark_suspect(tasks):
+    """Sets t["suspect"] to "wait" (long work, no wait), "shared" (one clock for 3+ rows) or None; a suspect row is not clean."""
+    big, rows = CONF["estimate_suspect_work_min"], CONF["estimate_shared_rows"]
+    low, gap = CONF["estimate_shared_work_min"], CONF["estimate_shared_gap_min"]
+    groups = {}
+    for t in tasks:
+        t["suspect"] = "wait" if t["rawwork"] > big and not t["wait"] else None
+        t["shared"] = False
+        if t["rawwork"] >= low:
+            groups.setdefault((t["repo"], t["date"]), []).append(t)
+    for g in groups.values():
+        g.sort(key=lambda t: t["rawwork"])
+        for i in range(len(g) - rows + 1):
+            if g[i + rows - 1]["rawwork"] - g[i]["rawwork"] <= gap:
+                for t in g[i:i + rows]:
+                    t["shared"] = True
+    for t in tasks:
+        t["kept"] = t["clean"]                   # clean by the old rule
+        if t["shared"] and t["suspect"] is None:
+            t["suspect"] = "shared"
+        if t["suspect"]:
+            t["clean"] = False
+
+
+def suspect_counts(tasks):
+    """(n, no wait, shared clock) of the rows the old clean rule kept and the suspect rule drops."""
+    hit = [t for t in tasks if t["kept"] and t["suspect"]]
+    a = len([t for t in hit if t["suspect"] == "wait"])
+    return len(hit), a, len(hit) - a
 
 
 def learnable(tasks):
@@ -604,11 +639,13 @@ def live_lines(tasks, rows):
             "measure live est > 60m: n %d error %s, last two %s" % (len(big), med(big), med(big2))]
 
 
-def backtest_lines(tasks, bt, with_tasks, goal=TARGET_PCT, total=None, measure=False):
+def backtest_lines(tasks, bt, with_tasks, goal=TARGET_PCT, total=None, measure=False, suspect=None):
+    line = ["suspect rows skipped: %d (no wait %d, shared clock %d)" % suspect] if suspect else []
     if bt is None:
-        return ["backtest: %d tasks, needs at least 11" % (len(tasks) if total is None else total)]
+        return ["backtest: %d tasks, needs at least 11" % (len(tasks) if total is None else total)] + (
+            line if suspect and suspect[0] else [])
     out = ["backtest: %d tasks, %d tested, each from the tasks before it" % (
-        len(tasks) if total is None else total, bt["tested"])]
+        len(tasks) if total is None else total, bt["tested"])] + line
     if with_tasks:
         for r in bt["rows"]:
             out.append("task %s work %d guess %s estimator %d (%d-%d) blend %d (%d-%d) "
@@ -825,11 +862,12 @@ def cmd_backtest(tasks, args):
         else:
             refuse("backtest: unknown option: %s" % a)
     total = len(tasks)
+    suspect = suspect_counts(tasks)
     tasks = learnable(tasks)
     bt = backtest(tasks, env_int("AGENT_ESTIMATE_BIAS_MIN", BIAS_MIN, 1, 1000),
                   env_int("AGENT_ESTIMATE_BIG_MIN", BIG_MIN, 1, 10000))
     for ln in backtest_lines(tasks, bt, with_tasks, env_int("AGENT_ESTIMATE_TARGET_PCT", TARGET_PCT, 1, 100),
-                             total=total, measure=True):
+                             total=total, measure=True, suspect=suspect):
         print(ln)
     return 0
 

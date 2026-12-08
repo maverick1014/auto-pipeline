@@ -2057,5 +2057,280 @@ class TestHeartbeatCommand(ScriptCase):
         self.assertIn("agent-file.sh heartbeat", line)
 
 
+# ---------------------------------------------------------------- estimate-clock (requirements/estimate-clock.md)
+# Queue time is wait, not work: the report stage opens a review wait, a second small line in e2e queues after the
+# first, todo done warns on work over 480m with no wait. Examples 1-7 of the doc.
+
+EC_DAY = "2026-11-20 "
+REVIEW_NOTE = "builder done, waiting for pick-up"
+
+
+def ec(hm):
+    return EC_DAY + hm
+
+
+class EstimateClockCase(QuietDone, tb.WaitCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.set_conf("runtime", "plain")
+
+    def small(self, name, brief="10:00"):
+        """A small line opened and started (stage brief) at <brief>."""
+        self.add(name, "the task " + name, 30, opened=ec(brief), size="small", started=False)
+        self.stage(name, "brief", brief)
+
+    def big(self, name, brief="10:00"):
+        self.add(name, "the task " + name, 120, opened=ec(brief), size="big", started=False)
+        self.stage(name, "brief", brief)
+
+    def stage(self, name, stage, hm, *rest):
+        return self.af("todo", "stage", name, stage, *rest, now=ec(hm))
+
+    def done(self, name, hm, *rest):
+        return self.af("todo", "done", name, "--type", "script", "--lane", "fast", *rest, now=ec(hm))
+
+    def data_of(self, name):
+        for ln in (self.repo.read("agent_completed.txt") or "").splitlines():
+            if " | %s | " % name in ln:
+                return dict(kv.split("=", 1) for kv in ln.split(" | data ", 1)[1].split())
+        self.fail("no finished line of %s" % name)
+
+    def waiting(self, name):
+        """The open wait field of the line ("" when none)."""
+        for f in self.todo_line(name).split(" | ")[3:]:
+            if f.startswith("waiting "):
+                return f
+        return ""
+
+    def after(self, name):
+        for f in self.todo_line(name).split(" | ")[3:]:
+            if f.startswith("after "):
+                return f[len("after "):]
+        return None
+
+
+class TestEstimateClockReportWait(EstimateClockCase):
+    def test_ex1_report_to_e2e_is_wait(self):
+        self.small("a", "10:00")
+        self.stage("a", "report", "10:20")
+        self.assertEqual(self.waiting("a"), "waiting review since %s: %s" % (ec("10:20"), REVIEW_NOTE))
+        self.assertIn(" | who main manager", self.todo_line("a"))
+        self.stage("a", "e2e", "10:50")
+        self.assertEqual(self.waiting("a"), "")
+        self.assertIn(" | waited 30m", self.todo_line("a"))
+        self.stage("a", "merge", "11:00")
+        self.done("a", "11:02")
+        d = self.data_of("a")
+        self.assertEqual((d["work"], d["wait"]), ("32", "30"))
+
+    def test_any_next_stage_closes_it(self):
+        self.small("a", "10:00")
+        self.stage("a", "report", "10:20")
+        self.stage("a", "verify", "10:25")
+        self.assertEqual(self.waiting("a"), "")
+        self.assertIn(" | waited 5m", self.todo_line("a"))
+
+    def test_todo_done_closes_it(self):
+        self.small("a", "10:00")
+        self.stage("a", "report", "10:20")
+        self.done("a", "10:50")
+        d = self.data_of("a")
+        self.assertEqual((d["work"], d["wait"]), ("20", "30"))
+
+    def test_todo_drop_closes_it(self):
+        self.small("a", "10:00")
+        self.stage("a", "report", "10:20")
+        self.af("todo", "drop", "a", "not wanted", now=ec("10:50"))
+        self.assertIsNone(self.todo_line("a"))
+
+    def test_report_on_a_big_line_too(self):
+        self.big("x", "10:00")
+        self.stage("x", "report", "10:20")
+        self.assertTrue(self.waiting("x").startswith("waiting review since %s" % ec("10:20")), self.todo_line("x"))
+
+    def test_ex5_an_open_question_wait_stays(self):
+        self.small("a", "10:00")
+        self.wait("a", "on", "question", "which colour?", now=ec("10:10"))
+        self.stage("a", "report", "10:20")
+        self.assertEqual(self.waiting("a"), "waiting question since %s: which colour?" % ec("10:10"))
+        self.assertEqual(self.todo_line("a").count(" | waiting "), 1, self.todo_line("a"))
+        self.assertNotIn(REVIEW_NOTE, self.todo_line("a"))
+
+
+class TestEstimateClockReviewQueue(EstimateClockCase):
+    def test_ex2_the_second_small_line_queues_after_the_first(self):
+        self.small("a", "10:00")
+        self.small("b", "10:00")
+        self.stage("a", "report", "10:20")
+        self.stage("b", "report", "10:20")
+        self.stage("a", "e2e", "10:30")
+        self.assertEqual(self.waiting("a"), "")
+        self.stage("b", "e2e", "10:31")
+        self.assertEqual(self.waiting("b"), "waiting queue since %s: review queue" % ec("10:31"))
+        self.assertEqual(self.after("b"), "a")
+        self.assertIn(" | waited 11m", self.todo_line("b"))
+        self.stage("a", "merge", "10:45")
+        self.assertEqual(self.waiting("b"), "")
+        self.assertIsNone(self.after("b"))
+        self.assertIn(" | waited 25m", self.todo_line("b"))
+        self.stage("b", "merge", "10:55")
+        self.done("b", "10:56")
+        d = self.data_of("b")
+        self.assertEqual(d["wait"], "25")
+        self.assertEqual(d["work"], str(20 + 11))   # its brief time (10:00-10:20) + 10:45-10:56
+
+    def test_ex3_a_chain_releases_one_at_a_time(self):
+        for n in ("a", "b", "c"):
+            self.small(n, "10:00")
+        self.stage("a", "e2e", "10:30")
+        self.stage("b", "e2e", "10:31")
+        self.stage("c", "e2e", "10:32")
+        self.assertIsNone(self.after("a"))
+        self.assertEqual(self.after("b"), "a")
+        self.assertEqual(self.after("c"), "b")
+        self.stage("a", "merge", "10:40")
+        self.assertEqual(self.waiting("b"), "")
+        self.assertTrue(self.waiting("c").startswith("waiting queue since %s" % ec("10:32")), self.todo_line("c"))
+        self.assertEqual(self.after("c"), "b")
+
+    def test_a_new_line_queues_after_the_tail(self):
+        for n in ("a", "b", "c", "d"):
+            self.small(n, "10:00")
+        self.stage("a", "e2e", "10:30")
+        self.stage("b", "e2e", "10:31")
+        self.stage("c", "e2e", "10:32")
+        self.stage("a", "merge", "10:40")   # b is released, c still waits after b
+        self.stage("d", "e2e", "10:41")
+        self.assertEqual(self.after("d"), "c")
+
+    def test_todo_done_releases_only_the_line_after_it(self):
+        for n in ("a", "b", "c"):
+            self.small(n, "10:00")
+        self.stage("a", "e2e", "10:30")
+        self.stage("b", "e2e", "10:31")
+        self.stage("c", "e2e", "10:32")
+        out = self.done("a", "10:40").stdout
+        self.assertIn("released: b", out)
+        self.assertNotIn("released: c", out)
+        self.assertEqual(self.after("c"), "b")
+
+    def test_todo_drop_releases_the_line_after_it(self):
+        self.small("a", "10:00")
+        self.small("b", "10:00")
+        self.stage("a", "e2e", "10:30")
+        self.stage("b", "e2e", "10:31")
+        self.af("todo", "drop", "a", "not wanted", now=ec("10:40"))
+        self.assertEqual(self.waiting("b"), "")
+        self.assertIn(" | waited 9m", self.todo_line("b"))
+
+    def test_a_queued_line_that_moves_on_closes_its_own_queue_wait(self):
+        # default (task manager, logged): reviewed out of order, its queue wait must not run on into merge
+        for n in ("a", "b", "c"):
+            self.small(n, "10:00")
+        self.stage("a", "e2e", "10:30")
+        self.stage("b", "e2e", "10:31")
+        self.stage("c", "e2e", "10:32")
+        self.stage("b", "merge", "10:40")
+        self.assertEqual(self.waiting("b"), "")
+        self.assertIsNone(self.after("b"))
+        self.assertIn(" | waited 9m", self.todo_line("b"))
+        self.assertEqual(self.waiting("c"), "")          # c was queued after b, which left e2e
+        self.assertTrue(self.waiting("a") == "", self.todo_line("a"))
+        self.stage("a", "merge", "10:45")                # nobody is queued after a any more: nothing breaks
+        self.assertIn(" | waited 8m", self.todo_line("c"))
+
+    def test_a_hand_set_queue_wait_stays_until_todo_done(self):
+        # fix order b046e319: a real dependency (todo wait y on queue --after x) is not the review queue
+        self.small("x", "10:00")
+        self.small("y", "10:00")
+        self.wait("y", "on", "queue", "needs the code of x", "--after", "x", now=ec("10:05"))
+        self.stage("x", "e2e", "10:30")
+        self.stage("x", "merge", "10:40")
+        self.assertEqual(self.waiting("y"), "waiting queue since %s: needs the code of x" % ec("10:05"))
+        self.assertEqual(self.after("y"), "x")
+        out = self.done("x", "10:50").stdout
+        self.assertIn("released: y", out)
+        self.assertEqual(self.waiting("y"), "")
+
+    def test_a_big_line_leaving_e2e_releases_nothing(self):
+        # fix order b046e319: big lines are not changed by rule 2
+        self.big("x", "10:00")
+        self.small("y", "10:00")
+        self.wait("y", "on", "queue", "review queue", "--after", "x", now=ec("10:05"))
+        self.stage("x", "e2e", "10:30")
+        self.stage("x", "merge", "10:40")
+        self.assertEqual(self.waiting("y"), "waiting queue since %s: review queue" % ec("10:05"))
+        self.assertEqual(self.after("y"), "x")
+
+    def test_the_same_stage_again_changes_nothing(self):
+        self.small("a", "10:00")
+        self.small("b", "10:00")
+        self.stage("a", "e2e", "10:30")
+        self.stage("b", "e2e", "10:31")
+        before = self.todo_line("b")
+        self.stage("b", "e2e", "10:35")
+        self.assertEqual(self.todo_line("b"), before)
+
+    def test_ex4_big_lines_never_queue(self):
+        self.big("x", "10:00")
+        self.big("y", "10:00")
+        self.stage("x", "e2e", "10:30")
+        self.stage("y", "e2e", "10:31")
+        self.assertEqual((self.waiting("x"), self.waiting("y")), ("", ""))
+
+    def test_a_big_line_in_e2e_is_no_queue_for_a_small_one(self):
+        self.big("x", "10:00")
+        self.small("a", "10:00")
+        self.stage("x", "e2e", "10:30")
+        self.stage("a", "e2e", "10:31")
+        self.assertEqual(self.waiting("a"), "")
+
+
+class TestEstimateClockDoneWarning(EstimateClockCase):
+    WARN = ("todo done: warning: a work 500m with no wait recorded; a wait not recorded? "
+            "fix: agent-file.sh backfill a --wait <m> --force")
+
+    def test_ex6_work_over_480_and_no_wait(self):
+        self.add("a", "the task a", 30, opened="2026-11-20 01:00", size="small", started=False)
+        self.af("todo", "stage", "a", "brief", now="2026-11-20 01:00")
+        r = self.af("todo", "done", "a", "--type", "script", "--lane", "fast", now="2026-11-20 09:20")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn(self.WARN, r.stderr.splitlines())
+        self.assertIsNone(self.todo_line("a"))
+        d = self.data_of("a")
+        self.assertEqual((d["work"], d["wait"]), ("500", "0"))
+
+    def test_ex7_work_over_480_with_a_wait(self):
+        self.add("a", "the task a", 30, opened="2026-11-20 01:00", size="small", started=False)
+        self.af("todo", "stage", "a", "brief", now="2026-11-20 01:00")
+        self.wait("a", "on", "hold", now="2026-11-20 05:00")
+        self.wait("a", "off", now="2026-11-20 05:20")
+        r = self.af("todo", "done", "a", "--type", "script", "--lane", "fast", now="2026-11-20 09:40")
+        self.assertEqual(self.data_of("a")["work"], "500")
+        self.assertNotIn("no wait recorded", r.stderr)
+
+    def test_480_itself_is_no_warning(self):
+        self.add("a", "the task a", 30, opened="2026-11-20 01:00", size="small", started=False)
+        self.af("todo", "stage", "a", "brief", now="2026-11-20 01:00")
+        r = self.af("todo", "done", "a", "--type", "script", "--lane", "fast", now="2026-11-20 09:00")
+        self.assertEqual(self.data_of("a")["work"], "480")
+        self.assertNotIn("no wait recorded", r.stderr)
+
+
+class TestEstimateClockHeader(unittest.TestCase):
+    def test_the_header_says_it(self):
+        with open(os.path.join(HERE, os.pardir, "bin", "agent-file.sh")) as fh:
+            head = fh.read().split("\nset -eu\n", 1)[0]
+        self.assertIn("builder done, waiting for pick-up", head)
+        self.assertIn("review queue", head)
+        self.assertIn("with no wait recorded", head)
+
+    def test_rules_time_says_it(self):
+        with open(os.path.join(HERE, os.pardir, "rules", "time.md")) as fh:
+            text = fh.read()
+        self.assertIn("Queue time (the report stage, a second fast-lane review) is wait, not work; "
+                      "the tool records it by itself", text)
+
+
 if __name__ == "__main__":
     unittest.main()

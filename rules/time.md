@@ -7,6 +7,7 @@ W11. Time
 - The est on the todo line is the number `estimate` prints; an est equal to the guess is refused unless `--why "<reason>"`
 - `estimate` prints a p50 and a p85 from past errors: say "about p50, 85% sure within p85", never plus or minus fixed minutes
 - Estimate = agent work only. Waiting is not work: mock gate, owner question, owner review, hold, queue, suite run
+- Queue time (the report stage, a second fast-lane review) is wait, not work; the tool records it by itself
 - Waiting is never inside work, the tail or a forecast (owner, 2026-11-26):
 - "for those who have waiting time in the task ya, remove the waiting time ya. becasue this esitmation nedto remove those unstable variable such as human waiting time"
 - Every done report has one line: `TIME: est <n>m, actual <n>m, wait <n>m`. Actual = agent work only

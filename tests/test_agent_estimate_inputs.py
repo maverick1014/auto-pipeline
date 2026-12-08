@@ -231,8 +231,9 @@ class TestStageLog(InputCase):
             self.stage("x", *value, now="2026-11-02 " + at)
         self.af("todo", "done", "x", "--lane", "full", "--type", "script", "--mock", "no", now="2026-11-02 11:45")
         d = data_of(self.done_line("x"))
-        self.assertEqual(d["work"], "85")
-        self.assertEqual(d["stages"], "brief:10,tests:10,workers:35,verify:10,report:5,e2e:10,merge:5")
+        # estimate-clock rule 1: report 11:25 -> e2e 11:30 is a review wait, not work
+        self.assertEqual(d["work"], "80")
+        self.assertEqual(d["stages"], "brief:10,tests:10,workers:35,verify:10,report:0,e2e:10,merge:5")
         self.assertEqual(d["slices"], "15,30")
         self.assertEqual(d["built"], "65")
 
@@ -358,7 +359,8 @@ class TestCleanRows(EstimateCase):
 
     def test_a_row_with_no_wait_is_learned_for_the_work(self):
         # fix order 1: only the end learner needs the wait
-        self.completed(clean_rows() + [self.dirty("d-41", 41, wait="-")])
+        # estimate-clock rule 4a: work over 480 with no wait is a suspect row; 400 stays learnable
+        self.completed(clean_rows() + [self.dirty("d-41", 41, work=400, wait="-")])
         m, likes = self.estimate("fast", "no", "page", "fix a small thing on the page")
         self.assertIn("d-41", [l.group(1) for l in likes])
         self.assertNotEqual(m.group(1), "3")
@@ -378,7 +380,8 @@ class TestCleanRows(EstimateCase):
         self.assertIn("d-40", [l.group(1) for l in likes])
 
     def test_one_day_is_still_clean(self):
-        self.completed(clean_rows() + [self.dirty("d-40", 40, work=500, clock=1440)])
+        # estimate-clock rule 4a: work over 480 with wait 0 is a suspect row; 400 in a one-day clock stays clean
+        self.completed(clean_rows() + [self.dirty("d-40", 40, work=400, clock=1440)])
         m, likes = self.estimate("fast", "no", "page", "fix a small thing on the page")
         self.assertIn("d-40", [l.group(1) for l in likes])
         self.assertNotEqual(m.group(1), "3")
