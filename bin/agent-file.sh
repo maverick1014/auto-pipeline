@@ -92,7 +92,8 @@
 #   "builder done, waiting for pick-up"; the next todo stage (any), todo done or todo drop closes it (an open wait of another kind stays).
 #   One fast-lane review at a time: a small line that enters stage e2e while another small line is in e2e gets a queue wait
 #   "review queue" --after <the last small line in e2e> (a line that already waits keeps its wait; big lines never queue).
-#   A line leaving e2e (any new stage, todo drop) closes the queue wait of the line queued after it, and only that one.
+#   A small line leaving e2e (any new stage) closes the review queue wait of the line queued after it, and only that one; a queue wait
+#   set by hand stays until todo done. todo drop closes the queue wait of every line queued after it. A big line leaving e2e releases nothing.
 #   A line leaving e2e also closes its own review queue wait.
 # todo done: work over 480m (estimate_suspect_work_min) and wait 0: one stderr line, the line still moves, exit 0:
 #   todo done: warning: <name> work <m>m with no wait recorded; a wait not recorded? fix: agent-file.sh backfill <name> --wait <m> --force
@@ -1424,17 +1425,18 @@ last_waiting() {
   done
   return 0
 }
-# queued_after <name>: the lines (one name a line) that wait in a queue right after <name>
+# queued_after <name> [review]: the lines (one name a line) that wait in a queue right after <name>;
+# "review": only those whose wait is the review queue wait (note "review queue"), not a hand-set queue wait
 queued_after() {
-  awk -F' \\| ' -v a="$1" '$1 != a { aft = 0; wq = 0; for (i = 4; i <= NF; i++) { if ($i == "after " a) aft = 1; if ($i ~ /^waiting queue /) wq = 1 } if (aft && wq) print $1 }' "$TODO"
+  awk -F' \\| ' -v a="$1" -v only="${2:-}" '$1 != a { aft = 0; wq = 0; for (i = 4; i <= NF; i++) { if ($i == "after " a) aft = 1; if (only == "" ? $i ~ /^waiting queue / : $i ~ /^waiting queue since [0-9-]+ [0-9:]+: review queue$/) wq = 1 } if (aft && wq) print $1 }' "$TODO"
 }
-# release_queued <name>: close the queue wait of the line(s) queued after <name> (leaving e2e, todo drop)
+# release_queued <name> [review]: close the queue wait of the line(s) queued after <name> (todo drop: all; leaving e2e: review)
 release_queued() {
   local n
   while IFS= read -r n; do
     [ -n "$n" ] || continue
     todo_wait "$n" off >/dev/null
-  done <<< "$(queued_after "$1")"
+  done <<< "$(queued_after "$1" "${2:-}")"
 }
 # review_tail <name>: the last small line (not <name>) in stage e2e: the one no other small e2e line is queued after;
 # several: the latest stage since, then file order
@@ -1502,7 +1504,7 @@ todo_stage() {
             todo_wait "$name" off >/dev/null; line=$(first "$TODO" "$name"); break
           fi
         done
-        release_queued "$name"
+        if [ "${LF[1]:-}" = small ]; then release_queued "$name" review; fi   # a big line releases nothing; a hand-set queue wait stays until todo done
       fi
       tsince=$NOW; keep=0; started=
       if [ -z "$cur" ] && [ -z "$hasst" ] && [ -z "$hasstart" ]; then
