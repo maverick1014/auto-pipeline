@@ -1362,5 +1362,93 @@ class TestEstimateConf(unittest.TestCase):
                           ac.CONSTANTS["estimate_big_min"]), (50, 5, 120))
 
 
+# ---------------------------------------------------------------- estimate-clock: suspect rows (examples 8-11)
+
+SUSPECT = re.compile(r"^suspect rows skipped: (\d+) \(no wait (\d+), shared clock (\d+)\)$")
+
+
+class TestSuspectRows(EstimateCase):
+    """requirements/estimate-clock.md rule 4: suspect rows are not clean (training, backtest scoring, measures)."""
+
+    def odd(self, name, work, wait=0, date=None, repo="project", clock=None):
+        return line(date or day(30), name, "odd row", repo=repo, type="script", lane="full", mock="no",
+                    est=50, work=work, wait=wait, clock=clock if clock is not None else work + 10)
+
+    def backtest(self, extra):
+        self.completed(steady(12) + extra)
+        out = self.assertOk(self.af("backtest"))
+        rows = self.lines(out)
+        hits = [SUSPECT.match(r) for r in rows]
+        hits = [h for h in hits if h]
+        self.assertEqual(len(hits), 1, "one suspect line in:\n%s" % out)
+        self.assertEqual(rows[1], hits[0].group(0), "the suspect line comes right after the first:\n%s" % out)
+        return rows[0], hits[0].group(1, 2, 3)
+
+    def test_ex8_three_rows_of_one_repo_and_date_close_together(self):
+        first, n = self.backtest([self.odd("s1", 111), self.odd("s2", 113), self.odd("s3", 114)])
+        self.assertEqual(n, ("3", "0", "3"))
+        self.assertTrue(first.startswith("backtest: 15 tasks, 2 tested"), first)
+
+    def test_ex9_two_such_rows_are_kept(self):
+        first, n = self.backtest([self.odd("s1", 111), self.odd("s2", 113)])
+        self.assertEqual(n, ("0", "0", "0"))
+        self.assertTrue(first.startswith("backtest: 14 tasks, 4 tested"), first)
+
+    def test_ex9_three_rows_under_60_are_kept(self):
+        first, n = self.backtest([self.odd("s1", 59), self.odd("s2", 59), self.odd("s3", 59)])
+        self.assertEqual(n, ("0", "0", "0"))
+        self.assertTrue(first.startswith("backtest: 15 tasks, 5 tested"), first)
+
+    def test_more_than_3_minutes_apart_are_kept(self):
+        first, n = self.backtest([self.odd("s1", 100), self.odd("s2", 104), self.odd("s3", 108)])
+        self.assertEqual(n, ("0", "0", "0"))
+
+    def test_other_repos_and_dates_do_not_join(self):
+        first, n = self.backtest([self.odd("s1", 111), self.odd("s2", 113, repo="other"),
+                                  self.odd("s3", 114, date=day(31))])
+        self.assertEqual(n, ("0", "0", "0"))
+
+    def test_ex10_work_over_480_and_no_wait(self):
+        first, n = self.backtest([self.odd("s1", 600, wait="-", clock=700), self.odd("s2", 600, wait=0, clock=700,
+                                                                                    date=day(31))])
+        self.assertEqual(n, ("2", "2", "0"))
+        self.assertTrue(first.startswith("backtest: 14 tasks, 2 tested"), first)
+
+    def test_ex11_work_over_480_with_a_wait_is_kept(self):
+        first, n = self.backtest([self.odd("s1", 600, wait=30, clock=700)])
+        self.assertEqual(n, ("0", "0", "0"))
+        self.assertTrue(first.startswith("backtest: 13 tasks, 3 tested"), first)
+
+    def test_480_itself_is_kept(self):
+        first, n = self.backtest([self.odd("s1", 480, wait=0, clock=500)])
+        self.assertEqual(n, ("0", "0", "0"))
+
+    def test_a_row_both_ways_counts_once(self):
+        rows = [self.odd("s%d" % i, 600 + i, wait=0, clock=700) for i in range(3)]
+        first, n = self.backtest(rows)
+        self.assertEqual(n, ("3", "3", "0"))
+
+    def test_training_skips_them(self):
+        self.completed(steady(29) + [self.odd("s1", 111), self.odd("s2", 113), self.odd("s3", 114)])
+        out = self.assertOk(self.af("retrain"))
+        self.assertIn("estimate retrain: not yet (29 of 30 tasks)", out)
+
+
+class TestSuspectConf(unittest.TestCase):
+    def test_the_numbers_live_in_agent_conf(self):
+        ac = load_conf_module()
+        self.assertEqual((ac.CONSTANTS["estimate_suspect_work_min"], ac.CONSTANTS["estimate_shared_rows"],
+                          ac.CONSTANTS["estimate_shared_work_min"], ac.CONSTANTS["estimate_shared_gap_min"]),
+                         (480, 3, 60, 3))
+
+    def test_not_hard_coded_in_the_estimator(self):
+        with open(os.path.join(ROOT, "bin", "agent_estimate.py")) as fh:
+            src = fh.read()
+        self.assertNotRegex(src, r"(?<![0-9.])480(?![0-9])")
+        for key in ("estimate_suspect_work_min", "estimate_shared_rows", "estimate_shared_work_min",
+                    "estimate_shared_gap_min"):
+            self.assertIn(key, src)
+
+
 if __name__ == "__main__":
     unittest.main()

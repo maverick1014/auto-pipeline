@@ -984,6 +984,9 @@ CONSTANTS = {
     "verify_box_min": 15,   # check-blocks section 19/21: the run or browser check time box
     "share_net_timeout_s": 15, "share_offline_min": 5,   # agent-files fix order 1 D: one network timeout, the offline marker
     "leader_transcript_max_mb": 200,   # leader-relay: a larger Leader transcript is refused, not read
+    # estimate-clock rule 4: suspect rows (no wait over 480m; 3+ rows of one repo and date, 60m+, within 3m)
+    "estimate_suspect_work_min": 480, "estimate_shared_rows": 3, "estimate_shared_work_min": 60,
+    "estimate_shared_gap_min": 3,
 }
 
 
