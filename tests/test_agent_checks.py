@@ -791,6 +791,7 @@ class TestGate(Case):
         self.assertIn("builder u Deputy", self.fields("u"))
 
 
+@only_own
 class TestGateBaseUnswitched(TestGate):
     """The default base when the main checkout is not switched to the working branch yet (section 33 F1, S6)."""
 
@@ -859,7 +860,7 @@ class TestGateBaseUnswitched(TestGate):
         self.git("push", "-q", "origin", "HEAD")
         r = self.gate()
         self.assertRegex(r.stdout, r"(?m)^gate: base base, head [0-9a-f]{12}, %d commits, 1 file changed$" % (n + 1))
-        self.assertRegex(r.stdout, r"(?m)^GATE WARNING t: base base has %d commits behind this head \(over %d\): "
+        self.assertRegex(r.stdout, r"(?m)^GATE WARNING t: base base is %d commits from this head \(over %d\): "
                                    r"check the base or pass --base$" % (n + 1, n))
 
 
