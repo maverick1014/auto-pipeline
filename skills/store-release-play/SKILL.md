@@ -103,3 +103,20 @@ Needed: Flutter SDK, Android SDK platform and build-tools, a pinned NDK, JDK 21,
 9. The review page says "does not support 16 KB memory page sizes" and names nothing: run `store-check-16kb.py`.
 10. A licence or policy banner on the console (an updated developer agreement, a policy notice) can disable Save or Publish until the account holder accepts it: the owner does that, never the agent. Read the banner before blaming the script.
 11. bash 3.2 (macOS): no `declare -A` (bash 3.2 reads `X[internal]` as arithmetic and dies with "internal: unbound variable"), no `mapfile`, no `${x,,}`. Prove a snippet with `/bin/bash -c`, never by reading it. Dry-run first.
+
+## Release history
+
+Repo fact `store_release_history` (a path from the repo root, in `agent_repo.conf`). Unset: both the script and `${CLAUDE_PLUGIN_ROOT}/bin/store-release-history.py` print `RELEASE HISTORY: skipped: ...` and go on. Set: the upload script ends every run, `--dry-run` too, with the exact `record` line to run.
+
+Run these after the event is confirmed on screen or in the owner's words, never before. Store status comes from the console or the owner, never from a brief; a fact nobody saw is `not recorded`.
+
+```sh
+H=${CLAUDE_PLUGIN_ROOT}/bin/store-release-history.py
+python3 $H record --store play --event upload|submit|publish|release|withdraw --version V --build B [--track T] [--note TEXT] [--changed TEXT]
+python3 $H gate --platform android|ios|both --latest V --min V --force true|false --why TEXT
+python3 $H never --version V --build B --why TEXT
+```
+
+Events: upload (after the script's success line), submit for review, publish, withdraw, every gate change (`gate`: read the values back from the app's gate, the owner's words or the live endpoint) and a build that never reached a store (`never`). Version and build come from the artefact (the upload script's line fills them); the build commit from `<store_symbols_dir>/<v>+<b>/BUILD_SHA.txt`.
+
+Commit the file in the same push as the step it records: an upload goes in the crash-symbols commit; a later event is its own commit `release history: <v> (<b>) play <event>` on the branch the crash-symbols commits go to. The command never commits.

@@ -44,7 +44,7 @@ Scripts, not agents (cost no tokens):
   bin/agent-statusline.sh  the Claude Code status line: one line per running task
   bin/agent-roots.sh     the two roots every script needs (project and plugin), sourced
   bin/store-play-release.sh  the store-release-play script: an AAB to a Play track through Chrome and `orca computer`; reads the store_* repo facts; --dry-run, PLAY_PUBLISH=0, PLAY_RESUME=1
-  bin/store-ios-upload.sh    the store-release-ios script: an IPA into Transporter and DELIVER; reads the store_* repo facts; --dry-run, IOS_DELIVER=0
+  bin/store-ios-upload.sh    the store-release-ios script: an IPA into Transporter and DELIVER; reads the store_* repo facts; --dry-run, IOS_DELIVER=0; bin/store-release-history.py keeps the repo release history file (store_release_history): record, gate, never; never commits
   bin/store-check-16kb.py    Play's 16 KB page-size gate on an AAB or APK: names every 64-bit .so below 16384
   bin/agent-version.sh   UserPromptSubmit hook + check: a session running an older plugin than installed gets one STALE PLUGIN line; the start text names old scopes; an old version never retrains
   bin/agent-reload.sh    a session types /reload-plugins into its own Orca pane at its next idle point (waiter; the STALE PLUGIN hook starts it)
