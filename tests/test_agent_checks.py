@@ -816,7 +816,7 @@ class TestGateBaseUnswitched(TestGate):
 
     def test_main_checkout_on_production_gives_production_and_a_note(self):
         self.stored()
-        self.git("checkout", "-q", "-b", "main", "base")
+        self.git("checkout", "-q", "-B", "main", "base")
         self.git("push", "-q", "origin", "main")
         wt = self.task_worktree()
         got, out = self.default_base(dirpath=wt)
@@ -825,7 +825,7 @@ class TestGateBaseUnswitched(TestGate):
 
     def test_main_checkout_on_the_working_branch_gives_it(self):
         self.stored()
-        self.git("checkout", "-q", "-b", "main", "base")
+        self.git("checkout", "-q", "-B", "main", "base")
         self.git("push", "-q", "origin", "main")
         self.git("checkout", "-q", "trunk")
         wt = self.task_worktree()
@@ -833,14 +833,14 @@ class TestGateBaseUnswitched(TestGate):
 
     def test_target_production_gives_production(self):
         self.stored()
-        self.git("checkout", "-q", "-b", "main", "base")
+        self.git("checkout", "-q", "-B", "main", "base")
         self.git("push", "-q", "origin", "main")
         self.git("checkout", "-q", "trunk")
         got, out = self.default_base(f=["t", "small", "target production"])
         self.assertEqual((got, out), ("origin/main", ""))
 
     def test_no_stored_working_branch_keeps_the_note(self):
-        self.git("checkout", "-q", "-b", "main", "base")
+        self.git("checkout", "-q", "-B", "main", "base")
         self.git("push", "-q", "origin", "main")
         import agent_checks
         got, out = self.default_base()
