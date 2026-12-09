@@ -208,7 +208,7 @@ class Ex8Gate(H):
         r = self.run_hist("gate", "--date", D, "--platform", "both", "--latest", "1.2.0", "--min", "1.1.0",
                           "--force", "false", "--why", "W")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("| 9 Dec 2026 | Android + iOS | 1.2.0 | 1.1.0 | false | W |", self.text())
+        self.assertIn("| 9 Dec 2026 | both | 1.2.0 | 1.1.0 | false | W |", self.text())
         self.assertEqual(cells(self.row("| Version gate latest"))[1:], ["1.2.0 / 1.1.0 / false"] * 2)
 
     def test_no_now_row_untouched(self):
@@ -219,7 +219,7 @@ class Ex8Gate(H):
                       "--force", "true", "--why", "W")
         d = [l for l in difflib.unified_diff(before.splitlines(), self.text().splitlines(), lineterm="")
              if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))]
-        self.assertTrue(any("| Android | 1.2.0 | 1.1.0 | true | W |" in l for l in d), d)
+        self.assertTrue(any("| android | 1.2.0 | 1.1.0 | true | W |" in l for l in d), d)
         self.assertFalse(any("Live in the store" in l for l in d), d)
 
 
@@ -292,9 +292,25 @@ class Ex10Fixture(H):
         self.assertIn("| Extra row | keep | keep |", new)
         self.assertTrue(any(l.startswith(
             "| **1.0.2 (13 / 12)** | `11112222` | 2025-12-30 | Published 1 Jan | Released 9 Dec |") for l in new))
-        self.assertTrue(any("| Android | 1.1.0 | 1.0.2 | false | Z |" in l for l in new))
+        self.assertTrue(any("| android | 1.1.0 | 1.0.2 | false | Z |" in l for l in new))
         gate = [l for l in new if l.startswith("| Gate latest")][0]
         self.assertEqual(cells(gate)[1:], ["1.1.0 / 1.0.2 / false", "1.0.1 / 1.0.0 / false"])
+
+
+class FixBarsInValues(H):
+    def test_bar_and_newline_keep_the_row(self):
+        self.write_conf()
+        self.upload_play(["--changed", "Fix A | Fix B\nmore"])
+        row = self.row("| **1.2.0 (7)**")
+        self.assertEqual(len(re.split(r"(?<!\\)\|", row)), 8)
+        self.assertIn("Fix A \\| Fix B more", row)
+        r = self.rec("--store", "play", "--event", "publish", "--version", "1.2.0", "--build", "7",
+                     "--note", "a|b")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        row = self.row("| **1.2.0 (7)**")
+        self.assertEqual(len(re.split(r"(?<!\\)\|", row)), 8)
+        self.assertIn("Fix A \\| Fix B more", row)
+        self.assertIn("(a\\|b)", row)
 
 
 class Ex10bBadInput(H):

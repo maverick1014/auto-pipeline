@@ -117,6 +117,6 @@ python3 $H gate --platform android|ios|both --latest V --min V --force true|fals
 python3 $H never --version V --build B --why TEXT
 ```
 
-Events: upload (after the script's success line), submit for review, publish, withdraw, every gate change (`gate`: read the values back from the app's gate, the owner's words or the live endpoint) and a build that never reached a store (`never`). Version, build and commit come from `store_symbols_dir` (`<v>+<b>/BUILD_SHA.txt`).
+Events: upload (after the script's success line), submit for review, publish, withdraw, every gate change (`gate`: read the values back from the app's gate, the owner's words or the live endpoint) and a build that never reached a store (`never`). Version and build come from the artefact (the upload script's line fills them); the build commit from `<store_symbols_dir>/<v>+<b>/BUILD_SHA.txt`.
 
 Commit the file in the same push as the step it records: an upload goes in the crash-symbols commit; a later event is its own commit `release history: <v> (<b>) play <event>` on the branch the crash-symbols commits go to. The command never commits.

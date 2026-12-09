@@ -92,11 +92,17 @@ def row_cells(line):
     return [c.strip() for c in p[1:-1]] if len(p) > 2 else []
 
 
+def esc(value):
+    """One cell's text: a newline is a space, a bar is escaped so the row keeps its cell count."""
+    value = re.sub(r"\s*[\r\n]+\s*", " ", str(value))
+    return re.sub(r"(?<!\\)\|", r"\\|", value)
+
+
 def set_cell(line, idx, value):
     p = split_row(line)
     if idx + 1 > len(p) - 2:
         stop("a table row is shorter than its header: " + line.strip()[:60])
-    p[idx + 1] = " %s " % value
+    p[idx + 1] = " %s " % esc(value)
     return "|".join(p)
 
 
@@ -207,7 +213,7 @@ class Doc:
                     v = val
                     break
             vals.append(v)
-        self.lines.insert(a + 2, "| " + " | ".join(vals) + " |")
+        self.lines.insert(a + 2, "| " + " | ".join(esc(x) for x in vals) + " |")
         return a + 2
 
     def now_date(self):
@@ -309,7 +315,7 @@ def do_record(doc, conf, a, d):
                 vals[k] = "not yet"
         vals[sc] = cell
         vals[wi] = a.changed or NR
-        doc.lines.insert(ra + 2, "| " + " | ".join(vals) + " |")
+        doc.lines.insert(ra + 2, "| " + " | ".join(esc(x) for x in vals) + " |")
         doc.changes.append("new row %s, %s %s" % (vb(v, b), store_name, a.event))
     else:
         line = doc.lines[r]
@@ -344,7 +350,7 @@ def do_record(doc, conf, a, d):
 
 def do_gate(doc, conf, a, d):
     doc.check(["gate", "now"])
-    plat = {"android": "Android", "ios": "iOS", "both": "Android + iOS"}[a.platform]
+    plat = a.platform
     ga, h, rows = doc.body_rows("gate")
     doc.insert_top("gate", {"Date": dmy(d), "Platform": plat, "Latest": a.latest, "Min": a.min,
                             "Force": a.force, "Why": a.why})
