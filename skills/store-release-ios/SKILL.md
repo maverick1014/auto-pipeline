@@ -80,3 +80,20 @@ The iOS build and every upload run on the laptop. An Android build from the conn
 10. Notes are capped per store (Play: 500 characters per language) and App Store fields have their own limits: an over-long text is refused on Save, so shorten it rather than cutting it by hand in the page.
 11. A licence banner (an updated Apple Developer Program License Agreement) says the account holder must accept it before apps can be updated or submitted; only the owner can accept it, never the agent. It did not block twice; check it, do not assume either way.
 12. bash 3.2 (macOS): no `declare -A`, no `mapfile`, no `${x,,}`. Prove a snippet with `/bin/bash -c`. Dry-run first.
+
+## Release history
+
+Repo fact `store_release_history` (a path from the repo root, in `agent_repo.conf`). Unset: both the script and `${CLAUDE_PLUGIN_ROOT}/bin/store-release-history.py` print `RELEASE HISTORY: skipped: ...` and go on. Set: the upload script ends every run, `--dry-run` too, with the exact `record` line to run.
+
+Run these after the event is confirmed on screen or in the owner's words, never before. Store status comes from the console or the owner, never from a brief; a fact nobody saw is `not recorded`.
+
+```sh
+H=${CLAUDE_PLUGIN_ROOT}/bin/store-release-history.py
+python3 $H record --store ios --event upload|submit|publish|release|withdraw --version V --build B [--track T] [--note TEXT] [--changed TEXT]
+python3 $H gate --platform android|ios|both --latest V --min V --force true|false --why TEXT
+python3 $H never --version V --build B --why TEXT
+```
+
+Events: upload (after DELIVERED), submit for review, release, withdraw, every gate change (`gate`: read the values back from the app's gate, the owner's words or the live endpoint) and a build that never reached a store (`never`). Version, build and commit come from `store_symbols_dir` (`<v>+<b>/BUILD_SHA.txt`).
+
+Commit the file in the same push as the step it records: an upload goes in the crash-symbols commit; a later event is its own commit `release history: <v> (<b>) ios <event>` on the branch the crash-symbols commits go to. The command never commits.

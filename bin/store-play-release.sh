@@ -10,6 +10,7 @@
 #   store_play_app_id       Play Console app id (it is in the console URLs)
 #   store_play_account      the Google account for ?authuser= (Chrome's own profile is not switched)
 #   store_play_notes_langs  release-notes languages, the store listing's own (default en-US)
+#   store_release_history   optional: the release history file; every run ends with one RELEASE HISTORY: line
 # A missing fact stops the script with one line that names it.
 #
 # USAGE
@@ -84,7 +85,7 @@ ARGS=""
 for _a in "$@"; do
   case "$_a" in
     --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
     -*) die "unknown flag: $_a" ;;
     *) ARGS="$ARGS|$_a" ;;
   esac
@@ -108,6 +109,26 @@ TRACK_PATH="$(track_path "$TRACK")" \
   || die "unknown track '$TRACK' (internal|alpha|beta|production)"
 BASE="https://play.google.com/console/developers/${DEV_ID}/app/${APP_ID}/${TRACK_PATH}?authuser=${ACCOUNT}"
 OVERVIEW="https://play.google.com/console/developers/${DEV_ID}/app/${APP_ID}/publishing?authuser=${ACCOUNT}"
+
+# ---- release history line (exit 0 only; every run, --dry-run too) ------------
+HIST_HERE="$(cd "$(dirname "$0")" && pwd)"
+hist_line () {   # hist_line <exit status> <version> <build> <track>
+  [ "$1" = "0" ] || return 0
+  local hf pre="" v="${2:-<v>}" b="${3:-<b>}"
+  hf="$(fact store_release_history)"
+  if [ -z "$hf" ]; then
+    echo "RELEASE HISTORY: skipped: store_release_history is not set in $CONF"
+    return 0
+  fi
+  [ -z "${STORE_CONF:-}" ] || pre="STORE_CONF=\"$STORE_CONF\" "
+  echo "RELEASE HISTORY: once the event is confirmed run: ${pre}python3 \"$HIST_HERE/store-release-history.py\" record --store play --event upload --track $4 --version $v --build $b"
+}
+
+# The release name "<build> (<version>)" fills the version and build when PLAY_RELEASE_NAME is set.
+_rv=""; _rb=""
+_pat='^([0-9]+)[[:space:]]*\(([^)]+)\)'
+if [[ "${PLAY_RELEASE_NAME:-}" =~ $_pat ]]; then _rb="${BASH_REMATCH[1]}"; _rv="${BASH_REMATCH[2]}"; fi
+trap '_rc=$?; hist_line "$_rc" "$_rv" "$_rb" "$TRACK"' EXIT
 
 # Keep only the release-notes blocks of the listing's languages; wrap untagged text in the first one.
 filter_notes () {   # stdin = notes; prints the kept notes; "dropped: <tags>" goes to stderr
@@ -155,7 +176,7 @@ if [ "$TRACK" != "internal" ] && [ "${PLAY_OWNER_OK:-0}" != "1" ]; then
 fi
 
 APP="Google Chrome"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)"; trap '_rc=$?; rm -rf "$TMP"; hist_line "$_rc" "$_rv" "$_rb" "$TRACK"' EXIT
 
 [ -f "$AAB" ] || die "no such AAB: $AAB"
 AAB="$(cd "$(dirname "$AAB")" && pwd)/$(basename "$AAB")"
