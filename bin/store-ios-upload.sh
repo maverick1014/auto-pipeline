@@ -10,6 +10,7 @@
 #   store_ios_bundle     the bundle id (checked against the IPA)
 #   store_ios_apple_id   the App Store Connect app (Apple) id
 #   store_ios_team       the team id (shown in the log)
+#   store_release_history  optional: the release history file; every run ends with one RELEASE HISTORY: line
 # A missing fact stops the script with one line that names it.
 #
 # WHY TRANSPORTER AND NOT altool: `xcrun altool --upload-app` needs an App Store
@@ -60,6 +61,22 @@ need_facts () {
   [ -z "$miss" ] || die "missing repo fact(s) in $CONF:$miss"
 }
 
+# ---- release history line (exit 0 only; every run, --dry-run too) ------------
+HIST_HERE="$(cd "$(dirname "$0")" && pwd)"
+hist_line () {   # hist_line <exit status> <version|""> <build|""> <track|"">
+  [ "$1" = "0" ] || return 0
+  local hf pre="" v="${2:-<v>}" b="${3:-<b>}"
+  hf="$(fact store_release_history)"
+  if [ -z "$hf" ]; then
+    echo "RELEASE HISTORY: skipped: store_release_history is not set in $CONF"
+    return 0
+  fi
+  [ -z "${STORE_CONF:-}" ] || pre="STORE_CONF=\"$STORE_CONF\" "
+  echo "RELEASE HISTORY: once the event is confirmed run: ${pre}python3 \"$HIST_HERE/store-release-history.py\" record --store ios --event upload --version $v --build $b"
+}
+_ver=""; _bld=""
+trap '_rc=$?; hist_line "$_rc" "$_ver" "$_bld"' EXIT
+
 # ---- arguments --------------------------------------------------------------
 DRY=0; BUILD=0; IPA=""
 case "${STORE_DRY_RUN:-0}" in 1) DRY=1 ;; esac
@@ -67,7 +84,7 @@ for _a in "$@"; do
   case "$_a" in
     --dry-run) DRY=1 ;;
     --build)   BUILD=1 ;;
-    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,37p' "$0"; exit 0 ;;
     -*) die "unknown flag: $_a" ;;
     *) IPA="$_a" ;;
   esac
@@ -135,7 +152,7 @@ fi
 
 # ---- 2. Transporter, signed in ---------------------------------------------
 APP="Transporter"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)"; trap '_rc=$?; rm -rf "$TMP"; hist_line "$_rc" "$_ver" "$_bld"' EXIT
 
 ax () {   # ax <subcommand> [args...] -> "True ..." on success
   orca computer "$@" --app "$APP" --restore-window --no-screenshot --json 2>&1 \
