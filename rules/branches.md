@@ -28,7 +28,7 @@ R8 (branches, the net, release)
 - The working branch (setting "Flow: Working branch", default `ap-main-<name>`) is only a branch
 - Everything merged or pushed lands there first, never on the production branch by accident: the main checkout is switched to the working branch
 - init switches the main checkout of a new repo to the working branch; in a repo that already uses the plugin the main manager switches it at a quiet point after the start's WORKING BRANCH line
-- A repo whose working branch exists but whose main checkout is not switched yet: merges go into the production branch as before (section 33 of requirements/check-blocks.md)
+- A repo whose working branch exists but whose main checkout is not switched yet: merges go into the production branch as before (section 33 of requirements/check-blocks.md); the gate's base is then origin/<production>
 - The working branch is per person (<name> = the git user name in lower case, only letters, digits and "-"): worked out once per clone and stored, pushed to origin
 - A task manager or deputy on another machine never derives it again (git user names differ between machines); every brief names the branch
 - It belongs to that person: the sweep never deletes it, nobody else merges into it

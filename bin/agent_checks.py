@@ -1171,6 +1171,16 @@ def production_branch(root):
     return agent_conf.production_branch(root)
 
 
+def main_checkout_branch(d):
+    """The branch the main checkout (first worktree of d's repo) is on; "" when detached or unreadable."""
+    for l in git_line(d, "worktree", "list", "--porcelain").splitlines():
+        if l.startswith("branch refs/heads/"):
+            return l[len("branch refs/heads/"):]
+        if l == "" or l in ("detached", "bare"):
+            break
+    return ""
+
+
 def default_base(root, d, f):
     """origin/<production> for a todo line with `target production`, else origin/<working branch>; when
     that does not exist, origin/<production>."""
@@ -1184,6 +1194,10 @@ def default_base(root, d, f):
         wb = None
     if not wb:
         print(NO_WB_NOTE)
+        return prod
+    main_on = main_checkout_branch(d)
+    if main_on and main_on == prod[len("origin/"):]:
+        print("base: %s (main checkout is on %s, not switched to %s yet)" % (prod, main_on, wb))
         return prod
     if git_line(d, "rev-parse", "--verify", "-q", "refs/remotes/origin/%s^{commit}" % wb):
         return "origin/" + wb
@@ -1349,6 +1363,21 @@ def shared_commits_line(ctx, f, d, branch):
     return "%s carries commits of %s that are not in %s: branch it from %s" % (name, wb, prod, prod)
 
 
+def announce_gate_diff(task, d, base):
+    """Never silent: one start line (base, head, commits, files) and a warning over gate_big_diff_commits."""
+    import agent_conf
+    head = git_line(d, "rev-parse", "HEAD")
+    n = git_line(d, "rev-list", "--count", base + "..HEAD")
+    files = len([x for x in git_line(d, "diff", "--name-only", base + "...HEAD").splitlines() if x])
+    n = int(n) if n.isdigit() else 0
+    print("gate: base %s, head %s, %d commit%s, %d file%s changed"
+          % (base, head[:12], n, "" if n == 1 else "s", files, "" if files == 1 else "s"))
+    big = int(agent_conf.CONSTANTS["gate_big_diff_commits"])
+    if n > big:
+        print("GATE WARNING %s: base %s is %d commits from this head (over %d): check the base or pass --base"
+              % (task, base, n, big))
+
+
 def cmd_gate(ctx, a):
     if not a:
         raise Refuse("checks gate: usage: checks gate \"<task>\" --dir <path> [--base <ref>] [--branch <b>] [--results <file>] [--checks \"<list>\"]", 2)
@@ -1399,6 +1428,7 @@ def cmd_gate(ctx, a):
     elif up[1] != up[2]:
         print("GATE REFUSED %s: HEAD is not its pushed branch %s" % (task, up[0]))
         sys.exit(1)
+    announce_gate_diff(task, d, base)
     tools, sign = tool_blocks(d, base)
     planned |= set(t for t in tools if t != SIGN)
     if sign or SIGN in tools:

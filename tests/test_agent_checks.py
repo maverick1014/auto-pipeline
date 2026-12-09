@@ -791,6 +791,79 @@ class TestGate(Case):
         self.assertIn("builder u Deputy", self.fields("u"))
 
 
+@only_own
+class TestGateBaseUnswitched(TestGate):
+    """The default base when the main checkout is not switched to the working branch yet (section 33 F1, S6)."""
+
+    def default_base(self, f=None, dirpath=None):
+        import io
+        import contextlib
+        import agent_checks
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            got = agent_checks.default_base(self.repo.dir, dirpath or self.repo.dir, f)
+        return got, buf.getvalue()
+
+    def stored(self, wb="trunk"):
+        self.git("push", "-q", "origin", "base:refs/heads/" + wb)
+        self.git("fetch", "-q", "origin")
+        self.git("config", "--local", "auto-pipeline.workingbranch", wb)
+
+    def task_worktree(self):
+        wt = os.path.join(self.repo.base, "task-wt")
+        self.git("worktree", "add", "-q", wt, "feat")
+        return wt
+
+    def test_main_checkout_on_production_gives_production_and_a_note(self):
+        self.stored()
+        self.git("checkout", "-q", "-b", "main", "base")
+        self.git("push", "-q", "origin", "main")
+        wt = self.task_worktree()
+        got, out = self.default_base(dirpath=wt)
+        self.assertEqual(got, "origin/main")
+        self.assertIn("base: origin/main (main checkout is on main, not switched to trunk yet)", out)
+
+    def test_main_checkout_on_the_working_branch_gives_it(self):
+        self.stored()
+        self.git("checkout", "-q", "-b", "main", "base")
+        self.git("push", "-q", "origin", "main")
+        self.git("checkout", "-q", "trunk")
+        wt = self.task_worktree()
+        self.assertEqual(self.default_base(dirpath=wt), ("origin/trunk", ""))
+
+    def test_target_production_gives_production(self):
+        self.stored()
+        self.git("checkout", "-q", "-b", "main", "base")
+        self.git("push", "-q", "origin", "main")
+        self.git("checkout", "-q", "trunk")
+        got, out = self.default_base(f=["t", "small", "target production"])
+        self.assertEqual((got, out), ("origin/main", ""))
+
+    def test_no_stored_working_branch_keeps_the_note(self):
+        self.git("checkout", "-q", "-b", "main", "base")
+        self.git("push", "-q", "origin", "main")
+        import agent_checks
+        got, out = self.default_base()
+        self.assertEqual(got, "origin/main")
+        self.assertEqual(out.strip(), agent_checks.NO_WB_NOTE)
+
+    def test_gate_prints_a_start_line_with_the_counts(self):
+        r = self.gate()
+        self.assertRegex(r.stdout, r"(?m)^gate: base base, head [0-9a-f]{12}, 1 commit, 1 file changed$")
+        self.assertNotIn("big", r.stdout)
+
+    def test_gate_warns_over_the_commit_constant(self):
+        import agent_conf
+        n = agent_conf.CONSTANTS["gate_big_diff_commits"]
+        for i in range(n):
+            self.git("commit", "-q", "--allow-empty", "-m", "e%d" % i)
+        self.git("push", "-q", "origin", "HEAD")
+        r = self.gate()
+        self.assertRegex(r.stdout, r"(?m)^gate: base base, head [0-9a-f]{12}, %d commits, 1 file changed$" % (n + 1))
+        self.assertRegex(r.stdout, r"(?m)^GATE WARNING t: base base is %d commits from this head \(over %d\): "
+                                   r"check the base or pass --base$" % (n + 1, n))
+
+
 class TestNext(Case):
 
     def add(self, name, *extra):
