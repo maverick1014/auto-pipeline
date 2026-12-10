@@ -507,6 +507,19 @@ class TestLocalSlashCommandLeader(LeaderCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("not in the assistant message before", r.stdout)
 
+    def test_rewind_and_unknown_close_it(self):
+        for name in ("/rewind", "/unknown-thing"):
+            r, dt = self.go(name)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    def test_a_stale_caveat_does_not_skip_a_later_command(self):
+        dt = ago(30)
+        cav = meta("<local-command-caveat>Caveat: local commands.</local-command-caveat>", ago(34))
+        cmd = command("opus", ago(32), name="/model", message="model", origin="human", source="typed")
+        self.write([assistant(self.ASKED, ago(35)), cav, assistant("noted", ago(33)), cmd, leader("1. ok\n2. a", dt)])
+        r = self.verify("1. ok", minute(dt), None, "--question", self.Q1, "--with-id", "1")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
 
 class TestApprovalTailLeader(LeaderCase):
     """approval-tail: the Leader path follows the same rule: a whole question, one canonical line."""

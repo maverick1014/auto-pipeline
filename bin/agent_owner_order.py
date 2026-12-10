@@ -198,7 +198,12 @@ def base_kind(obj, has_result):
 
 
 CAVEAT_FIRST = "<local-command-caveat>"
-WINDOW_CLOSERS = ("/clear", "/compact")     # local commands that start a new context: they still close the window
+# Local commands that leave the conversation as it is (owner-order-slash): they do not end the question window.
+# Any other local command (/clear, /compact, /rewind, /resume, /branch, an unknown one) closes it as before.
+QUIET_COMMANDS = frozenset("/" + n for n in (
+    "reload-plugins model effort config status cost usage context memory plugin plugins mcp permissions hooks "
+    "doctor help theme output-style agents ide statusline terminal-setup vim privacy-settings release-notes "
+    "export").split())
 
 
 def command_name(text):
@@ -211,17 +216,17 @@ def command_name(text):
 
 
 def local_state(obj, text, has_result, caveat):
-    """-> (skip, caveat) for a user record. A local slash command (/reload-plugins) is the command record that
-    follows its isMeta <local-command-caveat> record: it never counts as an owner prompt and never ends the
-    question window (rules/approval.md), except /clear and /compact. skip=True: leave the record out."""
+    """-> (skip, caveat) for the record the loop reads now. A local slash command (/reload-plugins) is the command
+    record right after its caveat record (isMeta, no origin, no promptSource, text opens with the caveat tag): the
+    flag is used up by the very next record, whatever its type. The command is skipped (no prompt, the question
+    window stays) only when its name is in QUIET_COMMANDS."""
     if obj.get("type") != "user":
-        return False, caveat
+        return False, False
     if flag(obj, "isMeta"):
-        return False, caveat or text.lstrip().startswith(CAVEAT_FIRST)
-    name = command_name(text) if not has_result else None
-    if caveat and name and name not in WINDOW_CLOSERS:
-        return True, False
-    return False, False
+        real = "origin" not in obj and "promptSource" not in obj
+        return False, real and text.lstrip().startswith(CAVEAT_FIRST)
+    name = command_name(text) if (caveat and not has_result) else None
+    return bool(name and name in QUIET_COMMANDS), False
 
 
 COMMAND_TAG = re.compile(r"<(command-name|command-message|command-args)>(.*?)</\1>\s*", re.S)
@@ -672,6 +677,7 @@ def search(repo, quote, hours, whole=False, question=None):
                     continue
                 queued = queued_prompt(obj) if obj.get("type") == "attachment" else None
                 if obj.get("type") == "attachment" and queued is None:
+                    caveat = False
                     continue
                 if queued is not None:
                     text, results, has_result = queued, "", False
