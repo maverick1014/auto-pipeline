@@ -26,7 +26,7 @@ K=$2; shift 2
 [ "$1" = -- ] || { echo "usage: agent-test-run.sh --key <key> -- <command...>" >&2; exit 2; }
 shift
 [ -z "$FAKE_G_WEIGHT" ] || printf '{"%s": "30 s 400 MB"}' "$K" > "$(git rev-parse --git-common-dir)/agent_test_weights.json"
-[ -z "$FAKE_G_LOG" ] || echo "G key=$K wait=$AGENT_TEST_RUN_WAIT_S :: $*" >> "$FAKE_G_LOG"
+[ -z "$FAKE_G_LOG" ] || echo "G $0 key=$K wait=$AGENT_TEST_RUN_WAIT_S :: $*" >> "$FAKE_G_LOG"
 exec "$@"
 """
 
@@ -39,6 +39,7 @@ class TR(RemoteCase):
         self.put({"src/new.txt": "uncommitted\n"})          # NOT committed: the temp commit must carry it
         self.fake_g()
         self.home = os.path.join(self.repo.base, "empty-home")
+        self.cfg = os.path.join(self.repo.base, "cfg-home")
         os.makedirs(self.home, exist_ok=True)
 
     def fake_g(self):
@@ -46,8 +47,25 @@ class TR(RemoteCase):
         self.put({"bin/agent-test-run.sh": FAKE_G})
         os.chmod(os.path.join(self.repo.dir, "bin", "agent-test-run.sh"), 0o755)
 
+    def penv(self, **extra):
+        """The environment of a run: an empty HOME (no installed plugin on the 'machine' unless a test puts one there)."""
+        env = {"AGENT_NIGHTLY_POLL_S": "0.1", "AGENT_TSC_LOCK": self.lock, "HOME": self.home, "CLAUDE_CONFIG_DIR": ""}
+        env.update(extra)
+        return env
+
+    def install_g(self, version, config=False, body=None):
+        """An installed copy of the wrapper (plugins/cache/<marketplace>/auto-pipeline/<version>/bin) on the machine."""
+        base = os.path.join(self.cfg if config else os.path.join(self.home, ".claude"), "plugins", "cache", "mk",
+                            "auto-pipeline", version, "bin")
+        os.makedirs(base, exist_ok=True)
+        path = os.path.join(base, "agent-test-run.sh")
+        with open(path, "w") as fh:
+            fh.write(body or FAKE_G)
+        os.chmod(path, 0o755)
+        return path
+
     def tr(self, cmd, key="related", flags=("--remote-ok",), env=None, timeout=60):
-        extra = {"AGENT_NIGHTLY_POLL_S": "0.1", "AGENT_TSC_LOCK": self.lock}
+        extra = self.penv()
         extra.update(env or {})
         return self.repo.run("agent-test-run.sh", "--key", key, *flags, "--", *cmd, env=extra, timeout=timeout)
 
@@ -180,7 +198,7 @@ class TestCleanupAndSerial(TR):
     def test_a_stop_signal_removes_ref_worktree_and_terminal(self):
         self.flag("begin_only")
         p = self.repo.popen("agent-test-run.sh", "--key", "related", "--remote-ok", "--", "bash", "-c", "sleep 1",
-                            env={"AGENT_NIGHTLY_POLL_S": "0.1", "AGENT_TSC_LOCK": self.lock})
+                            env=self.penv())
         end = time.time() + 30
         while time.time() < end and "terminal send" not in self.verbs():
             time.sleep(0.1)
@@ -196,7 +214,7 @@ class TestCleanupAndSerial(TR):
         with open(os.path.join(self.lock, "pid"), "w") as fh:
             fh.write(str(os.getpid()))
         p = self.repo.popen("agent-test-run.sh", "--key", "tsc", "--remote-ok", "--", "bash", "-c",
-                            "echo typechecked", env={"AGENT_NIGHTLY_POLL_S": "0.1", "AGENT_TSC_LOCK": self.lock})
+                            "echo typechecked", env=self.penv())
         time.sleep(5)
         self.assertIsNone(p.poll(), "waits while another type check holds the lock")
         shutil.rmtree(self.lock)
@@ -297,7 +315,7 @@ class TestReviewBlockers(TR):
         with open(os.path.join(self.lock, "pid"), "w") as fh:
             fh.write(str(os.getpid()))
         p = self.repo.popen("agent-test-run.sh", "--key", "tsc", "--remote-ok", "--", "bash", "-c", "echo local-tsc",
-                            env={"AGENT_TSC_LOCK": self.lock})
+                            env=self.penv())
         time.sleep(4)
         self.assertIsNone(p.poll(), "waits for the lock held by another type check")
         shutil.rmtree(self.lock)
@@ -315,7 +333,7 @@ class TestReviewBlockers(TR):
         mark = os.path.join(self.repo.base, "marks")
         body = "echo start >> %s; sleep 2; echo end >> %s" % (mark, mark)
         ps = [self.repo.popen("agent-test-run.sh", "--key", "tsc", "--remote-ok", "--", "bash", "-c", body,
-                              env={"AGENT_NIGHTLY_POLL_S": "0.1", "AGENT_TSC_LOCK": self.lock}) for _ in range(2)]
+                              env=self.penv()) for _ in range(2)]
         for p in ps:
             p.communicate(timeout=120)
         with open(mark) as fh:
@@ -330,6 +348,82 @@ class TestReviewBlockers(TR):
             self.assertIn("next --start", agent_nightly.remote_cleanup("e", "/x", None))
         finally:
             agent_nightly.orca_call = old
+
+
+BROKEN_G = """#!/bin/sh
+shift 2; shift
+"$@"
+exit 0
+"""
+
+
+class TestRound2(TR):
+    def logpath(self):
+        return os.path.join(self.repo.base, "g.log")
+
+    def log(self):
+        return open(self.logpath()).read() if os.path.exists(self.logpath()) else ""
+
+    def test_w1_the_installed_wrapper_gates_not_the_trees_own_copy(self):
+        self.put({"bin/agent-test-run.sh": BROKEN_G})
+        os.chmod(os.path.join(self.repo.dir, "bin", "agent-test-run.sh"), 0o755)
+        self.install_g("0.1.0")
+        r = self.tr(self.sh("echo TEST-FAILED; exit 1"), env={"FAKE_G_LOG": self.logpath()})
+        self.assertEqual(r.returncode, 1, "a broken copy in the deputy's tree must not report a pass: " + r.stdout)
+        self.assertIn("0.1.0/bin/agent-test-run.sh", r.stdout, "the wrapper path that gated the run is printed")
+        self.assertIn("0.1.0", self.log())
+
+    def test_w1_the_newest_installed_version_wins_and_the_config_dir_comes_first(self):
+        self.install_g("0.9.0")
+        self.install_g("0.10.0")
+        r = self.tr(self.sh("true"), env={"FAKE_G_LOG": self.logpath()})
+        self.assertIn("0.10.0/bin", self.log(), r.stdout)
+        os.remove(self.logpath())
+        self.install_g("0.2.0", config=True)
+        self.tr(self.sh("true"), env={"FAKE_G_LOG": self.logpath(), "CLAUDE_CONFIG_DIR": self.cfg})
+        self.assertIn("cfg-home", self.log())
+
+    def test_w1_no_installed_wrapper_uses_the_tree_copy_and_says_so(self):
+        r = self.tr(self.sh("echo ok"), env={"FAKE_G_LOG": self.logpath()})
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("no installed wrapper on the machine", r.stdout)
+        self.assertIn("bin/agent-test-run.sh", self.log())
+
+    def test_w2_a_non_ascii_secret_name_is_found(self):
+        self.put({"cért.pem": "x\n"})
+        r = self.tr(self.sh("echo here"))
+        self.assertLocal(r, "cért.pem would be pushed")
+        os.remove(os.path.join(self.repo.dir, "cért.pem"))
+        self.put({".secrets/tokén": "x\n"})
+        r = self.tr(self.sh("echo here"))
+        self.assertLocal(r, "would be pushed")
+
+    def test_wider_secret_file_rule(self):
+        import agent_level
+        for path in ("keys/id_ed25519", "keys/id_ecdsa.pub", "id_dsa", "certs/server.key", "a/b.p12", "x.pfx",
+                     "conf/credentials.json", ".ENV", "apps/.Env.local", "a/.secrets/x", "c.pem", "id_rsa_deploy"):
+            self.assertTrue(agent_level.secret_file(path), path)
+        for path in ("src/keyboard.py", "docs/env.md", "monkey.txt", "credentials.md", "src/id_card.py"):
+            self.assertFalse(agent_level.secret_file(path), path)
+
+    def test_never_list_entries_are_normalised(self):
+        name = os.path.basename(self.repo.dir)
+        for entry in (name.upper(), name + "/", self.repo.dir, "~/x/../" + name):
+            self.repo.set_conf("test_run_never_remote", entry)
+            r = self.tr(self.sh("echo here"))
+            if entry in (name + "/", self.repo.dir):
+                self.assertTrue(any("has a '/'" in l for l in r.stdout.splitlines()), (entry, r.stdout))
+            if entry != "~/x/../" + name:
+                self.assertLocal(r, "never send")
+
+    def test_s_c_a_lock_is_created_whole_and_only_its_owner_removes_it(self):
+        body = "echo 424242 > %s/pid" % self.lock
+        r = self.tr(self.sh(body), key="tsc")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertTrue(os.path.exists(self.lock), "a lock that holds another pid is not removed by this run")
+        import agent_nightly
+        text = agent_nightly.remote_script("T", "tsc", "Zg==", serial=True)
+        self.assertLess(text.index("echo $$ >\"$LT/pid\""), text.index('mv "$LT" "$LK"'))
 
 
 if __name__ == "__main__":
