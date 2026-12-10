@@ -473,7 +473,7 @@ def design_keys(project_root):
 
 REPO_V1_SINGLE = ("version", "production_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders")
+                  "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders")
 REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders")
 
 

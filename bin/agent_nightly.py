@@ -814,15 +814,21 @@ def workers():
 
 
 def testrun(argv):
-    key, cmd = None, []
-    if len(argv) >= 2 and argv[0] == "--key":
-        key = argv[1]
-        rest = argv[2:]
-        if rest and rest[0] == "--":
-            cmd = rest[1:]
+    key, cmd, flags, i = None, [], set(), 0
+    while i < len(argv) and argv[i] != "--":
+        if argv[i] == "--key" and i + 1 < len(argv):
+            key, i = argv[i + 1], i + 2
+        elif argv[i] in ("--remote-ok", "--local-only"):
+            flags.add(argv[i])
+            i += 1
+        else:
+            break
+    if i < len(argv) and argv[i] == "--":
+        cmd = argv[i + 1:]
     if not key or not cmd:
-        sys.stderr.write("usage: agent-test-run.sh --key <key> -- <command...>\n")
+        sys.stderr.write("usage: agent-test-run.sh --key <key> [--remote-ok] [--local-only] -- <command...>\n")
         return 2
+    raw = list(cmd)
     top = git(os.getcwd(), "rev-parse", "--show-toplevel") or os.getcwd()
     conf = os.path.join(top, "agent_repo.conf")
     gitdir = common_dir(os.getcwd())
@@ -840,6 +846,7 @@ def testrun(argv):
     me = os.getpid()
 
     def on_term(signum, frame):
+        remote_abort()
         for proc in ACTIVE:
             kill_group(proc)
         drop_reservation(me, blocking=False)
@@ -850,6 +857,10 @@ def testrun(argv):
     announce = lambda t: (print("TEST RUN %s: %s" % (key, t)), sys.stdout.flush())
     what = ("%s: %s" % (key, " ".join(cmd)))[:120]
     try:
+        if "--remote-ok" in flags:
+            code = remote_testrun(top, gitdir, key, raw, flags, announce)
+            if code is not None:
+                return code
         while True:
             ok, line = wait_room(need, entry(me, need, what, "test", measured), announce)
             if not ok:
@@ -1345,7 +1356,14 @@ def weight_key():
     return "nightly-override" if overridden() else "nightly"
 
 
-def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64=""):
+SERIAL_LOCK = ('LK=${AGENT_TSC_LOCK:-$HOME/.claude/api-tsc.lock.d}; mkdir -p "$(dirname "$LK")"; '
+               'until mkdir "$LK" 2>/dev/null; do P=$(cat "$LK/pid" 2>/dev/null); '
+               'if [ -n "$P" ] && ! kill -0 "$P" 2>/dev/null; then rm -rf "$LK"; '
+               'elif [ -z "$P" ] && [ -n "$(find "$LK" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rm -rf "$LK"; '
+               'else sleep 2; fi; done; echo $$ >"$LK/pid"; trap \'rm -rf "$LK"\' EXIT')
+
+
+def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False):
     """The one line the connected machine runs in its worktree. Markers carry the commit it ran and the result;
     the output itself stays in a file inside the worktree, so a long run never has to be read back.
     What is closed: the token is in this text only (never an argument, never exported, the file removes itself
@@ -1358,10 +1376,14 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64=""):
     The setup command (full_setup_cmd, base64, may be empty) runs first in the same worktree; its failure ends the run
     with one ERROR line and its exit code, the suite never starts. npm_config_yes=false is exported (never CI=1,
     npx reads that as yes) so a missing package fails at once instead of asking.
-    The not-run text (related_not_run, base64, may be empty): every output line holding it comes back as a SKIP row."""
+    The not-run text (related_not_run, base64, may be empty): every output line holding it comes back as a SKIP row.
+    out_n (tests-to-pc2): the last out_n output lines come back as OUT rows (cut at 160 characters, cleaned like the others).
+    serial (tests-to-pc2): one run at a time on that machine: it waits for the lock folder $AGENT_TSC_LOCK (default
+    ~/.claude/api-tsc.lock.d) after BEGIN, takes over a lock whose pid is dead, and removes its own on every exit."""
     lines = [
         'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; S=$(printf %%s \'%s\' | base64 -d); K=$(printf %%s \'%s\' | base64 -d); O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64, setup_b64, skip_b64),
         "printf '@@NIGHTLY-%s %s\\n' BEGIN \"$T\"",
+        SERIAL_LOCK if serial else ':',
         'R=$(git rev-parse HEAD)',
         '[ -n "$B" ] && git checkout -q --detach HEAD && git branch -q -D "$B"',
         'G=./bin/agent-test-run.sh',
@@ -1378,6 +1400,8 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64=""):
         '"$(git rev-parse --git-common-dir)/agent_test_weights.json" 2>/dev/null)' % key,
         "printf '@@NIGHTLY-%s %s commit=%s exit=%s\\n' RESULT \"$T\" \"$R\" \"$X\"",
         "printf '@@NIGHTLY-%s %s %s\\n' WEIGHT \"$T\" \"$W\"",
+        ('tail -n %d "$O" | while IFS= read -r L; do L=$(printf %%s "$L" | LC_ALL=C tr -cd \' -~\' | cut -c1-160 | sed \'s/@/@ /g\'); '
+         'printf \'@@NIGHTLY-OUT %%s %%s\\n\' "$T" "$L"; done' % int(out_n)) if out_n else ':',
         "grep -aE '^[[:space:]]*(FAIL|ERROR): |^(FAILED|ERROR) ' \"$O\" > \"$O.f\"; "
         "head -n 50 \"$O.f\" | "
         "while IFS= read -r L; do L=$(printf %s \"$L\" | LC_ALL=C tr -cd ' -~' | sed 's/@/@ /g'); "
@@ -1401,7 +1425,7 @@ RESULT = re.compile(r"^commit=(\S*) exit=(-?\d+)$")
 
 def parse_remote(lines, token):
     """What the markers of this run's token say: begin, end, commit, exit, weight, fail rows, tail rows."""
-    out = {"stray": False, "results": 0, "begin": False, "end": False, "commit": None, "exit": None, "weight": "", "fail": [], "skip": [], "tail": []}
+    out = {"stray": False, "results": 0, "begin": False, "end": False, "commit": None, "exit": None, "weight": "", "fail": [], "skip": [], "tail": [], "out": []}
     for line in lines:
         m = MARK.match(str(line).strip())
         if not m or m.group(2) != token:
@@ -1427,6 +1451,8 @@ def parse_remote(lines, token):
             out["skip"].append(rest)
         elif kind == "TAIL":
             out["tail"].append(rest)
+        elif kind == "OUT":
+            out["out"].append(rest)
     return out
 
 
@@ -1518,11 +1544,11 @@ def remote_try(root, env, commit, cmd, job=None):
     """One try of remote_run. JOB (a re-run): its weight key, its exact command and the not-run text. "never": True in the answer when no BEGIN marker arrived (the run did not start)."""
     out = {"state": "failed", "failed": [], "note": "", "weight": ""}
     try:
-        remote_stale(env, root)
+        (job or {}).get("sweep", remote_stale)(env, root)
     except Exception:
         pass
     data, why = orca_call(["worktree", "create", "--environment", env, "--repo", "name:" + repo_label(root),
-                           "--name", remote_name(root, commit), "--base-branch", commit, "--no-parent",
+                           "--name", (job or {}).get("name") or remote_name(root, commit), "--base-branch", commit, "--no-parent",
                            "--setup", "skip", "--json"], 180)
     wt = result_of(data).get("worktree") if data else None
     path = wt.get("path") if isinstance(wt, dict) else None
@@ -1556,7 +1582,8 @@ def remote_try(root, env, commit, cmd, job=None):
         label = "related_cmd" if job else "full_cmd"
         skip = (job or {}).get("skip_text", "")
         lines = remote_lines(b64(remote_script(token, key, b64(full), b64(setup) if setup else "",
-                                               b64(skip) if skip else "")))
+                                               b64(skip) if skip else "",
+                                               (job or {}).get("out", 0), (job or {}).get("serial", False))))
         wait_prompt(env, handle)
         for line in lines:
             sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
@@ -1605,7 +1632,7 @@ def remote_try(root, env, commit, cmd, job=None):
         else:
             names = failed_tests("\n".join(got["fail"]))
             names += [r for r in got["fail"] if r.startswith("... and ")][:1]     # the count line after a cut list stays
-            out.update(state="ok", weight=got["weight"], exit=got["exit"], skip=got["skip"],
+            out.update(state="ok", weight=got["weight"], exit=got["exit"], skip=got["skip"], out_lines=got["out"],
                        failed=[] if got["exit"] == 0 else (names or ["%s exit %d" % (label, got["exit"])]))
             if got["exit"] not in (0, 1) and not any(f.startswith(label + " exit") for f in out["failed"]):
                 out["failed"].append("%s exit %d" % (label, got["exit"]))
@@ -1684,6 +1711,191 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either, job=None):
         extra["note"] = res["note"]
     write_final(root, gitdir, base, prev, commit, "green" if ok else "red", [] if ok else failed, extra)
     return 0
+
+
+# ------------------------------------------------------------------ tests-to-pc2: a deputy's test run on the connected machine
+# requirements/tests-to-pc2.md. The deputy's tree (uncommitted too) goes as a temp commit to refs/agent-run/<...> of
+# origin; the connected machine runs it in a worktree through the nightly's own remote run; every exit path removes
+# the ref, the worktree and the terminal. Any problem on the way: the run goes on HERE with one line saying why.
+
+TEMP_REFS = "refs/agent-run/"
+RUNNING = {}                    # the temp ref of the remote test run going on: a stop signal removes it
+E2E_WORDS = re.compile(r"playwright|cypress|puppeteer|selenium|chromium|chrome|e2e", re.I)
+ACTIVE_RUN_NAME = "agent-run-"
+
+
+def run_git(root, args, env=None, timeout=120):
+    try:
+        res = subprocess.run(["git", "-C", root] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, universal_newlines=True, timeout=timeout,
+                             env=dict(os.environ, GIT_TERMINAL_PROMPT="0", **(env or {})))
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, "", str(exc) or exc.__class__.__name__
+    return res.returncode, res.stdout.strip(), (res.stderr.strip().splitlines() or [""])[-1][:160]
+
+
+def temp_commit(root):
+    """The sha of a commit holding the whole tree of ROOT (tracked, changed and untracked, never ignored files), made
+    through a temp index: the real index, HEAD and the branch are never touched. Raises RuntimeError."""
+    fd, idx = tempfile.mkstemp(prefix="agent-run-index-")
+    os.close(fd)
+    os.remove(idx)
+    who = {"GIT_INDEX_FILE": idx, "GIT_AUTHOR_NAME": "agent-run", "GIT_AUTHOR_EMAIL": "agent-run@localhost",
+           "GIT_COMMITTER_NAME": "agent-run", "GIT_COMMITTER_EMAIL": "agent-run@localhost"}
+    try:
+        for args in (["read-tree", "HEAD"], ["add", "-A"]):
+            rc, _, err = run_git(root, args, who)
+            if rc:
+                raise RuntimeError(err or "git %s failed" % args[0])
+        rc, tree, err = run_git(root, ["write-tree"], who)
+        if rc or not tree:
+            raise RuntimeError(err or "git write-tree failed")
+        rc, sha, err = run_git(root, ["commit-tree", tree, "-p", "HEAD", "-m", "agent-run: temp commit of a test run"], who)
+        if rc or not sha:
+            raise RuntimeError(err or "git commit-tree failed")
+        return sha
+    finally:
+        for path in (idx, idx + ".lock"):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+
+def serial_run(root, key):
+    """True when this key is one-at-a-time per machine (serial_keys in agent_repo.conf, default "tsc": the API type check)."""
+    try:
+        items = agent_conf.repo_conf(root)[0].get("serial_keys", "tsc")
+    except Exception:
+        items = "tsc"
+    return any(i.strip() and i.strip() in key for i in items.split(","))
+
+
+def remote_refusal(root, key, argv, flags):
+    """"" when this run may go to the connected machine, else the short reason it stays here."""
+    if os.environ.get("AGENT_TEST_RUN_REMOTE", "") == "0":
+        return "AGENT_TEST_RUN_REMOTE=0"
+    try:
+        if str(agent_conf.repo_conf(root)[0].get("test_run_remote", "")).strip().lower() == "off":
+            return "test_run_remote=off in agent_repo.conf"
+    except Exception:
+        pass
+    if "--local-only" in flags:
+        return "local only (--local-only)"
+    url = git(root, "config", "--get", "remote.origin.url")
+    if "shiyawase" in " ".join([url, repo_label(root), root]).lower():
+        return "Shiyawase repos never go to a connected machine"
+    if E2E_WORDS.search(" ".join([key] + list(argv))):
+        return "a browser E2E run stays on this machine"
+    env = machine_name()
+    if not env:
+        return "no full run machine set"
+    if not url:
+        return "the repo has no origin to carry the temp ref"
+    if not reachable(env):
+        return "the machine %s missed its check (orca terminal list, 15 s)" % env
+    return ""
+
+
+def drop_temp_ref(root, ref):
+    rc, _, err = run_git(root, ["push", "-q", "origin", ":" + ref], timeout=60)
+    return "" if rc == 0 else err or "push failed"
+
+
+def sweep_runs(env, root):
+    """Remove what a killed test run of this repo from this machine left: worktrees on the machine and temp refs on
+    origin whose pid (in the name) is no longer alive here. A live run of another deputy is never touched."""
+    tag = "-" + host_tag(root)
+    mine = ACTIVE_RUN_NAME + repo_label(root) + "-"
+    data, _ = orca_call(["worktree", "list", "--environment", env, "--json"], 60)
+    rows = result_of(data).get("worktrees") or []
+    for row in rows if isinstance(rows, list) else []:
+        path = row.get("path") if isinstance(row, dict) else None
+        base = os.path.basename(str(path or "").rstrip("/"))
+        if path and base.startswith(mine) and base.endswith(tag):
+            parts = base[:-len(tag)].split("-")
+            if len(parts) >= 2 and parts[-2].isdigit() and not pid_alive(parts[-2]):
+                remote_cleanup(env, str(path), None)
+    rc, out, _ = run_git(root, ["ls-remote", "origin", TEMP_REFS + "*"], timeout=60)
+    for line in out.splitlines() if rc == 0 else []:
+        ref = line.split("\t")[-1]
+        m = re.search(r"-%s-(\d+)-\d+$" % host_tag(root), ref)
+        if m and not pid_alive(m.group(1)):
+            drop_temp_ref(root, ref)
+
+
+def remote_abort():
+    """A stop signal during a remote test run: the machine's worktree and terminal, then the temp ref."""
+    if REMOTE:
+        try:
+            remote_cleanup(REMOTE.get("env", ""), REMOTE.get("path", ""), REMOTE.get("handle"))
+        except Exception:
+            pass
+    if RUNNING:
+        try:
+            drop_temp_ref(RUNNING["root"], RUNNING["ref"])
+        except Exception:
+            pass
+
+
+def remote_testrun(root, gitdir, key, argv, flags, announce):
+    """Run ARGV (a deputy's test or type-check command) on the connected machine. None: the run goes on here (one line
+    said why, never silent). An int: the command's exit code there, its output printed here, its weight recorded here."""
+    why = remote_refusal(root, key, argv, flags)
+    if why:
+        announce("runs here: " + why)
+        return None
+    env = machine_name()
+    try:
+        commit = temp_commit(root)
+    except (RuntimeError, OSError) as exc:
+        announce("runs here: the temp commit could not be made (%s)" % exc)
+        return None
+    safe = re.sub(r"[^A-Za-z0-9_.]", "_", key)[:40]
+    ref = "%s%s-%s-%d-%d" % (TEMP_REFS, safe, host_tag(root), os.getpid(), 1)
+    rc, _, err = run_git(root, ["push", "-q", "origin", "%s:%s" % (commit, ref)])
+    if rc:
+        announce("runs here: the temp ref push was refused (%s)" % (err or "no reason given"))
+        return None
+    RUNNING.update(root=root, ref=ref)
+    try:
+        job = {"key": key, "skip_text": "", "out": int(env_seconds("AGENT_TEST_RUN_OUT_LINES", 150)),
+               "serial": serial_run(root, key), "sweep": sweep_runs,
+               "name": "%s%s-%d-%s-%s" % (ACTIVE_RUN_NAME, repo_label(root), os.getpid(), commit[:7], host_tag(root))}
+        announce("runs on the machine %s (temp commit %s)" % (env, commit[:7]))
+        cmd = " ".join(shlex.quote(a) for a in argv)
+        try:
+            res = remote_run(root, env, commit, cmd, job)
+        except Exception as exc:
+            res = {"state": "failed", "failed": ["the run broke (%s)" % exc], "note": ""}
+        state = res.get("state")
+        if res.get("note"):
+            announce("note: " + res["note"])
+        if state == "nocreate":
+            announce("runs here: no worktree on the machine %s (%s)" % (env, res["failed"][0]))
+            return None
+        if state == "noroom":
+            announce("runs here: no room on the machine %s" % env)
+            return None
+        if state != "ok" or res.get("exit") is None:
+            announce("runs here: the run on the machine %s failed (%s)" % (env, (res.get("failed") or ["unknown"])[0]))
+            return None
+        for line in res.get("out_lines") or []:
+            print(line)
+        sys.stdout.flush()
+        got = parse_weight(res.get("weight", ""))
+        if got:
+            try:
+                with locked():
+                    write_weight(gitdir, key, got[0], got[1], good=(res["exit"] == 0))
+            except OSError:
+                pass
+        return res["exit"]
+    finally:
+        err = drop_temp_ref(root, ref)
+        if err:
+            announce("note: the temp ref %s was not removed (%s); the next run removes it" % (ref, err))
+        RUNNING.clear()
 
 
 def do_run(cwd, rerun=False):

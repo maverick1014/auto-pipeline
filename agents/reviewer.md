@@ -14,6 +14,7 @@ Do
 - Rule: the commit you pass is the one you read; read that head, never another.
 - You are not the builder. The review counts only when someone who did not build the task does it.
 - PR REVIEW: read the diff (`git fetch`, then `git diff <base>...<head>`, from any checkout: no worktree needed) against the approved requirement. Ask: does it do what was asked and nothing else; are the edge list lines of `agent_repo.conf` covered; is no check deleted (a deleted or skipped test needs a twin); is there no secret. Its cost follows the diff size.
+- Tests you run (a related test, a type check) go through `${CLAUDE_PLUGIN_ROOT}/bin/agent-test-run.sh --key <key> --remote-ok -- <command>`: the connected machine runs them when it has room, else here with one line saying why.
 - CORE REVIEW, when planned: read the logic against the rules the owner approved (money, permission, who can see or do what).
 - SECURITY, when planned (the diff touches a path in the repo fact `api_paths`): read every new or changed endpoint against this fixed checklist: it checks login and permission; the data is scoped to the tenant or company; input is validated; no secret or personal data in logs or responses. Its own result line.
 - CONTRACT CHECK, when planned (one diff touches `api_paths` and `ui_paths`): the front end uses the shared response types, or the same field names and types as the API. Its own result line.
