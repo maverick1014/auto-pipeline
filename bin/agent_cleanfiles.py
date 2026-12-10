@@ -60,6 +60,7 @@ STATE_STAMP = re.compile(r"^agent_state\.(\d{4}-\d\d-\d\d)-\d{6}\.txt$")
 STATE_TRIM = re.compile(r"^agent_state\.trim-(\d{4}-\d\d-\d\d)\.txt$")
 MOCK = re.compile(r"^mock/([^/]+)-mock\.html$")
 
+NOTE_IDS = "ids and all refer only to the rows printed by this run"
 DEFAULT_DAYS = 14
 FOOTER = ("To remove: agent-cleanup.sh --files --yes <ids>|all|none. "
           "Nothing is removed without --yes.")
@@ -180,6 +181,59 @@ def read_conf(ctx):
     return days, keep, problem, bool(value.strip())
 
 
+def folder_entries(ctx):
+    """The repo fact doc_folders as keep entries for keep_doc: a plain folder name = everything under it,
+    a glob also matches everything under what it names. Unset or empty = []."""
+    try:
+        value = str(agent_conf.repo_conf(ctx.root)[0].get("doc_folders") or "")
+    except Exception:
+        return []
+    entries = []
+    for item in value.split(","):
+        item = item.strip()
+        while item.startswith("./"):
+            item = item[2:]
+        if not item:
+            continue
+        base = item.rstrip("/")
+        if not any(c in item for c in "*?["):
+            entries.append(base + "/")
+        else:
+            entries += [item, base + "/*"]
+    return entries
+
+
+def _step(name, env, kind):
+    try:
+        return kind(os.environ[env])
+    except (KeyError, ValueError):
+        return kind(agent_conf.CONSTANTS[name])
+
+
+class Progress(object):
+    """One stderr line every cleanup_progress_files files or cleanup_progress_s seconds of a scan;
+    a short scan prints none. The env names AGENT_CLEANUP_PROGRESS_FILES / _S are for tests."""
+
+    def __init__(self, what, total):
+        self.what, self.total = what, total
+        self.files = _step("cleanup_progress_files", "AGENT_CLEANUP_PROGRESS_FILES", int)
+        self.secs = _step("cleanup_progress_s", "AGENT_CLEANUP_PROGRESS_S", float)
+        self.start = self.last_t = time.monotonic()
+        self.n = self.last_n = 0
+
+    def tick(self):
+        self.n += 1
+        now = time.monotonic()
+        if self.n - self.last_n >= self.files or now - self.last_t >= self.secs:
+            self.last_n, self.last_t = self.n, now
+            self.say("%d of %d files" % (self.n, self.total))
+
+    def say(self, text):
+        sys.stderr.write("clean-up: scanning %s: %s, %ds\n"
+                         % (self.what, text, int(time.monotonic() - self.start)))
+        sys.stderr.flush()
+
+
 # ---------------------------------------------------------------- git facts
 
 
@@ -227,6 +281,9 @@ def in_use_map(ctx, rels):
     names = sorted(set(os.path.basename(r) for r in rels))
     if not names:
         return {}
+    if len(names) >= _step("cleanup_progress_files", "AGENT_CLEANUP_PROGRESS_FILES", int):
+        sys.stderr.write("clean-up: scanning tracked files for %d names (can take minutes)\n" % len(names))
+        sys.stderr.flush()
     handle, patfile = tempfile.mkstemp(prefix="agent-cleanfiles-")
     try:
         with os.fdopen(handle, "w", encoding="utf-8", errors="surrogateescape") as fh:
@@ -243,7 +300,10 @@ def in_use_map(ctx, rels):
     patterns = dict((n, re.compile(r"([\"'])(?:[^\"'\s]*/)?" + re.escape(n) + r"\1"))
                     for n in names)
     holders = {}
-    for other in sorted(split_z(res.out)):
+    found_files = sorted(split_z(res.out))
+    progress = Progress("files that name a candidate", len(found_files))
+    for other in found_files:
+        progress.tick()
         text = read_text(ctx.path(other))
         for name in names:
             if name in text and patterns[name].search(text):
@@ -410,7 +470,7 @@ def compute(ctx):
     """(rows with ids, kept [(what, why)], notes)."""
     days, docs_keep, keep_problem, keep_set = read_conf(ctx)
     tracked, seen = seen_files(ctx)
-    candidates = (doc_rows(seen, tracked, docs_keep)
+    candidates = (doc_rows(seen, tracked, docs_keep + folder_entries(ctx))
                   + state_rows(ctx, tracked, days)
                   + mock_rows(ctx, seen, tracked))
     dirty = dirty_paths(ctx)
@@ -445,9 +505,11 @@ def compute(ctx):
 # ---------------------------------------------------------------- dry run
 
 
-def save_table(ctx, rows):
+def save_table(ctx, rows, printed):
+    """The table and the ids this run printed, in one atomic write."""
     text = "# agent-cleanup-files.last %s\n" % now_text()
     text += "".join("%s\t%s\t%s\n" % (r["id"], r["kind"], r["key"]) for r in rows)
+    text += "# printed %s\n" % " ".join(printed)
     try:
         os.makedirs(ctx.gitdir, exist_ok=True)
         path = os.path.join(ctx.gitdir, SAVED)
@@ -474,27 +536,108 @@ def load_table(ctx):
     return saved
 
 
-def dry_run(ctx):
+def group_of(row):
+    return row["path"].split("/", 1)[0] if "/" in row["path"] else "(.)"
+
+
+def size_text(count):
+    if count < 1024:
+        return "%d B" % count
+    if count < 1024 * 1024:
+        return "%.1f KB" % (count / 1024.0)
+    return "%.1f MB" % (count / 1048576.0)
+
+
+def file_size(ctx, row):
+    try:
+        return os.lstat(ctx.path(row["path"])).st_size
+    except OSError:
+        return 0
+
+
+def groups_of(ctx, rows):
+    """{group: [rows]} of the path rows (kinds D, S, M), in folder order."""
+    groups = {}
+    for row in rows:
+        if row["kind"] in "DSM":
+            groups.setdefault(group_of(row), []).append(row)
+    return groups
+
+
+def hidden_groups(groups):
+    limit = agent_conf.CONSTANTS["cleanup_group_rows"]
+    return sorted(g for g, mine in groups.items() if len(mine) > limit)
+
+
+def summary_lines(ctx, groups, hidden):
+    out = ["group | rows | why | size"]
+    for name in sorted(groups):
+        mine = groups[name]
+        count = {}
+        for row in mine:
+            count[row["why"]] = count.get(row["why"], 0) + 1
+        top = sorted(count, key=lambda w: (-count[w], w))
+        why = top[0] if len(top) == 1 else "%s (+%d other reasons)" % (top[0], len(top) - 1)
+        if name in hidden:
+            why += "; rows not printed, print: agent-cleanup.sh --files --group %s" % name
+        out.append(" | ".join([clean(name), str(len(mine)), clean(why),
+                               size_text(sum(file_size(ctx, r) for r in mine))]))
+    return out
+
+
+def printed_ids(ctx):
+    """The ids the last run printed, or None for a table saved without the marker (every id counts)."""
+    path = os.path.join(ctx.gitdir, SAVED)
+    ids = None
+    for line in read_lines(path):
+        if line.startswith("# printed"):
+            ids = set(line.split()[2:])
+    return ids
+
+
+def dry_run(ctx, group=None):
     rows, kept, notes = compute(ctx)
-    save_table(ctx, rows)
+    groups = groups_of(ctx, rows)
+    hidden = hidden_groups(groups)
+    hidden_rows = [r for g in hidden for r in groups[g]]
+    if group is not None:
+        mine = groups.get(group, [])
+        save_table(ctx, rows, [r["id"] for r in mine])
+        if not mine:
+            sys.stdout.write("no rows in group %s\n" % clean(group))
+            return 0
+        out = ["=== clean-up files, group %s (dry run, nothing removed) ===" % clean(group),
+               "id | what | where | why | how removed"]
+        out += [" | ".join([r["id"]] + [clean(r[k]) for k in ("what", "where", "why", "how")])
+                for r in mine]
+        out += [NOTE_IDS, FOOTER]
+        sys.stdout.write("\n".join(out) + "\n")
+        return 0
+    shown = [r for r in rows if r not in hidden_rows]
+    save_table(ctx, rows, [r["id"] for r in shown])
     out = []
     if not rows and not kept and not notes:
         out += ["=== clean-up files ===", "nothing to clean"]
     else:
         out.append("=== clean-up files (dry run, nothing removed) ===")
-        if rows:
+        if groups:
+            out += summary_lines(ctx, groups, hidden)
+        if shown:
             out.append("id | what | where | why | how removed")
-            for r in rows:
+            for r in shown:
                 out.append(" | ".join([r["id"]] + [clean(r[k]) for k in
                                                    ("what", "where", "why", "how")]))
-        else:
+        elif not rows:
             out.append("nothing to clean")
         if kept:
             out += ["kept: %d" % len(kept), "what | why kept"]
             out += ["%s | %s" % (clean(w), clean(y)) for w, y in kept]
         out += ["note: " + clean(n) for n in notes]
+        if hidden_rows:
+            out.append("%d rows in hidden groups not included (groups: %s): print one with "
+                       "--group <folder>, then pick its ids" % (len(hidden_rows), ", ".join(hidden)))
         if rows:
-            out.append(FOOTER)
+            out += [NOTE_IDS, FOOTER]
     sys.stdout.write("\n".join(out) + "\n")
     return 0
 
@@ -613,13 +756,18 @@ def do_yes(ctx, value):
     if saved is None:
         return refuse("run agent-cleanup.sh --files first. Nothing changed.")
     if ids == ["ALL"]:
-        ids = [s[0] for s in saved]
+        shown = printed_ids(ctx)   # all = exactly the rows the last run printed
+        ids = [s[0] for s in saved if shown is None or s[0] in shown]
     if "ALL" in ids or "NONE" in ids:
         return refuse("all and none stand alone. Nothing changed.")
     by_id = dict((s[0], s) for s in saved)
+    shown_now = printed_ids(ctx)
     for one in ids:
         if one not in by_id:
             return refuse("%s unknown. Nothing changed." % one)
+        if shown_now is not None and one not in shown_now:
+            return refuse("%s not shown in the last list: run --files or --files --group <folder> "
+                          "first. Nothing changed." % one)
     what = operation_in_progress(ctx)
     if what:
         return refuse("a %s is in progress in the repo. Nothing changed." % what)
@@ -725,11 +873,12 @@ def main(argv):
     parser.add_argument("--gitdir", required=True)
     parser.add_argument("--kind", default="plain")
     parser.add_argument("--yes", default=None)
+    parser.add_argument("--group", default=None)
     args = parser.parse_args(argv)
     ctx = Ctx(args.root, args.plugin, args.gitdir, args.kind)
     try:
         if args.yes is None:
-            return dry_run(ctx)
+            return dry_run(ctx, args.group)
         return do_yes(ctx, args.yes)
     except Fail as exc:
         sys.stderr.write("clean-up: %s\n" % exc)

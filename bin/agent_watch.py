@@ -1770,20 +1770,36 @@ def tell_acked(ctx, env, shell, path, sha):
     return False
 
 
+def idle_screen_note(tail):
+    """` | screen: <last 3 non-empty tail lines, each cut to 60 chars, joined with " / ">` (or "")."""
+    rows = [l.strip()[:60] for l in tail if l.strip()][-3:]
+    return " | screen: " + " / ".join(rows) if rows else ""
+
+
 def tell_idle(env, pane, limit_s):
     """T2: wait up to limit_s for an idle pane: tui-idle answered AND the input prompt shows (no `esc to interrupt`).
-    A timeout is False; the caller never sends then."""
+    (True, "") or (False, why of the last try): `tui-idle not reached (<error>)`, `no prompt line` or
+    `esc to interrupt shown`, then the screen note. A timeout is False; the caller never sends then."""
     deadline = time.time() + limit_s
+    why = "tui-idle not reached"
     while True:
         ms = max(1000, min(30000, int((deadline - time.time()) * 1000)))
         w = orca(["terminal", "wait"] + env_args(env) + ["--terminal", pane, "--for", "tui-idle", "--timeout-ms",
                                                          str(ms), "--json"], timeout=ms / 1000.0 + 30)
         if w.ok:
             r = term_read(env, pane)
-            if r.ok and is_idle_prompt(tail_of(terminal_of(r) or {})):
-                return True
+            if r.ok:
+                tail = tail_of(terminal_of(r) or {})
+                if is_idle_prompt(tail):
+                    return True, ""
+                busy = any("esc to interrupt" in l for l in tail)
+                why = ("esc to interrupt shown" if busy else "no prompt line") + idle_screen_note(tail)
+            else:
+                why = "read failed (%s)" % (r.err or "no reason")
+        else:
+            why = "tui-idle not reached (%s)" % (w.err or w.code or "timeout")
         if time.time() >= deadline:
-            return False
+            return False, why
         time.sleep(0.3)
 
 
@@ -1805,6 +1821,7 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
     sent = 0
     idle_end = time.time() + idle_s                  # one total across both attempts
     waited = 0.0
+    why = ""
     for attempt in range(2):
         if cursor and pointer_seen(env, pane, sha):
             return True, ""
@@ -1814,7 +1831,7 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
         if left <= 0:
             continue
         t0 = time.time()
-        got = tell_idle(env, pane, left)
+        got, why = tell_idle(env, pane, left)
         waited += time.time() - t0
         if not got:
             continue
@@ -1836,7 +1853,8 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
             return True, ""
         time.sleep(0.5)
     if not sent:
-        return False, "pane not idle after %ds (block is in the file)" % int(round(waited))
+        return False, "pane not idle after %ds%s (block is in the file)" % (
+            int(round(waited)), " - " + why if why else "")
     return False, "pointer not seen (block is in the file)"
 
 
