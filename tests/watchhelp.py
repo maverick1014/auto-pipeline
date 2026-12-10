@@ -15,6 +15,9 @@ The fake orca (ALL_STUB) keeps its state under $ORCA_STUB_DIR:
     pane/<h>/exit.json       what `terminal wait --for exit` gives (result.wait);
                              absent: a timeout error
     pane/<h>/idle_timeout    `terminal wait --for tui-idle` times out (exit 1)
+    pane/<h>/wait_fail       `terminal wait` (not exit) answers the error remote_wait_failed
+    pane/<h>/wait_slow       seconds a `terminal wait` (not exit) sleeps before it answers ok
+    echo/<h>/notail          a full read has no `tail` key; echo/<h>/cuttail: a full read has no prompt line
     screens/<h>/1..n         a TM pane: the k-th read returns frame min(k, n); a frame
                              whose first line is FAIL makes the read fail
     screens/<h>/hook.sh      bash, run with k after the k-th read of that pane
@@ -134,6 +137,12 @@ def term_json(tail, cursor, status="running"):
 def buf_read(folder):
     lines = (rd(os.path.join(folder, "buf"), "") or "").splitlines()
     cursor = opt("--cursor")
+    if not cursor and os.path.exists(os.path.join(folder, "notail")):       # a remote read with no tail key
+        o = term_json([], len(lines))
+        del o["result"]["terminal"]["tail"]
+        out(o)
+    if not cursor and os.path.exists(os.path.join(folder, "cuttail")):      # a remote read cut before the prompt
+        out(term_json([l for l in lines if not l.startswith("\u276f")], len(lines)))
     out(term_json(lines[int(cursor):] if cursor else lines[-40:], len(lines)))
 
 
@@ -146,6 +155,11 @@ if verb == "terminal wait":
         out({"ok": True, "result": {"wait": json.loads(w)}})
     if os.path.exists(os.path.join(pane, "idle_timeout")):
         err("timeout")
+    if os.path.exists(os.path.join(pane, "wait_fail")):                     # the remote wait answers an error
+        err("remote_wait_failed")
+    if os.path.exists(os.path.join(pane, "wait_slow")):
+        import time
+        time.sleep(float(rd(os.path.join(pane, "wait_slow"), "0") or 0))
     out({"ok": True, "result": {"wait": {"condition": cond, "satisfied": True}}})
 
 if verb == "terminal read" and os.path.exists(os.path.join(D, "slow")):

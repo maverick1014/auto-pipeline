@@ -2067,6 +2067,61 @@ class TestTellWrite(TellCase):
         self.assertEqual(self.sends_to(r_t["pane"]), [])
 
 
+
+class TestTellRemoteIdle(TellCase):
+    """tell-remote-idle: an idle pane on ANOTHER machine gets the pointer; a really busy one does not."""
+
+    def setUp(self):
+        super().setUp()
+        self.rem = self.task("rem", env=ENV, echo=True)
+        self.s = sha8(SIG + " hello")
+
+    def flag(self, kind, name, text=""):
+        self.write(os.path.join(self.d, kind, self.rem["pane"], name), text)
+
+    def ok(self, env=None):
+        r = self.tell("rem", SIG + " hello", env=env)
+        self.assertOk(r)
+        self.assertIn("TELL OK rem %s" % self.s, r.stdout)
+        self.assertEqual(len(self.sends_to(self.rem["pane"])), 1)
+
+    def test_r1_a_read_with_no_tail_key_after_an_ok_wait_is_idle(self):
+        self.flag("echo", "notail")
+        self.ok()
+
+    def test_r2_a_read_cut_before_the_prompt_after_an_ok_wait_is_idle(self):
+        self.flag("echo", "cuttail")
+        self.ok()
+
+    def test_r3_a_wait_that_answers_an_error_but_shows_a_calm_prompt_is_idle(self):
+        self.flag("pane", "wait_fail")
+        self.ok()
+
+    def test_r4_a_slow_remote_wait_still_gets_its_read(self):
+        self.flag("pane", "wait_slow", "3")
+        self.ok(env={"AGENT_TELL_IDLE_S": "2"})
+
+    def test_r5_a_busy_remote_pane_gets_no_pointer_on_every_shape(self):
+        busy = "\u23fa Bash(sleep 100)\n\u273b Working\u2026 (12s \u00b7 esc to interrupt)\n"
+        for kind, name in (("echo", "cuttail"), ("pane", "wait_fail"), ("echo", "none")):
+            with self.subTest(shape=name):
+                self.repo.clear_calls()
+                self.write(os.path.join(self.d, "echo", self.rem["pane"], "buf"), busy)
+                self.write(os.path.join(self.d, kind, self.rem["pane"], name), "")
+                r = self.tell("rem", SIG + " hello")
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("TELL FAIL rem %s: pane not idle" % self.s, r.stdout)
+                self.assertEqual(self.sends_to(self.rem["pane"]), [])
+                os.remove(os.path.join(self.d, kind, self.rem["pane"], name))
+
+    def test_r6_a_remote_pane_that_never_gets_idle_gets_no_pointer(self):
+        self.flag("pane", "idle_timeout")
+        r = self.tell("rem", SIG + " hello")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("pane not idle", r.stdout)
+        self.assertEqual(self.sends_to(self.rem["pane"]), [])
+
+
 class TestTellPointer(TellCase):
     def test_d7_one_pointer_line_after_a_tui_idle_wait(self):
         s = sha8(SIG + " hello")

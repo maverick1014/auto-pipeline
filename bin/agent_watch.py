@@ -1727,18 +1727,37 @@ def tell_acked(ctx, env, shell, path, sha):
     return False
 
 
+def tell_screen_calm(env, pane, tail, strict):
+    """A pane on ANOTHER machine: the read after tui-idle can come without a prompt line (no tail key, a short
+    or cut tail), so the prompt is not required there; what is required: no `esc to interrupt` and the same
+    screen on a second read (a busy pane repaints). strict: the prompt line is needed too (used when the wait
+    itself failed and the screen is the only proof)."""
+    if any("esc to interrupt" in l for l in tail) or (strict and not is_idle_prompt(tail)):
+        return False
+    time.sleep(0.5)
+    r = term_read(env, pane)
+    again = tail_of(terminal_of(r) or {}) if r.ok else None
+    return again is not None and again == tail and not any("esc to interrupt" in l for l in again)
+
+
 def tell_idle(env, pane, limit_s):
     """T2: wait up to limit_s for an idle pane: tui-idle answered AND the input prompt shows (no `esc to interrupt`).
-    A timeout is False; the caller never sends then."""
+    A pane on another machine (env): see tell_screen_calm; a wait that fails with something other than a timeout
+    falls back on a calm screen with the prompt. A timeout is False; the caller never sends then."""
     deadline = time.time() + limit_s
     while True:
         ms = max(1000, min(30000, int((deadline - time.time()) * 1000)))
         w = orca(["terminal", "wait"] + env_args(env) + ["--terminal", pane, "--for", "tui-idle", "--timeout-ms",
                                                          str(ms), "--json"], timeout=ms / 1000.0 + 30)
-        if w.ok:
+        timed_out = not w.ok and re.search(r"time(d)?[ _-]?out", "%s %s" % (w.code, w.err), re.I) is not None
+        if w.ok or (env and not timed_out):
             r = term_read(env, pane)
-            if r.ok and is_idle_prompt(tail_of(terminal_of(r) or {})):
-                return True
+            if r.ok:
+                tail = tail_of(terminal_of(r) or {})
+                if w.ok and is_idle_prompt(tail):
+                    return True
+                if env and tell_screen_calm(env, pane, tail, strict=not w.ok):
+                    return True
         if time.time() >= deadline:
             return False
         time.sleep(0.3)
