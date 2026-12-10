@@ -8,12 +8,12 @@
 # limit and this run the pick (newest unmeasured first) -> it stops itself, records its peak, waits for room, runs again.
 # A wait is capped by AGENT_TEST_RUN_WAIT_S (default 3600), then exit 3 with the ROOM line. Exit code = the command's.
 #
-#   agent-test-run.sh --key <key> --remote-ok -- <command...>   (tests-to-pc2: deputies, workers and reviewers pass --remote-ok)
+#   agent-test-run.sh --key <key> --remote-ok -- <command...>   (deputies and workers pass --remote-ok)
 # The run goes to the connected machine (the "Full run machine" setting) through Orca: the tree, uncommitted too, as a temp commit
 # on refs/agent-run/<...> of origin; output (last 150 lines), exit code and weight come back; ref, worktree and terminal are removed on
 # every exit. Any problem (no machine, no room there, push refused, no clone there) runs it HERE with one
-# "TEST RUN <key>: runs here: <why>" line. Never remote: --local-only, browser E2E, Shiyawase repos, test_run_remote=off in
-# agent_repo.conf, AGENT_TEST_RUN_REMOTE=0. A key in serial_keys (default tsc, the API type check) runs one at a time per machine
+# "TEST RUN <key>: runs here: <why>" line. Never remote: --local-only, browser E2E, a repo named in the Configure setting
+# "Tests: never send these repos to another machine", test_run_remote=off in agent_repo.conf, AGENT_TEST_RUN_REMOTE=0. A key in serial_keys (default tsc, the API type check) runs one at a time per machine
 # ($AGENT_TSC_LOCK, default ~/.claude/api-tsc.lock.d). Without --remote-ok nothing changes.
 # Logic: agent_nightly.py (testrun).
 exec python3 "$(cd "$(dirname "$0")" && pwd -P)/agent_nightly.py" testrun "$@"

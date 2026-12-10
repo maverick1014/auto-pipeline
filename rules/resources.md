@@ -5,7 +5,7 @@ W7 (placement)
 - Placement: every job goes to a connected machine first (the one with the most room by S3); the local machine only when no connected machine has room or the job needs it; no machine is special; local stays clean and fast for the human
 - The automatic nightly starts only where there is room, else it says so; the main manager places a nightly by hand like any heavy job: a connected machine with the most room first
 - While a connected machine exists the automatic nightly never runs the full suite locally; it says so and the main manager places it there
-- A deputy, worker or reviewer on the laptop runs its tests and type checks with `agent-test-run.sh --remote-ok`: they go to the "Full run machine" when it has room, the agent stays on the laptop; no machine, no room or a failed send runs it here with one `runs here: <why>` line. Never remote: browser E2E, Shiyawase repos, `--local-only`, `test_run_remote=off`, `AGENT_TEST_RUN_REMOTE=0` (requirements/tests-to-pc2.md)
+- A deputy or worker on the laptop runs its tests and type checks with `agent-test-run.sh --remote-ok`: they go to the "Full run machine" when it has room, the agent stays on the laptop; no machine, no room or a failed send runs it here with one `runs here: <why>` line. Never remote: browser E2E, repos in the Configure list "Tests: never send these repos to another machine", `--local-only`, `test_run_remote=off`, `AGENT_TEST_RUN_REMOTE=0` (requirements/tests-to-pc2.md)
 
 S3. Resource guard
 - A run (a test command, a build, a new agent pane) starts when memory in use now + the memory this run is known to need <= the "Load: Max memory %" limit (default 80): `agent-room.sh check`

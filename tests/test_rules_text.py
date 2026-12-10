@@ -2840,6 +2840,7 @@ class TestUserConfig(unittest.TestCase):
             "city_port": "number", "city_idle_min": "number",   # owner 1A: no Danger paths
             "task_files": "string", "task_take": "string", "data_branch": "string",   # agent-files 2026-11-26
             "full_run_machine": "string",   # nightly-on-machine 2026-11-26
+            "test_run_never_remote": "string",   # deputy test runs on the connected machine 2026-12-10
             "leader_transcript_folder": "string"}   # leader-relay 2026-11-26 (TELL 2d1f9c06)
     DEFAULTS = {"runtime": "auto", "language": "en",
                 "main_manager": "opus-5.5:high", "max_usage_percent": 80}

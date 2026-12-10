@@ -25,6 +25,7 @@ FAKE_G = """#!/bin/sh
 K=$2; shift 2
 [ "$1" = -- ] || { echo "usage: agent-test-run.sh --key <key> -- <command...>" >&2; exit 2; }
 shift
+[ -z "$FAKE_G_WEIGHT" ] || printf '{"%s": "30 s 400 MB"}' "$K" > "$(git rev-parse --git-common-dir)/agent_test_weights.json"
 [ -z "$FAKE_G_LOG" ] || echo "G key=$K wait=$AGENT_TEST_RUN_WAIT_S :: $*" >> "$FAKE_G_LOG"
 exec "$@"
 """
@@ -89,9 +90,9 @@ class TestRemoteRun(TR):
         self.assertNotIn("runs here", r.stdout)
 
     def test_weight_is_written_here_with_the_same_key(self):
-        self.tr(self.sh("true"), key="rel2")
+        self.tr(self.sh("true"), key="rel2", env={"FAKE_G_WEIGHT": "1"})
         with open(os.path.join(self.gitdir(), "agent_test_weights.json")) as fh:
-            self.assertIn("rel2", fh.read())
+            self.assertIn("30 s 400 MB", fh.read())
 
     def test_without_remote_ok_nothing_goes_to_orca(self):
         r = self.tr(self.sh("echo here"), flags=())
