@@ -1036,14 +1036,20 @@ def remote_state_text(env, folder, task):
     if env not in names:
         raise Refuse("checks pull: no such machine: %s" % env)
     ok, res = orca_json(["terminal", "create", "--environment", env, "--worktree", "path:" + folder], 60)
-    handle = ((res.get("terminal") or {}).get("handle") or res.get("handle")) if ok else None
+    term = res.get("terminal") if ok else None
+    handle = ((term.get("handle") if isinstance(term, dict) else None) or res.get("handle")) if ok else None
     if not handle:
         raise Refuse("checks pull: %s: cannot open a shell in %s (%s)" % (env, folder, res if not ok else "no handle"))
     tok = uuid.uuid4().hex[:8]
-    cmd = ("T=%s; P=PULL; F=%s/agent_state.txt; if [ -r \"$F\" ]; then PT=%s awk 'index($0,ENVIRON[\"PT\"])==1' \"$F\" "
-           "| base64 | tr -d '\\n' | fold -w 56 | awk -v t=$T -v p=$P '{print p\" \"t\" \"NR\" \"$0}END{print p\" \"t\" END \"NR}'; "
-           "else echo \"$P $T NOFILE\"; fi") % (tok, sh_quote(folder.rstrip("/") or "/"), sh_quote("CHECK %s " % task))
-    chunks, total, nofile = {}, None, False
+    # the file is cut into lines the way Python's open() does (\r\n and a lone \r end a line: tr), a NUL anywhere
+    # refuses the pull, only the candidate lines of the task travel
+    cmd = ("T=%s; P=PULL; F=%s/agent_state.txt; "
+           "if [ ! -r \"$F\" ]; then echo \"$P $T NOFILE\"; "
+           "elif [ \"$(tr -d '\\000' <\"$F\" | wc -c)\" -ne \"$(wc -c <\"$F\")\" ]; then echo \"$P $T NUL\"; "
+           "else tr '\\r' '\\n' <\"$F\" | LC_ALL=C PT=%s awk 'index($0,ENVIRON[\"PT\"])==1' "
+           "| base64 | tr -d '\\n' | fold -w 56 | awk -v t=$T -v p=$P '{print p\" \"t\" \"NR\" \"$0}END{print p\" \"t\" END \"NR}'; fi"
+           ) % (tok, sh_quote(folder.rstrip("/") or "/"), sh_quote("CHECK %s " % task))
+    chunks, total, nofile, nul = {}, None, False, False
     try:
         ok, res = orca_json(["terminal", "send", "--environment", env, "--terminal", handle, "--text", cmd, "--enter"], 60)
         if not ok:
@@ -1055,7 +1061,9 @@ def remote_state_text(env, folder, task):
         end = time.time() + wait
         while True:
             ok, res = orca_json(["terminal", "read", "--environment", env, "--terminal", handle, "--limit", "3000"], 60)
-            for line in ((res.get("terminal") or {}).get("tail") or []) if ok else []:
+            term = res.get("terminal") if ok else None
+            tail = term.get("tail") if isinstance(term, dict) else None
+            for line in tail if isinstance(tail, list) else []:
                 line = str(line).strip()
                 m = re.match(r"PULL %s (\d+) ([A-Za-z0-9+/=]+)$" % tok, line)
                 if m:
@@ -1066,7 +1074,9 @@ def remote_state_text(env, folder, task):
                     total = int(m.group(1))
                 elif line == "PULL %s NOFILE" % tok:
                     nofile = True
-            if nofile or total is not None:
+                elif line == "PULL %s NUL" % tok:
+                    nul = True
+            if nofile or nul or total is not None:
                 break
             if time.time() >= end:
                 raise Refuse("checks pull: %s: no answer in %d s" % (env, wait))
@@ -1075,12 +1085,17 @@ def remote_state_text(env, folder, task):
         orca_json(["terminal", "close", "--environment", env, "--terminal", handle], 30)
     if nofile:
         raise Refuse("checks pull: %s: no agent_state.txt in %s" % (env, folder))
-    if sorted(chunks) != list(range(1, total + 1)):
-        raise Refuse("checks pull: %s: the answer came back incomplete (%d of %d parts), try again" % (env, len(chunks), total))
+    if nul:
+        raise Refuse("checks pull: NUL byte in %s/agent_state.txt on %s, not pulled" % (folder, env))
+    bad = "checks pull: %s: incomplete answer, try again" % env
+    if sorted(chunks) != list(range(1, total + 1)) or any(len(chunks[i]) != 56 for i in range(1, total)):
+        raise Refuse(bad)
     try:
-        return base64.b64decode("".join(chunks[i] for i in range(1, total + 1))).decode("utf-8", "replace")
+        raw = base64.b64decode("".join(chunks[i] for i in range(1, total + 1)), validate=True)
     except ValueError:
-        raise Refuse("checks pull: %s: the answer could not be decoded, try again" % env)
+        raise Refuse(bad)
+    text = raw.decode("utf-8", "replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def cmd_pull(ctx, a):
@@ -1091,6 +1106,11 @@ def cmd_pull(ctx, a):
     opts = dict(zip(rest[0::2], rest[1::2]))
     if set(opts) != {"--environment", "--dir"} or not opts["--environment"] or not opts["--dir"]:
         raise Refuse(use, 2)
+    import agent_guard
+    if not re.fullmatch(agent_guard.NAME, task):
+        raise Refuse("checks pull: the task name %r does not match %s" % (task, agent_guard.NAME))
+    if any(ord(c) < 0x20 or ord(c) == 0x7f for c in opts["--dir"]):
+        raise Refuse("checks pull: --dir holds a control character")
     text = remote_state_text(opts["--environment"], opts["--dir"], task)
     if not any(l.startswith("CHECK %s " % task) for l in text.split("\n")):
         raise Refuse("checks pull: %s: no CHECK lines for %s in %s/agent_state.txt" % (opts["--environment"], task, opts["--dir"]))

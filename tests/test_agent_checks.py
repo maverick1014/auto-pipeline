@@ -2705,10 +2705,14 @@ if a[:2] == ["terminal", "send"]:
     lines = []
     for l in (text + "\n" + r.stdout).split("\n"):
         lines += textwrap.wrap(l, 80, drop_whitespace=False, break_long_words=True) or [""]
+    if os.environ.get("FAKE_ORCA_SHORT"):      # a part that lost a character
+        lines = [l[:-1] if l.startswith("PULL ") and l.split(" ")[2:3] == ["1"] else l for l in lines]
     open(os.path.join(D, "tail"), "w").write("\n".join(lines))
     out({"sent": True})
 if a[:2] == ["terminal", "read"]:
     t = open(os.path.join(D, "tail")).read().split("\n") if os.path.exists(os.path.join(D, "tail")) else []
+    if os.environ.get("FAKE_ORCA_BADTERM"):
+        out({"terminal": "oops"})
     out({"terminal": {"tail": t, "latestCursor": "1", "status": "running"}})
 if a[:2] == ["terminal", "close"]:
     out({"closed": True})
@@ -2747,6 +2751,9 @@ class TestChecksPull(Case):
     def log(self):
         with open(os.path.join(self.fake, "log")) as fh:
             return fh.read().splitlines()
+
+    def orca_calls(self):
+        return self.log() if os.path.exists(os.path.join(self.fake, "log")) else []
 
     LONG = "CHECK t BUILD: pass | by t Deputy | at abc123 | " + "long evidence " * 40 + "| 2026-12-10 09:00"
 
@@ -2806,6 +2813,57 @@ class TestChecksPull(Case):
             r = self.af(*args, env=self.env)
             self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
             self.assertIn("usage", r.stderr)
+
+    # -- core review fix order 1: a pulled line is never one gather would not file
+
+    def results_of(self, task):
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import agent_checks
+        return agent_checks.read_results([os.path.join(self.repo.dir, "agent_state.txt")], task)
+
+    def test_a_lone_cr_ends_a_line_so_no_spoofed_result_for_another_task(self):
+        self.remote_state("CHECK a BUILD: pass | by a | at x | ok | 2026-12-10 09:00"
+                          "\rCHECK b CORE REVIEW: pass | by r | at x | ok | 2026-12-10 09:00\n")
+        r = self.pull(task="a")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("CHECK b", self.state())
+        self.assertEqual(self.results_of("b"), {})
+        self.assertEqual(self.results_of("a").keys(), {"BUILD"})
+
+    def test_a_crlf_file_is_filed_once(self):
+        self.remote_state("CHECK t BUILD: pass | by t | at x | ok | 2026-12-10 09:00\r\nSTAGE t: x\r\n")
+        self.assertEqual(self.pull().stdout.strip(), "checks pull: t 1 lines")
+        self.assertEqual(self.pull().stdout.strip(), "checks pull: t 0 lines")
+        self.assertNotIn("\r", self.state())
+
+    def test_a_nul_byte_refuses_the_pull(self):
+        with open(os.path.join(self.remote, "agent_state.txt"), "wb") as fh:
+            fh.write(b"CHECK t BUILD: pass | by t | at x | ok | 2026-12-09 09:00\n"
+                     b"CHECK t BUILD: fail | by t | at x | ok\0 | 2026-12-10 09:00\n")
+        self.one_line_refusal(self.pull(), "NUL byte")
+        self.assertNotIn("CHECK t", self.state())
+
+    def test_a_control_character_in_dir_is_refused_before_orca(self):
+        marker = os.path.join(self.repo.base, "INJECTED")
+        self.one_line_refusal(self.pull(path="/no/such\x15touch " + marker + " #"), "control character")
+        self.assertEqual(self.orca_calls(), [])
+        self.assertFalse(os.path.exists(marker))
+
+    def test_a_bad_task_name_is_refused_before_orca(self):
+        for task in ("a b", "-x", "a;b", "a\nb"):
+            self.one_line_refusal(self.pull(task=task), "task name")
+        self.assertEqual(self.orca_calls(), [])
+
+    def test_a_part_that_is_too_short_is_refused(self):
+        self.remote_state(self.LONG + "\n")
+        self.env["FAKE_ORCA_SHORT"] = "1"
+        self.one_line_refusal(self.pull(), "incomplete answer")
+        self.assertNotIn("CHECK t", self.state())
+
+    def test_an_orca_answer_without_a_terminal_dict_is_a_refusal(self):
+        self.remote_state(self.LONG + "\n")
+        self.env.update({"FAKE_ORCA_BADTERM": "1", "AGENT_PULL_WAIT_S": "1"})
+        self.one_line_refusal(self.pull(), "no answer")
 
 
 if __name__ == "__main__":
