@@ -13,6 +13,7 @@ R3. Docs
 - `guide/` holds the pages for users (people) to read, with its own `README.md` (owner 2026-11-30)
 - Config, not docs, allowed: `.claude-plugin/`, `agents/`, `skills/`, `hooks/`, `bin/`
 - Rubbish: `/auto-pipeline:clean-up` (main manager) lists other docs, old state copies, finished mocks and stale agent_* lines; removes only rows the human says yes to; a product repo's real docs stay by a no
+- A repo's own doc folders (repo fact `doc_folders`) are never listed; the list starts with a summary per top folder, a group over 50 rows is only summarised (`--group <folder>` prints it; `--yes all` skips it)
 
 R4. No changelog
 - Git history is the record
