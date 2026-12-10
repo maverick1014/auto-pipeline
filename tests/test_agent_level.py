@@ -1573,6 +1573,68 @@ class TestRelatedBreadthFix3(BlocksCase):
         self.assertEqual(got, set())
 
 
+class TestRelatedBreadthFix4(TestRelatedBreadthFix3):
+    """Fix order 4: balanced call arguments (H1), a tail across packages must name the changed package (H2), no empty paths
+    and a glob whose * stays in one folder (H3), integration and e2e specs are test files."""
+
+    def test_h1_nested_calls_inside_the_join_arguments(self):
+        for expr in ("path.join(process.cwd(), '..', 'plus-api', 'src')",
+                     "join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'plus-api', 'src')",
+                     "join(\n  __dirname,\n  '..',\n  'plus-api',\n  'src',\n)"):
+            with self.subTest(expr=expr):
+                self.repo.cleanup()
+                self.setUp()
+                self.assertIn("api-error.guard.test.ts", self.guard_case(expr))
+
+    def breadth(self, tests, changed, new_body):
+        files = {"apps/plus/package.json": '{"name": "plus"}\n', "apps/plus-api/package.json": '{"name": "plus-api"}\n'}
+        files.update(tests)
+        files[changed] = "export const a = 1\n"
+        return self.plan(files, {changed: new_body})
+
+    def test_h2_a_url_tail_links_no_test_of_another_app(self):
+        T = {"apps/plus-api/test/sales-invoice.spec.ts": "await request(app).get('/sales/invoice')\n",
+             "apps/plus/app/dashboard/nav.test.tsx": "expect(link).toHaveAttribute('href', '/sales/invoice')\n"}
+        got = self.breadth(T, "apps/plus/app/sales/invoice/_components/form.tsx", "export const a = 2\n")
+        self.assertEqual(got, {"apps/plus/app/dashboard/nav.test.tsx"})     # the same package keeps its tails
+        got = self.breadth(T, "apps/plus-api/src/modules/sales/invoice/invoice.service.ts", "export const a = 2\n")
+        self.assertEqual(got, {"apps/plus-api/test/sales-invoice.spec.ts"})
+
+    def test_h2_a_folder_import_of_another_app_is_no_link(self):
+        got = self.breadth({"apps/plus/app/x/folder-import.test.ts": "import { a } from '../../src/common'\n"},
+                           "apps/plus-api/src/common/util/x.ts", "export const a = 2\n")
+        self.assertEqual(got, set())
+
+    def test_h3_an_empty_path_and_a_folderless_glob_link_no_test(self):
+        got = self.breadth({"apps/plus/app/util/join.test.ts": "expect(parts.join('/')).toBe('a/b')\n",
+                            "apps/plus/app/util/glob.test.ts": "expect(matches('*.tsx')).toBe(true)\n"},
+                           "apps/plus/components/other/thing.tsx", "export const a = 2\n")
+        self.assertEqual(got, set())
+
+    def test_a_glob_star_does_not_cross_a_folder_but_double_star_does(self):
+        got = self.breadth({"apps/plus/lib/one.test.ts": "globSync('lib/*.ts')\n",
+                            "apps/plus/lib/two.test.ts": "globSync('lib/*.tsx')\n",
+                            "apps/plus/lib/three.test.ts": "globSync('lib/**/*.ts')\n",
+                            "apps/plus/lib/four.test.ts": "globSync('*.ts')\n"},
+                           "apps/plus/lib/deep/x.ts", "export const a = 2\n")
+        self.assertEqual(got, {"apps/plus/lib/three.test.ts"})
+
+    def test_integration_and_e2e_specs_are_test_files(self):
+        got = self.plan({"apps/plus-api/package.json": '{"name": "plus-api"}\n',
+                         "apps/plus-api/src/m/pay.service.ts": "export const pay = 1\n",
+                         "apps/plus-api/test/integration/pay.integration-spec.ts": "import { pay } from '../../src/m/pay.service'\n",
+                         "apps/plus-api/test/pay.e2e-spec.ts": "import { pay } from '../src/m/pay.service'\n",
+                         "apps/plus-api/test/pay.e2e.ts": "import { pay } from '../src/m/pay.service'\n"},
+                        {"apps/plus-api/src/m/pay.service.ts": "export const pay = 2\n"})
+        self.assertEqual(got, {"apps/plus-api/test/integration/pay.integration-spec.ts", "apps/plus-api/test/pay.e2e-spec.ts",
+                               "apps/plus-api/test/pay.e2e.ts"})
+
+    def test_a_changed_integration_spec_is_in_related_tests(self):
+        got = self.plan({"apps/plus-api/test/integration/pay.integration-spec.ts": "it('a')\n"},
+                        {"apps/plus-api/test/integration/pay.integration-spec.ts": "it('b')\n"})
+        self.assertEqual(got, {"apps/plus-api/test/integration/pay.integration-spec.ts"})
+
+
 class TestDb(BlocksCase):
 
     def test_adds_only_no_sign(self):

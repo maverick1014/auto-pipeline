@@ -1431,11 +1431,13 @@ class Repo(object):
 
             def clean(x):
                 return re.sub(r"\$\{[^}]*\}", "", x).strip()
-            for m in CALL.finditer(body):
-                lits = [clean(x) for x in QUOTED.findall(m.group(1))]
+            for args in call_args(body):
+                lits = [clean(x) for x in QUOTED.findall(args)]
                 lits = [x for x in lits if x]
                 if lits:
-                    exacts.add("/".join(x.strip("/") for x in lits))
+                    joined = "/".join(x.strip("/") for x in lits)
+                    if joined.strip("/"):       # (an empty or separator-only path would stand for the package root)
+                        exacts.add(joined)
                     parts = [q for x in lits for q in x.split("/") if q not in ("", ".", "..")]
                     if parts:
                         tails.add("/".join(parts))
@@ -1454,6 +1456,10 @@ class Repo(object):
         tails, exacts = self.path_cands(test)
         if not tails and not exacts:
             return False
+        pkg = self.package_of(path)
+        if not self.near(self.package_of(test), pkg):
+            # another app: a tail counts only when it names the changed package's own folder (plus-api/src, plus/app)
+            tails = set(t for t in tails if os.path.basename(pkg) in t.split("/"))
         parts = path.split("/")
         prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
         bases = set(os.path.basename(d) for d in self.manifests() if d)
@@ -1464,7 +1470,6 @@ class Repo(object):
                 continue
             if any(q == tail or q.endswith("/" + tail) for q in prefixes):
                 return True
-        pkg = self.package_of(path)
         for base in set([os.path.dirname(test), self.package_of(test), ""]):
             for cand in exacts:
                 r = os.path.normpath(os.path.join(base, cand))
@@ -1473,7 +1478,7 @@ class Repo(object):
                 if re.search(r"[*?\[]", r):
                     literal = re.split(r"[*?\[]", r, 1)[0]
                     prefix = literal.rsplit("/", 1)[0] if "/" in literal else ""
-                    if prefix and (not pkg or prefix == pkg or prefix.startswith(pkg + "/")) and fnmatch.fnmatchcase(path, r):
+                    if prefix and (not pkg or prefix == pkg or prefix.startswith(pkg + "/")) and glob_regex(r).match(path):
                         return True
                 elif path.startswith(r + "/") and (not pkg or r == pkg or r.startswith(pkg + "/")) \
                         and (r.count("/") >= 1 or r in self.manifests()):
@@ -1656,7 +1661,7 @@ class Repo(object):
 # ------------------------------------------------------------------ DIFF SCAN
 
 TEST_DIRS = ("tests", "test", "__tests__", "spec", "e2e")
-TEST_NAME = re.compile(r"^(test_.*|.*_test\..*|.*\.test\..*|.*\.spec\..*|.*Tests?\.[A-Za-z]+|.*_spec\..*)$")
+TEST_NAME = re.compile(r"^(test_.*|.*_test\..*|.*\.test\..*|.*\.spec\..*|.*Tests?\.[A-Za-z]+|.*_spec\..*|.*-spec\..*|.*\.(?:e2e|it)\..*)$")
 SKIP_MARKS = ("unittest.skip", "skipTest(", "pytest.mark.skip", "xit(", "it.skip(", "describe.skip(",
               "test.skip(", "xdescribe(", "@Disabled")
 SKIP_TRUE = re.compile(r"\bskip:\s*true\b")
@@ -1901,7 +1906,46 @@ GENERIC_STEMS = ("types", "type", "index", "utils", "util", "helpers", "constant
                  "base", "shared", "lib", "default", "data", "model", "models", "schema")
 GENERIC_DOCS = ("readme", "index", "changelog", "todo", "notes", "license", "contributing")
 FOLDER_STEMS = ("index", "__init__", "mod")     # a file that stands for its folder: imported by the folder's name
-CALL = re.compile(r"\b(?:join|resolve|joinPath|joinpath)\(([^()]*)\)")
+CALL_START = re.compile(r"\b(?:join|resolve|joinPath|joinpath)\(")
+
+
+def call_args(body):
+    """The argument text of every join/resolve call, up to its matching close paren (nested calls and quotes read)."""
+    for m in CALL_START.finditer(body):
+        depth, i, quote = 1, m.end(), None
+        while i < len(body) and depth > 0:
+            c = body[i]
+            if quote:
+                if c == "\\":
+                    i += 1
+                elif c == quote:
+                    quote = None
+            elif c in "\"'`":
+                quote = c
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+            i += 1
+        yield body[m.end():i - 1] if depth == 0 else body[m.end():i]
+
+
+def glob_regex(pattern):
+    """A glob as a regex: * and ? stay inside one folder, ** crosses folders."""
+    out, i = [], 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+            continue
+        if pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        out.append("[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c))
+        i += 1
+    return re.compile("".join(out) + r"\Z")
 QUOTED = re.compile("[\"'`]([^\"'`\n]*)[\"'`]")
 SPEC = re.compile("[\"'`]([^\"'`\n\\\\]{2,200})[\"'`]")
 
