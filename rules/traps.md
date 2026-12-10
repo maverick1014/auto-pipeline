@@ -8,6 +8,7 @@ W16. Known traps
 - MODE MISMATCH line at start (this session's mode differs from the Permission mode setting) → tell the owner once, plainly; never change a mode, never skip the approval
 - A pane launch refused by the auto-mode classifier → never retry with a higher mode or another route; launch with the mode `agent-settings.sh pane-mode` prints and tell the owner in one line
 - Remote Orca pane: a long `terminal send` (~4 KB) arrives cut → write the brief into the worktree's `agent_state.txt` in chunks, send a one-line pointer
+- A pane that died after idle compaction is resumed by name (`claude --resume '<task> Task Manager'`), never by `--continue` (several panes share a folder)
 - Find another agent's pane with `orca worktree ps --json`, never by its title (titles are often from an old task)
 - `terminal read` shows only the visible screen → use `--cursor`
 - Linux outside Orca: bare `orca` is the screen reader → use `orca-ide`

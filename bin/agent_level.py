@@ -1275,6 +1275,245 @@ class Repo(object):
         self.top, self.mb, self.conf = top, mb, conf
         self.chk = Checker(top, mb)
         self._changes, self._content, self._files = {}, {}, None
+        self._manifests, self._lines, self._specs, self._aliases = None, {}, {}, None
+        self.warns, self._imports, self._paths = [], {}, {}
+
+    # related-tests-breadth: a package is the nearest folder above a file that holds a real package manifest
+    def manifests(self):
+        """{folder: {"names": [(marker file, package name)], "deps": set of names}} of every folder with a manifest."""
+        if self._manifests is None:
+            out = {}
+            for p in self.files():
+                base = os.path.basename(p)
+                if base not in PKG_MARKERS:
+                    continue
+                got = parse_manifest(base, self.content(p) or "")
+                if got is None:
+                    continue
+                d = out.setdefault(os.path.dirname(p), {"names": [], "deps": set()})
+                if got[0]:
+                    d["names"].append((base, got[0]))
+                d["deps"] |= got[1]
+                for extra in extra_names(base, self.content(p) or ""):
+                    d["names"].append((base, extra))
+                if base == "pyproject.toml":    # the import names: folders with an __init__.py under the package or its src/
+                    here = os.path.dirname(p)
+                    for q in self.files():
+                        if os.path.basename(q) == "__init__.py":
+                            mod = os.path.dirname(q)
+                            if os.path.dirname(mod) in (here, (here + "/src") if here else "src"):
+                                d["names"].append((base, os.path.basename(mod)))
+            self._manifests = out
+        return self._manifests
+
+    def pkg_roots(self):
+        return set(self.manifests())
+
+    def package_of(self, path):
+        d, roots = os.path.dirname(path), self.manifests()
+        while d:
+            if d in roots:
+                return d
+            d = os.path.dirname(d)
+        return ""
+
+    def inherited_deps(self, pkg):
+        """The normalised dependency names of a package and of every manifest folder above it (a workspace root's deps
+        count for every member)."""
+        out, d, m = set(), pkg, self.manifests()
+        while True:
+            if d in m:
+                out |= set(norm_name(x) for x in m[d]["deps"])
+            if not d:
+                return out
+            d = os.path.dirname(d)
+
+    def depends(self, pkg, other):
+        """True when package `pkg` (or a manifest above it) lists the name of package `other` as a dependency."""
+        names = [norm_name(n) for _, n in self.manifests().get(other, {"names": []})["names"]]
+        return pkg != other and any(n in self.inherited_deps(pkg) for n in names)
+
+    def depends_deep(self, pkg, other):
+        """depends(), through other packages in between (web -> ui -> shared)."""
+        seen, todo = {other}, [other]
+        while todo:
+            cur = todo.pop()
+            for r in set(self.manifests()) | {""}:
+                if r not in seen and self.depends(r, cur):
+                    if r == pkg:
+                        return True
+                    seen.add(r)
+                    todo.append(r)
+        return False
+
+    @staticmethod
+    def near(a, b):
+        """Two package folders are the same or one holds the other (the root holds everything): a link can exist."""
+        return a == b or a == "" or b == "" or a.startswith(b + "/") or b.startswith(a + "/")
+
+    def link_pattern(self, pkg):
+        """A regex of how code of another package names this package (by the marker kind), or None."""
+        parts = []
+        for marker, name in self.manifests().get(pkg, {"names": []})["names"]:
+            e = re.escape(name)
+            if marker in ("package.json", "go.mod"):
+                # name/... anywhere in a string; the bare name only as an import, require or mock argument (not a value)
+                parts.append("[\"'`]" + e + "/")
+                parts.append("\\b(?:from|import|require|mock|doMock|requireActual)\\s*\\(?\\s*[\"'`]" + e + "[\"'`]")
+            elif marker == "pubspec.yaml":
+                parts.append("package:" + e + "/")
+            else:   # python and rust names: - . _ are one letter
+                v = "[-_.]".join(re.escape(x) for x in re.split(r"[-_.]", name))
+                parts.append("(?:\\b(?:from|import|use)\\s+|[\"'`])" + v + "(?![\\w-])")
+                parts.append("(?<![\\w])" + v + "::")
+        return re.compile("|".join(parts)) if parts else None
+
+    def aliases(self):
+        """[(base folder, prefix, suffix, has star, targets)] of the tsconfig/jsconfig `paths` of the repo. A config that
+        cannot be read is said in self.warns (one line), never silently skipped."""
+        if self._aliases is None:
+            out = []
+            for p in self.files():
+                base = os.path.basename(p)
+                if base not in ("tsconfig.json", "jsconfig.json") and not re.match(r"^tsconfig\..*\.json$", base):
+                    continue
+                try:
+                    data = jsonc_loads(self.content(p) or "")
+                except Exception:
+                    self.warns.append("note: %s could not be read as JSON with comments: its path aliases are not used" % p)
+                    continue
+                co = data.get("compilerOptions") if isinstance(data, dict) else None
+                paths = co.get("paths") if isinstance(co, dict) else None
+                if not isinstance(paths, dict):
+                    continue
+                root = os.path.normpath(os.path.join(os.path.dirname(p), co.get("baseUrl") or "."))
+                for pat, targets in paths.items():
+                    targets = [targets] if isinstance(targets, str) else targets
+                    pre, star, suf = pat.partition("*")
+                    out.append((root, pre, suf, bool(star), [t for t in (targets or []) if isinstance(t, str)]))
+            self._aliases = out
+        return self._aliases
+
+    def alias_paths(self, path):
+        """The repo paths a test's import strings resolve to: a ./ or ../ path against the test's folder, a tsconfig alias
+        against its paths (each also without its extension)."""
+        if path not in self._specs:
+            out, als, here = set(), self.aliases(), os.path.dirname(path)
+
+            def add(p):
+                out.add(p)
+                root, ext = os.path.splitext(p)
+                if ext in CODE_EXT + MARKUP_EXT + (".json",):
+                    out.add(root)
+            for spec in set(SPEC.findall(self.content(path) or "")):
+                if spec.startswith("."):
+                    add(os.path.normpath(os.path.join(here, spec)))
+                for root, pre, suf, star, targets in als:
+                    if star:
+                        if not (len(spec) >= len(pre) + len(suf) and spec.startswith(pre) and spec.endswith(suf)):
+                            continue
+                        rest = spec[len(pre):len(spec) - len(suf)]
+                    elif spec == pre:
+                        rest = ""
+                    else:
+                        continue
+                    for t in targets:
+                        add(os.path.normpath(os.path.join(root, t.replace("*", rest) if star else t)))
+            self._specs[path] = out
+        return self._specs[path]
+
+    def path_cands(self, test):
+        """(tails, exacts) of the quoted paths in the code of a test (comments left out): the literal segments of each
+        join/resolve call or path string with . .. and empty parts dropped, joined; and the paths as written."""
+        if test not in self._paths:
+            body = body_without_comments(self, test)
+            tails, exacts = set(), set()
+
+            def clean(x):
+                return re.sub(r"\$\{[^}]*\}", "", x).strip()
+            for args in call_args(body):
+                lits = [clean(x) for x in QUOTED.findall(args)]
+                lits = [x for x in lits if x]
+                if lits:
+                    joined = "/".join(x.strip("/") for x in lits)
+                    if joined.strip("/"):       # (an empty or separator-only path would stand for the package root)
+                        exacts.add(joined)
+                    parts = [q for x in lits for q in x.split("/") if q not in ("", ".", "..")]
+                    if parts:
+                        tails.add("/".join(parts))
+            for spec in SPEC.findall(body):
+                x = clean(spec)
+                if x and " " not in x:
+                    exacts.add(x.lstrip("/") if x.startswith("/") else x)
+                    parts = [q for q in x.split("/") if q not in ("", ".", "..")]
+                    if len(parts) >= 2:
+                        tails.add("/".join(parts))
+            self._paths[test] = (tails, exacts)
+        return self._paths[test]
+
+    def reads(self, test, path):
+        """True when the test names a folder, a glob or a path by its segments that holds (or is) the changed file."""
+        tails, exacts = self.path_cands(test)
+        if not tails and not exacts:
+            return False
+        pkg = self.package_of(path)
+        if not self.near(self.package_of(test), pkg):
+            # another app: a tail counts only when it names the changed package's own folder (plus-api/src, plus/app)
+            tails = set(t for t in tails if os.path.basename(pkg) in t.split("/"))
+        parts = path.split("/")
+        prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+        bases = set(os.path.basename(d) for d in self.manifests() if d)
+        for tail in tails:
+            if "*" in tail or "?" in tail:
+                continue
+            if tail.count("/") == 0 and tail not in bases:
+                continue
+            if any(q == tail or q.endswith("/" + tail) for q in prefixes):
+                return True
+        for base in set([os.path.dirname(test), self.package_of(test), ""]):
+            for cand in exacts:
+                r = os.path.normpath(os.path.join(base, cand))
+                if r in (".", "") or r.startswith(".."):
+                    continue
+                if re.search(r"[*?\[]", r):
+                    literal = re.split(r"[*?\[]", r, 1)[0]
+                    prefix = literal.rsplit("/", 1)[0] if "/" in literal else ""
+                    if prefix and (not pkg or prefix == pkg or prefix.startswith(pkg + "/")) and glob_regex(r).match(path):
+                        return True
+                elif path.startswith(r + "/") and (not pkg or r == pkg or r.startswith(pkg + "/")) \
+                        and (r.count("/") >= 1 or r in self.manifests()):
+                    return True     # (a folder of one part that is no package, like bin or src, names too little)
+        return False
+
+    def imports_pkg(self, pkg, other):
+        """True when a source file of package `pkg` names package `other` by its name (an import, declared or not)."""
+        key = (pkg, other)
+        if key not in self._imports:
+            link, hit = self.link_pattern(other), False
+            if link is not None:
+                for f in self.files():
+                    if (not pkg or f.startswith(pkg + "/")) and ext_of(f) in CODE_EXT + MARKUP_EXT \
+                            and self.package_of(f) == pkg and link.search(self.content(f) or ""):
+                        hit = True
+                        break
+            self._imports[key] = hit
+        return self._imports[key]
+
+    def import_lines(self, path):
+        """The lines of the file that belong to an import statement, a multi-line one up to its closing ) or }."""
+        if path not in self._lines:
+            out, depth, left = [], 0, 0
+            for line in (self.content(path) or "").split("\n"):
+                if depth > 0 and left > 0:
+                    out.append(line)
+                    left -= 1
+                    depth += sum(line.count(c) for c in "({[") - sum(line.count(c) for c in ")}]")
+                elif IMPORT_LINE.match(line):
+                    out.append(line)
+                    depth = sum(line.count(c) for c in "({[") - sum(line.count(c) for c in ")}]")
+                    left = 300
+            self._lines[path] = out
+        return self._lines[path]
 
     def globs(self, key):
         return split_globs(self.conf.get(key, ""))
@@ -1337,6 +1576,9 @@ class Repo(object):
     def kinds(self, path, status):
         """(kinds joined by +, reason) of one changed file."""
         kinds, why = self._kinds(path, status)
+        reg = first_glob(self.globs("registry_files"), path)
+        if reg is not None and first_glob(self.globs("test_config"), path) is not None and kinds in ("code", "text", "style"):
+            kinds, why = "code", "registry_files %s" % reg   # (only a test_config match becomes code; CI, DB and data stay)
         if first_glob(self.globs("core_paths"), path) is not None:
             kinds += "+core"
         return kinds, why
@@ -1351,7 +1593,8 @@ class Repo(object):
             if built and built[0] == "deps":
                 return "deps", "built-in: %s" % built[1]
         glob = first_glob(self.globs("test_config"), path)
-        if glob is not None:
+        reg = first_glob(self.globs("registry_files"), path)
+        if glob is not None and reg is None:
             return "ci", "test_config %s" % glob
         if is_ci(path):
             return "ci", "built-in: ci"
@@ -1418,7 +1661,7 @@ class Repo(object):
 # ------------------------------------------------------------------ DIFF SCAN
 
 TEST_DIRS = ("tests", "test", "__tests__", "spec", "e2e")
-TEST_NAME = re.compile(r"^(test_.*|.*_test\..*|.*\.test\..*|.*\.spec\..*|.*Tests?\.[A-Za-z]+|.*_spec\..*)$")
+TEST_NAME = re.compile(r"^(test_.*|.*_test\..*|.*\.test\..*|.*\.spec\..*|.*Tests?\.[A-Za-z]+|.*_spec\..*|.*\.[A-Za-z0-9]+-spec\.[^.]+|.*\.e2e\.[^.]+)$")
 SKIP_MARKS = ("unittest.skip", "skipTest(", "pytest.mark.skip", "xit(", "it.skip(", "describe.skip(",
               "test.skip(", "xdescribe(", "@Disabled")
 SKIP_TRUE = re.compile(r"\bskip:\s*true\b")
@@ -1657,6 +1900,212 @@ def quiz_pins(repo, changed, tests):
     return found
 
 
+PKG_MARKERS = ("package.json", "pubspec.yaml", "go.mod", "pyproject.toml", "Cargo.toml")
+# a stem that names no file in particular: only an import, mock or quoted path of the file itself plans a test
+GENERIC_STEMS = ("types", "type", "index", "utils", "util", "helpers", "constants", "config", "common", "main", "mod",
+                 "base", "shared", "lib", "default", "data", "model", "models", "schema")
+GENERIC_DOCS = ("readme", "index", "changelog", "todo", "notes", "license", "contributing")
+FOLDER_STEMS = ("index", "__init__", "mod")     # a file that stands for its folder: imported by the folder's name
+CALL_START = re.compile(r"\b(?:join|resolve|joinPath|joinpath)\(")
+
+
+def call_args(body):
+    """The argument text of every join/resolve call, up to its matching close paren (nested calls and quotes read)."""
+    for m in CALL_START.finditer(body):
+        depth, i, quote = 1, m.end(), None
+        while i < len(body) and depth > 0:
+            c = body[i]
+            if quote:
+                if c == "\\":
+                    i += 1
+                elif c == quote:
+                    quote = None
+            elif c in "\"'`":
+                quote = c
+            elif c == "(":
+                depth += 1
+            elif c == ")":
+                depth -= 1
+            i += 1
+        yield body[m.end():i - 1] if depth == 0 else body[m.end():i]
+
+
+def glob_regex(pattern):
+    """A glob as a regex: * and ? stay inside one folder, ** crosses folders."""
+    out, i = [], 0
+    while i < len(pattern):
+        c = pattern[i]
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")
+            i += 3
+            continue
+        if pattern.startswith("**", i):
+            out.append(".*")
+            i += 2
+            continue
+        out.append("[^/]*" if c == "*" else "[^/]" if c == "?" else re.escape(c))
+        i += 1
+    return re.compile("".join(out) + r"\Z")
+QUOTED = re.compile("[\"'`]([^\"'`\n]*)[\"'`]")
+SPEC = re.compile("[\"'`]([^\"'`\n\\\\]{2,200})[\"'`]")
+
+
+def norm_name(name):
+    return re.sub(r"[-_.]", "_", name.lower())
+
+
+def jsonc_loads(text):
+    """JSON with comments and trailing commas, as tsc reads a tsconfig: comments only outside strings."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            k = i + 1
+            while k < n and text[k] != '"':
+                k += 2 if text[k] == "\\" else 1
+            out.append(text[i:k + 1])
+            i = k + 1
+        elif c == "/" and text[i + 1:i + 2] == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c == "/" and text[i + 1:i + 2] == "*":
+            k = text.find("*/", i + 2)
+            i = n if k < 0 else k + 2
+        elif c in "}]":
+            while out and not out[-1].strip():
+                out.pop()
+            if out and out[-1] == ",":
+                out.pop()
+            out.append(c)
+            i += 1
+        else:
+            out.append(c)
+            i += 1
+    return json.loads("".join(out))
+
+
+def extra_names(base, text):
+    """More names a manifest's package is imported by: a Cargo [lib] name, poetry and setuptools packages."""
+    if base not in ("pyproject.toml", "Cargo.toml"):
+        return []
+    data = toml_load(text)
+    out = []
+    try:
+        if base == "Cargo.toml":
+            lib = (data or {}).get("lib") or {}
+            if isinstance(lib.get("name"), str):
+                out.append(lib["name"])
+        else:
+            tool = (data or {}).get("tool") or {}
+            for item in (tool.get("poetry") or {}).get("packages") or []:
+                if isinstance(item, dict) and isinstance(item.get("include"), str):
+                    out.append(item["include"].split("/")[0])
+            pk = (tool.get("setuptools") or {}).get("packages")
+            if isinstance(pk, list):
+                out += [x.split(".")[0] for x in pk if isinstance(x, str)]
+    except Exception:
+        pass
+    return out
+
+
+def toml_load(text):
+    try:
+        import tomllib
+        return tomllib.loads(text)
+    except Exception:
+        return None
+
+
+def parse_manifest(base, text):
+    """(name or None, set of dependency names) of a package manifest, or None when the file is no manifest (a package.json
+    that is a translation file, a list of strings ...: it needs a string name, a dependency section or workspaces)."""
+    try:
+        if base == "package.json":
+            data = json.loads(text)
+            if not isinstance(data, dict):
+                return None
+            name = data.get("name") if isinstance(data.get("name"), str) else None
+            deps = set()
+            for key in DEP_KEYS:
+                if isinstance(data.get(key), dict):
+                    deps |= set(data[key])
+            if name is None and not deps and not any(k in data for k in DEP_KEYS) and "workspaces" not in data:
+                return None
+            return name, deps
+        if base == "pubspec.yaml":
+            m = re.search(r"^name:\s*['\"]?([\w.\-]+)", text, re.M)
+            deps, sect = set(), False
+            for line in text.split("\n"):
+                if re.match(r"^\S", line):
+                    sect = bool(re.match(r"^(?:dependencies|dev_dependencies|dependency_overrides):", line))
+                elif sect:
+                    d = re.match(r"^ {1,4}([\w.\-]+):", line)
+                    if d:
+                        deps.add(d.group(1))
+            return (m.group(1) if m else None), deps
+        if base == "go.mod":
+            m = re.search(r"^module\s+(\S+)", text, re.M)
+            deps = set(re.findall(r"^\s*(?:require\s+|replace\s+)?([\w.\-/~]+\.[\w.\-/~]+)\s+v?[\w.\-+/]+", text, re.M))
+            return (m.group(1) if m else None), deps
+        data = toml_load(text)
+        if data is None:    # no parser: the name by a pattern, every word as a possible dependency (fail open)
+            m = re.search(r"^name\s*=\s*['\"]([^'\"]+)", text, re.M)
+            return (m.group(1) if m else None), set(re.findall(r"[A-Za-z0-9_.\-]+", text))
+        deps = set()
+        if base == "pyproject.toml":
+            proj = data.get("project") if isinstance(data.get("project"), dict) else {}
+            poetry = ((data.get("tool") or {}).get("poetry")) or {}
+            name = proj.get("name") or poetry.get("name")
+            lists = list(proj.get("dependencies") or [])
+            for group in (proj.get("optional-dependencies") or {}).values():
+                lists += list(group)
+            for item in lists:
+                m = re.match(r"[A-Za-z0-9_.\-]+", str(item))
+                if m:
+                    deps.add(m.group(0))
+            for sect in ("dependencies", "dev-dependencies"):
+                deps |= set(poetry.get(sect) or {})
+            for group in (poetry.get("group") or {}).values():
+                deps |= set((group or {}).get("dependencies") or {})
+            return name, deps
+        pkg = data.get("package") if isinstance(data.get("package"), dict) else {}     # Cargo.toml
+        tables = [data] + [t for t in (data.get("target") or {}).values() if isinstance(t, dict)]
+        for t in tables:
+            for sect in ("dependencies", "dev-dependencies", "build-dependencies"):
+                for k, v in (t.get(sect) or {}).items():
+                    deps.add(k)
+                    if isinstance(v, dict) and isinstance(v.get("package"), str):
+                        deps.add(v["package"])
+        return pkg.get("name"), deps
+    except Exception:
+        return (None, set()) if base != "package.json" else None
+
+
+def quoted_ref(stem):
+    """A quoted path or name of the stem: "./types", '@/a/types', "types.ts", "template", "app.services.money.charge"
+    (a dot may stand before the stem inside a quoted string); not words inside a sentence."""
+    e = re.escape(stem)
+    end = "(?:\\.\\w|/|[\"'`])"
+    return re.compile("[\"'`/]" + e + end + "|[\"'`][^\"'`\n]*[./]" + e + end)
+
+
+def references(repo, test, stem, import_re, quoted):
+    """True when the test imports, mocks or quotes the stem (alias imports included: the path ends in the stem)."""
+    body = repo.content(test) or ""
+    inline = re.compile(r"(?:\\n|\b)(?:import|from)\s+(?:[\w.]*\.)?" + re.escape(stem) + r"(?![\w-])")
+    if quoted.search(body) or inline.search(body):
+        code = body_without_comments(repo, test)    # (a path or name in a comment is no link)
+        if quoted.search(code) or inline.search(code):
+            return True     # (the inline form is an import line written inside a string, as a test of a script does)
+    return any(import_re.search(l) for l in repo.import_lines(test))
+
+
+def beside(test, path):
+    """A test in the folder of the file, or in a tests folder right under it."""
+    d, td = os.path.dirname(path), os.path.dirname(test)
+    return td == d or td in [d + "/" + n if d else n for n in ("tests", "test", "__tests__", "spec")]
+
+
 def related_tests(repo, changed, kinds):
     tests = [p for p in repo.files() if is_test_file(p)]
     found = set()
@@ -1683,20 +2132,77 @@ def related_tests(repo, changed, kinds):
                 if stem and stem in os.path.basename(t):
                     found.add(t)
             continue
-        needles = name_needles(path)
-        strings = []
-        is_doc = ext_of(path) in TEXT_EXT
-        if is_doc:
-            # a doc is named by its path or file name in code or a string, not in a comment, not by its bare stem
-            needles = [needle(path), needle(os.path.basename(path))]
-        elif "text" in ks:
-            strings = changed_strings(repo, path, status)
+        name = os.path.basename(path)
+        stem = os.path.splitext(name)[0]
+        pkg = repo.package_of(path)
+        if ext_of(path) in TEXT_EXT:
+            # a doc is read by a test: its path (or a file name that is not generic) inside a quoted string of the code
+            names = [path] if stem.lower() in GENERIC_DOCS else [path, name]
+            reads = [re.compile("[\"'`][^\"'`\n]*?" + needle(n).pattern) for n in names]
+            for t in tests:
+                body = body_without_comments(repo, t)
+                if any(r.search(body) for r in reads):
+                    found.add(t)
+            continue
+        strings = changed_strings(repo, path, status) if "text" in ks else []
+        # a file that stands for its folder (index.ts, __init__.py) is imported by the folder's name
+        estem = os.path.basename(os.path.dirname(path)) if stem in FOLDER_STEMS and os.path.dirname(path) else stem
+        generic = estem.lower() in GENERIC_STEMS or is_locale_file(path)
+        noext = os.path.splitext(path)[0]
+        fulls = [needle(path), needle(noext)] + ([needle(os.path.dirname(path))] if estem != stem else [])
+        resolved = set([noext, path] + ([os.path.dirname(path)] if estem != stem else []))
+        file_name = needle(name)
+        file_read = re.compile("[\"'`/]" + re.escape(name) + "[\"'`]")    # a quoted file name: read by a test (fs)
+        bare = needle(estem) if len(estem) >= 4 and not generic else None
+        folder = [estem] + ([estem + "/" + stem] if estem != stem else [])
+
+        def pats(names):
+            return [(x, quoted_ref(x), re.compile("(?<![A-Za-z0-9_-])" + re.escape(x) + "(?![A-Za-z0-9_-])")) for x in names]
+        pats_any, pats_near = pats(folder), pats(folder + ([stem] if estem != stem else []))
+        link = repo.link_pattern(pkg)
         for t in tests:
-            body = body_without_comments(repo, t) if is_doc else (repo.content(t) or "")
-            if any(n.search(body) for n in needles) or any(s in body for s in strings):
+            body = repo.content(t) or ""
+            if resolved & repo.alias_paths(t):
+                found.add(t)
+                continue
+            if any(f.search(body) for f in fulls) and any(f.search(body_without_comments(repo, t)) for f in fulls):
+                found.add(t)    # (a path named only in a comment is no link)
+                continue
+            if name in body and file_read.search(body_without_comments(repo, t)):
+                found.add(t)
+                continue
+            if repo.reads(t, path):
+                found.add(t)
+                continue
+            tpkg = repo.package_of(t)
+            if tpkg != pkg and link is not None and link.search(body) and link.search(body_without_comments(repo, t)):
+                found.add(t)
+            elif repo.near(tpkg, pkg):
+                if (not generic and file_name.search(body)) or any(s in body for s in strings) \
+                        or any(references(repo, t, x, wre, q) for x, q, wre in pats_near):
+                    found.add(t)
+                elif bare is not None and beside(t, path) and bare.search(body):
+                    found.add(t)
+            elif not generic and any(references(repo, t, x, wre, q) for x, q, wre in pats_any):
                 found.add(t)
     found |= quiz_pins(repo, changed, tests)
     return sorted(found)
+
+
+def guards_of(repo, listed, changed, kinds):
+    """The guard tests to run: a guard of a package only when a changed file is in that package, in one that holds it or
+    that it holds, or in one it depends on (through others too); a guard outside any package (the repo root) always.
+    A root file that is code or style puts every guard back."""
+    work = [p for p in changed if set(kinds[p][0].split("+")) & {"code", "style", "text", "rule"}]
+    pkgs = set(repo.package_of(p) for p in work)
+    if "" in set(repo.package_of(p) for p in work if set(kinds[p][0].split("+")) & {"code", "style"}):
+        return listed
+    out = []
+    for g in listed:
+        gp = repo.package_of(g)
+        if gp == "" or any(repo.reads(g, p) for p in work) or any(repo.near(gp, c) or repo.depends_deep(gp, c) or repo.imports_pkg(gp, c) for c in pkgs if c):
+            out.append(g)
+    return out
 
 
 def groups_for(repo, changed, kinds):
@@ -1847,7 +2353,7 @@ def delta_sign_hits(cwd, since, head="HEAD"):
         raise Stop("git diff failed")
     files = sorted(set(text_of(x) for x in proc.stdout.split(b"\0") if x))
     repo = Repo(top, since, conf)
-    tests, datas = repo.globs("test_config"), repo.globs("data_scripts")
+    tests, datas, regs = repo.globs("test_config"), repo.globs("data_scripts"), repo.globs("registry_files")
 
     def writes_data(path):
         for ref in (since, head):
@@ -1863,7 +2369,7 @@ def delta_sign_hits(cwd, since, head="HEAD"):
         built = builtin_kind(path)
         if name == "package.json" or (built and built[0] in ("deps", "migration", "schema")):
             hit["MODULE TESTS" if name == "package.json" or built[0] == "deps" else "DB CHECK"].append(path)
-        elif first_glob(tests, path) is not None or is_ci(path):
+        elif (first_glob(tests, path) is not None and first_glob(regs, path) is None) or is_ci(path):
             hit["MODULE TESTS"].append(path)
         elif first_glob(datas, path) is not None:
             hit["DATA CHECK"].append(path)
@@ -2039,6 +2545,7 @@ def run(argv):
         else:
             triggered["RELATED TESTS"] = "none found | run: -"
         groups = groups_for(repo, changed, kinds)
+        notes.extend(repo.warns)
 
     guard = []
     if of("code", "style", "text", "rule"):
@@ -2049,7 +2556,7 @@ def run(argv):
             if n is not None and n > budget:
                 heavy.append(("GUARD TESTS", n, "nightly or pre-release"))
             else:
-                guard = guard_listed
+                guard = guards_of(repo, guard_listed, changed, kinds)
                 run_cmd = fill(related_cmd, guard) if related_cmd else "-"
                 triggered["GUARD TESTS"] = "%s | run: %s" % (", ".join(guard), run_cmd)
 

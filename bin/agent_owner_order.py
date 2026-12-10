@@ -197,6 +197,38 @@ def base_kind(obj, has_result):
     return None
 
 
+CAVEAT_FIRST = "<local-command-caveat>"
+# Local commands that leave the conversation as it is (owner-order-slash): they do not end the question window.
+# Any other local command (/clear, /compact, /rewind, /resume, /branch, an unknown one) closes it as before.
+QUIET_COMMANDS = frozenset("/" + n for n in (
+    "reload-plugins model effort config status cost usage context memory plugin plugins mcp permissions hooks "
+    "doctor help theme output-style agents ide statusline terminal-setup vim privacy-settings release-notes "
+    "export").split())
+
+
+def command_name(text):
+    """The name in a record whose text opens with the slash-command tags ("/reload-plugins"), else None."""
+    rest = text.lstrip()
+    if not rest.startswith(("<command-name>", "<command-message>")):
+        return None
+    m = re.search(r"<command-name>\s*(.*?)\s*</command-name>", rest, re.S)
+    return m.group(1) if m else None
+
+
+def local_state(obj, text, has_result, caveat):
+    """-> (skip, caveat) for the record the loop reads now. A local slash command (/reload-plugins) is the command
+    record right after its caveat record (isMeta, no origin, no promptSource, text opens with the caveat tag): the
+    flag is used up by the very next record, whatever its type. The command is skipped (no prompt, the question
+    window stays) only when its name is in QUIET_COMMANDS."""
+    if obj.get("type") != "user":
+        return False, False
+    if flag(obj, "isMeta"):
+        real = "origin" not in obj and "promptSource" not in obj
+        return False, real and text.lstrip().startswith(CAVEAT_FIRST)
+    name = command_name(text) if (caveat and not has_result) else None
+    return bool(name and name in QUIET_COMMANDS), False
+
+
 COMMAND_TAG = re.compile(r"<(command-name|command-message|command-args)>(.*?)</\1>\s*", re.S)
 
 
@@ -413,6 +445,13 @@ def question_stands(question, before):
 
 
 LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：](?![0-9])")
+NODOT_NUMBER = re.compile(r"([0-9]+) (?=[^\s0-9])")     # "2 ok": digits, one space, a non-digit (owner-order-nodot)
+
+
+def numbered_start(quote):
+    """True when QUOTE may be a numbered answer: it starts with N and a separator, or with "N word" (the no-dot
+    form still has to find a counting item N: numbered_verdict returns None when it does not)."""
+    return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote))
 LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９])")
 
 
@@ -505,16 +544,12 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
     elsewhere), read in the newest assistant record of BEFORE that holds it (RECORDS: the records since the last
     owner prompt); that item holds "?" or "\u5efa\u8bae:" / "Recommendation:"; no second item "N." of the message does."""
     m = LINE_NUMBER.match(quote) if question is not None else None
+    nodot = False
+    if question is not None and not m:
+        m, nodot = NODOT_NUMBER.match(quote), True
     if not m:
         return None
     n = int(m.group(1))
-    if snip != quote:
-        lines = [normalise(l) for l in prompt.splitlines()]
-        if quote not in lines:
-            return "notline", n, None, None
-        starts = [LEADING_NUMBER.match(l) for l in lines]
-        if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
-            return "fail", n, "another line of the prompt also starts with %d" % n, None
     # the decide message: the newest assistant record that holds ANY counting numbered item; no fallback to older ones
     texts = list(records) if records else [before]
     decide = len(texts) - 1
@@ -527,6 +562,15 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
             if message_layout(texts[k])[1]:
                 decide = k
                 break
+    if nodot and not any(it[0] == n and is_asked(it[1]) for it in message_layout(texts[decide])[1]):
+        return None     # "N word" is numbered only when the newest counting list has a counting item N
+    if snip != quote:
+        lines = [normalise(l) for l in prompt.splitlines()]
+        if quote not in lines:
+            return "notline", n, None, None
+        starts = [LEADING_NUMBER.match(l) for l in lines]
+        if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
+            return "fail", n, "another line of the prompt also starts with %d" % n, None
     q = plain(question)
     lines, items, owners = message_layout(texts[decide])
     where = []
@@ -585,8 +629,8 @@ def written_before(records, stamps, epoch, before):
 def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=None):
     """-> (kind, cause or None, claim) for an owner hit on the numbered path; claim = (canonical text, item id) or None."""
     got = numbered_verdict(prompt, snip, quote, question, before, records, stamps)
-    if got is None:
-        return kind, None, None
+    if got is None:     # not numbered (the no-dot form with no counting item N): a plain answer, whole prompt only
+        return ("longer" if snip != quote and numbered_start(quote) else kind), None, None
     state, n, why, canon = got
     if state == "ok":
         return kind, None, (canon, str(n))
@@ -622,6 +666,7 @@ def search(repo, quote, hours, whole=False, question=None):
         except OSError:
             continue
         pending, pending_t = [], []
+        caveat = False
         with fh:
             for raw in fh:
                 try:
@@ -632,11 +677,15 @@ def search(repo, quote, hours, whole=False, question=None):
                     continue
                 queued = queued_prompt(obj) if obj.get("type") == "attachment" else None
                 if obj.get("type") == "attachment" and queued is None:
+                    caveat = False
                     continue
                 if queued is not None:
                     text, results, has_result = queued, "", False
                 else:
                     text, results, has_result = content_parts(obj.get("message"))
+                skip, caveat = local_state(obj, text, has_result, caveat)
+                if skip:
+                    continue
                 before = ""
                 records, stamps = [], []
                 args = None if queued is not None else command_args(obj, has_result, text)
@@ -676,7 +725,7 @@ def search(repo, quote, hours, whole=False, question=None):
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
                 claim = None
                 if kind == "owner" and whole:
-                    if question is not None and LINE_NUMBER.match(quote):
+                    if question is not None and numbered_start(quote):
                         kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
                     elif snip_text != quote:
                         kind = "longer"
@@ -893,6 +942,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
     others, unasked, orca). -> (non-blank lines, lines that are JSON objects)."""
     owner_in, owner_old, others, unasked, orca = acc
     pending, pending_t = [], []
+    caveat = False
     seen = objects = 0
     for raw in fh:
         if not raw.strip():
@@ -908,6 +958,9 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
         if obj.get("type") not in ("user", "assistant"):
             continue
         text, results, has_result = content_parts(obj.get("message"))
+        skip, caveat = local_state(obj, text, has_result, caveat)
+        if skip:
+            continue
         kind = leader_kind(obj, has_result)
         before = ""
         records, stamps = [], []
@@ -957,7 +1010,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
                 continue
         claim = None
         if kind == "owner" and whole:
-            if question is not None and LINE_NUMBER.match(quote):
+            if question is not None and numbered_start(quote):
                 kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)
             elif cut_norm != quote:
                 kind = "longer"
