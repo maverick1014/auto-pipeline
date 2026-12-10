@@ -6,6 +6,7 @@ commit pushed to refs/agent-run/<...> of origin, and every exit path removes ref
 """
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -19,12 +20,30 @@ if HERE not in sys.path:
 from test_agent_nightly_remote import ENV, RemoteCase  # noqa: E402
 
 
+FAKE_G = """#!/bin/sh
+[ "$1" = --key ] || { echo "usage: no --key" >&2; exit 2; }
+K=$2; shift 2
+[ "$1" = -- ] || { echo "usage: agent-test-run.sh --key <key> -- <command...>" >&2; exit 2; }
+shift
+[ -z "$FAKE_G_LOG" ] || echo "G key=$K wait=$AGENT_TEST_RUN_WAIT_S :: $*" >> "$FAKE_G_LOG"
+exec "$@"
+"""
+
+
 class TR(RemoteCase):
     def setUp(self):
         super().setUp()
         self.machine()
         self.lock = os.path.join(self.repo.base, "tsc-lock.d")
         self.put({"src/new.txt": "uncommitted\n"})          # NOT committed: the temp commit must carry it
+        self.fake_g()
+        self.home = os.path.join(self.repo.base, "empty-home")
+        os.makedirs(self.home, exist_ok=True)
+
+    def fake_g(self):
+        """The machine's wrapper, with the real argument shape (--key K -- cmd...); it logs its calls to $FAKE_G_LOG."""
+        self.put({"bin/agent-test-run.sh": FAKE_G})
+        os.chmod(os.path.join(self.repo.dir, "bin", "agent-test-run.sh"), 0o755)
 
     def tr(self, cmd, key="related", flags=("--remote-ok",), env=None, timeout=60):
         extra = {"AGENT_NIGHTLY_POLL_S": "0.1", "AGENT_TSC_LOCK": self.lock}
@@ -108,14 +127,25 @@ class TestStaysLocal(TR):
         self.assertLocal(r, "browser")
         self.assertEqual(self.creates(), [])
 
-    def test_shiyawase_repo_never_goes_remote(self):
-        new = os.path.join(self.repo.base, "shiyawase-web.git")
-        os.rename(self.origin, new)
-        self.git("remote", "set-url", "origin", new)
-        self.origin = new
+    def test_a_repo_in_the_never_send_setting_stays_here(self):
+        self.repo.set_conf("test_run_never_remote", "other-repo, " + os.path.basename(self.repo.dir))
         r = self.tr(self.sh("echo here"))
-        self.assertLocal(r, "Shiyawase")
+        self.assertLocal(r, "never send")
         self.assertEqual(self.creates(), [])
+
+    def test_no_personal_names_in_plugin_code_rules_or_header(self):
+        root = os.path.dirname(HERE)
+        for rel in ("bin/agent_nightly.py", "bin/agent-test-run.sh", "rules/resources.md", "agents/fast-lane-deputy.md",
+                    "agents/worker.md", "requirements/tests-to-pc2.md"):
+            with open(os.path.join(root, rel)) as fh:
+                self.assertNotIn("shiy" + "awase", fh.read().lower(), rel)
+
+    def test_reviewers_do_not_pass_remote_ok(self):
+        root = os.path.dirname(HERE)
+        with open(os.path.join(root, "agents", "reviewer.md")) as fh:
+            self.assertNotIn("--remote-ok", fh.read())
+        with open(os.path.join(root, "rules", "resources.md")) as fh:
+            self.assertNotIn("or reviewer", fh.read())
 
     def test_no_machine_set(self):
         self.machine("")
@@ -184,6 +214,121 @@ class TestCleanupAndSerial(TR):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("typechecked", r.stdout)
         self.assertFalse(os.path.exists(self.lock))
+
+
+class TestReviewBlockers(TR):
+    def log(self):
+        path = os.path.join(self.repo.base, "g.log")
+        return path, (open(path).read() if os.path.exists(path) else "")
+
+    def test_b1_a_key_with_shell_text_never_reaches_the_machine_and_the_exit_stays_true(self):
+        r = self.tr(self.sh("echo TEST-FAILED; exit 1"), key="tsc || true")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertLocal(r, "key")
+        self.assertEqual(self.creates(), [])
+
+    def test_b1_the_key_is_quoted_in_the_remote_script(self):
+        import agent_nightly
+        text = agent_nightly.remote_script("T", "x; touch /tmp/pwn", "Zg==")
+        self.assertIn("--key 'x; touch /tmp/pwn' --", text)
+
+    def test_b2_an_untracked_env_file_is_never_pushed(self):
+        self.put({".env": "API_KEY=s3cr3t-probe\n"})
+        r = self.tr(self.sh("echo here"))
+        self.assertEqual(r.returncode, 0)
+        self.assertLocal(r, ".env would be pushed")
+        self.assertEqual(self.creates(), [])
+        blob = subprocess.run(["git", "hash-object", "--stdin"], input="API_KEY=s3cr3t-probe\n", text=True,
+                              capture_output=True).stdout.strip()
+        got = subprocess.run(["git", "-C", self.origin, "cat-file", "-e", blob], capture_output=True)
+        self.assertNotEqual(got.returncode, 0, "the secret is not in origin")
+
+    def test_b3_a_failed_fetch_on_the_machine_runs_here_within_seconds(self):
+        self.git("config", "remote.origin.pushurl", self.origin)
+        self.git("config", "remote.origin.url", os.path.join(self.repo.base, "no-such-origin.git"))
+        t = time.time()
+        r = self.tr(self.sh("echo ran-local"), env={"AGENT_NIGHTLY_REMOTE_TIMEOUT_S": "300"}, timeout=120)
+        self.assertLess(time.time() - t, 60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ran-local", r.stdout)
+        self.assertLocal(r, "could not fetch the temp ref")
+
+    def test_b4_the_setup_command_runs_through_the_gate_too(self):
+        with open(os.path.join(self.repo.dir, "agent_repo.conf"), "a") as fh:
+            fh.write("full_setup_cmd=echo setup-ran\n")
+        path, _ = self.log()
+        r = self.tr(self.sh("echo main-ran"), env={"FAKE_G_LOG": path})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        _, text = self.log()
+        self.assertIn("key=setup", text)
+        self.assertIn("main-ran", text)
+
+    def test_d1_the_machines_room_wait_is_short(self):
+        path, _ = self.log()
+        self.tr(self.sh("true"), env={"FAKE_G_LOG": path})
+        self.assertIn("wait=60 ::", self.log()[1])
+        os.remove(path)
+        self.tr(self.sh("true"), env={"FAKE_G_LOG": path, "AGENT_TEST_RUN_REMOTE_WAIT_S": "7"})
+        self.assertIn("wait=7 ::", self.log()[1])
+
+    def test_d3_the_push_is_announced_before_it_happens(self):
+        r = self.tr(self.sh("true"))
+        line = [l for l in r.stdout.splitlines() if "sending to" in l]
+        self.assertEqual(len(line), 1, r.stdout)
+        self.assertIn(ENV + " via temp ref refs/agent-run/", line[0])
+        self.assertIn("deleted after", line[0])
+
+    def test_s5_a_cut_output_says_how_many_lines_are_not_shown(self):
+        r = self.tr(self.sh("for i in $(seq 1 400); do echo row$i; done"))
+        self.assertIn("row400", r.stdout)
+        self.assertNotIn("row100\n", r.stdout)
+        self.assertIn("first 250 lines not shown", r.stdout)
+
+    def test_s6_no_wrapper_on_the_machine_runs_here_with_one_line(self):
+        os.remove(os.path.join(self.repo.dir, "bin", "agent-test-run.sh"))
+        r = self.tr(self.sh("echo ran-local"), env={"HOME": self.home})
+        self.assertIn("ran-local", r.stdout)
+        self.assertLocal(r, "wrapper")
+
+    def test_s2_the_fallback_on_this_machine_takes_the_same_type_check_lock(self):
+        self.machine("")
+        os.makedirs(self.lock)
+        with open(os.path.join(self.lock, "pid"), "w") as fh:
+            fh.write(str(os.getpid()))
+        p = self.repo.popen("agent-test-run.sh", "--key", "tsc", "--remote-ok", "--", "bash", "-c", "echo local-tsc",
+                            env={"AGENT_TSC_LOCK": self.lock})
+        time.sleep(4)
+        self.assertIsNone(p.poll(), "waits for the lock held by another type check")
+        shutil.rmtree(self.lock)
+        out, err = p.communicate(timeout=60)
+        self.assertEqual(p.returncode, 0, out + err)
+        self.assertIn("local-tsc", out)
+        self.assertFalse(os.path.exists(self.lock))
+
+    def test_s1_two_waiters_on_a_dead_lock_never_run_together(self):
+        os.makedirs(self.lock)
+        dead = subprocess.Popen(["true"])
+        dead.wait()
+        with open(os.path.join(self.lock, "pid"), "w") as fh:
+            fh.write(str(dead.pid))
+        mark = os.path.join(self.repo.base, "marks")
+        body = "echo start >> %s; sleep 2; echo end >> %s" % (mark, mark)
+        ps = [self.repo.popen("agent-test-run.sh", "--key", "tsc", "--remote-ok", "--", "bash", "-c", body,
+                              env={"AGENT_NIGHTLY_POLL_S": "0.1", "AGENT_TSC_LOCK": self.lock}) for _ in range(2)]
+        for p in ps:
+            p.communicate(timeout=120)
+        with open(mark) as fh:
+            self.assertEqual(fh.read().split(), ["start", "end", "start", "end"])
+
+    def test_s3_the_leftover_note_names_the_next_test_run(self):
+        import agent_nightly
+        old = agent_nightly.orca_call
+        agent_nightly.orca_call = lambda *a, **k: (None, "boom")
+        try:
+            self.assertIn("next test run", agent_nightly.remote_cleanup("e", "/x", None, "the next test run"))
+            self.assertIn("next --start", agent_nightly.remote_cleanup("e", "/x", None))
+        finally:
+            agent_nightly.orca_call = old
 
 
 if __name__ == "__main__":
