@@ -1415,6 +1415,22 @@ def on_branch(d, at, head, own):
     return bool(full) and (full == head or full in own)
 
 
+def sign_delta(d, signed, head):
+    """Owner 2026-12-10: (file count, hits) of signed..head, a hit = a file of a sign kind (agent_level.delta_sign_hits).
+    None when the commit is no ancestor of the head or git or the classifier fails (the head rule then stands)."""
+    full = git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % signed)
+    if not full or not head:
+        return None
+    try:
+        if subprocess.run(["git", "-C", d, "merge-base", "--is-ancestor", full, head],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode != 0:
+            return None
+        import agent_level
+        return agent_level.delta_sign_hits(d, full, head)
+    except Exception:
+        return None
+
+
 def own_commits(d, head, base):
     """G9: the full shas of base..head (this branch's own commits)."""
     return set(git_line(d, "rev-list", "%s..%s" % (base, head)).split())
@@ -1552,6 +1568,8 @@ def cmd_gate(ctx, a):
         sys.exit(1)
     announce_gate_diff(task, d, base)
     tools, sign = tool_blocks(d, base)
+    path_sign = bool(sign) or SIGN in tools      # a path of the diff plans OWNER SIGN
+    brief_sign = SIGN in planned                 # the todo line (the brief) planned it
     planned |= set(t for t in tools if t != SIGN)
     if sign or SIGN in tools:
         planned.add(SIGN)
@@ -1561,6 +1579,8 @@ def cmd_gate(ctx, a):
     planned -= set(gone)
     if "--checks" in opts:
         planned |= set(parse_list(opts["--checks"], True))
+    brief_sign = brief_sign or SIGN in set(rec_blocks) - set(gone) \
+        or ("--checks" in opts and SIGN in set(parse_list(opts["--checks"], True)))
     plan = sorted(planned, key=order_key)
     paths = [os.path.join(d, "agent_state.txt"), os.path.join(ctx["root"], "agent_state.txt")]
     if opts.get("--results"):
@@ -1631,11 +1651,23 @@ def cmd_gate(ctx, a):
             refused.append("%s not on this branch" % b)
         elif b in HEAD_BLOCKS and at_head(d, r[3], head, base) is not None:
             why = at_head(d, r[3], head, base)
-            if why[0] == "changed":
+            moved = sign_delta(d, r[3], head) if b == SIGN and path_sign and not brief_sign else None
+            if moved is not None and not moved[1]:
+                full = git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % r[3])
+                lines.append("%s: pass (by %s) at %s, delta %d files, none in its paths" % (b, r[1], full[:12], moved[0]))
+            elif why[0] == "changed":
                 lines.append("%s: the merge after the review changed code (%s): review the new head" % (b, why[1]))
                 refused.append("%s merge changed code" % b)
             else:
-                lines.append("%s: pass at %s, not at the head %s, not accepted" % (b, r[3], head[:12]))
+                note = ""
+                if b == SIGN and (brief_sign or not path_sign):
+                    note = " (sign planned by the brief, not by paths: head rule)"
+                elif b == SIGN and moved is None:
+                    note = " (delta not readable: head rule)"
+                elif b == SIGN:
+                    note = " (delta touches %s)" % "; ".join(
+                        "%s: %s" % (k, ", ".join(v[:3])) for k, v in moved[1])
+                lines.append("%s: pass at %s, not at the head %s, not accepted%s" % (b, r[3], head[:12], note))
                 refused.append("%s not at the head" % b)
         else:
             lines.append("%s: pass (by %s)" % (b, r[1]))

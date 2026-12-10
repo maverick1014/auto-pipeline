@@ -2864,3 +2864,81 @@ class TestReview3(ShapeCase):
 
     def test_h2_a_template_after_a_division_on_another_line_is_fine(self):
         self.each(("A", CO), [("src/a.js", "const h = w / 2;\nconst t = `a\nb`; // x\n", "const h = w / 2;\nconst t = `a\nb`; // y\n")])
+
+
+class TestDeltaSignHits(unittest.TestCase):
+    """Owner 2026-12-10: the files changed since a signed commit are judged by the same rules that plan an OWNER SIGN."""
+
+    def repo_with(self, files):
+        d = tempfile.mkdtemp(prefix="sign_delta_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        self.g = lambda *a: subprocess.run(["git", "-C", d] + list(a), check=True, capture_output=True, text=True).stdout
+        self.g("init", "-q")
+        self.g("config", "user.email", "t@t")
+        self.g("config", "user.name", "t")
+        self.d = d
+        self.put(files, "signed")
+        return self.g("rev-parse", "HEAD").strip()
+
+    def put(self, files, msg):
+        for rel, body in files.items():
+            os.makedirs(os.path.dirname(os.path.join(self.d, rel)) or self.d, exist_ok=True)
+            if body is None:
+                self.g("rm", "-q", rel)
+            else:
+                with open(os.path.join(self.d, rel), "w") as fh:
+                    fh.write(body)
+        self.g("add", "-A")
+        self.g("commit", "-q", "-m", msg)
+
+    def hits(self, since):
+        sys.path.insert(0, BIN)
+        import agent_level
+        return agent_level.delta_sign_hits(self.d, since, "HEAD")[1]
+
+    def test_plain_code_and_text_plan_no_sign(self):
+        s = self.repo_with({"app.js": "a()\n", "package-lock.json": "{}\n"})
+        self.put({"app.js": "b()\n", "notes.md": "x\n"}, "delta")
+        self.assertEqual(self.hits(s), [])
+
+    def test_a_lockfile_deleted_plans_module_tests(self):
+        s = self.repo_with({"app.js": "a()\n", "package-lock.json": "{}\n"})
+        self.put({"package-lock.json": None}, "revert")
+        self.assertEqual(self.hits(s), [("MODULE TESTS", ["package-lock.json"])])
+
+    def test_a_removed_migration_line_plans_db_check(self):
+        s = self.repo_with({"db/migrations/001.sql": "create table a (id int);\nselect 1;\n"})
+        self.put({"db/migrations/001.sql": "create table a (id int);\n"}, "delta")
+        self.assertEqual([h[0] for h in self.hits(s)], ["DB CHECK"])
+
+    def test_a_bad_ref_raises(self):
+        self.repo_with({"app.js": "a()\n"})
+        sys.path.insert(0, BIN)
+        import agent_level
+        with self.assertRaises(agent_level.Stop):
+            agent_level.delta_sign_hits(self.d, "0" * 40, "HEAD")
+
+    def test_p2_an_add_only_edit_of_a_signed_migration_is_a_hit(self):
+        s = self.repo_with({"db/migrations/001.sql": "drop table a;\n"})
+        self.put({"db/migrations/001.sql": "drop table a;\ncreate table b (id int);\n"}, "delta")
+        self.assertEqual(self.hits(s), [("DB CHECK", ["db/migrations/001.sql"])])
+
+    def test_p3_a_scripts_only_edit_of_package_json_is_a_hit(self):
+        s = self.repo_with({"package.json": '{"dependencies": {"a": "1"}, "scripts": {}}\n'})
+        self.put({"package.json": '{"dependencies": {"a": "1"}, "scripts": {"x": "y"}}\n'}, "delta")
+        self.assertEqual(self.hits(s), [("MODULE TESTS", ["package.json"])])
+
+    def test_p7_a_widened_where_of_a_signed_data_script_is_a_hit(self):
+        s = self.repo_with({"scripts/fix.py": 'q = "UPDATE accounts SET balance = 0 WHERE id < 100"\n'})
+        self.put({"scripts/fix.py": 'q = "UPDATE accounts SET balance = 0 WHERE id < 100000"\n'}, "delta")
+        self.assertEqual(self.hits(s), [("DATA CHECK", ["scripts/fix.py"])])
+
+    def test_a_comment_only_edit_of_a_data_scripts_file_is_a_hit(self):
+        s = self.repo_with({"agent_repo.conf": "data_scripts=ops/**\n", "ops/a.py": "# one\nrun()\n"})
+        self.put({"ops/a.py": "# two\nrun()\n"}, "delta")
+        self.assertEqual(self.hits(s), [("DATA CHECK", ["ops/a.py"])])
+
+    def test_a_deleted_data_script_is_a_hit(self):
+        s = self.repo_with({"scripts/fix.py": 'q = "DELETE FROM a"\n'})
+        self.put({"scripts/fix.py": None}, "delta")
+        self.assertEqual(self.hits(s), [("DATA CHECK", ["scripts/fix.py"])])
