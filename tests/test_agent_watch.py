@@ -2630,5 +2630,147 @@ class TestHeartbeatBeat(CarryCase):
         self.assertIn(" | stage verify since ", self.todo_line("alpha"))
 
 
+class TestIdleOwnerWait(AllCase):
+    """watch-owner-wait: sweeps whose only waits are the owner's do not count toward --max; the cap is
+    watch_idle_cap_hours (24 h); a signal, stall, lost or room still ends the watch at once."""
+
+    ENV = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_IDLE_CAP_SWEEPS": "5"}   # the 24 h cap in sweeps, short
+
+    def owner_wait(self, name, kind="question"):
+        self.todo(name)
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", name, "on", kind))
+
+    def sweep_count(self, text):
+        return len(self.sweeps(text))
+
+    def test_idle_owner_wait_sweeps_do_not_end_at_max(self):
+        self.owner_wait("alpha")
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 5, text)      # the cap (5 here), not --max 2
+
+    def test_the_24h_cap_ends_the_idle_watch(self):
+        self.owner_wait("alpha", "review")
+        env = dict(self.ENV, AGENT_WATCH_IDLE_CAP_SWEEPS="3")      # 24 h in sweeps, shortened for the test
+        text = self.text(self.run_all("--interval-min", "720", max_sweeps="1", env=env))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 3, text)
+
+    def test_a_live_task_still_ends_at_max(self):
+        self.task("alpha")
+        self.owner_wait("alpha")
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_a_line_with_no_wait_still_ends_at_max(self):
+        self.owner_wait("alpha")
+        self.todo("beta")
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_a_queue_wait_still_ends_at_max(self):
+        self.owner_wait("beta")
+        self.todo("alpha")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "alpha", "on", "queue", "--after", "beta"))
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_an_empty_todo_file_still_ends_at_max(self):
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_a_closed_wait_resumes_counting(self):
+        self.owner_wait("alpha")
+        first = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertGreater(self.sweep_count(first), 2, first)
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "alpha", "off"))
+        second = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.sweep_count(second), 2, second)
+
+    def test_a_signal_still_exits_at_once_while_idle(self):
+        self.task("alpha", launch=False)
+        self.owner_wait("alpha")
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="5", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH LOST alpha: no task manager pane")
+
+    def test_who_main_manager_or_a_peer_is_not_an_owner_wait(self):
+        self.todo("alpha")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "alpha", "on", "review", "--who", "main manager"))
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_who_owner_is_an_owner_wait(self):
+        self.todo("alpha")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "alpha", "on", "question", "--who", "owner"))
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.sweep_count(text), 5, text)
+
+    def test_a_what_text_that_says_waiting_review_is_not_a_wait(self):
+        with open(self.repo.path("agent_todo.txt"), "a") as fh:
+            fh.write("alpha | big | waiting review since 2026-12-01 10:00 the text | opened 2026-12-01 10:00\n")
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_idle_cap_formula(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_watch
+        old = os.environ.pop("AGENT_WATCH_IDLE_CAP_SWEEPS", None)
+        try:
+            for minutes, want in ((5, 288), (100, 15), (0, 1440), (0.5, 1440)):
+                self.assertEqual(agent_watch.Engine(None, 0, minutes, 20).idle_cap(), want, minutes)
+            for bad in ("", "0", "-1", "abc"):
+                os.environ["AGENT_WATCH_IDLE_CAP_SWEEPS"] = bad
+                self.assertEqual(agent_watch.Engine(None, 0, 5, 20).idle_cap(), 288, bad)
+            os.environ["AGENT_WATCH_IDLE_CAP_SWEEPS"] = "3"
+            self.assertEqual(agent_watch.Engine(None, 0, 5, 20).idle_cap(), 3)
+        finally:
+            os.environ.pop("AGENT_WATCH_IDLE_CAP_SWEEPS", None)
+            if old is not None:
+                os.environ["AGENT_WATCH_IDLE_CAP_SWEEPS"] = old
+
+    def scripted(self, pattern, max_sweeps, cap="3", follow=False):
+        """Engine.run with the sweeps scripted: pattern = "i" idle / "l" live sweeps; returns the sweeps done."""
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_watch
+        done = []
+
+        class Fake(agent_watch.Engine):
+            def replace_older(self): pass
+            def load_status(self): return {}
+            def prepare(self, initial): return []
+            def write_status(self): pass
+            def housekeep_round(self): pass
+            def follow_ends(self): return ""
+            def one_sweep(self):
+                done.append(pattern[len(done)])
+                return []
+            def idle_sweep(self): return done[-1] == "i"
+
+        old = os.environ.get("AGENT_WATCH_IDLE_CAP_SWEEPS")
+        os.environ["AGENT_WATCH_IDLE_CAP_SWEEPS"] = cap
+        try:
+            Fake(None, 0, 5, max_sweeps, follow).run()
+        finally:
+            if old is None:
+                os.environ.pop("AGENT_WATCH_IDLE_CAP_SWEEPS", None)
+            else:
+                os.environ["AGENT_WATCH_IDLE_CAP_SWEEPS"] = old
+        return "".join(done)
+
+    def test_switching_between_idle_and_live_sweeps(self):
+        # idle idle live idle idle: the cap (3) counts consecutive idle sweeps only; the idle_n reset by the live sweep
+        self.assertEqual(self.scripted("iiliiiii", 2, cap="3"), "iiliii")
+        # idle then live: --max counts the live sweeps only (2 here)
+        self.assertEqual(self.scripted("iillll", 2, cap="3"), "iill")
+
+    def test_the_follower_takes_the_same_idle_path(self):
+        self.assertEqual(self.scripted("iiliiiii", 2, cap="3", follow=True), "iiliii")
+        self.assertEqual(self.scripted("iillll", 2, cap="3", follow=True), "iill")
+
+
 if __name__ == "__main__":
     unittest.main()
