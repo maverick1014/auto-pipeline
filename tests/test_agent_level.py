@@ -887,10 +887,11 @@ class TestRelated(BlocksCase):
         r = self._doc_case({"tests/test_a.py": "name = \"README.md\"\n"}, doc="README.md")
         self.assertEqual(self.detail(r, "RELATED TESTS"), "tests/test_a.py | run: python3 -m unittest tests.test_a")
 
-    def test_a_code_file_still_takes_a_comment_or_bare_stem(self):
-        r = self.run_case({"src/orders.js": "x()\n", "tests/a.test.js": "// orders\n"},
+    def test_a_code_file_takes_a_sibling_bare_stem_but_not_a_comment_elsewhere(self):
+        # related-tests-breadth: a bare word or comment plans a test only from the file's own folder
+        r = self.run_case({"src/orders.js": "x()\n", "tests/a.test.js": "// orders\n", "src/b.test.js": "// orders\n"},
                           {"src/orders.js": "y()\n"}, conf=CONF_JS)
-        self.assertEqual(self.detail(r, "RELATED TESTS").split(" | ")[0], "tests/a.test.js")
+        self.assertEqual(self.detail(r, "RELATED TESTS").split(" | ")[0], "src/b.test.js")
 
     def test_a_rule_file_takes_the_tests_that_name_the_changed_section(self):
         before = "# P\n\nW3. TDD\n- a\n\nW4. Tests\n- run the touched tests\n\nW5. UI\n- c\n"
@@ -985,6 +986,153 @@ class TestRelated(BlocksCase):
                            "src/pages/Home.jsx": "import './../components/Button.css'\n"},
                           {"src/components/Button.css": ".c{}\n"}, conf=conf)
         self.assertNotIn("MODULE TESTS", self.blocks(r))
+
+
+class TestRelatedBreadth(BlocksCase):
+    """related-tests-breadth (#183): a monorepo diff plans the tests of its own package that reference the file, never the
+    other apps' tests by a bare word; guards follow the changed packages; a registry file is no test config."""
+
+    CONF = ("related_cmd=npx vitest run {tests}\n"
+            "guard_tests=apps/plus/a.guard.test.ts,apps/plus-api/b.guard.test.ts,scripts/s.test.mjs\n")
+    PKGS = {"package.json": '{"name": "root", "private": true}\n',
+            "apps/plus/package.json": '{"name": "plus", "dependencies": {"@v4/shared": "workspace:*"}}\n',
+            "apps/plus-api/package.json": '{"name": "plus-api"}\n',
+            "packages/shared/package.json": '{"name": "@v4/shared"}\n',
+            "apps/plus/a.guard.test.ts": "walk()\n", "apps/plus-api/b.guard.test.ts": "walk()\n",
+            "scripts/s.test.mjs": "walk()\n"}
+
+    def case(self, files, after, conf=None):
+        before = dict(self.PKGS)
+        before.update(files)
+        return self.run_case(before, after, conf=self.CONF if conf is None else conf)
+
+    def related(self, r):
+        d = self.detail(r, "RELATED TESTS").split(" | ")[0]
+        return set() if d == "none found" else set(d.split(", "))
+
+    def guards(self, r):
+        return set(self.detail(r, "GUARD TESTS").split(" | ")[0].split(", "))
+
+    def test_a_web_change_plans_the_web_tests_that_import_it_and_no_api_spec(self):
+        # the signature-order-layout case: types.ts, imported by a relative path, by an alias, mocked by an alias
+        r = self.case({"apps/plus/components/dt/types.ts": "export type A = 1\n",
+                       "apps/plus/components/dt/rel.test.tsx": 'import type { A } from "./types"\n',
+                       "apps/plus/app/alias.test.tsx": 'import type { A } from "@/components/dt/types"\n',
+                       "apps/plus/app/mock.test.tsx": 'vi.mock("@/components/dt/types", () => ({}))\n',
+                       "apps/plus/app/bare.test.tsx": "// the types we use\nconst types = []\n",
+                       "apps/plus-api/src/m/a.spec.ts": 'import { types } from "../types"\nconst types2 = "types"\n',
+                       "apps/plus-api/src/m/b.spec.ts": "// types\nconst types = 1\n"},
+                      {"apps/plus/components/dt/types.ts": "export type A = 2\n"})
+        self.assertEqual(self.related(r), {"apps/plus/components/dt/rel.test.tsx", "apps/plus/app/alias.test.tsx",
+                                           "apps/plus/app/mock.test.tsx"})
+
+    def test_an_alias_import_is_the_only_link(self):
+        r = self.case({"apps/plus/components/dt/signature-roles.ts": "export const R = 1\n",
+                       "apps/plus/app/only-alias.test.tsx": 'vi.mock("@/components/dt/signature-roles")\n'},
+                      {"apps/plus/components/dt/signature-roles.ts": "export const R = 2\n"})
+        self.assertEqual(self.related(r), {"apps/plus/app/only-alias.test.tsx"})
+
+    def test_a_locale_json_plans_its_own_package_tests_only(self):
+        r = self.case({"apps/plus/locales/en/document-template.json": '{"title": "Template"}\n',
+                       "apps/plus/app/t.test.tsx": 'useTranslation("document-template")\n',
+                       "apps/plus/app/u.test.tsx": "const x = 1\n",
+                       "apps/plus-api/src/m/a.spec.ts": "const n = 'document-template'\nit('Template')\n"},
+                      {"apps/plus/locales/en/document-template.json": '{"title": "Template two"}\n'})
+        self.assertEqual(self.related(r), {"apps/plus/app/t.test.tsx"})
+
+    def test_a_plain_stem_in_prose_plans_nothing_but_an_import_or_a_sibling_does(self):
+        r = self.case({"apps/plus-api/src/db2/template.ts": "export const t = 1\n",
+                       "apps/plus-api/src/other/prose.spec.ts": "it('renders a template', () => {})\n",
+                       "apps/plus-api/src/other/imp.spec.ts": 'import { t } from "../db2/template"\n',
+                       "apps/plus-api/src/db2/sib.spec.ts": "it('uses template', () => {})\n",
+                       "apps/plus/app/web.test.tsx": "it('a template', () => {})\n"},
+                      {"apps/plus-api/src/db2/template.ts": "export const t = 2\n"})
+        self.assertEqual(self.related(r), {"apps/plus-api/src/other/imp.spec.ts", "apps/plus-api/src/db2/sib.spec.ts"})
+
+    def test_a_workspace_package_change_plans_the_tests_of_the_apps_that_import_it(self):
+        r = self.case({"packages/shared/src/money.ts": "export const m = 1\n",
+                       "apps/plus/app/m.test.tsx": 'import { m } from "@v4/shared/money"\n',
+                       "apps/plus/app/bare.test.tsx": "const money = 1\n",
+                       "apps/plus-api/src/x.spec.ts": 'import { m } from "@v4/shared/money"\n'},
+                      {"packages/shared/src/money.ts": "export const m = 2\n"})
+        # plus declares the dependency; plus-api does not, so its import line is no link
+        self.assertEqual(self.related(r), {"apps/plus/app/m.test.tsx"})
+
+    def test_a_doc_plans_only_the_tests_that_read_it(self):
+        r = self.case({"PROJECT_STATUS.md": "a\n", "changelog/2026-12-03-sig.md": "a\n",
+                       "scripts/read.test.mjs": 'readFileSync("PROJECT_STATUS.md")\n',
+                       "apps/plus-api/src/p.spec.ts": "it('PROJECT_STATUS stays', () => {})\n",
+                       "apps/plus/app/c.test.tsx": '// PROJECT_STATUS.md\nit("x")\n'},
+                      {"PROJECT_STATUS.md": "b\n", "changelog/2026-12-03-sig.md": "b\n"})
+        self.assertEqual(self.related(r), {"scripts/read.test.mjs"})
+
+    def test_a_generic_doc_name_needs_its_full_path(self):
+        r = self.case({"docs/README.md": "a\n",
+                       "scripts/r.test.mjs": 'readFileSync("README.md")\n',
+                       "scripts/d.test.mjs": 'readFileSync("docs/README.md")\n'},
+                      {"docs/README.md": "b\n"})
+        self.assertEqual(self.related(r), {"scripts/d.test.mjs"})
+
+    def test_guards_follow_the_changed_package(self):
+        r = self.case({"apps/plus-api/src/m/x.ts": "export const x = 1\n"},
+                      {"apps/plus-api/src/m/x.ts": "export const x = 2\n"})
+        self.assertEqual(self.guards(r), {"apps/plus-api/b.guard.test.ts", "scripts/s.test.mjs"})
+
+    def test_guards_of_a_package_that_depends_on_the_changed_one_run(self):
+        r = self.case({"packages/shared/src/money.ts": "export const m = 1\n"},
+                      {"packages/shared/src/money.ts": "export const m = 2\n"})
+        self.assertEqual(self.guards(r), {"apps/plus/a.guard.test.ts", "scripts/s.test.mjs"})
+
+    def test_a_root_doc_lists_only_the_repo_wide_guards(self):
+        r = self.case({"PROJECT_STATUS.md": "a\n"}, {"PROJECT_STATUS.md": "b\n"})
+        self.assertEqual(self.guards(r), {"scripts/s.test.mjs"})
+
+    def test_a_repo_without_package_markers_lists_every_guard(self):
+        r = self.run_case({"bin/tool.py": "x = 1\n"}, {"bin/tool.py": "x = 2\n"},
+                          conf="guard_tests=tests/g1.py,tests/g2.py\nrelated_cmd=python3 -m unittest {modules}\n")
+        self.assertEqual(self.guards(r), {"tests/g1.py", "tests/g2.py"})
+
+    REG = "apps/plus-api/test/integration/spec-groups.json"
+
+    def test_a_test_config_file_still_means_every_module_and_a_sign(self):
+        conf = self.CONF + "test_config=apps/plus-api/test/integration/*.json\n"
+        r = self.case({self.REG: "{}\n"}, {self.REG: '{"a": 1}\n'}, conf=conf)
+        self.assertIn("OWNER SIGN", self.blocks(r))
+        self.assertEqual(self.files(r)[self.REG][0], "ci")
+
+    def test_a_registry_file_is_no_test_config_and_needs_no_sign(self):
+        conf = self.CONF + "test_config=apps/plus-api/test/integration/*.json\nregistry_files=%s\n" % self.REG
+        r = self.case({self.REG: "{}\n",
+                       "apps/plus-api/test/integration/reg.guard.test.ts": 'read("%s")\n' % self.REG},
+                      {self.REG: '{"a": 1}\n'}, conf=conf)
+        self.assertEqual(self.files(r)[self.REG][0], "code")
+        self.assertNotIn("OWNER SIGN", self.blocks(r))
+        self.assertNotIn("MODULE TESTS", self.blocks(r))
+        self.assertIn("apps/plus-api/test/integration/reg.guard.test.ts", self.related(r))
+
+    def test_a_registry_file_is_no_delta_sign_hit(self):
+        d = tempfile.mkdtemp(prefix="reg_delta_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        g = lambda *a: subprocess.run(["git", "-C", d] + list(a), check=True, capture_output=True, text=True).stdout
+        g("init", "-q")
+        g("config", "user.email", "t@t")
+        g("config", "user.name", "t")
+        os.makedirs(os.path.join(d, "t"))
+        for rel, body in (("agent_repo.conf", "test_config=t/*.json\nregistry_files=t/reg.json\n"),
+                          ("t/reg.json", "{}\n"), ("t/other.json", "{}\n")):
+            with open(os.path.join(d, rel), "w") as fh:
+                fh.write(body)
+        g("add", "-A")
+        g("commit", "-q", "-m", "signed")
+        since = g("rev-parse", "HEAD").strip()
+        for rel in ("t/reg.json", "t/other.json"):
+            with open(os.path.join(d, rel), "w") as fh:
+                fh.write('{"a": 1}\n')
+        g("add", "-A")
+        g("commit", "-q", "-m", "delta")
+        sys.path.insert(0, BIN)
+        import agent_level
+        self.assertEqual(agent_level.delta_sign_hits(d, since, "HEAD")[1], [("MODULE TESTS", ["t/other.json"])])
 
 
 class TestDb(BlocksCase):
