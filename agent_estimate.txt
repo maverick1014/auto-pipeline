@@ -1,6 +1,6 @@
 {
  "current": 2,
- "checked_tasks": 505,
+ "checked_tasks": 524,
  "versions": [
   {
    "version": 1,
@@ -284,6 +284,16 @@
    "current": 2,
    "current_error": 10.0,
    "new_error": 10.0,
+   "kept": 2,
+   "basis": "backtest"
+  },
+  {
+   "date": "2026-12-10",
+   "tasks": 524,
+   "new": 19,
+   "current": 2,
+   "current_error": 10.5,
+   "new_error": 10.5,
    "kept": 2,
    "basis": "backtest"
   }
