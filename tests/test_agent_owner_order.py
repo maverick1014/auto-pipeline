@@ -1424,7 +1424,7 @@ class TestNumberedLineAnswer(OwnerOrderCase):
         self.assertVerified(r, path, dt)
 
     def test_fullwidth_separators_after_the_number_are_accepted(self):
-        for sep in ("\uff0e", "\uff09"):
+        for sep in ("\uff0e", "\uff09", "\uff1a", ":", "\u3001"):
             with self.subTest(sep=sep):
                 q = "5%s Publish the fix? yes/no" % sep
                 r, path, dt = self.one("1%s ok\n5%s ok" % (sep, sep), "5%s ok" % sep, q, q)
@@ -1535,6 +1535,72 @@ class TestNumberedQuestionAmongLists(OwnerOrderCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             items.update(l for l in self.out_lines(r) if l.startswith("item:"))
         self.assertEqual(items, {"item: 0"})
+
+
+class TestNumberedPosition(OwnerOrderCase):
+    """owner-order-numbered fix 2: the claim item of a numbered answer is N itself, and the matched question unit
+    must lie inside item N of the message; no substring match elsewhere."""
+
+    def claims(self, asked, question, quote="2. ok", prompt="2. ok", more=()):
+        dt = ago(5)
+        self.write([assistant(asked, ago(6)), owner(prompt, dt)])
+        return self.verify(quote, "--question", question, "--with-id", "1", *more)
+
+    def items_of(self, asked, questions, quote="2. ok", prompt="2. ok"):
+        out = set()
+        for q in questions:
+            r = self.claims(asked, q, quote, prompt)
+            if r.returncode == 0:
+                out.update(l for l in self.out_lines(r) if l.startswith("item:"))
+        return out
+
+    FENCED = "Steps:\n```\n1. Publish a?\n3. Publish b?\n2. Publish c?\n```\n2. Publish d? Recommendation: yes"
+
+    def test_fenced_lines_give_no_claims(self):
+        got = self.items_of(self.FENCED, ["1. Publish a?", "3. Publish b?", "2. Publish c?", "2. Publish d? Recommendation: yes"])
+        self.assertEqual(got, {"item: 2"})
+
+    def test_a_mid_line_number_after_code_is_no_item(self):
+        asked = "1. Use `a?` 3. as flag."
+        r = self.claims(asked, "1. Use a? 3. as flag.", "3. ok", "3. ok")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        r = self.claims(asked + " Ship it?", "1. Use a? 3. as flag. Ship it?", "1. ok", "1. ok")
+        self.assertIn("item: 1", r.stdout)
+
+    def test_a_substring_unit_is_refused(self):
+        asked = "Ship it? Recommendation: yes\n\n1. Publish u? Recommendation: yes"
+        for q in ("yes", "Ship it?"):
+            r = self.claims(asked, q, "1. ok", "1. ok")
+            self.assertReason(r)
+
+    def test_the_whole_prompt_needs_a_unit_of_its_own_item(self):
+        asked = "1. Publish u? Recommendation: yes\n   Details of one.\n2. Publish v? Recommendation: no"
+        for q in ("Publish u?", "Details of one.", "1. Publish u? Recommendation: yes Details of one."):
+            r = self.claims(asked, q, "2. ok", "2. ok")
+            self.assertReason(r, "numbered line 2 of the owner prompt at", "item 1, not 2")
+        r = self.claims(asked, "Publish v?", "2. ok", "2. ok")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("item: 2", r.stdout)
+
+    def test_a_fullwidth_answer_is_keyed_to_its_number(self):
+        asked = "1. Rename it? Recommendation: yes\n5\uff0e Publish it? Recommendation: yes"
+        r = self.claims(asked, "5\uff0e Publish it? Recommendation: yes", "5\uff0e ok", "5\uff0e ok")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("item: 5", r.stdout)
+        r = self.claims(asked, "1. Rename it? Recommendation: yes", "1. ok", "1. ok")
+        self.assertIn("item: 1", r.stdout)
+
+    def test_a_sentence_after_its_number_token_counts(self):
+        asked = "1. Rename the report? A. yes B. no\n2. Skip DATA CHECK for t? Recommendation: yes"
+        for q in ("2. Skip DATA CHECK for t?", "Skip DATA CHECK for t?"):
+            r = self.claims(asked, q)
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("item: 2", r.stdout)
+
+    def test_the_old_item_numbers_of_other_text_do_not_bind(self):
+        asked = "Log:\n1: build ok\n2: tests ok\n\nPublish u to production?"
+        r = self.claims(asked, "Publish u to production?", "yes", "yes")
+        self.assertIn("item: 0", r.stdout)
 
 
 # ================================================================== approval-tail: the question is whole, the claim line is canonical

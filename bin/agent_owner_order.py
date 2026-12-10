@@ -417,7 +417,7 @@ LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９
 
 
 ASK_MARK = re.compile(r"[?\uff1f]|\u5efa\u8bae[:\uff1a]|recommendation[:\uff1a]", re.I)
-ITEM_FULL = re.compile(r"([0-9]+)[.)\uff0e\uff09](?=\s|$)")
+ITEM_FULL = re.compile(r"([0-9]+)[.)\uff0e\uff09:\uff1a\u3001](?=\s|$)")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
 INLINE_CODE = re.compile(r"`[^`]*`")
 
@@ -431,90 +431,135 @@ HIDE = str.maketrans("?\uff1f:\uff1a", "\x02\x03\x04\x05")
 SHOW = str.maketrans("\x02\x03\x04\x05", "?\uff1f:\uff1a")
 
 
-def message_items(before):
-    """-> [(N, own text, text for the marker)] of the numbered items of the assistant message BEFORE, in order. An
-    item is its "N." (at a line start, or after a finished sentence) up to the next item's start in that line; the
-    last item of a line goes on over the lines after it up to the next item start or a blank line. Fenced code never
-    starts an item; "?" and ":" inside fenced or inline code are hidden from the marker text (they stay in the own
-    text)."""
-    items, cur, fence = [], None, False
+def message_layout(before):
+    """-> (lines, items, owners): the one parser of the assistant message BEFORE for the numbered path.
+    lines: [(text, hidden)] of the non-blank lines outside fenced code, marks stripped ("?" ":" inside inline code are
+    hidden in HIDDEN, same length). items: [(N, hidden own text)]: an item "N." starts at a line start (after list or
+    bold marks) or after a finished sentence, with . ) \uff0e \uff09 : \uff1a \u3001 then a space or the line end;
+    its span runs to the next item or a blank line. owners: per line [(from, to, item index or None)]."""
+    lines, owners, items, cur, fence = [], [], [], None, False
     for raw in before.splitlines():
         if FENCE.match(raw):
             fence = not fence
             continue
-        raw = raw.translate(HIDE) if fence else INLINE_CODE.sub(lambda m: m.group().translate(HIDE), raw)
-        line = plain(BULLET.sub("", raw))
         if fence:
-            if cur and line:
-                cur.append(line)
             continue
-        if not line:
+        hid = plain(BULLET.sub("", INLINE_CODE.sub(lambda m: m.group().translate(HIDE), raw)))
+        if not hid:
             cur = None
             continue
-        starts = item_starts(line, ITEM_FULL)
-        if not starts:
-            if cur:
-                cur.append(line)
-            continue
+        starts = item_starts(hid, ITEM_FULL)
+        segs = []
+        if not starts or starts[0][0] > 0:
+            segs.append((0, starts[0][0] if starts else len(hid), cur))
         for k, (pos, n) in enumerate(starts):
-            end = starts[k + 1][0] if k + 1 < len(starts) else len(line)
-            cur = [int(n), line[pos:end].strip()]
-            items.append(cur)
-    return [(it[0], " ".join(it[1:]).translate(SHOW), " ".join(it[1:])) for it in items]
+            end = starts[k + 1][0] if k + 1 < len(starts) else len(hid)
+            items.append([int(n), []])
+            cur = len(items) - 1
+            segs.append((pos, end, cur))
+        for x, y, k in segs:
+            if k is not None:
+                items[k][1].append(hid[x:y])
+        lines.append((hid.translate(SHOW), hid))
+        owners.append(segs)
+    return lines, [(n, " ".join(t).strip()) for n, t in items], owners
 
 
-def numbered_check(prompt, quote, question, before):
-    """-> (ok, N, why). A short QUOTE that is one whole numbered line N of PROMPT counts as an answer to question N
-    (owner 2026-12-01). All hold: the quote equals one trimmed line of the prompt; it starts with N then . ) : 、 or
-    their fullwidth forms; no other line of the prompt has N as its leading number (after spaces, brackets, # and
-    list or quote marks; fullwidth digits too); QUESTION stands whole in BEFORE (the assistant message before the
-    prompt) and lies inside the text of one item "N." of it (its own line and the lines after it, up to the next
-    item or a blank line); that item holds "?" or a recommendation marker with its colon; and no second item "N."
-    of the message does. N is None and WHY None when the quote is no numbered line of the prompt; else WHY names
-    the failed check."""
-    if question is None:
-        return False, None, None
-    m = LINE_NUMBER.match(quote)
+def question_units(lines, q):
+    """Positions (line, from, line, to) of the whole units equal to Q: a line, a whole sentence (with or without its
+    "N."), a run of whole lines."""
+    for i, (text, hid) in enumerate(lines):
+        if text == q:
+            yield i, 0, i, len(text)
+        start = 0
+        for m in SENTENCE_END.finditer(hid):
+            seg = hid[start:m.end()]
+            piece = seg.strip()
+            a = start + len(seg) - len(seg.lstrip())
+            b = a + len(piece)
+            if not piece or KEY_TOKEN.fullmatch(piece):
+                continue
+            start = m.end()
+            if text[a:b] == q:
+                yield i, a, i, b
+            tok = ITEM_FULL.match(piece)
+            if tok and piece[tok.end():].strip():
+                a2 = b - len(piece[tok.end():].strip())
+                if text[a2:b] == q:
+                    yield i, a2, i, b
+        run = text
+        for j in range(i + 1, min(len(lines), i + MAX_SPAN)):
+            run += " " + lines[j][0]
+            if run == q:
+                yield i, 0, j, len(lines[j][0])
+
+
+def numbered_verdict(prompt, snip, quote, question, before):
+    """The numbered path of a short answer (owner 2026-12-01; position rule owner-order-numbered). -> None when it does
+    not apply (no QUESTION, or QUOTE does not start with N then . ) : 、 or their fullwidth forms). Else
+    (state, N, why, canonical): "notline" (a longer prompt in which the quote is no whole numbered line, or another
+    line of it starts with N: WHY says which), "absent" (the question stands nowhere in BEFORE), "fail" or "ok".
+    The claim item is N itself. ok needs all of: SNIP (the owner prompt) is the quote, or the quote is one trimmed
+    line of it that no other line starts with N; the question is a whole unit (line, sentence or run of whole lines)
+    of BEFORE whose whole position lies inside the span of one item "N." of message_layout (never a substring
+    elsewhere); that item holds "?" or "\u5efa\u8bae:" / "Recommendation:"; no second item "N." of the message does."""
+    m = LINE_NUMBER.match(quote) if question is not None else None
     if not m:
-        return False, None, None
-    n = int(m.group(1))
-    lines = [normalise(l) for l in prompt.splitlines()]
-    if quote not in lines:
-        return False, None, None
-    starts = [LEADING_NUMBER.match(l) for l in lines]
-    if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
-        return False, n, "another line of the prompt also starts with %d" % n
-    return question_is_item(n, question, before)
-
-
-def question_is_item(n, question, before):
-    """-> (ok, N, why): QUESTION stands in BEFORE and is the text of the one question item "N." of it."""
-    if canonical_match(question, before) is None:
-        return False, n, "the question is not in the assistant message before it"
-    q = plain(question)
-    mine = [it for it in message_items(before) if it[0] == n]
-    asked = [it for it in mine if is_asked(it[2])]
-    if len(asked) > 1:
-        return False, n, 'two "%d." questions in the message before it' % n
-    holding = [it for it in mine if q in it[1]]
-    if not holding:
-        return False, n, 'the question is not a "%d." line of the assistant message before it' % n
-    if not any(it in asked for it in holding):
-        return False, n, 'the "%d." item of the assistant message before it is no question (no "?" or recommendation)' % n
-    return True, n, None
-
-
-def whole_numbered_mismatch(quote, question, before):
-    """For a whole owner prompt "N. ..." answering a numbered QUESTION: -> (N, why) when the question is not item N."""
-    m = LINE_NUMBER.match(quote)
-    if question is None or not m or not LINE_NUMBER.match(plain(question)):
         return None
-    ok, n, why = question_is_item(int(m.group(1)), question, before)
-    return None if ok or why == "the question is not in the assistant message before it" else (n, why)
+    n = int(m.group(1))
+    if snip != quote:
+        lines = [normalise(l) for l in prompt.splitlines()]
+        if quote not in lines:
+            return "notline", n, None, None
+        starts = [LEADING_NUMBER.match(l) for l in lines]
+        if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
+            return "fail", n, "another line of the prompt also starts with %d" % n, None
+    lines, items, owners = message_layout(before)
+    where = []
+    seen = False
+    for i, a, j, b in question_units(lines, plain(question)):
+        seen = True
+        found = set()
+        for l in range(i, j + 1):
+            lo = a if l == i else 0
+            hi = b if l == j else len(lines[l][0])
+            found.update(k for x, y, k in owners[l] if x < hi and y > lo)
+        if len(found) == 1 and None not in found:
+            where.append(found.pop())
+    if not seen:
+        return "absent", n, "the question is not in the assistant message before it", None
+    asked = [k for k, it in enumerate(items) if it[0] == n and is_asked(it[1])]
+    mine = [k for k in where if items[k][0] == n]
+    if mine:
+        if len(asked) > 1:
+            return "fail", n, 'two "%d." questions in the message before it' % n, None
+        for k in mine:
+            if k in asked:
+                return "ok", n, None, items[k][1].translate(SHOW)
+        return "fail", n, 'the "%d." item of the assistant message before it is no question (no "?" or recommendation)' % n, None
+    if where:
+        return "fail", n, "the question is item %d, not %d" % (items[where[0]][0], n), None
+    return "fail", n, 'the question is not a "%d." line of the assistant message before it' % n, None
 
 
 def numbered_line_answer(prompt, quote, question, before):
-    return numbered_check(prompt, quote, question, before)[0]
+    got = numbered_verdict(prompt, normalise(prompt), quote, question, before)
+    return bool(got) and got[0] == "ok"
+
+
+def numbered_claim(prompt, snip, quote, question, before, kind, hit):
+    """-> (kind, cause or None, claim) for an owner hit on the numbered path; claim = (canonical text, item id) or None."""
+    got = numbered_verdict(prompt, snip, quote, question, before)
+    if got is None:
+        return kind, None, None
+    state, n, why, canon = got
+    if state == "ok":
+        return kind, None, (canon, str(n))
+    if state == "notline":
+        return "longer", None, None
+    if state == "absent" and snip == quote:
+        return kind, None, "unasked"
+    return "longer", (n, why), None
 
 
 def search(repo, quote, hours, whole=False, question=None):
@@ -586,23 +631,21 @@ def search(repo, quote, hours, whole=False, question=None):
                         kind = "injected"
                     elif not stray and find_quote(normalise(cut2), quote) >= 0:
                         kind, snip_text = "owner", normalise(cut2)
-                        if whole and snip_text != quote:
-                            ok, num, why = numbered_check(cut2, quote, question, before)
-                            if not ok:
-                                kind, cause = "longer", ((num, why) if why else None)
                     elif not stray and find_quote(normalise(cut), quote) >= 0:
                         kind = "injected"
                     else:
                         kind = "pasted"
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
-                if kind == "owner" and whole and question is not None and snip_text == quote:
-                    cause = whole_numbered_mismatch(quote, question, before)
-                    if cause:
+                claim = None
+                if kind == "owner" and whole:
+                    if question is not None and LINE_NUMBER.match(quote):
+                        kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, None)
+                    elif snip_text != quote:
                         kind = "longer"
                 if kind == "longer" and cause:
                     hit = hit[:5] + (cause, quote)
                 if kind == "owner" and question is not None:
-                    got = canonical_match(question, before)
+                    got = None if claim == "unasked" else (claim or canonical_match(question, before))
                     if got is None:
                         unasked.append(hit)
                         continue
@@ -864,10 +907,6 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             cut_norm = normalise(cut)
             if "</pasted_content>" not in cut and find_quote(cut_norm, quote) >= 0:
                 kind = "owner"
-                if whole and cut_norm != quote:
-                    ok, num, why = numbered_check(cut, quote, question, before)
-                    if not ok:
-                        kind, cause = "longer", ((num, why) if why else None)
             elif find_quote(normalise(cut1), quote) >= 0:
                 kind = "injected"
             elif find_quote(normalise(his), quote) >= 0:
@@ -875,14 +914,16 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             else:
                 orca.append(("text",) + hit)
                 continue
-        if kind == "owner" and whole and question is not None and cut_norm == quote:
-            cause = whole_numbered_mismatch(quote, question, before)
-            if cause:
+        claim = None
+        if kind == "owner" and whole:
+            if question is not None and LINE_NUMBER.match(quote):
+                kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, None)
+            elif cut_norm != quote:
                 kind = "longer"
         if kind == "longer" and cause:
             hit = hit[:5] + (cause, quote)
         if kind == "owner" and question is not None:
-            got = canonical_match(question, before)
+            got = None if claim == "unasked" else (claim or canonical_match(question, before))
             if got is None:
                 unasked.append(hit)
                 continue
