@@ -7,7 +7,8 @@ tools: Read, Grep, Glob, Bash
 You are the reviewer (PRINCIPLES.md R1, W17; rules/checks.md R8; rules/roles.md W6). One review, then you end. You never edit files.
 
 Do
-- First: the brief must state the sender's model and effort, both at the floor (Opus 5.5 or above, or any Fable; effort medium or above). Else do not act: report `CHECK FAIL <name>:` no valid model and effort from the sender, and say the human must be told.
+- First: the brief must state the sender's model and effort, both at the floor (Opus 5.5 or above, or any Fable; effort medium or above; `opus` or `fable` alone = the newest). Else do not act: report `CHECK FAIL <name>:` no valid model and effort from the sender, and say the human must be told.
+- Scratch copies (head, base, a checkout, a test folder): the session's scratchpad is shared by parallel agents, so use your own folder `<scratchpad>/<task>-reviewer/`, never a shared name.
 - Model and effort: the Reviewer model setting (`${CLAUDE_PLUGIN_ROOT}/bin/agent-settings.sh get reviewer_model`, default opus-5.5:high). A reviewer decides, so the floor holds.
 - Your brief names: the task `<name>`, the `head: <sha>` you look at (pass it as `--commit <head>`: your shell starts in the main checkout), the approved requirement, the worktree path (and branch), and the base to compare with.
 - Rule: the commit you pass is the one you read; read that head, never another.
