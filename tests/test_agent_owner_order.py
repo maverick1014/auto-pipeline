@@ -1376,7 +1376,7 @@ class TestNumberedLineAnswer(OwnerOrderCase):
     def test_no_question_5_before_it_is_refused(self):
         asked = "1. Rename the report? A. yes B. no\n2. Drop the old column? A. yes B. no"
         r, _, _ = self.one(self.PROMPT, asked=asked)
-        self.assertReason(r, "is line 5 of the owner prompt at", "not in the assistant message")
+        self.assertReason(r, "is numbered line 5 of the owner prompt at", "not in the assistant message")
 
     def test_the_question_given_is_another_number_is_refused(self):
         r, _, _ = self.one(self.PROMPT, question="2. Drop the old column? A. yes B. no")
@@ -1384,7 +1384,7 @@ class TestNumberedLineAnswer(OwnerOrderCase):
 
     def test_two_lines_starting_with_5_are_refused(self):
         r, _, _ = self.one("1. ok\n5. ok\n5. no need")
-        self.assertReason(r, "is line 5 of the owner prompt at", "also starts with 5")
+        self.assertReason(r, "is numbered line 5 of the owner prompt at", "also starts with 5")
 
     def test_a_number_inside_a_line_does_not_count_as_a_start(self):
         dt = ago(5)
@@ -1418,13 +1418,13 @@ class TestNumberedLineAnswer(OwnerOrderCase):
     def test_the_question_must_hold_a_question_mark(self):
         asked = "1. Rename the report? A. yes\n5. Drop the old table."
         r, _, _ = self.one(self.PROMPT, question="5. Drop the old table.", asked=asked)
-        self.assertReason(r, "is line 5 of the owner prompt at", "no question")
+        self.assertReason(r, "is numbered line 5 of the owner prompt at", "no question")
         asked = "5\uff0e Drop the old table\uff1f yes/no"
         r, path, dt = self.one("1. ok\n5. ok", question="5\uff0e Drop the old table\uff1f yes/no", asked=asked)
         self.assertVerified(r, path, dt)
 
     def test_fullwidth_separators_after_the_number_are_accepted(self):
-        for sep in ("\uff0e", "\uff09", "\uff1a"):
+        for sep in ("\uff0e", "\uff09"):
             with self.subTest(sep=sep):
                 q = "5%s Publish the fix? yes/no" % sep
                 r, path, dt = self.one("1%s ok\n5%s ok" % (sep, sep), "5%s ok" % sep, q, q)
@@ -1442,14 +1442,14 @@ class TestNumberedLineAnswer(OwnerOrderCase):
 
 class TestNumberedQuestionAmongLists(OwnerOrderCase):
     """owner-order-numbered: the message before the prompt holds an explanation list and the decide-section
-    questions; "2. ok" binds to the "N." item that is a question ("?" or a recommendation)."""
+    questions; "2. ok" binds to the "N." item that is a question ("?" or a recommendation with its colon)."""
 
-    EXPL = "1. **健康检查的路径**：改成 /health。\n2. **对外端口**：必须是 8080。\n3. **镜像**：用新的。"
-    DECIDE = ("1. 我在 t103056 再补一条评论吗？**建议：** 可以。\n"
-              "2. v4-plus 分支的三项签字还在等你（证据在上一条）。**建议：** 签。")
-    ASKED = EXPL + "\n\n要你决定：\n" + DECIDE
-    Q2 = "2. v4-plus 分支的三项签字还在等你（证据在上一条）。**建议：** 签。"
-    S2 = "v4-plus 分支的三项签字还在等你（证据在上一条）。"
+    EXPL = "1. **Health path**: change to /health.\n2. **Public port**: must be 8080.\n3. **Image**: use the new one."
+    DECIDE = ("1. Add one more comment to task a?\n**Recommendation:** yes.\n"
+              "2. The three sign-offs of branch b still wait for you (evidence above). **Recommendation:** sign.")
+    ASKED = EXPL + "\n\nTo decide:\n" + DECIDE
+    Q2 = "2. The three sign-offs of branch b still wait for you (evidence above). **Recommendation:** sign."
+    S2 = "The three sign-offs of branch b still wait for you (evidence above)."
     PROMPT = "1. ok, then mark this task as uncomplete\n2. ok"
 
     def one(self, question, prompt=PROMPT, asked=ASKED, quote="2. ok"):
@@ -1465,27 +1465,76 @@ class TestNumberedQuestionAmongLists(OwnerOrderCase):
         r, path, dt = self.one(self.S2)
         self.assertVerified(r, path, dt)
 
+    def test_chinese_fixture_of_the_real_case_verifies(self):
+        asked = ("1. **健康检查的路径**：改成 /health。\n2. **对外端口**：必须是 8080。\n\n要你决定：\n"
+                 "1. 再补一条评论吗？**建议：** 可以。\n2. 分支 b 的三项签字还在等你（证据在上一条）。**建议：** 签。")
+        for q in ("2. 分支 b 的三项签字还在等你（证据在上一条）。**建议：** 签。", "分支 b 的三项签字还在等你（证据在上一条）。"):
+            with self.subTest(q=q):
+                r, path, dt = self.one(q, asked=asked)
+                self.assertVerified(r, path, dt)
+
     def test_an_explanation_item_without_a_marker_is_refused(self):
-        r, _, _ = self.one("2. **对外端口**：必须是 8080。")
-        self.assertReason(r, 'is line 2 of the owner prompt at', "no question")
+        r, _, _ = self.one("2. **Public port**: must be 8080.")
+        self.assertReason(r, 'is numbered line 2 of the owner prompt at', "no question")
+
+    def test_a_run_from_the_explanation_item_into_the_decide_list_is_refused(self):
+        run = ("2. Public port: must be 8080. 3. Image: use the new one. To decide: "
+               "1. Add one more comment to task a? Recommendation: yes.")
+        r, _, _ = self.one(run)
+        self.assertReason(r, 'is numbered line 2 of the owner prompt at')
+        r, _, _ = self.one("2. Public port: must be 8080.\n3. Image: use the new one.", asked="2. Public port: must be 8080.\n3. Image: use the new one?")
+        self.assertReason(r, 'is numbered line 2 of the owner prompt at')
+
+    def test_two_items_on_one_line_the_first_without_marker_is_refused(self):
+        r, _, _ = self.one("2. Drop the old table. 3. Publish it?", asked="2. Drop the old table. 3. Publish it?")
+        self.assertReason(r, 'is numbered line 2 of the owner prompt at')
+
+    def test_marker_words_need_their_colon_and_code_is_ignored(self):
+        for asked in ("2. Read the recommendation engine notes.", "2. \u5efa\u8bae\u4e66 is attached.",
+                      "2. Run `why?` again.", "2. Run this:\n```\nwhy?\n```"):
+            with self.subTest(asked=asked):
+                r, _, _ = self.one(asked.split("\n")[0], asked=asked)
+                self.assertReason(r, "no question")
+
+    def test_two_questions_with_the_same_number_are_refused(self):
+        asked = "2. Publish a? Recommendation: yes\n\nLater:\n2. Publish b? Recommendation: no"
+        r, _, _ = self.one("2. Publish a? Recommendation: yes", asked=asked)
+        self.assertReason(r, 'two "2." questions in the message before it')
 
     def test_a_question_not_in_the_message_is_refused_with_the_reason(self):
-        r, _, _ = self.one("2. 别的问题吗？")
-        line = self.assertReason(r, 'is line 2 of the owner prompt at', "not in the assistant message")
+        r, _, _ = self.one("2. Another thing?")
+        line = self.assertReason(r, 'is numbered line 2 of the owner prompt at', "not in the assistant message")
         self.assertNotIn("only in", line)
 
     def test_text_only_in_a_compact_summary_is_refused(self):
-        path = self.write([compact("2. ok", ago(5)), assistant(self.ASKED, ago(6))])
+        self.write([compact("2. ok", ago(5)), assistant(self.ASKED, ago(6))])
         r = self.verify("2. ok", "--question", self.Q2)
         self.assertReason(r, "compact summary")
 
     def test_two_lines_starting_with_2_are_refused(self):
         r, _, _ = self.one(self.Q2, prompt="1. ok\n2. ok\n2. no")
-        self.assertReason(r, "is line 2 of the owner prompt at", "also starts with 2")
+        self.assertReason(r, "is numbered line 2 of the owner prompt at", "also starts with 2")
 
     def test_the_question_item_of_another_number_is_refused(self):
-        r, _, _ = self.one("1. 我在 t103056 再补一条评论吗？**建议：** 可以。")
-        self.assertReason(r, "is line 2 of the owner prompt at")
+        r, _, _ = self.one("1. Add one more comment to task a?\n**Recommendation:** yes.")
+        self.assertReason(r, "is numbered line 2 of the owner prompt at")
+
+    def test_a_whole_numbered_prompt_needs_the_item_of_its_number(self):
+        r, _, _ = self.one("1. Add one more comment to task a?", prompt="2. ok")
+        self.assertReason(r, "is numbered line 2 of the owner prompt at")
+        r, path, dt = self.one(self.Q2, prompt="2. ok")
+        self.assertVerified(r, path, dt)
+
+    def test_log_lines_with_colons_give_one_claim(self):
+        dt = ago(5)
+        path = self.write([assistant("Publish u to production?\n\nThe test log:\n1: build ok\n2: tests ok", ago(6)),
+                           owner("yes", dt)])
+        items = set()
+        for q in ("Publish u to production?", "1: build ok", "2: tests ok"):
+            r = self.verify("yes", "--question", q, "--with-id", "1")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            items.update(l for l in self.out_lines(r) if l.startswith("item:"))
+        self.assertEqual(items, {"item: 0"})
 
 
 # ================================================================== approval-tail: the question is whole, the claim line is canonical

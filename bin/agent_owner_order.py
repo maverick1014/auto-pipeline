@@ -326,15 +326,15 @@ MAX_SPAN = 12
 KEY_TOKEN = re.compile(r"(?:\d+|[A-Za-z])[.)]")
 
 
-ITEM_TOKEN = re.compile(r"(\d+)[.)\uff0e\uff09:\uff1a\u3001](?=\s|$)")
+ITEM_TOKEN = re.compile(r"([0-9]+)[.)](?=\s|$)")
 
 
-def item_starts(line):
+def item_starts(line, token=None):
     """-> [(position, number)] of the numbered questions that start in LINE: the first token at the line start, or a
     token that follows a finished sentence ("1. Publish u? 2. Publish v?"); never a number inside a sentence
     ("Bump to version 2. Then publish u?")."""
     out = []
-    for m in ITEM_TOKEN.finditer(line):
+    for m in (token or ITEM_TOKEN).finditer(line):
         pos = m.start()
         if pos == 0 or (line[pos - 1].isspace() and line[:pos].rstrip()[-1:] in ".?!\u3002\uff1f\uff01"):
             out.append((pos, str(int(m.group(1)))))
@@ -416,22 +416,62 @@ LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：]")
 LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９])")
 
 
-ASK_MARKS = ("?", "\uff1f", "\u5efa\u8bae", "recommendation")
+ASK_MARK = re.compile(r"[?\uff1f]|\u5efa\u8bae[:\uff1a]|recommendation[:\uff1a]", re.I)
+ITEM_FULL = re.compile(r"([0-9]+)[.)\uff0e\uff09](?=\s|$)")
+FENCE = re.compile(r"^[ \t]*(```|~~~)")
+INLINE_CODE = re.compile(r"`[^`]*`")
 
 
 def is_asked(text):
-    """A question: it holds "?" or a recommendation marker (every decide-section question carries one)."""
-    low = text.lower()
-    return any(m in low for m in ASK_MARKS)
+    """A question: it holds "?" or "\uff1f", or a recommendation marker with its colon ("\u5efa\u8bae:", "Recommendation:")."""
+    return bool(ASK_MARK.search(text))
+
+
+HIDE = str.maketrans("?\uff1f:\uff1a", "\x02\x03\x04\x05")
+SHOW = str.maketrans("\x02\x03\x04\x05", "?\uff1f:\uff1a")
+
+
+def message_items(before):
+    """-> [(N, own text, text for the marker)] of the numbered items of the assistant message BEFORE, in order. An
+    item is its "N." (at a line start, or after a finished sentence) up to the next item's start in that line; the
+    last item of a line goes on over the lines after it up to the next item start or a blank line. Fenced code never
+    starts an item; "?" and ":" inside fenced or inline code are hidden from the marker text (they stay in the own
+    text)."""
+    items, cur, fence = [], None, False
+    for raw in before.splitlines():
+        if FENCE.match(raw):
+            fence = not fence
+            continue
+        raw = raw.translate(HIDE) if fence else INLINE_CODE.sub(lambda m: m.group().translate(HIDE), raw)
+        line = plain(BULLET.sub("", raw))
+        if fence:
+            if cur and line:
+                cur.append(line)
+            continue
+        if not line:
+            cur = None
+            continue
+        starts = item_starts(line, ITEM_FULL)
+        if not starts:
+            if cur:
+                cur.append(line)
+            continue
+        for k, (pos, n) in enumerate(starts):
+            end = starts[k + 1][0] if k + 1 < len(starts) else len(line)
+            cur = [int(n), line[pos:end].strip()]
+            items.append(cur)
+    return [(it[0], " ".join(it[1:]).translate(SHOW), " ".join(it[1:])) for it in items]
 
 
 def numbered_check(prompt, quote, question, before):
     """-> (ok, N, why). A short QUOTE that is one whole numbered line N of PROMPT counts as an answer to question N
     (owner 2026-12-01). All hold: the quote equals one trimmed line of the prompt; it starts with N then . ) : 、 or
     their fullwidth forms; no other line of the prompt has N as its leading number (after spaces, brackets, # and
-    list or quote marks; fullwidth digits too); QUESTION stands in BEFORE (the assistant message before the prompt),
-    belongs to that message's item N, and that item (or the question) holds "?" or a recommendation marker.
-    N is None and WHY None when the quote is no numbered line of the prompt; else WHY names the failed check."""
+    list or quote marks; fullwidth digits too); QUESTION stands whole in BEFORE (the assistant message before the
+    prompt) and lies inside the text of one item "N." of it (its own line and the lines after it, up to the next
+    item or a blank line); that item holds "?" or a recommendation marker with its colon; and no second item "N."
+    of the message does. N is None and WHY None when the quote is no numbered line of the prompt; else WHY names
+    the failed check."""
     if question is None:
         return False, None, None
     m = LINE_NUMBER.match(quote)
@@ -444,14 +484,33 @@ def numbered_check(prompt, quote, question, before):
     starts = [LEADING_NUMBER.match(l) for l in lines]
     if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
         return False, n, "another line of the prompt also starts with %d" % n
-    got = canonical_match(question, before)
-    if got is None:
+    return question_is_item(n, question, before)
+
+
+def question_is_item(n, question, before):
+    """-> (ok, N, why): QUESTION stands in BEFORE and is the text of the one question item "N." of it."""
+    if canonical_match(question, before) is None:
         return False, n, "the question is not in the assistant message before it"
-    if got[1] != str(n):
+    q = plain(question)
+    mine = [it for it in message_items(before) if it[0] == n]
+    asked = [it for it in mine if is_asked(it[2])]
+    if len(asked) > 1:
+        return False, n, 'two "%d." questions in the message before it' % n
+    holding = [it for it in mine if q in it[1]]
+    if not holding:
         return False, n, 'the question is not a "%d." line of the assistant message before it' % n
-    if not (is_asked(plain(question)) or is_asked(got[0])):
+    if not any(it in asked for it in holding):
         return False, n, 'the "%d." item of the assistant message before it is no question (no "?" or recommendation)' % n
     return True, n, None
+
+
+def whole_numbered_mismatch(quote, question, before):
+    """For a whole owner prompt "N. ..." answering a numbered QUESTION: -> (N, why) when the question is not item N."""
+    m = LINE_NUMBER.match(quote)
+    if question is None or not m or not LINE_NUMBER.match(plain(question)):
+        return None
+    ok, n, why = question_is_item(int(m.group(1)), question, before)
+    return None if ok or why == "the question is not in the assistant message before it" else (n, why)
 
 
 def numbered_line_answer(prompt, quote, question, before):
@@ -536,6 +595,10 @@ def search(repo, quote, hours, whole=False, question=None):
                     else:
                         kind = "pasted"
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
+                if kind == "owner" and whole and question is not None and snip_text == quote:
+                    cause = whole_numbered_mismatch(quote, question, before)
+                    if cause:
+                        kind = "longer"
                 if kind == "longer" and cause:
                     hit = hit[:5] + (cause, quote)
                 if kind == "owner" and question is not None:
@@ -579,7 +642,7 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
     failed = [o for o in longer if o[6]]
     if failed:
         newest = max(failed, key=lambda o: o[1])
-        return '"%s" is line %d of the owner prompt at %s, but %s' % (
+        return '"%s" is numbered line %d of the owner prompt at %s, but %s' % (
             newest[7], newest[6][0], minute_of(newest[1]), newest[6][1])
     if longer and not others:
         return "the quote is only part of a longer owner prompt; a short answer must be a whole prompt"
@@ -812,6 +875,10 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
             else:
                 orca.append(("text",) + hit)
                 continue
+        if kind == "owner" and whole and question is not None and cut_norm == quote:
+            cause = whole_numbered_mismatch(quote, question, before)
+            if cause:
+                kind = "longer"
         if kind == "longer" and cause:
             hit = hit[:5] + (cause, quote)
         if kind == "owner" and question is not None:
