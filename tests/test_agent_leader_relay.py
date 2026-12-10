@@ -382,13 +382,13 @@ class TestNumberedLine(LeaderCase):
 
     def test_a_later_line_that_takes_5_back_is_refused(self):
         r, dt = self.go("1. ok\n2. no need\n5. ok\n5 no")
-        self.assertRefused(r, "the quote is only part of a longer owner prompt")
+        self.assertRefused(r, "\"5. ok\" is line 5 of the owner prompt at")
 
     def test_a_list_mark_or_bracket_line_takes_5_back_too(self):
         for later in ("- 5 no", "[5] no", "５ no"):
             with self.subTest(later=later):
                 r, dt = self.go("1. ok\n5. ok\n" + later)
-                self.assertRefused(r, "the quote is only part of a longer owner prompt")
+                self.assertRefused(r, "\"5. ok\" is line 5 of the owner prompt at")
 
     def test_another_question_number_is_refused(self):
         r, dt = self.go("1. ok\n5. ok", question="1. Rename the report? A. yes")

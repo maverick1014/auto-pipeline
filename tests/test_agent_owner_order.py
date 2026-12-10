@@ -1376,7 +1376,7 @@ class TestNumberedLineAnswer(OwnerOrderCase):
     def test_no_question_5_before_it_is_refused(self):
         asked = "1. Rename the report? A. yes B. no\n2. Drop the old column? A. yes B. no"
         r, _, _ = self.one(self.PROMPT, asked=asked)
-        self.assertReason(r, "whole prompt")
+        self.assertReason(r, "is line 5 of the owner prompt at", "not in the assistant message")
 
     def test_the_question_given_is_another_number_is_refused(self):
         r, _, _ = self.one(self.PROMPT, question="2. Drop the old column? A. yes B. no")
@@ -1384,7 +1384,7 @@ class TestNumberedLineAnswer(OwnerOrderCase):
 
     def test_two_lines_starting_with_5_are_refused(self):
         r, _, _ = self.one("1. ok\n5. ok\n5. no need")
-        self.assertReason(r, "whole prompt")
+        self.assertReason(r, "is line 5 of the owner prompt at", "also starts with 5")
 
     def test_a_number_inside_a_line_does_not_count_as_a_start(self):
         dt = ago(5)
@@ -1409,7 +1409,7 @@ class TestNumberedLineAnswer(OwnerOrderCase):
                       "- 5 no", "+ 5 no", "> 5 no", "\uff15 no", "[5] no", "\u30105\u3011\u4e0d\u8981"):
             with self.subTest(later=later):
                 r, _, _ = self.one("1. ok\n5. ok\n" + later)
-                self.assertReason(r, "whole prompt")
+                self.assertReason(r, "also starts with 5")
 
     def test_50_is_not_5(self):
         r, path, dt = self.one("1. ok\n5. ok\n50. no")
@@ -1418,7 +1418,7 @@ class TestNumberedLineAnswer(OwnerOrderCase):
     def test_the_question_must_hold_a_question_mark(self):
         asked = "1. Rename the report? A. yes\n5. Drop the old table."
         r, _, _ = self.one(self.PROMPT, question="5. Drop the old table.", asked=asked)
-        self.assertReason(r, "whole prompt")
+        self.assertReason(r, "is line 5 of the owner prompt at", "no question")
         asked = "5\uff0e Drop the old table\uff1f yes/no"
         r, path, dt = self.one("1. ok\n5. ok", question="5\uff0e Drop the old table\uff1f yes/no", asked=asked)
         self.assertVerified(r, path, dt)
@@ -1438,6 +1438,54 @@ class TestNumberedLineAnswer(OwnerOrderCase):
         self.assertFalse(oo.numbered_line_answer("1. ok\n5. ok\n5. no", "5. ok", self.Q5, self.ASKED))
         self.assertFalse(oo.numbered_line_answer(self.PROMPT, "5. ok", self.Q5, "1. Rename?"))
         self.assertFalse(oo.numbered_line_answer("5. ok but wait", "5. ok", self.Q5, self.ASKED))
+
+
+class TestNumberedQuestionAmongLists(OwnerOrderCase):
+    """owner-order-numbered: the message before the prompt holds an explanation list and the decide-section
+    questions; "2. ok" binds to the "N." item that is a question ("?" or a recommendation)."""
+
+    EXPL = "1. **健康检查的路径**：改成 /health。\n2. **对外端口**：必须是 8080。\n3. **镜像**：用新的。"
+    DECIDE = ("1. 我在 t103056 再补一条评论吗？**建议：** 可以。\n"
+              "2. v4-plus 分支的三项签字还在等你（证据在上一条）。**建议：** 签。")
+    ASKED = EXPL + "\n\n要你决定：\n" + DECIDE
+    Q2 = "2. v4-plus 分支的三项签字还在等你（证据在上一条）。**建议：** 签。"
+    S2 = "v4-plus 分支的三项签字还在等你（证据在上一条）。"
+    PROMPT = "1. ok, then mark this task as uncomplete\n2. ok"
+
+    def one(self, question, prompt=PROMPT, asked=ASKED, quote="2. ok"):
+        dt = ago(5)
+        path = self.write([compact("Earlier: 2. ok", ago(300)), assistant(asked, ago(6)), owner(prompt, dt)])
+        return self.verify(quote, "--question", question), path, dt
+
+    def test_the_whole_line_verifies(self):
+        r, path, dt = self.one(self.Q2)
+        self.assertVerified(r, path, dt)
+
+    def test_a_whole_sentence_of_the_line_verifies(self):
+        r, path, dt = self.one(self.S2)
+        self.assertVerified(r, path, dt)
+
+    def test_an_explanation_item_without_a_marker_is_refused(self):
+        r, _, _ = self.one("2. **对外端口**：必须是 8080。")
+        self.assertReason(r, 'is line 2 of the owner prompt at', "no question")
+
+    def test_a_question_not_in_the_message_is_refused_with_the_reason(self):
+        r, _, _ = self.one("2. 别的问题吗？")
+        line = self.assertReason(r, 'is line 2 of the owner prompt at', "not in the assistant message")
+        self.assertNotIn("only in", line)
+
+    def test_text_only_in_a_compact_summary_is_refused(self):
+        path = self.write([compact("2. ok", ago(5)), assistant(self.ASKED, ago(6))])
+        r = self.verify("2. ok", "--question", self.Q2)
+        self.assertReason(r, "compact summary")
+
+    def test_two_lines_starting_with_2_are_refused(self):
+        r, _, _ = self.one(self.Q2, prompt="1. ok\n2. ok\n2. no")
+        self.assertReason(r, "is line 2 of the owner prompt at", "also starts with 2")
+
+    def test_the_question_item_of_another_number_is_refused(self):
+        r, _, _ = self.one("1. 我在 t103056 再补一条评论吗？**建议：** 可以。")
+        self.assertReason(r, "is line 2 of the owner prompt at")
 
 
 # ================================================================== approval-tail: the question is whole, the claim line is canonical
