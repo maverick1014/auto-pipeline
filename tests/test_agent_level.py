@@ -1335,6 +1335,151 @@ class TestRelatedBreadthFix1(BlocksCase):
         self.assertEqual(got, {"apps/plus/app/x.test.ts"})
 
 
+class TestRelatedBreadthFix2(TestRelatedBreadthFix1):
+    """Fix order 2: across packages any reference that names a non-generic stem counts; a generic stem needs a real link
+    (a relative path resolved, an alias resolved, the package name); a tsconfig is read as JSONC."""
+
+    def pkg(self, name, **extra):
+        d = {"name": name}
+        d.update(extra)
+        return json.dumps(d) + "\n"
+
+    NEXT_TS = ('{\n  // paths\n  "compilerOptions": {\n    "baseUrl": ".",\n    "paths": {\n      "@/*": ["./*"],\n'
+               '      "@shared/*": ["../../packages/shared/src/*"],\n    },\n  },\n'
+               '  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"], /* x */\n  "exclude": ["node_modules"]\n}\n')
+
+    def test_s1_a_test_beside_index_imports_dot_index(self):
+        got = self.plan({"apps/plus/package.json": self.pkg("plus"), "apps/plus/lib/money/index.ts": "export const add = 1\n",
+                         "apps/plus/lib/money/index.test.ts": "import { add } from './index'\n"},
+                        {"apps/plus/lib/money/index.ts": "export const add = 2\n"})
+        self.assertEqual(got, {"apps/plus/lib/money/index.test.ts"})
+
+    def test_s1b_a_test_in_tests_dir_imports_dotdot_index(self):
+        got = self.plan({"apps/plus/package.json": self.pkg("plus"), "apps/plus/lib/money/index.ts": "export const add = 1\n",
+                         "apps/plus/lib/money/__tests__/add.test.ts": "import { add } from '../index'\n"},
+                        {"apps/plus/lib/money/index.ts": "export const add = 2\n"})
+        self.assertEqual(got, {"apps/plus/lib/money/__tests__/add.test.ts"})
+
+    def alias_case(self, tsconfig):
+        return self.plan({"packages/shared/package.json": self.pkg("@v4/shared"),
+                          "packages/shared/src/money.ts": "export const m = 1\n",
+                          "apps/plus/package.json": self.pkg("plus"), "apps/plus/tsconfig.json": tsconfig,
+                          "apps/plus/app/m.test.tsx": 'import { m } from "@shared/money"\n',
+                          "packages/shared/src/types.ts": "export type T = 1\n",
+                          "apps/plus/app/t.test.tsx": 'import type { T } from "@shared/types"\n'},
+                         {"packages/shared/src/types.ts": "export type T = 2\n"})
+
+    def test_s2_a_real_nextjs_tsconfig_with_comments_and_trailing_commas(self):
+        # "@/*" and "**/*.ts" hold /* and */ inside strings; a generic stem (types) needs the alias to link
+        self.assertEqual(self.alias_case(self.NEXT_TS), {"apps/plus/app/t.test.tsx"})
+
+    def test_s3_trailing_commas_and_inline_comments(self):
+        ts = '{"compilerOptions": {\n "strict": true, // keep\n "paths": {"@shared/*": ["../../packages/shared/src/*"],},},}\n'
+        self.assertEqual(self.alias_case(ts), {"apps/plus/app/t.test.tsx"})
+
+    def test_a_tsconfig_that_cannot_be_read_is_said(self):
+        self.alias_case("{ not json")
+        self.assertIn("tsconfig", self.last.stdout)
+
+    def test_s6_a_generic_stem_is_linked_by_a_resolved_relative_path_across_apps(self):
+        got = self.plan({"apps/plus/package.json": self.pkg("plus"), "apps/plus/lib/types.ts": "export type T = 1\n",
+                         "apps/plus-api/package.json": self.pkg("plus-api"),
+                         "apps/plus-api/src/x.spec.ts": 'import type { T } from "../../plus/lib/types"\n',
+                         "apps/plus-api/src/y.spec.ts": 'import type { T } from "../types"\n'},
+                        {"apps/plus/lib/types.ts": "export type T = 2\n"})
+        self.assertEqual(got, {"apps/plus-api/src/x.spec.ts"})
+
+    def test_a_non_generic_stem_named_by_an_import_links_across_packages(self):
+        # the design change: no config needed (jest/vite aliases ...) for a stem that names the file
+        got = self.plan({"packages/shared/package.json": self.pkg("@v4/shared"), "packages/shared/src/money.js": "exports.m = 1\n",
+                         "apps/web/package.json": self.pkg("web"),
+                         "apps/web/src/m.test.js": "const { m } = require('@shared/money')\n",
+                         "apps/web/src/n.test.js": "// money is nice\nconst money = 1\n"},
+                        {"packages/shared/src/money.js": "exports.m = 2\n"})
+        self.assertEqual(got, {"apps/web/src/m.test.js"})
+
+    def test_s4_a_python_distribution_name_differs_from_the_module(self):
+        got = self.plan({"packages/core/pyproject.toml": "[project]\nname='acme-core'\n",
+                         "packages/core/src/core/__init__.py": "",
+                         "packages/core/src/core/money.py": "def add():\n    return 1\n",
+                         "packages/app/pyproject.toml": "[project]\nname='acme-app'\n",
+                         "packages/app/tests/test_x.py": "import core\nprint(core.money.add())\n"},
+                        {"packages/core/src/core/money.py": "def add():\n    return 2\n"}, conf=self.PY, root=False)
+        self.assertEqual(got, {"packages/app/tests/test_x.py"})
+
+    def test_a_cargo_lib_name_links_a_crate(self):
+        got = self.plan({"crates/core/Cargo.toml": "[package]\nname='acme-core'\n[lib]\nname='corelib'\n",
+                         "crates/core/src/calc.rs": "pub fn add() {}\n",
+                         "crates/app/Cargo.toml": "[package]\nname='app'\n",
+                         "crates/app/tests/x_test.rs": "use corelib::add;\n"},
+                        {"crates/core/src/calc.rs": "pub fn add() { }\n"}, conf="related_cmd=cargo test\n", root=False)
+        self.assertEqual(got, {"crates/app/tests/x_test.rs"})
+
+    def test_s5_changed_strings_reach_the_tests_of_the_app_around_a_nested_package(self):
+        conf = self.VITEST + "guard_tests=apps/plus/locales/g.guard.test.ts\n"
+        got = self.plan({"apps/plus/package.json": self.pkg("plus"),
+                         "apps/plus/locales/en/package.json": '{"name": "Name", "page_title": "Package"}\n',
+                         "apps/plus/locales/en/document-template.json": '{"title": "Template"}\n',
+                         "apps/plus/locales/g.guard.test.ts": "walk()\n",
+                         "apps/plus/app/t.test.tsx": 'import en from "@/locales/en/document-template.json"\n',
+                         "apps/plus/app/s.test.tsx": 'screen.getByText("Template")\n'},
+                        {"apps/plus/locales/en/document-template.json": '{"title": "Template two"}\n'}, conf=conf)
+        self.assertEqual(got, {"apps/plus/app/t.test.tsx", "apps/plus/app/s.test.tsx"})
+        self.assertIn("apps/plus/locales/g.guard.test.ts", self.detail(self.last, "GUARD TESTS"))
+
+    def test_s9_a_guard_of_a_package_that_imports_another_by_name_without_a_dependency(self):
+        conf = self.VITEST + "guard_tests=apps/plus/a.guard.test.ts\n"
+        self.plan({"packages/shared/package.json": self.pkg("@v4/shared"), "packages/shared/src/money.ts": "export const m = 1\n",
+                   "apps/plus/package.json": self.pkg("plus"), "apps/plus/lib/price.ts": 'import { m } from "@v4/shared/money"\n',
+                   "apps/plus/a.guard.test.ts": "walk()\n", "apps/b/package.json": self.pkg("b"),
+                   "apps/b/b.guard.test.ts": "walk()\n"},
+                  {"packages/shared/src/money.ts": "export const m = 2\n"}, conf=self.VITEST + "guard_tests=apps/plus/a.guard.test.ts,apps/b/b.guard.test.ts\n")
+        detail = self.detail(self.last, "GUARD TESTS")
+        self.assertIn("apps/plus/a.guard.test.ts", detail)
+        self.assertNotIn("apps/b/b.guard.test.ts", detail)
+
+    V4_TS = ('{\n  "compilerOptions": {\n    "paths": {"@/*": ["./*"]}\n  },\n'
+             '  "include": ["next-env.d.ts","**/*.ts","**/*.tsx",".next/types/**/*.ts",".next/dev/types/**/*.ts","**/*.mts"],\n'
+             '  "exclude": ["node_modules"]\n}\n')
+
+    def test_the_real_v4_plus_tsconfig_resolves_its_alias(self):
+        got = self.plan({"apps/plus/package.json": self.pkg("plus"), "apps/plus/tsconfig.json": self.V4_TS,
+                         "apps/plus/lib/utils/types.ts": "export type T = 1\n",
+                         "apps/plus/app/t.test.tsx": 'import type { T } from "@/lib/utils/types"\n',
+                         "apps/plus/app/u.test.tsx": 'import type { T } from "@/lib/other/types"\n'},
+                        {"apps/plus/lib/utils/types.ts": "export type T = 2\n"})
+        self.assertIn("apps/plus/app/t.test.tsx", got)    # (a generic stem inside the package: any import by path may link)
+
+    def test_v4_plus_api_aliases_from_tsconfig_paths(self):
+        ts = '{"compilerOptions": {"baseUrl": "./", "paths": {"@common/*": ["src/common/*"], "@modules/*": ["src/modules/*"]}}}\n'
+        got = self.plan({"apps/plus-api/package.json": self.pkg("plus-api"), "apps/plus-api/tsconfig.json": ts,
+                         "apps/plus-api/src/common/types.ts": "export type T = 1\n",
+                         "apps/plus-api/src/modules/x/x.spec.ts": 'import type { T } from "@common/types"\n',
+                         "apps/plus-api/src/modules/y/y.spec.ts": 'import type { T } from "../y/types"\n'},
+                        {"apps/plus-api/src/common/types.ts": "export type T = 2\n"})
+        self.assertIn("apps/plus-api/src/modules/x/x.spec.ts", got)
+
+    def test_a_guard_that_reads_the_other_apps_file_by_a_built_path_is_planned(self):
+        # a quoted string that is the file name with its extension (or ends with /<name>) is a file-read edge, also for a
+        # generic stem and across packages; a mention only in a comment is not
+        got = self.plan({"apps/plus/package.json": self.pkg("plus"), "apps/plus-api/package.json": self.pkg("plus-api"),
+                         "apps/plus/lib/utils/country.ts": "export const c = 1\n",
+                         "apps/plus/locales/en/common.json": '{"a": "b"}\n',
+                         "apps/plus-api/src/a.spec.ts": "const p = path.join(__dirname, '..', '..', 'plus', 'lib', 'utils', 'country.ts')\n",
+                         "apps/plus-api/src/b.spec.ts": "const p = `${root}/apps/plus/lib/utils/country.ts`\n",
+                         "apps/plus-api/src/c.spec.ts": "// reads apps/plus/lib/utils/country.ts\nit('x')\n",
+                         "apps/plus-api/src/d.spec.ts": "const p = join(base, 'common.json')\n"},
+                        {"apps/plus/lib/utils/country.ts": "export const c = 2\n",
+                         "apps/plus/locales/en/common.json": '{"a": "c"}\n'})
+        self.assertEqual(got, {"apps/plus-api/src/a.spec.ts", "apps/plus-api/src/b.spec.ts", "apps/plus-api/src/d.spec.ts"})
+
+    def test_s10_python_init_is_imported_by_its_folder(self):
+        got = self.plan({"app/services/money/__init__.py": "def charge():\n    return 1\n",
+                         "tests/test_x.py": "from app.services.money import charge\n"},
+                        {"app/services/money/__init__.py": "def charge():\n    return 2\n"}, conf=self.PY)
+        self.assertEqual(got, {"tests/test_x.py"})
+
+
 class TestDb(BlocksCase):
 
     def test_adds_only_no_sign(self):

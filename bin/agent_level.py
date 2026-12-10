@@ -1276,6 +1276,7 @@ class Repo(object):
         self.chk = Checker(top, mb)
         self._changes, self._content, self._files = {}, {}, None
         self._manifests, self._lines, self._specs, self._aliases = None, {}, {}, None
+        self.warns, self._imports = [], {}
 
     # related-tests-breadth: a package is the nearest folder above a file that holds a real package manifest
     def manifests(self):
@@ -1293,6 +1294,15 @@ class Repo(object):
                 if got[0]:
                     d["names"].append((base, got[0]))
                 d["deps"] |= got[1]
+                for extra in extra_names(base, self.content(p) or ""):
+                    d["names"].append((base, extra))
+                if base == "pyproject.toml":    # the import names: folders with an __init__.py under the package or its src/
+                    here = os.path.dirname(p)
+                    for q in self.files():
+                        if os.path.basename(q) == "__init__.py":
+                            mod = os.path.dirname(q)
+                            if os.path.dirname(mod) in (here, (here + "/src") if here else "src"):
+                                d["names"].append((base, os.path.basename(mod)))
             self._manifests = out
         return self._manifests
 
@@ -1357,7 +1367,8 @@ class Repo(object):
         return re.compile("|".join(parts)) if parts else None
 
     def aliases(self):
-        """[(base folder, prefix, suffix, has star, targets)] of the tsconfig/jsconfig `paths` of the repo."""
+        """[(base folder, prefix, suffix, has star, targets)] of the tsconfig/jsconfig `paths` of the repo. A config that
+        cannot be read is said in self.warns (one line), never silently skipped."""
         if self._aliases is None:
             out = []
             for p in self.files():
@@ -1365,38 +1376,63 @@ class Repo(object):
                 if base not in ("tsconfig.json", "jsconfig.json") and not re.match(r"^tsconfig\..*\.json$", base):
                     continue
                 try:
-                    data = json.loads(strip_json_comments(self.content(p) or ""))
-                    co = data.get("compilerOptions")
-                    paths = co.get("paths")
-                    root = os.path.normpath(os.path.join(os.path.dirname(p), co.get("baseUrl") or "."))
-                    for pat, targets in paths.items():
-                        targets = [targets] if isinstance(targets, str) else targets
-                        pre, star, suf = pat.partition("*")
-                        out.append((root, pre, suf, bool(star), [t for t in targets if isinstance(t, str)]))
+                    data = jsonc_loads(self.content(p) or "")
                 except Exception:
+                    self.warns.append("note: %s could not be read as JSON with comments: its path aliases are not used" % p)
                     continue
+                co = data.get("compilerOptions") if isinstance(data, dict) else None
+                paths = co.get("paths") if isinstance(co, dict) else None
+                if not isinstance(paths, dict):
+                    continue
+                root = os.path.normpath(os.path.join(os.path.dirname(p), co.get("baseUrl") or "."))
+                for pat, targets in paths.items():
+                    targets = [targets] if isinstance(targets, str) else targets
+                    pre, star, suf = pat.partition("*")
+                    out.append((root, pre, suf, bool(star), [t for t in (targets or []) if isinstance(t, str)]))
             self._aliases = out
         return self._aliases
 
     def alias_paths(self, path):
-        """The repo paths (no extension) that the alias imports of a test resolve to."""
+        """The repo paths a test's import strings resolve to: a ./ or ../ path against the test's folder, a tsconfig alias
+        against its paths (each also without its extension)."""
         if path not in self._specs:
-            out, als = set(), self.aliases()
-            if als:
-                for spec in set(SPEC.findall(self.content(path) or "")):
-                    for root, pre, suf, star, targets in als:
-                        if star:
-                            if not (len(spec) >= len(pre) + len(suf) and spec.startswith(pre) and spec.endswith(suf)):
-                                continue
-                            rest = spec[len(pre):len(spec) - len(suf)]
-                        elif spec == pre:
-                            rest = ""
-                        else:
+            out, als, here = set(), self.aliases(), os.path.dirname(path)
+
+            def add(p):
+                out.add(p)
+                root, ext = os.path.splitext(p)
+                if ext in CODE_EXT + MARKUP_EXT + (".json",):
+                    out.add(root)
+            for spec in set(SPEC.findall(self.content(path) or "")):
+                if spec.startswith("."):
+                    add(os.path.normpath(os.path.join(here, spec)))
+                for root, pre, suf, star, targets in als:
+                    if star:
+                        if not (len(spec) >= len(pre) + len(suf) and spec.startswith(pre) and spec.endswith(suf)):
                             continue
-                        for t in targets:
-                            out.add(os.path.normpath(os.path.join(root, t.replace("*", rest) if star else t)))
+                        rest = spec[len(pre):len(spec) - len(suf)]
+                    elif spec == pre:
+                        rest = ""
+                    else:
+                        continue
+                    for t in targets:
+                        add(os.path.normpath(os.path.join(root, t.replace("*", rest) if star else t)))
             self._specs[path] = out
         return self._specs[path]
+
+    def imports_pkg(self, pkg, other):
+        """True when a source file of package `pkg` names package `other` by its name (an import, declared or not)."""
+        key = (pkg, other)
+        if key not in self._imports:
+            link, hit = self.link_pattern(other), False
+            if link is not None:
+                for f in self.files():
+                    if (not pkg or f.startswith(pkg + "/")) and ext_of(f) in CODE_EXT + MARKUP_EXT \
+                            and self.package_of(f) == pkg and link.search(self.content(f) or ""):
+                        hit = True
+                        break
+            self._imports[key] = hit
+        return self._imports[key]
 
     def import_lines(self, path):
         """The lines of the file that belong to an import statement, a multi-line one up to its closing ) or }."""
@@ -1812,9 +1848,58 @@ def norm_name(name):
     return re.sub(r"[-_.]", "_", name.lower())
 
 
-def strip_json_comments(text):
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return re.sub(r"^\s*//.*$", "", text, flags=re.M)
+def jsonc_loads(text):
+    """JSON with comments and trailing commas, as tsc reads a tsconfig: comments only outside strings."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            k = i + 1
+            while k < n and text[k] != '"':
+                k += 2 if text[k] == "\\" else 1
+            out.append(text[i:k + 1])
+            i = k + 1
+        elif c == "/" and text[i + 1:i + 2] == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c == "/" and text[i + 1:i + 2] == "*":
+            k = text.find("*/", i + 2)
+            i = n if k < 0 else k + 2
+        elif c in "}]":
+            while out and not out[-1].strip():
+                out.pop()
+            if out and out[-1] == ",":
+                out.pop()
+            out.append(c)
+            i += 1
+        else:
+            out.append(c)
+            i += 1
+    return json.loads("".join(out))
+
+
+def extra_names(base, text):
+    """More names a manifest's package is imported by: a Cargo [lib] name, poetry and setuptools packages."""
+    if base not in ("pyproject.toml", "Cargo.toml"):
+        return []
+    data = toml_load(text)
+    out = []
+    try:
+        if base == "Cargo.toml":
+            lib = (data or {}).get("lib") or {}
+            if isinstance(lib.get("name"), str):
+                out.append(lib["name"])
+        else:
+            tool = (data or {}).get("tool") or {}
+            for item in (tool.get("poetry") or {}).get("packages") or []:
+                if isinstance(item, dict) and isinstance(item.get("include"), str):
+                    out.append(item["include"].split("/")[0])
+            pk = (tool.get("setuptools") or {}).get("packages")
+            if isinstance(pk, list):
+                out += [x.split(".")[0] for x in pk if isinstance(x, str)]
+    except Exception:
+        pass
+    return out
 
 
 def toml_load(text):
@@ -1901,8 +1986,11 @@ def quoted_ref(stem):
 def references(repo, test, stem, import_re, quoted):
     """True when the test imports, mocks or quotes the stem (alias imports included: the path ends in the stem)."""
     body = repo.content(test) or ""
-    if quoted.search(body) or re.search(r"(?:\\n|\b)(?:import|from)\s+(?:[\w.]*\.)?" + re.escape(stem) + r"(?![\w-])", body):
-        return True     # (the second form is an import line written inside a string, as a test of a script does)
+    inline = re.compile(r"(?:\\n|\b)(?:import|from)\s+(?:[\w.]*\.)?" + re.escape(stem) + r"(?![\w-])")
+    if quoted.search(body) or inline.search(body):
+        code = body_without_comments(repo, test)    # (a path or name in a comment is no link)
+        if quoted.search(code) or inline.search(code):
+            return True     # (the inline form is an import line written inside a string, as a test of a script does)
     return any(import_re.search(l) for l in repo.import_lines(test))
 
 
@@ -1958,25 +2046,35 @@ def related_tests(repo, changed, kinds):
         fulls = [needle(path), needle(noext)] + ([needle(os.path.dirname(path))] if estem != stem else [])
         resolved = set([noext, path] + ([os.path.dirname(path)] if estem != stem else []))
         file_name = needle(name)
+        file_read = re.compile("[\"'`/]" + re.escape(name) + "[\"'`]")    # a quoted file name: read by a test (fs)
         bare = needle(estem) if len(estem) >= 4 and not generic else None
-        quoted = quoted_ref(estem)
-        import_re = re.compile("(?<![A-Za-z0-9_-])" + re.escape(estem) + "(?![A-Za-z0-9_-])")
+        folder = [estem] + ([estem + "/" + stem] if estem != stem else [])
+
+        def pats(names):
+            return [(x, quoted_ref(x), re.compile("(?<![A-Za-z0-9_-])" + re.escape(x) + "(?![A-Za-z0-9_-])")) for x in names]
+        pats_any, pats_near = pats(folder), pats(folder + ([stem] if estem != stem else []))
         link = repo.link_pattern(pkg)
         for t in tests:
             body = repo.content(t) or ""
-            if any(f.search(body) for f in fulls) or resolved & repo.alias_paths(t):
+            if resolved & repo.alias_paths(t):
+                found.add(t)
+                continue
+            if any(f.search(body) for f in fulls) and any(f.search(body_without_comments(repo, t)) for f in fulls):
+                found.add(t)    # (a path named only in a comment is no link)
+                continue
+            if name in body and file_read.search(body_without_comments(repo, t)):
                 found.add(t)
                 continue
             tpkg = repo.package_of(t)
-            if not repo.near(tpkg, pkg):
-                # a package apart: a test that names this package by its marker's form (declared as a dependency or not)
-                if link is not None and link.search(body):
-                    found.add(t)
-                continue
-            if (not generic and file_name.search(body)) or references(repo, t, estem, import_re, quoted) \
-                    or (tpkg == pkg and any(s in body for s in strings)):
+            if tpkg != pkg and link is not None and link.search(body):
                 found.add(t)
-            elif bare is not None and beside(t, path) and bare.search(body):
+            elif repo.near(tpkg, pkg):
+                if (not generic and file_name.search(body)) or any(s in body for s in strings) \
+                        or any(references(repo, t, x, wre, q) for x, q, wre in pats_near):
+                    found.add(t)
+                elif bare is not None and beside(t, path) and bare.search(body):
+                    found.add(t)
+            elif not generic and any(references(repo, t, x, wre, q) for x, q, wre in pats_any):
                 found.add(t)
     found |= quiz_pins(repo, changed, tests)
     return sorted(found)
@@ -1993,7 +2091,7 @@ def guards_of(repo, listed, changed, kinds):
     out = []
     for g in listed:
         gp = repo.package_of(g)
-        if gp == "" or any(repo.near(gp, c) or repo.depends_deep(gp, c) for c in pkgs if c):
+        if gp == "" or any(repo.near(gp, c) or repo.depends_deep(gp, c) or repo.imports_pkg(gp, c) for c in pkgs if c):
             out.append(g)
     return out
 
@@ -2338,6 +2436,7 @@ def run(argv):
         else:
             triggered["RELATED TESTS"] = "none found | run: -"
         groups = groups_for(repo, changed, kinds)
+        notes.extend(repo.warns)
 
     guard = []
     if of("code", "style", "text", "rule"):
