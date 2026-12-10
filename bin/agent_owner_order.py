@@ -412,7 +412,7 @@ def question_stands(question, before):
     return canonical_match(question, before) is not None
 
 
-LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：]")
+LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：](?![0-9])")
 LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９])")
 
 
@@ -494,7 +494,7 @@ def question_units(lines, q):
                 yield i, 0, j, len(lines[j][0])
 
 
-def numbered_verdict(prompt, snip, quote, question, before, records=None):
+def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps=None):
     """The numbered path of a short answer (owner 2026-12-01; position rule owner-order-numbered). -> None when it does
     not apply (no QUESTION, or QUOTE does not start with N then . ) : 、 or their fullwidth forms). Else
     (state, N, why, canonical): "notline" (a longer prompt in which the quote is no whole numbered line, or another
@@ -515,15 +515,18 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None):
         starts = [LEADING_NUMBER.match(l) for l in lines]
         if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
             return "fail", n, "another line of the prompt also starts with %d" % n, None
-    for text in reversed(records or ()):     # the newest assistant message in which the question stands is "before"
-        got = message_layout(text)
-        if any(True for _ in question_units(got[0], plain(question))):
-            before = text
+    # the decide message: the newest assistant record that holds ANY counting numbered item; no fallback to older ones
+    texts = list(records) if records else [before]
+    decide = len(texts) - 1
+    for k in range(len(texts) - 1, -1, -1):
+        if any(is_asked(it[1]) for it in message_layout(texts[k])[1]):
+            decide = k
             break
-    lines, items, owners = message_layout(before)
+    q = plain(question)
+    lines, items, owners = message_layout(texts[decide])
     where = []
     seen = False
-    for i, a, j, b in question_units(lines, plain(question)):
+    for i, a, j, b in question_units(lines, q):
         seen = True
         found = set()
         for l in range(i, j + 1):
@@ -533,7 +536,16 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None):
         if len(found) == 1 and None not in found:
             where.append(found.pop())
     if not seen:
-        return "absent", n, "the question is not in the assistant message before it", None
+        if canonical_match(question, texts[decide]) is not None:
+            return "fail", n, "the question stands inside fenced code", None
+        if canonical_match(question, "\n".join(texts)) is None:
+            return "absent", n, "the question is not in the assistant message before it", None
+        if not any(it[0] == n for it in items):
+            return "fail", n, 'the newest question list has no "%d." question' % n, None
+        at = ""
+        if stamps and len(stamps) == len(texts) and stamps[decide] is not None:
+            at = " at " + minute_of(stamps[decide])
+        return "fail", n, "a newer numbered question list stands in the assistant message" + at, None
     asked = [k for k, it in enumerate(items) if it[0] == n and is_asked(it[1])]
     mine = [k for k in where if items[k][0] == n]
     if mine:
@@ -553,9 +565,9 @@ def numbered_line_answer(prompt, quote, question, before):
     return bool(got) and got[0] == "ok"
 
 
-def numbered_claim(prompt, snip, quote, question, before, kind, records):
+def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=None):
     """-> (kind, cause or None, claim) for an owner hit on the numbered path; claim = (canonical text, item id) or None."""
-    got = numbered_verdict(prompt, snip, quote, question, before, records)
+    got = numbered_verdict(prompt, snip, quote, question, before, records, stamps)
     if got is None:
         return kind, None, None
     state, n, why, canon = got
@@ -592,7 +604,7 @@ def search(repo, quote, hours, whole=False, question=None):
             fh = open(path, "r", encoding="utf-8", errors="replace")
         except OSError:
             continue
-        pending = []
+        pending, pending_t = [], []
         with fh:
             for raw in fh:
                 try:
@@ -609,13 +621,14 @@ def search(repo, quote, hours, whole=False, question=None):
                 else:
                     text, results, has_result = content_parts(obj.get("message"))
                 before = ""
-                records = []
+                records, stamps = [], []
                 args = None if queued is not None else command_args(obj, has_result, text)
                 if obj.get("type") == "assistant":
                     pending.append(text)
+                    pending_t.append(parse_ts(obj.get("timestamp") or ""))
                 elif queued is not None or args is not None or base_kind(obj, has_result) is None:
                     before = "\n".join(pending)
-                    records, pending = pending, []
+                    records, stamps, pending, pending_t = pending, pending_t, [], []
                 epoch = parse_ts(obj.get("timestamp") or "")
                 if epoch is None or epoch > now + 60:
                     continue
@@ -646,7 +659,7 @@ def search(repo, quote, hours, whole=False, question=None):
                 claim = None
                 if kind == "owner" and whole:
                     if question is not None and LINE_NUMBER.match(quote):
-                        kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records)
+                        kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
                     elif snip_text != quote:
                         kind = "longer"
                 if kind == "longer" and cause:
@@ -861,7 +874,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
     """Sort every record of Leader's transcript that holds QUOTE into ACC (owner_in by minute, owner_old,
     others, unasked, orca). -> (non-blank lines, lines that are JSON objects)."""
     owner_in, owner_old, others, unasked, orca = acc
-    pending = []
+    pending, pending_t = [], []
     seen = objects = 0
     for raw in fh:
         if not raw.strip():
@@ -879,12 +892,13 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
         text, results, has_result = content_parts(obj.get("message"))
         kind = leader_kind(obj, has_result)
         before = ""
-        records = []
+        records, stamps = [], []
         if obj.get("type") == "assistant":
             pending.append(text)
+            pending_t.append(parse_ts(obj.get("timestamp") or ""))
         elif kind is None:
             before = "\n".join(pending)
-            records, pending = pending, []
+            records, stamps, pending, pending_t = pending, pending_t, [], []
         epoch = parse_ts(obj.get("timestamp") or "")
         if epoch is None or epoch > now + 60:
             continue
@@ -925,7 +939,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
         claim = None
         if kind == "owner" and whole:
             if question is not None and LINE_NUMBER.match(quote):
-                kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records)
+                kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)
             elif cut_norm != quote:
                 kind = "longer"
         if kind == "longer" and cause:

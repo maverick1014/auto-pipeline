@@ -424,6 +424,24 @@ class TestNumberedLine(LeaderCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("item: 2", r.stdout)
 
+    def test_an_older_question_and_the_newest_list(self):
+        dt = ago(30)
+        self.write([assistant("1. Resend to b? **Recommendation:** yes", ago(50)),
+                    assistant("To decide:\n1. Open a task? **Recommendation:** yes.", ago(40)),
+                    assistant("", ago(35)), leader("1. ok", dt)])
+        r = self.verify("1. ok", minute(dt), None, "--question", "1. Resend to b? **Recommendation:** yes")
+        self.assertRefused(r, "\"1. ok\" is numbered line 1 of the owner prompt at")
+        self.assertIn("a newer numbered question list stands in the assistant message at", r.stdout)
+        r = self.verify("1. ok", minute(dt), None, "--question", "1. Open a task? **Recommendation:** yes.", "--with-id", "1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("item: 1", r.stdout)
+
+    def test_a_time_is_a_plain_short_answer(self):
+        dt = ago(30)
+        self.write([assistant("Which time?", ago(31)), leader("10:30", dt)])
+        r = self.verify("10:30", minute(dt), None, "--question", "Which time?")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_fenced_lines_give_no_claim(self):
         asked = "Steps:\n```\n3. Publish b? Recommendation: yes\n```\n2. Publish d? Recommendation: yes"
         dt = ago(30)

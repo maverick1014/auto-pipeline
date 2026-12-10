@@ -1608,6 +1608,58 @@ class TestNumberedPosition(OwnerOrderCase):
             r = self.verify("1. ok", "--question", question, "--with-id", "1")
             self.assertVerified(r, path, dt)
             self.assertIn("item: 1", r.stdout)
+        r = self.verify("1. ok", "--question", "1. Resend to branch b? **Recommendation:** yes")
+        self.assertReason(r, "a newer numbered question list stands in the assistant message at")
+
+    def test_an_older_different_question_does_not_bind(self):
+        dt = ago(5)
+        self.write([assistant("1. Resend to branch b? **Recommendation:** yes", ago(30)),
+                    assistant("To decide:\n1. Open a small task? **Recommendation:** yes.", ago(20)),
+                    assistant("", ago(10)), owner("1. ok", dt)])
+        r = self.verify("1. ok", "--question", "1. Resend to branch b? **Recommendation:** yes")
+        line = self.assertReason(r, "numbered line 1 of the owner prompt at", "a newer numbered question list stands in the assistant message at")
+        r = self.verify("1. ok", "--question", "1. Open a small task? **Recommendation:** yes.", "--with-id", "1")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("item: 1", r.stdout)
+
+    def test_the_newest_list_without_item_2_refuses_2(self):
+        self.write([assistant("2. Publish a? **Recommendation:** yes", ago(30)),
+                    assistant("1. Publish b? **Recommendation:** yes", ago(20)), owner("2. ok", ago(5))])
+        r = self.verify("2. ok", "--question", "2. Publish a? **Recommendation:** yes")
+        self.assertReason(r, 'the newest question list has no "2." question')
+
+    def test_the_decide_section_in_an_older_record_still_binds_when_the_newer_has_no_counting_item(self):
+        dt = ago(5)
+        path = self.write([assistant("To decide:\n1. Publish a? **Recommendation:** yes", ago(30)),
+                           assistant("Progress: 3 items merged. See 2. below for details.", ago(20)), owner("1. ok", dt)])
+        self.assertVerified(self.verify("1. ok", "--question", "1. Publish a? **Recommendation:** yes"), path, dt)
+
+    def test_explanation_and_decide_in_separate_records_verify(self):
+        dt = ago(5)
+        path = self.write([assistant(TestNumberedQuestionAmongLists.EXPL, ago(30)),
+                           assistant(TestNumberedQuestionAmongLists.DECIDE, ago(20)), owner("2. ok", dt)])
+        self.assertVerified(self.verify("2. ok", "--question", TestNumberedQuestionAmongLists.Q2), path, dt)
+        r = self.verify("2. ok", "--question", "2. **Public port**: must be 8080.")
+        self.assertReason(r, "numbered line 2 of the owner prompt at")
+
+    def test_a_question_inside_fenced_code_is_refused_with_its_cause(self):
+        asked = "1. Real one? Recommendation: yes\n```\n2. Fenced one? Recommendation: yes\n```"
+        r = self.claims(asked, "2. Fenced one? Recommendation: yes")
+        self.assertReason(r, "the question stands inside fenced code")
+
+    def test_a_time_or_a_decimal_is_a_plain_short_answer(self):
+        for prompt in ("10:30", "1.5x is fine"):
+            with self.subTest(prompt=prompt):
+                dt = ago(5)
+                path = self.write([assistant("1. Which time? Recommendation: 10:30", ago(6)), owner(prompt, dt)])
+                self.assertVerified(self.verify(prompt, "--question", "1. Which time? Recommendation: 10:30"), path, dt)
+
+    def test_a_number_with_no_space_or_a_wide_separator_stays_numbered(self):
+        asked = "1. Rename it? Recommendation: yes\n2. Publish it? Recommendation: yes"
+        for quote in ("2.ok", "2\u3001 ok"):
+            with self.subTest(quote=quote):
+                r = self.claims(asked, "1. Rename it? Recommendation: yes", quote, quote)
+                self.assertReason(r, "numbered line 2 of the owner prompt at", "item 1, not 2")
 
     def test_a_sentence_after_its_number_token_counts(self):
         asked = "1. Rename the report? A. yes B. no\n2. Skip DATA CHECK for t? Recommendation: yes"
