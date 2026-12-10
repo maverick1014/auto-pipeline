@@ -164,6 +164,80 @@ class TestSummary(FilesCase):
                 self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
 
 
+class TestPrintedIds(FilesCase):
+    """Fix order 1: ids and all refer only to the rows printed by the last run."""
+
+    def plant(self):
+        self.write("notes.md")
+        self.write("a/x.md")
+        self.write("b/z.md")
+        for i in range(51):
+            self.write("big/f%03d.md" % i)
+        self.commit_all()
+
+    def test_1_group_then_yes_all_touches_nothing_outside_the_group(self):
+        """--group big, --yes all: a/x.md, b/z.md, notes.md stay; the 51 printed rows go."""
+        self.plant()
+        self.assertOk(self.files("--group", "big"))
+        self.assertOk(self.yes("all"))
+        for rel in ("a/x.md", "b/z.md", "notes.md"):
+            self.assertTrue(os.path.exists(self.p(rel)), rel)
+        self.assertFalse(os.path.exists(self.p("big/f000.md")))
+
+    def test_2_an_id_of_the_earlier_full_list_after_a_group_run_is_refused(self):
+        """Full run D1 = a/x.md, new a/a.md appears, --group big, --yes D1: refused, nothing removed."""
+        self.plant()
+        full = self.dry()
+        ident = self.id_of(full, "a/x.md")
+        self.write("a/a.md")
+        self.assertOk(self.files("--group", "big"))
+        res = self.yes(ident)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("%s not shown in the last list: run --files or --files --group <folder> first" % ident,
+                      res.stderr)
+        self.assertTrue(os.path.exists(self.p("a/x.md")))
+        self.assertTrue(os.path.exists(self.p("a/a.md")))
+
+    def test_3_a_hidden_id_after_a_plain_run_is_refused(self):
+        """Plain run hides big/; --yes D4 (a big row) is refused, the file stays."""
+        self.plant()
+        self.dry()
+        res = self.yes("D4")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("D4 not shown in the last list", res.stderr)
+        self.assertTrue(os.path.exists(self.p("big/f000.md")))
+
+    def test_4_the_table_and_its_printed_marker_are_one_write(self):
+        """save_table writes both; a failed replace leaves the old table whole."""
+        sys.path.insert(0, BIN)
+        import agent_cleanfiles
+        from unittest import mock
+        ctx = agent_cleanfiles.Ctx(self.repo.dir, self.repo.plugin, self.gitdir, "plain")
+        row = {"id": "D1", "kind": "D", "key": "a.md"}
+        agent_cleanfiles.save_table(ctx, [row], ["D1"])
+        path = os.path.join(self.gitdir, "agent-cleanup-files.last")
+        with open(path) as fh:
+            old = fh.read()
+        self.assertIn("# printed D1", old)
+        with mock.patch("os.replace", side_effect=OSError("boom")):
+            with self.assertRaises(agent_cleanfiles.Fail):
+                agent_cleanfiles.save_table(ctx, [dict(row, id="D2", key="b.md")], ["D2"])
+        with open(path) as fh:
+            self.assertEqual(fh.read(), old)
+
+    def test_5_the_footer_says_what_all_and_ids_mean(self):
+        """One line: ids and all refer only to the rows printed by this run."""
+        self.plant()
+        self.assertIn("ids and all refer only to the rows printed by this run", self.dry())
+
+    def test_6_a_leading_dot_slash_in_doc_folders_is_stripped(self):
+        """doc_folders=./a : a/x.md is not a row."""
+        self.plant()
+        conf(self, "doc_folders=./a\n")
+        self.commit_all()
+        self.assertNotIn("a/x.md", self.by_what(self.dry()))
+
+
 class TestProgress(FilesCase):
 
     def plant(self, n=3):

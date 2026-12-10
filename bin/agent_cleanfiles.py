@@ -60,6 +60,7 @@ STATE_STAMP = re.compile(r"^agent_state\.(\d{4}-\d\d-\d\d)-\d{6}\.txt$")
 STATE_TRIM = re.compile(r"^agent_state\.trim-(\d{4}-\d\d-\d\d)\.txt$")
 MOCK = re.compile(r"^mock/([^/]+)-mock\.html$")
 
+NOTE_IDS = "ids and all refer only to the rows printed by this run"
 DEFAULT_DAYS = 14
 FOOTER = ("To remove: agent-cleanup.sh --files --yes <ids>|all|none. "
           "Nothing is removed without --yes.")
@@ -190,6 +191,8 @@ def folder_entries(ctx):
     entries = []
     for item in value.split(","):
         item = item.strip()
+        while item.startswith("./"):
+            item = item[2:]
         if not item:
             continue
         base = item.rstrip("/")
@@ -502,9 +505,11 @@ def compute(ctx):
 # ---------------------------------------------------------------- dry run
 
 
-def save_table(ctx, rows):
+def save_table(ctx, rows, printed):
+    """The table and the ids this run printed, in one atomic write."""
     text = "# agent-cleanup-files.last %s\n" % now_text()
     text += "".join("%s\t%s\t%s\n" % (r["id"], r["kind"], r["key"]) for r in rows)
+    text += "# printed %s\n" % " ".join(printed)
     try:
         os.makedirs(ctx.gitdir, exist_ok=True)
         path = os.path.join(ctx.gitdir, SAVED)
@@ -580,21 +585,13 @@ def summary_lines(ctx, groups, hidden):
     return out
 
 
-def save_hidden(ctx, ids):
+def printed_ids(ctx):
+    """The ids the last run printed, or None for a table saved without the marker (every id counts)."""
     path = os.path.join(ctx.gitdir, SAVED)
-    try:
-        with open(path, "a", encoding="utf-8", errors="surrogateescape") as fh:
-            fh.write("# hidden %s\n" % " ".join(ids))
-    except OSError as exc:
-        raise Fail("cannot save the table: %s" % exc)
-
-
-def hidden_ids(ctx):
-    path = os.path.join(ctx.gitdir, SAVED)
-    ids = set()
+    ids = None
     for line in read_lines(path):
-        if line.startswith("# hidden "):
-            ids.update(line.split()[2:])
+        if line.startswith("# printed"):
+            ids = set(line.split()[2:])
     return ids
 
 
@@ -602,12 +599,10 @@ def dry_run(ctx, group=None):
     rows, kept, notes = compute(ctx)
     groups = groups_of(ctx, rows)
     hidden = hidden_groups(groups)
-    save_table(ctx, rows)
     hidden_rows = [r for g in hidden for r in groups[g]]
-    if hidden_rows:
-        save_hidden(ctx, [r["id"] for r in hidden_rows])
     if group is not None:
         mine = groups.get(group, [])
+        save_table(ctx, rows, [r["id"] for r in mine])
         if not mine:
             sys.stdout.write("no rows in group %s\n" % clean(group))
             return 0
@@ -615,10 +610,11 @@ def dry_run(ctx, group=None):
                "id | what | where | why | how removed"]
         out += [" | ".join([r["id"]] + [clean(r[k]) for k in ("what", "where", "why", "how")])
                 for r in mine]
-        out.append(FOOTER)
+        out += [NOTE_IDS, FOOTER]
         sys.stdout.write("\n".join(out) + "\n")
         return 0
     shown = [r for r in rows if r not in hidden_rows]
+    save_table(ctx, rows, [r["id"] for r in shown])
     out = []
     if not rows and not kept and not notes:
         out += ["=== clean-up files ===", "nothing to clean"]
@@ -641,7 +637,7 @@ def dry_run(ctx, group=None):
             out.append("%d rows in hidden groups not included (groups: %s): print one with "
                        "--group <folder>, then pick its ids" % (len(hidden_rows), ", ".join(hidden)))
         if rows:
-            out.append(FOOTER)
+            out += [NOTE_IDS, FOOTER]
     sys.stdout.write("\n".join(out) + "\n")
     return 0
 
@@ -760,14 +756,18 @@ def do_yes(ctx, value):
     if saved is None:
         return refuse("run agent-cleanup.sh --files first. Nothing changed.")
     if ids == ["ALL"]:
-        skip = hidden_ids(ctx)   # rows in hidden groups were never printed: all leaves them out
-        ids = [s[0] for s in saved if s[0] not in skip]
+        shown = printed_ids(ctx)   # all = exactly the rows the last run printed
+        ids = [s[0] for s in saved if shown is None or s[0] in shown]
     if "ALL" in ids or "NONE" in ids:
         return refuse("all and none stand alone. Nothing changed.")
     by_id = dict((s[0], s) for s in saved)
+    shown_now = printed_ids(ctx)
     for one in ids:
         if one not in by_id:
             return refuse("%s unknown. Nothing changed." % one)
+        if shown_now is not None and one not in shown_now:
+            return refuse("%s not shown in the last list: run --files or --files --group <folder> "
+                          "first. Nothing changed." % one)
     what = operation_in_progress(ctx)
     if what:
         return refuse("a %s is in progress in the repo. Nothing changed." % what)
