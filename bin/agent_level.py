@@ -1661,7 +1661,7 @@ class Repo(object):
 # ------------------------------------------------------------------ DIFF SCAN
 
 TEST_DIRS = ("tests", "test", "__tests__", "spec", "e2e")
-TEST_NAME = re.compile(r"^(test_.*|.*_test\..*|.*\.test\..*|.*\.spec\..*|.*Tests?\.[A-Za-z]+|.*_spec\..*|.*-spec\..*|.*\.(?:e2e|it)\..*)$")
+TEST_NAME = re.compile(r"^(test_.*|.*_test\..*|.*\.test\..*|.*\.spec\..*|.*Tests?\.[A-Za-z]+|.*_spec\..*|.*\.[A-Za-z0-9]+-spec\.[^.]+|.*\.e2e\.[^.]+)$")
 SKIP_MARKS = ("unittest.skip", "skipTest(", "pytest.mark.skip", "xit(", "it.skip(", "describe.skip(",
               "test.skip(", "xdescribe(", "@Disabled")
 SKIP_TRUE = re.compile(r"\bskip:\s*true\b")

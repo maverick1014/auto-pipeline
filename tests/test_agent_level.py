@@ -1635,6 +1635,34 @@ class TestRelatedBreadthFix4(TestRelatedBreadthFix3):
         self.assertEqual(got, {"apps/plus-api/test/integration/pay.integration-spec.ts"})
 
 
+class TestRelatedBreadthFix5(TestRelatedBreadthFix3):
+    """Fix order 5: only x.<word>-spec.ext and x.e2e.ext are extra test names; labels.it.ts, openapi-spec.ts and
+    vitest.e2e.config.ts stay source files."""
+
+    def test_t1_an_italian_locale_module_is_a_source_file(self):
+        got = self.plan({"apps/plus/lib/i18n/labels.it.ts": "export default { save: 'Salva' }\n",
+                         "apps/plus/app/labels.test.ts": "import it from '@/lib/i18n/labels.it'\n"},
+                        {"apps/plus/lib/i18n/labels.it.ts": "export default { save: 'Salvare' }\n"})
+        self.assertEqual(got, {"apps/plus/app/labels.test.ts"})
+
+    def test_t2_an_openapi_spec_source_is_a_source_file(self):
+        got = self.plan({"apps/plus-api/src/docs/openapi-spec.ts": "export const doc = { openapi: '3.0.0' }\n",
+                         "apps/plus-api/src/docs/docs.spec.ts": "import { doc } from './openapi-spec'\n"},
+                        {"apps/plus-api/src/docs/openapi-spec.ts": "export const doc = { openapi: '3.1.0' }\n"})
+        self.assertEqual(got, {"apps/plus-api/src/docs/docs.spec.ts"})
+
+    def test_t3_an_e2e_config_file_is_no_test(self):
+        got = self.plan({"apps/plus/vitest.e2e.config.ts": "export default { test: { include: ['e2e/**'] } }\n",
+                         "apps/plus/e2e/a.spec.ts": "it('a', () => {})\n"},
+                        {"apps/plus/vitest.e2e.config.ts": "export default { test: { include: ['e2e/**/*.ts'] } }\n"})
+        self.assertNotIn("apps/plus/vitest.e2e.config.ts", got)
+
+    def test_t4_a_changed_integration_spec_stays_a_test(self):
+        got = self.plan({"apps/plus-api/test/integration/a.integration-spec.ts": "it('a', () => {})\n"},
+                        {"apps/plus-api/test/integration/a.integration-spec.ts": "it('a2', () => {})\n"})
+        self.assertEqual(got, {"apps/plus-api/test/integration/a.integration-spec.ts"})
+
+
 class TestDb(BlocksCase):
 
     def test_adds_only_no_sign(self):
