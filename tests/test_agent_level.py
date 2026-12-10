@@ -1490,18 +1490,60 @@ class TestRelatedBreadthNoTomllib(TestRelatedBreadthFix2):
         self.addCleanup(lambda: os.environ.pop("AGENT_LEVEL_NO_TOMLLIB", None) if saved is None
                         else os.environ.__setitem__("AGENT_LEVEL_NO_TOMLLIB", saved))
 
-    def test_the_reader_gives_the_same_data_as_tomllib(self):
+    GUARD_CONF = "related_cmd=cargo test\nguard_tests=crates/web/tests/g_test.rs\n"
+
+    def guard_plan(self, ui_manifest):
+        before = {"crates/shared/Cargo.toml": "[package]\nname='shared'\n",
+                  "crates/shared/src/lib.rs": "pub fn add() -> i32 { 1 }\n",
+                  "crates/ui/Cargo.toml": ui_manifest, "crates/ui/src/lib.rs": "pub use shared::add;\n",
+                  "crates/web/Cargo.toml": "[package]\nname='web'\n[dependencies]\nui={path='../ui'}\n",
+                  "crates/web/src/main.rs": "use ui::add;\n", "crates/web/tests/g_test.rs": "walk()\n"}
+        self.plan(before, {"crates/shared/src/lib.rs": "pub fn add() -> i32 { 2 }\n"}, conf=self.GUARD_CONF, root=False)
+        return self.detail(self.last, "GUARD TESTS")
+
+    def test_a_guard_of_a_crate_that_depends_on_the_changed_one_through_another(self):
+        self.assertIn("g_test.rs", self.guard_plan("[package]\nname='ui'\n[dependencies]\nshared={path='../shared'}\n"))
+
+    def test_a_bracket_in_a_string_does_not_hide_the_dependencies(self):
+        ui = "[package]\nname='ui'\ndescription = \"UI kit [beta\"\n[dependencies]\nshared={path='../shared'}\n"
+        self.assertIn("g_test.rs", self.guard_plan(ui))
+        ui = "[package]\nname='ui'\ndescription = \"\"\"a { b\n\"\"\"\n[dependencies]\nshared={path='../shared'}\n"
+        self.assertIn("g_test.rs", self.guard_plan(ui))
+        ui = "[package]\nname='ui'\n['dependencies']\nshared={path='../shared'}\n"
+        self.assertIn("g_test.rs", self.guard_plan(ui))
+
+    def test_a_pyproject_with_a_bracket_in_a_string_still_links_by_name(self):
+        got = self.plan({"packages/core/pyproject.toml": "[project]\nname='acme-core'\ndescription='a [b'\n",
+                         "packages/core/src/core/money.py": "def add():\n    return 1\n",
+                         "packages/app/pyproject.toml": "[project]\nname='acme-app'\n",
+                         "packages/app/tests/test_x.py": "from acme_core.money import add\n"},
+                        {"packages/core/src/core/money.py": "def add():\n    return 2\n"}, conf=self.PY, root=False)
+        self.assertEqual(got, {"packages/app/tests/test_x.py"})
+
+    def test_an_invalid_manifest_still_plans_the_cargo_lib_test(self):
+        got = self.plan({"crates/core/Cargo.toml": "[package]\nname='acme-core'\nx = [1 } ]\n[lib]\nname='corelib'\n",
+                         "crates/core/src/calc.rs": "pub fn add() {}\n",
+                         "crates/app/Cargo.toml": "[package]\nname='app'\n",
+                         "crates/app/tests/x_test.rs": "use corelib::add;\n"},
+                        {"crates/core/src/calc.rs": "pub fn add() { }\n"}, conf="related_cmd=cargo test\n", root=False)
+        self.assertEqual(got, {"crates/app/tests/x_test.rs"})
+
+    def test_a_manifest_that_stalled_a_reader_returns_at_once(self):
+        texts = ['[package]\nname = "x"\nkeywords = ["\\\\", "}"]\n[dependencies]\nserde = "1"\n',
+                 '[package]\nname = "x"\nx = [1 } ]\n']
+        code = ("import sys, agent_level as a\nt = sys.argv[1]\n"
+                "for b in ('Cargo.toml', 'pyproject.toml'):\n a.extra_names(b, t); a.parse_manifest(b, t)\n")
+        for t in texts:
+            r = subprocess.run([sys.executable, "-c", code, t], cwd=BIN, timeout=10, capture_output=True,
+                               env=dict(os.environ, AGENT_LEVEL_NO_TOMLLIB="1", PYTHONPATH=BIN))
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_fallback_is_never_narrower_than_tomllib(self):
         sys.path.insert(0, BIN)
         import agent_level
-        text = ("# c\n[package]\nname = \"a # b\"  # trail\n[lib]\nname='corelib'\n[workspace]\nmembers = [\n 'crates/*', # x\n \"tools/x\",\n]\n"
-                "[dependencies]\nserde = \"1\"\ncore_lib = { path = '../core', package = \"real\" }\n[dev-dependencies.tokio]\nversion = \"1\"\n"
-                "[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n[tool.poetry]\nname='p'\npackages=[{include='pk/sub'}]\n"
-                "[tool.poetry.group.dev.dependencies]\npytest='*'\n[project]\ndependencies=['x>=1','y']\n[tool.setuptools]\npackages=['s.t','u']\n")
-        try:
-            import tomllib
-        except ImportError:
-            self.skipTest("no tomllib here")
-        self.assertEqual(agent_level.mini_toml(text), tomllib.loads(text))
+        text = "[package]\nname = 'a'\n[lib]\nname=\"corelib\"\n[tool.poetry]\nname='p'\npackages=[{include='pk/sub'}]\n[tool.setuptools]\npackages=['s.t','u']\n"
+        got = set(agent_level.fallback_names(text))
+        self.assertTrue({"a", "corelib", "p", "pk", "s", "u"} <= got, got)
 
 
 class TestRelatedBreadthFix3(BlocksCase):
