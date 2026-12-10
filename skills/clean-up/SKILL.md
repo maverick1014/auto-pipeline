@@ -11,13 +11,13 @@ Words to the human: the Language setting. Ids and commands stay as printed.
 ## Step 1: the table (changes nothing)
 
 1. Run `${CLAUDE_PLUGIN_ROOT}/bin/agent-cleanup.sh --files`.
-2. Show the table as printed: every row, the kept rows and the notes. Never cut a row.
+2. Show the output as printed: the summary per top folder first, then every row, the kept rows and the notes. Never cut a row. A group over 50 rows is only summarised: print it with `${CLAUDE_PLUGIN_ROOT}/bin/agent-cleanup.sh --files --group <folder>` and show that.
 3. `nothing to clean` → say so, stop.
 4. Then the decide section: remove which rows? all, some ids, or none. Say what each kind is (D doc, S state copy or monitor file, M mock, I idea line, T todo line, W worktree line), what goes with no copy (S untracked) and what is kept (files in git history, lines in a backup). End with your recommendation and why.
 
 ## Step 2: remove (only after the human's answer)
 
-1. Run `${CLAUDE_PLUGIN_ROOT}/bin/agent-cleanup.sh --files --yes <ids>`, or `--yes all`, or `--yes none`. Ids as printed, comma separated.
+1. Run `${CLAUDE_PLUGIN_ROOT}/bin/agent-cleanup.sh --files --yes <ids>`, or `--yes all`, or `--yes none`. Ids as printed, comma separated. `all` and the ids mean only the rows printed by the last run (a `--group` run prints that group alone): an id not shown there is refused, so pick ids and `all` from the last output only.
 2. A line starting `REFUSED` (the table changed, or a merge is in progress) → nothing changed. Run step 1 again, show the new table, ask again.
 3. A line starting `FAILED at` → show it as printed, with the ids removed before it. Do not retry by yourself.
 4. Never run `--yes` without the human's answer in this session, and never from an earlier table.

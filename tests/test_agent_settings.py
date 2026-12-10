@@ -987,6 +987,7 @@ CONSTANTS = {
     # estimate-clock rule 4: suspect rows (no wait over 480m; 3+ rows of one repo and date, 60m+, within 3m)
     "estimate_suspect_work_min": 480, "estimate_shared_rows": 3, "estimate_shared_work_min": 60,
     "estimate_shared_gap_min": 3,
+    "cleanup_group_rows": 50, "cleanup_progress_files": 500, "cleanup_progress_s": 10,   # cleanup-doc-folders
 }
 
 
