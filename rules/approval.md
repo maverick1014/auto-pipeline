@@ -6,6 +6,7 @@ R8 (owner approval)
 - The deciding agent reads his words; no fixed sentence, no word list
 - The tool only checks the quote is a prompt he typed and stores it with what the main manager read: `--owner-quote "<his words>" --means "<the action>"`; add `--question "<the question>"` when he answered one
   - A slash command he typed (`/goal <words>`): only its words count; text in a system reminder or another tag block of a prompt never counts
+  - A local slash command that leaves the conversation as it is (`/reload-plugins`, `/model`, `/status`, a short fixed list) is no prompt and does not end the question window; any other (`/clear`, `/compact`, `/rewind`, an unknown one) does
 - A quote under 20 characters ("1A", "ok") counts only as his whole prompt, with the question it answered
 - One prompt, one action; one exception (owner "1a", 2026-12-01): when the question names both DATA CHECK and OWNER SIGN, that one prompt covers exactly the DATA CHECK removal and the OWNER SIGN pass of the same task, in either order; nothing else
 - The gate and promote print the stored pair as OWNER WORDS lines; the report to him repeats them
