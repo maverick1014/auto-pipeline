@@ -1829,6 +1829,49 @@ def db_sign(repo, path, status):
     return None
 
 
+def delta_sign_hits(cwd, since, head="HEAD"):
+    """(files changed since..head, [(sign block, [paths])]). A delta file is a hit when it is of a sign kind by NAME or
+    PLACE, whatever the delta's own content (owner 2026-12-10: a later touch of a signed file means a new sign): a migration
+    or schema file, a data_scripts match, a dependency or lock file, package.json, CI or test_config, and a file in a task
+    folder whose whole content at `since` or at `head` writes data. Deleting one is a hit. Raises Stop on a git error."""
+    proc = git(cwd, "rev-parse", "--show-toplevel", check=False)
+    if proc.returncode != 0:
+        raise Stop("not in a git repo: %s" % cwd)
+    top = text_of(proc.stdout).strip()
+    for ref in (since, head):
+        if git(top, "rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False).returncode != 0:
+            raise Stop("git does not know the ref: %s" % ref)
+    conf, _ = agent_conf.repo_conf(main_root(top))
+    proc = git(top, "diff", "--no-renames", "--name-only", "-z", since, head, check=False)
+    if proc.returncode != 0:
+        raise Stop("git diff failed")
+    files = sorted(set(text_of(x) for x in proc.stdout.split(b"\0") if x))
+    repo = Repo(top, since, conf)
+    tests, datas = repo.globs("test_config"), repo.globs("data_scripts")
+
+    def writes_data(path):
+        for ref in (since, head):
+            out = git(top, "show", "%s:%s" % (ref, path), check=False)
+            if out.returncode == 0 and b"\0" not in out.stdout[:4096]:
+                body = text_of(out.stdout)
+                if DATA_WRITE.search(body) or ORM_WRITE.search(body):
+                    return True
+        return False
+    hit = {"DB CHECK": [], "DATA CHECK": [], "MODULE TESTS": []}
+    for path in files:
+        name, ext = os.path.basename(path), ext_of(path)
+        built = builtin_kind(path)
+        if name == "package.json" or (built and built[0] in ("deps", "migration", "schema")):
+            hit["MODULE TESTS" if name == "package.json" or built[0] == "deps" else "DB CHECK"].append(path)
+        elif first_glob(tests, path) is not None or is_ci(path):
+            hit["MODULE TESTS"].append(path)
+        elif first_glob(datas, path) is not None:
+            hit["DATA CHECK"].append(path)
+        elif ext not in TEXT_EXT and ext not in ASSET_EXT and in_task_folder(path) and writes_data(path):
+            hit["DATA CHECK"].append(path)
+    return len(files), [(k, hit[k]) for k in ("DB CHECK", "DATA CHECK", "MODULE TESTS") if hit[k]]
+
+
 # ------------------------------------------------------------------ main
 
 USAGE = 'usage: agent-level.sh check --base <ref> [--scope "<globs>"] [--json] [--declared <x>]'

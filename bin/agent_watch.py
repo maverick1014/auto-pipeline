@@ -14,12 +14,16 @@ have passed since <git dir>/agent_housekeep.last.
 The functions that find a task's targets and panes (read_targets, locate, resolve_tm, resolve_shell,
 orca) are plain module functions on a Ctx, so another command (tell) can reuse them.
 
+--max (watch-owner-wait): idle sweeps (no watched task, every open todo line has an open owner wait: question, review,
+mock or hold) do not count; they end the watch only at the constant watch_idle_cap_hours (24 h in sweeps; env
+AGENT_WATCH_IDLE_CAP_SWEEPS overrides, for tests). A signal, stall, lost or room exits at once as always.
 Env: AGENT_WATCH_INTERVAL_S  seconds between sweeps, wins over --interval-min.
 """
 
 import datetime
 import fcntl
 import json
+import math
 import os
 import re
 import shlex
@@ -1275,12 +1279,14 @@ class Engine:
         self.write_status()
         self.owns = True
         n = 0
+        idle_n, first, cap = 0, True, self.idle_cap()
         next_at = time.time() + self.iv
         while True:
-            if not (urgent and n == 0):
+            if not (urgent and first):
                 time.sleep(max(0.0, next_at - time.time()))      # R8: a fixed cadence
             next_at = max(next_at + self.iv, time.time())
             n += 1
+            first = False
             if self.follow:
                 why = self.follow_ends()
                 if why:
@@ -1291,9 +1297,51 @@ class Engine:
             if events and not self.follow:
                 self.start_follower()
                 return 0
+            if self.idle_sweep():
+                # watch-owner-wait: only the owner's waits are open: this sweep does not count toward --max,
+                # the idle cap (watch_idle_cap_hours) does
+                n -= 1
+                idle_n += 1
+                if idle_n >= cap:
+                    out("WATCH MAX all")
+                    return 0
+                continue
+            idle_n = 0
             if n >= self.max:
                 out("WATCH MAX all")
                 return 0
+
+    def idle_cap(self):
+        """Idle sweeps that end the watch: watch_idle_cap_hours in sweeps (AGENT_WATCH_IDLE_CAP_SWEEPS: tests)."""
+        try:
+            env = int(os.environ.get("AGENT_WATCH_IDLE_CAP_SWEEPS") or 0)
+        except ValueError:
+            env = 0
+        if env > 0:
+            return env
+        import agent_conf
+        hours = agent_conf.CONSTANTS["watch_idle_cap_hours"]
+        return max(1, int(math.ceil(hours * 60 / max(1, self.interval_min))))
+
+    def idle_sweep(self):
+        """True when no task is watched and every open todo line has an open owner wait
+        (waiting question|review|mock|hold since ...); a queue wait, a line with no wait or no line: False."""
+        if any(t.watched for t in self.tasks.values()):
+            return False
+        opened = 0
+        for line in read_lines(self.ctx.file("agent_todo.txt")):
+            parts = line.split(" | ")
+            if not parts[0].strip() or parts[0].strip().startswith("#"):
+                continue
+            opened += 1
+            fields = [f.strip() for f in parts[3:]]
+            if not any(re.match(r"waiting (question|review|mock|hold) since ", f) for f in fields):
+                return False
+            # like the board (agent_board.py todo_row): a wait with a `who` is the owner's only when who is the owner
+            who = [f[4:].strip().lower() for f in fields if f.startswith("who ")]
+            if who and who[0] not in ("you", "owner", "\u4f60"):
+                return False
+        return opened > 0
 
     # ---- the follower (watch-tell W1, idea 52): the exit wakes the main manager; the board must not freeze until
     # the watch is started again
@@ -1727,20 +1775,36 @@ def tell_acked(ctx, env, shell, path, sha):
     return False
 
 
+def idle_screen_note(tail):
+    """` | screen: <last 3 non-empty tail lines, each cut to 60 chars, joined with " / ">` (or "")."""
+    rows = [l.strip()[:60] for l in tail if l.strip()][-3:]
+    return " | screen: " + " / ".join(rows) if rows else ""
+
+
 def tell_idle(env, pane, limit_s):
     """T2: wait up to limit_s for an idle pane: tui-idle answered AND the input prompt shows (no `esc to interrupt`).
-    A timeout is False; the caller never sends then."""
+    (True, "") or (False, why of the last try): `tui-idle not reached (<error>)`, `no prompt line` or
+    `esc to interrupt shown`, then the screen note. A timeout is False; the caller never sends then."""
     deadline = time.time() + limit_s
+    why = "tui-idle not reached"
     while True:
         ms = max(1000, min(30000, int((deadline - time.time()) * 1000)))
         w = orca(["terminal", "wait"] + env_args(env) + ["--terminal", pane, "--for", "tui-idle", "--timeout-ms",
                                                          str(ms), "--json"], timeout=ms / 1000.0 + 30)
         if w.ok:
             r = term_read(env, pane)
-            if r.ok and is_idle_prompt(tail_of(terminal_of(r) or {})):
-                return True
+            if r.ok:
+                tail = tail_of(terminal_of(r) or {})
+                if is_idle_prompt(tail):
+                    return True, ""
+                busy = any("esc to interrupt" in l for l in tail)
+                why = ("esc to interrupt shown" if busy else "no prompt line") + idle_screen_note(tail)
+            else:
+                why = "read failed (%s)" % (r.err or "no reason")
+        else:
+            why = "tui-idle not reached (%s)" % (w.err or w.code or "timeout")
         if time.time() >= deadline:
-            return False
+            return False, why
         time.sleep(0.3)
 
 
@@ -1762,6 +1826,7 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
     sent = 0
     idle_end = time.time() + idle_s                  # one total across both attempts
     waited = 0.0
+    why = ""
     for attempt in range(2):
         if cursor and pointer_seen(env, pane, sha):
             return True, ""
@@ -1771,7 +1836,7 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
         if left <= 0:
             continue
         t0 = time.time()
-        got = tell_idle(env, pane, left)
+        got, why = tell_idle(env, pane, left)
         waited += time.time() - t0
         if not got:
             continue
@@ -1793,7 +1858,8 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
             return True, ""
         time.sleep(0.5)
     if not sent:
-        return False, "pane not idle after %ds (block is in the file)" % int(round(waited))
+        return False, "pane not idle after %ds%s (block is in the file)" % (
+            int(round(waited)), " - " + why if why else "")
     return False, "pointer not seen (block is in the file)"
 
 

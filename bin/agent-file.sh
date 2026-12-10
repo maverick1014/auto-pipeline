@@ -23,6 +23,8 @@
 #   agent-file.sh check "<task>" "<BLOCK>" pass|fail --by <who> --evidence "<text>" [--owner-quote "<words>" --means "<what he signs>" [--question "<q>"] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]]
 #                                                             -> agent_state.txt of this folder: "CHECK <task> <BLOCK>: pass | by <who> | at <sha12> | <evidence> | <date time>" (OWNER SIGN allowed; [--commit <sha>], default HEAD of this folder)
 #   agent-file.sh checks gather "<task>" --dir <path>         -> appends the task's CHECK lines of <path>/agent_state.txt to the main repo's agent_state.txt (lines already there skipped); prints "checks gather: <task> <n> lines"
+#   agent-file.sh checks pull "<task>" --environment <machine> --dir <path on that machine>
+#                                                             -> the same as checks gather for a worktree on another machine: its agent_state.txt is read through orca (never ssh), then the same filing; prints "checks pull: <task> <n> lines"; one-line refusal: no such machine, no folder, no agent_state.txt, no CHECK lines for the task
 #   agent-file.sh checks gate "<task>" --dir <path> [--base <ref>] [--branch <b>] [--results <file>] [--checks "<list>"]
 #                                                             -> the merge guard: per planned block "<BLOCK>: pass (by <who>)|fail (by <who>)|missing", then "GATE PASS <task>" (exit 0) or "GATE REFUSED <task>: <BLOCK> missing, ..." (exit 1); no todo line and no --checks: exit 2
 #   agent-file.sh next                                        -> "NEXT: <n> can start (room <mb> MB under the <p>% limit)", then START / WAIT lines for the queued tasks
@@ -2107,6 +2109,8 @@ case "${1:-}:${2:-}" in
     shift 2; checks_py gate "$@";;
   checks:gather)
     shift 2; checks_py gather "$@";;
+  checks:pull)
+    shift 2; checks_py pull "$@";;
   next:*)
     shift; next_run "$@";;
   edge:add)

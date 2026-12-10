@@ -115,13 +115,14 @@ CONSTANTS = {
     "statusline_refresh_sec": 60, "city_governor_wait_sec": 60, "estimate_target_pct": 50,
     "gate_big_diff_commits": 100, "estimate_bias_min": 5, "estimate_big_min": 120,
     "estimate_suspect_work_min": 480, "estimate_shared_rows": 3, "estimate_shared_work_min": 60,
-    "estimate_shared_gap_min": 3, "state_keep_hours": 24,
+    "estimate_shared_gap_min": 3, "state_keep_hours": 24, "watch_idle_cap_hours": 24,
     "state_warn_lines": 300, "state_header_lines": 40, "state_trim_auto": "on",
     "compact_clear_at": 2, "compact_clear_check_sec": 30, "cleanup_days": 14,
     "docs_keep": "", "owner_order_hours": 24, "owner_order_min_chars": 20,
     "check_budget_s": 60, "unused_pane_min": 30, "leader_transcript_max_mb": 200,
     "nightly_hour": 22, "light_test_s": 120, "light_test_mb": 1024, "verify_box_min": 15,
     "share_net_timeout_s": 15, "share_offline_min": 5,
+    "cleanup_group_rows": 50, "cleanup_progress_files": 500, "cleanup_progress_s": 10,   # cleanup-doc-folders
 }
 
 BY_KEY = {s["key"]: s for s in SETTINGS}
@@ -472,13 +473,13 @@ def design_keys(project_root):
 
 REPO_V1_SINGLE = ("version", "production_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard")
-REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard")
+                  "full_run_where", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders")
+REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders")
 
 
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
-    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), rule_docs (globs; the doc set of repo-rules), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch)
+    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), rule_docs (globs; the doc set of repo-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch)
     (the last value of a repeated key wins). "groups": [(module, command)] from group.<module>=, in file
     order. Old level3_paths and level4_paths are read as core paths (joined into core_paths). A bad glob
     list is left out with one warning. Never raises."""
@@ -505,7 +506,7 @@ def repo_conf(project_root):
     for key in REPO_V1_SINGLE + REPO_KEYS:
         if key not in values:
             continue
-        if key in ("core_paths", "api_paths", "ui_paths", "rule_docs") or key in REPO_KEYS:   # one bad item never drops the others
+        if key in ("core_paths", "api_paths", "ui_paths", "rule_docs", "doc_folders") or key in REPO_KEYS:   # one bad item never drops the others
             good, bad = _split_globs(values[key])
             for item, why in bad:
                 notes.append("SETTINGS: %s item '%s' in %s is not valid (%s), left out"

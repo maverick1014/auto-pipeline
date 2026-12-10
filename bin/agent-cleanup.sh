@@ -28,6 +28,8 @@ agent-cleanup.sh — remove what is finished: merged worktrees and branches, dea
   agent-cleanup.sh --apply     remove the SAFE items, then the kept table
   agent-cleanup.sh --short     the hook form (with or without --apply)
   agent-cleanup.sh --files     list rubbish docs, old state copies, finished mocks and outdated agent_* lines (dry run, changes nothing)
+  agent-cleanup.sh --files --group <folder>
+                               print the rows of one top folder (a large group is only summarised in the plain --files list)
   agent-cleanup.sh --files --yes <ids>|all|none
                                remove the rows the human picked (ids as printed by --files, comma or space separated)
   agent-cleanup.sh -h          this help
@@ -51,12 +53,26 @@ SHORT=0
 FILES=0
 HAVE_YES=0
 YES=""
+HAVE_GROUP=0
+GROUP=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0;;
     --apply) APPLY=1;;
     --short) SHORT=1;;
     --files) FILES=1;;
+    --group)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "agent-cleanup.sh: --group needs a folder name" >&2
+        usage >&2; exit 2
+      fi
+      case "$2" in
+        -*) echo "agent-cleanup.sh: --group needs a folder name" >&2
+            usage >&2; exit 2;;
+      esac
+      HAVE_GROUP=1
+      GROUP="$2"
+      shift;;
     --yes)
       if [ $# -lt 2 ] || [ -z "$2" ]; then
         echo "agent-cleanup.sh: --yes needs a value (ids, all or none)" >&2
@@ -76,6 +92,10 @@ done
 
 if [ "$FILES" = 1 ] && { [ "$APPLY" = 1 ] || [ "$SHORT" = 1 ]; }; then
   echo "agent-cleanup.sh: --files does not go with --apply or --short" >&2
+  usage >&2; exit 2
+fi
+if [ "$HAVE_GROUP" = 1 ] && { [ "$FILES" = 0 ] || [ "$HAVE_YES" = 1 ]; }; then
+  echo "agent-cleanup.sh: --group needs --files and does not go with --yes" >&2
   usage >&2; exit 2
 fi
 if [ "$HAVE_YES" = 1 ] && [ "$FILES" = 0 ]; then
@@ -123,6 +143,7 @@ if [ "$FILES" = 1 ]; then
   KIND=$(runtime_kind)
   fargs=(--root "$ROOT" --plugin "$PLUGIN" --gitdir "$PROJECT_GITDIR" --kind "$KIND")
   [ "$HAVE_YES" = 1 ] && fargs+=(--yes "$YES")
+  [ "$HAVE_GROUP" = 1 ] && fargs+=(--group "$GROUP")
   exec python3 "$PLUGIN/bin/agent_cleanfiles.py" "${fargs[@]}"
 fi
 
