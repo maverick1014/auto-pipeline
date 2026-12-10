@@ -1590,6 +1590,25 @@ class TestNumberedPosition(OwnerOrderCase):
         r = self.claims(asked, "1. Rename it? Recommendation: yes", "1. ok", "1. ok")
         self.assertIn("item: 1", r.stdout)
 
+    def test_the_decide_question_repeated_over_many_status_messages(self):
+        # shape of a real session: many assistant records since the last owner prompt, the same numbered question
+        # repeated, another "1." question earlier, a markdown table, fullwidth parens and 、 inside the question,
+        # and a tool-call-only record between the text and the prompt
+        q = ("1. Open a small task for the 4 items (113\u3001114\u3001118\u3001 77)\uff1f It only changes wording. "
+             "**Recommendation:** yes. They already cost many rounds.")
+        table = "| case | result |\n|---|---|\n| a | ok |\n| b | refused |\n\nOther progress:\n- merged 3 items."
+        dt = ago(5)
+        path = self.write([
+            assistant("1. Resend to branch b? **Recommendation:** yes", ago(30)),
+            assistant("Status.\n\n" + table + "\n\n**To decide:**\n" + q, ago(20)),
+            assistant("Status again.\n\n" + table + "\n\n**To decide:**\n" + q, ago(10)),
+            assistant("", ago(7)),
+            owner("1. ok", dt)])
+        for question in (q, "Open a small task for the 4 items (113\u3001114\u3001118\u3001 77)\uff1f"):
+            r = self.verify("1. ok", "--question", question, "--with-id", "1")
+            self.assertVerified(r, path, dt)
+            self.assertIn("item: 1", r.stdout)
+
     def test_a_sentence_after_its_number_token_counts(self):
         asked = "1. Rename the report? A. yes B. no\n2. Skip DATA CHECK for t? Recommendation: yes"
         for q in ("2. Skip DATA CHECK for t?", "Skip DATA CHECK for t?"):
