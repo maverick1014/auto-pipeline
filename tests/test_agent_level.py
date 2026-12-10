@@ -1481,7 +1481,8 @@ class TestRelatedBreadthFix2(TestRelatedBreadthFix1):
 
 
 class TestRelatedBreadthNoTomllib(TestRelatedBreadthFix2):
-    """The same tests with tomllib forced missing (python 3.9 has none): the line-based reader gives the same result."""
+    """The same tests with tomllib forced missing (python 3.9 has none). The fallback reads more than a parser, never less:
+    more names and dependencies mean more tests planned."""
 
     def setUp(self):
         super().setUp()
@@ -1492,8 +1493,8 @@ class TestRelatedBreadthNoTomllib(TestRelatedBreadthFix2):
 
     GUARD_CONF = "related_cmd=cargo test\nguard_tests=crates/web/tests/g_test.rs\n"
 
-    def guard_plan(self, ui_manifest):
-        before = {"crates/shared/Cargo.toml": "[package]\nname='shared'\n",
+    def guard_plan(self, ui_manifest, shared="shared"):
+        before = {"crates/shared/Cargo.toml": "[package]\nname='%s'\n" % shared,
                   "crates/shared/src/lib.rs": "pub fn add() -> i32 { 1 }\n",
                   "crates/ui/Cargo.toml": ui_manifest, "crates/ui/src/lib.rs": "pub use shared::add;\n",
                   "crates/web/Cargo.toml": "[package]\nname='web'\n[dependencies]\nui={path='../ui'}\n",
@@ -1538,12 +1539,89 @@ class TestRelatedBreadthNoTomllib(TestRelatedBreadthFix2):
                                env=dict(os.environ, AGENT_LEVEL_NO_TOMLLIB="1", PYTHONPATH=BIN))
             self.assertEqual(r.returncode, 0, r.stderr)
 
+    def test_a_dependency_table_or_dotted_key_with_a_dash_name_links_the_guard(self):
+        for ui in ("[package]\nname='ui'\n[dependencies.acme-shared]\npath='../shared'\n",
+                   "[package]\nname='ui'\n[dependencies]\nacme-shared.path='../shared'\n"):
+            self.assertIn("g_test.rs", self.guard_plan(ui, shared="acme-shared"))
+
+    def test_poetry_packages_over_several_lines_with_a_from_folder_link_the_module(self):
+        got = self.plan({"packages/core/pyproject.toml": "[tool.poetry]\nname = 'acme-core'\npackages = [\n    { include = 'corepkg', from = 'lib' },\n]\n",
+                         "packages/core/lib/corepkg/money.py": "def add():\n    return 1\n",
+                         "packages/app/pyproject.toml": "[project]\nname='acme-app'\n",
+                         "packages/app/tests/test_x.py": "from corepkg.money import add\n"},
+                        {"packages/core/lib/corepkg/money.py": "def add():\n    return 2\n"}, conf=self.PY, root=False)
+        self.assertEqual(got, {"packages/app/tests/test_x.py"})
+
+    def test_setuptools_packages_over_several_lines_link_the_module(self):
+        got = self.plan({"packages/core/pyproject.toml": "[project]\nname = 'acme-core'\n[tool.setuptools]\npackages = [\n    'corepkg.sub',\n    'other',\n]\n",
+                         "packages/core/corepkg/money.py": "def add():\n    return 1\n",
+                         "packages/app/pyproject.toml": "[project]\nname='acme-app'\n",
+                         "packages/app/tests/test_x.py": "from corepkg.money import add\n"},
+                        {"packages/core/corepkg/money.py": "def add():\n    return 2\n"}, conf=self.PY, root=False)
+        self.assertEqual(got, {"packages/app/tests/test_x.py"})
+
+    FIXTURES = {
+        'swallow_bracket_in_string': '[package]\nname = "foo"\ndescription = "Matches [ in text"\n[dependencies]\nserde = "1"\n',
+        'swallow_brace_in_string': '[package]\nname = "foo"\ndescription = "a { b"\n[dependencies]\nserde = "1"\n',
+        'multiline_string_header_inside': '[package]\ndescription = """\nUsage:\n[lib]\n"""\nname = "mycrate"\n[dependencies]\nserde = "1"\n',
+        'multiline_array_string_close_bracket': '[workspace]\nmembers = [\n "a]",\n "b",\n]\n[dependencies]\nserde = "1"\n',
+        'escaped_backslash_value': '[package]\nname = "a\\\\"\n[dependencies]\nserde = "1"\n',
+        'escaped_quote_name': '[package]\nname = "a\\"b"\n',
+        'multiline_basic_with_bracket_first_line': '[package]\nname = "x"\ndescription = """see [docs\nmore\n"""\n[dependencies]\nserde = "1"\n',
+        'pyproject_filterwarnings': '[project]\nname = "p"\ndependencies = ["requests"]\n[tool.pytest.ini_options]\nfilterwarnings = ["ignore:.*\\\\[x:DeprecationWarning"]\n[tool.poetry.dependencies]\nhttpx = "*"\n',
+        'pyproject_deps_after_regex': '[tool.black]\nexclude = "^/(\\\\.git|build)[/"\n[project]\nname = "p"\ndependencies = ["requests", "attrs"]\n',
+        'literal_multiline_black': "[tool.black]\nexclude = '''\n/(\n  \\.eggs\n  | build\n)/\n'''\n[project]\nname = 'p'\ndependencies = ['requests']\n",
+        'empty_value_string': '[package]\nname = ""\n[dependencies]\nserde = "1"\n',
+        'invalid_missing_value': '[package]\nname = "x"\nversion =\n[dependencies]\nserde = "1"\n',
+        'crlf': '[package]\r\nname = "x"\r\n[lib]\r\nname = "y"\r\n[dependencies]\r\nserde = "1"\r\n',
+        'header_spaces': '[ package ]\nname = "x"\n[ target . "cfg(target_os = \\"linux\\")" . dependencies ]\nlibc = "0.2"\n',
+        'dotted_dep': '[package]\nname = "x"\n[dependencies]\nserde.workspace = true\nfoo.path = "../foo"\nbar = { workspace = true, features = ["a", "b"] }\n',
+        'inline_nested': '[dependencies]\na = { version = "1", features = [ "x" , "y" ], optional = true }\nb = {path="../b",package="bee"}\n',
+        'multiline_inline_in_array': '[tool.poetry]\nname = "p"\npackages = [\n  { include = "pk", from = "src" },\n  { include = "other/sub" },\n]\n',
+        'bin_before_package': '[[bin]]\nname = "tool"\npath = "src/main.rs"\n[package]\nname = "real"\n',
+        'unicode_key': '[dependencies]\n"serde-json" = "1"\n\'lit\' = "2"\n',
+        'array_tables_deps': '[[target.x.dependencies]]\n',
+        'trailing_ws_header': '[package]   \nname="x"\n[dependencies]  # deps\nserde="1"\n',
+        'tab_indented': '[package]\n\tname = "x"\n[dependencies]\n\tserde = "1"\n',
+        'hang_valid': '[package]\nname = "x"\nkeywords = ["\\\\", "}"]\n[dependencies]\nserde = "1"\n',
+        'hang_invalid': '[package]\nname = "x"\nx = [1 } ]\n[dependencies]\nserde = "1"\n',
+        'dep_table_header': '[package]\nname = "app"\n[dependencies.shared]\npath = "../shared"\n[dev-dependencies.tokio]\nversion = "1"\n',
+        'dep_dotted_workspace': '[package]\nname = "app"\n[dependencies]\nshared.workspace = true\nother.path = "../other"\n',
+        'target_dep_table': "[package]\nname = 'app'\n[target.'cfg(unix)'.dependencies.libc]\nversion = '0.2'\n",
+        'quoted_name_key': '[package]\n"name" = "acme"\n',
+        'triple_quoted_name': '[package]\nname = """acme"""\n',
+        'poetry_multiline_packages': "[tool.poetry]\nname = 'p'\npackages = [\n    { include = 'pk' },\n    { include = 'other/sub', from = 'src' },\n]\n",
+        'setuptools_multiline_packages': "[project]\nname = 'p'\n[tool.setuptools]\npackages = [\n    'alpha.beta',\n    'gamma',\n]\n",
+        'poetry_dotted_dep': "[tool.poetry]\nname = 'p'\n[tool.poetry.dependencies]\nacme.path = '../acme'\n",
+        'project_optional': "[project]\nname = 'p'\ndependencies = ['requests[socks]>=2', 'acme.core']\n[project.optional-dependencies]\ndev = ['pytest']\n",
+        'inline_package_table': "package = { name = 'inl' }\n[dependencies]\nserde = '1'\n",
+    }
+
     def test_the_fallback_is_never_narrower_than_tomllib(self):
+        try:
+            import tomllib  # noqa: F401
+        except ImportError:
+            self.skipTest("no tomllib here: nothing to compare with")
         sys.path.insert(0, BIN)
         import agent_level
-        text = "[package]\nname = 'a'\n[lib]\nname=\"corelib\"\n[tool.poetry]\nname='p'\npackages=[{include='pk/sub'}]\n[tool.setuptools]\npackages=['s.t','u']\n"
-        got = set(agent_level.fallback_names(text))
-        self.assertTrue({"a", "corelib", "p", "pk", "s", "u"} <= got, got)
+
+        def kept(base, text):
+            got = agent_level.parse_manifest(base, text)
+            if got is None:
+                return None
+            names = [got[0]] if got[0] else []
+            return ({agent_level.norm_name(n) for n in names + list(agent_level.extra_names(base, text)) if isinstance(n, str)},
+                    {agent_level.norm_name(d) for d in got[1]})
+        narrower = []
+        for key, text in self.FIXTURES.items():
+            for base in ("Cargo.toml", "pyproject.toml"):
+                os.environ.pop("AGENT_LEVEL_NO_TOMLLIB", None)
+                parsed = kept(base, text)
+                os.environ["AGENT_LEVEL_NO_TOMLLIB"] = "1"
+                plain = kept(base, text)
+                if parsed is not None and plain is not None and (parsed[0] - plain[0] or parsed[1] - plain[1]):
+                    narrower.append((key, base, sorted(parsed[0] - plain[0]), sorted(parsed[1] - plain[1])))
+        self.assertEqual(narrower, [])
 
 
 class TestRelatedBreadthFix3(BlocksCase):

@@ -2023,19 +2023,23 @@ def toml_load(text):
 
 
 def fallback_names(text):
-    """Without a TOML parser: every `name = "x"` value anywhere (package, lib, project, poetry names) and every quoted value
-    of a `packages` / `include` line, as possible package or module names. Plain line patterns, no loops that can stall.
-    More names than a parser finds is fine (more tests planned), fewer is not."""
+    """Without a TOML parser: every `name = "x"` value anywhere (package, lib, project, poetry names; the key may be quoted,
+    the value in 1-3 quotes), every `include = "x"` value anywhere in a line, and every quoted value of a `packages = [ ... ]`
+    list up to its closing bracket (over several lines), as possible package or module names. Plain patterns and one find,
+    no loops that can stall. More names than a parser finds is fine (more tests planned), fewer is not."""
     out = []
-    for m in re.finditer(r"^[ \t]*(?:[\w.\-]+\.)?name[ \t]*=[ \t]*(?:\"([^\"\n]+)\"|'([^'\n]+)')", text, re.M):
-        out.append(m.group(1) or m.group(2))
-    for m in re.finditer(r"\bname[ \t]*=[ \t]*(?:\"([^\"\n]+)\"|'([^'\n]+)')", text):
-        out.append(m.group(1) or m.group(2))
-    for line in re.findall(r"^[ \t]*(?:packages|include)\b[^\n]*", text, re.M):
-        for m in re.finditer(r"\"([^\"\n]+)\"|'([^'\n]+)'", line):
-            v = m.group(1) or m.group(2)
-            out += [v, v.replace("\\", "/").split("/")[0], v.split(".")[0]]
-    return out
+    quoted = r"(\"{1,3}|\'{1,3})((?:[^\"\'\n\\]|\\.)+)\1"      # (an escape such as \" or \\ stays inside the value)
+    for pattern in (r"\bname[\"\']?[ \t]*=[ \t]*" + quoted, r"\binclude[\"\']?[ \t]*=[ \t]*" + quoted):
+        out += [m.group(2) for m in re.finditer(pattern, text)]
+    for m in re.finditer(r"\bpackages[\"\']?[ \t]*=[ \t]*\[", text):
+        end = text.find("]", m.end())
+        chunk = text[m.end():end if end >= 0 else m.end() + 4000][:4000]
+        out += [x.group(2) for x in re.finditer(quoted, chunk)]
+    more = []
+    for v in out:
+        v = re.sub(r"\\(.)", r"\1", v)
+        more += [v, v.replace("\\", "/").split("/")[0], v.split(".")[0]]
+    return out + more
 
 
 def parse_manifest(base, text):
@@ -2072,7 +2076,8 @@ def parse_manifest(base, text):
         data = toml_load(text)
         if data is None:    # no parser: the name by a pattern, every word as a possible dependency (fail open)
             m = re.search(r"^name\s*=\s*['\"]([^'\"]+)", text, re.M)
-            return (m.group(1) if m else None), set(re.findall(r"[A-Za-z0-9_.\-]+", text))
+            words = set(re.findall(r"[A-Za-z0-9_.\-]+", text))
+            return (m.group(1) if m else None), words | {x for w in words for x in w.split(".") if x}
         deps = set()
         if base == "pyproject.toml":
             proj = data.get("project") if isinstance(data.get("project"), dict) else {}
