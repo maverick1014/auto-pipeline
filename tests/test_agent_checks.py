@@ -1160,6 +1160,100 @@ class TestH1AtTheHead(Gate):
         self.assertIn("--commit <head>", line)
 
 
+@only_own
+class TestSignDeltaScope(Gate):
+    """Owner 2026-12-10 ("2. ok"): his OWNER SIGN at an older commit still counts when what came after touches
+    nothing that plans a sign. Every other head block keeps needing the head."""
+
+    SIGN_ARGS = ("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes merge it", "--means", "merge t")
+    NEW_LINE = r"^OWNER SIGN: pass \(by owner\) at [0-9a-f]{12}, delta %d files, none in its paths$"
+
+    def signed_locks(self, files=None):
+        """Two lockfiles planned a sign; the owner signs this commit; every other block passes."""
+        self.commit_push(files or {"package-lock.json": '{"a": 2}\n', "Gemfile.lock": "x 1\n"})
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW", "MODULE TESTS")
+        self.ok(*self.SIGN_ARGS)
+
+    def after_delta(self, files, review=True):
+        self.commit_push(files)
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS")
+        if review:
+            self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "read it")
+
+    def test_a_delta_outside_the_sign_paths_keeps_the_sign(self):
+        self.signed_locks()
+        self.after_delta({"app.js": "z()\n", "notes.md": "hi\n"})
+        r = self.gate()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertTrue([l for l in r.stdout.splitlines() if re.match(self.NEW_LINE % 2, l)], r.stdout)
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE PASS t")
+
+    def test_a_delta_that_touches_a_sign_path_is_refused(self):
+        self.signed_locks()
+        self.after_delta({"package-lock.json": '{"a": 3}\n'})
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue([l for l in r.stdout.splitlines()
+                         if re.match(r"^OWNER SIGN: pass at \w+, not at the head \w+, not accepted$", l)], r.stdout)
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: OWNER SIGN not at the head")
+
+    def test_a_delta_with_another_trigger_file_is_refused(self):
+        self.signed_locks()
+        self.after_delta({"yarn.lock": "y 1\n"})
+        self.assertEqual(self.gate().returncode, 1)
+
+    def test_a_delta_that_fully_reverts_a_signed_file_is_refused(self):
+        self.signed_locks()
+        self.git("rm", "-q", "Gemfile.lock")
+        self.git("commit", "-q", "-m", "revert the second lock")
+        self.git("push", "-q", "origin", "HEAD")
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "read it")
+        r = self.gate()                      # package-lock.json still plans the sign at the head
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: OWNER SIGN not at the head")
+
+    def test_a_sign_planned_only_by_the_brief_keeps_the_head_rule(self):
+        self.ok("todo", "checks", "t", "OWNER SIGN")
+        self.all_pass_but()
+        self.ok(*self.SIGN_ARGS)
+        self.after_delta({"app.js": "z()\n"})
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue([l for l in r.stdout.splitlines()
+                         if re.match(r"^OWNER SIGN: pass at \w+, not at the head \w+, not accepted "
+                                     r"\(sign planned by the brief, not by paths: head rule\)$", l)], r.stdout)
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: OWNER SIGN not at the head")
+
+    def test_a_pr_review_at_an_older_commit_is_still_refused(self):
+        self.signed_locks()
+        self.after_delta({"app.js": "z()\n"}, review=False)
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue([l for l in r.stdout.splitlines() if re.match(self.NEW_LINE % 1, l)], r.stdout)
+        self.assertTrue([l for l in r.stdout.splitlines()
+                         if re.match(r"^PR REVIEW: pass at \w+, not at the head \w+, not accepted$", l)], r.stdout)
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: PR REVIEW not at the head")
+
+    def test_a_signed_commit_not_on_the_branch_is_refused(self):
+        self.commit_push({"package-lock.json": '{"a": 2}\n'})
+        self.git("checkout", "-q", "-b", "side", "base")
+        self.commit_push({"other.js": "o()\n"}, push=False)
+        side = self.head()
+        self.git("checkout", "-q", "feat")
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW", "MODULE TESTS")
+        self.ok(*self.SIGN_ARGS, "--commit", side)
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertTrue([l for l in r.stdout.splitlines() if "not a commit of this branch" in l], r.stdout)
+
+    def test_a_git_error_while_reading_the_delta_refuses(self):
+        sys.path.insert(0, BIN)
+        import agent_checks
+        self.assertIsNone(agent_checks.sign_delta(os.path.join(self.repo.base, "no-such-folder"), "abc", "def"))
+        self.assertIsNone(agent_checks.sign_delta(self.repo.dir, "0" * 40, self.head()))
+
+
 def minute(delta_s=0):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() + delta_s))
 
