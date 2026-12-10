@@ -1377,8 +1377,8 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
     with one ERROR line and its exit code, the suite never starts. npm_config_yes=false is exported (never CI=1,
     npx reads that as yes) so a missing package fails at once instead of asking.
     The not-run text (related_not_run, base64, may be empty): every output line holding it comes back as a SKIP row.
-    out_n (tests-to-pc2): the last out_n output lines come back as OUT rows (cut at 160 characters, cleaned like the others).
-    serial (tests-to-pc2): one run at a time on that machine: it waits for the lock folder $AGENT_TSC_LOCK (default
+    out_n (deputy test runs): the last out_n output lines come back as OUT rows (cut at 160 characters, cleaned like the others).
+    serial (deputy test runs): one run at a time on that machine: it waits for the lock folder $AGENT_TSC_LOCK (default
     ~/.claude/api-tsc.lock.d) after BEGIN, takes over a lock whose pid is dead, and removes its own on every exit."""
     lines = [
         'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; S=$(printf %%s \'%s\' | base64 -d); K=$(printf %%s \'%s\' | base64 -d); O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64, setup_b64, skip_b64),
@@ -1713,8 +1713,8 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either, job=None):
     return 0
 
 
-# ------------------------------------------------------------------ tests-to-pc2: a deputy's test run on the connected machine
-# requirements/tests-to-pc2.md. The deputy's tree (uncommitted too) goes as a temp commit to refs/agent-run/<...> of
+# ------------------------------------------------------------------ deputy test runs: a deputy's test run on the connected machine
+# Requirement: the doc of the task that added --remote-ok (requirements/, tests-to-*). The deputy's tree (uncommitted too) goes as a temp commit to refs/agent-run/<...> of
 # origin; the connected machine runs it in a worktree through the nightly's own remote run; every exit path removes
 # the ref, the worktree and the terminal. Any problem on the way: the run goes on HERE with one line saying why.
 
