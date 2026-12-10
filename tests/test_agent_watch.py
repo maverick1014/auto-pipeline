@@ -2797,6 +2797,18 @@ class TestRelaunchLine(AllCase):
         self.assertNotIn("--environment", hit[0])
         self.assertNotIn("--name", hit[0])
 
+    def test_a_capped_note_after_the_mode_is_not_taken_for_the_mode(self):
+        stub = os.path.join(self.repo.plugin_bin, "agent-settings.sh")
+        with open(stub, "w") as fh:
+            fh.write('#!/bin/sh\necho auto\necho "(capped: setting bypassPermissions, this session is auto)"\n')
+        os.chmod(stub, 0o755)
+        self.task("alpha")
+        self.todo("alpha")
+        self.exited("term_alpha", from_read=2)
+        hit = self.relaunch(self.text(self.run_all(env=self.SET)))
+        self.assertEqual(len(hit), 1)
+        self.assertIn("--permission-mode auto\"", hit[0])
+
     def test_lost_pane_on_a_remote_machine_names_the_environment(self):
         self.task("alpha", env=ENV)
         self.todo("alpha")

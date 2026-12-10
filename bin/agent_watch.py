@@ -201,6 +201,9 @@ def orca(args, timeout=60):
     return Reply(False, data, msg, code)
 
 
+PANE_MODES = ("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")
+
+
 def env_args(env):
     return ["--environment", env] if env else []
 
@@ -1009,8 +1012,11 @@ class Engine:
             root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             p = subprocess.run([os.path.join(root, "bin", "agent-settings.sh"), "pane-mode"], capture_output=True,
                                text=True, timeout=30, stdin=subprocess.DEVNULL)
-            if p.returncode == 0 and p.stdout.strip():
-                mode = p.stdout.strip().splitlines()[-1].strip()
+            if p.returncode == 0:
+                for word in p.stdout.splitlines():
+                    if word.strip() in PANE_MODES:
+                        mode = word.strip()
+                        break
         except (OSError, subprocess.SubprocessError):
             pass
         title = "%s Task Manager" % t.name
