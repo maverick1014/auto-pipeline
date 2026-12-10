@@ -1969,8 +1969,8 @@ def related_tests(repo, changed, kinds):
                 continue
             tpkg = repo.package_of(t)
             if not repo.near(tpkg, pkg):
-                # a package apart: only one that depends on this one (or through others) and names it by the marker's form
-                if link is not None and link.search(body) and (repo.depends(tpkg, pkg) or repo.depends_deep(tpkg, pkg)):
+                # a package apart: a test that names this package by its marker's form (declared as a dependency or not)
+                if link is not None and link.search(body):
                     found.add(t)
                 continue
             if (not generic and file_name.search(body)) or references(repo, t, estem, import_re, quoted) \

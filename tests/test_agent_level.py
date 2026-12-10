@@ -1055,8 +1055,8 @@ class TestRelatedBreadth(BlocksCase):
                        "apps/plus/app/bare.test.tsx": "const money = 1\n",
                        "apps/plus-api/src/x.spec.ts": 'import { m } from "@v4/shared/money"\n'},
                       {"packages/shared/src/money.ts": "export const m = 2\n"})
-        # plus declares the dependency; plus-api does not, so its import line is no link
-        self.assertEqual(self.related(r), {"apps/plus/app/m.test.tsx"})
+        # plus declares the dependency, plus-api does not: the import of the package name links both; a bare word does not
+        self.assertEqual(self.related(r), {"apps/plus/app/m.test.tsx", "apps/plus-api/src/x.spec.ts"})
 
     def test_a_doc_plans_only_the_tests_that_read_it(self):
         r = self.case({"PROJECT_STATUS.md": "a\n", "changelog/2026-12-03-sig.md": "a\n",
@@ -1211,7 +1211,7 @@ class TestRelatedBreadthFix1(BlocksCase):
                          "apps/other/pubspec.yaml": "name: other\n",
                          "apps/other/test/x_test.dart": "import 'package:core/src/money.dart';\n"},
                         {"packages/core/lib/src/money.dart": "int add() => 2;\n"}, conf="related_cmd=flutter test {tests}\n", root=False)
-        self.assertEqual(got, {"apps/pos/test/checkout_test.dart"})
+        self.assertEqual(got, {"apps/pos/test/checkout_test.dart", "apps/other/test/x_test.dart"})   # the name alone links
 
     def test_f_python_two_pyprojects(self):
         got = self.plan({"packages/core/pyproject.toml": "[project]\nname='core'\n",
@@ -1236,7 +1236,41 @@ class TestRelatedBreadthFix1(BlocksCase):
                          "app/pay_test.go": 'import "example.com/core/pay"\n',
                          "lone/go.mod": "module example.com/lone\n", "lone/x_test.go": 'import "example.com/core/pay"\n'},
                         {"core/money.go": "package core\nvar A = 1\n"}, conf="related_cmd=go test\n", root=False)
-        self.assertEqual(got, {"app/pay_test.go"})
+        self.assertEqual(got, {"app/pay_test.go", "lone/x_test.go"})
+
+    def test_importing_a_package_by_name_links_without_a_declared_dependency(self):
+        # one unrelated sibling package per marker type: its test imports the changed package by name, no dependency declared
+        cases = [
+            ("npm", {"packages/shared/package.json": '{"name": "@v4/shared"}\n', "packages/shared/src/money.ts": "export const m = 1\n",
+                     "apps/a/package.json": '{"name": "a"}\n', "apps/a/m.test.ts": 'import { m } from "@v4/shared/money"\n',
+                     "apps/b/package.json": '{"name": "b"}\n', "apps/b/n.test.ts": 'import { x } from "@v4/other"\n'},
+             "packages/shared/src/money.ts", "export const m = 2\n", self.VITEST, "apps/a/m.test.ts", "apps/b/n.test.ts"),
+            ("pubspec", {"packages/core/pubspec.yaml": "name: core\n", "packages/core/lib/money.dart": "int a() => 1;\n",
+                         "apps/a/pubspec.yaml": "name: a\n", "apps/a/test/m_test.dart": "import 'package:core/money.dart';\n",
+                         "apps/b/pubspec.yaml": "name: b\n", "apps/b/test/n_test.dart": "import 'package:coreutils/x.dart';\n"},
+             "packages/core/lib/money.dart", "int a() => 2;\n", "related_cmd=flutter test {tests}\n",
+             "apps/a/test/m_test.dart", "apps/b/test/n_test.dart"),
+            ("pyproject", {"packages/core/pyproject.toml": "[project]\nname='core-lib'\n", "packages/core/src/core_lib/money.py": "A = 1\n",
+                           "packages/a/pyproject.toml": "[project]\nname='a'\n", "packages/a/tests/test_m.py": "from core_lib.money import A\n",
+                           "packages/b/pyproject.toml": "[project]\nname='b'\n", "packages/b/tests/test_n.py": "from other import A\n"},
+             "packages/core/src/core_lib/money.py", "A = 2\n", self.PY, "packages/a/tests/test_m.py", "packages/b/tests/test_n.py"),
+            ("cargo", {"crates/core/Cargo.toml": "[package]\nname='core-lib'\n", "crates/core/src/money.rs": "pub fn a() {}\n",
+                       "crates/a/Cargo.toml": "[package]\nname='a'\n", "crates/a/tests/m_test.rs": "use core_lib::money::a;\n",
+                       "crates/b/Cargo.toml": "[package]\nname='b'\n", "crates/b/tests/n_test.rs": "use other::x;\n"},
+             "crates/core/src/money.rs", "pub fn a() { }\n", "related_cmd=cargo test\n",
+             "crates/a/tests/m_test.rs", "crates/b/tests/n_test.rs"),
+            ("go", {"core/go.mod": "module example.com/core\n", "core/money.go": "package core\n",
+                    "a/go.mod": "module example.com/a\n", "a/m_test.go": 'import "example.com/core/pay"\n',
+                    "b/go.mod": "module example.com/b\n", "b/n_test.go": 'import "example.com/corelike/pay"\n'},
+             "core/money.go", "package core\nvar A = 1\n", "related_cmd=go test\n", "a/m_test.go", "b/n_test.go"),
+        ]
+        for kind, files, changed, new_body, conf, hit, miss in cases:
+            with self.subTest(kind=kind):
+                self.repo.cleanup()
+                self.setUp()
+                got = self.plan(files, {changed: new_body}, conf=conf, root=False)
+                self.assertIn(hit, got)
+                self.assertNotIn(miss, got)
 
     def test_h_a_dependency_declared_in_the_root_manifest_only(self):
         got = self.plan({"package.json": '{"name": "niagawan-v4", "private": true, "dependencies": {"@v4/shared": "workspace:*"}}\n',
