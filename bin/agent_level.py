@@ -2009,11 +2009,150 @@ def extra_names(base, text):
 
 
 def toml_load(text):
+    """The data of a TOML text. Without tomllib (python before 3.11; AGENT_LEVEL_NO_TOMLLIB forces it, for the tests)
+    the line-based mini_toml reads the same keys. None when the text cannot be read."""
     try:
+        if os.environ.get("AGENT_LEVEL_NO_TOMLLIB"):
+            raise ImportError("tomllib forced missing")
         import tomllib
         return tomllib.loads(text)
+    except ImportError:
+        return mini_toml(text)
     except Exception:
         return None
+
+
+def mini_toml(text):
+    """A line-based TOML reader for the manifest keys (tables, dotted keys, strings, arrays, inline tables, comments).
+    Best effort: a line it cannot read is skipped. Gives {} for no data, never raises."""
+    root = {}
+    cur = root
+
+    def descend(node, parts):
+        for p in parts:
+            nxt = node.get(p)
+            if isinstance(nxt, list):
+                nxt = nxt[-1] if nxt and isinstance(nxt[-1], dict) else None
+            if not isinstance(nxt, dict):
+                nxt = node[p] = {}
+            node = nxt
+        return node
+
+    def keys(raw):
+        out, i, n = [], 0, len(raw)
+        while i < n:
+            c = raw[i]
+            if c in "\"'":
+                j = raw.find(c, i + 1)
+                if j < 0:
+                    return None
+                out.append(raw[i + 1:j])
+                i = j + 1
+            elif c in " \t.":
+                i += 1
+            else:
+                m = re.match(r"[A-Za-z0-9_\-]+", raw[i:])
+                if not m:
+                    return None
+                out.append(m.group(0))
+                i += len(m.group(0))
+        return out
+
+    def strip(line):
+        q, out, i = None, [], 0
+        while i < len(line):
+            c = line[i]
+            if q:
+                if c == "\\" and q == '"':
+                    out.append(line[i:i + 2])
+                    i += 2
+                    continue
+                if c == q:
+                    q = None
+            elif c in "\"'":
+                q = c
+            elif c == "#":
+                break
+            out.append(c)
+            i += 1
+        return "".join(out).strip()
+
+    def value(v):
+        v = v.strip()
+        if v[:1] in "\"'":
+            q = v[0]
+            j = v.find(q, 1)
+            while q == '"' and j > 0 and v[j - 1] == "\\":
+                j = v.find(q, j + 1)
+            return (v[1:j] if j > 0 else v[1:]), v[j + 1:] if j > 0 else ""
+        if v[:1] == "[":
+            items, rest = [], v[1:].lstrip()
+            while rest and rest[0] != "]":
+                item, rest = value(rest)
+                items.append(item)
+                rest = rest.lstrip().lstrip(",").lstrip()
+            return items, rest[1:]
+        if v[:1] == "{":
+            d, rest = {}, v[1:].lstrip()
+            while rest and rest[0] != "}":
+                m = re.match(r"((?:[A-Za-z0-9_\-]+|\"[^\"]*\"|'[^']*')(?:\s*\.\s*(?:[A-Za-z0-9_\-]+|\"[^\"]*\"|'[^']*'))*)\s*=\s*", rest)
+                if not m:
+                    break
+                item, rest = value(rest[m.end():])
+                ks = keys(m.group(1)) or []
+                descend(d, ks[:-1])[ks[-1]] = item
+                rest = rest.lstrip().lstrip(",").lstrip()
+            return d, rest[1:]
+        m = re.match(r"[^,\]}\s]+", v)
+        word = m.group(0) if m else ""
+        if word in ("true", "false"):
+            return word == "true", v[len(word):]
+        try:
+            return int(word.replace("_", "")), v[len(word):]
+        except ValueError:
+            pass
+        try:
+            return float(word.replace("_", "")), v[len(word):]
+        except ValueError:
+            return word, v[len(word):]
+
+    try:
+        lines = text.replace("\r\n", "\n").split("\n")
+        i = 0
+        while i < len(lines):
+            line = strip(lines[i])
+            i += 1
+            if not line:
+                continue
+            h = re.match(r"^\[\[(.+)\]\]$", line)
+            if h:
+                ks = keys(h.group(1))
+                if ks:
+                    parent = descend(root, ks[:-1])
+                    arr = parent.get(ks[-1])
+                    if not isinstance(arr, list):
+                        arr = parent[ks[-1]] = []
+                    arr.append({})
+                    cur = arr[-1]
+                continue
+            h = re.match(r"^\[(.+)\]$", line)
+            if h:
+                ks = keys(h.group(1))
+                if ks:
+                    cur = descend(root, ks)
+                continue
+            m = re.match(r"((?:[A-Za-z0-9_\-]+|\"[^\"]*\"|'[^']*')(?:\s*\.\s*(?:[A-Za-z0-9_\-]+|\"[^\"]*\"|'[^']*'))*)\s*=\s*(.*)$", line)
+            if not m:
+                continue
+            ks, v = keys(m.group(1)), m.group(2)
+            while i < len(lines) and (v.count("[") > v.count("]") or v.count("{") > v.count("}")):
+                v += " " + strip(lines[i])      # an array or inline table over several lines
+                i += 1
+            if ks:
+                descend(cur, ks[:-1])[ks[-1]] = value(v)[0]
+    except Exception:
+        pass
+    return root
 
 
 def parse_manifest(base, text):

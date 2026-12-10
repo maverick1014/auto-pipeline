@@ -1480,6 +1480,30 @@ class TestRelatedBreadthFix2(TestRelatedBreadthFix1):
         self.assertEqual(got, {"tests/test_x.py"})
 
 
+class TestRelatedBreadthNoTomllib(TestRelatedBreadthFix2):
+    """The same tests with tomllib forced missing (python 3.9 has none): the line-based reader gives the same result."""
+
+    def setUp(self):
+        super().setUp()
+        saved = os.environ.get("AGENT_LEVEL_NO_TOMLLIB")
+        os.environ["AGENT_LEVEL_NO_TOMLLIB"] = "1"
+        self.addCleanup(lambda: os.environ.pop("AGENT_LEVEL_NO_TOMLLIB", None) if saved is None
+                        else os.environ.__setitem__("AGENT_LEVEL_NO_TOMLLIB", saved))
+
+    def test_the_reader_gives_the_same_data_as_tomllib(self):
+        sys.path.insert(0, BIN)
+        import agent_level
+        text = ("# c\n[package]\nname = \"a # b\"  # trail\n[lib]\nname='corelib'\n[workspace]\nmembers = [\n 'crates/*', # x\n \"tools/x\",\n]\n"
+                "[dependencies]\nserde = \"1\"\ncore_lib = { path = '../core', package = \"real\" }\n[dev-dependencies.tokio]\nversion = \"1\"\n"
+                "[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n[tool.poetry]\nname='p'\npackages=[{include='pk/sub'}]\n"
+                "[tool.poetry.group.dev.dependencies]\npytest='*'\n[project]\ndependencies=['x>=1','y']\n[tool.setuptools]\npackages=['s.t','u']\n")
+        try:
+            import tomllib
+        except ImportError:
+            self.skipTest("no tomllib here")
+        self.assertEqual(agent_level.mini_toml(text), tomllib.loads(text))
+
+
 class TestRelatedBreadthFix3(BlocksCase):
     """Fix order 3: a test or guard that walks a folder or globs files that hold the changed file is linked (F1); a bare
     quoted package name is a link only in an import context (W1)."""
