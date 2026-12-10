@@ -1703,6 +1703,99 @@ class TestNumberedPosition(OwnerOrderCase):
         self.assertIn("item: 0", r.stdout)
 
 
+class TestNumberedNoDot(OwnerOrderCase):
+    """owner-order-nodot (owner 2026-12-10, #162): "N word" (digits, one space, a non-digit) is numbered answer N only
+    when the newest counting question list holds a counting item N; else the line is a plain answer as before."""
+
+    ASKED = "1. Rename the report? Recommendation: yes\n2. Publish it? Recommendation: yes"
+    Q1 = "1. Rename the report? Recommendation: yes"
+    Q2 = "2. Publish it? Recommendation: yes"
+
+    def run_it(self, prompt, quote, question, asked=ASKED, extra=("--with-id", "1")):
+        dt = ago(5)
+        path = self.write([assistant(asked, ago(6)), owner(prompt, dt)])
+        return self.verify(quote, "--question", question, *extra), path, dt
+
+    def test_a_one_line_answer_without_a_dot_is_numbered(self):
+        r, path, dt = self.run_it("2 ok", "2 ok", self.Q2)
+        self.assertVerified(r, path, dt)
+        self.assertIn("item: 2", r.stdout)
+
+    def test_two_lines_one_claim_each(self):
+        for n, q in ((1, self.Q1), (2, self.Q2)):
+            with self.subTest(n=n):
+                r, path, dt = self.run_it("1 ok\n2 ok", "%d ok" % n, q)
+                self.assertVerified(r, path, dt)
+                self.assertIn("item: %d" % n, r.stdout)
+
+    def test_the_number_binds_the_question_of_that_number(self):
+        r, path, dt = self.run_it("2 ok", "2 ok", self.Q1)
+        self.assertReason(r, "numbered line 2 of the owner prompt at", "item 1, not 2")
+
+    def test_a_later_line_with_the_same_number_takes_it_back(self):
+        r, path, dt = self.run_it("2 ok\n2. no", "2 ok", self.Q2)
+        self.assertReason(r, "numbered line 2 of the owner prompt at", "also starts with 2")
+        r, path, dt = self.run_it("2 ok\n2 no", "2 ok", self.Q2)
+        self.assertReason(r, "numbered line 2 of the owner prompt at", "also starts with 2")
+
+    def test_no_item_of_that_number_leaves_a_plain_answer(self):
+        # no counting item 10: "10 min" stays a plain answer to the one question
+        asked = "Publish u to production? Recommendation: yes"
+        dt = ago(5)
+        path = self.write([assistant(asked, ago(6)), owner("10 min", dt)])
+        self.assertVerified(self.verify("10 min", "--question", asked), path, dt)
+        # and in a longer prompt it is no numbered line: the whole-prompt rule refuses it as before
+        dt = ago(4)
+        path = self.write([assistant(asked, ago(5)), owner("10 min is fine for me", dt)])
+        self.assertReason(self.verify("10 min", "--question", asked))
+
+    def test_a_statement_item_is_no_counting_item(self):
+        asked = "1. Drop the old table.\n\nPublish u to production? Recommendation: yes"
+        dt = ago(5)
+        path = self.write([assistant(asked, ago(6)), owner("1 ok", dt)])
+        self.assertVerified(self.verify("1 ok", "--question", "Publish u to production? Recommendation: yes"), path, dt)
+
+    def test_a_newer_message_without_a_counting_item_binds_nothing(self):
+        # newest counting list is the older one: item N of it counts, as for the dotted form
+        dt = ago(5)
+        self.write([assistant(self.ASKED, ago(8)), assistant("Working on it.", ago(7)), owner("2 ok", dt)])
+        r = self.verify("2 ok", "--question", self.Q2, "--with-id", "1")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("item: 2", r.stdout)
+
+    def test_the_dotted_and_other_forms_are_unchanged(self):
+        for quote in ("2. ok", "2.ok", "2\u3001 ok", "2) ok"):
+            with self.subTest(quote=quote):
+                r, path, dt = self.run_it(quote, quote, self.Q2)
+                self.assertVerified(r, path, dt)
+                self.assertIn("item: 2", r.stdout)
+        for prompt in ("10:30", "1.5x is fine"):
+            with self.subTest(prompt=prompt):
+                dt = ago(5)
+                path = self.write([assistant("1. Which time? Recommendation: 10:30", ago(6)), owner(prompt, dt)])
+                q = "1. Which time? Recommendation: 10:30"
+                self.assertVerified(self.verify(prompt, "--question", q), path, dt)
+
+    def test_a_number_before_a_digit_is_a_plain_answer(self):
+        asked = "1. Rename the report? Recommendation: yes\n10. Publish it? Recommendation: yes"
+        q10 = "10. Publish it? Recommendation: yes"
+        dt = ago(5)
+        path = self.write([assistant(asked, ago(6)), owner("1 2 ok", dt)])
+        got = self.verify("1 2 ok", "--question", q10, "--with-id", "1")
+        self.assertEqual(got.returncode, 0, got.stdout)
+        self.assertNotIn("item: 1\n", got.stdout + "\n")
+
+    def test_a_mid_turn_wrapper_inside_a_tool_result_is_never_the_owner(self):
+        # owner-order-nodot item 2: the harness appends the queued message to the tool output text (the same text is
+        # in toolUseResult.stdout, no origin, no humanTurn stamp): not told from tool output, so refused
+        wrap = ("done\n<system-reminder>\nThe user sent a new message while you were working:\n%s\n"
+                "</system-reminder>" % "2 ok")
+        dt = ago(5)
+        self.write([assistant(self.ASKED, ago(6)), tool_result(wrap, dt)])
+        r = self.verify("2 ok", "--question", self.Q2)
+        self.assertReason(r, "only in a tool_result line")
+
+
 # ================================================================== approval-tail: the question is whole, the claim line is canonical
 
 class TestApprovalTail(OwnerOrderCase):

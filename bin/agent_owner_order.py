@@ -413,6 +413,13 @@ def question_stands(question, before):
 
 
 LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：](?![0-9])")
+NODOT_NUMBER = re.compile(r"([0-9]+) (?=[^\s0-9])")     # "2 ok": digits, one space, a non-digit (owner-order-nodot)
+
+
+def numbered_start(quote):
+    """True when QUOTE may be a numbered answer: it starts with N and a separator, or with "N word" (the no-dot
+    form still has to find a counting item N: numbered_verdict returns None when it does not)."""
+    return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote))
 LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９])")
 
 
@@ -505,16 +512,12 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
     elsewhere), read in the newest assistant record of BEFORE that holds it (RECORDS: the records since the last
     owner prompt); that item holds "?" or "\u5efa\u8bae:" / "Recommendation:"; no second item "N." of the message does."""
     m = LINE_NUMBER.match(quote) if question is not None else None
+    nodot = False
+    if question is not None and not m:
+        m, nodot = NODOT_NUMBER.match(quote), True
     if not m:
         return None
     n = int(m.group(1))
-    if snip != quote:
-        lines = [normalise(l) for l in prompt.splitlines()]
-        if quote not in lines:
-            return "notline", n, None, None
-        starts = [LEADING_NUMBER.match(l) for l in lines]
-        if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
-            return "fail", n, "another line of the prompt also starts with %d" % n, None
     # the decide message: the newest assistant record that holds ANY counting numbered item; no fallback to older ones
     texts = list(records) if records else [before]
     decide = len(texts) - 1
@@ -527,6 +530,15 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
             if message_layout(texts[k])[1]:
                 decide = k
                 break
+    if nodot and not any(it[0] == n and is_asked(it[1]) for it in message_layout(texts[decide])[1]):
+        return None     # "N word" is numbered only when the newest counting list has a counting item N
+    if snip != quote:
+        lines = [normalise(l) for l in prompt.splitlines()]
+        if quote not in lines:
+            return "notline", n, None, None
+        starts = [LEADING_NUMBER.match(l) for l in lines]
+        if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
+            return "fail", n, "another line of the prompt also starts with %d" % n, None
     q = plain(question)
     lines, items, owners = message_layout(texts[decide])
     where = []
@@ -585,8 +597,8 @@ def written_before(records, stamps, epoch, before):
 def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=None):
     """-> (kind, cause or None, claim) for an owner hit on the numbered path; claim = (canonical text, item id) or None."""
     got = numbered_verdict(prompt, snip, quote, question, before, records, stamps)
-    if got is None:
-        return kind, None, None
+    if got is None:     # not numbered (the no-dot form with no counting item N): a plain answer, whole prompt only
+        return ("longer" if snip != quote and numbered_start(quote) else kind), None, None
     state, n, why, canon = got
     if state == "ok":
         return kind, None, (canon, str(n))
@@ -676,7 +688,7 @@ def search(repo, quote, hours, whole=False, question=None):
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
                 claim = None
                 if kind == "owner" and whole:
-                    if question is not None and LINE_NUMBER.match(quote):
+                    if question is not None and numbered_start(quote):
                         kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
                     elif snip_text != quote:
                         kind = "longer"
@@ -957,7 +969,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
                 continue
         claim = None
         if kind == "owner" and whole:
-            if question is not None and LINE_NUMBER.match(quote):
+            if question is not None and numbered_start(quote):
                 kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)
             elif cut_norm != quote:
                 kind = "longer"
