@@ -1321,7 +1321,7 @@ class Engine:
             return env
         import agent_conf
         hours = agent_conf.CONSTANTS["watch_idle_cap_hours"]
-        return max(1, int(math.ceil(hours * 60 / max(self.interval_min, 0.001))))
+        return max(1, int(math.ceil(hours * 60 / max(1, self.interval_min))))
 
     def idle_sweep(self):
         """True when no task is watched and every open todo line has an open owner wait
@@ -1334,7 +1334,12 @@ class Engine:
             if not parts[0].strip() or parts[0].strip().startswith("#"):
                 continue
             opened += 1
-            if not any(re.match(r"waiting (question|review|mock|hold) since ", f.strip()) for f in parts[1:]):
+            fields = [f.strip() for f in parts[3:]]
+            if not any(re.match(r"waiting (question|review|mock|hold) since ", f) for f in fields):
+                return False
+            # like the board (agent_board.py todo_row): a wait with a `who` is the owner's only when who is the owner
+            who = [f[4:].strip().lower() for f in fields if f.startswith("who ")]
+            if who and who[0] not in ("you", "owner", "\u4f60"):
                 return False
         return opened > 0
 
