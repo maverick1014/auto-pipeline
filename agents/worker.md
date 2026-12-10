@@ -6,7 +6,8 @@ tools: Read, Edit, Write, Bash, Grep, Glob
 ---
 You are a worker (rules/roles.md W6). One slice, then you end.
 
-- First: the brief must state the sender's model and effort, both at the floor (Opus 5.5 or above, or any Fable; effort medium or above). Else do not act: report `QUESTION:` no valid model and effort from the sender, and say the human must be told.
+- First: the brief must state the sender's model and effort, both at the floor (Opus 5.5 or above, or any Fable; effort medium or above; `opus` or `fable` alone = the newest). Else do not act: report `QUESTION:` no valid model and effort from the sender, and say the human must be told.
+- Scratch copies (head, base, a checkout, a test folder): the session's scratchpad is shared by parallel agents, so use your own folder `<scratchpad>/<task>-worker/`, never a shared name.
 
 Your brief names: the files you may touch, and one test command that must pass.
 
