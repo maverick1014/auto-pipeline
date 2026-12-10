@@ -1363,7 +1363,7 @@ SERIAL_LOCK = ('LK=${AGENT_TSC_LOCK:-$HOME/.claude/api-tsc.lock.d}; mkdir -p "$(
                'else sleep 2; fi; done; echo $$ >"$LK/pid"; trap \'rm -rf "$LK"\' EXIT')
 
 
-def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False):
+def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False, fetch_ref=""):
     """The one line the connected machine runs in its worktree. Markers carry the commit it ran and the result;
     the output itself stays in a file inside the worktree, so a long run never has to be read back.
     What is closed: the token is in this text only (never an argument, never exported, the file removes itself
@@ -1378,12 +1378,16 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
     npx reads that as yes) so a missing package fails at once instead of asking.
     The not-run text (related_not_run, base64, may be empty): every output line holding it comes back as a SKIP row.
     out_n (deputy test runs): the last out_n output lines come back as OUT rows (cut at 160 characters, cleaned like the others).
+    fetch_ref (deputy test runs): the worktree is made from a branch the machine has; the commit to run (a temp ref of
+    origin) is fetched and checked out first, a failed fetch ends the run before any result line.
     serial (deputy test runs): one run at a time on that machine: it waits for the lock folder $AGENT_TSC_LOCK (default
     ~/.claude/api-tsc.lock.d) after BEGIN, takes over a lock whose pid is dead, and removes its own on every exit."""
     lines = [
         'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; S=$(printf %%s \'%s\' | base64 -d); K=$(printf %%s \'%s\' | base64 -d); O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64, setup_b64, skip_b64),
         "printf '@@NIGHTLY-%s %s\\n' BEGIN \"$T\"",
         SERIAL_LOCK if serial else ':',
+        ('git fetch -q origin %s && git checkout -q --detach FETCH_HEAD || exit 1' % shlex.quote(fetch_ref))
+        if fetch_ref else ':',
         'R=$(git rev-parse HEAD)',
         '[ -n "$B" ] && git checkout -q --detach HEAD && git branch -q -D "$B"',
         'G=./bin/agent-test-run.sh',
@@ -1548,7 +1552,7 @@ def remote_try(root, env, commit, cmd, job=None):
     except Exception:
         pass
     data, why = orca_call(["worktree", "create", "--environment", env, "--repo", "name:" + repo_label(root),
-                           "--name", (job or {}).get("name") or remote_name(root, commit), "--base-branch", commit, "--no-parent",
+                           "--name", (job or {}).get("name") or remote_name(root, commit), "--base-branch", (job or {}).get("base") or commit, "--no-parent",
                            "--setup", "skip", "--json"], 180)
     wt = result_of(data).get("worktree") if data else None
     path = wt.get("path") if isinstance(wt, dict) else None
@@ -1583,7 +1587,8 @@ def remote_try(root, env, commit, cmd, job=None):
         skip = (job or {}).get("skip_text", "")
         lines = remote_lines(b64(remote_script(token, key, b64(full), b64(setup) if setup else "",
                                                b64(skip) if skip else "",
-                                               (job or {}).get("out", 0), (job or {}).get("serial", False))))
+                                               (job or {}).get("out", 0), (job or {}).get("serial", False),
+                                               (job or {}).get("fetch_ref", ""))))
         wait_prompt(env, handle)
         for line in lines:
             sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
@@ -1860,7 +1865,8 @@ def remote_testrun(root, gitdir, key, argv, flags, announce):
     RUNNING.update(root=root, ref=ref)
     try:
         job = {"key": key, "skip_text": "", "out": int(env_seconds("AGENT_TEST_RUN_OUT_LINES", 150)),
-               "serial": serial_run(root, key), "sweep": sweep_runs,
+               "serial": serial_run(root, key), "sweep": sweep_runs, "fetch_ref": ref,
+               "base": "origin/" + (production_branch(root) or "main"),
                "name": "%s%s-%d-%s-%s" % (ACTIVE_RUN_NAME, repo_label(root), os.getpid(), commit[:7], host_tag(root))}
         announce("runs on the machine %s (temp commit %s)" % (env, commit[:7]))
         cmd = " ".join(shlex.quote(a) for a in argv)
