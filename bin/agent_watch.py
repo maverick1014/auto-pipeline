@@ -991,11 +991,41 @@ class Engine:
 
     # ---- one sweep
 
+    def relaunch_line(self, t, open_todo=None):
+        """The line that resumes a lost task manager pane by name (a pane that died after idle compaction keeps
+        its history), or None when the task has no open todo line or is at stage merge (the merge deputy closes it)."""
+        names = self.todo_names() if open_todo is None else open_todo
+        if t.name not in names or names[t.name]:
+            return None
+        try:
+            import agent_conf
+            spec = str(agent_conf.get("task_manager"))
+            model = agent_conf.cli_model(spec)
+            effort = spec.partition(":")[2] or "high"
+            mode = str(agent_conf.get("permission_mode"))
+        except Exception:
+            return None
+        try:
+            root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            p = subprocess.run([os.path.join(root, "bin", "agent-settings.sh"), "pane-mode"], capture_output=True,
+                               text=True, timeout=30, stdin=subprocess.DEVNULL)
+            if p.returncode == 0 and p.stdout.strip():
+                mode = p.stdout.strip().splitlines()[-1].strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        title = "%s Task Manager" % t.name
+        return ("  relaunch %s: orca terminal create %s--worktree path:%s --title \"%s\" --command "
+                "\"AGENT_ROLE=task-manager claude --resume '%s' --model '%s' --effort %s --permission-mode %s\" --json; "
+                "then agent-file.sh tell: continue from agent_state.txt"
+                % (t.name, "--environment %s " % t.env if t.env else "", t.path, title, title, model, effort, mode))
+
     def lost(self, t, events):
         """R3: LOST once per pane handle."""
         if t.pane not in t.lost:
             t.lost.add(t.pane)
-            events.append(("WATCH LOST %s: pane exited %s" % (t.name, exit_cause_text(t.env, t.pane)), None))
+            line = self.relaunch_line(t)
+            events.append(("WATCH LOST %s: pane exited %s" % (t.name, exit_cause_text(t.env, t.pane)),
+                           [line] if line else None))
         return "lost"
 
     def evaluate(self, t, o, events):
@@ -1107,7 +1137,8 @@ class Engine:
                     # once per loss; no open todo line = a quiet line; stage merge = the merge deputy closes the pane
                     if t.name in open_todo and not open_todo[t.name]:
                         t.no_tm_lost = True
-                        events.append(("WATCH LOST %s: no task manager pane" % t.name, None))
+                        line = self.relaunch_line(t, open_todo)
+                        events.append(("WATCH LOST %s: no task manager pane" % t.name, [line] if line else None))
                 states.append((t.name, "not watched"))
             elif t.name in fresh:
                 states.append((t.name, "ok"))

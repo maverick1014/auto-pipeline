@@ -2772,5 +2772,55 @@ class TestIdleOwnerWait(AllCase):
         self.assertEqual(self.scripted("iillll", 2, cap="3", follow=True), "iill")
 
 
+class TestRelaunchLine(AllCase):
+    """idle-compaction: a lost task manager pane of an open task prints the line that resumes it by name."""
+
+    SET = {"CLAUDE_PLUGIN_OPTION_TASK_MANAGER": "opus-5.5:xhigh",
+           "CLAUDE_PLUGIN_OPTION_PERMISSION_MODE": "acceptEdits"}
+
+    def relaunch(self, text):
+        return [l for l in self.lines(text) if l.lstrip().startswith("relaunch alpha:")]
+
+    def test_lost_pane_of_an_open_task_prints_the_resume_line(self):
+        self.task("alpha")
+        self.todo("alpha")
+        self.exited("term_alpha", from_read=2)
+        text = self.text(self.run_all(env=self.SET))
+        self.assertEqual(self.lost_lines(text), ["WATCH LOST alpha: pane exited (operator_close, exit 0)"])
+        hit = self.relaunch(text)
+        self.assertEqual(len(hit), 1, text)
+        for part in ("orca terminal create", "--worktree path:%s" % self.tasks["alpha"]["path"],
+                     '--title "alpha Task Manager"', "AGENT_ROLE=task-manager",
+                     "claude --resume 'alpha Task Manager'", "--model 'opus'", "--effort xhigh",
+                     "--permission-mode acceptEdits"):
+            self.assertIn(part, hit[0])
+        self.assertNotIn("--environment", hit[0])
+        self.assertNotIn("--name", hit[0])
+
+    def test_lost_pane_on_a_remote_machine_names_the_environment(self):
+        self.task("alpha", env=ENV)
+        self.todo("alpha")
+        self.exited("term_alpha", from_read=2)
+        hit = self.relaunch(self.text(self.run_all(env=self.SET)))
+        self.assertEqual(len(hit), 1)
+        self.assertIn("--environment %s " % ENV, hit[0])
+
+    def test_no_task_manager_pane_with_an_open_todo_line_prints_the_resume_line(self):
+        self.task("alpha", launch=False)
+        self.todo("alpha")
+        text = self.text(self.run_all(max_sweeps="3", env=dict(self.SET, AGENT_WATCH_FOLLOW_MAX="0")))
+        self.assertEqual(len(self.relaunch(text)), 1, text)
+
+    def test_lost_pane_of_a_closed_task_prints_nothing_new(self):
+        self.task("alpha")
+        self.exited("term_alpha", from_read=2)
+        text = self.text(self.run_all(env=self.SET))
+        self.assertEqual(self.lost_lines(text), ["WATCH LOST alpha: pane exited (operator_close, exit 0)"])
+        self.assertEqual(self.relaunch(text), [], text)
+
+    def lost_lines(self, text):
+        return [l for l in self.watch_lines(text) if l.startswith("WATCH LOST")]
+
+
 if __name__ == "__main__":
     unittest.main()
