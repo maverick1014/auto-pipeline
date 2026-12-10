@@ -197,6 +197,38 @@ def base_kind(obj, has_result):
     return None
 
 
+CAVEAT_FIRST = "<local-command-caveat>"
+# Local commands that leave the conversation as it is (owner-order-slash): they do not end the question window.
+# Any other local command (/clear, /compact, /rewind, /resume, /branch, an unknown one) closes it as before.
+QUIET_COMMANDS = frozenset("/" + n for n in (
+    "reload-plugins model effort config status cost usage context memory plugin plugins mcp permissions hooks "
+    "doctor help theme output-style agents ide statusline terminal-setup vim privacy-settings release-notes "
+    "export").split())
+
+
+def command_name(text):
+    """The name in a record whose text opens with the slash-command tags ("/reload-plugins"), else None."""
+    rest = text.lstrip()
+    if not rest.startswith(("<command-name>", "<command-message>")):
+        return None
+    m = re.search(r"<command-name>\s*(.*?)\s*</command-name>", rest, re.S)
+    return m.group(1) if m else None
+
+
+def local_state(obj, text, has_result, caveat):
+    """-> (skip, caveat) for the record the loop reads now. A local slash command (/reload-plugins) is the command
+    record right after its caveat record (isMeta, no origin, no promptSource, text opens with the caveat tag): the
+    flag is used up by the very next record, whatever its type. The command is skipped (no prompt, the question
+    window stays) only when its name is in QUIET_COMMANDS."""
+    if obj.get("type") != "user":
+        return False, False
+    if flag(obj, "isMeta"):
+        real = "origin" not in obj and "promptSource" not in obj
+        return False, real and text.lstrip().startswith(CAVEAT_FIRST)
+    name = command_name(text) if (caveat and not has_result) else None
+    return bool(name and name in QUIET_COMMANDS), False
+
+
 COMMAND_TAG = re.compile(r"<(command-name|command-message|command-args)>(.*?)</\1>\s*", re.S)
 
 
@@ -634,6 +666,7 @@ def search(repo, quote, hours, whole=False, question=None):
         except OSError:
             continue
         pending, pending_t = [], []
+        caveat = False
         with fh:
             for raw in fh:
                 try:
@@ -644,11 +677,15 @@ def search(repo, quote, hours, whole=False, question=None):
                     continue
                 queued = queued_prompt(obj) if obj.get("type") == "attachment" else None
                 if obj.get("type") == "attachment" and queued is None:
+                    caveat = False
                     continue
                 if queued is not None:
                     text, results, has_result = queued, "", False
                 else:
                     text, results, has_result = content_parts(obj.get("message"))
+                skip, caveat = local_state(obj, text, has_result, caveat)
+                if skip:
+                    continue
                 before = ""
                 records, stamps = [], []
                 args = None if queued is not None else command_args(obj, has_result, text)
@@ -905,6 +942,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
     others, unasked, orca). -> (non-blank lines, lines that are JSON objects)."""
     owner_in, owner_old, others, unasked, orca = acc
     pending, pending_t = [], []
+    caveat = False
     seen = objects = 0
     for raw in fh:
         if not raw.strip():
@@ -920,6 +958,9 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
         if obj.get("type") not in ("user", "assistant"):
             continue
         text, results, has_result = content_parts(obj.get("message"))
+        skip, caveat = local_state(obj, text, has_result, caveat)
+        if skip:
+            continue
         kind = leader_kind(obj, has_result)
         before = ""
         records, stamps = [], []
