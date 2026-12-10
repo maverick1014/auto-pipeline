@@ -15,6 +15,7 @@ The fake orca (ALL_STUB) keeps its state under $ORCA_STUB_DIR:
     pane/<h>/exit.json       what `terminal wait --for exit` gives (result.wait);
                              absent: a timeout error
     pane/<h>/idle_timeout    `terminal wait --for tui-idle` times out (exit 1)
+    pane/<h>/wait_fail       `terminal wait` (not exit) answers the error remote_wait_failed
     screens/<h>/1..n         a TM pane: the k-th read returns frame min(k, n); a frame
                              whose first line is FAIL makes the read fail
     screens/<h>/hook.sh      bash, run with k after the k-th read of that pane
@@ -146,6 +147,8 @@ if verb == "terminal wait":
         out({"ok": True, "result": {"wait": json.loads(w)}})
     if os.path.exists(os.path.join(pane, "idle_timeout")):
         err("timeout")
+    if os.path.exists(os.path.join(pane, "wait_fail")):                     # the remote wait answers an error
+        err("remote_wait_failed")
     out({"ok": True, "result": {"wait": {"condition": cond, "satisfied": True}}})
 
 if verb == "terminal read" and os.path.exists(os.path.join(D, "slow")):
