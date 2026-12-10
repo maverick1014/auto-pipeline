@@ -1194,7 +1194,7 @@ class TestSignDeltaScope(Gate):
         r = self.gate()
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertTrue([l for l in r.stdout.splitlines()
-                         if re.match(r"^OWNER SIGN: pass at \w+, not at the head \w+, not accepted$", l)], r.stdout)
+                         if re.match(r"^OWNER SIGN: pass at \w+, not at the head \w+, not accepted \(delta touches .*\)$", l)], r.stdout)
         self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: OWNER SIGN not at the head")
 
     def test_a_delta_with_another_trigger_file_is_refused(self):
@@ -1224,6 +1224,20 @@ class TestSignDeltaScope(Gate):
                          if re.match(r"^OWNER SIGN: pass at \w+, not at the head \w+, not accepted "
                                      r"\(sign planned by the brief, not by paths: head rule\)$", l)], r.stdout)
         self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: OWNER SIGN not at the head")
+
+    def test_a_brief_planned_sign_with_a_lockfile_keeps_the_head_rule(self):
+        self.ok("todo", "checks", "t", "OWNER SIGN")
+        self.signed_locks()
+        self.after_delta({"app.js": "z()\n"})
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("(sign planned by the brief, not by paths: head rule)", r.stdout)
+
+    def test_the_refusal_names_what_the_delta_touches(self):
+        self.signed_locks()
+        self.after_delta({"package-lock.json": '{"a": 3}\n'})
+        r = self.gate()
+        self.assertIn("(delta touches MODULE TESTS: package-lock.json)", r.stdout)
 
     def test_a_pr_review_at_an_older_commit_is_still_refused(self):
         self.signed_locks()

@@ -2894,7 +2894,7 @@ class TestDeltaSignHits(unittest.TestCase):
     def hits(self, since):
         sys.path.insert(0, BIN)
         import agent_level
-        return agent_level.delta_sign_hits(self.d, since)
+        return agent_level.delta_sign_hits(self.d, since, "HEAD")[1]
 
     def test_plain_code_and_text_plan_no_sign(self):
         s = self.repo_with({"app.js": "a()\n", "package-lock.json": "{}\n"})
@@ -2916,4 +2916,29 @@ class TestDeltaSignHits(unittest.TestCase):
         sys.path.insert(0, BIN)
         import agent_level
         with self.assertRaises(agent_level.Stop):
-            agent_level.delta_sign_hits(self.d, "0" * 40)
+            agent_level.delta_sign_hits(self.d, "0" * 40, "HEAD")
+
+    def test_p2_an_add_only_edit_of_a_signed_migration_is_a_hit(self):
+        s = self.repo_with({"db/migrations/001.sql": "drop table a;\n"})
+        self.put({"db/migrations/001.sql": "drop table a;\ncreate table b (id int);\n"}, "delta")
+        self.assertEqual(self.hits(s), [("DB CHECK", ["db/migrations/001.sql"])])
+
+    def test_p3_a_scripts_only_edit_of_package_json_is_a_hit(self):
+        s = self.repo_with({"package.json": '{"dependencies": {"a": "1"}, "scripts": {}}\n'})
+        self.put({"package.json": '{"dependencies": {"a": "1"}, "scripts": {"x": "y"}}\n'}, "delta")
+        self.assertEqual(self.hits(s), [("MODULE TESTS", ["package.json"])])
+
+    def test_p7_a_widened_where_of_a_signed_data_script_is_a_hit(self):
+        s = self.repo_with({"scripts/fix.py": 'q = "UPDATE accounts SET balance = 0 WHERE id < 100"\n'})
+        self.put({"scripts/fix.py": 'q = "UPDATE accounts SET balance = 0 WHERE id < 100000"\n'}, "delta")
+        self.assertEqual(self.hits(s), [("DATA CHECK", ["scripts/fix.py"])])
+
+    def test_a_comment_only_edit_of_a_data_scripts_file_is_a_hit(self):
+        s = self.repo_with({"agent_repo.conf": "data_scripts=ops/**\n", "ops/a.py": "# one\nrun()\n"})
+        self.put({"ops/a.py": "# two\nrun()\n"}, "delta")
+        self.assertEqual(self.hits(s), [("DATA CHECK", ["ops/a.py"])])
+
+    def test_a_deleted_data_script_is_a_hit(self):
+        s = self.repo_with({"scripts/fix.py": 'q = "DELETE FROM a"\n'})
+        self.put({"scripts/fix.py": None}, "delta")
+        self.assertEqual(self.hits(s), [("DATA CHECK", ["scripts/fix.py"])])

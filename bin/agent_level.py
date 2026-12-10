@@ -1829,38 +1829,47 @@ def db_sign(repo, path, status):
     return None
 
 
-def delta_sign_hits(cwd, since):
-    """[(sign block, [paths])] of the files `git diff <since> HEAD` changes, each judged by the very rules that plan an
-    OWNER SIGN in `check` (DB CHECK, DATA CHECK, MODULE TESTS). [] = none would plan one. Raises Stop on a git error."""
+def delta_sign_hits(cwd, since, head="HEAD"):
+    """(files changed since..head, [(sign block, [paths])]). A delta file is a hit when it is of a sign kind by NAME or
+    PLACE, whatever the delta's own content (owner 2026-12-10: a later touch of a signed file means a new sign): a migration
+    or schema file, a data_scripts match, a dependency or lock file, package.json, CI or test_config, and a file in a task
+    folder whose whole content at `since` or at `head` writes data. Deleting one is a hit. Raises Stop on a git error."""
     proc = git(cwd, "rev-parse", "--show-toplevel", check=False)
     if proc.returncode != 0:
         raise Stop("not in a git repo: %s" % cwd)
     top = text_of(proc.stdout).strip()
-    if git(top, "rev-parse", "--verify", "--quiet", since + "^{commit}", check=False).returncode != 0:
-        raise Stop("git does not know the ref: %s" % since)
+    for ref in (since, head):
+        if git(top, "rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False).returncode != 0:
+            raise Stop("git does not know the ref: %s" % ref)
     conf, _ = agent_conf.repo_conf(main_root(top))
-    proc = git(top, "diff", "--no-renames", "--name-status", "-z", since, "HEAD", check=False)
+    proc = git(top, "diff", "--no-renames", "--name-only", "-z", since, head, check=False)
     if proc.returncode != 0:
         raise Stop("git diff failed")
-    changed = {}
-    raw = proc.stdout.split(b"\0")
-    for i in range(0, len(raw) - 1, 2):
-        status = text_of(raw[i])[:1]
-        changed[text_of(raw[i + 1])] = "A" if status == "A" else ("D" if status == "D" else "M")
+    files = sorted(set(text_of(x) for x in proc.stdout.split(b"\0") if x))
     repo = Repo(top, since, conf)
-    kinds = dict((p, repo.kinds(p, changed[p])[0].split("+")) for p in sorted(changed))
-    hits = []
-    db = [p for p in kinds if "migration" in kinds[p] or "schema" in kinds[p]]
-    why = [p for p in db if db_sign(repo, p, changed[p])]
-    if why:
-        hits.append(("DB CHECK", why))
-    data = [p for p in kinds if "data-script" in kinds[p]]
-    if data:
-        hits.append(("DATA CHECK", data))
-    deps = [p for p in kinds if "deps" in kinds[p] or "ci" in kinds[p]]
-    if deps:
-        hits.append(("MODULE TESTS", deps))
-    return hits
+    tests, datas = repo.globs("test_config"), repo.globs("data_scripts")
+
+    def writes_data(path):
+        for ref in (since, head):
+            out = git(top, "show", "%s:%s" % (ref, path), check=False)
+            if out.returncode == 0 and b"\0" not in out.stdout[:4096]:
+                body = text_of(out.stdout)
+                if DATA_WRITE.search(body) or ORM_WRITE.search(body):
+                    return True
+        return False
+    hit = {"DB CHECK": [], "DATA CHECK": [], "MODULE TESTS": []}
+    for path in files:
+        name, ext = os.path.basename(path), ext_of(path)
+        built = builtin_kind(path)
+        if name == "package.json" or (built and built[0] in ("deps", "migration", "schema")):
+            hit["MODULE TESTS" if name == "package.json" or built[0] == "deps" else "DB CHECK"].append(path)
+        elif first_glob(tests, path) is not None or is_ci(path):
+            hit["MODULE TESTS"].append(path)
+        elif first_glob(datas, path) is not None:
+            hit["DATA CHECK"].append(path)
+        elif ext not in TEXT_EXT and ext not in ASSET_EXT and in_task_folder(path) and writes_data(path):
+            hit["DATA CHECK"].append(path)
+    return len(files), [(k, hit[k]) for k in ("DB CHECK", "DATA CHECK", "MODULE TESTS") if hit[k]]
 
 
 # ------------------------------------------------------------------ main
