@@ -2845,9 +2845,26 @@ class TestChecksPull(Case):
 
     def test_a_control_character_in_dir_is_refused_before_orca(self):
         marker = os.path.join(self.repo.base, "INJECTED")
-        self.one_line_refusal(self.pull(path="/no/such\x15touch " + marker + " #"), "control character")
+        self.one_line_refusal(self.pull(path="/no/such\x15touch " + marker + " #"), "printable ASCII")
         self.assertEqual(self.orca_calls(), [])
         self.assertFalse(os.path.exists(marker))
+
+    def test_a_non_ascii_character_in_dir_is_refused_before_orca(self):
+        self.one_line_refusal(self.pull(path="/x\u00a0touch Y #"), "printable ASCII")
+        self.assertEqual(self.orca_calls(), [])
+
+    def test_an_invalid_utf8_byte_in_a_utf8_locale_files_what_gather_files(self):
+        self.env["LC_ALL"] = "en_US.UTF-8"
+        with open(os.path.join(self.remote, "agent_state.txt"), "wb") as fh:
+            fh.write(b"CHECK t BUILD: pass | by t \xff | at x | ok | 2026-12-10 09:00\n")
+        r = self.pull()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        pulled = self.state()
+        with open(os.path.join(self.repo.dir, "agent_state.txt"), "w") as fh:
+            fh.write("")
+        self.ok("checks", "gather", "t", "--dir", self.remote)
+        self.assertEqual(self.state(), pulled)
+        self.assertIn("CHECK t BUILD", pulled)
 
     def test_a_bad_task_name_is_refused_before_orca(self):
         for task in ("a b", "-x", "a;b", "a\nb"):

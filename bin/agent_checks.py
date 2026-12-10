@@ -1043,7 +1043,7 @@ def remote_state_text(env, folder, task):
     tok = uuid.uuid4().hex[:8]
     # the file is cut into lines the way Python's open() does (\r\n and a lone \r end a line: tr), a NUL anywhere
     # refuses the pull, only the candidate lines of the task travel
-    cmd = ("T=%s; P=PULL; F=%s/agent_state.txt; "
+    cmd = ("export LC_ALL=C; T=%s; P=PULL; F=%s/agent_state.txt; "
            "if [ ! -r \"$F\" ]; then echo \"$P $T NOFILE\"; "
            "elif [ \"$(tr -d '\\000' <\"$F\" | wc -c)\" -ne \"$(wc -c <\"$F\")\" ]; then echo \"$P $T NUL\"; "
            "else tr '\\r' '\\n' <\"$F\" | LC_ALL=C PT=%s awk 'index($0,ENVIRON[\"PT\"])==1' "
@@ -1109,8 +1109,8 @@ def cmd_pull(ctx, a):
     import agent_guard
     if not re.fullmatch(agent_guard.NAME, task):
         raise Refuse("checks pull: the task name %r does not match %s" % (task, agent_guard.NAME))
-    if any(ord(c) < 0x20 or ord(c) == 0x7f for c in opts["--dir"]):
-        raise Refuse("checks pull: --dir holds a control character")
+    if any(not 0x20 <= ord(c) <= 0x7e for c in opts["--dir"]):
+        raise Refuse("checks pull: --dir holds a character that is not printable ASCII")
     text = remote_state_text(opts["--environment"], opts["--dir"], task)
     if not any(l.startswith("CHECK %s " % task) for l in text.split("\n")):
         raise Refuse("checks pull: %s: no CHECK lines for %s in %s/agent_state.txt" % (opts["--environment"], task, opts["--dir"]))
