@@ -2573,5 +2573,73 @@ class TestHeartbeatBeat(CarryCase):
         self.assertIn(" | stage verify since ", self.todo_line("alpha"))
 
 
+class TestIdleOwnerWait(AllCase):
+    """watch-owner-wait: sweeps whose only waits are the owner's do not count toward --max; the cap is
+    watch_idle_cap_hours (24 h); a signal, stall, lost or room still ends the watch at once."""
+
+    ENV = {"AGENT_WATCH_FOLLOW_MAX": "0"}
+
+    def owner_wait(self, name, kind="question"):
+        self.todo(name)
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", name, "on", kind))
+
+    def sweep_count(self, text):
+        return len(self.sweeps(text))
+
+    def test_idle_owner_wait_sweeps_do_not_end_at_max(self):
+        self.owner_wait("alpha")
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertGreater(self.sweep_count(text), 2, text)
+
+    def test_the_24h_cap_ends_the_idle_watch(self):
+        self.owner_wait("alpha", "review")
+        env = dict(self.ENV, AGENT_WATCH_IDLE_CAP_SWEEPS="3")      # 24 h in sweeps, shortened for the test
+        text = self.text(self.run_all("--interval-min", "720", max_sweeps="1", env=env))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 3, text)
+
+    def test_a_live_task_still_ends_at_max(self):
+        self.task("alpha")
+        self.owner_wait("alpha")
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_a_line_with_no_wait_still_ends_at_max(self):
+        self.owner_wait("alpha")
+        self.todo("beta")
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_a_queue_wait_still_ends_at_max(self):
+        self.owner_wait("beta")
+        self.todo("alpha")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "alpha", "on", "queue", "--after", "beta"))
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_an_empty_todo_file_still_ends_at_max(self):
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertEqual(self.sweep_count(text), 2, text)
+
+    def test_a_closed_wait_resumes_counting(self):
+        self.owner_wait("alpha")
+        first = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertGreater(self.sweep_count(first), 2, first)
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "alpha", "off"))
+        second = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
+        self.assertEqual(self.sweep_count(second), 2, second)
+
+    def test_a_signal_still_exits_at_once_while_idle(self):
+        self.task("alpha", launch=False)
+        self.owner_wait("alpha")
+        text = self.text(self.run_all("--interval-min", "100", max_sweeps="5", env=self.ENV))
+        self.assertEqual(self.one_watch(text), "WATCH LOST alpha: no task manager pane")
+
+
 if __name__ == "__main__":
     unittest.main()

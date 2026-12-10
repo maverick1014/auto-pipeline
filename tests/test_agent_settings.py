@@ -975,6 +975,7 @@ CONSTANTS = {
     "stage_e2e": 10, "stage_merge": 5, "board_watch_sec": 60, "progress_eta_min_pct": 20,
     "statusline_refresh_sec": 60, "city_governor_wait_sec": 60, "estimate_target_pct": 50,
     "gate_big_diff_commits": 100, "estimate_bias_min": 5, "estimate_big_min": 120, "state_keep_hours": 24,
+    "watch_idle_cap_hours": 24,
     "state_warn_lines": 300, "state_header_lines": 40, "state_trim_auto": "on",
     "compact_clear_at": 2, "compact_clear_check_sec": 30, "cleanup_days": 14,
     "docs_keep": "", "owner_order_hours": 24, "owner_order_min_chars": 20,

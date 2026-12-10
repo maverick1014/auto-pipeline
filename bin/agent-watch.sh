@@ -25,6 +25,8 @@
 #   WATCH STALL <name>            3 sweeps, same screen, file unchanged
 #   WATCH LOST <name>             3 failed reads in a row
 #   WATCH MAX <name>              --max sweeps done
+#                                 --all: a sweep with no watched task and only owner waits (every open todo line has an open
+#                                 waiting question|review|mock|hold) is not counted: it ends only at watch_idle_cap_hours (24)
 # plain or cloud runtime (AGENT_RUNTIME, the runtime setting, CLAUDE_CODE_REMOTE): prints
 # "watch: not used in <kind> mode", exit 0. A probe that alone says plain is tried 3 times
 # (AGENT_WATCH_RETRY_S seconds apart, default 2); plain all 3: exit 1, never 0.

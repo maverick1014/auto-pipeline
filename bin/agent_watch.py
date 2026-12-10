@@ -14,12 +14,16 @@ have passed since <git dir>/agent_housekeep.last.
 The functions that find a task's targets and panes (read_targets, locate, resolve_tm, resolve_shell,
 orca) are plain module functions on a Ctx, so another command (tell) can reuse them.
 
+--max (watch-owner-wait): idle sweeps (no watched task, every open todo line has an open owner wait: question, review,
+mock or hold) do not count; they end the watch only at the constant watch_idle_cap_hours (24 h in sweeps; env
+AGENT_WATCH_IDLE_CAP_SWEEPS overrides, for tests). A signal, stall, lost or room exits at once as always.
 Env: AGENT_WATCH_INTERVAL_S  seconds between sweeps, wins over --interval-min.
 """
 
 import datetime
 import fcntl
 import json
+import math
 import os
 import re
 import shlex
@@ -1275,12 +1279,14 @@ class Engine:
         self.write_status()
         self.owns = True
         n = 0
+        idle_n, first, cap = 0, True, self.idle_cap()
         next_at = time.time() + self.iv
         while True:
-            if not (urgent and n == 0):
+            if not (urgent and first):
                 time.sleep(max(0.0, next_at - time.time()))      # R8: a fixed cadence
             next_at = max(next_at + self.iv, time.time())
             n += 1
+            first = False
             if self.follow:
                 why = self.follow_ends()
                 if why:
@@ -1291,9 +1297,46 @@ class Engine:
             if events and not self.follow:
                 self.start_follower()
                 return 0
+            if self.idle_sweep():
+                # watch-owner-wait: only the owner's waits are open: this sweep does not count toward --max,
+                # the idle cap (watch_idle_cap_hours) does
+                n -= 1
+                idle_n += 1
+                if idle_n >= cap:
+                    out("WATCH MAX all")
+                    return 0
+                continue
+            idle_n = 0
             if n >= self.max:
                 out("WATCH MAX all")
                 return 0
+
+    def idle_cap(self):
+        """Idle sweeps that end the watch: watch_idle_cap_hours in sweeps (AGENT_WATCH_IDLE_CAP_SWEEPS: tests)."""
+        try:
+            env = int(os.environ.get("AGENT_WATCH_IDLE_CAP_SWEEPS") or 0)
+        except ValueError:
+            env = 0
+        if env > 0:
+            return env
+        import agent_conf
+        hours = agent_conf.CONSTANTS["watch_idle_cap_hours"]
+        return max(1, int(math.ceil(hours * 60 / max(self.interval_min, 0.001))))
+
+    def idle_sweep(self):
+        """True when no task is watched and every open todo line has an open owner wait
+        (waiting question|review|mock|hold since ...); a queue wait, a line with no wait or no line: False."""
+        if any(t.watched for t in self.tasks.values()):
+            return False
+        opened = 0
+        for line in read_lines(self.ctx.file("agent_todo.txt")):
+            parts = line.split(" | ")
+            if not parts[0].strip() or parts[0].strip().startswith("#"):
+                continue
+            opened += 1
+            if not any(re.match(r"waiting (question|review|mock|hold) since ", f.strip()) for f in parts[1:]):
+                return False
+        return opened > 0
 
     # ---- the follower (watch-tell W1, idea 52): the exit wakes the main manager; the board must not freeze until
     # the watch is started again
