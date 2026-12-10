@@ -482,6 +482,32 @@ class TestNumberedLine(LeaderCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
+class TestLocalSlashCommandLeader(LeaderCase):
+    """owner-order-slash: the Orca leader path (scan_leader) treats a local slash command like the same-session path."""
+
+    ASKED = "1. Publish 0.59.0? Recommendation: yes\n2. Which way? Recommendation: A"
+    Q1 = "1. Publish 0.59.0? Recommendation: yes"
+
+    def go(self, name, args=""):
+        dt = ago(30)
+        cmd = command(args, ago(33), name=name, message=name.lstrip("/"), origin="human", source="typed")
+        cav = meta("<local-command-caveat>Caveat: local commands.</local-command-caveat>", ago(33))
+        self.write([assistant(self.ASKED, ago(35)), cav, cmd,
+                    {"type": "system", "subtype": "local_command", "timestamp": iso(ago(33)), "content": "x"},
+                    leader("1. ok\n2. a", dt)])
+        return self.verify("1. ok", minute(dt), None, "--question", self.Q1, "--with-id", "1"), dt
+
+    def test_a_local_command_between_keeps_the_window(self):
+        r, dt = self.go("/reload-plugins")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("OWNER ORDER verified", r.stdout)
+
+    def test_clear_still_closes_it(self):
+        r, dt = self.go("/clear")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("not in the assistant message before", r.stdout)
+
+
 class TestApprovalTailLeader(LeaderCase):
     """approval-tail: the Leader path follows the same rule: a whole question, one canonical line."""
 

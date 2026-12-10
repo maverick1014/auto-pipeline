@@ -197,6 +197,33 @@ def base_kind(obj, has_result):
     return None
 
 
+CAVEAT_FIRST = "<local-command-caveat>"
+WINDOW_CLOSERS = ("/clear", "/compact")     # local commands that start a new context: they still close the window
+
+
+def command_name(text):
+    """The name in a record whose text opens with the slash-command tags ("/reload-plugins"), else None."""
+    rest = text.lstrip()
+    if not rest.startswith(("<command-name>", "<command-message>")):
+        return None
+    m = re.search(r"<command-name>\s*(.*?)\s*</command-name>", rest, re.S)
+    return m.group(1) if m else None
+
+
+def local_state(obj, text, has_result, caveat):
+    """-> (skip, caveat) for a user record. A local slash command (/reload-plugins) is the command record that
+    follows its isMeta <local-command-caveat> record: it never counts as an owner prompt and never ends the
+    question window (rules/approval.md), except /clear and /compact. skip=True: leave the record out."""
+    if obj.get("type") != "user":
+        return False, caveat
+    if flag(obj, "isMeta"):
+        return False, caveat or text.lstrip().startswith(CAVEAT_FIRST)
+    name = command_name(text) if not has_result else None
+    if caveat and name and name not in WINDOW_CLOSERS:
+        return True, False
+    return False, False
+
+
 COMMAND_TAG = re.compile(r"<(command-name|command-message|command-args)>(.*?)</\1>\s*", re.S)
 
 
@@ -634,6 +661,7 @@ def search(repo, quote, hours, whole=False, question=None):
         except OSError:
             continue
         pending, pending_t = [], []
+        caveat = False
         with fh:
             for raw in fh:
                 try:
@@ -649,6 +677,9 @@ def search(repo, quote, hours, whole=False, question=None):
                     text, results, has_result = queued, "", False
                 else:
                     text, results, has_result = content_parts(obj.get("message"))
+                skip, caveat = local_state(obj, text, has_result, caveat)
+                if skip:
+                    continue
                 before = ""
                 records, stamps = [], []
                 args = None if queued is not None else command_args(obj, has_result, text)
@@ -905,6 +936,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
     others, unasked, orca). -> (non-blank lines, lines that are JSON objects)."""
     owner_in, owner_old, others, unasked, orca = acc
     pending, pending_t = [], []
+    caveat = False
     seen = objects = 0
     for raw in fh:
         if not raw.strip():
@@ -920,6 +952,9 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
         if obj.get("type") not in ("user", "assistant"):
             continue
         text, results, has_result = content_parts(obj.get("message"))
+        skip, caveat = local_state(obj, text, has_result, caveat)
+        if skip:
+            continue
         kind = leader_kind(obj, has_result)
         before = ""
         records, stamps = [], []
