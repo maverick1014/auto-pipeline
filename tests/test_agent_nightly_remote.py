@@ -126,7 +126,7 @@ elif verb == "terminal send":
         want = open(ran).read().strip()
         subprocess.run(["git", "-C", path, "checkout", "-q", "--detach", want], capture_output=True)
     renv = dict(os.environ)
-    if "MACHINE_HOME" in renv:                  # tests-to-pc2: the machine has its own home (and plugin cache)
+    if "MACHINE_HOME" in renv:                  # deputy test runs: the machine has its own home (and plugin cache)
         renv["HOME"], renv["CLAUDE_CONFIG_DIR"] = renv["MACHINE_HOME"], renv.get("MACHINE_CONFIG_DIR", "")
     run = subprocess.run(["bash", "-c", text], cwd=path, capture_output=True, text=True, env=renv)
     out = run.stdout
