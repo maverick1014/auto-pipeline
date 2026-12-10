@@ -26,6 +26,7 @@ W8. Merge and cleanup
 - The sweep covers every connected machine and its list names what is left there
 - Never skip cleanup
 - Main manager verified + waiting for the owner's yes → agent-file.sh checks gather first, close the task manager pane, remove its worktree, keep the pushed branch, start the next task
+- A task manager on another machine: `checks pull "<task>" --environment <machine> --dir <path>` does the same as gather, reading its worktree through orca
 - Owner yes → merge deputy merges the branch. Owner no → a new task manager from that branch. Goal: work all night, RAM stays free
 - Delete the branch and close the todo line only after the merge is verified
 - Meanwhile the pane and the worktree may go while waiting for the owner's yes; the pushed branch stays

@@ -964,14 +964,20 @@ def cmd_gather(ctx, a):
 
 def gather_lines(ctx, task, folder):
     """Append the task's CHECK lines of <folder>/agent_state.txt to the main repo's (lines there are skipped)."""
-    src = os.path.join(folder, "agent_state.txt")
+    try:
+        with open(os.path.join(folder, "agent_state.txt"), encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except IOError:
+        text = ""
+    return file_lines(ctx, task, text)
+
+
+def file_lines(ctx, task, text):
+    """The one filing path of gather and pull: the task's CHECK lines of <text>, those not yet in the main
+    repo's agent_state.txt appended. Returns how many were appended."""
     dst = os.path.join(ctx["root"], "agent_state.txt")
     head = "CHECK %s " % task
-    try:
-        with open(src, encoding="utf-8", errors="replace") as fh:
-            mine = [l for l in fh.read().split("\n") if l.startswith(head)]
-    except IOError:
-        mine = []
+    mine = [l for l in text.split("\n") if l.startswith(head)]
     try:
         with open(dst, encoding="utf-8", errors="replace") as fh:
             have = set(fh.read().split("\n"))
@@ -993,6 +999,122 @@ def gather_lines(ctx, task, folder):
                 pass
             fh.write("\n".join(new) + "\n")
     return len(new)
+
+
+def sh_quote(v):
+    return "'" + str(v).replace("'", "'\\''") + "'"
+
+
+def orca_json(args, timeout=60):
+    """(ok, result dict or error text) of one `orca ... --json` call."""
+    try:
+        p = subprocess.run(["orca"] + args + ["--json"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True, timeout=timeout)
+    except OSError:
+        raise Refuse("checks pull: orca was not found on this machine")
+    except subprocess.SubprocessError:
+        return False, "orca did not answer in %d s" % timeout
+    try:
+        d = json.loads(p.stdout)
+    except ValueError:
+        d = None
+    if p.returncode != 0 or not isinstance(d, dict) or d.get("ok") is False:
+        err = (d or {}).get("error") if isinstance(d, dict) else None
+        why = (err.get("message") or err.get("code")) if isinstance(err, dict) else err
+        return False, " ".join(str(why or p.stderr or "exit %d" % p.returncode).split())[:200]
+    res = d.get("result")
+    return True, res if isinstance(res, dict) else {}
+
+
+def remote_state_text(env, folder, task):
+    """The task's CHECK lines of <folder>/agent_state.txt on the connected machine <env>, read through orca (a
+    shell terminal in that folder; never ssh). Refuses with one line."""
+    import base64
+    import uuid
+    ok, res = orca_json(["environment", "list"], 30)
+    names = [str(r.get("name")) for r in (res.get("environments") or []) if isinstance(r, dict)] if ok else []
+    if env not in names:
+        raise Refuse("checks pull: no such machine: %s" % env)
+    ok, res = orca_json(["terminal", "create", "--environment", env, "--worktree", "path:" + folder], 60)
+    term = res.get("terminal") if ok else None
+    handle = ((term.get("handle") if isinstance(term, dict) else None) or res.get("handle")) if ok else None
+    if not handle:
+        raise Refuse("checks pull: %s: cannot open a shell in %s (%s)" % (env, folder, res if not ok else "no handle"))
+    tok = uuid.uuid4().hex[:8]
+    # the file is cut into lines the way Python's open() does (\r\n and a lone \r end a line: tr), a NUL anywhere
+    # refuses the pull, only the candidate lines of the task travel
+    cmd = ("export LC_ALL=C; T=%s; P=PULL; F=%s/agent_state.txt; "
+           "if [ ! -r \"$F\" ]; then echo \"$P $T NOFILE\"; "
+           "elif [ \"$(tr -d '\\000' <\"$F\" | wc -c)\" -ne \"$(wc -c <\"$F\")\" ]; then echo \"$P $T NUL\"; "
+           "else tr '\\r' '\\n' <\"$F\" | LC_ALL=C PT=%s awk 'index($0,ENVIRON[\"PT\"])==1' "
+           "| base64 | tr -d '\\n' | fold -w 56 | awk -v t=$T -v p=$P '{print p\" \"t\" \"NR\" \"$0}END{print p\" \"t\" END \"NR}'; fi"
+           ) % (tok, sh_quote(folder.rstrip("/") or "/"), sh_quote("CHECK %s " % task))
+    chunks, total, nofile, nul = {}, None, False, False
+    try:
+        ok, res = orca_json(["terminal", "send", "--environment", env, "--terminal", handle, "--text", cmd, "--enter"], 60)
+        if not ok:
+            raise Refuse("checks pull: %s: the machine did not take the command (%s)" % (env, res))
+        try:
+            wait = float(os.environ.get("AGENT_PULL_WAIT_S") or 60)
+        except ValueError:
+            wait = 60.0
+        end = time.time() + wait
+        while True:
+            ok, res = orca_json(["terminal", "read", "--environment", env, "--terminal", handle, "--limit", "3000"], 60)
+            term = res.get("terminal") if ok else None
+            tail = term.get("tail") if isinstance(term, dict) else None
+            for line in tail if isinstance(tail, list) else []:
+                line = str(line).strip()
+                m = re.match(r"PULL %s (\d+) ([A-Za-z0-9+/=]+)$" % tok, line)
+                if m:
+                    chunks[int(m.group(1))] = m.group(2)
+                    continue
+                m = re.match(r"PULL %s END (\d+)$" % tok, line)
+                if m:
+                    total = int(m.group(1))
+                elif line == "PULL %s NOFILE" % tok:
+                    nofile = True
+                elif line == "PULL %s NUL" % tok:
+                    nul = True
+            if nofile or nul or total is not None:
+                break
+            if time.time() >= end:
+                raise Refuse("checks pull: %s: no answer in %d s" % (env, wait))
+            time.sleep(0.5)
+    finally:
+        orca_json(["terminal", "close", "--environment", env, "--terminal", handle], 30)
+    if nofile:
+        raise Refuse("checks pull: %s: no agent_state.txt in %s" % (env, folder))
+    if nul:
+        raise Refuse("checks pull: NUL byte in %s/agent_state.txt on %s, not pulled" % (folder, env))
+    bad = "checks pull: %s: incomplete answer, try again" % env
+    if sorted(chunks) != list(range(1, total + 1)) or any(len(chunks[i]) != 56 for i in range(1, total)):
+        raise Refuse(bad)
+    try:
+        raw = base64.b64decode("".join(chunks[i] for i in range(1, total + 1)), validate=True)
+    except ValueError:
+        raise Refuse(bad)
+    text = raw.decode("utf-8", "replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def cmd_pull(ctx, a):
+    use = "checks pull: usage: checks pull \"<task>\" --environment <machine> --dir <path on that machine>"
+    if not a or not a[0].strip() or len(a) != 5:
+        raise Refuse(use, 2)
+    task, rest = a[0], a[1:]
+    opts = dict(zip(rest[0::2], rest[1::2]))
+    if set(opts) != {"--environment", "--dir"} or not opts["--environment"] or not opts["--dir"]:
+        raise Refuse(use, 2)
+    import agent_guard
+    if not re.fullmatch(agent_guard.NAME, task):
+        raise Refuse("checks pull: the task name %r does not match %s" % (task, agent_guard.NAME))
+    if any(not 0x20 <= ord(c) <= 0x7e for c in opts["--dir"]):
+        raise Refuse("checks pull: --dir holds a character that is not printable ASCII")
+    text = remote_state_text(opts["--environment"], opts["--dir"], task)
+    if not any(l.startswith("CHECK %s " % task) for l in text.split("\n")):
+        raise Refuse("checks pull: %s: no CHECK lines for %s in %s/agent_state.txt" % (opts["--environment"], task, opts["--dir"]))
+    print("checks pull: %s %d lines" % (task, file_lines(ctx, task, text)))
 
 
 def launch_builders(path, task):
@@ -1740,6 +1862,8 @@ def main(argv):
             cmd_check(ctx, a)
         elif cmd == "gather":
             cmd_gather(ctx, a)
+        elif cmd == "pull":
+            cmd_pull(ctx, a)
         elif cmd == "gate":
             cmd_gate(ctx, a)
         elif cmd == "next":

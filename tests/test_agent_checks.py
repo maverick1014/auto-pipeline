@@ -2674,5 +2674,214 @@ class TestQuoteLineBreaks(unittest.TestCase):
                 self.av(raw)
 
 
+FAKE_ORCA = r'''#!/usr/bin/env python3
+# a fake orca: the "machine" is this computer; a terminal runs each sent text with sh in its worktree,
+# wraps what it prints at 80 columns (the echo of the text included), and a read returns that tail.
+import json, os, subprocess, sys, textwrap
+D = os.environ["FAKE_ORCA_DIR"]
+a = sys.argv[1:]
+def opt(n):
+    return a[a.index(n) + 1] if n in a else None
+def out(res, ok=True, code=0):
+    print(json.dumps({"ok": ok, "result": res} if ok else {"ok": False, "error": {"code": res}}))
+    sys.exit(code)
+with open(os.path.join(D, "log"), "a") as f:
+    f.write(" ".join(a) + "\n")
+if a[:2] == ["environment", "list"]:
+    out({"environments": [{"name": "pc2"}]})
+env = opt("--environment")
+if env != "pc2":
+    out("no_environment", False, 1)
+if a[:2] == ["terminal", "create"]:
+    p = (opt("--worktree") or "")[5:]
+    if not os.path.isdir(p):
+        out("worktree_not_found", False, 1)
+    open(os.path.join(D, "cwd"), "w").write(p)
+    out({"terminal": {"handle": "h1"}})
+if a[:2] == ["terminal", "send"]:
+    cwd = open(os.path.join(D, "cwd")).read()
+    text = opt("--text")
+    r = subprocess.run(["sh", "-c", text], cwd=cwd, capture_output=True, text=True)
+    lines = []
+    for l in (text + "\n" + r.stdout).split("\n"):
+        lines += textwrap.wrap(l, 80, drop_whitespace=False, break_long_words=True) or [""]
+    if os.environ.get("FAKE_ORCA_SHORT"):      # a part that lost a character
+        lines = [l[:-1] if l.startswith("PULL ") and l.split(" ")[2:3] == ["1"] else l for l in lines]
+    open(os.path.join(D, "tail"), "w").write("\n".join(lines))
+    out({"sent": True})
+if a[:2] == ["terminal", "read"]:
+    t = open(os.path.join(D, "tail")).read().split("\n") if os.path.exists(os.path.join(D, "tail")) else []
+    if os.environ.get("FAKE_ORCA_BADTERM"):
+        out({"terminal": "oops"})
+    out({"terminal": {"tail": t, "latestCursor": "1", "status": "running"}})
+if a[:2] == ["terminal", "close"]:
+    out({"closed": True})
+out("unknown", False, 1)
+'''
+
+
+class TestChecksPull(Case):
+    """checks pull: the task's CHECK lines of a worktree on another machine (through orca) are filed in the main
+    repo by the same code as checks gather."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = os.path.join(self.repo.base, "fake_orca")
+        os.makedirs(self.fake)
+        with open(os.path.join(self.fake, "orca"), "w") as fh:
+            fh.write(FAKE_ORCA)
+        os.chmod(os.path.join(self.fake, "orca"), 0o755)
+        self.remote = os.path.join(self.repo.base, "remote wt's")
+        os.makedirs(self.remote)
+        self.env = {"PATH": self.fake + os.pathsep + os.environ["PATH"], "FAKE_ORCA_DIR": self.fake,
+                    "AGENT_PULL_WAIT_S": "20"}
+
+    def remote_state(self, text):
+        with open(os.path.join(self.remote, "agent_state.txt"), "w") as fh:
+            fh.write(text)
+
+    def pull(self, task="t", machine="pc2", path=None):
+        return self.af("checks", "pull", task, "--environment", machine, "--dir", path or self.remote, env=self.env)
+
+    def one_line_refusal(self, r, words):
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn(words, r.stderr)
+
+    def log(self):
+        with open(os.path.join(self.fake, "log")) as fh:
+            return fh.read().splitlines()
+
+    def orca_calls(self):
+        return self.log() if os.path.exists(os.path.join(self.fake, "log")) else []
+
+    LONG = "CHECK t BUILD: pass | by t Deputy | at abc123 | " + "long evidence " * 40 + "| 2026-12-10 09:00"
+
+    def test_pull_files_only_the_tasks_lines_like_gather(self):
+        lines = ["CHECK t PR REVIEW: pass | by t Check | at abc | ok | 2026-12-10 09:00",
+                 self.LONG,
+                 "CHECK other BUILD: pass | by x | at abc | ok | 2026-12-10 09:00",
+                 "CHECK t2 BUILD: pass | by x | at abc | ok | 2026-12-10 09:00",
+                 "STAGE t: build"]
+        self.remote_state("\n".join(lines) + "\n")
+        r = self.ok("checks", "pull", "t", "--environment", "pc2", "--dir", self.remote, env=self.env)
+        self.assertEqual(r.stdout.strip(), "checks pull: t 2 lines")
+        main = self.state()
+        self.assertEqual([l for l in main.splitlines() if l.startswith("CHECK t ")], [lines[0], lines[1]])
+        self.assertNotIn("CHECK other", main)
+        self.assertNotIn("CHECK t2", main)
+        # gather files the same lines from a local copy
+        copy = os.path.join(self.repo.base, "copy")
+        os.makedirs(copy)
+        shutil.copy(os.path.join(self.remote, "agent_state.txt"), copy)
+        with open(os.path.join(self.repo.dir, "agent_state.txt"), "w") as fh:
+            fh.write("")
+        self.ok("checks", "gather", "t", "--dir", copy)
+        self.assertEqual(self.state(), main)
+
+    def test_a_second_pull_adds_nothing_and_the_terminal_is_closed(self):
+        self.remote_state(self.LONG + "\n")
+        self.ok("checks", "pull", "t", "--environment", "pc2", "--dir", self.remote, env=self.env)
+        r = self.ok("checks", "pull", "t", "--environment", "pc2", "--dir", self.remote, env=self.env)
+        self.assertEqual(r.stdout.strip(), "checks pull: t 0 lines")
+        self.assertEqual(self.state().count(self.LONG), 1)
+        log = self.log()
+        self.assertEqual(len([l for l in log if l.startswith("terminal close")]),
+                         len([l for l in log if l.startswith("terminal create")]))
+        self.assertTrue(all("--environment pc2" in l for l in log if l.startswith("terminal")), log)
+
+    def test_no_such_machine(self):
+        self.remote_state(self.LONG + "\n")
+        self.one_line_refusal(self.pull(machine="nope"), "no such machine")
+        self.assertNotIn("CHECK t", self.state())
+
+    def test_no_such_folder_on_the_machine(self):
+        self.one_line_refusal(self.pull(path=self.remote + "/gone"), "gone")
+
+    def test_no_file(self):
+        self.one_line_refusal(self.pull(), "no agent_state.txt")
+
+    def test_no_check_lines_for_the_task(self):
+        self.remote_state("CHECK other BUILD: pass | by x | at a | ok | 2026-12-10 09:00\nSTAGE t: x\n")
+        self.one_line_refusal(self.pull(), "no CHECK lines for t")
+        self.assertNotIn("CHECK other", self.state())
+
+    def test_usage(self):
+        for args in (["checks", "pull", "t", "--dir", self.remote],
+                     ["checks", "pull", "t", "--environment", "pc2"],
+                     ["checks", "pull"]):
+            r = self.af(*args, env=self.env)
+            self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+            self.assertIn("usage", r.stderr)
+
+    # -- core review fix order 1: a pulled line is never one gather would not file
+
+    def results_of(self, task):
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import agent_checks
+        return agent_checks.read_results([os.path.join(self.repo.dir, "agent_state.txt")], task)
+
+    def test_a_lone_cr_ends_a_line_so_no_spoofed_result_for_another_task(self):
+        self.remote_state("CHECK a BUILD: pass | by a | at x | ok | 2026-12-10 09:00"
+                          "\rCHECK b CORE REVIEW: pass | by r | at x | ok | 2026-12-10 09:00\n")
+        r = self.pull(task="a")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("CHECK b", self.state())
+        self.assertEqual(self.results_of("b"), {})
+        self.assertEqual(self.results_of("a").keys(), {"BUILD"})
+
+    def test_a_crlf_file_is_filed_once(self):
+        self.remote_state("CHECK t BUILD: pass | by t | at x | ok | 2026-12-10 09:00\r\nSTAGE t: x\r\n")
+        self.assertEqual(self.pull().stdout.strip(), "checks pull: t 1 lines")
+        self.assertEqual(self.pull().stdout.strip(), "checks pull: t 0 lines")
+        self.assertNotIn("\r", self.state())
+
+    def test_a_nul_byte_refuses_the_pull(self):
+        with open(os.path.join(self.remote, "agent_state.txt"), "wb") as fh:
+            fh.write(b"CHECK t BUILD: pass | by t | at x | ok | 2026-12-09 09:00\n"
+                     b"CHECK t BUILD: fail | by t | at x | ok\0 | 2026-12-10 09:00\n")
+        self.one_line_refusal(self.pull(), "NUL byte")
+        self.assertNotIn("CHECK t", self.state())
+
+    def test_a_control_character_in_dir_is_refused_before_orca(self):
+        marker = os.path.join(self.repo.base, "INJECTED")
+        self.one_line_refusal(self.pull(path="/no/such\x15touch " + marker + " #"), "printable ASCII")
+        self.assertEqual(self.orca_calls(), [])
+        self.assertFalse(os.path.exists(marker))
+
+    def test_a_non_ascii_character_in_dir_is_refused_before_orca(self):
+        self.one_line_refusal(self.pull(path="/x\u00a0touch Y #"), "printable ASCII")
+        self.assertEqual(self.orca_calls(), [])
+
+    def test_an_invalid_utf8_byte_in_a_utf8_locale_files_what_gather_files(self):
+        self.env["LC_ALL"] = "en_US.UTF-8"
+        with open(os.path.join(self.remote, "agent_state.txt"), "wb") as fh:
+            fh.write(b"CHECK t BUILD: pass | by t \xff | at x | ok | 2026-12-10 09:00\n")
+        r = self.pull()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        pulled = self.state()
+        with open(os.path.join(self.repo.dir, "agent_state.txt"), "w") as fh:
+            fh.write("")
+        self.ok("checks", "gather", "t", "--dir", self.remote)
+        self.assertEqual(self.state(), pulled)
+        self.assertIn("CHECK t BUILD", pulled)
+
+    def test_a_bad_task_name_is_refused_before_orca(self):
+        for task in ("a b", "-x", "a;b", "a\nb"):
+            self.one_line_refusal(self.pull(task=task), "task name")
+        self.assertEqual(self.orca_calls(), [])
+
+    def test_a_part_that_is_too_short_is_refused(self):
+        self.remote_state(self.LONG + "\n")
+        self.env["FAKE_ORCA_SHORT"] = "1"
+        self.one_line_refusal(self.pull(), "incomplete answer")
+        self.assertNotIn("CHECK t", self.state())
+
+    def test_an_orca_answer_without_a_terminal_dict_is_a_refusal(self):
+        self.remote_state(self.LONG + "\n")
+        self.env.update({"FAKE_ORCA_BADTERM": "1", "AGENT_PULL_WAIT_S": "1"})
+        self.one_line_refusal(self.pull(), "no answer")
+
+
 if __name__ == "__main__":
     unittest.main()
