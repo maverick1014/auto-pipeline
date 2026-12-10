@@ -1480,6 +1480,99 @@ class TestRelatedBreadthFix2(TestRelatedBreadthFix1):
         self.assertEqual(got, {"tests/test_x.py"})
 
 
+class TestRelatedBreadthFix3(BlocksCase):
+    """Fix order 3: a test or guard that walks a folder or globs files that hold the changed file is linked (F1); a bare
+    quoted package name is a link only in an import context (W1)."""
+
+    VITEST = "related_cmd=npx vitest run {tests}\n"
+    APPS = {"package.json": '{"name": "niagawan-v4", "private": true}\n',
+            "apps/plus/package.json": '{"name": "plus"}\n', "apps/plus-api/package.json": '{"name": "plus-api"}\n',
+            "apps/plus-api/src/modules/sales/sales.service.ts": "throw new ApiError('sales.not_found')\n"}
+    CHANGE = {"apps/plus-api/src/modules/sales/sales.service.ts": "throw new ApiError('sales.gone')\n"}
+    WALK = "const keys = walk(%s).flatMap(f => readFileSync(f, 'utf8').match(/ApiError/g))\n"
+    GUARD_CONF = VITEST + "guard_tests=apps/plus/locales/api-error.guard.test.ts\n"
+
+    def plan(self, before, after, conf=None):
+        files = dict(self.APPS)
+        files.update(before)
+        r = self.run_case(files, after, conf=conf or self.VITEST)
+        self.last = r
+        d = self.detail(r, "RELATED TESTS").split(" | ")[0]
+        return set() if d == "none found" else set(d.split(", "))
+
+    def guard_case(self, expr):
+        self.plan({"apps/plus/locales/api-error.guard.test.ts": self.WALK % expr}, self.CHANGE, conf=self.GUARD_CONF)
+        return self.detail(self.last, "GUARD TESTS")
+
+    def test_v1_a_guard_walks_the_api_source_by_a_relative_folder(self):
+        self.assertIn("api-error.guard.test.ts", self.guard_case("join(__dirname, '../../plus-api/src')"))
+
+    def test_v2_a_guard_walks_the_api_source_by_path_segments(self):
+        self.assertIn("api-error.guard.test.ts", self.guard_case("join(ROOT, 'apps', 'plus-api', 'src')"))
+
+    def test_v3_a_guard_walks_the_api_source_by_a_repo_root_path(self):
+        self.assertIn("api-error.guard.test.ts", self.guard_case("join(ROOT, 'apps/plus-api/src')"))
+
+    def test_real_v4_plus_path_shapes_built_from_segments(self):
+        for expr in ("join(__dirname, '..', '..', '..', '..', '..', 'plus-api', 'src')", "join(PLUS, '..', 'plus-api', 'src')",
+                     "path.resolve(PLUS_ROOT, '../plus-api/src')", "path.join(APPS, 'plus-api', 'src')",
+                     "path.join(APPS, 'plus-api')", "path.join(APPS_DIR, 'plus-api', 'src', 'modules')"):
+            with self.subTest(expr=expr):
+                self.repo.cleanup()
+                self.setUp()
+                self.assertIn("api-error.guard.test.ts", self.guard_case(expr))
+
+    def test_a_segment_tail_of_one_common_word_is_no_link(self):
+        for expr in ("join(ROOT, 'src')", "join(ROOT, 'apps')", "join(ROOT, '..', 'modules')", "'plus-api'"):
+            with self.subTest(expr=expr):
+                self.repo.cleanup()
+                self.setUp()
+                self.assertNotIn("api-error.guard.test.ts", self.guard_case(expr))
+
+    def test_a_guard_that_walks_its_own_package_root_stays_linked_to_the_package(self):
+        self.plan({"apps/plus/lib/x.ts": "export const x = 1\n",
+                   "apps/plus/locales/api-error.guard.test.ts": self.WALK % "join(__dirname, '..')"},
+                  {"apps/plus/lib/x.ts": "export const x = 2\n"}, conf=self.GUARD_CONF)
+        self.assertIn("api-error.guard.test.ts", self.detail(self.last, "GUARD TESTS"))
+
+    def test_v4b_a_test_walks_the_api_source_and_names_the_file_only_in_a_comment(self):
+        got = self.plan({"apps/plus/locales/api-error.test.ts":
+                         "// keys come from apps/plus-api/src/modules/sales/sales.service.ts\n"
+                         "const files = walk(join(ROOT, 'apps/plus-api/src'))\n"}, self.CHANGE)
+        self.assertEqual(got, {"apps/plus/locales/api-error.test.ts"})
+
+    def test_v5_a_test_walks_the_api_source_with_no_comment(self):
+        got = self.plan({"apps/plus/locales/api-error.test.ts": "const files = walk(join(ROOT, 'apps/plus-api/src'))\n"}, self.CHANGE)
+        self.assertEqual(got, {"apps/plus/locales/api-error.test.ts"})
+
+    def test_a_walk_of_the_bare_repo_root_or_a_folder_above_the_package_is_no_link(self):
+        got = self.plan({"apps/plus/locales/a.test.ts": "const files = walk(join(ROOT, 'apps'))\n",
+                         "apps/plus/locales/b.test.ts": "const files = walk(ROOT)\nconst g = glob('**/*.ts')\n"}, self.CHANGE)
+        self.assertEqual(got, set())
+
+    def test_w2_a_glob_read_links_a_generic_file_in_the_package(self):
+        got = self.plan({"apps/plus/lib/types.ts": "export type A = 1\n",
+                         "apps/plus/lib/exports.test.ts": "// checks apps/plus/lib/types.ts\nfor (const f of globSync('lib/*.ts')) check(f)\n",
+                         "apps/plus/lib/other.test.ts": "for (const f of globSync('lib/*.tsx')) check(f)\n"},
+                        {"apps/plus/lib/types.ts": "export type A = 2\n"})
+        self.assertEqual(got, {"apps/plus/lib/exports.test.ts"})
+
+    def test_w1_a_short_package_name_quoted_as_a_value_is_no_link(self):
+        got = self.plan({"apps/plus/lib/x.ts": "export const x = 1\n",
+                         "apps/plus-api/src/billing/plan.spec.ts": "expect(sub.plan).toBe('plus')\n",
+                         "apps/plus-api/src/billing/tier.spec.ts": 'const tiers = ["lite", "plus"]\n',
+                         "apps/plus-api/src/billing/imp.spec.ts": "import { x } from 'plus'\n",
+                         "apps/plus-api/src/billing/sub.spec.ts": "const x = require('plus/lib/x')\n"},
+                        {"apps/plus/lib/x.ts": "export const x = 2\n"})
+        self.assertEqual(got, {"apps/plus-api/src/billing/imp.spec.ts", "apps/plus-api/src/billing/sub.spec.ts"})
+
+    def test_a_package_name_in_a_comment_is_no_link(self):
+        got = self.plan({"apps/plus/lib/y.ts": "export const y = 1\n",
+                         "apps/plus-api/src/c.spec.ts": "// import y from 'plus/lib/other'\nit('x')\n"},
+                        {"apps/plus/lib/y.ts": "export const y = 2\n"})
+        self.assertEqual(got, set())
+
+
 class TestDb(BlocksCase):
 
     def test_adds_only_no_sign(self):

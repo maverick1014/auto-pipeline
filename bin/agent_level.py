@@ -1276,7 +1276,7 @@ class Repo(object):
         self.chk = Checker(top, mb)
         self._changes, self._content, self._files = {}, {}, None
         self._manifests, self._lines, self._specs, self._aliases = None, {}, {}, None
-        self.warns, self._imports = [], {}
+        self.warns, self._imports, self._paths = [], {}, {}
 
     # related-tests-breadth: a package is the nearest folder above a file that holds a real package manifest
     def manifests(self):
@@ -1357,7 +1357,9 @@ class Repo(object):
         for marker, name in self.manifests().get(pkg, {"names": []})["names"]:
             e = re.escape(name)
             if marker in ("package.json", "go.mod"):
-                parts.append("[\"'`]" + e + "(?:/|[\"'`])")
+                # name/... anywhere in a string; the bare name only as an import, require or mock argument (not a value)
+                parts.append("[\"'`]" + e + "/")
+                parts.append("\\b(?:from|import|require|mock|doMock|requireActual)\\s*\\(?\\s*[\"'`]" + e + "[\"'`]")
             elif marker == "pubspec.yaml":
                 parts.append("package:" + e + "/")
             else:   # python and rust names: - . _ are one letter
@@ -1419,6 +1421,64 @@ class Repo(object):
                         add(os.path.normpath(os.path.join(root, t.replace("*", rest) if star else t)))
             self._specs[path] = out
         return self._specs[path]
+
+    def path_cands(self, test):
+        """(tails, exacts) of the quoted paths in the code of a test (comments left out): the literal segments of each
+        join/resolve call or path string with . .. and empty parts dropped, joined; and the paths as written."""
+        if test not in self._paths:
+            body = body_without_comments(self, test)
+            tails, exacts = set(), set()
+
+            def clean(x):
+                return re.sub(r"\$\{[^}]*\}", "", x).strip()
+            for m in CALL.finditer(body):
+                lits = [clean(x) for x in QUOTED.findall(m.group(1))]
+                lits = [x for x in lits if x]
+                if lits:
+                    exacts.add("/".join(x.strip("/") for x in lits))
+                    parts = [q for x in lits for q in x.split("/") if q not in ("", ".", "..")]
+                    if parts:
+                        tails.add("/".join(parts))
+            for spec in SPEC.findall(body):
+                x = clean(spec)
+                if x and " " not in x:
+                    exacts.add(x.lstrip("/") if x.startswith("/") else x)
+                    parts = [q for q in x.split("/") if q not in ("", ".", "..")]
+                    if len(parts) >= 2:
+                        tails.add("/".join(parts))
+            self._paths[test] = (tails, exacts)
+        return self._paths[test]
+
+    def reads(self, test, path):
+        """True when the test names a folder, a glob or a path by its segments that holds (or is) the changed file."""
+        tails, exacts = self.path_cands(test)
+        if not tails and not exacts:
+            return False
+        parts = path.split("/")
+        prefixes = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+        bases = set(os.path.basename(d) for d in self.manifests() if d)
+        for tail in tails:
+            if "*" in tail or "?" in tail:
+                continue
+            if tail.count("/") == 0 and tail not in bases:
+                continue
+            if any(q == tail or q.endswith("/" + tail) for q in prefixes):
+                return True
+        pkg = self.package_of(path)
+        for base in set([os.path.dirname(test), self.package_of(test), ""]):
+            for cand in exacts:
+                r = os.path.normpath(os.path.join(base, cand))
+                if r in (".", "") or r.startswith(".."):
+                    continue
+                if re.search(r"[*?\[]", r):
+                    literal = re.split(r"[*?\[]", r, 1)[0]
+                    prefix = literal.rsplit("/", 1)[0] if "/" in literal else ""
+                    if prefix and (not pkg or prefix == pkg or prefix.startswith(pkg + "/")) and fnmatch.fnmatchcase(path, r):
+                        return True
+                elif path.startswith(r + "/") and (not pkg or r == pkg or r.startswith(pkg + "/")) \
+                        and (r.count("/") >= 1 or r in self.manifests()):
+                    return True     # (a folder of one part that is no package, like bin or src, names too little)
+        return False
 
     def imports_pkg(self, pkg, other):
         """True when a source file of package `pkg` names package `other` by its name (an import, declared or not)."""
@@ -1841,6 +1901,8 @@ GENERIC_STEMS = ("types", "type", "index", "utils", "util", "helpers", "constant
                  "base", "shared", "lib", "default", "data", "model", "models", "schema")
 GENERIC_DOCS = ("readme", "index", "changelog", "todo", "notes", "license", "contributing")
 FOLDER_STEMS = ("index", "__init__", "mod")     # a file that stands for its folder: imported by the folder's name
+CALL = re.compile(r"\b(?:join|resolve|joinPath|joinpath)\(([^()]*)\)")
+QUOTED = re.compile("[\"'`]([^\"'`\n]*)[\"'`]")
 SPEC = re.compile("[\"'`]([^\"'`\n\\\\]{2,200})[\"'`]")
 
 
@@ -2065,8 +2127,11 @@ def related_tests(repo, changed, kinds):
             if name in body and file_read.search(body_without_comments(repo, t)):
                 found.add(t)
                 continue
+            if repo.reads(t, path):
+                found.add(t)
+                continue
             tpkg = repo.package_of(t)
-            if tpkg != pkg and link is not None and link.search(body):
+            if tpkg != pkg and link is not None and link.search(body) and link.search(body_without_comments(repo, t)):
                 found.add(t)
             elif repo.near(tpkg, pkg):
                 if (not generic and file_name.search(body)) or any(s in body for s in strings) \
@@ -2091,7 +2156,7 @@ def guards_of(repo, listed, changed, kinds):
     out = []
     for g in listed:
         gp = repo.package_of(g)
-        if gp == "" or any(repo.near(gp, c) or repo.depends_deep(gp, c) or repo.imports_pkg(gp, c) for c in pkgs if c):
+        if gp == "" or any(repo.reads(g, p) for p in work) or any(repo.near(gp, c) or repo.depends_deep(gp, c) or repo.imports_pkg(gp, c) for c in pkgs if c):
             out.append(g)
     return out
 
