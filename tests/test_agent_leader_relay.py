@@ -382,17 +382,104 @@ class TestNumberedLine(LeaderCase):
 
     def test_a_later_line_that_takes_5_back_is_refused(self):
         r, dt = self.go("1. ok\n2. no need\n5. ok\n5 no")
-        self.assertRefused(r, "the quote is only part of a longer owner prompt")
+        self.assertRefused(r, "\"5. ok\" is numbered line 5 of the owner prompt at")
+        self.assertIn("also starts with 5", r.stdout)
 
     def test_a_list_mark_or_bracket_line_takes_5_back_too(self):
         for later in ("- 5 no", "[5] no", "５ no"):
             with self.subTest(later=later):
                 r, dt = self.go("1. ok\n5. ok\n" + later)
-                self.assertRefused(r, "the quote is only part of a longer owner prompt")
+                self.assertRefused(r, "\"5. ok\" is numbered line 5 of the owner prompt at")
+                self.assertIn("also starts with 5", r.stdout)
 
     def test_another_question_number_is_refused(self):
         r, dt = self.go("1. ok\n5. ok", question="1. Rename the report? A. yes")
+        self.assertRefused(r, "\"5. ok\" is numbered line 5 of the owner prompt at")
+        self.assertIn("item 1, not 5", r.stdout)
+
+    def test_the_decide_item_among_explanation_items(self):
+        asked = ("1. Health path: change.\n2. Public port: must be 8080.\n\nTo decide:\n"
+                 "1. Add a comment?\n**Recommendation:** yes.\n2. Branch b waits for you. **Recommendation:** sign.")
+        dt = ago(30)
+        self.write([assistant(asked, ago(31)), leader("1. ok\n2. ok", dt)])
+        good = ("2. Branch b waits for you. **Recommendation:** sign.", "Branch b waits for you.")
+        for q in good:
+            r = self.verify("2. ok", minute(dt), None, "--question", q)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.verify("2. ok", minute(dt), None, "--question", "2. Public port: must be 8080.")
+        self.assertRefused(r, "\"2. ok\" is numbered line 2 of the owner prompt at")
+        self.assertIn("no question", r.stdout)
+        run = "2. Public port: must be 8080. To decide: 1. Add a comment? Recommendation: yes."
+        r = self.verify("2. ok", minute(dt), None, "--question", run)
+        self.assertRefused(r, "\"2. ok\" is numbered line 2 of the owner prompt at")
+
+    def test_a_whole_prompt_and_a_unit_of_another_item_is_refused(self):
+        asked = "1. Publish u? Recommendation: yes\n2. Publish v? Recommendation: no"
+        dt = ago(30)
+        self.write([assistant(asked, ago(31)), leader("2. ok", dt)])
+        r = self.verify("2. ok", minute(dt), None, "--question", "Publish u?")
+        self.assertRefused(r, "\"2. ok\" is numbered line 2 of the owner prompt at")
+        self.assertIn("item 1, not 2", r.stdout)
+        r = self.verify("2. ok", minute(dt), None, "--question", "Publish v?", "--with-id", "1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("item: 2", r.stdout)
+
+    def test_an_older_question_and_the_newest_list(self):
+        dt = ago(30)
+        self.write([assistant("1. Resend to b? **Recommendation:** yes", ago(50)),
+                    assistant("To decide:\n1. Open a task? **Recommendation:** yes.", ago(40)),
+                    assistant("", ago(35)), leader("1. ok", dt)])
+        r = self.verify("1. ok", minute(dt), None, "--question", "1. Resend to b? **Recommendation:** yes")
+        self.assertRefused(r, "\"1. ok\" is numbered line 1 of the owner prompt at")
+        self.assertIn("a newer numbered question list stands in the assistant message at", r.stdout)
+        r = self.verify("1. ok", minute(dt), None, "--question", "1. Open a task? **Recommendation:** yes.", "--with-id", "1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("item: 1", r.stdout)
+
+    def test_a_queued_prompt_binds_to_the_question_before_its_typing_time(self):
+        l1 = "1. Publish a to staging? **Recommendation:** yes"
+        l2 = "1. Publish w to production? **Recommendation:** yes"
+        dt = ago(30)
+        self.write([assistant(l1, ago(40)), assistant(l2, ago(20)), leader("1. ok", dt)])
+        r = self.verify("1. ok", minute(dt), None, "--question", l1)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.verify("1. ok", minute(dt), None, "--question", l2)
         self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_a_queued_yes_twin(self):
+        dt = ago(30)
+        self.write([assistant("Publish a?", ago(40)), assistant("Publish w?", ago(20)), leader("yes", dt)])
+        self.assertEqual(self.verify("yes", minute(dt), None, "--question", "Publish a?").returncode, 0)
+        self.assertEqual(self.verify("yes", minute(dt), None, "--question", "Publish w?").returncode, 1)
+
+    def test_a_time_is_a_plain_short_answer(self):
+        dt = ago(30)
+        self.write([assistant("Which time?", ago(31)), leader("10:30", dt)])
+        r = self.verify("10:30", minute(dt), None, "--question", "Which time?")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_fenced_lines_give_no_claim(self):
+        asked = "Steps:\n```\n3. Publish b? Recommendation: yes\n```\n2. Publish d? Recommendation: yes"
+        dt = ago(30)
+        self.write([assistant(asked, ago(31)), leader("3. ok", dt)])
+        r = self.verify("3. ok", minute(dt), None, "--question", "3. Publish b? Recommendation: yes")
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_two_questions_with_the_number_are_refused(self):
+        asked = "2. Publish a? Recommendation: yes\n\nLater:\n2. Publish b? Recommendation: no"
+        dt = ago(30)
+        self.write([assistant(asked, ago(31)), leader("1. ok\n2. ok", dt)])
+        r = self.verify("2. ok", minute(dt), None, "--question", "2. Publish a? Recommendation: yes")
+        self.assertRefused(r, "\"2. ok\" is numbered line 2 of the owner prompt at")
+        self.assertIn('two "2." questions', r.stdout)
+
+    def test_a_whole_numbered_prompt_needs_the_item_of_its_number(self):
+        dt = ago(30)
+        self.write([assistant(self.ASKED, ago(31)), leader("5. ok", dt)])
+        r = self.verify("5. ok", minute(dt), None, "--question", "1. Rename the report? A. yes")
+        self.assertRefused(r, "\"5. ok\" is numbered line 5 of the owner prompt at")
+        r = self.verify("5. ok", minute(dt), None, "--question", self.Q5)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 class TestApprovalTailLeader(LeaderCase):
