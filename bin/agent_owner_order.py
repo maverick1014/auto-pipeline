@@ -522,6 +522,11 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
         if any(is_asked(it[1]) for it in message_layout(texts[k])[1]):
             decide = k
             break
+    else:     # no counting item anywhere: the newest record with any numbered item gives the real cause
+        for k in range(len(texts) - 1, -1, -1):
+            if message_layout(texts[k])[1]:
+                decide = k
+                break
     q = plain(question)
     lines, items, owners = message_layout(texts[decide])
     where = []
@@ -537,7 +542,8 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
             where.append(found.pop())
     if not seen:
         if canonical_match(question, texts[decide]) is not None:
-            return "fail", n, "the question stands inside fenced code", None
+            fenced = any(FENCE.match(l) for l in texts[decide].splitlines())
+            return "fail", n, "the question stands inside %s" % ("fenced code" if fenced else "code"), None
         if canonical_match(question, "\n".join(texts)) is None:
             return "absent", n, "the question is not in the assistant message before it", None
         if not any(it[0] == n for it in items):
@@ -563,6 +569,17 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
 def numbered_line_answer(prompt, quote, question, before):
     got = numbered_verdict(prompt, normalise(prompt), quote, question, before)
     return bool(got) and got[0] == "ok"
+
+
+def written_before(records, stamps, epoch, before):
+    """A queued prompt carries the time he typed it but is written when delivered: assistant records written in
+    between sit before it in the file. Only the records stamped at or before the prompt's time are "before" it (a
+    record with no stamp is dropped). -> (records, stamps, the joined text)."""
+    if not records:
+        return records, stamps, before
+    keep = [k for k, t in enumerate(stamps) if t is not None and t <= epoch]
+    records, stamps = [records[k] for k in keep], [stamps[k] for k in keep]
+    return records, stamps, "\n".join(records)
 
 
 def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=None):
@@ -632,6 +649,7 @@ def search(repo, quote, hours, whole=False, question=None):
                 epoch = parse_ts(obj.get("timestamp") or "")
                 if epoch is None or epoch > now + 60:
                     continue
+                records, stamps, before = written_before(records, stamps, epoch, before)
                 full = normalise(text + "\n" + results)
                 if find_quote(full, quote) < 0:
                     continue
@@ -902,6 +920,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
         epoch = parse_ts(obj.get("timestamp") or "")
         if epoch is None or epoch > now + 60:
             continue
+        records, stamps, before = written_before(records, stamps, epoch, before)
         if find_quote(normalise(text + "\n" + results), quote) < 0:
             continue
         hit = (epoch, mtime, path, "", record_id(obj), None, None)

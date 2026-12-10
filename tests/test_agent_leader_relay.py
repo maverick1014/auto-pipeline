@@ -436,6 +436,22 @@ class TestNumberedLine(LeaderCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("item: 1", r.stdout)
 
+    def test_a_queued_prompt_binds_to_the_question_before_its_typing_time(self):
+        l1 = "1. Publish a to staging? **Recommendation:** yes"
+        l2 = "1. Publish w to production? **Recommendation:** yes"
+        dt = ago(30)
+        self.write([assistant(l1, ago(40)), assistant(l2, ago(20)), leader("1. ok", dt)])
+        r = self.verify("1. ok", minute(dt), None, "--question", l1)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.verify("1. ok", minute(dt), None, "--question", l2)
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_a_queued_yes_twin(self):
+        dt = ago(30)
+        self.write([assistant("Publish a?", ago(40)), assistant("Publish w?", ago(20)), leader("yes", dt)])
+        self.assertEqual(self.verify("yes", minute(dt), None, "--question", "Publish a?").returncode, 0)
+        self.assertEqual(self.verify("yes", minute(dt), None, "--question", "Publish w?").returncode, 1)
+
     def test_a_time_is_a_plain_short_answer(self):
         dt = ago(30)
         self.write([assistant("Which time?", ago(31)), leader("10:30", dt)])

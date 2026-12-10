@@ -1541,6 +1541,9 @@ class TestNumberedPosition(OwnerOrderCase):
     """owner-order-numbered fix 2: the claim item of a numbered answer is N itself, and the matched question unit
     must lie inside item N of the message; no substring match elsewhere."""
 
+    def write_path(self):
+        return os.path.join(self.projects(), folder_name(self.sender), "s1.jsonl")
+
     def claims(self, asked, question, quote="2. ok", prompt="2. ok", more=()):
         dt = ago(5)
         self.write([assistant(asked, ago(6)), owner(prompt, dt)])
@@ -1660,6 +1663,32 @@ class TestNumberedPosition(OwnerOrderCase):
             with self.subTest(quote=quote):
                 r = self.claims(asked, "1. Rename it? Recommendation: yes", quote, quote)
                 self.assertReason(r, "numbered line 2 of the owner prompt at", "item 1, not 2")
+
+    def test_a_queued_prompt_does_not_bind_to_a_later_written_question(self):
+        # he typed "1. ok" at -6 min (answering L1); the agent wrote L2 at -4 min; the prompt is delivered after it
+        l1 = "1. Publish a to staging? **Recommendation:** yes"
+        l2 = "1. Publish w to production? **Recommendation:** yes"
+        dt = ago(6)
+        self.write([assistant(l1, ago(10)), assistant(l2, ago(4)), owner("1. ok", dt)])
+        self.assertVerified(self.verify("1. ok", "--question", l1), self.write_path(), dt)
+        self.assertReason(self.verify("1. ok", "--question", l2))
+
+    def test_a_queued_yes_does_not_bind_to_a_later_written_question(self):
+        dt = ago(6)
+        self.write([assistant("Publish a to staging?", ago(10)), assistant("Publish w to production?", ago(4)),
+                    owner("yes", dt)])
+        self.assertEqual(self.verify("yes", "--question", "Publish a to staging?").returncode, 0)
+        self.assertReason(self.verify("yes", "--question", "Publish w to production?"))
+
+    def test_the_cause_for_inline_code_is_not_fenced_code(self):
+        r = self.claims("1. Use `a? Recommendation: yes` now.", "1. Use a? Recommendation: yes now.", "1. ok", "1. ok")
+        line = self.assertReason(r)
+        self.assertNotIn("fenced", line)
+
+    def test_no_counting_item_anywhere_names_the_real_cause(self):
+        self.write([assistant("1. Drop the old table.", ago(10)), assistant("", ago(8)), owner("1. ok", ago(5))])
+        r = self.verify("1. ok", "--question", "1. Drop the old table.")
+        self.assertReason(r, "is no question")
 
     def test_a_sentence_after_its_number_token_counts(self):
         asked = "1. Rename the report? A. yes B. no\n2. Skip DATA CHECK for t? Recommendation: yes"
