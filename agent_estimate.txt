@@ -1598,6 +1598,32 @@
    "p85": 82,
    "live_small": 13,
    "live_big": 45
+  },
+  {
+   "date": "2026-12-10",
+   "tasks": 526,
+   "n": 516,
+   "winner": "fit",
+   "work_bias": -0.15,
+   "work_spread": 1.19,
+   "end_bias": 0.1,
+   "end_spread": 1.21,
+   "p85": 82,
+   "live_small": 13,
+   "live_big": 45
+  },
+  {
+   "date": "2026-12-10",
+   "tasks": 526,
+   "n": 516,
+   "winner": "fit",
+   "work_bias": -0.15,
+   "work_spread": 1.19,
+   "end_bias": 0.1,
+   "end_spread": 1.21,
+   "p85": 82,
+   "live_small": 13,
+   "live_big": 45
   }
  ],
  "checked_date": "2026-12-10"
