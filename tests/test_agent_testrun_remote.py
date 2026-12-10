@@ -49,7 +49,7 @@ class TR(RemoteCase):
 
     def penv(self, **extra):
         """The environment of a run: an empty HOME (no installed plugin on the 'machine' unless a test puts one there)."""
-        env = {"AGENT_NIGHTLY_POLL_S": "0.1", "AGENT_TSC_LOCK": self.lock, "HOME": self.home, "CLAUDE_CONFIG_DIR": ""}
+        env = {"AGENT_NIGHTLY_POLL_S": "0.1", "AGENT_TSC_LOCK": self.lock, "MACHINE_HOME": self.home}
         env.update(extra)
         return env
 
@@ -305,7 +305,7 @@ class TestReviewBlockers(TR):
 
     def test_s6_no_wrapper_on_the_machine_runs_here_with_one_line(self):
         os.remove(os.path.join(self.repo.dir, "bin", "agent-test-run.sh"))
-        r = self.tr(self.sh("echo ran-local"), env={"HOME": self.home})
+        r = self.tr(self.sh("echo ran-local"), env={"MACHINE_HOME": self.home})
         self.assertIn("ran-local", r.stdout)
         self.assertLocal(r, "wrapper")
 
@@ -380,7 +380,7 @@ class TestRound2(TR):
         self.assertIn("0.10.0/bin", self.log(), r.stdout)
         os.remove(self.logpath())
         self.install_g("0.2.0", config=True)
-        self.tr(self.sh("true"), env={"FAKE_G_LOG": self.logpath(), "CLAUDE_CONFIG_DIR": self.cfg})
+        self.tr(self.sh("true"), env={"FAKE_G_LOG": self.logpath(), "MACHINE_CONFIG_DIR": self.cfg})
         self.assertIn("cfg-home", self.log())
 
     def test_w1_no_installed_wrapper_uses_the_tree_copy_and_says_so(self):

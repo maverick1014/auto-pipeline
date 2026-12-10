@@ -1361,14 +1361,18 @@ def weight_key():
     return "nightly-override" if overridden() else "nightly"
 
 
-SERIAL_LOCK = ('LK=${AGENT_TSC_LOCK:-$HOME/.claude/api-tsc.lock.d}; mkdir -p "$(dirname "$LK")"; '
-               'until mkdir "$LK" 2>/dev/null; do P=$(cat "$LK/pid" 2>/dev/null); '
+SERIAL_LOCK = ('LK=${AGENT_TSC_LOCK:-$HOME/.claude/api-tsc.lock.d}; mkdir -p "$(dirname "$LK")"; LT="$LK.n$$"; '
+               'while :; do rm -rf "$LT"; mkdir "$LT" && echo $$ >"$LT/pid"; '
+               'if [ ! -e "$LK" ] && mv "$LT" "$LK" 2>/dev/null; then '
+               'if [ -e "$LK/${LT##*/}" ]; then rm -rf "$LK/${LT##*/}"; else break; fi; fi; '
+               'P=$(cat "$LK/pid" 2>/dev/null); '
                'if { [ -n "$P" ] && ! kill -0 "$P" 2>/dev/null; } || '
                '{ [ -z "$P" ] && [ -n "$(find "$LK" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then '
                'if mv "$LK" "$LK.s$$" 2>/dev/null; then '
                'if [ "$(cat "$LK.s$$/pid" 2>/dev/null)" = "$P" ]; then rm -rf "$LK.s$$"; '
                'else mv "$LK.s$$" "$LK" 2>/dev/null || rm -rf "$LK.s$$"; fi; fi; '
-               'else sleep 2; fi; done; echo $$ >"$LK/pid"; trap \'rm -rf "$LK"\' EXIT')
+               'else sleep 2; fi; done; '
+               'trap \'[ "$(cat "$LK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LK"; rm -rf "$LT"\' EXIT')
 
 
 def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False, fetch_ref="", gate=False, wait_s=60):
@@ -1403,11 +1407,21 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
         SERIAL_LOCK if serial else ':',
         'R=$(git rev-parse HEAD)',
         '[ -n "$B" ] && git checkout -q --detach HEAD && git branch -q -D "$B"',
+    ] + ([
+        # a run through the gate trusts the wrapper INSTALLED on the machine, never the copy in the tree it runs
+        'G=""; for D in "$CLAUDE_CONFIG_DIR" "$HOME/.claude"; do [ -n "$D" ] || continue; '
+        'G=$(ls -d "$D"/plugins/cache/*/auto-pipeline/*/bin/agent-test-run.sh 2>/dev/null | sort -V | tail -n 1); '
+        '[ -n "$G" ] && [ -x "$G" ] && break; G=""; done; WK=installed',
+        'if [ -z "$G" ] && [ -x ./bin/agent-test-run.sh ]; then G=./bin/agent-test-run.sh; WK=tree; fi',
+    ] if gate else [
         'G=./bin/agent-test-run.sh',
         '[ -x "$G" ] || G=$(ls -d "$HOME"/.claude/plugins/cache/*/auto-pipeline/*/bin/agent-test-run.sh 2>/dev/null '
         '| sort -V | tail -n 1)',
+    ]) + [
         ('[ -n "$G" ] && [ -x "$G" ] || { printf \'@@NIGHTLY-NOGATE %s\\n\' "$T"; '
          'printf \'@@NIGHTLY-END %s\\n\' "$T"; exit 1; }') if gate else ':',
+        ('printf \'@@NIGHTLY-WRAP %s %s %s\\n\' "$T" "$WK" "$(printf %s "$G" | LC_ALL=C tr -cd \' -~\' | sed \'s/@/@ /g\')"')
+        if gate else ':',
         ('export AGENT_TEST_RUN_WAIT_S=%d' % int(wait_s)) if gate else ':',
         'for V in $(env | sed -n "s/^\\(ORCA_[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$V"; done',
         'export npm_config_yes=false; : >"$O"; X=0',
@@ -1449,7 +1463,7 @@ RESULT = re.compile(r"^commit=(\S*) exit=(-?\d+)$")
 
 def parse_remote(lines, token):
     """What the markers of this run's token say: begin, end, commit, exit, weight, fail rows, tail rows."""
-    out = {"stray": False, "results": 0, "begin": False, "end": False, "commit": None, "exit": None, "weight": "", "fail": [], "skip": [], "tail": [], "out": [], "fetch_failed": False, "nogate": False}
+    out = {"stray": False, "results": 0, "begin": False, "end": False, "commit": None, "exit": None, "weight": "", "fail": [], "skip": [], "tail": [], "out": [], "fetch_failed": False, "nogate": False, "wrap": ""}
     for line in lines:
         m = MARK.match(str(line).strip())
         if not m or m.group(2) != token:
@@ -1481,6 +1495,8 @@ def parse_remote(lines, token):
             out["fetch_failed"] = True
         elif kind == "NOGATE":
             out["nogate"] = True
+        elif kind == "WRAP":
+            out["wrap"] = rest
     return out
 
 
@@ -1666,7 +1682,7 @@ def remote_try(root, env, commit, cmd, job=None):
         else:
             names = failed_tests("\n".join(got["fail"]))
             names += [r for r in got["fail"] if r.startswith("... and ")][:1]     # the count line after a cut list stays
-            out.update(state="ok", weight=got["weight"], exit=got["exit"], skip=got["skip"], out_lines=got["out"],
+            out.update(state="ok", weight=got["weight"], exit=got["exit"], skip=got["skip"], out_lines=got["out"], wrap=got["wrap"],
                        failed=[] if got["exit"] == 0 else (names or ["%s exit %d" % (label, got["exit"])]))
             if got["exit"] not in (0, 1) and not any(f.startswith(label + " exit") for f in out["failed"]):
                 out["failed"].append("%s exit %d" % (label, got["exit"]))
@@ -1764,7 +1780,7 @@ def run_git(root, args, env=None, timeout=120):
         res = subprocess.run(["git", "-C", root] + list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, universal_newlines=True, timeout=timeout,
                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0", **(env or {})))
-    except (OSError, subprocess.SubprocessError) as exc:
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
         return 1, "", str(exc) or exc.__class__.__name__
     return res.returncode, res.stdout.strip(), (res.stderr.strip().splitlines() or [""])[-1][:160]
 
@@ -1787,9 +1803,12 @@ def temp_commit(root):
             if rc:
                 raise RuntimeError(err or "git %s failed" % args[0])
         import agent_level
-        rc, names, err = run_git(root, ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACMR", "HEAD"], who)
-        for path in names.splitlines() if rc == 0 else []:
-            if agent_level.secret_file(path):
+        rc, names, err = run_git(root, ["diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=ACMR",
+                                        "HEAD"], who)
+        if rc:
+            raise RuntimeError("the changed paths could not be listed (%s)" % (err or "git diff failed"))
+        for path in names.split("\0"):
+            if path and agent_level.secret_file(path):
                 raise SecretFile(path)
         rc, tree, err = run_git(root, ["write-tree"], who)
         if rc or not tree:
@@ -1829,8 +1848,14 @@ def remote_refusal(root, key, argv, flags):
     if not KEY_OK.match(key):
         return "the key %r has characters a remote shell line must not carry (allowed: letters, digits, _ . : -)" % key
     url = git(root, "config", "--get", "remote.origin.url")
+    never = []
     try:
-        never = [x.strip().lower() for x in str(agent_conf.get("test_run_never_remote") or "").split(",") if x.strip()]
+        for item in str(agent_conf.get("test_run_never_remote") or "").split(","):
+            if item.strip():
+                if "/" in item.strip():
+                    print("SETTINGS: test_run_never_remote entry '%s' has a '/': only the folder name '%s' is used"
+                          % (item.strip(), os.path.basename(os.path.expanduser(item.strip()).rstrip("/"))))
+                never.append(os.path.basename(os.path.expanduser(item.strip()).rstrip("/")).lower())
     except Exception:
         never = []
     if never and (os.path.basename(main_root(root)).lower() in never or repo_label(root).lower() in never):
@@ -1895,15 +1920,18 @@ def take_tsc_lock(announce, wait_s):
     except OSError:
         return True                     # no place for a lock: never block a run on it
     while True:
+        private = "%s.n%d" % (path, os.getpid())
         try:
-            os.mkdir(path)
-            with open(os.path.join(path, "pid"), "w") as fh:
+            shutil.rmtree(private, ignore_errors=True)
+            os.mkdir(private)
+            with open(os.path.join(private, "pid"), "w") as fh:
                 fh.write(str(os.getpid()))
+            os.rename(private, path)            # a lock folder that exists already is never empty: this fails then
             return True
-        except FileExistsError:
-            pass
         except OSError:
-            return True
+            shutil.rmtree(private, ignore_errors=True)
+            if not os.path.isdir(path):
+                return True                     # no way to make a lock here: never block a run on it
         pid = read_pid(path)
         try:
             young = time.time() - os.stat(path).st_mtime < 60
@@ -2002,6 +2030,11 @@ def remote_testrun(root, gitdir, key, argv, flags, announce):
         if state != "ok" or res.get("exit") is None:
             announce("runs here: the run on the machine %s failed (%s)" % (env, (res.get("failed") or ["unknown"])[0]))
             return None
+        kind, _, wpath = str(res.get("wrap") or "").partition(" ")
+        if kind == "tree":
+            announce("no installed wrapper on the machine %s: gated by the repo's own bin/agent-test-run.sh" % env)
+        elif wpath:
+            announce("gated on the machine by %s" % wpath)
         for line in res.get("out_lines") or []:
             print(line)
         sys.stdout.flush()
