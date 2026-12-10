@@ -2634,7 +2634,7 @@ class TestIdleOwnerWait(AllCase):
     """watch-owner-wait: sweeps whose only waits are the owner's do not count toward --max; the cap is
     watch_idle_cap_hours (24 h); a signal, stall, lost or room still ends the watch at once."""
 
-    ENV = {"AGENT_WATCH_FOLLOW_MAX": "0"}
+    ENV = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_IDLE_CAP_SWEEPS": "5"}   # the 24 h cap in sweeps, short
 
     def owner_wait(self, name, kind="question"):
         self.todo(name)
