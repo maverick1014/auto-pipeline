@@ -13,6 +13,7 @@ W15. Watch
 - LOST (the watch cannot reach a machine or a pane) → wait one more sweep; still lost → tell the owner in one line with the machine and the task
 - `WATCH LOST <task>: no task manager pane` = a task with an open todo line lost its pane (said once per loss): check the pane at once, it never comes back by itself
 - Never redispatch a LOST task on another machine by itself
+- A lost task manager pane whose worktree is intact: run the `relaunch` line the watch printed under WATCH LOST (`claude --resume '<task> Task Manager'`), then `agent-file.sh tell` it to continue from agent_state.txt; never start a fresh task manager for it
 - The watch carries a task's stage to the main repo from the newest STAGE line or HEARTBEAT step (0-7 = brief to report); the heartbeat's work minutes (computed) and text go to the progress cell
 - A manager at its idle prompt while its own background run goes (pane shows shells or monitors, or its newest state line says started, for watch_quiet_min) is not a stall
 - A task manager that reads a `TELL <sha8>` block writes `ACK <sha8>` into its agent_state.txt (tell judges delivery by it)
