@@ -316,6 +316,16 @@
    "new_error": 11.0,
    "kept": 2,
    "basis": "backtest"
+  },
+  {
+   "date": "2026-12-14",
+   "tasks": 550,
+   "new": 0,
+   "current": 2,
+   "current_error": 10.5,
+   "new_error": 11.0,
+   "kept": 2,
+   "basis": "backtest"
   }
  ],
  "measures": [
@@ -1657,19 +1667,6 @@
    "p85": 81,
    "live_small": 13,
    "live_big": 45
-  },
-  {
-   "date": "2026-12-14",
-   "tasks": 550,
-   "n": 540,
-   "winner": "blend+repo",
-   "work_bias": -0.17,
-   "work_spread": 1.2,
-   "end_bias": 0.1,
-   "end_spread": 1.25,
-   "p85": 83,
-   "live_small": 13,
-   "live_big": 42
   }
  ],
  "checked_date": "2026-12-14"
