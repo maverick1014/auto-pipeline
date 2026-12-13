@@ -1689,9 +1689,10 @@ def in_test_place(path):
 
 
 def secret_file(path):
-    name = os.path.basename(path)
+    name = os.path.basename(path).lower()
     return (name.startswith(".env") or path.startswith(".secrets/") or "/.secrets/" in path
-            or name.endswith(".pem") or name.startswith("id_rsa"))
+            or name.endswith((".pem", ".key", ".p12", ".pfx")) or name == "credentials.json"
+            or name.startswith(("id_rsa", "id_ed25519", "id_ecdsa", "id_dsa")))
 
 
 def test_names(lines):
