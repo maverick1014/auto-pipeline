@@ -1,4 +1,4 @@
-"""The one reader of the 22 auto-pipeline settings.
+"""The one reader of the 23 auto-pipeline settings.
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
