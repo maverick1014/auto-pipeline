@@ -183,6 +183,12 @@
       "description": "Name of the connected Orca environment where the full test run goes, when the repo's full_run_where asks for it. Empty = none. Personal: never written into a repo file.",
       "default": ""
     },
+    "test_run_never_remote": {
+      "type": "string",
+      "title": "Tests: never send these repos to another machine",
+      "description": "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file.",
+      "default": ""
+    },
     "leader_transcript_folder": {
       "type": "string",
       "title": "Approval: Leader transcript folder",

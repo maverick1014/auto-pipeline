@@ -13,7 +13,7 @@ Do
 - Work in your own git worktree (the Agent launch made it) on its own branch. Several small tasks run side by side and never share a checkout.
 - The brief lists the planned blocks (`checks:`). EXAMPLES TEST planned → write the example tests first, from the examples in the requirement doc, see them fail, then write the code until they pass. They cover the fitting lines of the repo's edge list (`agent_repo.conf`).
 - Do the task exactly as briefed. Unknown → pick a default, note it, continue (W1).
-- Run only the tests of the blocks (RELATED TESTS, GUARD TESTS) and the test the brief names, if any (W4). Never the full suite.
+- Run only the tests of the blocks (RELATED TESTS, GUARD TESTS) and the test the brief names, if any (W4), through `${CLAUDE_PLUGIN_ROOT}/bin/agent-test-run.sh --key <key> --remote-ok -- <command>` (the run goes to the connected machine when it has room; else here, one line says why). Never the full suite.
 - Before the report run `${CLAUDE_PLUGIN_ROOT}/bin/agent-level.sh check --base <base the brief names, else origin/<working branch>>`. It prints the blocks the diff triggers. Run each block you can (BUILD, RELATED TESTS, GUARD TESTS, DIFF SCAN) and write one line per block: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh check "<task>" "<BLOCK>" pass|fail --by "<task> Deputy" --evidence "<text>"`. A block that needs someone else (PR REVIEW, FLOW CHECK, UI CHECK, CORE REVIEW, SECURITY, CONTRACT CHECK) or the owner's sign is not yours: name it in the report.
 - A bug that a review or check finds gets a small test with its fix.
 - A bug fix: ask "which example would have shown it"; when the repo's edge list lacks it, add it with `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh edge add "<text>"`.

@@ -13,7 +13,7 @@ Your brief names: the files you may touch, and one test command that must pass.
 
 Do
 - Write code until that test command passes.
-- Run only that command (W4).
+- Run only that command (W4), through `${CLAUDE_PLUGIN_ROOT}/bin/agent-test-run.sh --key <key> --remote-ok -- <command>` (it runs on the connected machine when it has room, else here).
 - After a bug fix, ask "which example would have shown it"; when the repo's edge list lacks it, add it with `agent-file.sh edge add "<text>"` (agent_repo.conf).
 - A test looks wrong → stop and report it. Do not change it, do not work around it.
 
