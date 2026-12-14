@@ -2876,3 +2876,61 @@ class TestRelaunchLine(AllCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def filled_task_manager_brief():
+    """The task manager brief template of skills/dispatch/SKILL.md, the <> filled with a sample task."""
+    text = open(os.path.join(ROOT, "skills", "dispatch", "SKILL.md")).read()
+    block = text.split("## Task manager brief", 1)[1].split("```")[1]
+    for key, val in (("<model> <effort>", "Opus 5.5 xhigh"), ("<my session name>", "Manager"), ("<name>", "feat"),
+                     ("<worktree path>", "/w/feat"), ("<branch>", "feat")):
+        block = block.replace(key, val)
+    return block.strip("\n") + "\n"
+
+
+class TestSavedBriefDoesNotWake(WatchCase):
+    """watch-brief-wake: the brief a task manager saves into agent_state.txt (step 0) never fires a WATCH SIGNAL;
+    a real report block and a QUESTION: line still do."""
+
+    def save_block(self, text):
+        """What `state block` writes for this text (run for real), taken back out of the file."""
+        self.repo.run("agent-file.sh", "state", "block", stdin=text, cwd=self.wt)
+        with open(self.state) as fh:
+            saved = fh.read()
+        self.assertTrue(saved.startswith(STATE_HEAD))
+        with open(self.state, "w") as fh:
+            fh.write(STATE_HEAD)
+        return saved[len(STATE_HEAD):]
+
+    def fire_on_read(self, text):
+        path = os.path.join(self.repo.base, "new_lines.txt")
+        with open(path, "w") as fh:
+            fh.write(text)
+        self.screens(self.moving())
+        self.hook('[ "$1" = "2" ] && cat %s >> %s\n' % (sh_quote(path), sh_quote(self.state)))
+        return self.out(self.watch(max_sweeps="6"))
+
+    def test_the_brief_saved_by_state_block_does_not_wake(self):
+        saved = self.save_block(filled_task_manager_brief())
+        self.assertIn("task manager", saved)
+        text = self.fire_on_read(saved)
+        self.assertNotIn("WATCH SIGNAL", text)
+
+    def test_the_brief_pasted_as_plain_lines_does_not_wake(self):
+        text = self.fire_on_read(filled_task_manager_brief())
+        self.assertNotIn("WATCH SIGNAL", text)
+
+    def test_a_real_report_block_wakes_once(self):
+        saved = self.save_block("=== REPORT ===\nDONE PASS feat\nResult: 3 tests\nTIME: est 6m, actual 5m, wait 0m\n")
+        text = self.fire_on_read(saved)
+        self.assertEqual(text.count("WATCH SIGNAL"), 1)
+        self.assertEqual(self.watch_line(text), "WATCH SIGNAL feat: DONE PASS feat")
+
+    def test_a_question_line_written_by_state_add_wakes(self):
+        self.repo.run("agent-file.sh", "state", "add", "QUESTION: which port?", cwd=self.wt)
+        with open(self.state) as fh:
+            saved = fh.read()[len(STATE_HEAD):]
+        with open(self.state, "w") as fh:
+            fh.write(STATE_HEAD)
+        text = self.fire_on_read(saved)
+        self.assertTrue(self.watch_line(text).startswith("WATCH SIGNAL feat: QUESTION: which port?"))
