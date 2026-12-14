@@ -1057,6 +1057,39 @@ class Ex6AssignOnlyByTheOwner(PairCase):
         self.assertNotIn("assignee", self.line_of(self.b, "t"))
 
 
+class TestDesignDonePullsAndGates(PairCase):
+    """design done / design cancel go through the same pull + who-may-work gate as todo stage."""
+
+    def test_design_done_of_her_task_is_refused_like_todo_stage(self):
+        self.put_line(todo_line("t", owner="Maverick", extra=" | design"))
+        before = self.line_of(self.b, "t")
+        stage = self.af("todo", "stage", "t", "brief", cwd=self.b, ok=False)
+        for args in (("design", "done", "t"), ("design", "cancel", "t", "no longer needed")):
+            with self.subTest(args=args):
+                r = self.af(*args, cwd=self.b, ok=False)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(r.stderr, stage.stderr)
+                self.assertEqual(self.line_of(self.b, "t"), before)
+
+    def test_design_done_pulls_the_newest_todo_first(self):
+        self.put_line(todo_line("t", owner="Maverick", extra=" | assignee King Lun | design"))
+        self.af("todo", "add", "fresh", "small", "a fresh task", "30")
+        self.sync(self.dir)
+        self.assertIsNone(self.line_of(self.b, "fresh"))
+        self.af("design", "done", "t", cwd=self.b)
+        self.assertIsNotNone(self.line_of(self.b, "fresh"))
+        self.assertIn(" | designed", self.line_of(self.b, "t"))
+
+    def test_a_stale_assignment_is_refused_after_the_pull(self):
+        self.put_line(todo_line("t", owner="Maverick", extra=" | assignee King Lun | design"))
+        self.af("todo", "assign", "t", "Sam")
+        self.assertIn("assignee King Lun", self.line_of(self.b, "t"))
+        r = self.af("design", "done", "t", cwd=self.b, ok=False)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("t is assigned to Sam", r.stderr)
+        self.assertNotIn("designed", self.line_of(self.b, "t"))
+
+
 class TestWhoMayWorkIt(PairCase):
     def test_stage_and_done_of_her_task_are_refused(self):
         self.put_line(todo_line("t", owner="Maverick"))
