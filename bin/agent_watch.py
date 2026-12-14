@@ -1055,7 +1055,7 @@ class Engine:
         elif not t.changed:
             t.changed = now
         file_same = t.prev_ok and fp == t.prev_fp
-        shells = shells_running(screen) or self.run_started(t, o, now)
+        shells = (shells_running(screen) and not self.shells_lapsed(t, o, now, screen)) or self.run_started(t, o, now)
         if file_same and screen == t.prev_screen and not shells:
             t.same += 1
         else:
@@ -1125,6 +1125,17 @@ class Engine:
         if t.same > 0:
             return "same %d" % t.same
         return "ok"
+
+    def shells_lapsed(self, t, o, now, screen):
+        """The shells on screen stop excusing an idle prompt when the state file has been quiet for more than
+        4 x watch_quiet_min, or the screen says `Compacted while idle` (the background completion is likely lost)."""
+        if not is_idle_prompt(o.lines):
+            return False
+        if "Compacted while idle" in screen:
+            return True
+        since = parse_time(t.changed)
+        here = parse_time(now)
+        return since is not None and here is not None and (here - since).total_seconds() / 60 > 4 * quiet_limit()
 
     def run_started(self, t, o, now):
         """The newest state line says a background run started, and the file has not been quiet for watch_quiet_min
