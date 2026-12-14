@@ -425,7 +425,7 @@ class Ex12Docs(unittest.TestCase):
             return fh.read()
 
     def test_skills(self):
-        for n in ("store-release-play", "store-release-ios"):
+        for n in ("release-playstore", "release-appstore"):
             t = self.read("skills", n, "SKILL.md")
             self.assertIn("## Release history", t)
             self.assertIn("store_release_history", t)

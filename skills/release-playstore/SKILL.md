@@ -1,8 +1,8 @@
 ---
-name: store-release-play
+name: release-playstore
 description: Build a signed Flutter Android App Bundle, check it, upload it to Google Play Console through the browser (internal track first), then promote it to production. Use when an Android build must reach a Play track. Every app value is a store_* repo fact in agent_repo.conf. Run --dry-run first (PLAY_PUBLISH=0 is not a dry run: it uploads).
 ---
-# /store-release-play — an AAB into Play, with no hands
+# /release-playstore — an AAB into Play, with no hands
 
 `${CLAUDE_PLUGIN_ROOT}/bin/store-play-release.sh` is the script; `${CLAUDE_PLUGIN_ROOT}/bin/store-check-16kb.py` is the 16 KB gate. This skill says when, who presses what, and what goes wrong. It moves an artefact that has already earned its release; whether to ship is the owner's call.
 

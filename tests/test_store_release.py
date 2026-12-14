@@ -20,7 +20,7 @@ ROOT = os.path.dirname(HERE)
 PLAY = os.path.join(ROOT, "bin", "store-play-release.sh")
 IOS = os.path.join(ROOT, "bin", "store-ios-upload.sh")
 K16 = os.path.join(ROOT, "bin", "store-check-16kb.py")
-SKILLS = [os.path.join(ROOT, "skills", n, "SKILL.md") for n in ("store-release-play", "store-release-ios")]
+SKILLS = [os.path.join(ROOT, "skills", n, "SKILL.md") for n in ("release-playstore", "release-appstore")]
 
 PLAY_FACTS = {
     "store_android_package": "com.example.app",
@@ -33,7 +33,7 @@ IOS_FACTS = {"store_ios_bundle": "com.example.app", "store_ios_apple_id": "333",
 
 def shipped_files():
     out = []
-    for pat in ("skills/store-*/*", "bin/store-*"):
+    for pat in ("skills/release-*/*", "bin/store-*"):
         out += [p for p in glob.glob(os.path.join(ROOT, pat)) if os.path.isfile(p)]
     return out
 
@@ -64,7 +64,7 @@ class Example1NothingPrivate(unittest.TestCase):
     def test_files_exist(self):
         names = [os.path.relpath(p, ROOT) for p in shipped_files()]
         for want in ("bin/store-play-release.sh", "bin/store-ios-upload.sh", "bin/store-check-16kb.py",
-                     "skills/store-release-play/SKILL.md", "skills/store-release-ios/SKILL.md"):
+                     "skills/release-playstore/SKILL.md", "skills/release-appstore/SKILL.md"):
             self.assertIn(want, names)
 
     def test_no_email_long_id_or_company_word(self):
@@ -259,7 +259,7 @@ class Example7Skills(unittest.TestCase):
         for p in SKILLS:
             m = re.match(r"---\n(.*?)\n---\n", self.read(p), re.S)
             self.assertIsNotNone(m, p)
-            self.assertRegex(m.group(1), r"(?m)^name: store-release-(play|ios)$")
+            self.assertRegex(m.group(1), r"(?m)^name: release-(playstore|appstore)$")
             self.assertRegex(m.group(1), r"(?m)^description: .{20,}")
 
     def test_gates_and_switches(self):
@@ -286,7 +286,7 @@ class Example7Skills(unittest.TestCase):
     def test_map_and_setup_lines(self):
         m = self.read(os.path.join(ROOT, "rules", "map.md"))
         s = self.read(os.path.join(ROOT, "rules", "setup.md"))
-        for w in ("store-release-play", "store-release-ios", "bin/store-play-release.sh", "bin/store-ios-upload.sh",
+        for w in ("release-playstore", "release-appstore", "bin/store-play-release.sh", "bin/store-ios-upload.sh",
                   "bin/store-check-16kb.py"):
             self.assertIn(w, m)
         self.assertIn("store_play_dev_id", s)
