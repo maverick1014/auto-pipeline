@@ -244,6 +244,54 @@ class TestTodoAddName(QuietDone, ScriptCase):
         self.assertNotIn("POS Variant Sync |", todo_text(self.repo))
 
 
+class TestTodoNumberLikeName(QuietDone, ScriptCase):
+    """todo-name-text: a number-like task name ('1' vs '1.0', '100' vs '1e2') is compared as text, never as a number."""
+    script = "agent-file.sh"
+
+    def add(self, name):
+        return self.repo.run("agent-file.sh", "todo", "add", name, "small", "a thing", "5")
+
+    def names(self):
+        return [l.split(" | ")[0] for l in todo_text(self.repo).splitlines() if l.strip()]
+
+    def test_one_and_one_point_zero_both_stay(self):
+        self.assertOk(self.add("1"))
+        self.assertOk(self.add("1.0"))
+        self.assertEqual(sorted(self.names()), ["1", "1.0"])
+
+    def test_100_and_1e2_both_stay(self):
+        self.assertOk(self.add("100"))
+        self.assertOk(self.add("1e2"))
+        self.assertEqual(sorted(self.names()), ["100", "1e2"])
+
+    def test_the_same_text_added_twice_behaves_as_before(self):
+        self.assertOk(self.add("abc"))
+        self.add("abc")
+        self.assertEqual(self.names().count("abc"), 1)
+
+    def test_done_closes_only_the_exact_text(self):
+        self.assertOk(self.add("1"))
+        self.assertOk(self.add("1.0"))
+        env = dict(os.environ, AGENT_CLEANUP_DONE="1")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "done", "1.0", env=env))
+        self.assertEqual(self.names(), ["1"])
+        self.assertIn("1.0 |", completed_text(self.repo))
+
+    def test_drop_removes_only_the_exact_text(self):
+        self.assertOk(self.add("100"))
+        self.assertOk(self.add("1e2"))
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "drop", "1e2", "moot"))
+        self.assertEqual(self.names(), ["100"])
+
+    def test_a_field_verb_hits_only_the_exact_text(self):
+        self.assertOk(self.add("1"))
+        self.assertOk(self.add("1.0"))
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "where", "1.0", "pc2"))
+        lines = {l.split(" | ")[0]: l for l in todo_text(self.repo).splitlines()}
+        self.assertIn("on pc2", lines["1.0"])
+        self.assertNotIn("on pc2", lines["1"])
+
+
 class TestTodoDrop(QuietDone, ScriptCase):
     script = "agent-file.sh"
 

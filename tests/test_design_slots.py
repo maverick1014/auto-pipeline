@@ -122,6 +122,28 @@ class RefuseTest(SlotsCase):
             self.assertEqual(len(lines), 1, lines)
             self.assertIn("ux.md", lines[0])
 
+    def test_frontmatter_name_yaml_comment_and_indent(self):
+        self.conf("design.mock=ux")
+        for body in ("---\nname: ux # comment\n---\n", "---\n  name: ux\n---\n",
+                     "---\nname: ux\n---\n", "---\nname: \"ux\" # c\n---\n"):
+            self.raw_agent("ux", body)
+            p = self.run_s("check")
+            self.assertEqual(p.returncode, 0, (body, p.stdout + p.stderr))
+
+    def test_frontmatter_name_hash_without_space_stays_in_the_value(self):
+        self.conf("design.mock=ux")
+        self.raw_agent("ux", "---\nname: ux#y\n---\n")
+        p = self.run_s("check")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn('"ux#y"', p.stdout + p.stderr)
+
+    def test_frontmatter_name_only_in_a_second_block_is_empty(self):
+        self.conf("design.mock=ux")
+        self.raw_agent("ux", "---\ndescription: x\n---\nname: ux\n---\nname: ux\n---\n")
+        p = self.run_s("check")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("no name:", p.stdout + p.stderr)
+
     def test_matching_frontmatter_name_passes(self):
         self.conf("design.mock=ux")
         self.agent("ux")
@@ -221,6 +243,54 @@ class SetTest(SlotsCase):
         self.conf("version=1", "design.mock=a1")
         self.assertEqual(self.run_s("set", "mock", "").returncode, 0)
         self.assertEqual(self.read_conf(), "version=1\n")
+
+
+class KeysErrorTest(SlotsCase):
+    """design-keys failing: one stderr line, defaults stay (slots-error-line)."""
+
+    def fixture(self, conf_py):
+        b = os.path.join(self.dir, "fakebin")
+        os.makedirs(b)
+        for n in ("agent-design-slots.sh", "agent-roots.sh"):
+            with open(os.path.join(ROOT, "bin", n)) as fh:
+                body = fh.read()
+            with open(os.path.join(b, n), "w") as fh:
+                fh.write(body)
+            os.chmod(os.path.join(b, n), 0o755)
+        with open(os.path.join(b, "agent_conf.py"), "w") as fh:
+            fh.write(conf_py)
+        return os.path.join(b, "agent-design-slots.sh")
+
+    def run_f(self, script, *args):
+        return subprocess.run([script] + list(args), cwd=self.dir, capture_output=True, text=True, timeout=60)
+
+    BROKEN = "import sys\nsys.stderr.write('boom: bad conf\\nsecond line\\n')\nsys.exit(3)\n"
+
+    def test_failing_design_keys_one_error_line_and_defaults(self):
+        script = self.fixture(self.BROKEN)
+        p = self.run_f(script, "resolve")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual([r.split("\t")[2] for r in p.stdout.splitlines()], ["plugin", "plugin", "plugin", "none", "plugin"])
+        lines = p.stderr.splitlines()
+        self.assertEqual(len(lines), 1, p.stderr)
+        self.assertIn("exit 3", lines[0])
+        self.assertIn("boom: bad conf", lines[0])
+        self.assertNotIn("second line", lines[0])
+        self.assertIn("using defaults", lines[0])
+
+    def test_working_design_keys_no_stderr_same_output(self):
+        script = self.fixture("print('brief\\tmy-agent')\n")
+        self.agent("my-agent")
+        p = self.run_f(script, "resolve")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stderr, "")
+        self.assertEqual(p.stdout.splitlines()[0], "brief\tmy-agent\trepo")
+
+    def test_check_reports_the_error_line(self):
+        script = self.fixture(self.BROKEN)
+        p = self.run_f(script, "check")
+        self.assertIn("exit 3", p.stdout + p.stderr)
+        self.assertEqual(len((p.stdout + p.stderr).splitlines()), 1)
 
 
 class ShippedFilesTest(unittest.TestCase):
