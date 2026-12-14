@@ -5,6 +5,8 @@ W2. UI
 - Clickable mock first (prototype artifact)
 - Start from a screenshot of the existing real page (Claude in Chrome); change only what the task changes. Never imagine a page from scratch when one exists. Same layout, components, theme
 - No existing page to screenshot → the mock follows the project's current style (theme, components); the agent proceeds without asking
+- Task touches an existing page → the mock is that page unchanged (screenshot or copy of the real page) plus only the delta, marked. No new layout. Owner: "the last time the v3 migration page is good already, just use back tat page"
+- A row or column added to a table or list the page already has → no mock needed
 - Human says yes
 - A mock only for a new page or a whole-page re-layout; the approved mock is what UI CHECK compares with (R8)
 - A design-lane task (W9): the design lane's `mock` slot makes the mock with Chrome, desktop and phone width, published as an Artifact page; every task there that changes what a user sees has one. Its task manager has no mock step
