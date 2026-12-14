@@ -462,8 +462,8 @@ append(){ printf '%s\n' "$2" >> "$1"; }
 awk_name() { case "$1" in ''|*\\*) return 0;; *[!0-9.eE+infaINFA-]*) return 1;; esac; return 0; }
 drop() {
   local l
-  if awk_name "$2"; then awk -v k="$2" -F' \\| ' '$1 != k' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; return; fi
-  if [ ! -f "$1" ] || [ ! -r "$1" ]; then awk -v k="$2" -F' \\| ' '$1 != k' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; return; fi
+  if awk_name "$2"; then awk -v k="$2" -F' \\| ' '$1 "" != k ""' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; return; fi
+  if [ ! -f "$1" ] || [ ! -r "$1" ]; then awk -v k="$2" -F' \\| ' '$1 "" != k ""' "$1" > "$1.tmp" && mv "$1.tmp" "$1"; return; fi
   {
     while IFS= read -r l || [ -n "$l" ]; do
       if [ "${l%% | *}" = "$2" ]; then continue; fi
@@ -473,8 +473,8 @@ drop() {
 }
 first() {
   local l
-  if awk_name "$2"; then awk -v k="$2" -F' \\| ' '$1 == k {print; exit}' "$1"; return; fi
-  if [ ! -f "$1" ] || [ ! -r "$1" ]; then awk -v k="$2" -F' \\| ' '$1 == k {print; exit}' "$1"; return; fi
+  if awk_name "$2"; then awk -v k="$2" -F' \\| ' '$1 "" == k "" {print; exit}' "$1"; return; fi
+  if [ ! -f "$1" ] || [ ! -r "$1" ]; then awk -v k="$2" -F' \\| ' '$1 "" == k "" {print; exit}' "$1"; return; fi
   while IFS= read -r l || [ -n "$l" ]; do
     if [ "${l%% | *}" = "$2" ]; then printf '%s\n' "$l"; return 0; fi
   done < "$1"
@@ -1329,7 +1329,7 @@ todo_wait() {
     [ -z "$run" ] || new="$new | wait run since $run"
   fi
   NEW="$new" awk -F' \\| ' -v OFS=' | ' -v k="$name" -v add="$closed" -v ins="$ins" -v hasst="$hasst" '
-    $1 == k && !hit {
+    $1 "" == k "" && !hit {
       hit = 1; oi = 0; wi = 0; w = 0; si = 0; sw = 0
       for (i = 4; i <= NF; i++) {
         if (!wi && $i ~ /^waited [0-9]+m$/) { wi = i; w = substr($i, 8) + 0 }
@@ -1365,7 +1365,7 @@ todo_where() {
   [ $# -le 3 ] || refuse "todo where: too many arguments; quote the path"
   if bad_text "$machine" || bad_text "$path"; then refuse "todo where: the machine and the path must not hold \" | \" or a line break"; fi
   NEW="on $machine${path:+ $path}" awk -F' \\| ' -v OFS=' | ' -v k="$name" '
-    $1 == k && !hit {
+    $1 "" == k "" && !hit {
       hit = 1; wi = 0
       for (i = 4; i <= NF; i++) if (!wi && $i ~ /^on /) wi = i
       if (wi) $wi = ENVIRON["NEW"]; else $(NF + 1) = ENVIRON["NEW"]
@@ -1385,7 +1385,7 @@ todo_cross() {
   case "$repo" in *[[:space:]]*) refuse "todo cross: the repo has no space (got: $repo)";; esac
   if bad_text "$repo"; then refuse "todo cross: the repo must not hold \" | \" or a line break"; fi
   NEW="cross $repo" awk -F' \\| ' -v OFS=' | ' -v k="$name" '
-    $1 == k && !hit {
+    $1 "" == k "" && !hit {
       hit = 1; wi = 0
       for (i = 4; i <= NF; i++) if (!wi && $i ~ /^cross /) wi = i
       if (wi) $wi = ENVIRON["NEW"]; else $(NF + 1) = ENVIRON["NEW"]
@@ -1407,7 +1407,7 @@ todo_beat() {
   cur=$(printf '%s\n' "$line" | awk -F' \\| ' '{ for (i = 4; i <= NF; i++) if ($i ~ /^beat /) { print substr($i, 6); exit } }')
   if [ "$cur" != "$text" ]; then
     NEW="beat $text" awk -F' \\| ' -v OFS=' | ' -v k="$name" '
-      $1 == k && !hit {
+      $1 "" == k "" && !hit {
         hit = 1; wi = 0
         for (i = 4; i <= NF; i++) if (!wi && $i ~ /^beat /) wi = i
         if (wi) $wi = ENVIRON["NEW"]; else $(NF + 1) = ENVIRON["NEW"]
@@ -1430,7 +1430,7 @@ last_waiting() {
 # queued_after <name> [review]: the lines (one name a line) that wait in a queue right after <name>;
 # "review": only those whose wait is the review queue wait (note "review queue"), not a hand-set queue wait
 queued_after() {
-  awk -F' \\| ' -v a="$1" -v only="${2:-}" '$1 != a { aft = 0; wq = 0; for (i = 4; i <= NF; i++) { if ($i == "after " a) aft = 1; if (only == "" ? $i ~ /^waiting queue / : $i ~ /^waiting queue since [0-9-]+ [0-9:]+: review queue$/) wq = 1 } if (aft && wq) print $1 }' "$TODO"
+  awk -F' \\| ' -v a="$1" -v only="${2:-}" '$1 "" != a "" { aft = 0; wq = 0; for (i = 4; i <= NF; i++) { if ($i == "after " a) aft = 1; if (only == "" ? $i ~ /^waiting queue / : $i ~ /^waiting queue since [0-9-]+ [0-9:]+: review queue$/) wq = 1 } if (aft && wq) print $1 }' "$TODO"
 }
 # release_queued <name> [review]: close the queue wait of the line(s) queued after <name> (todo drop: all; leaving e2e: review)
 release_queued() {
@@ -1444,7 +1444,7 @@ release_queued() {
 # several: the latest stage since, then file order
 review_tail() {
   awk -F' \\| ' -v me="$1" '
-    $1 == me || $2 != "small" { next }
+    $1 "" == me "" || $2 != "small" { next }
     { cur = ""; af = ""
       for (i = 4; i <= NF; i++) {
         if (cur == "" && $i ~ /^stage / && $i !~ /^stage log /) cur = $i
@@ -1526,7 +1526,7 @@ todo_stage() {
         if [ -n "$csince" ]; then tsince=$csince; keep=1; fi
       fi
       NEW="stage $val since $tsince" STARTED="$started" ENTRY="$val $swork" awk -F' \\| ' -v OFS=' | ' -v k="$name" -v keep="$keep" '
-        $1 == k && !hit {
+        $1 "" == k "" && !hit {
           hit = 1; wi = 0; li = 0; si = 0
           for (i = 4; i <= NF; i++) {
             if (!li && $i ~ /^stage log /) li = i
@@ -1574,7 +1574,7 @@ todo_stage() {
         case "$p50" in
           [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\ [0-9][0-9]:[0-9][0-9])
             NEW="p50 $p50 at $NOW" awk -F' \\| ' -v OFS=' | ' -v k="$name" '
-              $1 == k && !hit {
+              $1 "" == k "" && !hit {
                 hit = 1; n = 0
                 for (i = 1; i <= NF; i++) if (!(i >= 4 && $i ~ /^p50 [0-9-]+ [0-9:]+ at /)) out[++n] = $i
                 out[++n] = ENVIRON["NEW"]
@@ -1703,7 +1703,7 @@ design_run() {
   fi
   state_py add "DESIGN DONE $name" >/dev/null || exit 1
   awk -F' \\| ' -v OFS=' | ' -v k="$name" '
-    $1 == k && !hit { hit = 1; for (i = 4; i <= NF; i++) if ($i == "design") { $i = "designed"; break } }
+    $1 "" == k "" && !hit { hit = 1; for (i = 4; i <= NF; i++) if ($i == "design") { $i = "designed"; break } }
     { print }' "$TODO" > "$TODO.tmp" && mv "$TODO.tmp" "$TODO"
   echo "design done: $name"
 }
@@ -1845,7 +1845,7 @@ todo_level() {
     if [ "$n" = "$oldt" ]; then echo "todo level: $name already type $n"; return 0; fi
   fi
   NAME="$name" LV="$n" awk -F' \\| ' '
-    !done && $1 == ENVIRON["NAME"] {
+    !done && $1 "" == ENVIRON["NAME"] "" {
       done = 1; lv = "level " ENVIRON["LV"]; out = ""; hasl = 0
       for (i = 4; i <= NF; i++) if ($i ~ /^level ([0-9]+|[A-D])$/) hasl = 1
       gi = 0; ei = 0
