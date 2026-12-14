@@ -1487,9 +1487,13 @@ class TestS2S3CheckDeputy(unittest.TestCase):
     def test_smoke_launch_is_the_main_managers(self):
         self.assertIn("the main manager does the one subagent launch", read(*CHECK))
 
-    def test_resize_tool(self):
-        tools = [l for l in read(*CHECK).splitlines() if l.startswith("tools:")][0]
-        self.assertIn("mcp__claude-in-chrome__resize_window", tools)
+    def test_phone_width_by_iframe_never_resize(self):
+        text = read(*CHECK)
+        tools = [l for l in text.splitlines() if l.startswith("tools:")][0]
+        self.assertNotIn("resize_window", tools)
+        self.assertIn("mcp__claude-in-chrome__javascript_tool", tools)
+        self.assertIn("Never resize the window", text)
+        self.assertIn("375px wide and 812px tall", text)
 
 
 class TestS4HeadlessIsTheCheckDeputys(unittest.TestCase):
