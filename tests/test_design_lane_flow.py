@@ -178,7 +178,8 @@ class TestFixOrder1(unittest.TestCase):
 
     def test_dispatch_names_the_fetch_and_the_reviewer_blocks(self):
         text = read("skills", "dispatch", "SKILL.md")
-        self.assertIn("fetch origin <task>", text)
+        self.assertIn('design fetch "<task>"', text)
+        self.assertIn("Orca's create does not fetch", text)
         self.assertIn("a CORE REVIEW, SECURITY or CONTRACT CHECK", text)
 
     def test_roles_says_the_laptop(self):
