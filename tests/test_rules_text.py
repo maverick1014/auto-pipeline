@@ -4051,7 +4051,7 @@ class TestFixOrder2Texts(unittest.TestCase):
 
 
 class TestS6SkillRename(unittest.TestCase):
-    """FIX ORDER 2 S6 (TELL 7e677c4d, owner 2026-11-26 "test-slim and md-slim rename abit to slim-testcase to
+    """FIX ORDER 2 S6 (TELL 7e677c4d, owner 2026-11-26 "test-slim and md-slim rename abit to slim-test-case to
     slim-markdown"): the two skills carry their new names everywhere; task names in history stay."""
 
     NEW = {"slim-testcase": "test-slim", "slim-markdown": "md-slim"}
