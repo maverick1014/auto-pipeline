@@ -223,5 +223,62 @@ class TestTellWrongPane(TellSendCase):
         self.assertEqual(self.terminal_calls("send"), [])
 
 
+class TestTellFreshRemote(TellSendCase):
+    """tell-fresh-remote: `todo where` (machine + path) wins over an older local worktree line / LAUNCH record;
+    a fresh remote worktree gets its agent_state.txt; "(block is in the file)" only after a verified write."""
+
+    def moved(self, status_entry=False):
+        """A design task first on the laptop (row + LAUNCH), then `todo where` to a fresh remote worktree."""
+        self.task("des", echo=True, git=True)
+        self.todo("des")
+        real_root = self.map_env(ENV)
+        rpath, real = "/remote/%s/wt_des_new" % ENV, os.path.join(real_root, "wt_des_new")
+        os.makedirs(real, exist_ok=True)
+        self.echo_pane("rterm_des", ENV)
+        self.shell_pane("rsh_des", ENV)
+        self.launch("tm-pane", "des", "rterm_des", ENV, since="2026-11-25 08:00")
+        self.launch("shell-pane", "des", "rsh_des", ENV, since="2026-11-25 08:00")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "where", "des", ENV, rpath))
+        if status_entry:
+            self.write_status({"tasks": {"des": {"pane": "term_des", "path": self.tasks["des"]["path"], "env": ""}}})
+        return rpath, real
+
+    def check_remote(self, real, s):
+        r = self.tell("des", SIG + " hello")
+        self.assertOk(r)
+        self.assertIn("TELL OK des %s" % s, r.stdout)
+        with open(os.path.join(real, "agent_state.txt")) as fh:
+            self.assertIn("TELL %s" % s, fh.read())
+        self.assertNotIn("TELL %s" % s, self.state_text("des"))
+
+    def test_1_todo_where_wins_over_the_local_worktree_line_and_launch_record(self):
+        rpath, real = self.moved()
+        self.check_remote(real, sha8(SIG + " hello"))
+
+    def test_1b_todo_where_wins_over_an_old_status_file_entry(self):
+        rpath, real = self.moved(status_entry=True)
+        self.check_remote(real, sha8(SIG + " hello"))
+
+    def test_2_a_fresh_remote_worktree_without_agent_state_gets_the_file(self):
+        rpath, real = self.moved()
+        self.assertFalse(os.path.exists(os.path.join(real, "agent_state.txt")))
+        self.check_remote(real, sha8(SIG + " hello"))
+
+    def test_3_a_write_that_cannot_be_verified_is_a_file_check_fail(self):
+        rpath, real = self.moved()
+        os.rmdir(real)                      # the path is not there: nothing can be written
+        r = self.tell("des", SIG + " hello", env={"AGENT_TELL_READBACK_S": "1"})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("TELL FAIL des %s: file check" % sha8(SIG + " hello"), r.stdout)
+        self.assertNotIn("block is in the file", r.stdout)
+
+    def test_4_a_plain_local_task_is_unchanged(self):
+        self.task("alpha", echo=True, git=True)
+        r = self.tell("alpha", SIG + " hello")
+        self.assertOk(r)
+        self.assertIn("TELL OK alpha %s" % sha8(SIG + " hello"), r.stdout)
+        self.assertIn("TELL %s" % sha8(SIG + " hello"), self.state_text("alpha"))
+
+
 if __name__ == "__main__":
     unittest.main()
