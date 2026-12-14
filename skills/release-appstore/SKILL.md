@@ -1,8 +1,8 @@
 ---
-name: store-release-ios
+name: release-appstore
 description: Build a Flutter iOS archive (IPA), deliver it to App Store Connect with Transporter, and fill App Store Connect up to submit for review. Use for any App Store work. Every app value is a store_* repo fact in agent_repo.conf. Every delivery burns a build number; use IOS_DELIVER=0 first.
 ---
-# /store-release-ios — an IPA to Apple, and then through review
+# /release-appstore — an IPA to Apple, and then through review
 
 `${CLAUDE_PLUGIN_ROOT}/bin/store-ios-upload.sh` loads the IPA into Transporter and delivers it. This skill says what comes before and after, and who presses what. Whether to ship is the owner's call.
 
@@ -42,7 +42,7 @@ IOS_DELIVER=0 ${CLAUDE_PLUGIN_ROOT}/bin/store-ios-upload.sh            # load in
 
 By hand, from `store_app_dir`: `flutter build ipa --release <store_build_args> --obfuscate --split-debug-info=build/symbols-ios`. The output is `build/ios/ipa/*.ipa`. `--dry-run` is the run that opens nothing; `--build --dry-run` shows the build line even before any IPA exists. `IOS_DELIVER=0` loads the package into Transporter, so use it for the first real run of any path. The script prints the version and build read from the IPA's own Info.plist: check them against `pubspec.yaml` before DELIVER.
 
-Commit `build/symbols-ios` as `store_symbols_dir/<v>+<b>/symbols-ios-<b>.tgz` with the version's other crash-decoding files (see `/store-release-play`).
+Commit `build/symbols-ios` as `store_symbols_dir/<v>+<b>/symbols-ios-<b>.tgz` with the version's other crash-decoding files (see `/release-playstore`).
 
 Delivery is confirmed by the Transporter row reading DELIVERED and "THE APP HAS FINISHED PROCESSING", not by the progress bar. Quote what you saw.
 

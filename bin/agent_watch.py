@@ -36,6 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 WAKE = re.compile(r"^(\[[^\]]*\] )?(DONE (PASS|FAIL)|DESIGN DONE|DESIGN CANCELLED|CLOSE CASE|QUESTION:|MOCK READY)")
 ANSWER = re.compile(r"^ *(\[[^\]]*\] +)?(ANSWER:|ACK\b|[mM]ock yes\b)")
+QUESTION_LINE = re.compile(r"^(\[[^\]]*\] )?QUESTION:")
 OPEN_WAKE = re.compile(r"^(\[[^\]]*\] )?(MOCK READY|QUESTION:)")
 TELL_LINE = re.compile(r"^TELL [0-9a-f]{8} ")
 LOGIN_TEXTS = ("Please run /login", "OAuth token has expired", "Invalid API key", "API Error: 401")
@@ -1092,6 +1093,12 @@ class Engine:
             t.last = o.last
         # watch-tell W2: a MOCK READY / QUESTION: line that a later line answered does not wake
         fired = [l for l, q in zip(fired, quiet or [False] * len(fired)) if not q]
+        # gate-one-signal: several new QUESTION: lines of one sweep are one gate: one signal, the first line and a count
+        asked = [i for i, l in enumerate(fired) if QUESTION_LINE.match(l)]
+        if len(asked) > 1:
+            more = len(asked) - 1
+            fired[asked[0]] += " (+%d more question%s: read agent_state.txt)" % (more, "" if more == 1 else "s")
+            fired = [l for i, l in enumerate(fired) if i not in asked[1:]]
         for i, line in enumerate(fired):
             ev = list(o.lines[-15:])
             if note and i == len(fired) - 1:

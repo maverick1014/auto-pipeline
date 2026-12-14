@@ -1,8 +1,8 @@
 ---
-name: repo-rules
+name: build-rules
 description: Set up or audit a repo's rule documents (CLAUDE.md, ARCHITECTURE.md, UI_STANDARD.md, ADRs) and check that agents read and follow them. Use when the human asks for it; manual only, never on a timer.
 ---
-# /repo-rules: set up or audit a repo's rule docs (requirements/repo-rules.md)
+# /build-rules: set up or audit a repo's rule docs (requirements/repo-rules.md)
 
 Words to the human: the Language setting. File names, commands and paths stay as printed.
 
@@ -10,7 +10,7 @@ Two modes: **setup** (no rule docs, or poor ones) and **audit** (rule docs exist
 
 ## Doc set
 
-Never create an empty doc: create one only when its first real content exists. Templates are in `${CLAUDE_PLUGIN_ROOT}/skills/repo-rules/templates/`.
+Never create an empty doc: create one only when its first real content exists. Templates are in `${CLAUDE_PLUGIN_ROOT}/skills/build-rules/templates/`.
 
 | File | Rule |
 |---|---|
