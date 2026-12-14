@@ -1645,6 +1645,22 @@ def tell_locate(ctx, target):
     return env, why
 
 
+def tell_where(ctx, task):
+    """The Target of the task's todo `on <machine> <path>` field (set by `todo where`), else None. It is the task's
+    current worktree: it wins over an older worktree line, status entry or LAUNCH record."""
+    for line in read_lines(ctx.file("agent_todo.txt")):
+        parts = line.split(" | ")
+        if parts[0].strip() != task:
+            continue
+        for f in parts[3:]:
+            if f.startswith("on "):
+                machine, _, path = f[3:].strip().partition(" ")
+                if machine.strip() and path.strip():
+                    return Target(task, path.strip(), machine.strip())
+        return None
+    return None
+
+
 def tell_resolve(ctx, task):
     """D2: (path, env, pane, shell, "") or (None, ..., why). The status file first, else A3-A5 (T1: by handle)."""
     try:
@@ -1653,6 +1669,9 @@ def tell_resolve(ctx, task):
     except (OSError, ValueError):
         data = {}
     entry = ((data.get("tasks") if isinstance(data, dict) else None) or {}).get(task)
+    where = tell_where(ctx, task)
+    if where and isinstance(entry, dict) and (str(entry.get("path") or ""), str(entry.get("env") or "")) != (where.path, where.machine):
+        entry = None                                    # an older place: `todo where` names the current worktree
     if isinstance(entry, dict) and entry.get("pane") and entry.get("path"):
         path, env, pane = str(entry["path"]), str(entry.get("env") or ""), str(entry["pane"])
         target = Target(task, path, env)
@@ -1669,7 +1688,7 @@ def tell_resolve(ctx, task):
                 return None, "", "", "", "no task manager pane"
             path = target.path
     else:
-        target = next((t for t in read_targets(ctx) if t.name == task), None)
+        target = where or next((t for t in read_targets(ctx) if t.name == task), None)
         if target is None:
             return None, "", "", "", "no worktree line or open todo `on` line for it"
         path = target.path
@@ -1749,8 +1768,8 @@ def tell_write_remote_locked(env, shell, path, block, sha):
         r = shell_send(env, shell, "printf %%s %s %s %s" % (b64[i:i + TELL_CHUNK], ">" if i == 0 else ">>", tmp))
         if not r.ok:
             return False, "shell pane: " + r.err
-    cmd = ('F=%s; [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; '
-           '{ base64 -d < %s 2>/dev/null || base64 -D < %s; } >> "$F"; rm -f %s' % (f, tmp, tmp, tmp))
+    cmd = ('F=%s; if [ -d "$(dirname "$F")" ]; then [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; '
+           '{ base64 -d < %s 2>/dev/null || base64 -D < %s; } >> "$F"; fi; rm -f %s' % (f, tmp, tmp, tmp))
     r = shell_send(env, shell, cmd)
     if not r.ok:
         return False, "shell pane: " + r.err
