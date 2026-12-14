@@ -1117,6 +1117,103 @@ def cmd_pull(ctx, a):
     print("checks pull: %s %d lines" % (task, file_lines(ctx, task, text)))
 
 
+DESIGN_FETCH_WORDS = {
+    "NOFOLDER": "no such folder %(dir)s",
+    "NOORIGIN": "cannot reach origin",
+    "NOBRANCH": "origin has no branch %(t)s",
+    "CHECKEDOUT": "local branch %(t)s is checked out in a worktree, not deleted",
+    "AHEAD": "local branch %(t)s has commits not on origin/%(t)s, not deleted",
+}
+
+
+def design_fetch_script(task, folder, tok):
+    """The shell text that does the work on the machine (here, or in an orca terminal there); it prints one line
+    `DF<tok> <CODE>`."""
+    t = sh_quote(task)
+    return ("export LC_ALL=C; K=DF%s; T=%s; "
+            "if ! cd %s 2>/dev/null; then echo \"$K NOFOLDER\"; "
+            "elif git ls-remote --exit-code --heads origin \"refs/heads/$T\" >/dev/null 2>&1; [ $? -eq 2 ]; then echo \"$K NOBRANCH\"; "
+            "elif ! git fetch -q origin \"+refs/heads/$T:refs/remotes/origin/$T\" >/dev/null 2>&1; then echo \"$K NOORIGIN\"; "
+            "elif ! git show-ref -q --verify \"refs/heads/$T\"; then echo \"$K FETCHED\"; "
+            "elif git worktree list --porcelain | grep -qx \"branch refs/heads/$T\"; then echo \"$K CHECKEDOUT\"; "
+            "elif [ -n \"$(git rev-list \"origin/$T..$T\")\" ]; then echo \"$K AHEAD\"; "
+            "elif git branch -D \"$T\" >/dev/null 2>&1; then echo \"$K DELETED\"; "
+            "else echo \"$K AHEAD\"; fi") % (tok, t, sh_quote(folder))
+
+
+def design_fetch_run(env, folder, task, tok):
+    """The code word of design_fetch_script, run here (env empty) or on the connected machine <env> through orca."""
+    script = design_fetch_script(task, folder, tok)
+    if not env:
+        r = subprocess.run(["sh", "-c", script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, universal_newlines=True)
+        lines = r.stdout.split("\n")
+    else:
+        ok, res = orca_json(["environment", "list"], 30)
+        names = [str(r.get("name")) for r in (res.get("environments") or []) if isinstance(r, dict)] if ok else []
+        if env not in names:
+            raise Refuse("design fetch: no such machine: %s" % env)
+        ok, res = orca_json(["terminal", "create", "--environment", env, "--worktree", "path:" + folder], 60)
+        term = res.get("terminal") if ok else None
+        handle = ((term.get("handle") if isinstance(term, dict) else None) or res.get("handle")) if ok else None
+        if not handle:
+            raise Refuse("design fetch: %s: cannot open a shell in %s (%s)" % (env, folder, res if not ok else "no handle"))
+        lines = []
+        try:
+            ok, res = orca_json(["terminal", "send", "--environment", env, "--terminal", handle, "--text", script, "--enter"], 60)
+            if not ok:
+                raise Refuse("design fetch: %s: the machine did not take the command (%s)" % (env, res))
+            try:
+                wait = float(os.environ.get("AGENT_PULL_WAIT_S") or 60)
+            except ValueError:
+                wait = 60.0
+            end = time.time() + wait
+            while True:
+                ok, res = orca_json(["terminal", "read", "--environment", env, "--terminal", handle, "--limit", "3000"], 60)
+                term = res.get("terminal") if ok else None
+                tail = term.get("tail") if isinstance(term, dict) else None
+                lines = [str(x).strip() for x in tail] if isinstance(tail, list) else []
+                if any(re.match(r"DF%s [A-Z]+$" % tok, l) for l in lines):
+                    break
+                if time.time() >= end:
+                    raise Refuse("design fetch: %s: no answer in %d s" % (env, wait))
+                time.sleep(0.5)
+        finally:
+            orca_json(["terminal", "close", "--environment", env, "--terminal", handle], 30)
+    for l in lines:
+        m = re.match(r"DF%s ([A-Z]+)$" % tok, l.strip())
+        if m:
+            return m.group(1)
+    raise Refuse("design fetch: no answer from the shell")
+
+
+def cmd_design_fetch(ctx, a):
+    use = "design fetch: usage: design fetch \"<task>\" [--environment <machine> --dir <main repo path on that machine>]"
+    if not a or not a[0].strip():
+        raise Refuse(use, 2)
+    task, rest = a[0], a[1:]
+    opts = dict(zip(rest[0::2], rest[1::2]))
+    if len(rest) % 2 or not set(opts) <= {"--environment", "--dir"} or len(opts) != len(rest) // 2:
+        raise Refuse(use, 2)
+    env = opts.get("--environment", "")
+    if env and not opts.get("--dir"):
+        raise Refuse("design fetch: --environment needs --dir (the main repo path on that machine)", 2)
+    folder = opts.get("--dir") or ctx["root"]
+    import agent_guard
+    import uuid
+    if not re.fullmatch(agent_guard.NAME, task):
+        raise Refuse("design fetch: the task name %r does not match %s" % (task, agent_guard.NAME))
+    if any(not 0x20 <= ord(c) <= 0x7e for c in folder):
+        raise Refuse("design fetch: --dir holds a character that is not printable ASCII")
+    code = design_fetch_run(env, folder, task, uuid.uuid4().hex[:8])
+    if code in DESIGN_FETCH_WORDS:
+        raise Refuse("design fetch: %s: %s" % (task, DESIGN_FETCH_WORDS[code] % {"t": task, "dir": folder}))
+    where = " on %s" % env if env else ""
+    print("design fetch: %s fetched%s%s" % (task, where, ", local branch %s deleted" % task if code == "DELETED" else ""))
+    print("orca worktree create%s --name %s --branch %s --repo %s --base-branch origin/%s --no-parent --json"
+          % (" --environment " + env if env else "", task, task, sh_quote("path:" + folder), task))
+
+
 def launch_builders(path, task):
     out = []
     try:
@@ -1896,6 +1993,8 @@ def main(argv):
             cmd_gather(ctx, a)
         elif cmd == "pull":
             cmd_pull(ctx, a)
+        elif cmd == "design-fetch":
+            cmd_design_fetch(ctx, a)
         elif cmd == "gate":
             cmd_gate(ctx, a)
         elif cmd == "next":

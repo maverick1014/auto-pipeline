@@ -10,6 +10,7 @@
 #   agent-file.sh todo drop "<name>" "<reason>"               -> line moves to agent_completed.txt as: date | name | what | est <n>m actual - | dropped: <reason>
 #   agent-file.sh todo add ... [--design]                     -> field " | design": a design-lane task; the board shows stage design until `design done`
 #   agent-file.sh design cancel "<task>" "<reason>"           -> the Design Helper's end when the owner cancels: design/<task>/ (git add -f) and mock/<task>-* committed and pushed from the task's worktree, "DESIGN CANCELLED <task> at <sha12>: <reason>" into agent_state.txt (a watch signal), the todo line dropped; refused when the line has no design field
+#   agent-file.sh design fetch "<task>" [--environment <machine> --dir <main repo path there>]  -> the hand-over to a task manager's machine (through orca, never ssh; plain git when no --environment): fetches origin/<task>, deletes a leftover local <task> branch (only when it is checked out nowhere and holds no commit missing from origin/<task>), prints the `orca worktree create ...` line to run next; one-line refusal: no such branch on origin, a leftover branch with commits or checked out
 #   agent-file.sh design done "<task>"                       -> the Design Helper's end: " | design" becomes " | designed", "DESIGN DONE <task>" goes into agent_state.txt (a watch signal); refused when the line has no design field
 #   agent-file.sh todo add ... [--checks "<BLOCK>,<BLOCK>"] [--scope "<glob>,<glob>"] [--builder "<name>"]
 #                                                             -> fields " | checks A, B" (table order) right after guess (else est, else what), " | scope <globs>", " | builder <name>"; an unknown block is refused
@@ -1654,6 +1655,7 @@ todo_drop() {
 }
 design_run() {
   local sub="${1:-}" name="${2:-}" reason="${3:-}" line top sha branch cur here want plist
+  if [ "$sub" = fetch ]; then shift; checks_py design-fetch "$@"; return; fi
   case "$sub" in done|cancel) ;; *) refuse "design: usage: design done|cancel <task> [<reason>]";; esac
   [ -n "$name" ] || refuse "design $sub: needs a todo name"
   if [ "$sub" = done ]; then
