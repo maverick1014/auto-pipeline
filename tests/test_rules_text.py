@@ -3925,18 +3925,34 @@ class TestApprovalCases(unittest.TestCase):
         self.assertIn("/auto-pipeline:teach-me", line)   # TELL 9594c165: the skill main got in e198fbe
 
 
-class TestTeacherEntities(unittest.TestCase):
-    def test_teacher_description_turns_entities_back_and_body_avoids_angle_brackets(self):
+class TestTeacherInline(unittest.TestCase):
+    """Owner 2026-12-14: the teacher answers in the chat (no fork, no separate agent), plain adult tone, follow-ups continue."""
+    def test_teacher_runs_in_the_chat_and_keeps_its_triggers(self):
         s = read("skills", "teach-me", "SKILL.md")
         desc = next(l for l in s.splitlines() if l.startswith("description:"))
-        for phrase in ("show it unchanged", "EXCEPT", "&lt;", "&gt;", "&amp;", "&quot;", "&#39;",
-                       "teach me", "can you explain", "I am not sure about this feature", "教我", "解释一下", "给我讲讲"):
+        for phrase in ("teach me", "can you explain", "I am not sure about this feature", "教我", "解释一下", "给我讲讲",
+                       "work in progress in this chat"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, desc)
-        self.assertIn("agent-file.sh files restore FILE", s)
-        self.assertIn("angle brackets can arrive garbled", s)
-        for line in ("context: fork", "agent: Explore", "name: teach-me", 'argument-hint: "[what you want explained]"'):
+        for gone in ("show it unchanged", "EXCEPT", "&lt;", "&quot;", "separate agent"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, desc)
+        for line in ("name: teach-me", 'argument-hint: "[what you want explained]"'):
             self.assertIn(line, s.splitlines())
+        for line in ("context: fork", "agent: Explore"):
+            self.assertNotIn(line, s.splitlines())
+        self.assertNotIn("angle brackets can arrive garbled", s)
+
+    def test_teacher_tone_followup_and_read_only(self):
+        s = read("skills", "teach-me", "SKILL.md")
+        self.assertIn("A follow-up question in his next message continues the explanation", s)
+        self.assertIn("does not pause or change the running work", s)
+        self.assertNotIn("5-year-old", s)
+        self.assertNotIn("The picture", s)
+        self.assertNotIn("daily life", s)
+        for keep in ("agent-settings.sh", "You might also want to know", "你可能还想知道", "Never invent", "You only read"):
+            with self.subTest(keep=keep):
+                self.assertIn(keep, s)
 
 
 class TestH3ToH5(unittest.TestCase):
