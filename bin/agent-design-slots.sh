@@ -43,8 +43,11 @@ fm_name() {
     line=${line%$'\r'}
     if [ "$n" = 0 ]; then [ "$line" = "---" ] || return 0; n=1; continue; fi
     [ "$line" = "---" ] && return 0
+    line=${line#"${line%%[![:space:]]*}"}
     case "$line" in
-      name:*) v=${line#name:}; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}
+      name:*) v=${line#name:}; v=${v#"${v%%[![:space:]]*}"}
+              case "$v" in "#"*) v="";; esac
+              v=${v%%[[:space:]]#*}; v=${v%"${v##*[![:space:]]}"}
               v=${v#[\"\']}; v=${v%[\"\']}; printf '%s' "$v"; return 0;;
     esac
   done < "$1"

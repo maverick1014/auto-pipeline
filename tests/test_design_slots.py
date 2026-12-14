@@ -122,6 +122,28 @@ class RefuseTest(SlotsCase):
             self.assertEqual(len(lines), 1, lines)
             self.assertIn("ux.md", lines[0])
 
+    def test_frontmatter_name_yaml_comment_and_indent(self):
+        self.conf("design.mock=ux")
+        for body in ("---\nname: ux # comment\n---\n", "---\n  name: ux\n---\n",
+                     "---\nname: ux\n---\n", "---\nname: \"ux\" # c\n---\n"):
+            self.raw_agent("ux", body)
+            p = self.run_s("check")
+            self.assertEqual(p.returncode, 0, (body, p.stdout + p.stderr))
+
+    def test_frontmatter_name_hash_without_space_stays_in_the_value(self):
+        self.conf("design.mock=ux")
+        self.raw_agent("ux", "---\nname: ux#y\n---\n")
+        p = self.run_s("check")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn('"ux#y"', p.stdout + p.stderr)
+
+    def test_frontmatter_name_only_in_a_second_block_is_empty(self):
+        self.conf("design.mock=ux")
+        self.raw_agent("ux", "---\ndescription: x\n---\nname: ux\n---\nname: ux\n---\n")
+        p = self.run_s("check")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertIn("no name:", p.stdout + p.stderr)
+
     def test_matching_frontmatter_name_passes(self):
         self.conf("design.mock=ux")
         self.agent("ux")
