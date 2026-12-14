@@ -1732,6 +1732,19 @@
    "p85": 83,
    "live_small": 13,
    "live_big": 42
+  },
+  {
+   "date": "2026-12-14",
+   "tasks": 558,
+   "n": 548,
+   "winner": "blend+repo",
+   "work_bias": -0.18,
+   "work_spread": 1.21,
+   "end_bias": 0.09,
+   "end_spread": 1.25,
+   "p85": 83,
+   "live_small": 13,
+   "live_big": 42
   }
  ],
  "checked_date": "2026-12-14"
