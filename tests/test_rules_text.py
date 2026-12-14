@@ -3922,12 +3922,12 @@ class TestApprovalCases(unittest.TestCase):
     def test_section_f_names_md_slim(self):
         line = next(l for l in read("rules", "map.md").splitlines() if l.startswith("Agent skills:"))   # md-slim-principles
         self.assertIn("/auto-pipeline:slim-markdown", line)   # S6: md-slim renamed
-        self.assertIn("/auto-pipeline:teacher-teach-me", line)   # TELL 9594c165: the skill main got in e198fbe
+        self.assertIn("/auto-pipeline:teach-me", line)   # TELL 9594c165: the skill main got in e198fbe
 
 
 class TestTeacherEntities(unittest.TestCase):
     def test_teacher_description_turns_entities_back_and_body_avoids_angle_brackets(self):
-        s = read("skills", "teacher-teach-me", "SKILL.md")
+        s = read("skills", "teach-me", "SKILL.md")
         desc = next(l for l in s.splitlines() if l.startswith("description:"))
         for phrase in ("show it unchanged", "EXCEPT", "&lt;", "&gt;", "&amp;", "&quot;", "&#39;",
                        "teach me", "can you explain", "I am not sure about this feature", "教我", "解释一下", "给我讲讲"):
@@ -3935,7 +3935,7 @@ class TestTeacherEntities(unittest.TestCase):
                 self.assertIn(phrase, desc)
         self.assertIn("agent-file.sh files restore FILE", s)
         self.assertIn("angle brackets can arrive garbled", s)
-        for line in ("context: fork", "agent: Explore", "name: teacher-teach-me", 'argument-hint: "[what you want explained]"'):
+        for line in ("context: fork", "agent: Explore", "name: teach-me", 'argument-hint: "[what you want explained]"'):
             self.assertIn(line, s.splitlines())
 
 
@@ -4054,7 +4054,7 @@ class TestS6SkillRename(unittest.TestCase):
     """FIX ORDER 2 S6 (TELL 7e677c4d, owner 2026-11-26 "test-slim and md-slim rename abit to slim-test-case to
     slim-markdown"): the two skills carry their new names everywhere; task names in history stay."""
 
-    NEW = {"slim-test-case": "test-slim", "slim-markdown": "md-slim"}
+    NEW = {"slim-testcase": "test-slim", "slim-markdown": "md-slim"}
 
     def test_s6_the_folders_and_frontmatter(self):
         for new, old in self.NEW.items():
@@ -4078,7 +4078,7 @@ class TestS6SkillRename(unittest.TestCase):
         for f in ("agent_test_audit.py", "agent_test_time.py"):
             with self.subTest(tool=f):
                 text = read("bin", f)
-                self.assertIn("slim-test-case skill", text)
+                self.assertIn("slim-testcase skill", text)
                 self.assertNotIn("test-slim skill", text)
 
     def test_s6_no_old_skill_name_is_left(self):

@@ -16,7 +16,7 @@ CASES = {
     "/auto-pipeline:city": ["open city", "看 agent"],
     # owner 2026-11-26 (TELL 9b0472cb): "can you teach me about xxxxx", "can you explain to me"
     "/auto-pipeline:design-plan": ["rethink", "redesign", "think again", "plan the design", "重新想", "重新设计", "重新规划", "规划一下"],
-    "/auto-pipeline:teacher-teach-me": ["teach me", "explain to me", "can you explain", "教我", "解释一下", "给我讲讲"],
+    "/auto-pipeline:teach-me": ["teach me", "explain to me", "can you explain", "教我", "解释一下", "给我讲讲"],
 }
 
 
@@ -52,7 +52,7 @@ class KeywordTest(unittest.TestCase):
         self.assertTrue(any("agent-keyword.sh" in c for c in cmds))
 
 
-TEACH = ("Keyword hook: run skill /auto-pipeline:teacher-teach-me. Pass his question as the argument; a question about "
+TEACH = ("Keyword hook: run skill /auto-pipeline:teach-me. Pass his question as the argument; a question about "
          "the work in progress in this chat is answered by the main agent itself. If the words are only mentioned or "
          "quoted, ignore this.")
 
@@ -63,7 +63,7 @@ class TestTeacherKeyword(unittest.TestCase):
     def lines(self, prompt):
         rc, out, err = run(prompt)
         self.assertEqual((rc, err), (0, ""))
-        return [l for l in out.strip().splitlines() if "teacher-teach-me" in l]
+        return [l for l in out.strip().splitlines() if "teach-me" in l]
 
     def test_his_two_example_sentences(self):
         for prompt in ("can you teach me about the watch",
@@ -76,7 +76,7 @@ class TestTeacherKeyword(unittest.TestCase):
 
     def test_the_readme_row(self):
         with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as fh:
-            rows = [l for l in fh.read().splitlines() if l.startswith("| `/auto-pipeline:teacher-teach-me` |")]
+            rows = [l for l in fh.read().splitlines() if l.startswith("| `/auto-pipeline:teach-me` |")]
         self.assertTrue(any("teach me, explain to me, can you explain, 教我, 解释一下, 给我讲讲" in r for r in rows), rows)
 
 
