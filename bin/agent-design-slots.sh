@@ -73,7 +73,20 @@ is_slot() {
 }
 
 # keys: the design.* keys of the conf as "slot<TAB>value" lines, "?<TAB>key" for an unknown key
-keys() { python3 "$SELF_DIR/agent_conf.py" design-keys "$PROJECT_ROOT" 2>/dev/null || true; }
+# A failing design-keys prints ONE line to stderr (exit code, first stderr line) and gives no keys: the callers keep the defaults.
+keys() {
+  local out err rc first
+  err=$(mktemp "${TMPDIR:-/tmp}/ap-design-keys.XXXXXX" 2>/dev/null) || err=/dev/null
+  out=$(python3 "$SELF_DIR/agent_conf.py" design-keys "$PROJECT_ROOT" 2>"$err"); rc=$?
+  if [ "$rc" != 0 ]; then
+    first=$(head -n 1 "$err" 2>/dev/null)
+    printf 'agent-design-slots: cannot read design slot settings (agent_conf.py design-keys exit %s): %s; using defaults\n' "$rc" "${first:-no message}" >&2
+    out=""
+  fi
+  [ "$err" = /dev/null ] || rm -f "$err"
+  [ -z "$out" ] || printf '%s\n' "$out"
+  return 0
+}
 
 # value_of <slot> <keys text>: the value of the slot's key, empty when none
 value_of() {
@@ -86,7 +99,7 @@ value_of() {
 cmd_resolve() {
   local K s v kind name bad
   bad=$(cmd_check) || { printf '%s\n' "$bad"; return 1; }
-  K=$(keys)
+  K=$(keys 2>/dev/null)
   for s in $SLOTS; do
     v=$(value_of "$s" "$K")
     if [ -n "$v" ]; then
