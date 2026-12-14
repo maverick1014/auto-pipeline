@@ -1,6 +1,6 @@
 {
  "current": 2,
- "checked_tasks": 550,
+ "checked_tasks": 561,
  "versions": [
   {
    "version": 1,
@@ -323,6 +323,16 @@
    "new": 0,
    "current": 2,
    "current_error": 10.5,
+   "new_error": 11.0,
+   "kept": 2,
+   "basis": "backtest"
+  },
+  {
+   "date": "2026-12-14",
+   "tasks": 561,
+   "new": 11,
+   "current": 2,
+   "current_error": 10.0,
    "new_error": 11.0,
    "kept": 2,
    "basis": "backtest"
@@ -1740,6 +1750,58 @@
    "winner": "blend+repo",
    "work_bias": -0.18,
    "work_spread": 1.21,
+   "end_bias": 0.09,
+   "end_spread": 1.25,
+   "p85": 83,
+   "live_small": 13,
+   "live_big": 42
+  },
+  {
+   "date": "2026-12-14",
+   "tasks": 559,
+   "n": 549,
+   "winner": "blend+repo",
+   "work_bias": -0.18,
+   "work_spread": 1.21,
+   "end_bias": 0.09,
+   "end_spread": 1.25,
+   "p85": 83,
+   "live_small": 13,
+   "live_big": 42
+  },
+  {
+   "date": "2026-12-14",
+   "tasks": 561,
+   "n": 551,
+   "winner": "blend+repo",
+   "work_bias": -0.18,
+   "work_spread": 1.2,
+   "end_bias": 0.09,
+   "end_spread": 1.25,
+   "p85": 83,
+   "live_small": 13,
+   "live_big": 42
+  },
+  {
+   "date": "2026-12-14",
+   "tasks": 561,
+   "n": 551,
+   "winner": "blend+repo",
+   "work_bias": -0.18,
+   "work_spread": 1.2,
+   "end_bias": 0.09,
+   "end_spread": 1.25,
+   "p85": 83,
+   "live_small": 13,
+   "live_big": 42
+  },
+  {
+   "date": "2026-12-14",
+   "tasks": 563,
+   "n": 553,
+   "winner": "blend+repo",
+   "work_bias": -0.18,
+   "work_spread": 1.2,
    "end_bias": 0.09,
    "end_spread": 1.25,
    "p85": 83,
