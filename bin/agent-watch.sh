@@ -20,7 +20,7 @@
 #
 # Exits (all code 0, the WATCH line first, then the evidence):
 #   WATCH SIGNAL <name>: <line>   a new file line: DONE PASS/FAIL, DESIGN DONE, DESIGN CANCELLED, CLOSE CASE,
-#                                 QUESTION: or MOCK READY (then the last 15
+#                                 QUESTION: (several new ones in one sweep = one signal: the first + a count) or MOCK READY (then the last 15
 #                                 screen lines)
 #   WATCH STALL <name>            3 sweeps, same screen, file unchanged
 #   WATCH LOST <name>             3 failed reads in a row

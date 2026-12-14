@@ -1587,6 +1587,46 @@ class TestAllReviewFixes(AllCase):
         self.assertEqual(self.watch_lines(self.text(self.run_all())),
                          ["WATCH SIGNAL alpha: QUESTION: first?", "WATCH SIGNAL alpha: DONE FAIL alpha: second"])
 
+    def append_at(self, reads):
+        """reads: {read number: [lines]} appended to alpha's state file after that read of its pane."""
+        t = self.tasks["alpha"]
+        body = "".join('[ "$1" = "%d" ] && printf "%%s\\n" %s >> %s\n'
+                       % (k, " ".join(sh_quote(l) for l in ls), sh_quote(t["state"]))
+                       for k, ls in reads.items())
+        self.hook(t["pane"], body)
+
+    def test_one_gate_of_six_questions_is_one_signal(self):
+        self.task("alpha")
+        qs = ["QUESTION: %d. q%d? | 2026-12-10 09:00" % (i, i) for i in range(1, 7)]
+        self.append_at({2: qs})
+        text = self.text(self.run_all())
+        self.assertEqual(self.one_watch(text),
+                         "WATCH SIGNAL alpha: %s (+5 more questions: read agent_state.txt)" % qs[0])
+
+    def test_one_question_keeps_its_text(self):
+        self.task("alpha")
+        self.append_at({2: ["QUESTION: only one?"]})
+        self.assertEqual(self.one_watch(self.text(self.run_all())), "WATCH SIGNAL alpha: QUESTION: only one?")
+
+    def test_questions_and_done_pass_in_one_sweep_are_two_signals(self):
+        self.task("alpha")
+        self.append_at({2: ["QUESTION: a?", "QUESTION: b?", "DONE PASS alpha"]})
+        self.assertEqual(self.watch_lines(self.text(self.run_all())),
+                         ["WATCH SIGNAL alpha: QUESTION: a? (+1 more question: read agent_state.txt)",
+                          "WATCH SIGNAL alpha: DONE PASS alpha"])
+
+    def test_questions_in_two_sweeps_are_one_signal_each(self):
+        self.task("alpha")
+        self.append_at({2: ["QUESTION: a?", "QUESTION: b?"]})
+        self.assertEqual(self.watch_lines(self.text(self.run_all())),
+                         ["WATCH SIGNAL alpha: QUESTION: a? (+1 more question: read agent_state.txt)"])
+        t = self.tasks["alpha"]
+        flag = sh_quote(t["state"] + ".flag")
+        self.hook(t["pane"], '[ "$1" -ge 3 ] && [ ! -e %s ] && touch %s && printf "%%s\\n" "QUESTION: c?" "QUESTION: d?" "QUESTION: e?" >> %s\n'
+                  % (flag, flag, sh_quote(t["state"])))
+        self.assertEqual(self.watch_lines(self.text(self.run_all())),
+                         ["WATCH SIGNAL alpha: QUESTION: c? (+2 more questions: read agent_state.txt)"])
+
     def test_r12_a_remote_task_says_how_many_came_before(self):
         self.task("alpha", env=ENV)
         t = self.tasks["alpha"]
