@@ -1122,6 +1122,7 @@ DESIGN_FETCH_WORDS = {
     "NOORIGIN": "cannot reach origin",
     "NOBRANCH": "origin has no branch %(t)s",
     "CHECKEDOUT": "local branch %(t)s is checked out in a worktree, not deleted",
+    "REVLIST": "cannot compare local branch %(t)s with origin/%(t)s, not deleted",
     "AHEAD": "local branch %(t)s has commits not on origin/%(t)s, not deleted",
 }
 
@@ -1131,14 +1132,15 @@ def design_fetch_script(task, folder, tok):
     `DF<tok> <CODE>`."""
     t = sh_quote(task)
     return ("export LC_ALL=C; K=DF%s; T=%s; "
-            "if ! cd %s 2>/dev/null; then echo \"$K NOFOLDER\"; "
-            "elif git ls-remote --exit-code --heads origin \"refs/heads/$T\" >/dev/null 2>&1; [ $? -eq 2 ]; then echo \"$K NOBRANCH\"; "
-            "elif ! git fetch -q origin \"+refs/heads/$T:refs/remotes/origin/$T\" >/dev/null 2>&1; then echo \"$K NOORIGIN\"; "
-            "elif ! git show-ref -q --verify \"refs/heads/$T\"; then echo \"$K FETCHED\"; "
-            "elif git worktree list --porcelain | grep -qx \"branch refs/heads/$T\"; then echo \"$K CHECKEDOUT\"; "
-            "elif [ -n \"$(git rev-list \"origin/$T..$T\")\" ]; then echo \"$K AHEAD\"; "
-            "elif git branch -D \"$T\" >/dev/null 2>&1; then echo \"$K DELETED\"; "
-            "else echo \"$K AHEAD\"; fi") % (tok, t, sh_quote(folder))
+            "if ! cd %s 2>/dev/null; then echo \"${K} NOFOLDER\"; "
+            "elif git ls-remote --exit-code --heads origin \"refs/heads/${T}\" >/dev/null 2>&1; [ $? -eq 2 ]; then echo \"${K} NOBRANCH\"; "
+            "elif ! git fetch -q origin \"+refs/heads/${T}:refs/remotes/origin/${T}\" >/dev/null 2>&1; then echo \"${K} NOORIGIN\"; "
+            "elif ! git show-ref -q --verify \"refs/heads/${T}\"; then echo \"${K} FETCHED\"; "
+            "elif git worktree list --porcelain | grep -qx \"branch refs/heads/${T}\"; then echo \"${K} CHECKEDOUT\"; "
+            "elif ! N=$(git rev-list \"refs/remotes/origin/${T}..refs/heads/${T}\" 2>/dev/null); then echo \"${K} REVLIST\"; "
+            "elif [ -n \"${N}\" ]; then echo \"${K} AHEAD\"; "
+            "elif git branch -D \"${T}\" >/dev/null 2>&1; then echo \"${K} DELETED\"; "
+            "else echo \"${K} AHEAD\"; fi") % (tok, t, sh_quote(folder))
 
 
 def design_fetch_run(env, folder, task, tok):
@@ -1160,7 +1162,7 @@ def design_fetch_run(env, folder, task, tok):
             raise Refuse("design fetch: %s: cannot open a shell in %s (%s)" % (env, folder, res if not ok else "no handle"))
         lines = []
         try:
-            ok, res = orca_json(["terminal", "send", "--environment", env, "--terminal", handle, "--text", script, "--enter"], 60)
+            ok, res = orca_json(["terminal", "send", "--environment", env, "--terminal", handle, "--text", "sh -c " + sh_quote(script), "--enter"], 60)
             if not ok:
                 raise Refuse("design fetch: %s: the machine did not take the command (%s)" % (env, res))
             try:

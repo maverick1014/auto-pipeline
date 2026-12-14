@@ -130,6 +130,33 @@ class TestDesignFetch(T.Case):
         for remote in (False, True):
             self.one_line_refusal(self.fetch(remote=remote), "origin has no branch t")
 
+    def test_a_tag_named_like_the_task_does_not_hide_unpushed_work(self):
+        self.push_task()
+        git(self.machine, "fetch", "-q", "origin")
+        git(self.machine, "branch", "t", "origin/t")
+        git(self.machine, "tag", "t", "origin/t")
+        git(self.machine, "switch", "-q", "t")
+        git(self.machine, "commit", "-q", "--allow-empty", "-m", "mine")
+        git(self.machine, "switch", "-q", "main")
+        before = git(self.machine, "rev-parse", "refs/heads/t")
+        for remote in (False, True):
+            self.one_line_refusal(self.fetch(remote=remote), "commits not on origin/t")
+            self.assertEqual(git(self.machine, "rev-parse", "refs/heads/t"), before)
+
+    def test_the_script_answers_the_same_under_zsh(self):
+        import shutil
+        if not shutil.which("zsh"):
+            self.skipTest("zsh is not installed")
+        import agent_checks
+        self.push_task()
+        script = agent_checks.design_fetch_script("t", self.machine, "ab12")
+        for shell in (["sh", "-c"], ["zsh", "-f", "-c"]):
+            r = subprocess.run(shell + [script], capture_output=True, text=True)
+            self.assertEqual(r.stdout.strip(), "DFab12 FETCHED", (shell, r.stdout, r.stderr))
+        git(self.machine, "branch", "t", "origin/t")
+        r = subprocess.run(["zsh", "-f", "-c", script], capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "DFab12 DELETED", r.stdout + r.stderr)
+
     def test_bad_arguments(self):
         r = self.af("design", "fetch", "bad name!", "--dir", self.machine, env=self.env)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
