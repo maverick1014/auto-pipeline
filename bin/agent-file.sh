@@ -1665,6 +1665,7 @@ design_run() {
     [ $# -le 3 ] || refuse "design cancel: too many arguments"
     case "$reason" in *$'\n'*|*$'\r'*) refuse "design cancel: the reason must not hold a line break";; esac
   fi
+  share_pull_gate "$name"
   line=$(first "$TODO" "$name")
   [ -n "$line" ] || refuse "no todo line named: $name"
   printf '%s\n' "$line" | awk -F' \\| ' '{ for (i = 4; i <= NF; i++) if ($i == "design") f = 1 } END { exit !f }' \
