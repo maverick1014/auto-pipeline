@@ -1104,12 +1104,13 @@ class TestGuardHooks(PackCase):
 
 class TestPackDual(PackCase):
     """pack-dual (owner, 2026-12-15): the laptop runs the plugin, cloud runs the pack, never both.
-    Every packed hook command stands down when the plugin is enabled in the settings the session loads."""
+    Every packed hook command stands down only on proof that the plugin's own hooks run in the session
+    (the marker its start writes for this claude pid); anything unproven runs the pack."""
 
-    def enable_plugin(self, remote_settings="project"):
-        data = self.settings()
-        data["enabledPlugins"] = {"auto-pipeline@auto-pipeline": True}
-        write_text(self.t(".claude", "settings.json"), json.dumps(data, indent=2) + "\n")
+    def go_live(self, pid=None):
+        """What the plugin's own agent-start.sh writes at SessionStart for this claude pid."""
+        write_text(os.path.join(self.common(), "agent_plugin_live_%d" % (pid or os.getpid())), "")
+
 
     def hook_commands(self):
         return [h["command"] for entries in self.settings()["hooks"].values()
@@ -1147,9 +1148,22 @@ class TestPackDual(PackCase):
         with open(path) as fh:
             return [json.loads(l) for l in fh if l.strip()]
 
-    def test_a_with_the_plugin_active_every_packed_hook_stands_down(self):
+    def dead_pid(self):
+        proc = subprocess.Popen(["true"])
+        proc.wait()
+        return proc.pid
+
+    def guard_cmd(self):
+        return [c for c in self.hook_commands() if "agent-guard.sh" in c][0]
+
+    def runs_the_pack(self, extra=None):
+        self.todo()
+        self.assertEqual(self.run_hook(self.guard_cmd(), extra).returncode, 0)
+        self.assertEqual([(r["task"], r["type"]) for r in self.launches()], [("t", "reviewer")])
+
+    def test_a_with_the_plugin_live_every_packed_hook_stands_down(self):
         self.assertOk(self.pack())
-        self.enable_plugin()
+        self.go_live()
         self.todo()
         cmds = self.hook_commands()
         self.assertGreaterEqual(len(cmds), 7)
@@ -1162,39 +1176,76 @@ class TestPackDual(PackCase):
         self.assertEqual((_tree_key(self.target), _tree_key(self.common())), before)
         self.assertEqual(self.launches(), [])
 
-    def test_a_the_plugin_enabled_in_the_user_settings_stands_down_too(self):
+    def test_a_the_plugins_own_start_writes_the_proof_that_stands_the_pack_down(self):
+        self.assertOk(self.pack())
+        self.todo()
+        self.assertEqual(self.run_hook(self.guard_cmd()).returncode, 0)
+        self.assertEqual(len(self.launches()), 1)          # no proof yet: the pack ran
+        self.assertOk(self.run_start({"CLAUDE_PID": str(os.getpid())}))
+        self.assertTrue(os.path.exists(os.path.join(self.common(), "agent_plugin_live_%d" % os.getpid())))
+        self.assertEqual(self.run_hook(self.guard_cmd()).returncode, 0)
+        self.assertEqual(len(self.launches()), 1)          # stood down: no second record
+
+    def test_a_the_packed_start_never_writes_the_proof(self):
+        self.assertOk(self.pack())
+        self.assertOk(self.packed("agent-start.sh", env={"CLAUDE_PROJECT_DIR": self.target,
+                                                         "CLAUDE_PID": str(os.getpid())}))
+        self.assertFalse(os.path.exists(os.path.join(self.common(), "agent_plugin_live_%d" % os.getpid())))
+
+    def test_b_with_no_plugin_the_packed_hooks_run_and_a_launch_is_recorded_once(self):
+        self.assertOk(self.pack())
+        self.runs_the_pack()
+
+    def test_b_enabled_in_the_project_settings_but_not_loaded_runs_the_pack(self):
+        self.assertOk(self.pack())
+        data = self.settings()
+        data["enabledPlugins"] = {"auto-pipeline@auto-pipeline": True}
+        write_text(self.t(".claude", "settings.json"), json.dumps(data, indent=2) + "\n")
+        self.runs_the_pack()
+
+    def test_b_user_true_and_project_false_runs_the_pack(self):
         self.assertOk(self.pack())
         cfg = os.path.join(self.base, "cfg")
         write_text(os.path.join(cfg, "settings.json"),
                    json.dumps({"enabledPlugins": {"auto-pipeline@x": True}}))
-        result = self.run_hook(self.hook_commands()[0], {"CLAUDE_CONFIG_DIR": cfg})
-        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        data = self.settings()
+        data["enabledPlugins"] = {"auto-pipeline@x": False}
+        write_text(self.t(".claude", "settings.json"), json.dumps(data) + "\n")
+        self.runs_the_pack({"CLAUDE_CONFIG_DIR": cfg})
 
-    def test_b_with_no_plugin_the_packed_hooks_run_and_a_launch_is_recorded_once(self):
-        self.assertOk(self.pack())
-        self.todo()
-        guard = [c for c in self.hook_commands() if "agent-guard.sh" in c][0]
-        result = self.run_hook(guard)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual([(r["task"], r["type"]) for r in self.launches()], [("t", "reviewer")])
-
-    def test_b_a_plugin_that_is_disabled_does_not_stand_the_pack_down(self):
+    def test_b_project_true_and_local_false_runs_the_pack(self):
         self.assertOk(self.pack())
         data = self.settings()
-        data["enabledPlugins"] = {"auto-pipeline@auto-pipeline": False}
+        data["enabledPlugins"] = {"auto-pipeline@x": True}
         write_text(self.t(".claude", "settings.json"), json.dumps(data) + "\n")
-        self.todo()
-        guard = [c for c in self.hook_commands() if "agent-guard.sh" in c][0]
-        self.assertEqual(self.run_hook(guard).returncode, 0)
-        self.assertEqual(len(self.launches()), 1)
+        write_text(self.t(".claude", "settings.local.json"),
+                   json.dumps({"enabledPlugins": {"auto-pipeline@x": False}}))
+        self.runs_the_pack()
 
-    def test_b_a_cloud_session_runs_the_pack_even_when_the_committed_settings_enable_the_plugin(self):
+    def test_b_a_matching_key_outside_enabled_plugins_runs_the_pack(self):
         self.assertOk(self.pack())
-        self.enable_plugin()
-        self.todo()
-        guard = [c for c in self.hook_commands() if "agent-guard.sh" in c][0]
-        self.assertEqual(self.run_hook(guard, {"CLAUDE_CODE_REMOTE": "true"}).returncode, 0)
-        self.assertEqual(len(self.launches()), 1)
+        data = self.settings()
+        data["env"] = {"auto-pipeline@x": True}
+        data["extraKnownMarketplaces"] = {"auto-pipeline@x": True}
+        write_text(self.t(".claude", "settings.json"), json.dumps(data) + "\n")
+        self.runs_the_pack()
+
+    def test_b_a_stale_marker_of_a_dead_pid_runs_the_pack_and_is_cleaned(self):
+        self.assertOk(self.pack())
+        dead = self.dead_pid()
+        self.go_live(dead)
+        self.runs_the_pack({"CLAUDE_PID": str(dead)})
+        self.assertFalse(os.path.exists(os.path.join(self.common(), "agent_plugin_live_%d" % dead)))
+
+    def test_b_a_marker_of_another_live_session_runs_the_pack(self):
+        self.assertOk(self.pack())
+        self.go_live(os.getppid())
+        self.runs_the_pack()
+
+    def test_b_a_cloud_session_runs_the_pack_even_with_a_marker(self):
+        self.assertOk(self.pack())
+        self.go_live()
+        self.runs_the_pack({"CLAUDE_CODE_REMOTE": "true"})
 
     def test_c_an_older_pack_shows_one_stale_pack_line(self):
         self.assertOk(self.pack())
@@ -1210,9 +1261,9 @@ class TestPackDual(PackCase):
         self.set_source_version("0.0.1")
         self.assertNotIn("STALE PACK", self.assertOk(self.run_start()))
 
-    def run_start(self):
+    def run_start(self, extra=None):
         return subprocess.run([self.s("bin", "agent-start.sh")], cwd=self.target,
-                              env=self.env({"CLAUDE_PROJECT_DIR": self.target}),
+                              env=self.env(dict({"CLAUDE_PROJECT_DIR": self.target}, **(extra or {}))),
                               capture_output=True, text=True, input="", timeout=120)
 
     def guard_entries(self):
@@ -1240,6 +1291,29 @@ class TestPackDual(PackCase):
         self.assertOk(self.pack("--update"))
         self.assertIn({"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]},
                       self.settings()["hooks"]["PreToolUse"])
+
+    def test_a_users_own_hook_under_the_pack_bin_is_never_prefixed(self):
+        self.assertOk(self.pack())
+        mine = 'bash "$CLAUDE_PROJECT_DIR"/.claude/auto-pipeline/bin/my-own.sh'
+        data = self.settings()
+        data["hooks"]["Stop"] = [{"hooks": [{"type": "command", "command": mine}]}]
+        write_text(self.t(".claude", "settings.json"), json.dumps(data, indent=2) + "\n")
+        self.assertOk(self.pack("--update"))
+        self.assertIn(mine, json.dumps(self.settings()["hooks"]["Stop"]).replace("\\\"", '"'))
+        self.assertNotIn("agent-pack-off", json.dumps(self.settings()["hooks"]["Stop"]))
+
+    def test_d_an_event_list_the_cleanup_emptied_is_dropped(self):
+        self.assertOk(self.pack())
+        data = self.settings()
+        data["hooks"]["SubagentStop"] = [{"hooks": [{"type": "command", "command": OFF + 'bash "$CLAUDE_PROJECT_DIR"/' + TestGuardHooks.GUARD}]}]
+        data["hooks"]["Notification"] = []
+        write_text(self.t(".claude", "settings.json"), json.dumps(data, indent=2) + "\n")
+        path = self.s("hooks", "hooks.json")
+        hooks = json.loads(read_text(path))
+        hooks["hooks"].pop("SubagentStop", None)
+        write_text(path, json.dumps(hooks))
+        self.assertOk(self.pack("--update"))
+        self.assertNotIn("SubagentStop", self.settings()["hooks"])
 
     def test_update_puts_the_stand_down_on_an_older_pack_once(self):
         self.assertOk(self.pack())

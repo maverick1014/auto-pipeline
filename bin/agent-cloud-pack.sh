@@ -33,8 +33,8 @@
 #                                     launch records) hooks and the permission
 #                                     rules are added. Every packed hook command
 #                                     starts with agent-pack-off.sh: the hook
-#                                     stands down when the plugin is enabled in
-#                                     the session's settings (not in a cloud one), so
+#                                     stands down only when the plugin's own start
+#                                     wrote its live marker for this session, so
 #                                     a repo runs the plugin on a laptop and the
 #                                     pack in the cloud, never both
 #   CLAUDE.md                        one pointer line appended once, never
@@ -419,12 +419,14 @@ def entry_kind(entry):
     return None
 
 
-# an older pack's packed commands get the stand-down prefix once (the user's own hooks never start so)
+# an older pack's own hook commands (the four packed scripts only; a user's own hook that happens to
+# live under .claude/auto-pipeline/bin/ is never touched) get the stand-down prefix once
+PACKED_SCRIPTS = ("agent-start.sh", "agent-name.sh", "agent-close-case.sh", "agent-guard.sh")
 for entries in hooks.values():
     for entry in entries:
         for hook in entry.get("hooks", []):
             cmd = hook.get("command", "")
-            if cmd.startswith(BIN_CMD) and "agent-pack-off.sh" not in cmd:
+            if cmd.startswith(BIN_CMD) and cmd[len(BIN_CMD):].split(" ")[0] in PACKED_SCRIPTS:
                 hook["command"] = OFF + cmd
                 changed = True
 
@@ -466,7 +468,8 @@ wanted_guard = {(event, entry.get("matcher"))
 if os.environ.get("AGENT_PACK_UPDATE") == "1":
     # --update: a packed guard entry whose (event, matcher) hooks.json no longer has is removed, so a
     # matcher change leaves no twin hook; any other hook of the same entry stays
-    for event, entries in hooks.items():
+    for event, entries in list(hooks.items()):
+        had = bool(entries)
         kept = []
         for entry in entries:
             if (event, entry.get("matcher")) not in wanted_guard:
@@ -478,6 +481,8 @@ if os.environ.get("AGENT_PACK_UPDATE") == "1":
                     entry = dict(entry, hooks=inner)
             kept.append(entry)
         entries[:] = kept
+        if had and not kept:
+            del hooks[event]   # an event list the cleanup emptied is dropped, not left as []
 for event, entries in plugin_hooks.items():
     for entry in entries:
         for hook in entry.get("hooks", []):

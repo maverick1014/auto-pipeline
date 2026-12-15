@@ -714,6 +714,20 @@ print_rules_block() {
 # ---- the two roots (bad or empty stdin JSON falls back to $PWD) ----
 roots_read "$CWD"
 
+# ---- pack-dual: the proof that the plugin's own hooks run in this session. Only the plugin copy writes it
+# (a packed copy has no .claude-plugin); agent-pack-off.sh stands the packed hooks down only when it exists for
+# this claude pid. Markers of dead pids are removed here too. ----
+if [ -d "$PLUGIN_ROOT/.claude-plugin" ] && [ -d "$PROJECT_GITDIR" ]; then
+  _lp=$(agent_pid 2>/dev/null)
+  for _lm in "$PROJECT_GITDIR"/agent_plugin_live_*; do
+    [ -e "$_lm" ] || continue
+    _lq=${_lm##*agent_plugin_live_}
+    case "$_lq" in ''|*[!0-9]*) continue;; esac
+    pid_alive "$_lq" || rm -f "$_lm" 2>/dev/null
+  done
+  case "$_lp" in ''|*[!0-9]*) ;; *) : > "$PROJECT_GITDIR/agent_plugin_live_$_lp" 2>/dev/null || true;; esac
+fi
+
 # ---- --rules on a repo that is not set up: the output part only, nothing written ----
 if [ "$RULES_MODE" = yes ] && ! repo_set_up; then
   print_output_part
