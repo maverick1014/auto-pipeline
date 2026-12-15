@@ -21,7 +21,7 @@ Owner 2026-11-25: "use the most fast and efficiency way for any of your works". 
 - Managers never write product code; workers never write tests (W3, W6). The main manager assigns, talks to the human, reports and decides; its exceptions: `rules/roles.md`
 
 ## R1. One flow, two lanes
-Before the flow: the main manager writes the requirement doc, the owner approves it, unless it only writes down his words. Full flow, in order:
+Before the flow: the main manager writes the requirement doc (fast lane: the brief), the owner approves it, unless it only writes down his words. Full flow, in order:
 1. Todo line + estimate
 2. Mock for a new page or a whole-page re-layout (W2)
 3. Worktree + task manager
