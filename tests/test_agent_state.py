@@ -327,6 +327,21 @@ class TestMachineLines(TrimCase):
         self.assertSplit(self.KEEP + self.MOVE, keep=self.KEEP)
 
 
+class TestOwnerTodoClosed(TrimCase):
+    """owner-todo-done: an open OWNER TODO line is kept by trim, a closed one trims like an ordinary line."""
+
+    def test_open_kept_closed_moves(self):
+        open_a = "OWNER TODO: sign the Apple form | %s" % OLD
+        open_b = "OWNER TODO: renew the domain | %s" % OLD
+        self.write_state([open_a, open_b])
+        self.assertOk(self.af("owner-todo", "done", "2"))
+        closed = [l for l in self.state_lines() if "OWNER TODO DONE" in l]
+        self.assertEqual(closed, ["OWNER TODO DONE %s: renew the domain | %s" % (NOW, OLD)])
+        self.trim()
+        self.assertEqual(self.state_lines()[len(HEAD):], [open_a])
+        self.assertEqual(self.day_lines(), closed)
+
+
 class TestLiveLines(TrimCase):
     """Review change 1: LIVE is kept only by naming an open task (K6) or by age (K7)."""
 

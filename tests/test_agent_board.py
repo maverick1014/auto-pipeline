@@ -640,6 +640,61 @@ class TestOwnerTodo(BoardCase):
         self.assertEqual(self.row(rows, what="check the phone build")["Wait"], "-")
 
 
+class TestOwnerTodoDone(BoardCase):
+    """owner-todo list / done: closes one OWNER TODO line in place (owner-todo-done)."""
+    LINES = ["ROLE: x", "OWNER TODO: call Bryant about the cert",
+             "2026-11-01 09:00 OWNER TODO: renew the domain | 2026-11-01 09:00",
+             'he said "OWNER TODO: quoted" and left', "OWNER TODO: sign the form", "last line"]
+
+    def setUp(self):
+        super().setUp()
+        self.state("\n".join(self.LINES))
+
+    def n_owner_rows(self):
+        return len([r for r in self.rows() if r["Status"] == self.st("owner")])
+
+    def test_list_numbers_the_open_lines_and_skips_quoted(self):
+        out = self.af("owner-todo", "list").stdout.splitlines()
+        self.assertEqual(out, ["1. call Bryant about the cert", "2. renew the domain | 2026-11-01 09:00 [2026-11-01 09:00]",
+                               "3. sign the form"])
+
+    def test_list_none(self):
+        open(self.repo.path("agent_state.txt"), "w").close()
+        out = self.af("owner-todo", "list").stdout.strip().splitlines()
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("no open", out[0])
+
+    def test_done_by_number_changes_only_that_line_and_leaves_the_board(self):
+        before = self.state_text().splitlines()
+        out = self.af("owner-todo", "done", "2", "ok").stdout
+        self.assertEqual(out.strip(), "owner-todo done 2: renew the domain | 2026-11-01 09:00")
+        after = self.state_text().splitlines()
+        self.assertEqual(after[:2] + after[3:], before[:2] + before[3:])
+        self.assertEqual(after[2], "2026-11-01 09:00 OWNER TODO DONE %s: renew the domain | 2026-11-01 09:00 | result: ok" % NOW)
+        self.assertEqual(self.n_owner_rows(), 2)
+        self.assertEqual(self.af("owner-todo", "list").stdout.splitlines()[1], "2. sign the form")
+
+    def test_done_without_result(self):
+        self.af("owner-todo", "done", "3")
+        self.assertIn("OWNER TODO DONE %s: sign the form\n" % NOW, self.state_text())
+        self.assertNotIn("result:", self.state_text())
+
+    def test_done_by_text_one_match(self):
+        self.af("owner-todo", "done", "BRYANT")
+        self.assertIn("OWNER TODO DONE %s: call Bryant" % NOW, self.state_text())
+
+    def test_refusals_change_nothing(self):
+        for args in (("owner-todo", "done", "o"),            # matches 3 open lines ("OWNER TODO"-free text: "o")
+                     ("owner-todo", "done", "quoted"),       # only the quoted line: 0 open
+                     ("owner-todo", "done", "nothing-here"),
+                     ("owner-todo", "done", "9"), ("owner-todo", "done", "0"),
+                     ("owner-todo", "done"), ("owner-todo", "nope")):
+            with self.subTest(args=args):
+                self.refused(*args)
+        self.af("owner-todo", "done", "1")
+        self.refused("owner-todo", "done", "call Bryant")    # already closed is not open
+
+
 # ---------------------------------------------------------------- order
 
 
