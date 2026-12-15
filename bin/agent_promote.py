@@ -125,7 +125,14 @@ def words_line(label, rec):
 
 
 def skip_line(rec):
-    return 'OWNER WORDS skip full run: "%s" (typed %s)' % (rec["quote"], rec.get("typed") or "-")
+    text = 'OWNER WORDS skip full run: "%s" (typed %s)' % (rec["quote"], rec.get("typed") or "-")
+    if rec.get("question"):
+        text += ' | question: "%s"' % rec["question"]
+    if rec.get("relayed_from"):
+        text += " | relayed from %s" % rec["relayed_from"]
+    if rec.get("relayed_by_leader"):
+        text += " | relayed by Leader: %s" % rec["relayed_by_leader"]
+    return text
 
 
 def store_record(root, label, prod, sha, rec, skip=None):
@@ -375,7 +382,9 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
                 ok = verify(root, skip, skip_when or (when if leader else None), skip_question, relayed, leader)
             if not ok:
                 return 1
-            skipped = {"quote": skip, "typed": verify.typed, "ids": (verify.prompt, verify.canon, verify.item)}
+            skipped = {"quote": skip, "typed": verify.typed, "ids": (verify.prompt, verify.canon, verify.item),
+                       "question": skip_question,
+                       "relayed_from": skip_relayed or relayed, "relayed_by_leader": None if skip_relayed else leader}
             import agent_owner_order as oo
             same = (mine[1] and mine[1] == verify.prompt) or oo.normalise(skip) == oo.normalise(quote)
             verify.typed, verify.prompt, verify.canon, verify.item = mine

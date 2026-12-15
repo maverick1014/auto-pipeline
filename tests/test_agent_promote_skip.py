@@ -100,10 +100,12 @@ class TestSkipFullRunQuote(tp.PromoteCase):
     def test_15_skip_words_from_the_publish_prompt_are_refused_whatever_the_line(self):
         self.red()
         self.prompt_stub()
-        for skip in ("SAME skip the full run", "SAME 2. yes"):
-            with self.subTest(skip=skip):
+        for skip, extra in (("SAME skip the full run", ()), ("SAME 2. yes", ()),
+                            ("SAME skip the full run", ("--skip-question", "2. skip the full run?")),
+                            ("SAME skip the full run", ("--skip-time", "2026-12-15 11:01"))):
+            with self.subTest(skip=skip, extra=extra):
                 r = self.pr("--owner-quote", "SAME publish", "--question", "1. publish?",
-                            "--means", "publish the working branch to production", "--skip-full-run-quote", skip)
+                            "--means", "publish the working branch to production", "--skip-full-run-quote", skip, *extra)
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
                 self.assertIn("same owner prompt", r.stdout)
@@ -117,7 +119,8 @@ class TestSkipFullRunQuote(tp.PromoteCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         tip_a = self.tip
         self.commit_red()
-        for extra in ((), ("--question", "2. skip the full run?"), ("--time", "2026-12-15 11:01")):
+        for extra in ((), ("--question", "2. skip the full run?"), ("--time", "2026-12-15 11:01"),
+                      ("--skip-question", "2. skip the full run?"), ("--skip-time", "2026-12-15 11:01")):
             with self.subTest(extra=extra):
                 r = self.pr("--owner-quote", words, "--question", "1. publish?", "--means", "publish the working branch to production",
                             "--skip-full-run-quote", "skip it", *extra)
@@ -141,6 +144,11 @@ class TestSkipOwnTimeQuestionSource(tp.PromoteCase):
     """skip-quote-time: --skip-time, --skip-question, --skip-relayed-from belong to the skip words alone."""
 
     red = TestSkipFullRunQuote.red
+
+    def state(self):
+        path = os.path.join(self.repo.dir, "agent_state.txt")
+        return open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+
     PUB = "yes ship it to production"
     OK = "ok skip"
 
@@ -190,6 +198,18 @@ esac
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
         self.assertIn("OWNER WORDS skip full run", r.stdout)
+
+    def test_f_the_stored_skip_line_names_its_source_and_question(self):
+        import test_agent_checks as _tcr
+        ceo = _tcr.sender_repo(self.repo.base)
+        self.red()
+        self.stub(pub_repo=self.repo.dir, skip_repo=ceo)
+        r = self.go("--skip-full-run-quote", self.OK, "--skip-relayed-from", ceo, "--skip-time", "2026-12-15 11:30",
+                    "--skip-question", "2. skip?")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        want = 'OWNER WORDS skip full run: "%s" (typed 2026-12-15 11:30) | question: "2. skip?" | relayed from %s' % (self.OK, ceo)
+        self.assertIn(want, r.stdout.splitlines())
+        self.assertIn(want, self.state())
 
     def test_b2_a_bad_skip_relayed_folder_is_refused(self):
         self.red()
