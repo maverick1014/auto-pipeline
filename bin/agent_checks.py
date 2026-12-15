@@ -290,6 +290,10 @@ def cmd_norm(a):
     print(", ".join(parse_list(a[0], True)))
 
 
+CEO_LINE = "by: CEO order (owner words)"
+CEO_NOTE = "by CEO order (owner words)"
+
+
 def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None):
     """Run agent-owner-order.sh verify with the main repo's absolute path; refuse unless it exits 0.
     Returns the typed minute of the prompt (first stdout line `OWNER ORDER verified <file> <date time>`), else ""."""
@@ -306,6 +310,7 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     verify_owner.prompt = ""
     verify_owner.canon = ""
     verify_owner.item = ""
+    verify_owner.by_ceo = False
     try:
         p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True, stdin=subprocess.DEVNULL)
@@ -321,6 +326,7 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     verify_owner.canon = canon[0] if canon else ""
     item = [l[6:].strip() for l in out.split("\n") if l.startswith("item: ")]
     verify_owner.item = item[0] if item else ""
+    verify_owner.by_ceo = CEO_LINE in out.split("\n")
     first = out.split("\n", 1)[0]
     m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", first)
     return m.group(1) if m else ""
@@ -501,6 +507,8 @@ def _store_words(path, ctx, task, kind, block, quote, means, question, typed, wh
         rec["relayed_from"] = relayed
     if leader:
         rec["relayed_by_leader"] = leader
+    if getattr(verify_owner, "by_ceo", False):
+        rec["by_ceo"] = True
     if kind == "publish":
         ent["publish"] = rec
     else:
@@ -886,6 +894,8 @@ def cmd_check(ctx, a):
                              relay_value("check", opts.get("--relayed-from")), leader)
         claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x)     # claim first: a refusal writes nothing
         opts["--evidence"] = opts["--evidence"].replace("@TYPED@", typed or "-")
+        if getattr(verify_owner, "by_ceo", False):
+            opts["--evidence"] += " | " + CEO_NOTE
     import agent_state
     at = " | at %s" % sha if sha else ""
     text = "CHECK %s %s: %s | by %s%s | %s" % (task, block, verdict, opts["--by"].strip(), at, opts["--evidence"].strip())
@@ -1312,7 +1322,10 @@ def parse_sign(evidence):
         return None
     parts = evidence[len(pre):].split(" | ")
     quote, means, question, typed, relayed, leader = parts[0].strip(), None, None, "", None, None
+    by_ceo = False
     for p in parts[1:]:
+        if p.strip() == CEO_NOTE:
+            by_ceo = True
         if p.startswith("means: "):
             means = p[7:].strip()
         elif p.startswith("question: "):
@@ -1325,7 +1338,7 @@ def parse_sign(evidence):
             typed = p[7:].strip()
     if not quote or not means:
         return None
-    return quote, means, question or None, "" if typed == "-" else typed, relayed or None, leader or None
+    return quote, means, question or None, "" if typed == "-" else typed, relayed or None, leader or None, by_ceo
 
 
 def sign_believed(ctx, evidence):
@@ -1334,7 +1347,7 @@ def sign_believed(ctx, evidence):
     got = parse_sign(evidence)
     if not got:
         return False
-    quote, _, question, typed, relayed, leader = got
+    quote, _, question, typed, relayed, leader = got[:6]
     ok_time = re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d$", typed)
     if leader and not ok_time:
         return False                  # a relay by Leader is checked at its minute; with none it cannot be checked
@@ -1347,7 +1360,7 @@ def sign_believed(ctx, evidence):
 
 def print_owner_words(ctx, task, d, opts, f):
     """A8: one OWNER WORDS line per stored approval of the task, before any GATE line."""
-    def line(label, quote, typed, means, question, relayed=None, leader=None):
+    def line(label, quote, typed, means, question, relayed=None, leader=None, by_ceo=False):
         text = 'OWNER WORDS %s: "%s" (typed %s) read as: %s' % (label, quote, typed or "-", means)
         if question:
             text += ' | question: "%s"' % question
@@ -1355,18 +1368,20 @@ def print_owner_words(ctx, task, d, opts, f):
             text += ' | relayed from %s' % relayed
         if leader:
             text += ' | relayed by Leader: %s' % leader
+        if by_ceo:
+            text += " | " + CEO_NOTE
         print(text)
     gd = common_dir(ctx["root"])
     ent = load_json(os.path.join(gd, "agent_owner_words.json")).get(task) if gd else None
     if isinstance(ent, dict):
         rec = ent.get("publish")
         if isinstance(rec, dict) and rec.get("quote") and rec.get("means"):
-            line("publish", rec["quote"], rec.get("typed"), rec["means"], rec.get("question"), rec.get("relayed_from"), rec.get("relayed_by_leader"))
+            line("publish", rec["quote"], rec.get("typed"), rec["means"], rec.get("question"), rec.get("relayed_from"), rec.get("relayed_by_leader"), bool(rec.get("by_ceo")))
         skip = ent.get("skip") if isinstance(ent.get("skip"), dict) else {}
         for block in sorted(skip, key=order_key):
             rec = skip[block]
             if isinstance(rec, dict) and rec.get("quote") and rec.get("means"):
-                line("skip " + block, rec["quote"], rec.get("typed"), rec["means"], rec.get("question"), rec.get("relayed_from"), rec.get("relayed_by_leader"))
+                line("skip " + block, rec["quote"], rec.get("typed"), rec["means"], rec.get("question"), rec.get("relayed_from"), rec.get("relayed_by_leader"), bool(rec.get("by_ceo")))
     paths = [os.path.join(d, "agent_state.txt"), os.path.join(ctx["root"], "agent_state.txt")]
     if opts.get("--results"):
         paths.append(opts["--results"])
@@ -1374,7 +1389,7 @@ def print_owner_words(ctx, task, d, opts, f):
     r = read_results(paths, task, opened, soon(ctx["now"])).get(SIGN)
     got = parse_sign(r[2]) if r and r[0] == "pass" else None
     if got:
-        line(SIGN, got[0], got[3], got[1], got[2], got[4], got[5])
+        line(SIGN, got[0], got[3], got[1], got[2], got[4], got[5], got[6])
 
 
 def git_line(d, *args):
