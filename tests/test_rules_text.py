@@ -4384,3 +4384,20 @@ class TestSecurityContractText(unittest.TestCase):
             with self.subTest(file="/".join(parts)):
                 self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text.replace("noreply@anthropic.com", "")))
                 self.assertIsNone(re.search(r"(?<![\w.-])\d{10,}(?![\w.-])", text))
+
+
+class TestNeverOtherAccounts(unittest.TestCase):
+    """no-other-accounts: the Never section holds the owner's rule (2026-12-15): on production, no
+    other person's or company's account without the owner's permission."""
+
+    def test_never_section_forbids_using_another_account_on_production(self):
+        never = section(read("PRINCIPLES.md"), "## Never", "## ")
+        lines = [l for l in never.splitlines() if "account" in l]
+        self.assertEqual(len(lines), 1, lines)
+        for phrase in ("On production", "never use or log into", "another person's or company's account",
+                       "without the owner's permission"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, lines[0])
+
+    def test_ui_rule_points_a_live_site_check_at_it(self):
+        self.assertIn("never log into another person's or company's account", read("rules", "ui.md"))

@@ -50,6 +50,7 @@ Before the flow: the main manager writes the requirement doc (fast lane: the bri
 - `agent_*.txt` are written only through `bin/agent-file.sh` (R5)
 - Never `git reset --hard` in the main checkout: it wipes uncommitted work, and the agent_*.txt of a repo not moved yet (W8)
 - Mechanical work (settings, file lines, cleanup) → a script, never an agent (S9)
+- On production, never use or log into another person's or company's account to try anything without the owner's permission (owner 2026-12-15)
 
 ## S8. Memory is the file
 - Not the chat: brief, decisions, next step live in `agent_state.txt`. Re-read it before every step, write it after every step. First action of every agent: copy its brief into it
