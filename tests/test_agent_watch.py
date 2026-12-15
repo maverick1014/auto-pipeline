@@ -2389,6 +2389,37 @@ class TestRunningWorkIsNotAStall(AllCase):
         os.utime(t["state"], (old, old))
         self.assertEqual(self.one_watch(self.text(self.run_all(max_sweeps="6"))), self.STALL)
 
+    def aged(self, minutes, frames):
+        t = self.task("alpha", frames=frames)
+        old = os.path.getmtime(t["state"]) - minutes * 60
+        os.utime(t["state"], (old, old))
+        return t
+
+    def test_shells_on_screen_hold_when_the_file_is_quiet_20_min(self):
+        self.aged(20, [idle(0) + ["  1 shell"]])
+        self.assertEqual(self.one_watch(self.text(self.run_all(max_sweeps="6"))), "WATCH MAX all")
+
+    def test_shells_on_screen_stop_holding_after_61_quiet_min(self):
+        self.aged(61, [idle(0) + ["  1 shell"]])
+        self.assertEqual(self.one_watch(self.text(self.run_all(max_sweeps="6"))), self.STALL)
+
+    def test_shells_on_screen_hold_at_59_quiet_min(self):
+        self.aged(59, [idle(0) + ["  1 shell"]])
+        self.assertEqual(self.one_watch(self.text(self.run_all(max_sweeps="6"))), "WATCH MAX all")
+
+    def test_compacted_while_idle_ends_the_shells_hold_at_once(self):
+        self.aged(20, [idle(0) + ["  Compacted while idle", "  1 shell"]])
+        self.assertEqual(self.one_watch(self.text(self.run_all(max_sweeps="6"))), self.STALL)
+
+    def test_a_busy_screen_with_shells_is_never_a_stall_by_the_cap(self):
+        self.aged(120, [["✻ Waiting… (shell still running)", "esc to interrupt"]])
+        self.assertEqual(self.one_watch(self.text(self.run_all(max_sweeps="6"))), "WATCH MAX all")
+
+    def test_a_started_line_keeps_its_own_15_min_cap_with_no_shell_on_screen(self):
+        self.task("alpha", frames=[idle(0)])
+        self.append_state("alpha", "STEP 5 verify: full suite started on pc2, about 30m")
+        self.assertEqual(self.one_watch(self.text(self.run_all(max_sweeps="6"))), "WATCH MAX all")
+
     def test_a_real_idle_prompt_still_stalls(self):
         for env in (None, ENV):
             with self.subTest(env=env):
