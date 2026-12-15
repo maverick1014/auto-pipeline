@@ -1087,6 +1087,17 @@ def _assign_hit(name, args):
     return False
 
 
+def _wrapped_assign(w):
+    """True when agent-ceo.sh appears anywhere in this simple command (behind env, nice, timeout, xargs, sudo ...)
+    and the first word after it that is no option is assign, unassign or hook."""
+    for k, a in enumerate(w):
+        if os.path.basename(a).lower() == "agent-ceo.sh":
+            rest = [x for x in w[k + 1:] if not x.startswith("-")]
+            if rest and rest[0].lower() in _ASSIGN_VERBS:
+                return True
+    return False
+
+
 def _scan(command, base, depth, out, hits):
     segs, words, redirs, swallow = [], [], [], False
     for t in _tokens(_strip_heredocs(command)):
@@ -1115,7 +1126,7 @@ def _scan(command, base, depth, out, hits):
             if dirs:
                 base = _rel(base, dirs[0])
             continue
-        if _assign_hit(name, args):
+        if _assign_hit(name, args) or _wrapped_assign(w):
             hits.append(name)
         if depth < 4:
             inner = None
@@ -1148,6 +1159,14 @@ def _scan(command, base, depth, out, hits):
                 plain = [a for a in plain if a != tdir]
             elif plain:
                 add([plain[-1]])
+            if name == "ln":
+                linked = not any(a == "--symbolic" or (re.match(r"^-[A-Za-z]*s", a) and not a.startswith("--"))
+                                 for a in args)
+            else:
+                linked = name == "cp" and any(a == "--link" or (re.match(r"^-[A-Za-z]*l", a) and not
+                                                                  a.startswith("--")) for a in args)
+            if linked:   # a hard link to a protected file writes through it: its sources count as targets too
+                add(plain if (tdir or len(plain) < 2) else plain[:-1])
             if name == "mv":
                 add(plain[:-1] if not tdir else plain)
         elif name == "rsync":
@@ -1225,6 +1244,26 @@ def protected_block(payload):
     return None
 
 
+RE_CEO_CMD = re.compile(r"/auto-pipeline:(?:un)?assign-ceo", re.I)
+
+
+def ceo_command_block(payload):
+    """BLOCK line when an agent's Bash command or SendMessage text holds the owner's CEO command: the prompt hook
+    takes a header-less typed prompt as the owner's, so an agent must never put it into a pane or a message."""
+    tool = payload.get("tool_name")
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    if tool == "Bash":
+        text = str(tin.get("command") or "")
+    elif tool == "SendMessage":
+        text = json.dumps(tin, ensure_ascii=False) + " " + json.dumps(tin)
+    else:
+        return None
+    if RE_CEO_CMD.search(text):
+        return ("only the owner types /auto-pipeline:assign-ceo (or unassign-ceo) himself; an agent never sends it "
+                "into a pane, a terminal or a message")
+    return None
+
+
 def ceo_subagent_block(payload):
     """BLOCK line when a subagent of the live CEO chat calls SendMessage (it would carry the CEO's words)."""
     if payload.get("tool_name") != "SendMessage" or not payload.get("agent_id"):
@@ -1246,7 +1285,7 @@ def ceo_subagent_block(payload):
 
 def handle(payload):
     if payload.get("hook_event_name") == "PreToolUse":
-        blocked = ceo_subagent_block(payload)
+        blocked = ceo_command_block(payload) or ceo_subagent_block(payload)
         if blocked:
             return ("BLOCK", blocked)
     ev = payload.get("hook_event_name")

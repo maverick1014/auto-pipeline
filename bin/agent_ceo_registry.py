@@ -33,7 +33,9 @@ def registry_path():
 
 def lstart(pid):
     try:
-        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+        env = dict(os.environ, LC_ALL="C", LC_TIME="C")   # lstart follows the locale: store and compare the C form
+        r = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=5,
+                           env=env)
         return r.stdout.strip()
     except Exception:
         return ""

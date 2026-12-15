@@ -641,9 +641,21 @@ def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=
     return "longer", (n, why), None
 
 
+_C_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
 def local_epoch(text, fmt):
+    """Local epoch of `text`. The ps start form ("%a %b %d %H:%M:%S %Y") is the C-locale one the registry stores:
+    its names are read as English whatever the process locale."""
     try:
-        return time.mktime(time.strptime(text.strip(), fmt))
+        text = text.strip()
+        if "%b" in fmt:
+            m = re.match(r"^[A-Za-z]{3} ([A-Za-z]{3}) +(\d+) (\d+:\d+:\d+) (\d+)$", text)
+            if not m or m.group(1) not in _C_MONTHS:
+                return None
+            text = "%s %d %s %s" % (m.group(4), _C_MONTHS.index(m.group(1)) + 1, m.group(2), m.group(3))
+            fmt = "%Y %m %d %H:%M:%S"
+        return time.mktime(time.strptime(text, fmt))
     except Exception:
         return None
 
