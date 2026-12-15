@@ -2872,6 +2872,20 @@ def cite_refusal(root, cite):
     return "the cite %s does not resolve: give a commit sha or requirements/<file>.md:<line>" % cite
 
 
+def labeled_file(root, commit, entry):
+    """The test file a failed ENTRY maps to at COMMIT (the entry is a run2 id, a pytest id, or a bare test path), else "".
+    An allow-list: "not run: <file>", machine and wrapper errors and anything else unmapped give "" (the re-run's loose
+    token search is not used, it would map "not run: tests/x.py")."""
+    entry = str(entry)
+    if note_entry(entry) or entry.startswith("not run"):
+        return ""
+    exists = lambda r: at_commit(root, commit, r)
+    rel = test_file(root, entry, exists)
+    if not rel and SAFE_PATH.fullmatch(entry) and exists(entry):
+        rel = entry
+    return rel if rel and rerun_test_file(rel) else ""
+
+
 def open_todo(root, task):
     try:
         with open(os.path.join(root, "agent_todo.txt"), encoding="utf-8", errors="replace") as fh:
@@ -2900,6 +2914,18 @@ def outdated(cwd, argv):
                          "--todo <task>\n")
         return 2
     root, gitdir = main_root(cwd), common_dir(cwd)
+    lock = RunLock(gitdir)             # the run writers hold it: a run that finishes in between is never overwritten
+    if not lock.take():
+        print("NIGHTLY: outdated refused: a run is going on (or another label is being stored); try again when it is done")
+        return 1
+    try:
+        return outdated_locked(root, gitdir, entry, cite, todo)
+    finally:
+        if lock.fh:
+            lock.fh.close()
+
+
+def outdated_locked(root, gitdir, entry, cite, todo):
     st = read_status(gitdir)
     why = ""
     if not st or st.get("result") != "red" or st.get("override"):
@@ -2908,6 +2934,9 @@ def outdated(cwd, argv):
         why = "%s is not in the failed list of the last run (use the entry as --failures prints it)" % entry
     elif note_entry(entry):
         why = "%s is a note, not a test: notes can never be labeled out of date" % entry
+    elif not labeled_file(root, st.get("commit") or "", entry):
+        why = "%s maps to no test file at the run's commit %s: only a failed test can be labeled out of date" % (
+            entry, str(st.get("commit"))[:7])
     elif "\n" in cite + todo + entry or " | " in cite + todo:
         why = "the cite and the todo must not hold a line break or \" | \""
     else:

@@ -20,7 +20,8 @@ class OutdatedCase(NetCase):
     def setUp(self):
         super().setUp()
         self.git("config", "--local", "auto-pipeline.workingbranch", "ap-main-t")
-        self.put({"requirements/feat-a.md": "line one\nline two\nline three\n",
+        self.put({"tests/test_old_a.py": "x = 1\n", "tests/test_old_b.py": "x = 2\n",
+                  "requirements/feat-a.md": "line one\nline two\nline three\n",
                   "agent_todo.txt": "fix-old-a | small | fix test a | 10\nfix-old-b | small | fix test b | 10\n"})
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "requirements and todo")
@@ -146,6 +147,56 @@ class TestOutdatedNoBlock(OutdatedCase):
         self.assertIn("out of date (cite requirements/feat-a.md:3, todo fix-old-b)", out)
         self.assertNotIn("todo fix-old-a", out)
         self.assertIn("-> todo fix-old-b", self.nightly("--release-ok").stdout)
+
+    def test_9_a_row_that_is_no_failed_test_is_never_labeled(self):
+        for row in ("not run: tests/test_old_a.py", "not run: too many lines", "the machine could not fetch the temp ref",
+                    "the connected machine ran abc1234, not def5678", "some wrapper error"):
+            with self.subTest(row=row):
+                self.red([row])
+                r = self.label(row)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(len((r.stdout + r.stderr).strip().splitlines()), 1)
+                self.assertNotIn("outdated", self.status_file())
+                self.assertEqual(self.nightly("--release-ok").returncode, 1)
+
+    def test_9b_a_test_path_that_is_not_in_the_commit_is_refused(self):
+        self.red(["tests/test_gone.py"])
+        self.refused(self.label("tests/test_gone.py"), "no test file")
+
+    def test_9c_a_run2_id_maps_to_its_file(self):
+        self.red(["test_x (test_old_a.T.test_x)", "tests/test_old_b.py::test_y"])
+        self.assertEqual(self.label("test_x (test_old_a.T.test_x)").returncode, 0)
+        self.assertEqual(self.label("tests/test_old_b.py::test_y", todo="fix-old-b").returncode, 0)
+        self.assertEqual(self.nightly("--release-ok").returncode, 0)
+
+    def test_10_a_red_run_with_no_failed_entry_is_not_ok(self):
+        self.red([])
+        self.assertEqual(self.nightly("--release-ok").returncode, 1)
+
+    def test_11_a_red_rerun_record_needs_labels_for_its_own_failed_list_only(self):
+        with open(self.status_path(), "w") as fh:
+            json.dump({"started": "2026-12-15 10:00", "commit": self.git("rev-parse", "HEAD"), "finished": "2026-12-15 10:20",
+                       "result": "red", "failed": [self.E1], "last_green": "", "kind": "rerun", "base": "a" * 40,
+                       "tests": [self.E1, self.E2]}, fh)
+        self.assertEqual(self.label(self.E1).returncode, 0)
+        r = self.nightly("--release-ok")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("(1: %s -> todo fix-old-a)" % self.E1, r.stdout)
+
+    def test_12_an_override_record_is_refused(self):
+        with open(self.status_path(), "w") as fh:
+            json.dump({"started": "x", "commit": self.sha, "finished": "x", "result": "override", "outcome": "red",
+                       "override": True, "failed": [self.E1], "last_green": ""}, fh)
+        r = self.label(self.E1)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertNotIn("outdated", self.status_file())
+
+    def test_13_a_run_holding_the_lock_blocks_the_label(self):
+        import fcntl
+        self.red([self.E1])
+        with open(os.path.join(self.gitdir(), "agent_nightly.lock"), "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.refused(self.label(self.E1), "run is going on")
 
     def test_a_new_run_drops_the_labels(self):
         self.red([self.E1])
