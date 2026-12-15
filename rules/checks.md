@@ -64,3 +64,4 @@ R8. Check blocks
 - A requirement table copies its defaults from the released template and lists every changed default for the owner
 - A requirement doc (a fast-lane brief too) that only writes down his request in his words needs no second yes; one that adds scope or picks an owner-level option goes to him first (R1)
 - That doc's examples of a money or permission rule still need his yes before code (EXAMPLES TEST)
+- A requirement doc (or brief) whose steps come in phases or "after X" writes each later step as its own line `FOLLOW-UP: <task> after <gating task>` (owner 2026-12-15); at approval each gets its own todo line, queued with `agent-file.sh todo wait <task> on queue --after <gating task>`; never prose only. `todo done` warns of a gate's follow-up with no todo line; `todo followups` lists them all

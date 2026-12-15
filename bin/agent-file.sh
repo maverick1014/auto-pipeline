@@ -101,6 +101,9 @@
 # todo done: work over 480m (estimate_suspect_work_min) and wait 0: one stderr line, the line still moves, exit 0:
 #   todo done: warning: <name> work <m>m with no wait recorded; a wait not recorded? fix: agent-file.sh backfill <name> --wait <m> --force
 # todo done also closes the queue wait of every open line whose " | after <name>" field is that task, drops the after field, and prints "released: <line name>" per line.
+# todo done: every FOLLOW-UP line of requirements/*.md gated on the closed task (form "FOLLOW-UP: <task> after <gating task>") whose task has no todo line
+#   (open or completed) prints one stdout line: "WARNING follow-up <name> (after <task>, requirements/<file>:<line>) has no todo line: todo add it and queue it". Exit code unchanged.
+#   agent-file.sh todo followups   -> the same line for every follow-up with no todo line, or "no unqueued follow-ups"; exit 0
 # todo done: every option is optional; a number is a whole number, 0 or more. "<result>" is not stored.
 #   work = agent minutes, MEASURED: minutes(started, now) - max(0, W - n) (n = the " after <n>m waited" of the started field), else
 #   clock - W when the line has an opened time; W = closed waits + the open wait up to now (--wait <m> given: the larger). Never below 0.
@@ -2081,6 +2084,7 @@ case "${1:-}:${2:-}" in
     fi
     echo "todo done: $name"
     if [ -n "$tail_mark" ]; then released_list "$tail_names"; else released_after "$name"; fi
+    ! command -v python3 >/dev/null 2>&1 || python3 "$AF_DIR/agent_followup.py" "$ROOT" done "$name" 2>/dev/null || true   # follow-up-todo: unqueued FOLLOW-UP lines gated on this task
     batch_done "$line" "$name"
     [ -n "$counted" ] || echo "files and lines: not counted (no --merge or --range)"
     echo "TIME DATA: $(time_data) of $TIME_DATA_GOAL"
@@ -2090,6 +2094,9 @@ case "${1:-}:${2:-}" in
     elif command -v python3 >/dev/null 2>&1; then python3 "$AF_DIR/agent_state.py" "$PROJECT_ROOT" "$STATE_DIR" "$NOW" trim --auto || true; fi
     est_after_done || true
     sweep_after_last_task;;
+  todo:followups)
+    command -v python3 >/dev/null 2>&1 || refuse "todo followups: python3 is needed and was not found"
+    python3 "$AF_DIR/agent_followup.py" "$ROOT" list;;
   todo:wait)
     shift 2; todo_wait "$@";;
   todo:where)

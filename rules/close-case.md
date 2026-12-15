@@ -12,6 +12,7 @@ W13. Close case
 - Log every decision in its agent_state.txt. Human away → decide by the requirement doc, mark it "owner not seen"
 - Main manager gets close case from the human = the whole repo: close case to every live task manager and human-direct session in agent_worktree.txt
 - Collect every report, decide each, merge what passes, close all panes and worktrees, stop its own crons, update the agent files
+- Run `agent-file.sh todo followups`; list each hit in the CLOSE CASE report, one short line each (a requirement doc's later step with no todo line)
 - Then one final table to the human: task, result, what changed, what is left, decisions taken for the human. Nothing dropped (the H3 five-row cap does not apply)
 - After the table the main manager asks the human, in his language: clean this session for the next round, yes or no? No, or no answer: nothing changes
 - Yes: `agent-start.sh --clean` (archives agent_state.txt, writes a short fresh one, says what still runs), then `/clear`. Same main manager, same lock, same name

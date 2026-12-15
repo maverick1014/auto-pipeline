@@ -111,6 +111,7 @@ COPY_BIN = [
     "agent-room.sh",         # check-blocks section 24: the memory gate and the reservation list
     "agent-promote.sh", "agent_promote.py",      # check-blocks section 28: production only on the owner's yes, from green
     "agent_state.py",        # state-trim: state add / state trim
+    "agent_followup.py",     # follow-up-todo: FOLLOW-UP lines of requirements/*.md (todo done, todo followups)
     "agent-autoclear.sh",    # state-trim: the auto /clear waiter
     "agent-guard.sh",        # board-trust: the launch hook (bash prefilter)
     "agent_guard.py",        # board-trust: its logic
