@@ -307,3 +307,27 @@ class TestRound6BraceSequences(ProtectedCase):
         for cmd in ("echo {1..3}", "for i in {1..5}; do echo $i; done", "mkdir -p d{a..c}"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
+
+
+class TestRound7DollarQuotes(ProtectedCase):
+    """Review round 7: $'...' quoting is decoded by bash and zsh when they parse the line (\\xHH, \\NNN octal,
+    \\uHHHH, \\UHHHHHHHH, \\cX and the one-letter escapes); the guard decodes every $'...' part the same way before
+    brace expansion and normalising, and the prefilter sends every command holding $' to python."""
+
+    def assertOwnerOnly(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("only the owner types", r.stderr)
+
+    def test_escapes(self):
+        for cmd in ("orca terminal send --terminal t1 --text $'/auto-pipeline:assign-\\x63eo'",
+                    "orca terminal send --terminal t1 --text $'/auto-pipeline:assign-\\143eo'",
+                    "orca terminal send --terminal t1 --text $'/auto-pipeline:assign-\\u0063eo'",
+                    "orca 'terminal' send --text $'/auto-\\x70ipeline:assign-\\x63eo'",
+                    "orca terminal send --text $'/auto-pipeline:\\x75nassign-ceo'"):
+            with self.subTest(cmd=cmd):
+                self.assertOwnerOnly(self.bash(cmd))
+
+    def test_ordinary_dollar_quotes_stay_allowed(self):
+        for cmd in ("printf $'a\\tb\\n'", "IFS=$'\\n'; echo ok"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
