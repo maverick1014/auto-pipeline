@@ -163,6 +163,18 @@ class TestCeoRuleText(unittest.TestCase):
         for part in ("rules/ceo.md", "by: CEO order"):
             self.assertIn(part, lines[0])
 
+    def test_no_old_ceo_wiring_left(self):
+        """review fix 6: the CEO is the registered chat; its words come as an attested cross-session message."""
+        for rel in (("rules", "cross-repo.md"), ("rules", "map.md"), ("GLOSSARY.md",), ("rules", "ceo.md")):
+            text = read(*rel)
+            with self.subTest(file="/".join(rel)):
+                self.assertNotIn("role=ceo", text)
+                ceo_lines = [l for l in text.splitlines() if "CEO" in l]
+                self.assertFalse([l for l in ceo_lines if "--relayed-from" in l], ceo_lines)
+        for rel in (("rules", "cross-repo.md"), ("GLOSSARY.md",)):
+            with self.subTest(names_the_registry="/".join(rel)):
+                self.assertIn("/auto-pipeline:assign-ceo", read(*rel))
+
     def test_the_quiz_text_has_no_cap(self):
         self.assertNotIn("capped at the mode of the session", read("bin", "agent-start.sh"))
 

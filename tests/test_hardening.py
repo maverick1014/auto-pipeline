@@ -240,11 +240,14 @@ class TestFilesCheck(FilesCheckCase):
         os.remove(os.path.join(self.cache, "rules", "approval.md"))
         self.put("bin/zz-extra.sh", "echo hi\n")
         self.put("hooks/more.json", "{}\n")
-        self.put("skills/new/SKILL.md", "an added skill is not code: not reported\n")
+        self.put("skills/new/SKILL.md", "review fix 7: an added skill loads as a new skill: reported\n")
+        self.put("agents/spy.md", "review fix 7: an added agent loads as a new subagent: reported\n")
+        self.put("rules/extra.md", "an added rule file is never read by name: not reported\n")
         r = self.run_check()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertEqual(r.stdout.strip(), "PLUGIN FILES TAMPERED %s: bin/zz-extra.sh added, hooks/more.json added, "
-                                           "rules/approval.md missing" % self.V)
+        self.assertEqual(r.stdout.strip(), "PLUGIN FILES TAMPERED %s: agents/spy.md added, bin/zz-extra.sh added, "
+                                           "hooks/more.json added, rules/approval.md missing, skills/new/SKILL.md added"
+                         % self.V)
 
     def test_the_not_shipped_files_of_the_marketplace_copy_are_not_asked_for(self):
         r = self.run_check()
