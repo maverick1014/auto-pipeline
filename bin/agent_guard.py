@@ -1249,6 +1249,27 @@ def protected_block(payload):
 RE_CEO_CMD = re.compile(r"/auto-pipeline:(?:un)?assign-ceo", re.I)
 
 
+_RE_SEQ = re.compile(r"^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")
+
+
+def _seq_items(inner, cap):
+    """Items of a {x..y[..step]} group (integers or single letters, either direction); None when it is no sequence;
+    False when it holds more than cap items."""
+    m = _RE_SEQ.match(inner)
+    if not m:
+        return None
+    a, b, st = m.group(1), m.group(2), m.group(3)
+    if a.lstrip("-").isdigit() != b.lstrip("-").isdigit():
+        return None
+    num = a.lstrip("-").isdigit()
+    x, y = (int(a), int(b)) if num else (ord(a), ord(b))
+    step = abs(int(st)) if st and int(st) else 1
+    if abs(y - x) // step + 1 > cap:
+        return False
+    rng = range(x, y + 1, step) if x <= y else range(x, y - 1, -step)
+    return [str(v) if num else chr(v) for v in rng]
+
+
 def _brace_variants(text, cap=64):
     """Bash brace expansion of {a,b,...} (nested, several groups): the list of variants, or None above cap."""
     todo, out = [text], []
@@ -1269,11 +1290,19 @@ def _brace_variants(text, cap=64):
                 elif t[j] == "," and depth == 1:
                     cuts.append(j)
                 j += 1
-            if j >= len(t) or not cuts:
+            if j >= len(t):
                 continue
-            pts = [i] + cuts + [j]
-            for k in range(len(pts) - 1):
-                todo.append(t[:i] + t[pts[k] + 1:pts[k + 1]] + t[j + 1:])
+            if cuts:
+                pts = [i] + cuts + [j]
+                alts = [t[pts[k] + 1:pts[k + 1]] for k in range(len(pts) - 1)]
+            else:
+                alts = _seq_items(t[i + 1:j], cap)
+                if alts is False:
+                    return None
+                if alts is None:
+                    continue
+            for alt in alts:
+                todo.append(t[:i] + alt + t[j + 1:])
             done = False
             break
         if done:
