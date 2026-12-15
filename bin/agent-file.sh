@@ -81,6 +81,8 @@
 #   agent-file.sh questions [--self] [--json]                 -> every question that waits on the owner (/auto-pipeline:question)
 #   agent-file.sh questions [--self] --page <file>            -> write the answer page, its map, and the "QUESTIONS PAGE:" line
 #   agent-file.sh questions --url <url>                       -> set the published url on the "QUESTIONS PAGE:" line
+#   agent-file.sh ceo board [--json]                          -> read only, every repo of ceo_repos= (agent_repo.conf, comma list of absolute paths; else the `repos` list) in one table: manager, watch, last full run, open tasks, owner questions; a missing folder is a "missing" row, a repo that cannot be read an "error:" row
+#   agent-file.sh ceo questions [--json]                      -> read only, the questions waiting on the owner in all those repos; ids are <repo>:<id>, each has a repo field
 #   agent-file.sh questions answer <id> "<answer>"            -> close one question (parked: line goes; todo: wait closes; QUESTION: gets "ANSWER:")
 #   agent-file.sh worker on <n> "<slice>"                     -> agent_state.txt: WORKER <n>: <slice> | since <date> (replaces worker n)
 #   agent-file.sh worker off <n>                              -> remove WORKER <n>
@@ -321,7 +323,7 @@ gi_has() {
   return 1
 }
 kept_readonly() {   # a command that never writes one of the five agent files
-  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
+  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
   return 1
 }
 kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
@@ -379,7 +381,7 @@ kept_end() {     # a run that ended 0 copies each of the five files it changed t
   return 0
 }
 kept_start "$@"
-case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
+case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
 
 # the files in git (agent_share.py): a snapshot before and after, one commit on the data branch when a run changed them.
 # Bash only (no python start when nothing changed): the facts are read from agent_repo.conf with grep and sed.
@@ -1787,6 +1789,16 @@ worker_run() {
   esac
 }
 
+# --- ceo
+# ceo board|questions [--json]: agent_ceo.py reads every repo of ceo_repos= (else the repos list); nothing is written, in no repo
+ceo_run() {
+  local lang
+  command -v python3 >/dev/null 2>&1 || refuse "ceo: python3 is needed and was not found"
+  case "${1:-}" in board|questions) ;; *) refuse "ceo: usage: ceo board|questions [--json]";; esac
+  lang=$(setting language 2>/dev/null) || lang=en
+  case "$lang" in zh) ;; *) lang=en;; esac
+  python3 "$AF_DIR/agent_ceo.py" "$PROJECT_ROOT" "$NOW" "$lang" "$@"
+}
 # --- board
 # board [--self] [--watch [<sec>]]: agent_board.py draws it (python3 only); nothing is written
 # conf_num <key> <low> <high>: the whole number of <key> (a setting or a constant, read by `setting`), if in range
@@ -2161,6 +2173,8 @@ case "${1:-}:${2:-}" in
     shift; board_run "$@";;
   questions:*)
     shift; questions_run "$@";;
+  ceo:*)
+    shift; ceo_run "$@";;
   state:*)
     shift; state_run "$@";;
   design:*)
