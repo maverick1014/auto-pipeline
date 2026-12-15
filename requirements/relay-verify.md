@@ -1,21 +1,28 @@
-# relay-verify: a manager directs other managers without the owner retyping
+# relay-verify: two tiers, only real danger locked
 
-Owner words (verified, relayed by the CEO maverick-ai, typed 2026-12-15 13:41): "1. proceed" to "方案 A–F 照做吗？"; "2. ok" to the scope of E (the CEO may approve only "plugin publish" and "merge into a repo's working branch").
-Goal (owner): secure AND easy. This doc only writes down the plan he approved.
+Owner words (verified, relayed by the CEO maverick-ai, typed 2026-12-15 13:52): "1 . ok" to "按“放开 / 锁住”两档简化吗？"; "2. this one no need ya, no need to do lark. just ask me here will do. then i will reply" to "“锁住”那一档，Lark 审批卡片发给谁批？".
+Goal (owner): it got too complicated; make it simple, keep only real danger locked. This replaces the A-F plan of 13:41. This doc only writes down his words and the CEO's final design.
 
-## Root causes seen 2026-12-15
-1. `agent-owner-order.sh verify` searches transcripts by text: it fails from other sessions/profiles (trip-shiyawase: "only in a tool_result, peer line" for a real 13:38 prompt that verifies from maverick-ai), and two prompts with the same words cannot be told apart.
-2. Owner messages typed while a session is mid-turn are stored as tool_result attachments; verify refuses them.
-3. Panes opened by managers run in another permission mode than the opener: `agent-settings.sh pane-mode` prints `auto (setting bypassPermissions, capped at this session's mode)` in sessions that run bypassPermissions (reproduced in auto-pipeline 2026-12-15). Cross-session messages are then held, and the auto-mode classifier denied a relayed merge.
-4. `agent-promote.sh` has one `--relayed-from` for both the publish words and the skip words (task skip-quote-time).
+## Tier OPEN: a CEO order is enough
+- No owner words, no transcript verify. The order comes from the CEO (`maverick-ai Manager`) and the sender meets the decider floor (W17)
+- Covers: mock gate yes, merge into a repo's working branch, plugin publish, plugin or pack update, close or drop stale tasks, dispatch, relaunch managers
+- The repo acts and logs one line "by CEO order: <what> (<sender> <model effort>)"
 
-## Plan (order: A+B+C, then D+F, E last)
-A. Verify by exact pointer: the relay line (`agent-owner-order.sh line`) carries the transcript path and the message uuid of his prompt. Verify opens that record only: it must be a harness-written user record (not tool_result text), the quote is in it, the question is in the assistant message before it, the machine matches. No search, no --time ambiguity. The old text-search form stays readable for one release, marked old.
-B. Mid-turn messages count: the harness's own mid-turn user-message record is accepted by record type/structure only; any other tool_result text, even with the same words, is refused. Guard tests with forged text (a file read, a peer message, a subagent report carrying the words).
-C. Panes opened by the CEO or a manager use the opener's Permission mode setting, never wider than the opener's own mode; fix the cap bug that caps bypassPermissions to auto.
-D. `--skip-full-run-quote` gets its own source and time (task skip-quote-time builds `--skip-relayed-from`, `--skip-time`, `--skip-question`; D adds the pointer form).
-E. Standing grants: the owner types a grant once in the CEO chat (scope = repo(s) + action). The CEO then approves inside it and logs each use for the daily digest. Initial scope (his "2. ok"): plugin publish; merge into a repo's working branch. Never covered: production customer data, money, skipped checks, deletes, production publish of products. A grant is verified like his words (A), can be revoked by him, and every use names the grant.
-F. Failed verify: the receiver sends the CEO one line (reason + pointer); the CEO repairs and re-relays; only the CEO asks the owner, only when his words are really missing; never "go type it in another window".
+## Tier LOCKED: only the owner's own words
+- Covers: production customer data, money, any delete of data or accounts, skipped checks, a product publish to production or to a store. Unsure -> LOCKED
+- Asked ONLY in the CEO chat (no Lark, no other window); the CEO relays them, the receiver verifies them
+- One verify path, made reliable:
+  - by exact message pointer: the relay line carries the transcript path and the message uuid; verify opens that record only, no text search, no --time ambiguity, works from any repo and any Claude profile
+  - the harness mid-turn user record is accepted by record type only; any other tool_result text (file read, peer message, subagent report), even with the same words, is refused (forged-text guard tests)
+  - separate skip source and time (task skip-quote-time: `--skip-relayed-from`, `--skip-time`, `--skip-question`)
+
+## Also
+- Managers opened by the CEO or a manager run in the opener's permission mode, never wider; fix the pane-mode cap bug (`agent-settings.sh pane-mode` printed `auto (setting bypassPermissions, capped ...)` in a bypassPermissions session, 2026-12-15)
+- Hardening: a guard hook blocks agent writes to the transcript dirs, the plugin cache and a pack's bin; a release-hash check of the plugin files
+- Pack repos (Shiyawase): report the trade-off of enabling the installed plugin at project scope instead of the committed pack (answer to the CEO, no build in this task)
+
+## Dropped
+Lark card, the standing-grant tool, the CEO self-repair loop.
 
 ## Checks
-Failing tests first. PR REVIEW + CORE REVIEW by a launched reviewer walk (gate change). E changes who can approve: OWNER SIGN. Own release round 0.68.0; publish words from the owner separately.
+Failing tests first. PR REVIEW + CORE REVIEW by a launched reviewer walk (gate change: who may approve). Own release round 0.68.0. Until the new rules ship, the 0.68.0 publish needs the owner's words; after, it is OPEN tier.
