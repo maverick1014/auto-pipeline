@@ -316,7 +316,7 @@ PY
 
 # ---- run the packed agent-init.sh, not the source one, so AGENTS.md gets
 # the relative path. ----
-INIT_OUT=$("$PACK/bin/agent-init.sh" --no-branch "$TARGET") || die "agent-init.sh"
+INIT_OUT=$("$PACK/bin/agent-init.sh" --no-branch --here "$TARGET") || die "agent-init.sh"
 
 # ---- a cloud session can push only its own branch: the task files are shared (ideas and todo) and stay tracked
 # in the tree, committed with the work. The facts go in agent_repo.conf, then the five ignore lines init added go. ----
