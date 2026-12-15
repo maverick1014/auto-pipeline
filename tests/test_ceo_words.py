@@ -34,7 +34,8 @@ ORDER = "merge board-eta into the working branch now please"
 
 
 def lstart(pid):
-    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                          env=dict(os.environ, LC_ALL="C")).stdout.strip()   # review round 2 D: C locale
 
 
 def ceo_msg(text, dt, pid, **over):
@@ -83,6 +84,16 @@ class TestCeoWordsCount(CeoWordsCase):
         self.assertVerified(r, path, dt)
         lines = self.out_lines(r)
         self.assertEqual(lines[2], BY)
+
+    def test_a_non_english_locale_still_counts(self):
+        """review round 2 D."""
+        self.register()
+        self.write([ceo_msg(ORDER, ago(0), self.pid)])
+        for loc in ("zh_CN.UTF-8", "de_DE.UTF-8"):
+            with self.subTest(loc=loc):
+                r = self.verify(ORDER, env={"LC_ALL": loc, "LC_TIME": loc, "LANG": loc})
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn(BY, self.out_lines(r))
 
     def test_with_id_lines_come_after_the_by_line(self):
         self.register()

@@ -114,3 +114,74 @@ class TestTheLimitIsWritten(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRound2AgentsNeverTypeTheCeoCommand(ProtectedCase):
+    """Review round 2 A (blocker): the prompt hook takes a header-less typed prompt as the owner's, so an agent must
+    never put /auto-pipeline:assign-ceo or /auto-pipeline:unassign-ceo into a pane, a new terminal's command or a
+    message. Any agent Bash command or SendMessage whose text holds either command (any case) is blocked: exit 2,
+    one stderr line containing "only the owner types".
+    """
+
+    def assertOwnerOnly(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        lines = r.stderr.strip().splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertIn("only the owner types", lines[0])
+
+    def test_pane_sends_and_new_terminals(self):
+        for cmd in ("orca terminal send --terminal t1 --text '/auto-pipeline:assign-ceo'",
+                    'orca terminal send --terminal t1 --text "/auto-pipeline:unassign-ceo" --enter',
+                    "orca terminal create --command \"claude '/auto-pipeline:assign-ceo'\"",
+                    "orca orchestration send --to w1 --text /Auto-Pipeline:Assign-CEO",
+                    "tmux send-keys -t 1 '/auto-pipeline:assign-ceo' Enter",
+                    "claude -p '/auto-pipeline:assign-ceo'"):
+            with self.subTest(cmd=cmd):
+                self.assertOwnerOnly(self.bash(cmd))
+
+    def test_send_message(self):
+        r = self.tool("SendMessage", {"to": "maverick-ai Manager", "message": "/auto-pipeline:assign-ceo"})
+        self.assertOwnerOnly(r)
+
+    def test_naming_the_skill_files_stays_allowed(self):
+        for cmd in ("cat skills/assign-ceo/SKILL.md", "grep -n assign-ceo rules/ceo.md", "ls skills/unassign-ceo"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
+
+class TestRound2HardLinks(ProtectedCase):
+    """Review round 2 B: a hard link to a protected file writes through it (realpath does not follow it): `ln`
+    without -s and `cp -l` / `cp --link` with a protected source are blocked. A symlink stays allowed (a write
+    through it resolves to the protected path and is blocked there)."""
+
+    def test_hard_links_of_protected_files(self):
+        for cmd in ("ln ~/.auto-pipeline/ceo.json /tmp/h",
+                    "ln -f $HOME/.auto-pipeline/ceo.json /tmp/h",
+                    "ln %s /tmp/t" % self.transcript(),
+                    "cp -l ~/.auto-pipeline/ceo.json /tmp/x",
+                    "cp --link .claude/auto-pipeline/bin/agent-file.sh /tmp/y",
+                    "ln .git/agent_plugin_live_m1 /tmp/z"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+    def test_symlinks_and_plain_copies_stay_allowed(self):
+        for cmd in ("ln -s ~/.auto-pipeline/ceo.json /tmp/s", "cp ~/.auto-pipeline/ceo.json /tmp/copy.json",
+                    "ln /tmp/a /tmp/b"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
+
+class TestRound2Wrappers(ProtectedCase):
+    """Review round 2 C: a command wrapper does not hide the CEO assign paths."""
+
+    def test_wrapped_assign_paths(self):
+        for cmd in ("env -i bin/agent-ceo.sh hook", "env -u HOME bin/agent-ceo.sh assign", "env -- bin/agent-ceo.sh hook",
+                    "env A=1 B=2 bin/agent-ceo.sh hook", "command -p bin/agent-ceo.sh hook",
+                    "nice -n 5 bin/agent-ceo.sh hook", "timeout 5 bin/agent-ceo.sh unassign",
+                    "echo x | xargs bin/agent-ceo.sh hook", "nohup bin/agent-ceo.sh hook",
+                    "exec bin/agent-ceo.sh hook", "sudo -n bin/agent-ceo.sh hook"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+    def test_show_stays_allowed(self):
+        self.assertAllowed(self.bash("env -i bin/agent-ceo.sh show"))

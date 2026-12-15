@@ -56,7 +56,8 @@ def slash(name, dt):
 
 
 def lstart(pid):
-    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                          env=dict(os.environ, LC_ALL="C")).stdout.strip()   # review round 2 D: C locale
 
 
 class CeoCase(OwnerOrderCase):
@@ -133,6 +134,15 @@ class TestAssign(CeoCase):
                           stdin=json.dumps({"prompt": "/auto-pipeline:assign-ceo", "cwd": self.sender}))
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertNoRegistry()
+
+    def test_assign_stores_the_c_locale_start_time(self):
+        self.session([slash("/auto-pipeline:assign-ceo", ago(2))])
+        data = {"session_id": SID, "prompt": "/auto-pipeline:assign-ceo", "cwd": self.sender,
+                "hook_event_name": "UserPromptSubmit"}
+        r = self.repo.run(SCRIPT_CEO, "hook", cwd=self.sender, stdin=json.dumps(data),
+                          env=self.env({"CLAUDE_PID": self.pid, "LC_ALL": "zh_CN.UTF-8", "LANG": "zh_CN.UTF-8"}))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.registry()["pid_start"], lstart(self.pid))
 
     def test_again_is_idempotent(self):
         self.session([slash("/auto-pipeline:assign-ceo", ago(2))])
@@ -272,6 +282,18 @@ class TestLiveCeo(CeoCase):
     def test_a_live_ceo(self):
         self.put(self.good())
         self.assertEqual(self.live()["session"], SID)
+
+    def test_the_start_time_is_read_in_the_c_locale(self):
+        """review round 2 D: `ps -o lstart=` follows LC_TIME; the registry and every check use LC_ALL=C."""
+        self.put(self.good())
+        for loc in ("zh_CN.UTF-8", "de_DE.UTF-8"):
+            with self.subTest(loc=loc):
+                code = ("import json, sys; sys.path.insert(0, %r); import agent_ceo_registry as r; "
+                        "print(json.dumps(r.live_ceo()))" % self.repo.plugin_bin)
+                p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                                   env=dict(os.environ, HOME=self.home, LC_ALL=loc, LC_TIME=loc, LANG=loc))
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual((json.loads(p.stdout) or {}).get("session"), SID, p.stdout)
 
     def test_no_ceo_cases(self):
         dead = subprocess.Popen([sys.executable, "-c", "pass"])

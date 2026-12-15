@@ -42,7 +42,8 @@ def read(*parts):
 
 
 def lstart(pid):
-    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                          env=dict(os.environ, LC_ALL="C")).stdout.strip()   # review round 2 D: C locale
 
 
 class CeoStartCase(RulesCase):
