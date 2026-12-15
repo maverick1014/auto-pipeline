@@ -32,3 +32,4 @@ R8 (owner approval)
 
 W12 (relayed owner words)
 - Verified owner words that the main manager reads as a yes for that action (approval cases, R8) are his final yes, production included; unsure -> one question. Decider floor (W17) holds
+- A CEO order: with a CEO registered (/auto-pipeline:assign-ceo, rules/ceo.md), a cross-session message from the live CEO counts as the owner's words; verify prints "by: CEO order (owner words)"; log it so

@@ -93,6 +93,7 @@ def verify(root, quote, when, question=None, relayed=None, leader=None):
     verify.prompt = ""
     verify.canon = ""
     verify.item = ""
+    verify.by_ceo = False
     try:
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=300)
     except (OSError, subprocess.SubprocessError) as exc:
@@ -110,6 +111,7 @@ def verify(root, quote, when, question=None, relayed=None, leader=None):
     verify.canon = canon[0] if canon else ""
     item = [l[6:].strip() for l in (r.stdout or "").split("\n") if l.startswith("item: ")]
     verify.item = item[0] if item else ""
+    verify.by_ceo = "by: CEO order (owner words)" in (r.stdout or "").split("\n")
     return True
 
 
@@ -121,6 +123,8 @@ def words_line(label, rec):
         text += " | relayed from %s" % rec["relayed_from"]
     if rec.get("relayed_by_leader"):
         text += " | relayed by Leader: %s" % rec["relayed_by_leader"]
+    if rec.get("by_ceo"):
+        text += " | by CEO order (owner words)"
     return text
 
 
@@ -132,6 +136,8 @@ def skip_line(rec):
         text += " | relayed from %s" % rec["relayed_from"]
     if rec.get("relayed_by_leader"):
         text += " | relayed by Leader: %s" % rec["relayed_by_leader"]
+    if rec.get("by_ceo"):
+        text += " | by CEO order (owner words)"
     return text
 
 
@@ -361,6 +367,8 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
         return 1
     rec = {"quote": quote, "means": means, "typed": verify.typed, "question": question, "relayed_from": relayed,
            "relayed_by_leader": leader}
+    if verify.by_ceo:
+        rec["by_ceo"] = True
     out(words_line("publish " + wb, rec))
     rc, kind = sync(root, wb, prod)
     ref = "refs/remotes/origin/" + prod
@@ -384,7 +392,8 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
                 return 1
             skipped = {"quote": skip, "typed": verify.typed, "ids": (verify.prompt, verify.canon, verify.item),
                        "question": skip_question,
-                       "relayed_from": skip_relayed or relayed, "relayed_by_leader": None if skip_relayed else leader}
+                       "relayed_from": skip_relayed or relayed, "relayed_by_leader": None if skip_relayed else leader,
+                       "by_ceo": verify.by_ceo}
             import agent_owner_order as oo
             same = (mine[1] and mine[1] == verify.prompt) or oo.normalise(skip) == oo.normalise(quote)
             verify.typed, verify.prompt, verify.canon, verify.item = mine

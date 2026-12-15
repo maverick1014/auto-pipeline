@@ -4,10 +4,10 @@ CONTRACT
 - agent-start.sh (SessionStart hook): hook stdin "permission_mode" + "session_id" (safe: letters, digits, _ -)
   both non-empty -> the mode, one word, in <git common dir>/agent_mode_<sid>. Else nothing written.
   Never an error, stdout unchanged.
-- agent-settings.sh pane-mode: prints the Permission mode setting capped at this session's own mode
-  (file agent_mode_<$CLAUDE_CODE_SESSION_ID>). Rank: plan < default < acceptEdits < auto < bypassPermissions.
-  Capped -> stderr "pane mode: <own> (setting <setting>, capped at this session's mode)".
-  Own mode missing, no session id, or not in the rank (dontAsk) -> the setting, as today.
+- agent-settings.sh pane-mode: prints the owner's Permission mode setting, never capped at the opener's own
+  mode (requirements/relay-verify.md 6, owner 2026-12-15: panes the CEO or a manager opens use his setting; the
+  cap printed "auto (setting bypassPermissions, capped ...)" and opened auto panes). No stderr line.
+  The own-mode file is still recorded (start, guard) and removed at session end.
 - agent-file.sh session-end <sid> removes agent_mode_<sid>.
 """
 
@@ -43,12 +43,12 @@ class PaneModeCase(ScriptCase):
         env = {"CLAUDE_CODE_SESSION_ID": sid} if env_sid else {}
         return self.repo.run("agent-settings.sh", "pane-mode", env=env)
 
-    def test_a_capped_at_auto(self):
+    def test_a_the_setting_wins_over_a_lower_own_mode(self):
+        # relay-verify 6: the cap bug (a bypassPermissions setting opened auto panes)
         r = self.pane("bypassPermissions", "auto")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), "auto")
-        self.assertEqual(r.stderr.strip(),
-                         "pane mode: auto (setting bypassPermissions, capped at this session's mode)")
+        self.assertEqual(r.stdout.strip(), "bypassPermissions")
+        self.assertEqual(r.stderr, "")
 
     def test_b_equal_no_stderr(self):
         r = self.pane("bypassPermissions", "bypassPermissions")
@@ -57,8 +57,7 @@ class PaneModeCase(ScriptCase):
 
     def test_c_setting_above_default(self):
         r = self.pane("auto", "default")
-        self.assertEqual(r.stdout.strip(), "default")
-        self.assertIn("capped", r.stderr)
+        self.assertEqual((r.stdout.strip(), r.stderr), ("auto", ""))
 
     def test_d_setting_below_own(self):
         r = self.pane("acceptEdits", "bypassPermissions")
@@ -173,7 +172,9 @@ class GuardRecordsMode(ScriptCase):
         self.repo.set_conf("permission_mode", "bypassPermissions")
         self.guard(mode="auto", sid="e2e-1")
         r = self.repo.run("agent-settings.sh", "pane-mode", env={"CLAUDE_CODE_SESSION_ID": "e2e-1"})
-        self.assertEqual(r.stdout.strip(), "auto")
+        self.assertEqual(r.stdout.strip(), "bypassPermissions")    # relay-verify 6: the recorded mode no longer caps
+        with open(os.path.join(self.repo.path(".git"), "agent_mode_e2e-1")) as fh:
+            self.assertEqual(fh.read().strip(), "auto")             # the recording stays
 
 
 def _git(*args, cwd=None):
@@ -261,14 +262,13 @@ class GuardModeEdges(ScriptCase):
         with open(os.path.join(self.repo.path(".git"), "agent_mode_mn-1"), "w") as fh:
             fh.write("manual\n")
         r = self.repo.run("agent-settings.sh", "pane-mode", env={"CLAUDE_CODE_SESSION_ID": "mn-1"})
-        self.assertEqual(r.stdout.strip(), "manual")
-        self.assertIn("capped", r.stderr)
+        self.assertEqual((r.stdout.strip(), r.stderr), ("auto", ""))   # relay-verify 6: no cap
         self.repo.set_conf("permission_mode", "plan")
         r = self.repo.run("agent-settings.sh", "pane-mode", env={"CLAUDE_CODE_SESSION_ID": "mn-1"})
         self.assertEqual((r.stdout.strip(), r.stderr), ("plan", ""))
 
-    # s4: resume launches with the capped mode
-    def test_resume_launches_with_the_capped_mode(self):
+    # s4 (relay-verify 6): resume launches with the setting, not the opener's lower own mode
+    def test_resume_launches_with_the_setting(self):
         path = self.repo.make_worktree("alpha")
         self.repo.set_conf("permission_mode", "bypassPermissions")
         with open(os.path.join(self.repo.path(".git"), "agent_mode_rs-1"), "w") as fh:
@@ -280,8 +280,8 @@ class GuardModeEdges(ScriptCase):
         calls = self.repo.create_calls()
         self.assertEqual(len(calls), 1, calls)
         command = calls[0][calls[0].index("--command") + 1]
-        self.assertIn("--permission-mode auto", command)
-        self.assertNotIn("bypassPermissions", command)
+        self.assertIn("--permission-mode bypassPermissions", command)
+        self.assertNotIn("--permission-mode auto", command)
 
     # pane-mode-speed: the cap in agent-resume.sh starts no agent-settings.sh (nor bash/python3 for it)
     def test_resume_cap_starts_no_agent_settings_process(self):
@@ -300,8 +300,8 @@ class GuardModeEdges(ScriptCase):
         self.assertEqual([s for s in starts if any("agent-settings" in a for a in s[1])], [], pc.summary(starts))
         calls = self.repo.create_calls()
         command = calls[0][calls[0].index("--command") + 1]
-        self.assertIn("--permission-mode auto", command)
-        self.assertNotIn("bypassPermissions", command)
+        self.assertIn("--permission-mode bypassPermissions", command)
+        self.assertNotIn("--permission-mode auto", command)
 
     # s4: the 7-day sweep removes old agent_mode_*, keeps the current session's
     def test_sweep_removes_old_mode_files(self):

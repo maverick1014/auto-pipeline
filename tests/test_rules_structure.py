@@ -223,6 +223,8 @@ class TestTheReadWhenList(unittest.TestCase):
     def test_every_rule_file_is_named(self):
         named = read_when_names(read("PRINCIPLES.md"))
         for name in RULE_FILES:
+            if name == "ceo.md":
+                continue   # relay-verify 5: only the registered CEO's own start line names it (test_ceo_start)
             with self.subTest(name=name):
                 self.assertIn("rules/" + name, named)
 
