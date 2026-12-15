@@ -19,3 +19,4 @@ Never
 - Invent a rule the brief does not hold: list it under "Questions" with options and a recommendation.
 
 Report: the draft path and the number of examples. One short message.
+Your final message (the hand-back) is the full report itself, never a placeholder or a pointer to it.
