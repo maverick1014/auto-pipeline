@@ -20,6 +20,7 @@ VERSION_DIR = re.compile(r"^\d+(\.\d+)+(-[A-Za-z0-9.]+)?$")
 DAEMON = "org.gradle.launcher.daemon.bootstrap.GradleDaemon"
 BUILD_PATTERNS = ("GradleWrapperMain", "org.gradle.launcher.GradleMain", "gradle-launcher", "GradleWorkerMain",
                   "Gradle Test Executor", "gradlew")
+IDE_PATTERNS = ("Android Studio", "IntelliJ IDEA")
 XCODE_NAMES = ("Xcode", "Simulator", "xcodebuild", "simctl")
 
 
@@ -43,11 +44,20 @@ def log_path():
     return os.environ.get("AGENT_DISK_CLEAN_LOG") or os.path.join(home_dir(), ".claude", "agent-disk-clean.jsonl")
 
 
+NEVER = (".claude", "Library/Developer/Xcode/Archives", "Library/Application Support/Google/Chrome",
+         "Library/Google/Chrome", ".cache/cf-build-flutter", "development/flutter")
+
+
 def never_paths(home):
-    h = os.path.realpath(home)
-    return [os.path.join(h, p) for p in (
-        ".claude", "Library/Developer/Xcode/Archives", "Library/Application Support/Google/Chrome",
-        "Library/Google/Chrome", ".cache/cf-build-flutter", "development/flutter")]
+    """Each never-path as written and resolved: a symlinked ~/development/flutter protects its target too."""
+    out = []
+    for base in (os.path.abspath(home), os.path.realpath(home)):
+        for p in NEVER:
+            joined = os.path.join(base, p)
+            for form in (joined, os.path.realpath(joined)):
+                if form not in out:
+                    out.append(form)
+    return out
 
 
 def denied(path, home):
@@ -108,12 +118,20 @@ def run_cmd(args, timeout=900):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
 
 
+class Unknown(Skip):
+    """pgrep gave no clear yes or no: treated as busy."""
+
+
 def running(name, exact=False):
+    """True/False from pgrep (exit 0/1); any other exit, or a failed call, raises Unknown (counts as busy)."""
     args = ["pgrep", "-x", name] if exact else ["pgrep", "-f", name]
     try:
-        return run_cmd(args, 20).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        return False
+        rc = run_cmd(args, 20).returncode
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Unknown("cannot tell if %s runs (%s)" % (name, exc.__class__.__name__))
+    if rc not in (0, 1):
+        raise Unknown("cannot tell if %s runs (pgrep exit %d)" % (name, rc))
+    return rc == 0
 
 
 class Ctx:
@@ -148,6 +166,17 @@ def is_ios(rt):
     return "iphonesimulator" in str(rt.get("platformIdentifier", "")) or ".iOS-" in str(rt.get("runtimeIdentifier", ""))
 
 
+def check_vanished(baseline, deleted, when):
+    """Fatal when a runtime of the starting list that was not a target is gone from a fresh list."""
+    try:
+        now = set(runtimes_now())
+    except Exception as exc:
+        raise Fatal("cannot list runtimes after deleting %s: %s" % (when, exc))
+    vanished = sorted(baseline - now - deleted)
+    if vanished:
+        raise Fatal("runtime vanished after deleting %s: %s" % (when, ", ".join(vanished)))
+
+
 def part_simulator(ctx):
     if shutil.which("xcrun") is None:
         raise Skip("no xcrun")
@@ -176,30 +205,36 @@ def part_simulator(ctx):
     if ctx.dry:
         ctx.say("  simctl delete unavailable")
         return
+    baseline = set(rts)
+    deleted = set()
     for rt in targets:
-        before = set(runtimes_now())
         res = run_cmd(["xcrun", "simctl", "runtime", "delete", rt["identifier"]])
         if res.returncode != 0:
             ctx.error("simulator", "delete %s failed: %s" % (rt["identifier"], (res.stderr or res.stdout).strip()[:200]))
-        try:
-            after = set(runtimes_now())
-        except Exception as exc:
-            raise Fatal("cannot list runtimes after deleting %s: %s" % (rt["identifier"], exc))
-        vanished = sorted(before - after - {rt["identifier"]})
-        if vanished:
-            raise Fatal("runtime vanished after deleting %s: %s" % (rt["identifier"], ", ".join(vanished)))
+        deleted.add(rt["identifier"])
+        check_vanished(baseline, deleted, rt["identifier"])
+    check_vanished(baseline, deleted, "the last target")   # one final look before `delete unavailable`
     res = run_cmd(["xcrun", "simctl", "delete", "unavailable"])
     if res.returncode != 0:
         ctx.error("simulator", "delete unavailable failed: %s" % (res.stderr or res.stdout).strip()[:200])
+
+
+def gradle_busy():
+    """A reason to leave Gradle alone, or "". A daemon alive may be busy (an IDE drives it with no client),
+    and idle cannot be told here, so any daemon, client, worker or IDE counts. Unknown raises Unknown."""
+    for pat in BUILD_PATTERNS + IDE_PATTERNS + (DAEMON,):
+        if running(pat):
+            return "a Gradle build, daemon or IDE may be busy (%s)" % pat
+    return ""
 
 
 def part_gradle(ctx):
     caches = os.path.join(ctx.home, ".gradle", "caches")
     if not os.path.isdir(caches):
         raise Skip("no ~/.gradle/caches")
-    for pat in BUILD_PATTERNS:
-        if running(pat):
-            raise Skip("a Gradle build is running (%s)" % pat)
+    why = gradle_busy()
+    if why:
+        raise Skip(why)
     targets = [os.path.join(caches, n) for n in sorted(os.listdir(caches))
                if VERSION_DIR.match(n) or n == "build-cache-1"]
     sizes = [(t, tree_size(t)) for t in targets]
@@ -209,11 +244,9 @@ def part_gradle(ctx):
         ctx.would += s
     if ctx.dry or not targets:
         return
-    run_cmd(["pkill", "-f", DAEMON], 30)
-    for _ in range(10):
-        if not running(DAEMON):
-            break
-        time.sleep(1)
+    why = gradle_busy()   # again, right before the deletes
+    if why:
+        raise Skip(why)
     for t, _s in sizes:
         try:
             rm_tree(t, ctx.home)

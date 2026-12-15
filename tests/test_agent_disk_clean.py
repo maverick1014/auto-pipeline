@@ -183,6 +183,37 @@ class TestRuntimes(DiskCase):
         self.assertEqual([c for c in self.calls() if c.startswith("brew")], [])
         self.assertNotIn("xcrun simctl delete unavailable", self.calls())
 
+    def test_a_vanish_between_two_deletes_stops_the_run(self):
+        a, c1, c2, d = runtime("AAAA", "17.5"), runtime("C1", "26.1"), runtime("C2", "26.0"), runtime("DDDD", "27.9")
+        self.set_runtimes(a, c1, c2, d, devices={a["runtimeIdentifier"]: [{"u": 1}], d["runtimeIdentifier"]: [{"u": 2}]})
+        real = os.path.join(self.bin, "xcrun")
+        os.rename(real, real + ".real")
+        with open(real, "w") as fh:   # DDDD goes at the second list after the first delete (between the deletes)
+            fh.write("#!%s\n" % sys.executable + """import json, os, subprocess, sys
+d = os.environ["FAKE_DIR"]
+a = sys.argv[1:]
+n = os.path.join(d, "since")
+if a[:3] == ["simctl", "runtime", "delete"] and a[3] == "C1":
+    open(n, "w").write("0")
+elif a[:3] == ["simctl", "runtime", "list"] and os.path.exists(n):
+    k = int(open(n).read()) + 1
+    open(n, "w").write(str(k))
+    if k == 2:
+        p = os.path.join(d, "runtimes.json")
+        rts = json.load(open(p))
+        rts.pop("DDDD", None)
+        json.dump(rts, open(p, "w"))
+sys.exit(subprocess.call([sys.argv[0] + ".real"] + a))
+""")
+        os.chmod(real, 0o755)
+        self.mk("Library", "Caches", "org.swift.swiftpm")
+        res = self.run_script("--run")
+        self.assertNotEqual(res.returncode, 0)
+        last = self.entries()[-1]
+        self.assertTrue(any("DDDD" in e for e in last["errors"]), last)
+        self.assertTrue(os.path.isdir(os.path.join(self.home, "Library", "Caches", "org.swift.swiftpm")))
+        self.assertNotIn("xcrun simctl delete unavailable", self.calls())
+
     def test_xcode_running_skips_the_runtime_part_only(self):
         self.three_runtimes()
         self.running("Xcode")
@@ -217,7 +248,54 @@ class TestGradleAndOthers(DiskCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         caches = os.path.join(self.home, ".gradle", "caches")
         self.assertEqual(sorted(os.listdir(caches)), ["jars-9", "modules-2"])
-        self.assertTrue([c for c in self.calls() if c.startswith("pkill")])   # idle daemons stopped first
+        self.assertEqual([c for c in self.calls() if c.startswith("pkill")], [])   # a daemon is never killed
+
+    def pgrep_script(self, body):
+        p = os.path.join(self.bin, "pgrep")
+        with open(p, "w") as fh:
+            fh.write('#!/bin/sh\necho "pgrep $*" >> "$FAKE_DIR/calls.log"\n' + body)
+        os.chmod(p, 0o755)
+
+    def kept(self, name="8.7"):
+        return os.path.isdir(os.path.join(self.home, ".gradle", "caches", name))
+
+    def assert_gradle_skipped(self):
+        self.assertTrue(self.kept() and self.kept("build-cache-1"))
+        last = self.entries()[-1]
+        self.assertTrue(any(s["part"] == "gradle" and s["reason"] for s in last["skipped"]), last)
+        self.assertEqual([c for c in self.calls() if c.startswith("pkill")], [])
+
+    def test_a_daemon_alone_may_be_busy_so_gradle_is_skipped(self):
+        self.gradle_tree()
+        self.running("GradleDaemon")   # an IDE-driven build: a daemon, no client
+        self.assertEqual(self.run_script("--run").returncode, 0)
+        self.assert_gradle_skipped()
+
+    def test_an_ide_running_skips_gradle(self):
+        self.gradle_tree()
+        self.running("Android Studio")
+        self.run_script("--run")
+        self.assert_gradle_skipped()
+
+    def test_a_pgrep_error_counts_as_busy_for_gradle_and_xcode(self):
+        self.gradle_tree()
+        self.three_runtimes()
+        self.pgrep_script("exit 3\n")
+        self.run_script("--run")
+        self.assert_gradle_skipped()
+        last = self.entries()[-1]
+        self.assertTrue(any(s["part"] == "simulator" for s in last["skipped"]), last)
+        self.assertEqual([c for c in self.calls() if "delete" in c], [])
+
+    def test_a_daemon_that_appears_before_the_delete_stops_it(self):
+        self.gradle_tree()
+        self.pgrep_script('''case "$*" in *GradleDaemon*)
+  if [ -f "$FAKE_DIR/seen" ]; then exit 0; fi
+  touch "$FAKE_DIR/seen"; exit 1;; esac
+exit 1
+''')
+        self.run_script("--run")
+        self.assert_gradle_skipped()
 
     def test_swiftpm_and_brew(self):
         self.mk("Library", "Caches", "org.swift.swiftpm")
@@ -273,6 +351,16 @@ class TestNeverPaths(DiskCase):
         os.makedirs(target)
         open(os.path.join(target, "keep"), "w").close()
         self.refused(target)
+
+    def test_a_symlinked_never_path_protects_its_target(self):
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import agent_disk_clean as dc
+        real = os.path.join(self.base, "elsewhere", "flutter")
+        os.makedirs(os.path.join(real, "bin"))
+        os.makedirs(os.path.join(self.home, "development"))
+        os.symlink(real, os.path.join(self.home, "development", "flutter"))
+        self.assertTrue(dc.denied(os.path.join(real, "bin"), self.home))
+        self.assertTrue(dc.denied(os.path.join(self.home, "development", "flutter", "bin"), self.home))
 
     def test_deny_check_covers_every_never_path(self):
         sys.path.insert(0, os.path.join(ROOT, "bin"))
