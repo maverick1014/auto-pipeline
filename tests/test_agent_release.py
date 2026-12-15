@@ -879,5 +879,69 @@ class TestBehindTheLiveRelease(Fixture):
 # ---------------------------------------------------------------- rule 15
 
 
+# ---------------------------------------------------------------- --bump
+
+class Bump(Fixture):
+    """--bump X.Y.Z: the version-only commit on the working branch, pushed."""
+
+    def setUp(self):
+        Fixture.setUp(self)
+        self.set_version("0.63.0")
+        self.commit("v0.63.0")
+        self.git("switch", "-q", "-c", "work")
+        self.git("config", "--local", "auto-pipeline.workingbranch", "work")
+        self.git("push", "-q", "origin", "work")
+        self.before = self.git("rev-parse", "HEAD")
+
+    def assertRefused(self, r):
+        self.assertExit(r, 1)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertEqual(self.git("rev-parse", "HEAD"), self.before)
+
+    def test_bump_commits_only_the_version_and_pushes(self):
+        old = open(self.p(".claude-plugin", "plugin.json"), "rb").read()
+        r = self.run_release("--bump", "0.64.0")
+        self.assertExit(r, 0)
+        head = self.git("rev-parse", "HEAD")
+        self.assertEqual(r.stdout.strip(), "bump: 0.64.0 %s pushed" % self.short("HEAD"))
+        new = open(self.p(".claude-plugin", "plugin.json"), "rb").read()
+        self.assertEqual(new, old.replace(b'"0.63.0"', b'"0.64.0"'))
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "Release 0.64.0: version bump only")
+        self.assertEqual(self.git("rev-parse", "HEAD~1"), self.before)
+        self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD"), ".claude-plugin/plugin.json")
+        self.assertEqual(self.git("rev-parse", "work", cwd=self.origin), head)
+
+    def test_same_or_lower_version_is_refused(self):
+        for v in ("0.63.0", "0.62.9"):
+            self.assertRefused(self.run_release("--bump", v))
+
+    def test_not_higher_than_the_release_tip_is_refused(self):
+        self.set_version("0.60.0")
+        self.commit("lower file")
+        self.before = self.git("rev-parse", "HEAD")
+        self.git("branch", "release", "HEAD~1")
+        self.assertRefused(self.run_release("--bump", "0.62.0"))
+
+    def test_dirty_tree_is_refused(self):
+        write(self.p("README.md"), "changed\n")
+        self.assertRefused(self.run_release("--bump", "0.64.0"))
+
+    def test_other_branch_is_refused(self):
+        self.git("switch", "-q", "main")
+        self.before = self.git("rev-parse", "HEAD")
+        self.assertRefused(self.run_release("--bump", "0.64.0"))
+
+    def test_bad_form_is_refused(self):
+        self.assertRefused(self.run_release("--bump", "0.64"))
+
+    def test_push_failure_keeps_the_commit(self):
+        self.git("remote", "set-url", "origin", os.path.join(self.base, "missing.git"))
+        r = self.run_release("--bump", "0.64.0")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "Release 0.64.0: version bump only")
+        self.assertEqual(self.git("rev-parse", "HEAD~1"), self.before)
+
+
 if __name__ == "__main__":
     unittest.main()

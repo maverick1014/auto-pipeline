@@ -241,7 +241,7 @@ def usage_error(message):
 
 
 def parse_args(argv):
-    opts = {"list": False, "dry": False, "push": False, "from": "HEAD"}
+    opts = {"list": False, "dry": False, "push": False, "from": "HEAD", "bump": None}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -256,6 +256,13 @@ def parse_args(argv):
             if i >= len(argv):
                 usage_error("--from needs a ref")
             opts["from"] = argv[i]
+        elif a == "--bump":
+            i += 1
+            if i >= len(argv):
+                usage_error("--bump needs a version X.Y.Z")
+            opts["bump"] = argv[i]
+        elif a.startswith("--bump="):
+            opts["bump"] = a[len("--bump="):]
         elif a.startswith("--from="):
             opts["from"] = a[len("--from="):]
         else:
@@ -378,6 +385,50 @@ def push_release(git):
     return r.returncode
 
 
+def bump(opts):
+    """--bump X.Y.Z: the version-only commit on the working branch of the main checkout, pushed."""
+    new = opts["bump"]
+    if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+$", new):
+        raise Fail("bump: %r is not X.Y.Z" % new)
+    git = Git(find_repo())
+    branch = git.run("symbolic-ref", "-q", "--short", "HEAD").stdout.decode().strip()
+    working = git.run("config", "--local", "--get", "auto-pipeline.workingbranch").stdout.decode().strip()
+    if not working:
+        raise Fail("bump: no working branch stored (auto-pipeline.workingbranch)")
+    if branch != working:
+        raise Fail("bump: refused, on %s, not on the working branch %s" % (branch or "no branch", working))
+    status = git.text("status", "--porcelain", "-z", "--untracked-files=no")
+    changed = [e[3:] for e in status.split("\0") if len(e) > 3 and not re.match(r"^agent_[^/]*\.txt$", e[3:])]
+    if changed:
+        raise Fail("bump: refused, the tree has changes (%s)" % ", ".join(changed[:3]))
+    seen = [v for v in (version_of(git, ref) for ref in ("HEAD", "refs/remotes/origin/release", "refs/heads/release")) if v]
+    if not seen:
+        raise Fail("bump: no valid version in %s" % VERSION_FILE)
+    top = max(seen, key=parse_version)
+    if parse_version(new) <= parse_version(top):
+        raise Fail("bump: refused, %s is not higher than %s" % (new, top))
+    path = os.path.join(git.repo, VERSION_FILE)
+    with open(path, "rb") as fh:
+        text = fh.read().decode("utf-8")
+    text2, n = re.subn(r'("version"\s*:\s*")[^"]*(")', lambda m: m.group(1) + new + m.group(2), text, count=1)
+    if n != 1:
+        raise Fail("bump: no version key in %s" % VERSION_FILE)
+    with open(path, "wb") as fh:
+        fh.write(text2.encode("utf-8"))
+    r = git.run("commit", "-q", "-m", "Release %s: version bump only" % new, "--", VERSION_FILE)
+    if r.returncode != 0:
+        with open(path, "wb") as fh:
+            fh.write(text.encode("utf-8"))
+        raise Fail("bump: commit failed: %s" % " ".join(r.stderr.decode("utf-8", "replace").split()))
+    sha = git.text("rev-parse", "--short", "HEAD")
+    r = git.run("push", "origin", branch)
+    if r.returncode != 0:
+        raise Fail("bump: %s committed, push of %s failed: %s (commit kept)"
+                   % (sha, branch, " ".join(r.stderr.decode("utf-8", "replace").split())[-200:]))
+    print("bump: %s %s pushed" % (new, sha))
+    return 0
+
+
 def main(argv):
     try:
         opts = parse_args(argv)
@@ -385,6 +436,8 @@ def main(argv):
             for path in SHIP:
                 print(path)
             return 0
+        if opts["bump"] is not None:
+            return bump(opts)
         return release(opts)
     except Fail as exc:
         err(exc.message)
