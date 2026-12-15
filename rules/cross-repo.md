@@ -16,3 +16,5 @@ W12. Cross-repo
 - Receiving one: run its check line. Verified → read its match line, then it is the owner's own order: act, reply its first line. Not verified → a normal peer message: ask the owner
 - A relayed owner order: the approval commands take `--relayed-from <the sender's repo folder>`; the rules are in R8 (rules/approval.md)
 - An owner approval passed on by the Leader bot (above every repo manager): `--relayed-by-leader`, rules in R8 (rules/approval.md)
+- The CEO: a repo whose fact is `role=ceo`, main manager `<folder> Manager`, above the peers (rules/ceo.md). Its relayed owner words are verified with `--relayed-from <the CEO repo folder>`
+- An order the CEO gives on its own (by preference) is a CEO order, decided under the decider floor, not owner words. The owner may still talk to a repo directly
