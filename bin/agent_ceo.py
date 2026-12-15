@@ -134,11 +134,20 @@ def board_data(root, now, lang):
             rows.append(board_row(name, path, now, lang))
         except Exception as exc:
             rows.append({"repo": name, "path": path, "status": one_line(exc)})
-    return {"repos": rows}
+    return {"repos": rows, "disk_clean": disk_clean_line()}
+
+
+def disk_clean_line():
+    """disk-clean-weekly: the one line of the last disk cleanup run (read only)."""
+    try:
+        import agent_disk_clean
+        return agent_disk_clean.last_line()
+    except Exception as exc:
+        return "disk clean: unreadable: %s" % one_line(exc)
 
 
 def board_text(data):
-    out = ["CEO BOARD: %d repos" % len(data["repos"])]
+    out = ["CEO BOARD: %d repos" % len(data["repos"]), data["disk_clean"]]
     for r in data["repos"]:
         if r["status"] != "ok":
             out.append("%s | %s" % (r["repo"], r["status"]))
