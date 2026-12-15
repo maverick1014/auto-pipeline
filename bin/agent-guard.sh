@@ -73,7 +73,7 @@ elif [[ $p =~ $re_bash ]] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; 
     c=${BASH_REMATCH[1]}
     n=${c//\\n/}                 # the JSON \n escapes (a backslash-newline), then quotes, backslashes, braces, commas
     n=${n//[\"\'\\\{\},]/}
-    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || [[ $c == *\{* ]] || exit 0   # a brace group may split any word
+    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
   fi
 fi
 shopt -u nocasematch

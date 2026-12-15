@@ -1270,6 +1270,30 @@ def _seq_items(inner, cap):
     return [str(v) if num else chr(v) for v in rng]
 
 
+_RE_DQ = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
+_RE_DQ_ESC = re.compile(r"\\(x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|c.|.)", re.S)
+_DQ_ONE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+
+
+def _dq_one(m):
+    e = m.group(1)
+    try:
+        if e[0] in "xuU" and len(e) > 1:
+            return chr(int(e[1:], 16))
+        if e[0] in "01234567":
+            return chr(int(e, 8) & 255)
+        if e[0] == "c" and len(e) == 2:
+            return chr(ord(e[1]) & 31)
+    except (ValueError, OverflowError):
+        return ""
+    return _DQ_ONE.get(e, e)
+
+
+def _dollar_quotes(text):
+    """Decode every $'...' part the way bash and zsh do."""
+    return _RE_DQ.sub(lambda m: _RE_DQ_ESC.sub(_dq_one, m.group(1)), text)
+
+
 def _brace_variants(text, cap=64):
     """Bash brace expansion of {a,b,...} (nested, several groups): the list of variants, or None above cap."""
     todo, out = [text], []
@@ -1324,7 +1348,7 @@ def ceo_command_block(payload):
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     hit = False
     if tool == "Bash":
-        text = str(tin.get("command") or "").replace("\\\n", "")
+        text = _dollar_quotes(str(tin.get("command") or "").replace("\\\n", ""))
         hit = bool(RE_CEO_CMD.search(text))
         variants = None if hit else _brace_variants(text)
         if not hit and variants is None:
