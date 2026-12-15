@@ -58,7 +58,7 @@ LEAD_STRIP = r"^\s*(?:[-*]\s+)?(?:\d{4}-\d\d-\d\d(?: \d\d:\d\d)?\s+)?"
 RULE_CARRY = re.compile(LEAD_STRIP + r"(?:RULE(?:[: ]|$)|CARRY(?:[: ]|$))")
 HEARTBEAT = re.compile(LEAD_STRIP + r"HEARTBEAT(?:$|[ :])")
 HEARTBEAT_TASK = re.compile(LEAD_STRIP + r"HEARTBEAT ([^\s:]+):")
-OWNER_LINE = re.compile(LEAD_STRIP + r"OWNER ")
+OWNER_LINE = re.compile(LEAD_STRIP + r"OWNER (?!TODO DONE )")   # a closed owner-todo line trims like any line
 OWNER_TODO = re.compile(r"(?<![%s])OWNER TODO:" % re.escape(QUOTES))
 K2_PREFIXES = ("PARKED: ", "QUESTIONS PAGE: ", "STAGE ", "WORKER ", "GOAL:", "LAUNCH ")
 TODO_LINE = re.compile(r"\s*TODO LINE:")
@@ -680,6 +680,71 @@ def _trim(root, state_dir, now, dry_run):
     raise Refuse("the state file kept changing while trimming (%d restarts)" % MAX_RESTARTS)
 
 
+# ---------------------------------------------------------------- owner-todo list, done
+
+
+OWNER_LEAD = re.compile(r"\s*(?:[-*]\s+)?(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?\s")
+
+
+def owner_open(lines):
+    """[(index in lines, match, item text)] of the open OWNER TODO lines, file order. "OWNER TODO DONE" is not open."""
+    found = []
+    for i, line in enumerate(lines):
+        m = OWNER_TODO.search(line)
+        if m and line[m.end():].strip():
+            found.append((i, m, line[m.end():].strip()))
+    return found
+
+
+def owner_todo(state_dir, now, args):
+    """owner-todo list | done <n|text> ["<result>"]. Returns the line to print."""
+    sub = args[0] if args else ""
+    path = os.path.join(state_dir, STATE_NAME)
+    if sub == "list":
+        if len(args) != 1:
+            raise Refuse("owner-todo list: takes nothing after it")
+        lines = split_lines(read_bytes(path) or b"")
+        rows = owner_open(lines)
+        if not rows:
+            return "(no open OWNER TODO)"
+        out = []
+        for k, (i, m, text) in enumerate(rows, 1):
+            lead = OWNER_LEAD.match(lines[i])
+            stamp = " [%s]" % ("%s %s" % (lead.group(1), lead.group(2)) if lead.group(2) else lead.group(1)) if lead else ""
+            out.append("%d. %s%s" % (k, text, stamp))
+        return "\n".join(out)
+    if sub != "done":
+        raise Refuse("owner-todo: list or done (got: %s)" % (sub or "nothing"))
+    if len(args) not in (2, 3) or not args[1].strip():
+        raise Refuse("owner-todo done: needs a number or a text, and an optional result")
+    key = args[1].strip()
+    result = args[2].strip() if len(args) == 3 else ""
+    if "\n" in result or "\n" in key:
+        raise Refuse("owner-todo done: one line only")
+    with Lock(state_dir):
+        original = read_bytes(path) or b""
+        lines = split_lines(original)
+        rows = owner_open(lines)
+        if key.isdigit():
+            n = int(key)
+            if not 1 <= n <= len(rows):
+                raise Refuse("owner-todo done: no open item number %d (%d open)" % (n, len(rows)))
+            pick = [n]
+        else:
+            pick = [k for k, (i, m, text) in enumerate(rows, 1) if key.lower() in lines[i].lower()]
+            if len(pick) != 1:
+                raise Refuse("owner-todo done: %d open items match \"%s\", need exactly 1" % (len(pick), key[:30]))
+        n = pick[0]
+        i, m, text = rows[n - 1]
+        line = lines[i]
+        line = line[:m.start()] + "OWNER TODO DONE %s:" % now + line[m.end():]
+        if result:
+            line += " | result: %s" % result
+        lines[i] = line
+        write_atomic(path, join_lines(lines))
+    return "owner-todo done %d: %s" % (n, text[:60])
+
+
 # ---------------------------------------------------------------- command line
 
 
@@ -709,6 +774,9 @@ def main(argv):
             if auto and res.kind != "moved":
                 return 0
             sys.stdout.write(res.message.rstrip("\n") + "\n")
+            return 0
+        if cmd == "owner-todo":
+            sys.stdout.write(owner_todo(state_dir, now, args) + "\n")
             return 0
         raise Refuse("state: unknown command: %s (add, block or trim)" % cmd)
     except Refuse as e:
