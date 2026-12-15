@@ -1,6 +1,6 @@
 """requirements/relay-verify.md: the rule text of the two tiers (rules/approval.md) and the start text.
 
-The rule text names: the section "W18 (two tiers)" in rules/approval.md with an OPEN line and a LOCKED line, the
+The rule text names: the section "W19 (two tiers)" in rules/approval.md with an OPEN line and a LOCKED line, the
 OPEN list and the LOCKED list as the requirement has them, "unsure -> LOCKED", the CEO chat as the only place to ask
 him, the exact pointer of the relay line, the `ceo-order` command and `--by-ceo`, `--pointer` / `--skip-pointer`.
 No Lark, no standing grant.
@@ -35,11 +35,11 @@ class TestTwoTiersRule(unittest.TestCase):
 
     def setUp(self):
         self.text = read("rules", "approval.md")
-        self.tiers = section(self.text, "W18 (two tiers)")
+        self.tiers = section(self.text, "W19 (two tiers)")
 
     def line(self, start):
         hits = [l for l in self.tiers.splitlines() if l.lstrip("- ").startswith(start)]
-        self.assertEqual(len(hits), 1, "one line starting %r in W18" % start)
+        self.assertEqual(len(hits), 1, "one line starting %r in W19" % start)
         return hits[0]
 
     def test_the_open_line_lists_the_open_actions(self):
@@ -67,7 +67,7 @@ class TestTwoTiersRule(unittest.TestCase):
     def test_the_approval_rule_head_says_the_working_branch_publish_of_a_plugin_is_open(self):
         r8 = section(self.text, "R8 (owner approval)")
         first = [l for l in r8.splitlines() if l.startswith("- Approval rule:")][0]
-        self.assertIn("W18", first)
+        self.assertIn("W19", first)
 
     def test_no_lark_and_no_grant(self):
         low = self.text.lower()
