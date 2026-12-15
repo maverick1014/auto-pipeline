@@ -432,7 +432,7 @@ share_exit() {
   exit "$rc"
 }
 case "${1:-}" in files) ;; *) trap share_exit EXIT;; esac
-case "${1:-}" in show|time|data|repos|estimate|estimate-queue|backtest|eta) SHARE_COMMITS=0;; esac
+case "${1:-}" in show|time|data|repos|estimate|estimate-queue|backtest|eta|ceo) SHARE_COMMITS=0;; esac
 
 # a shared todo (agent_share.py): the newest data before a decision (quiet, a failed fetch never blocks), and who may work a task
 share_pull() {

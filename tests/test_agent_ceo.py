@@ -94,6 +94,15 @@ class TestCeoBoard(CeoCase):
         self.assertEqual(self.row(data, "none")["manager"], "none")
         self.assertEqual(self.row(data, "none")["watch"], "none")
 
+    def test_a_lock_pid_out_of_range_reads_dead(self):
+        big = self.other("big")
+        with open(os.path.join(big, ".git", "agent_main.lock"), "w") as fh:
+            fh.write("99999999999999999999 2026-12-15 09:00 - -\n")
+        self.list_repos(big)
+        row = self.row(self.board(), "big")
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(row["manager"], "dead")
+
     def test_last_full_run(self):
         red = self.other("red")
         green = self.other("green")

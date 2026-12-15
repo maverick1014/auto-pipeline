@@ -80,7 +80,7 @@ def manager_of(gitdir):
         with open(lock, encoding="utf-8", errors="replace") as fh:
             word = (fh.read().split() or [""])[0]
         return "alive" if wf.pid_alive(int(word)) else "dead"
-    except (OSError, ValueError):
+    except (OSError, ValueError, OverflowError):
         return "dead"
 
 
