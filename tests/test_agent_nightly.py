@@ -130,6 +130,64 @@ class TestNightly(NetCase):
         self.assertTrue(os.path.exists(os.path.join(self.repo.dir, "node_modules", "dep", "index.js")),
                         "the main checkout's folder stays")
 
+    LINK_TEST = ("import os, unittest\n\n\nclass L(unittest.TestCase):\n"
+                 "    def test_link(self):\n"
+                 "        self.assertTrue(os.path.islink('lib/config.dart'))\n"
+                 "        self.assertEqual(os.path.realpath('lib/config.dart'), %r)\n"
+                 "        with open('lib/config.dart') as fh:\n"
+                 "            self.assertEqual(fh.read(), 'KEY=1\\n')\n")
+
+    def link_fact(self, value, test_body=None):
+        conf = os.path.join(self.repo.dir, "agent_repo.conf")
+        with open(conf, "a") as fh:
+            fh.write("full_link_files=%s\n" % value)
+        files = {".gitignore": "lib/config.dart\n"}
+        if test_body:
+            files["tests/test_link.py"] = test_body
+        self.put(files)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "link fact")
+
+    def log_text(self):
+        with open(os.path.join(self.gitdir(), "agent_nightly.log")) as fh:
+            return fh.read()
+
+    def test_full_link_files_links_an_ignored_file_and_leaves_the_main_one(self):
+        # examples a and b: the scratch tree sees the ignored file through a symlink; after the run the
+        # scratch tree is gone and the main checkout's file is intact
+        self.put({"lib/config.dart": "KEY=1\n"})
+        real = os.path.realpath(os.path.join(self.repo.dir, "lib", "config.dart"))
+        self.link_fact("lib/config.dart", self.LINK_TEST % real)
+        self.nightly("--start", "--wait")
+        self.assertEqual(self.status_file()["result"], "green", self.log_text())
+        self.assertEqual(len(self.git("worktree", "list").splitlines()), 1, "the scratch tree is gone")
+        with open(os.path.join(self.repo.dir, "lib", "config.dart")) as fh:
+            self.assertEqual(fh.read(), "KEY=1\n")
+
+    def test_full_link_files_a_missing_file_is_a_note_not_a_crash(self):
+        # example c
+        self.link_fact("lib/config.dart")
+        self.nightly("--start", "--wait")
+        self.assertEqual(self.status_file()["result"], "green", self.log_text())
+        notes = [l for l in self.log_text().splitlines() if "full_link_files" in l]
+        self.assertEqual(len(notes), 1, self.log_text())
+        self.assertIn("lib/config.dart", notes[0])
+
+    def test_full_link_files_skips_absolute_and_parent_paths(self):
+        # example d
+        self.link_fact("../x /etc/hosts")
+        self.nightly("--start", "--wait")
+        self.assertEqual(self.status_file()["result"], "green", self.log_text())
+        notes = [l for l in self.log_text().splitlines() if "full_link_files" in l]
+        self.assertEqual(len(notes), 2, self.log_text())
+        self.assertTrue(any("../x" in n for n in notes) and any("/etc/hosts" in n for n in notes), notes)
+
+    def test_no_full_link_files_fact_changes_nothing(self):
+        # example e
+        self.nightly("--start", "--wait")
+        self.assertEqual(self.status_file()["result"], "green")
+        self.assertNotIn("full_link_files", self.log_text())
+
     def test_failures_names_the_merge_by_running_the_test(self):
         # section 21 (4): the broken file is not named in the test's text, so only running finds the merge
         self.put({"tests/test_cfg.py": "import os, unittest\n\n\nclass C(unittest.TestCase):\n"
