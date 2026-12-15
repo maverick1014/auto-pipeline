@@ -1031,5 +1031,74 @@ class TestCloudPackSettings(ScriptCase):
         self.assertNotIn("CLAUDE_PLUGIN_OPTION_", text)
 
 
+class TestGuardHooks(PackCase):
+    """pack-guard-hook: every agent-guard.sh entry of hooks/hooks.json is wired
+    into the project settings at the packed path, so a packed repo writes
+    agent_launches.jsonl and the merge gate finds the reviewer's launch."""
+
+    GUARD = ".claude/auto-pipeline/bin/agent-guard.sh"
+    CMD = 'bash "$CLAUDE_PROJECT_DIR"/' + GUARD
+
+    def wanted(self):
+        """[(event, matcher, timeout)] of the source hooks.json, never a hand copy."""
+        with open(self.s("hooks", "hooks.json")) as fh:
+            data = json.load(fh)
+        return [(event, entry.get("matcher"), hook.get("timeout"))
+                for event, entries in data["hooks"].items() for entry in entries
+                for hook in entry.get("hooks", []) if "agent-guard.sh" in hook.get("command", "")]
+
+    def have(self):
+        return sorted(((event, entry.get("matcher"), hook.get("timeout"), hook["command"])
+                       for event, entries in self.settings().get("hooks", {}).items()
+                       for entry in entries for hook in entry.get("hooks", [])
+                       if "agent-guard.sh" in hook.get("command", "")),
+                      key=lambda t: (t[0], str(t[1])))
+
+    def expected(self):
+        return sorted(((e, m, t, self.CMD) for e, m, t in self.wanted()),
+                      key=lambda t: (t[0], str(t[1])))
+
+    def test_a_pack_wires_every_guard_entry(self):
+        self.assertTrue(self.wanted())
+        self.assertOk(self.pack())
+        self.assertEqual(self.have(), self.expected())
+
+    def test_update_adds_them_once_to_an_older_pack(self):
+        self.assertOk(self.pack())
+        data = self.settings()
+        for event in list(data["hooks"]):
+            data["hooks"][event] = [e for e in data["hooks"][event]
+                                    if "agent-guard.sh" not in json.dumps(e)]
+        write_text(self.t(".claude", "settings.json"), json.dumps(data, indent=2) + "\n")
+        self.assertEqual(self.have(), [])
+        self.assertOk(self.pack("--update"))
+        self.assertEqual(self.have(), self.expected())
+        self.assertOk(self.pack("--update"))
+        self.assertEqual(self.have(), self.expected())
+
+    def test_the_packed_guard_writes_the_launch_record(self):
+        self.assertOk(self.pack())
+        write_text(self.t("agent_todo.txt"),
+                   "t | big | the t task | est 60m | level 4 | opened 2026-11-20 16:00 | by main"
+                   " | started 2026-11-20 16:00 | stage workers since 2026-11-20 16:30\n")
+        payload = {"session_id": "s1", "cwd": self.target, "permission_mode": "bypassPermissions",
+                   "hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "toolu_01",
+                   "tool_input": {"description": "t Review", "prompt": "brief",
+                                  "subagent_type": "auto-pipeline:reviewer",
+                                  "run_in_background": True}}
+        result = self.packed("agent-guard.sh", env={"AGENT_ROLE": "task-manager",
+                                                    "CLAUDE_PROJECT_DIR": self.target,
+                                                    "CLAUDE_PID": str(os.getpid()),
+                                                    "AGENT_FAKE_NOW": "2026-11-20 16:50"},
+                             stdin=json.dumps(payload))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        common = subprocess.run(["git", "-C", self.target, "rev-parse", "--path-format=absolute",
+                                 "--git-common-dir"], capture_output=True, text=True,
+                                check=True).stdout.strip()
+        with open(os.path.join(common, "agent_launches.jsonl")) as fh:
+            recs = [json.loads(l) for l in fh if l.strip()]
+        self.assertEqual([(r["task"], r["type"]) for r in recs], [("t", "reviewer")])
+
+
 if __name__ == "__main__":
     unittest.main()
