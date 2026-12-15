@@ -223,8 +223,6 @@ class TestTheReadWhenList(unittest.TestCase):
     def test_every_rule_file_is_named(self):
         named = read_when_names(read("PRINCIPLES.md"))
         for name in RULE_FILES:
-            if name == "ceo.md":
-                continue   # ceo-role: the core has no room; the CEO's READ NOW line names it (agent-start.sh)
             with self.subTest(name=name):
                 self.assertIn("rules/" + name, named)
 

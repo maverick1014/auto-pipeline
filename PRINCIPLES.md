@@ -85,6 +85,7 @@ Before the flow: the main manager writes the requirement doc (fast lane: the bri
 - The watch; reporting as a task manager: `rules/watch.md`
 - An estimate, a TIME line, a time question: `rules/time.md`
 - Another repo, a peer manager: `rules/cross-repo.md`
+- You are the CEO (repo fact `role=ceo`): `rules/ceo.md`
 - A run, build, pane or agent: its room and its machine; memory over the limit: `rules/resources.md`
 - Long state, compaction, /clear, resume, model pick, worker brief: `rules/context.md`
 - An agent_* file, an idea, a doc: `rules/files.md`
