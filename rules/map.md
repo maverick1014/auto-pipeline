@@ -21,7 +21,7 @@ Scripts, not agents (cost no tokens):
   bin/agent-watch.sh     `agent-watch.sh --all`: one background watch for every task manager, local or remote (pane + agent_state.txt); exits on a report, question, stall or lost machine
   bin/agent-file.sh tell `agent-file.sh tell <task> "<msg>"`: long text to a task manager, a block in its agent_state.txt + one pointer line
   bin/agent-init.sh      sets a project up: the four task files, .secrets/, .gitignore lines, AGENTS.md, and it prints the permissions block
-  bin/agent-cloud-pack.sh  lays this pipeline into a repo as plain files, for cloud sessions
+  bin/agent-cloud-pack.sh  lays this pipeline into a repo as plain files, for cloud sessions; wires every agent-guard.sh entry of hooks/hooks.json into the project settings
   bin/agent-city.sh       starts/stops the agent city visualiser, a local server
   bin/agent-city-shim     the ~/.local/bin/agent-city command; runs the newest installed plugin's agent-city.sh
   bin/agent-city-hook.sh  hook that feeds the city; off costs a `test -f`, on appends one JSON line
