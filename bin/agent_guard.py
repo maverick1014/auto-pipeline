@@ -1249,19 +1249,65 @@ def protected_block(payload):
 RE_CEO_CMD = re.compile(r"/auto-pipeline:(?:un)?assign-ceo", re.I)
 
 
+def _brace_variants(text, cap=64):
+    """Bash brace expansion of {a,b,...} (nested, several groups): the list of variants, or None above cap."""
+    todo, out = [text], []
+    while todo:
+        t = todo.pop()
+        done = True
+        for i, ch in enumerate(t):
+            if ch != "{":
+                continue
+            depth, cuts, j = 0, [], i
+            while j < len(t):
+                if t[j] == "{":
+                    depth += 1
+                elif t[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif t[j] == "," and depth == 1:
+                    cuts.append(j)
+                j += 1
+            if j >= len(t) or not cuts:
+                continue
+            pts = [i] + cuts + [j]
+            for k in range(len(pts) - 1):
+                todo.append(t[:i] + t[pts[k] + 1:pts[k + 1]] + t[j + 1:])
+            done = False
+            break
+        if done:
+            out.append(t)
+        if len(out) + len(todo) > cap:
+            return None
+    return out
+
+
+def _ceo_norm(t):
+    return re.sub(r"[^a-z:]", "", t.lower())
+
+
 def ceo_command_block(payload):
     """BLOCK line when an agent's Bash command or SendMessage text holds the owner's CEO command: the prompt hook
-    takes a header-less typed prompt as the owner's, so an agent must never put it into a pane or a message."""
+    takes a header-less typed prompt as the owner's, so an agent must never put it into a pane or a message.
+    Bash: brace groups expanded, then each variant normalised (letters and ':' only). SendMessage: the literal only."""
     tool = payload.get("tool_name")
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    hit = False
     if tool == "Bash":
-        text = str(tin.get("command") or "")
+        text = str(tin.get("command") or "").replace("\\\n", "")
+        hit = bool(RE_CEO_CMD.search(text))
+        variants = None if hit else _brace_variants(text)
+        if not hit and variants is None:
+            n = _ceo_norm(text)
+            hit = "pipel" in n and "assi" in n
+        elif not hit:
+            hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
+                      for n in map(_ceo_norm, variants))
     elif tool == "SendMessage":
-        text = json.dumps(tin, ensure_ascii=False) + " " + json.dumps(tin)
+        hit = bool(RE_CEO_CMD.search(json.dumps(tin, ensure_ascii=False) + " " + json.dumps(tin)))
     else:
         return None
-    norm = re.sub(r"[^a-z:]", "", text.replace("\\\n", "").lower())
-    hit = "autopipeline:assignceo" in norm or "autopipeline:unassignceo" in norm or RE_CEO_CMD.search(text)
     if hit:
         return ("only the owner types /auto-pipeline:assign-ceo (or unassign-ceo) himself; an agent never sends it "
                 "into a pane, a terminal or a message")
