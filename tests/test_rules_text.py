@@ -2506,7 +2506,9 @@ class TestCityHooks(unittest.TestCase):
                         # session-cleanup: the SessionEnd cleanup hook, tests/test_session_cleanup.py
                         and "agent-session-end.sh" not in json.dumps(e)
                         # model-floor: the model change hook, tests/test_model_floor.py
-                        and "agent_model.py" not in json.dumps(e)]
+                        and "agent_model.py" not in json.dumps(e)
+                        # relay-verify: the CEO assign prompt hook, tests/test_ceo_registry.py
+                        and "agent-ceo.sh" not in json.dumps(e)]
                 for event, entries in hooks.items()}
 
     # Interaction (tests/test_agent_city_interact.py): PermissionRequest also
