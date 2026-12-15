@@ -83,6 +83,7 @@ COPY_BIN = [
     "agent-close-case.sh",
     "agent_board.py",
     "agent_questions.py",
+    "agent_disk_clean.py",   # disk-clean-weekly: the ceo board shows its last log line
     "agent_ceo.py",          # ceo-board: the CEO view over many repos, read only
     "agent-questions-page.html",
     "agent-name.sh",
