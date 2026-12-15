@@ -790,6 +790,13 @@ auto-pipeline: run /auto-pipeline:init once to see the permission block and the 
 fi
 
 [ -d "$PROJECT_GITDIR" ] || mkdir -p "$PROJECT_GITDIR" 2>/dev/null || true
+# pane-mode-cap: this session's own mode, one word, for agent-settings.sh pane-mode. Fail-open, no output.
+if [ -n "$SESSION_MODE" ] && [ -n "$SID" ]; then
+  case "$SID$SESSION_MODE" in
+    *[!A-Za-z0-9_-]*) ;;
+    *) case "$SID" in [A-Za-z0-9]*) printf '%s\n' "$SESSION_MODE" > "$PROJECT_GITDIR/agent_mode_$SID" 2>/dev/null || true;; esac;;
+  esac
+fi
 # a setting as a bare value ("4" from "4 (from default)"); the default when the read fails
 setting_value() {
   local v
