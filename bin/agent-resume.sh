@@ -48,8 +48,7 @@ settings_read max_usage_percent task_manager permission_mode runtime
 max_usage_percent=$(setting max_usage_percent) || max_usage_percent=80
 task_manager=$(setting task_manager) || task_manager=opus-5.5:high
 permission_mode=$(setting permission_mode) || permission_mode=bypassPermissions
-. "$PLUGIN_ROOT/bin/agent-panemode.sh"   # pane-mode: the setting capped at this session's own mode, builtins only
-pane_mode_cap "$permission_mode" "${PROJECT_GITDIR:-}"; permission_mode=$PANE_MODE
+# permission_mode is the owner's Permission mode setting as is: a new pane uses it (no cap at this session's own mode)
 case "$max_usage_percent" in ''|*[!0-9]*) max_usage_percent=80;; esac
 
 . "$PLUGIN_ROOT/bin/agent-resources.sh"
