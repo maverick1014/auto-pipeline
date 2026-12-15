@@ -28,7 +28,7 @@ R8 (branches, the net, release)
 - The connected machine is the person's setting "Load: Full run machine" (an Orca environment name); it is never written into a repo file
 - `agent-nightly.sh --start` then cuts a worktree of the exact commit there (Orca only), runs `full_cmd` there and records it only when that machine reports the commit it ran
 - Optional repo fact `full_setup_cmd` (agent_repo.conf, read from the commit like `full_cmd`, e.g. `pnpm install --frozen-lockfile`): the connected machine runs it first in the fresh worktree, before `full_cmd`
-- Optional repo fact `full_link_files` (agent_repo.conf, comma or space separated relative paths, e.g. `lib/config.dart`): the local nightly run symlinks these git-ignored files from the main checkout into its scratch tree (never copies; absolute or `..` paths and missing files get one note line in the run output); the connected machine does not use it (it has no known main checkout path there: `full_setup_cmd` covers it)
+- Optional repo fact `full_link_files` (relative paths, e.g. `lib/config.dart`): the local run symlinks these ignored files into its scratch tree; the connected machine uses `full_setup_cmd`
 - A failing setup is a failed run ("full_setup_cmd failed, exit N"); `npm_config_yes=false` is set so npx never waits for a "y"; the local run does not use it (it links the dependency folders itself)
 - A different or missing commit, unreadable output or a run cut short is a failed run, never green; the remote worktree and terminal go after success, failure and timeout, a left one at the next start
 - `agent-nightly.sh --status` says where the last full run ran; `--release-ok` and the publish take a green run from the connected machine like a local one
