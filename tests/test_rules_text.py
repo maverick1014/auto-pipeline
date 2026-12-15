@@ -4400,4 +4400,5 @@ class TestNeverOtherAccounts(unittest.TestCase):
                 self.assertIn(phrase, lines[0])
 
     def test_ui_rule_points_a_live_site_check_at_it(self):
-        self.assertIn("never log into another person's or company's account", read("rules", "ui.md"))
+        self.assertIn("- On a live site, never use or log into another person's or company's account "
+                      "without the owner's permission (PRINCIPLES.md Never)", read("rules", "ui.md"))
