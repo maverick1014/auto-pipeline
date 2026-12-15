@@ -124,9 +124,16 @@ def words_line(label, rec):
     return text
 
 
-def store_record(root, label, prod, sha, rec):
-    """R4: one line in the main repo's agent_state.txt for the words that moved production (after a successful push)."""
+def skip_line(rec):
+    return 'OWNER WORDS skip full run: "%s" (typed %s)' % (rec["quote"], rec.get("typed") or "-")
+
+
+def store_record(root, label, prod, sha, rec, skip=None):
+    """R4: one line in the main repo's agent_state.txt for the words that moved production (after a successful push);
+    SKIP (outdated-no-block): the owner's words that skipped the full run are stored with it."""
     text = words_line("publish %s -> %s %s" % (label, prod, sha[:7]), rec)
+    if skip:
+        text += " | " + skip_line(skip)
     saved = sys.stdout
     sys.stdout = open(os.devnull, "w")
     try:
@@ -318,7 +325,19 @@ def sync(root, wb, prod):
 
 # ------------------------------------------------------------------ publish (C36')
 
-def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None):
+SKIP_COMMAND = "promote-skip-full-run"
+SKIP_MEANS = "skip the full run for this one publish"
+
+
+def skip_claim(root, skipped, dry):
+    """approval-verify A1-A3 for the skip words: their own prompt, tied to this one action."""
+    import agent_checks
+    agent_checks.verify_owner.prompt, agent_checks.verify_owner.canon, agent_checks.verify_owner.item = skipped["ids"]
+    agent_checks.claim_approval({"root": root, "now": agent_state.now_of(None)}, "", SKIP_COMMAND, "-",
+                                skipped["quote"], skipped["typed"], SKIP_MEANS, None, dry=dry)
+
+
+def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None, skip=None):
     if not verify(root, quote, when, question, relayed, leader):
         return 1
     import agent_checks
@@ -345,10 +364,29 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
             out("refused: the sync did not finish; publish again when it does")
         return 1
     tip = run(root, "rev-parse", "refs/heads/" + wb)[1]          # the sha release_ok checks, and the one pushed (F8)
+    skipped = None
     if agent_nightly.release_ok(root) != 0:
-        out("refused: %sthe last nightly is not green on the tip of %s" % (
-            "production moved on (merged in by the sync above) and " if kind == "merged" else "", wb))
-        return 1
+        if skip:                  # outdated-no-block: his own separate verified words skip the full run, once
+            mine = (verify.typed, verify.prompt, verify.canon, verify.item)
+            if not verify(root, skip, when if leader else None, None, relayed, leader):
+                return 1
+            skipped = {"quote": skip, "typed": verify.typed, "ids": (verify.prompt, verify.canon, verify.item)}
+            import agent_owner_order as oo
+            same = (mine[1] and mine[1] == verify.prompt) or oo.normalise(skip) == oo.normalise(quote)
+            verify.typed, verify.prompt, verify.canon, verify.item = mine
+            if same:                # one prompt, one action: the skip words are a prompt of their own
+                out("refused: the skip words are the same owner prompt as the publish words; he must say them separately")
+                return 1
+            try:
+                skip_claim(root, skipped, True)
+            except agent_checks.Refuse as exc:
+                out("refused: %s" % exc)
+                return 1
+            out(skip_line(skipped))
+        else:
+            out("refused: %sthe last nightly is not green on the tip of %s" % (
+                "production moved on (merged in by the sync above) and " if kind == "merged" else "", wb))
+            return 1
     rc, _, se = run(root, "push", "origin", "%s:refs/heads/%s" % (tip, prod), timeout=300)
     if rc != 0:
         out("refused: the push to origin/%s failed: %s" % (prod, last_line(se)))
@@ -360,7 +398,12 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
         claim(False)
     except agent_checks.Refuse as exc:
         out("warning: the approval claim was not stored: %s" % exc)
-    store_record(root, wb, prod, tip, rec)
+    if skipped:
+        try:
+            skip_claim(root, skipped, False)
+        except agent_checks.Refuse as exc:
+            out("warning: the approval claim of the skip words was not stored: %s" % exc)
+    store_record(root, wb, prod, tip, rec, skipped)
     follow_local(root, prod, tip)
     subject = run(root, "log", "-1", "--format=%s", tip)[1]
     out("promote: %s -> %s (%s)" % (prod, tip[:7], subject))
@@ -533,13 +576,13 @@ def direct(root, wb, prod, task, branch, results=None):
 
 # ------------------------------------------------------------------ main
 
-USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] | --task \"<task>\" --branch <branch> "
+USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] [--skip-full-run-quote \"<words>\"] | --task \"<task>\" --branch <branch> "
          "[--results <file>] | --sync\n")
 
 
 def parse(argv):
     opts, i = {}, 0
-    names = {"--owner-quote": "quote", "--means": "means", "--question": "question", "--time": "time", "--relayed-from": "relayed", "--relayed-by-leader": "leader", "--task": "task", "--branch": "branch",
+    names = {"--owner-quote": "quote", "--means": "means", "--question": "question", "--time": "time", "--relayed-from": "relayed", "--relayed-by-leader": "leader", "--skip-full-run-quote": "skip", "--task": "task", "--branch": "branch",
              "--results": "results"}
     while i < len(argv):
         a = argv[i]
@@ -561,11 +604,11 @@ def main(argv):
         sys.stderr.write(USAGE)
         return 2
     if "task" in opts and ("quote" in opts or "time" in opts or "means" in opts or "question" in opts or "relayed" in opts
-                              or "leader" in opts):
+                              or "leader" in opts or "skip" in opts):
         out("refused: the owner's words come from the task (todo add --target production --owner-quote), "
             "not from promote")
         return 1
-    quote = means = question = relayed = leader = None
+    quote = means = question = relayed = leader = skip = None
     if "task" not in opts and not opts.get("sync"):
         quote, means = opts["quote"].strip(), (opts.get("means") or "").strip()
         question = opts["question"].strip() if "question" in opts else None
@@ -581,6 +624,11 @@ def main(argv):
         if why:
             out("refused: " + why)
             return 1
+        if "skip" in opts:
+            skip = opts["skip"].strip()
+            if not skip or "\n" in skip or "\r" in skip or " | " in skip:
+                out("refused: --skip-full-run-quote needs the owner's words, with no line break or \" | \"")
+                return 1
         if "leader" in opts and "relayed" in opts:
             out("refused: --relayed-from and --relayed-by-leader are two sources; give one")
             return 1
@@ -603,7 +651,7 @@ def main(argv):
             if why:
                 out("refused: " + why)
                 return 1
-    if opts.get("sync") and ("relayed" in opts or "leader" in opts):
+    if opts.get("sync") and ("relayed" in opts or "leader" in opts or "skip" in opts):
         sys.stderr.write(USAGE)
         return 2
     cwd = os.getcwd()
@@ -618,7 +666,7 @@ def main(argv):
     if "task" in opts:
         return direct(root, wb, prod, opts["task"], opts["branch"],
                       os.path.abspath(opts["results"]) if opts.get("results") else None)
-    return publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, leader)
+    return publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, leader, skip)
 
 
 if __name__ == "__main__":
