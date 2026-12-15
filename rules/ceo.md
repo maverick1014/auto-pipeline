@@ -10,4 +10,5 @@ The CEO
 - May read every repo's state and order any repo manager; open and close repo managers; order cross-repo work, the called side first (W12)
 - Never writes code, runs tests, merges or publishes in a repo, never edits another repo, never stops a working agent
 - The guard is best effort: a script interpreter writing a file is out of its reach
+- Known limits of the guard's check for an agent typing the assign command: text built at run time (a variable, ${x:-...}, $(...), printf, tr), a dollar-quote escape nested inside bash -c or eval, osascript, a script file an agent wrote. The owner sees the assign line in the chat it lands in
 - The CEO sends owner-word orders itself; its subagents never message other sessions (a subagent's message carries the CEO's pid; the guard blocks it)
