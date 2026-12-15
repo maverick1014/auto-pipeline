@@ -31,9 +31,7 @@ E2. Owner overrides
 - Language stays H2 (the Language setting)
 
 E3. Concise
-- Cut narration
-- State plainly
-- Full detail on request
+- Cut narration, state plainly; full detail on request
 - Never trade correctness for brevity
 
 E4. Keyword hooks

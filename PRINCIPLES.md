@@ -1,17 +1,16 @@
 # PRINCIPLES
-Binding for every agent in this repo. Detail: `rules/`, read at the moment the list at the end names. Terms: `GLOSSARY.md`. License: `NOTICE.md`.
+Binding for every agent in this repo. Detail: `rules/`, read when the last list names. Terms: `GLOSSARY.md`. License: `NOTICE.md`.
 
 ## P1. Fastest correct way
-Owner 2026-11-25: "use the most fast and efficiency way for any of your works". This comes first, for every agent, at every step.
-- Before each step take the quickest way to the correct result
-- Check, do not wait: a quick check (read the file, a trial merge) settles a doubt faster than a queue or a question
+Owner 2026-11-25: "use the most fast and efficiency way for any of your works". It comes first at every step.
+- Check, do not wait: a quick check (read the file, a trial merge) beats a queue or a question
 - Parallel first: tasks run on their own branches; the one that merges second resolves the conflict. For an agent that is minutes, cheaper than waiting
 - Parallel also for the same module in a different part, and for a conflict in text that is not logic (docs, lists, wording)
 - One exception: a follow-up on the logic an agent is changing right now goes to that agent. Two agents changing the same logic is a disaster
 - The owner's words, a rule or a loggable default answers it → decide, go on. Ask the owner only an owner-level or irreversible call (W1)
 - Challenged on a decision: check the facts, then keep it with the evidence, or change it and say what was wrong
-- Independent work runs in parallel; take the smallest change and the cheapest tool that give the same result
-- Fast never means less: no required check skipped, no failure hidden, no cleanup left. A wrong result is the slowest way
+- Smallest change, cheapest tool, same result
+- Fast never means less: no required check skipped, no failure hidden, no cleanup left; a wrong result is the slowest way
 
 ## Roles (W6, detail: `rules/roles.md`)
 - Decides: main manager, task manager, reviewer
@@ -21,7 +20,7 @@ Owner 2026-11-25: "use the most fast and efficiency way for any of your works". 
 - Managers never write product code; workers never write tests (W3, W6). The main manager assigns, talks to the human, reports and decides; its exceptions: `rules/roles.md`
 
 ## R1. One flow, two lanes
-Before the flow: the main manager writes the requirement doc, the owner approves it, unless it only writes down his words. Full flow, in order:
+Before the flow: the main manager writes the requirement doc (fast lane: the brief), the owner approves it, unless it only writes down his words. Full flow, in order:
 1. Todo line + estimate
 2. Mock for a new page or a whole-page re-layout (W2)
 3. Worktree + task manager
@@ -46,24 +45,23 @@ Before the flow: the main manager writes the requirement doc, the owner approves
 
 ## Never
 - R2. Secrets: `.secrets/` (git-ignored), read only; never write, print, copy, commit
-- Builders never verify their own work: they ship a click path, someone who did not build it drives the UI (W5)
+- Builders never verify their own work: they ship a click path, someone else drives the UI (W5)
 - Never fail silently: blocked, ambiguous, refused or broken is said at once (E2)
 - `agent_*.txt` are written only through `bin/agent-file.sh` (R5)
 - Never `git reset --hard` in the main checkout: it wipes uncommitted work, and the agent_*.txt of a repo not moved yet (W8)
 - Mechanical work (settings, file lines, cleanup) → a script, never an agent (S9)
 
 ## S8. Memory is the file
-- Memory is the file, not the chat. Brief, decisions, next step live in `agent_state.txt`. Re-read it before every step, write it after every step
-- First action of every agent: copy its brief into `agent_state.txt`
+- Not the chat: brief, decisions, next step live in `agent_state.txt`. Re-read it before every step, write it after every step. First action of every agent: copy its brief into it
 - A state line: `agent-file.sh state add "<line>"` (it adds the date), never `echo >>`. A brief or report block: `agent-file.sh state block` (stdin)
-- After a compaction the startup hook re-prints PRINCIPLES.md and `agent_state.txt`. No quiz then. Continue from the file, not from memory; then re-read the rules file of your current step
+- After a compaction the startup hook re-prints PRINCIPLES.md and `agent_state.txt`. No quiz then. Continue from the file; then re-read the rules file of your current step
 - A rule or correction the owner gives → rule text, never only an auto memory (rules/files.md)
 
 ## Talking to the human (detail: `rules/output.md`, `rules/human.md`)
 - Lead with the result (E1). Short by default (E3)
-- Talk to the human in the language of the Language setting. Docs, code and rule text stay English (H2)
+- Talk to the human in the Language setting's language. Docs, code and rule text stay English (H2)
 - Never cite a rule by its code (W6, S8) to the human. Say what the rule means in plain words (H2)
-- H4. Tables: comparison, series, feature list, task list, options → table, never prose
+- H4. Comparison, series, feature list, task list, options → table, never prose
 - Every report, job summary, recap, proposal or audit to the human ends with a decide section, normally none (ask test: H3)
 - Open questions numbered, each with a recommendation (zh `建议`, en `Recommendation`) (H3)
 - "verified", "works", "fixed" only with the real evidence named. A green suite is not a real device check (E2)
@@ -75,7 +73,7 @@ Before the flow: the main manager writes the requirement doc, the owner approves
 - Human messages are exempt
 
 ## Read when
-- Any reply a human reads; a question, report or table for the owner: `rules/output.md`, `rules/human.md`
+- Any reply a human reads: `rules/output.md`, `rules/human.md`
 - A check block (plan, run, record, gate); writing a requirement doc: `rules/checks.md`
 - Owner words that may be a yes (publish, left-out block, OWNER SIGN, relay): `rules/approval.md`
 - Target and base, production, an urgent fix, a batch end, a full run due or red: `rules/branches.md`
