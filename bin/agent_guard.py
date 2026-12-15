@@ -1061,7 +1061,9 @@ def _tokens(text):
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 _ASSIGN_VERBS = {"assign", "unassign", "hook"}
 RE_REG_IMPORT = re.compile(r"\b(?:import|from)\s+agent_ceo_registry\b", re.I)
-VAR_WORDS = (".auto-pipeline", "/projects/", "/plugins/", ".claude/auto-pipeline/bin", "agent_plugin_live_")
+VAR_WORDS = (".auto-pipeline", ".claude/auto-pipeline/bin", "agent_plugin_live_")
+VAR_DIR_WORDS = ("/projects/", "/plugins/")        # count only next to the Claude config home
+VAR_HOME_WORDS = (".claude", "claude-profiles", "claude_config_dir")
 
 
 def _rel(base, t):
@@ -1230,7 +1232,8 @@ def protected_block(payload):
             return ("board guard: protected CEO registry %s: only the owner's own typed command assigns the CEO"
                     % (hits[0] if hits else "agent_ceo_registry"))
         low = command.lower()
-        named = any(w in low for w in VAR_WORDS)
+        named = any(w in low for w in VAR_WORDS) or (
+            any(w in low for w in VAR_DIR_WORDS) and any(w in low for w in VAR_HOME_WORDS))
     else:
         return None
     for path in paths:
@@ -1353,7 +1356,7 @@ def ceo_command_block(payload):
         variants = None if hit else _brace_variants(text)
         if not hit and variants is None:
             n = _ceo_norm(text)
-            hit = "pipel" in n and "assi" in n
+            hit = "autopipel" in n and "assi" in n
         elif not hit:
             hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                       for n in map(_ceo_norm, variants))

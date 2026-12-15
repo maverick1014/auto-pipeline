@@ -96,7 +96,10 @@ class TestShellForms(ProtectedCase):
                 self.assertAllowed(self.bash(cmd))
 
     def test_ordinary_variable_writes_stay_allowed(self):
-        for cmd in ('d=/tmp/x; echo hi > "$d/out.txt"', 'echo hi > "$TMPDIR/y"', "cd /tmp && echo hi > a.txt"):
+        for cmd in ('d=/tmp/x; echo hi > "$d/out.txt"', 'echo hi > "$TMPDIR/y"', "cd /tmp && echo hi > a.txt",
+                    'D=/Users/a/projects/shop; cp a.json "$D/b.json"',
+                    'cd /Users/a/projects/shop && tee "$LOG" < x',
+                    'cd /Users/a/plugins/x && echo hi > "$OUT"'):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
 
@@ -329,5 +332,10 @@ class TestRound7DollarQuotes(ProtectedCase):
 
     def test_ordinary_dollar_quotes_stay_allowed(self):
         for cmd in ("printf $'a\\tb\\n'", "IFS=$'\\n'; echo ok"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
+    def test_many_brace_variants_without_the_command_stay_allowed(self):
+        for cmd in ("for i in {1..100}; do echo $i; done | grep -c classic; ls ~/pipelines",):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
