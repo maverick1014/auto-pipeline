@@ -185,3 +185,41 @@ class TestRound2Wrappers(ProtectedCase):
 
     def test_show_stays_allowed(self):
         self.assertAllowed(self.bash("env -i bin/agent-ceo.sh show"))
+
+
+class TestRound3QuotedCeoCommand(ProtectedCase):
+    """Review round 3 A: the shell removes quotes and backslashes before the pane gets the text, so the CEO command
+    check also runs on the unquoted words of each simple command (and of bash -c / eval inner text); the fast path
+    lets every command naming "ceo" (any case) reach python. Building the text from variables, printf, osascript or a
+    script file stays best effort (requirements/relay-verify.md)."""
+
+    def assertOwnerOnly(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("only the owner types", r.stderr)
+
+    def test_quoting_forms(self):
+        for cmd in ("orca terminal send --terminal t1 --text '/auto-pipeline:''assign-ceo'",
+                    'orca terminal send --terminal t1 --text "/auto-pipeline:assign-"ceo',
+                    "orca terminal send --terminal t1 --text /auto-pipeline:assign\\-ceo",
+                    "orca terminal send --terminal t1 --text '/auto-pipeline:un'\"assign-ceo\"",
+                    "bash -c \"orca terminal send --text '/auto-pipeline:'assign-ceo\""):
+            with self.subTest(cmd=cmd):
+                self.assertOwnerOnly(self.bash(cmd))
+
+
+class TestRound3LinkCommand(ProtectedCase):
+    """Review round 3: macOS `link <src> <dst>` makes a hard link like `ln` without -s."""
+
+    def test_link(self):
+        self.assertBlocked(self.bash("link ~/.auto-pipeline/ceo.json /tmp/h"))
+        self.assertAllowed(self.bash("link /tmp/a /tmp/b"))
+
+
+class TestRound3BestEffortWritten(unittest.TestCase):
+
+    def test_the_requirement_names_the_best_effort_forms(self):
+        with open(os.path.join(ROOT, "requirements", "relay-verify.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        for part in ("osascript", "script file", "printf"):
+            with self.subTest(part=part):
+                self.assertIn(part, text)
