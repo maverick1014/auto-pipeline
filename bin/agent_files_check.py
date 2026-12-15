@@ -19,7 +19,7 @@ import subprocess
 import sys
 
 SHIP = [".claude-plugin", "hooks", "bin", "skills", "agents", "PRINCIPLES.md", "rules", "GLOSSARY.md", "NOTICE.md"]
-ADDED_DIRS = ("bin", "hooks")
+ADDED_DIRS = ("bin", "hooks", "skills", "agents")
 
 
 def git(copy, *args):

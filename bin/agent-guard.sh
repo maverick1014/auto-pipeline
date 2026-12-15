@@ -59,10 +59,11 @@ re_point='agent-file\.sh.*(todo.{1,8}add|checks.{1,8}gate)|agent-promote\.sh|git
 # relay-verify hardening: python also runs for a write that may touch a protected path (transcripts, plugin dirs,
 # a pack's bin): Bash only when the command text holds one of the words, Write/Edit/NotebookEdit only when the
 # path does. Everything else stays a fast exit 0.
-re_words='projects|plugins|agent_plugin_live_|\.claude/auto-pipeline/bin|\.auto-pipeline/ceo\.json'
+re_words='projects|plugins|agent_plugin_live_|\.claude/auto-pipeline/bin|\.auto-pipeline|agent-ceo|agent_ceo_registry'
 re_cmd='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 re_wt='"tool_name"[[:space:]]*:[[:space:]]*"(Write|Edit|NotebookEdit)"'
 re_path='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
+shopt -s nocasematch   # file names ignore case on macOS: no spelling of a protected word skips python
 if [[ $p =~ $re_wt ]]; then
   if [[ $p =~ $re_path ]]; then
     [[ ${BASH_REMATCH[2]} =~ $re_words ]] || exit 0
@@ -72,6 +73,7 @@ elif [[ $p =~ $re_bash ]] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; 
     [[ ${BASH_REMATCH[1]} =~ $re_words ]] || exit 0
   fi
 fi
+shopt -u nocasematch
 
 py="$(dirname "$0")/agent_guard.py"
 if [ ! -f "$py" ]; then
