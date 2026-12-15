@@ -31,7 +31,22 @@ def blob(data):
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
+def installed_copy(root):
+    """True when root lies under <config home>/plugins/cache/ (CLAUDE_CONFIG_DIR and ~/.claude, realpath both sides)."""
+    homes = [os.environ.get("CLAUDE_CONFIG_DIR") or "", os.path.join(os.path.expanduser("~"), ".claude")]
+    real = os.path.realpath(root)
+    for h in homes:
+        if not h:
+            continue
+        cache = os.path.realpath(os.path.join(h, "plugins", "cache"))
+        if real.startswith(cache + os.sep):
+            return True
+    return False
+
+
 def check(root, copy):
+    if not installed_copy(root):
+        return 0, "PLUGIN FILES unchecked: %s is not an installed plugin copy" % root
     try:
         with open(os.path.join(root, ".claude-plugin", "plugin.json"), encoding="utf-8") as fh:
             mine = str(json.load(fh).get("version") or "")
