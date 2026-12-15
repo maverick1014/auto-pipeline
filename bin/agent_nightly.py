@@ -2824,6 +2824,18 @@ def release_ok(cwd):
               % (target[:7], fix))
         return 1
     if st.get("result") != "green":
+        failed = [f for f in st.get("failed", []) if isinstance(f, str)]
+        labels = outdated_labels(st)
+        loose = [f for f in failed if note_entry(f) or f not in labels]
+        if failed and not loose:                # outdated-no-block: every failed test is labeled out of date, each cited, each with a todo
+            print("NIGHTLY: release ok: red only by out-of-date tests on %s (%d: %s); fix them after the release"
+                  % (target[:7], len(failed), "; ".join("%s -> todo %s" % (f, labels[f]["todo"]) for f in failed)))
+            return 0
+        if labels:
+            print("NIGHTLY: release not ok: the nightly on %s is red and %d failed entries are not labeled out of date (%s); "
+                  "label them with agent-nightly.sh --outdated (notes never can), or fix them, then %s"
+                  % (target[:7], len(loose), ", ".join(loose[:3]), fix))
+            return 1
         print("NIGHTLY: release not ok: the nightly on %s is red (%s); fix it, then %s"
               % (target[:7], ", ".join(st.get("failed", [])[:3]), fix))
         return 1
@@ -2832,6 +2844,127 @@ def release_ok(cwd):
               % (target[:7], len(st.get("tests") or []), str(st.get("base", ""))[:7]))
         return 0
     print("NIGHTLY: release ok: green on the commit released %s" % target[:7])
+    return 0
+
+
+def note_entry(entry):
+    """A failed row that is no test name: a note can never be labeled out of date."""
+    entry = str(entry)
+    return is_note(entry) or entry.startswith("run2 process ") or "COUNT MISMATCH" in entry
+
+
+def outdated_labels(st):
+    """{entry: {"cite", "todo"}} of the labels on a status record that are well formed."""
+    raw = (st or {}).get("outdated")
+    if not isinstance(raw, dict):
+        return {}
+    return {k: v for k, v in raw.items() if isinstance(v, dict) and v.get("cite") and v.get("todo")}
+
+
+def cite_refusal(root, cite):
+    """"" when CITE resolves (a commit of this repo, or requirements/<file>.md:<line> with that line), else why."""
+    m = re.fullmatch(r"requirements/([A-Za-z0-9][A-Za-z0-9._-]*\.md):([0-9]+)", cite)
+    if m:
+        path = os.path.join(root, "requirements", m.group(1))
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                count = len(fh.read().splitlines())
+        except OSError:
+            return "the cite %s does not resolve: %s does not exist" % (cite, "requirements/" + m.group(1))
+        if not 1 <= int(m.group(2)) <= count:
+            return "the cite %s does not resolve: the file has %d lines" % (cite, count)
+        return ""
+    if re.fullmatch(r"[0-9a-f]{7,40}", cite):
+        try:
+            res = subprocess.run(["git", "-C", root, "cat-file", "-e", cite + "^{commit}"], stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            res = None
+        if res is not None and res.returncode == 0:
+            return ""
+        return "the cite %s does not resolve: no such commit in this repo" % cite
+    return "the cite %s does not resolve: give a commit sha or requirements/<file>.md:<line>" % cite
+
+
+def labeled_file(root, commit, entry):
+    """The test file a failed ENTRY maps to at COMMIT (the entry is a run2 id, a pytest id, or a bare test path), else "".
+    An allow-list: "not run: <file>", machine and wrapper errors and anything else unmapped give "" (the re-run's loose
+    token search is not used, it would map "not run: tests/x.py")."""
+    entry = str(entry)
+    if note_entry(entry) or entry.startswith("not run"):
+        return ""
+    exists = lambda r: at_commit(root, commit, r)
+    rel = test_file(root, entry, exists)
+    if not rel and SAFE_PATH.fullmatch(entry) and exists(entry):
+        rel = entry
+    return rel if rel and rerun_test_file(rel) else ""
+
+
+def open_todo(root, task):
+    try:
+        with open(os.path.join(root, "agent_todo.txt"), encoding="utf-8", errors="replace") as fh:
+            return any(line.split(" | ", 1)[0].strip() == task for line in fh)
+    except OSError:
+        return False
+
+
+def outdated(cwd, argv):
+    """agent-nightly.sh --outdated "<failed entry>" --cite "<sha | requirements/<file>.md:<line>>" --todo <task>:
+    label one failed entry of the LAST red run as an out-of-date test. One refusal = one line, exit 1, nothing stored."""
+    entry = argv[0] if argv else ""
+    opts = {}
+    rest = argv[1:]
+    while rest:
+        if rest[0] in ("--cite", "--todo") and len(rest) > 1 and rest[0] not in opts:
+            opts[rest[0]] = rest[1].strip()
+            rest = rest[2:]
+        else:
+            sys.stderr.write('usage: agent-nightly.sh --outdated "<failed entry>" --cite "<commit sha | requirements/<file>.md:<line>>" '
+                             "--todo <task>\n")
+            return 2
+    cite, todo = opts.get("--cite", ""), opts.get("--todo", "")
+    if not entry or not cite or not todo:
+        sys.stderr.write('usage: agent-nightly.sh --outdated "<failed entry>" --cite "<commit sha | requirements/<file>.md:<line>>" '
+                         "--todo <task>\n")
+        return 2
+    root, gitdir = main_root(cwd), common_dir(cwd)
+    lock = RunLock(gitdir)             # the run writers hold it: a run that finishes in between is never overwritten
+    if not lock.take():
+        print("NIGHTLY: outdated refused: a run is going on (or another label is being stored); try again when it is done")
+        return 1
+    try:
+        return outdated_locked(root, gitdir, entry, cite, todo)
+    finally:
+        if lock.fh:
+            lock.fh.close()
+
+
+def outdated_locked(root, gitdir, entry, cite, todo):
+    st = read_status(gitdir)
+    why = ""
+    if not st or st.get("result") != "red" or st.get("override"):
+        why = "the last run is not red, nothing to label"
+    elif entry not in [f for f in st.get("failed", []) if isinstance(f, str)]:
+        why = "%s is not in the failed list of the last run (use the entry as --failures prints it)" % entry
+    elif note_entry(entry):
+        why = "%s is a note, not a test: notes can never be labeled out of date" % entry
+    elif not labeled_file(root, st.get("commit") or "", entry):
+        why = "%s maps to no test file at the run's commit %s: only a failed test can be labeled out of date" % (
+            entry, str(st.get("commit"))[:7])
+    elif "\n" in cite + todo + entry or " | " in cite + todo:
+        why = "the cite and the todo must not hold a line break or \" | \""
+    else:
+        why = cite_refusal(root, cite)
+        if not why and not open_todo(root, todo):
+            why = "the todo %s is not an open line in agent_todo.txt (todo add the fix task first)" % todo
+    if why:
+        print("NIGHTLY: outdated refused: %s" % why)
+        return 1
+    labels = st.get("outdated") if isinstance(st.get("outdated"), dict) else {}
+    labels[entry] = {"cite": cite, "todo": todo, "at": now().strftime(FMT)}
+    st["outdated"] = labels
+    atomic_write(status_path(gitdir), json.dumps(st))
+    print("NIGHTLY: %s labeled out of date (cite %s, todo %s)" % (entry, cite, todo))
     return 0
 
 
@@ -2868,7 +3001,11 @@ def failures(cwd):
                 path = "requirements/%s.md" % task
                 if git(root, "cat-file", "-t", "%s:%s" % (head, path)):
                     req = path
-        print(" | ".join([test, merge, task, req]))
+        row = [test, merge, task, req]
+        lab = outdated_labels(st).get(test)
+        if lab:
+            row.append("out of date (cite %s, todo %s)" % (lab["cite"], lab["todo"]))
+        print(" | ".join(row))
     return 0
 
 
@@ -2965,7 +3102,7 @@ def main(argv):
     if argv and argv[0] in ("check", "reserve", "reserve-pane", "release-pane", "release", "list", "numbers", "relief", "measure-pane",
                                           "health", "sweep"):
         return room_main(argv, cwd)
-    if argv and argv[0] in ("run", "--start", "--rerun", "--release-ok", "--failures") and not need_stored(main_root(cwd)):
+    if argv and argv[0] in ("run", "--start", "--rerun", "--release-ok", "--failures", "--outdated") and not need_stored(main_root(cwd)):
         return 1
     if argv and argv[0] == "run":
         return do_run(cwd, "--rerun" in argv[1:])
@@ -2991,8 +3128,10 @@ def main(argv):
         return misses(cwd)
     if argv[0] == "--failures":
         return failures(cwd)
+    if argv[0] == "--outdated":
+        return outdated(cwd, argv[1:])
     sys.stderr.write("usage: agent-nightly.sh --start [--wait] | --rerun [--wait] | --status | --due | --release-ok | --misses | "
-                     "--failures | --where\n")
+                     "--failures | --outdated | --where\n")
     return 2
 
 

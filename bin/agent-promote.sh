@@ -5,6 +5,7 @@
 #       publish: verify the words, sync (production into the working branch), the last nightly must be green on the working
 #       branch tip, production must be an ancestor; then push the tip to origin/<production>, the local production ref follows,
 #       the checkout stays on the working branch; the release build (bin/agent-release.sh --push) runs right after.
+#       --skip-full-run-quote "<words>": when the nightly is not ok, his separate verified words skip the full run for this publish, for this commit only;
 #   agent-promote.sh --task "<task>" --branch <branch> [--results <file>]
 #       the direct path: first the task's CHECK lines are gathered from its worktree (agent_worktree.txt);
 #       --results <file> (a task on another machine: the CHECK lines of its REPORT) goes on to the gate; the words are the ones stored at `todo add --target production --owner-quote` (no quote here);

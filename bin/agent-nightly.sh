@@ -8,7 +8,10 @@
 #   agent-nightly.sh --status           NIGHTLY: green|red|running|none <commit> <finished>
 #   agent-nightly.sh --due              exit 0 when a start is due, else 1
 #   agent-nightly.sh --release-ok       exit 0 only when the last nightly is green on the working branch tip (or its parent when the tip only bumps plugin.json)
-#   agent-nightly.sh --failures         one row per failing test of the last red run: test | merge | task | requirement
+#   agent-nightly.sh --failures         one row per failing test of the last red run: test | merge | task | requirement | label
+#   agent-nightly.sh --outdated "<failed entry>" --cite "<commit sha | requirements/<file>.md:<line>>" --todo <task>
+#                                       label a failed entry of the last red run "test out of date" (a note never; the cite must resolve; the todo must be open);
+#                                       --release-ok is ok on a red run when every failed entry has a label
 #   agent-nightly.sh --machines         the reachable paired machines, one name per line; a paired one that did not answer: one
 #                                       line starting NIGHTLY: after the names
 #   agent-nightly.sh --where            where the full run goes now: local | remote | refused (full_run_where, setting "Full run machine")
