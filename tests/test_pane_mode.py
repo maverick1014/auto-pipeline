@@ -172,7 +172,9 @@ class GuardRecordsMode(ScriptCase):
         self.repo.set_conf("permission_mode", "bypassPermissions")
         self.guard(mode="auto", sid="e2e-1")
         r = self.repo.run("agent-settings.sh", "pane-mode", env={"CLAUDE_CODE_SESSION_ID": "e2e-1"})
-        self.assertEqual(r.stdout.strip(), "auto")
+        self.assertEqual(r.stdout.strip(), "bypassPermissions")    # relay-verify 6: the recorded mode no longer caps
+        with open(os.path.join(self.repo.path(".git"), "agent_mode_e2e-1")) as fh:
+            self.assertEqual(fh.read().strip(), "auto")             # the recording stays
 
 
 def _git(*args, cwd=None):
