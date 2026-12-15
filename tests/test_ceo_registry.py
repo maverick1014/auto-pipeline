@@ -373,6 +373,18 @@ class TestOnlyTheHookAssigns(CeoCase):
                 self.assertIn(self.NOT_HOOK, r.stdout + r.stderr)
                 self.assertNoRegistry()
 
+    def test_the_private_waiter_cannot_be_started_by_hand(self):
+        rec = real("assign-ceo", ago(0.1), "P-9")
+        self.session([rec])
+        payload = {"sid": SID, "cwd": self.sender, "command": "assign", "prompt_id": "P-9", "pid": int(self.pid)}
+        for verb in ("_wait", "_other"):
+            with self.subTest(verb):
+                r = self.repo.run(SCRIPT_CEO, verb, cwd=self.sender,
+                                  env=self.env({"AGENT_CEO_PAYLOAD": json.dumps(payload), "AGENT_CEO_WAIT_SECS": "1"}))
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                time.sleep(1.5)
+                self.assertNoRegistry()
+
     def test_another_prompt_is_silent(self):
         self.session([slash("/auto-pipeline:assign-ceo", ago(2))])
         for prompt in ("hello", "please run /auto-pipeline:assign-ceo for me", ""):
@@ -509,7 +521,9 @@ if ProtectedCase is not None:
         def test_agents_never_run_the_assign_paths(self):
             for cmd in ('"$P"/bin/agent-ceo.sh assign', "bin/agent-ceo.sh unassign",
                         "echo '{}' | ./bin/agent-ceo.sh hook", "CLAUDE_CODE_SESSION_ID=x agent-ceo.sh assign",
-                        "python3 bin/agent_ceo_registry.py assign",
+                        "python3 bin/agent_ceo_registry.py assign", "bin/agent-ceo.sh _wait",
+                        "AGENT_CEO_PAYLOAD='{}' agent-ceo.sh _wait", "env X=1 bin/agent-ceo.sh _wait",
+                        "bash -c 'bin/agent-ceo.sh _wait'",
                         'python3 -c "import agent_ceo_registry as r; r.write_registry({})"'):
                 with self.subTest(cmd=cmd):
                     self.assertBlocked(self.bash(cmd))
