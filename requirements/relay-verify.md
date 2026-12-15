@@ -19,3 +19,15 @@ F. Failed verify: the receiver sends the CEO one line (reason + pointer); the CE
 
 ## Checks
 Failing tests first. PR REVIEW + CORE REVIEW by a launched reviewer walk (gate change). E changes who can approve: OWNER SIGN. Own release round 0.68.0; publish words from the owner separately.
+
+## E examples (EXAMPLES TEST; a permission rule: they wait for the owner's yes before code)
+Proposed by the relay-verify task manager, 2026-12-15. Defaults the owner may change are marked (default).
+- E1 grant: he types a grant in the CEO chat in his own words (no fixed sentence). The CEO stores it: `agent-file.sh grant add --repos "<abs repo>[,<abs repo>]" --action "plugin publish"|"merge working" --owner-quote "<his words>" --pointer "<file>#<id>"`, verified like his words (A). It gets an id (g1, g2, ...) and lives in the CEO repo's git dir (default). No end date until he revokes (default).
+- E2 use: the CEO approves inside a grant and relays it; the receiving manager runs the approval command with `--grant g1 --relayed-from <CEO repo> --means "<the action>"` in place of --owner-quote. It passes only when g1 exists, is not revoked, names this repo and this action. The stored record and the gate's OWNER WORDS line say "approved by grant g1 (his words "...", typed <minute>)".
+- E3 another repo: g1 names only auto-pipeline; used in trip-shiyawase -> refused "grant g1 does not cover <repo>".
+- E4 another action: g1 is "merge working"; used with agent-promote.sh -> refused "grant g1 does not cover plugin publish".
+- E5 never covered, refused at `grant add` and at use, whatever his grant words say: a production publish of a product (agent-promote.sh in a repo that is not a Claude Code plugin, i.e. no .claude-plugin/plugin.json), a block left out (todo checks --remove, --skip-full-run-quote), OWNER SIGN, DATA CHECK or DB CHECK on a data change, any delete, money. Refusal text: "a grant never covers <what>; his own words are needed".
+- E6 "plugin publish" = agent-promote.sh in a repo with .claude-plugin/plugin.json; "merge working" = the merge into the working branch of a task that waits for his review.
+- E7 revoke: he types it in the CEO chat; the CEO runs `agent-file.sh grant revoke g1 --owner-quote "<his words>" --pointer "<file>#<id>"`. A later use is refused "grant g1 revoked <minute>". Only his verified words add or revoke a grant.
+- E8 log: every use writes one line in the CEO repo, `GRANT USE g1 · <repo> · <action> · <means> · <minute>`; `agent-file.sh ceo grants` lists grants and today's uses for the daily digest.
+- E9 who: a grant is used only through a relay from the CEO repo (--relayed-from must be the repo that holds the grant); a use without it is refused. The decider floor still holds for the CEO's order.
