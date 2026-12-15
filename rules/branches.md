@@ -17,6 +17,12 @@ R8 (branches, the net, release)
 - The repo fact `nightly_auto` (agent_repo.conf): `on` (default) or `off` (no automatic nightly; `--start` and `--release-ok` unchanged)
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
 - A release also takes a green re-run on the tip (after a sync of production: see the sync line below)
+- A red full run whose failures are all "test out of date" (each cited) does not block the release (owner 2026-12-15); a note or an unlabeled entry still blocks
+- Only a failed test (one that maps to a test file) can be labeled, never a note or a "not run" row
+- Label each: `agent-nightly.sh --outdated "<entry>" --cite "<sha | requirements/<file>.md:<line>>" --todo <task>`; todo add a small fix task first, it runs after the merge
+- Then `--release-ok` is ok and names each entry with its todo; `--failures` shows the label
+- A "real break" blocks: fixer task, then the full run (`--rerun` when only tests and documents changed)
+- His verified words can skip the full run once, for that one commit (his words must be a prompt of their own): `agent-promote.sh ... --skip-full-run-quote "<his words>"` (printed as `OWNER WORDS skip full run`)
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
 - The connected machine is the person's setting "Load: Full run machine" (an Orca environment name); it is never written into a repo file
@@ -45,6 +51,7 @@ R8 (branches, the net, release)
 - A red full run whose fix changed only test files and documents: `agent-nightly.sh --rerun` (failed + changed + guard + doc-reading tests); green counts for the publish; any code change needs the full run
 - `full_cmd` prints `FAIL: <repo-relative test file> [text]` per failing file (a re-run needs it); repo fact `related_not_run` = the text `related_cmd` prints for a file it did not run (re-run red)
 - A step that fails without naming files prints `FAIL: <step> exit <n>` (no file: full run); repo facts `rerun_cmd` (default related_cmd) and `scan_marks` (tests that scan the tree join the re-run)
+- Repo fact `rerun_skip=<glob>,<glob>`: matching files the re-run adds are dropped (a failed or changed one that matches refuses)
 - The new fixer agent gets the test, the merge and that task's requirement, and labels each failure
 - "test out of date": update it, cite the requirement line or commit that changed the behaviour on purpose; "real break": fix the code
 - No check is deleted without a twin; the fixer's report is a table of these labels: test | merge | task | label | cite or fix

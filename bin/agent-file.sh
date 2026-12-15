@@ -76,6 +76,8 @@
 #   agent-file.sh park list                                   -> the PARKED lines, numbered
 #   agent-file.sh park rm <n>                                 -> remove the n-th PARKED line
 #   agent-file.sh park rm --id <id>                           -> remove the PARKED line with that id (the id `questions` gives)
+#   agent-file.sh owner-todo list                             -> the open OWNER TODO lines, numbered
+#   agent-file.sh owner-todo done <n|text> ["<result>"]       -> close one: OWNER TODO DONE <date time>: .. | result: <result>
 #   agent-file.sh questions [--self] [--json]                 -> every question that waits on the owner (/auto-pipeline:question)
 #   agent-file.sh questions [--self] --page <file>            -> write the answer page, its map, and the "QUESTIONS PAGE:" line
 #   agent-file.sh questions --url <url>                       -> set the published url on the "QUESTIONS PAGE:" line
@@ -101,6 +103,9 @@
 # todo done: work over 480m (estimate_suspect_work_min) and wait 0: one stderr line, the line still moves, exit 0:
 #   todo done: warning: <name> work <m>m with no wait recorded; a wait not recorded? fix: agent-file.sh backfill <name> --wait <m> --force
 # todo done also closes the queue wait of every open line whose " | after <name>" field is that task, drops the after field, and prints "released: <line name>" per line.
+# todo done: every FOLLOW-UP line of requirements/*.md gated on the closed task (form "FOLLOW-UP: <task> after <gating task>") whose task has no todo line
+#   (open or completed) prints one stdout line: "WARNING follow-up <name> (after <task>, requirements/<file>:<line>) has no todo line: todo add it and queue it". Exit code unchanged.
+#   agent-file.sh todo followups   -> the same line for every follow-up with no todo line, or "no unqueued follow-ups"; exit 0
 # todo done: every option is optional; a number is a whole number, 0 or more. "<result>" is not stored.
 #   work = agent minutes, MEASURED: minutes(started, now) - max(0, W - n) (n = the " after <n>m waited" of the started field), else
 #   clock - W when the line has an opened time; W = closed waits + the open wait up to now (--wait <m> given: the larger). Never below 0.
@@ -316,7 +321,7 @@ gi_has() {
   return 1
 }
 kept_readonly() {   # a command that never writes one of the five agent files
-  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|helper-task:*|board:*|park:*|worker:*|questions:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
+  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
   return 1
 }
 kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
@@ -374,7 +379,7 @@ kept_end() {     # a run that ended 0 copies each of the five files it changed t
   return 0
 }
 kept_start "$@"
-case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|worker:*|questions:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
+case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
 
 # the files in git (agent_share.py): a snapshot before and after, one commit on the data branch when a run changed them.
 # Bash only (no python start when nothing changed): the facts are read from agent_repo.conf with grep and sed.
@@ -1919,6 +1924,16 @@ released_after() {
   done <<< "$list"
 }
 
+# followup_run done <task> | list: agent_followup.py, started only when $ROOT/requirements/ holds a .md file (no process otherwise);
+# done: never an error; list: one line "no unqueued follow-ups" when there is none
+followup_run() {
+  local f have=
+  for f in "$ROOT"/requirements/*.md; do [ -e "$f" ] && have=1; break; done
+  if [ -z "$have" ]; then [ "$1" != list ] || echo "no unqueued follow-ups"; return 0; fi
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 "$AF_DIR/agent_followup.py" "$ROOT" "$@" 2>/dev/null || true
+}
+
 case "${1:-}:${2:-}" in
   helper-task:*)
     [ $# -ge 2 ] || usage
@@ -2081,6 +2096,7 @@ case "${1:-}:${2:-}" in
     fi
     echo "todo done: $name"
     if [ -n "$tail_mark" ]; then released_list "$tail_names"; else released_after "$name"; fi
+    followup_run done "$name"   # follow-up-todo: unqueued FOLLOW-UP lines gated on this task
     batch_done "$line" "$name"
     [ -n "$counted" ] || echo "files and lines: not counted (no --merge or --range)"
     echo "TIME DATA: $(time_data) of $TIME_DATA_GOAL"
@@ -2090,6 +2106,8 @@ case "${1:-}:${2:-}" in
     elif command -v python3 >/dev/null 2>&1; then python3 "$AF_DIR/agent_state.py" "$PROJECT_ROOT" "$STATE_DIR" "$NOW" trim --auto || true; fi
     est_after_done || true
     sweep_after_last_task;;
+  todo:followups)
+    followup_run list;;
   todo:wait)
     shift 2; todo_wait "$@";;
   todo:where)
@@ -2134,6 +2152,9 @@ case "${1:-}:${2:-}" in
     shift 2; todo_beat "$@";;
   park:*)
     shift; park_run "$@";;
+  owner-todo:*)
+    shift; command -v python3 >/dev/null 2>&1 || refuse "owner-todo: python3 is needed and was not found"
+    state_py owner-todo "$@";;
   worker:*)
     shift; worker_run "$@";;
   board:*)

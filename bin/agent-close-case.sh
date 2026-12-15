@@ -54,7 +54,7 @@ plugin_now() {
 }
 
 # `agent-close-case.sh --release-line`: no hook, one line for the human to type to
-# make this session stop being main manager (skill close-case, part B step 8). The
+# make this session stop being main manager (skill close-case, part B step 9). The
 # path is the plugin installed now, never an older running one.
 if [ "${1:-}" = "--release-line" ]; then
   printf '! %s/bin/agent-start.sh --release\n' "$(plugin_now "$PLUGIN_ROOT")"
