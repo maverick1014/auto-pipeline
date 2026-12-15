@@ -10,6 +10,7 @@ AGENT_FAKE_RAM_TOTAL_MB, AGENT_FAKE_CPU, AGENT_FAKE_CORES, AGENT_FAKE_HOST, AGEN
 
 import base64
 import datetime
+import fnmatch
 import fcntl
 import hashlib
 import json
@@ -2082,6 +2083,8 @@ def do_run(cwd, rerun=False):
             print("NIGHTLY: full run needed: " + why)
             return 1
         cmd, extra = got["cmd"], got["extra"]
+        if got.get("skipped"):
+            print(got["skipped"])
         job = {"key": "rerun", "extra": extra, "skip_text": got["not_run"],
                "judge": lambda lines: not_run_entries(lines, got["not_run"], got["tests"]),
                "judge_remote": lambda lines: not_run_entries(lines, got["not_run"], got["tests"], matched=True)}
@@ -2542,6 +2545,11 @@ def rerun_plan(root, rec, tip):
             return None, "%s is a test config file (test_config)" % rel
         if rel not in failed_files:
             failed_files.append(rel)
+    # repo fact rerun_skip=<glob>,<glob>: files the planner ADDS that match are dropped; a failed or changed one must run
+    skip_globs = [g.strip() for v in conf_lines(body, "rerun_skip") for g in v.split(",") if g.strip()]
+    for rel in failed_files + changed:
+        if any(fnmatch.fnmatchcase(rel, g) for g in skip_globs):
+            return None, "%s matches rerun_skip but must run" % rel
     # planned files: failed, changed, guard tests, test files that name a changed test file
     planned = set(failed_files) | set(changed)
     for hit in readers:                         # a test that reads a changed document
@@ -2568,6 +2576,9 @@ def rerun_plan(root, rec, tip):
                     return None, "%s is a test config file (test_config)" % hit
                 planned.add(hit)
     planned = sorted(planned)
+    skipped = [f for f in planned if any(fnmatch.fnmatchcase(f, g) for g in skip_globs)]
+    if skipped:
+        planned = [f for f in planned if f not in skipped]
     # 4. a file named in all_skip_ok skips its tests when named
     skips = skip_names(body)
     for path in planned:
@@ -2587,7 +2598,8 @@ def rerun_plan(root, rec, tip):
     extra = {"kind": "rerun", "base": base, "base_failed": base_failed, "base_finished": base_finished, "tests": planned,
              "why": "%s since the red full run on %s: %s" % (what, base[:7], shown)}
     return {"base": base, "tests": planned, "cmd": fill(related, planned, quote=True), "extra": extra,
-            "not_run": ((conf_lines(body, "related_not_run") or [""])[-1])}, ""
+            "not_run": ((conf_lines(body, "related_not_run") or [""])[-1]),
+            "skipped": ("rerun: skipped by rerun_skip: %d files (%s)" % (len(skipped), ", ".join(skipped[:3]))) if skipped else ""}, ""
 
 
 def rerun_start(cwd, wait):
@@ -2612,6 +2624,8 @@ def rerun_start(cwd, wait):
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     if mode == "local" and line:
         print(line)
+    if got.get("skipped"):
+        print(got["skipped"])
     print("NIGHTLY: re-run of %d test files started in the background" % len(got["tests"]))
     return 0
 

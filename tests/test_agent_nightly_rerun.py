@@ -631,7 +631,64 @@ class DocsMixin:
         self.refused("docs/cfg.md")
 
 
-class TestRerunLocal(DocsMixin, ReviewOneMixin, RerunMixin, NetCase):
+class RerunSkipMixin:
+    """rerun_skip: files the planner adds that match the globs are dropped; a failed or changed file never is."""
+
+    E2E = "tests/x.e2e-spec.ts"
+    NAMES = "// reads tests/test_a.py\n"
+
+    def skipped_line(self, out):
+        return [l for l in out.splitlines() if l.startswith("rerun: skipped by rerun_skip: ")]
+
+    def test_s1_a_matching_added_file_is_dropped_and_one_line_says_so(self):
+        self.prepare(rerun_skip="*.e2e-spec.ts")
+        self.red_full({self.E2E: self.NAMES})
+        self.fix()
+        r = self.nightly("--rerun", "--wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.skipped_line(r.stdout), ["rerun: skipped by rerun_skip: 1 files (%s)" % self.E2E], r.stdout)
+        self.assertEqual(self.status_file()["tests"], ["tests/test_a.py"])
+        self.assertEqual(self.ran(), ["tests/test_a.py"])
+
+    def test_s2_without_the_fact_the_file_stays_in_the_plan(self):
+        self.prepare()
+        self.red_full({self.E2E: self.NAMES})
+        self.fix()
+        r = self.nightly("--rerun", "--wait")
+        self.assertEqual(self.skipped_line(r.stdout), [], r.stdout)
+        self.assertEqual(self.status_file()["tests"], ["tests/test_a.py", self.E2E])
+
+    def test_s3_the_failed_file_matching_is_refused(self):
+        self.prepare(rerun_skip="tests/test_a.py")
+        self.red_full()
+        self.fix()
+        self.refused("tests/test_a.py matches rerun_skip but must run")
+
+    def test_s4_a_changed_test_file_matching_is_refused(self):
+        self.prepare(rerun_skip="tests/test_b.py")
+        self.red_full({"tests/test_b.py": "x = 1\n"})
+        self.fix({"tests/test_b.py": "x = 2\n"})
+        self.refused("tests/test_b.py matches rerun_skip but must run")
+
+    def test_s5_two_globs_with_spaces_both_work(self):
+        self.prepare(rerun_skip="*.e2e-spec.ts, tests/test_g*.py")
+        self.red_full({self.E2E: self.NAMES, "tests/test_guard.py": "# reads test_a\n"})
+        self.fix()
+        r = self.nightly("--rerun", "--wait")
+        self.assertEqual(self.skipped_line(r.stdout),
+                         ["rerun: skipped by rerun_skip: 2 files (tests/test_guard.py, %s)" % self.E2E], r.stdout)
+        self.assertEqual(self.status_file()["tests"], ["tests/test_a.py"])
+
+    def test_s6_a_glob_matching_nothing_leaves_the_plan_and_prints_no_line(self):
+        self.prepare(rerun_skip="*.nothing")
+        self.red_full({self.E2E: self.NAMES})
+        self.fix()
+        r = self.nightly("--rerun", "--wait")
+        self.assertEqual(self.skipped_line(r.stdout), [], r.stdout)
+        self.assertEqual(self.status_file()["tests"], ["tests/test_a.py", self.E2E])
+
+
+class TestRerunLocal(RerunSkipMixin, DocsMixin, ReviewOneMixin, RerunMixin, NetCase):
     """The re-run on this machine (no connected machine named)."""
 
     def setUp(self):

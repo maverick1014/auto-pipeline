@@ -45,6 +45,7 @@ R8 (branches, the net, release)
 - A red full run whose fix changed only test files and documents: `agent-nightly.sh --rerun` (failed + changed + guard + doc-reading tests); green counts for the publish; any code change needs the full run
 - `full_cmd` prints `FAIL: <repo-relative test file> [text]` per failing file (a re-run needs it); repo fact `related_not_run` = the text `related_cmd` prints for a file it did not run (re-run red)
 - A step that fails without naming files prints `FAIL: <step> exit <n>` (no file: full run); repo facts `rerun_cmd` (default related_cmd) and `scan_marks` (tests that scan the tree join the re-run)
+- Repo fact `rerun_skip=<glob>,<glob>`: matching files the re-run adds are dropped (a failed or changed one that matches refuses)
 - The new fixer agent gets the test, the merge and that task's requirement, and labels each failure
 - "test out of date": update it, cite the requirement line or commit that changed the behaviour on purpose; "real break": fix the code
 - No check is deleted without a twin; the fixer's report is a table of these labels: test | merge | task | label | cite or fix
