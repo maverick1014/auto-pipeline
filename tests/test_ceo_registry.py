@@ -261,6 +261,54 @@ class TestRealRecordAndTiming(CeoCase):
         self.assertTrue(self.wait_for(lambda: "refused" in self.log() or "timeout" in self.log()), self.log())
         self.assertNoRegistry()
 
+    def test_show_prints_the_last_attempt_under_a_live_ceo_too(self):
+        self.session([real("assign-ceo", ago(5), "P-a")])
+        self.assertEqual(self.hook_pid("assign", "P-a").returncode, 0)
+        self.session([owner("older", ago(5))], sid="s-two")
+        self.assertEqual(self.hook_pid("assign", "P-x", wait="1", sid="s-two").returncode, 0)
+        self.assertTrue(self.wait_for(lambda: "timeout" in self.log(), 6), self.log())
+        out = self.show().stdout.strip().splitlines()
+        self.assertTrue(out[0].startswith("CEO: %s" % self.sender), out)
+        self.assertTrue(out[-1].startswith("last attempt: "), out)
+        self.assertIn("timeout", out[-1])
+
+    def test_an_error_in_the_waiter_is_logged(self):
+        path = self.session([owner("older", ago(5))])
+        os.makedirs(self.reg)                      # ceo.json is a folder: the registry write fails
+        r = self.hook_pid("assign", "P-6", wait="10")
+        self.assertIn("checking your typed command", r.stdout)
+        append(path, real("assign-ceo", ago(0), "P-6"))
+        self.assertTrue(self.wait_for(lambda: "assign-ceo: failed:" in self.log()), self.log())
+
+    def test_the_waiting_line_is_logged_at_once(self):
+        self.session([owner("older", ago(5))])
+        self.hook_pid("assign", "P-12345678abc", wait="3")
+        self.assertIn("assign-ceo: waiting for the typed record (prompt_id P-123456)", self.log())
+        out = self.show().stdout.strip().splitlines()
+        self.assertIn("waiting", out[-1])
+
+    def test_a_non_typed_record_with_the_prompt_id_does_not_end_the_wait(self):
+        path = self.session([owner("older", ago(5))])
+        r = self.hook_pid("assign", "P-7", wait="10")
+        self.assertIn("checking your typed command", r.stdout)
+        expansion = real("assign-ceo", ago(0), "P-7", isMeta=True, message={
+            "role": "user", "content": [{"type": "text", "text": "Base directory for this skill: x"}]})
+        append(path, expansion)
+        time.sleep(1)
+        self.assertNotIn("refused", self.log())
+        rec = real("assign-ceo", ago(0), "P-7")
+        append(path, rec)
+        self.assertTrue(self.wait_for(lambda: os.path.exists(self.reg)), self.log())
+        self.assertEqual(self.registry()["typed"], rec["uuid"])
+
+    def test_a_non_typed_record_only_ends_in_a_timeout_with_its_reason(self):
+        path = self.session([owner("older", ago(5))])
+        self.hook_pid("assign", "P-8", wait="2")
+        append(path, real("assign-ceo", ago(0), "P-8", isMeta=True))
+        self.assertTrue(self.wait_for(lambda: "timeout" in self.log(), 8), self.log())
+        self.assertIn("not a typed command", self.log())
+        self.assertNoRegistry()
+
 
 class TestAssign(CeoCase):
 

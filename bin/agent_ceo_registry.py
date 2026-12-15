@@ -224,10 +224,10 @@ def typed_by_owner(command, sid):
 
 
 def by_prompt_id(command, sid, prompt_id):
-    """("ok", uuid) | ("bad", reason) | ("none", ""): the record whose promptId is PROMPT_ID in session SID."""
+    """("ok", uuid) | ("bad", reason) | ("soft", reason) | ("none", ""): the record whose promptId is PROMPT_ID in session SID."""
     if not sid or not SAFE.fullmatch(sid):
         return "none", ""
-    reason, now = "", now_epoch()
+    reason, soft, now = "", "", now_epoch()
     for home in config_homes():
         for path in glob.glob(os.path.join(glob.escape(home), "projects", "*", sid + ".jsonl")):
             try:
@@ -248,7 +248,7 @@ def by_prompt_id(command, sid, prompt_id):
                     name = typed_command(obj, has_result, text)
                     epoch = parse_ts(obj.get("timestamp") or "")
                     if name is None:
-                        reason = reason or "the record with this promptId is not a typed command"
+                        soft = "the record with this promptId is not a typed command"
                     elif name != PREFIX + command:
                         reason = "the typed command is %s, not %s%s" % (name, PREFIX, command)
                     elif agent_typed(cut_pasted(text)):
@@ -258,11 +258,14 @@ def by_prompt_id(command, sid, prompt_id):
                     else:
                         uuid = obj.get("uuid")
                         return "ok", (uuid if isinstance(uuid, str) and uuid else "")
-    return ("bad", reason) if reason else ("none", "")
+    if reason:
+        return "bad", reason
+    return ("soft", soft) if soft else ("none", "")
 
 
 def locate(command, sid, prompt_id):
-    """("ok", typed uuid) | ("bad", reason) | ("none", "") for the typed command of this hook call."""
+    """("ok", typed uuid) | ("bad", reason) | ("soft", reason: not a typed command, the waiter keeps waiting) |
+    ("none", "") for the typed command of this hook call."""
     if prompt_id:
         return by_prompt_id(command, sid, prompt_id)
     typed = typed_by_owner(command, sid)
@@ -349,18 +352,23 @@ def unassign(out=True):
     return 0
 
 
+def last_attempt():
+    last = last_log_line()
+    if last:
+        print("last attempt: " + last)
+
+
 def show():
     d = read_registry()
     if not d:
         print("no CEO registered")
-        last = last_log_line()
-        if last:
-            print("last attempt: " + last)
+        last_attempt()
         return 0
     pid = d.get("pid")
     alive = isinstance(pid, int) and bool(d.get("pid_start")) and lstart(pid) == d.get("pid_start")
     print("CEO: %s · session %s · pid %s %s · assigned %s"
           % (d.get("repo"), d.get("session"), pid, "live" if alive else "gone", d.get("assigned")))
+    last_attempt()
     return 0
 
 
@@ -393,7 +401,7 @@ def hook():
     status, val = locate(command + "-ceo", sid, pid_id)
     if status == "ok":
         return act(command, sid, cwd, val, session_pid())
-    if status == "bad" or not pid_id:
+    if status in ("bad", "soft") or not pid_id:
         return refuse(command, val)
     pid = session_pid()          # the parent walk breaks once the waiter is detached: take it now
     if command == "assign" and not pid:
@@ -407,6 +415,7 @@ def hook():
         log("%s-ceo: refused: cannot start the waiter (%s)" % (command, exc))
         print("%s-ceo: cannot start the waiter" % command)
         return 1
+    log("%s-ceo: waiting for the typed record (prompt_id %s)" % (command, pid_id[:8]))
     print(CHECKING % command)
     return 0
 
@@ -429,16 +438,23 @@ def waiter():
         log("ceo waiter: refused: no valid payload")
         return 1
     end = time.monotonic() + wait_secs()
-    while True:
-        status, val = locate(command + "-ceo", sid, pid_id)
-        if status == "ok":
-            return act(command, sid, cwd, val, pid if isinstance(pid, int) else None, out=False)
-        if status == "bad":
-            return refuse(command, val, out=False)
-        if time.monotonic() >= end:
-            log("%s-ceo: timeout: the typed command never reached the transcript" % command)
-            return 1
-        time.sleep(0.2)
+    soft = "the typed command never reached the transcript"
+    try:
+        while True:
+            status, val = locate(command + "-ceo", sid, pid_id)
+            if status == "ok":
+                return act(command, sid, cwd, val, pid if isinstance(pid, int) else None, out=False)
+            if status == "bad":
+                return refuse(command, val, out=False)
+            if status == "soft":
+                soft = val
+            if time.monotonic() >= end:
+                log("%s-ceo: timeout: %s" % (command, soft))
+                return 1
+            time.sleep(0.2)
+    except Exception as exc:
+        log("%s-ceo: failed: %s" % (command, exc))
+        return 1
 
 
 def main(argv):
