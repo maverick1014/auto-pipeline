@@ -4402,3 +4402,19 @@ class TestNeverOtherAccounts(unittest.TestCase):
     def test_ui_rule_points_a_live_site_check_at_it(self):
         self.assertIn("- On a live site, never use or log into another person's or company's account "
                       "without the owner's permission (PRINCIPLES.md Never)", read("rules", "ui.md"))
+
+
+class TestHandbackIsTheReport(unittest.TestCase):
+    """handback-report: a subagent once ended with the hand-back "placeholder"; every agent file says it must be the report."""
+
+    LINE = "Your final message (the hand-back) is the full report itself, never a placeholder or a pointer to it."
+    EXEMPT = ("interior-designer.md",)   # a chat with the owner, no hand-back
+
+    def test_every_agent_file_has_the_line(self):
+        names = sorted(n for n in os.listdir(os.path.join(ROOT, "agents")) if n.endswith(".md"))
+        self.assertGreaterEqual(len(names), 9)
+        for name in names:
+            if name in self.EXEMPT:
+                continue
+            with self.subTest(agent=name):
+                self.assertIn(self.LINE, read("agents", name))

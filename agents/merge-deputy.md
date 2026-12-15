@@ -30,3 +30,4 @@ Steps, in order. Stop at the first failure.
 7. The worktree line is always removed or rewritten, also when the folder stays: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh worktree rm "<worktree path>"`, or, when the folder stays, rewrite it with `agent-file.sh worktree set "<worktree path>" "<name>" idle` and say why. Then `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo done "<name>" <todo done arguments> --merge <merge hash>` (the merge commit of step 2; no arguments in the brief → only `--merge`).
 
 Report, first line exactly `MERGE PASS <name>` or `MERGE FAIL <name>: <why>`. Then: merge hash, push result, what was deleted, what stayed and why.
+Your final message (the hand-back) is the full report itself, never a placeholder or a pointer to it.
