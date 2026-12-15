@@ -2993,3 +2993,62 @@ class TestChecksPull(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@only_own
+class TestRelayPointer(ApprovalCase):
+    """requirements/relay-verify.md A: the approval commands take the relay line's --pointer "<transcript>#<id>"
+    and pass it to verify in place of --time; the stored record keeps it."""
+
+    def setUp(self):
+        super().setUp()
+        self.sender = sender_repo(self.repo.base)
+        self.ptr = "/home/x/.claude/projects/-sender/s1.jsonl#u-42"
+
+    def arg(self, args, name):
+        return args[args.index(name) + 1] if name in args else None
+
+    def assertPointerCall(self):
+        args = self.calls()[-1]
+        self.assertEqual(self.arg(args, "--pointer"), self.ptr)
+        self.assertNotIn("--time", args)
+        self.assertEqual(self.arg(args, "--repo"), self.sender)
+
+    def test_todo_add_passes_the_pointer_and_stores_it(self):
+        r = self.add_p("--owner-quote", "merge the export fix to main after done", "--means", "publish p to production",
+                       "--relayed-from", self.sender, "--pointer", self.ptr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertPointerCall()
+        self.assertEqual(self.words()["p"]["publish"]["pointer"], self.ptr)
+
+    def test_todo_target_checks_and_owner_sign_take_it(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "the footer one can go live", "--means",
+                "publish t to production", "--relayed-from", self.sender, "--pointer", self.ptr)
+        self.assertPointerCall()
+        self.ok("todo", "checks", "t", "UI CHECK,OWNER SIGN")
+        self.ok("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", "skip the ui check for t please",
+                "--means", "leave out UI CHECK for t", "--relayed-from", self.sender, "--pointer", self.ptr)
+        self.assertPointerCall()
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes, the new roles are fine",
+                "--means", "sign the new roles of t", "--relayed-from", self.sender, "--pointer", self.ptr)
+        self.assertPointerCall()
+
+    def test_bad_uses_are_refused(self):
+        for extra in (("--owner-quote", "merge the export fix to main", "--means", "publish p", "--relayed-from",
+                       self.sender, "--pointer", self.ptr, "--time", "2026-11-26 08:40"),         # one of pointer, time
+                      ("--owner-quote", "merge the export fix to main", "--means", "publish p", "--relayed-from",
+                       self.sender, "--pointer", "relative/s1.jsonl#u-1"),                       # not absolute
+                      ("--owner-quote", "merge the export fix to main", "--means", "publish p", "--relayed-from",
+                       self.sender, "--pointer", "/a/s1.jsonl"),                                 # no id
+                      ("--means", "publish p", "--relayed-from", self.sender, "--pointer", self.ptr)):  # no quote
+            with self.subTest(extra=extra):
+                n = len(self.calls())
+                r = self.add_p(*extra)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertNotIn("p | ", self.todo())
+                self.assertEqual(len(self.calls()), n, "refused before verify runs")
+
+    def test_without_a_pointer_the_old_call_is_unchanged(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", "the footer one can go live", "--means",
+                "publish t to production", "--relayed-from", self.sender)
+        self.assertNotIn("--pointer", self.calls()[-1])

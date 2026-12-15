@@ -719,7 +719,8 @@ class TestLine(OwnerOrderCase):
 
     def test_e3_three_lines(self):
         dt = ago(30)
-        self.write([owner(LONG, dt)])
+        rec = owner(LONG, dt)
+        path = self.write([rec])
         r = self.line(env={"ANTHROPIC_MODEL": "opus", "CLAUDE_CODE_EFFORT_LEVEL": "xhigh"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         lines = self.out_lines(r)
@@ -730,7 +731,7 @@ class TestLine(OwnerOrderCase):
         self.assertTrue(lines[2].startswith("check: "), lines[2])
         self.assertEqual(shlex.split(lines[2][len("check: "):]),
                          ["agent-owner-order.sh", "verify", "--repo", self.sender, "--machine", HOST,
-                          "--time", minute(dt), "--quote", QUOTE])
+                          "--pointer", "%s#%s" % (path, rec["uuid"]), "--quote", QUOTE])   # relay-verify A
 
     def test_e3_quote_line_is_the_normalised_quote(self):
         dt = ago(30)
@@ -1085,7 +1086,8 @@ class TestLineShortAnswer(OwnerOrderCase):
 
     def test_a9_four_lines_with_the_question(self):
         dt = ago(5)
-        self.write([assistant(QUESTION, ago(6)), owner("1A", dt)])
+        rec = owner("1A", dt)
+        path = self.write([assistant(QUESTION, ago(6)), rec])
         r = self.line("1A", "--question", QUESTION)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         lines = self.out_lines(r)
@@ -1094,7 +1096,7 @@ class TestLineShortAnswer(OwnerOrderCase):
         self.assertEqual(lines[2], 'question: "%s"' % QUESTION)
         self.assertEqual(shlex.split(lines[3][len("check: "):]),
                          ["agent-owner-order.sh", "verify", "--repo", self.sender, "--machine", HOST,
-                          "--time", minute(dt), "--quote", "1A", "--question", QUESTION])
+                          "--pointer", "%s#%s" % (path, rec["uuid"]), "--quote", "1A", "--question", QUESTION])
 
     def test_a9_the_check_line_verifies(self):
         dt = ago(5)

@@ -886,6 +886,24 @@ class TestPublishRecord(PromoteCase):
         self.assertEqual(args[args.index("--repo") + 1], sender)
         self.assertIn("| relayed from %s" % sender, r.stdout)
 
+    def test_relay_pointer_goes_to_verify_in_place_of_time(self):
+        # requirements/relay-verify.md A
+        log = os.path.join(self.repo.base, "verify.log")
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\nprintf '%%s\\n' \"$@\" > %s\n"
+                                   "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n" % log)
+        sys.path.insert(0, HERE)
+        import test_agent_checks as _tcr
+        sender = _tcr.sender_repo(self.repo.base)
+        ptr = "/home/x/.claude/projects/-sender/s1.jsonl#u-42"
+        self.green()
+        r = self.promote("--relayed-from", sender, "--pointer", ptr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(log) as fh:
+            args = fh.read().split("\n")
+        self.assertEqual(args[args.index("--pointer") + 1], ptr)
+        self.assertNotIn("--time", args)
+        self.assertEqual(args[args.index("--repo") + 1], sender)
+
 
 class TestS4GateSaysIt(PromoteCase):
     """FIX ORDER 2 S4: after todo target, a branch that still carries working-branch commits is refused by the gate
