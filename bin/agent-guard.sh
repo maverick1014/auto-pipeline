@@ -70,7 +70,10 @@ if [[ $p =~ $re_wt ]]; then
   fi
 elif [[ $p =~ $re_bash ]] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; then
   if [[ $p =~ $re_cmd ]]; then
-    [[ ${BASH_REMATCH[1]} =~ $re_words ]] || exit 0
+    c=${BASH_REMATCH[1]}
+    n=${c//\\n/}                 # the JSON \n escapes (a backslash-newline), then quotes, backslashes, braces, commas
+    n=${n//[\"\'\\\{\},]/}
+    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || exit 0
   fi
 fi
 shopt -u nocasematch
