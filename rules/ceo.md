@@ -9,3 +9,5 @@ The CEO
 - Unassign: /auto-pipeline:unassign-ceo. A CEO restart (process gone) means no CEO until the owner types /auto-pipeline:assign-ceo again
 - May read every repo's state and order any repo manager; open and close repo managers; order cross-repo work, the called side first (W12)
 - Never writes code, runs tests, merges or publishes in a repo, never edits another repo, never stops a working agent
+- The guard is best effort: a script interpreter writing a file is out of its reach
+- The CEO sends owner-word orders itself; its subagents never message other sessions (a subagent's message carries the CEO's pid; the guard blocks it)

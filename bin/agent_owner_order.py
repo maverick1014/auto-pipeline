@@ -641,18 +641,30 @@ def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=
     return "longer", (n, why), None
 
 
+def local_epoch(text, fmt):
+    try:
+        return time.mktime(time.strptime(text.strip(), fmt))
+    except Exception:
+        return None
+
+
 def ceo_pid(state):
-    """The pid of the live registered CEO, or None. Reads the registry only when its file exists, once per run."""
+    """(pid, earliest epoch) of the live registered CEO, or None. Reads the registry only when its file exists, once
+    per run. A record counts only at or after the CEO process start and at or after the assignment."""
     if not state:
-        pid = None
+        found = None
         if os.path.isfile(os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo.json")):
             try:
                 import agent_ceo_registry
                 live = agent_ceo_registry.live_ceo()
-                pid = live.get("pid") if live else None
+                if live:
+                    started = local_epoch(live.get("pid_start") or "", "%a %b %d %H:%M:%S %Y")
+                    assigned = local_epoch(live.get("assigned") or "", "%Y-%m-%d %H:%M")
+                    if started is not None and assigned is not None:
+                        found = (live.get("pid"), max(started, assigned))
             except Exception:
-                pid = None
-        state.append(pid)
+                found = None
+        state.append(found)
     return state[0]
 
 
@@ -667,7 +679,10 @@ def ceo_body(obj, state):
     if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(body, str):
         return None
     live = ceo_pid(state)
-    return body if live is not None and live == pid else None
+    if live is None or live[0] != pid:
+        return None
+    stamp = parse_ts(obj.get("timestamp") or "")
+    return body if stamp is not None and stamp >= live[1] else None
 
 
 def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
@@ -747,8 +762,6 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                     snip_text = normalise(cbody)
                     if whole and snip_text != quote:
                         kind = "longer"
-                if kind == "owner" and ceo_only:
-                    continue
                 if kind is None:
                     cut = cut_pasted(prompt)
                     cut2 = cut_injected(cut)
@@ -763,6 +776,8 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                         kind = "injected"
                     else:
                         kind = "pasted"
+                if ceo_only and kind != "ceo":
+                    continue
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
                 claim = None
                 if kind == "owner" and whole:

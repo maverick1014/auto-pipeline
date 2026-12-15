@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """The optional CEO: one machine registry (requirements/relay-verify.md 1, 2, 5).
 
-  agent_ceo_registry.py assign|unassign|show     (run through agent-ceo.sh)
+  agent_ceo_registry.py hook|show     (run through agent-ceo.sh; assign / unassign are refused on the command line)
   live_ceo() -> the registry dict when its pid is alive with the same start time, else None.
 
-Registry: $HOME/.auto-pipeline/ceo.json {"repo","session","pid","pid_start","machine","assigned"}.
-assign / unassign only when the newest human prompt of this session is the typed slash command, at most 30 min old.
+Registry: $HOME/.auto-pipeline/ceo.json {"repo","session","pid","pid_start","machine","assigned","typed"}.
+assign / unassign happen only in the UserPromptSubmit hook (the harness runs it in the session the owner typed in, so
+the hook JSON session_id and the parent-walk claude pid belong together), and only when the newest human prompt of that
+session is the typed slash command, at most 30 min old. "typed" is the uuid of that record: one typed command assigns
+one pid.
 """
 import glob
 import json
@@ -99,7 +102,7 @@ def now_epoch():
 
 
 def newest_prompt(path):
-    """(epoch, name or None, agent_typed) of the newest human prompt in one transcript, else None."""
+    """(epoch, name or None, agent_typed, uuid) of the newest human prompt in one transcript, else None."""
     best, caveat = None, False
     try:
         fh = open(path, "r", encoding="utf-8", errors="replace")
@@ -124,15 +127,14 @@ def newest_prompt(path):
             if epoch is None:
                 continue
             cut = cut_pasted(text)
-            best = (epoch, command_name(text) if typed_cmd else None, agent_typed(cut))
+            best = (epoch, command_name(text) if typed_cmd else None, agent_typed(cut), obj.get("uuid"))
     return best
 
 
-def typed_by_owner(command):
-    """True when the newest human prompt of this session is the typed /auto-pipeline:<command>, fresh."""
-    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+def typed_by_owner(command, sid):
+    """The uuid of the newest human prompt of session sid when it is the typed /auto-pipeline:<command>, fresh, else None."""
     if not sid or not SAFE.fullmatch(sid):
-        return False
+        return None
     newest = None
     for home in config_homes():
         for path in glob.glob(os.path.join(glob.escape(home), "projects", "*", sid + ".jsonl")):
@@ -140,10 +142,12 @@ def typed_by_owner(command):
             if cand and (newest is None or cand[0] > newest[0]):
                 newest = cand
     if newest is None:
-        return False
-    epoch, name, agent = newest
+        return None
+    epoch, name, agent, uuid = newest
     now = now_epoch()
-    return (not agent and name == PREFIX + command and epoch <= now + 60 and now - epoch <= MAX_AGE)
+    if not agent and name == PREFIX + command and epoch <= now + 60 and now - epoch <= MAX_AGE:
+        return uuid if isinstance(uuid, str) and uuid else ""
+    return None
 
 
 def git_toplevel(cwd):
@@ -171,19 +175,22 @@ def refuse(command):
     return 1
 
 
-def assign():
-    if not typed_by_owner("assign-ceo"):
+def assign(sid, cwd):
+    typed = typed_by_owner("assign-ceo", sid)
+    if typed is None:
         return refuse("assign")
     pid = session_pid()
     if not pid:
         print("assign-ceo: cannot find this session's claude process")
         return 1
-    sid = os.environ["CLAUDE_CODE_SESSION_ID"]
-    repo = git_toplevel(os.getcwd())
+    repo = git_toplevel(cwd)
     old = read_registry() or {}
+    if typed and old.get("typed") == typed and old.get("pid") != pid:
+        return refuse("assign")
     same = old.get("session") == sid and old.get("repo") == repo
     data = {"repo": repo, "session": sid, "pid": pid, "pid_start": lstart(pid), "machine": machine_name(),
-            "assigned": old.get("assigned") if same and old.get("assigned") else time.strftime("%Y-%m-%d %H:%M")}
+            "assigned": old.get("assigned") if same and old.get("assigned") else time.strftime("%Y-%m-%d %H:%M"),
+            "typed": typed}
     write_registry(data)
     retire_role_fact(repo)
     tail = "%s (session %s, pid %s)" % (repo, sid, pid)
@@ -197,8 +204,8 @@ def assign():
     return 0
 
 
-def unassign():
-    if not typed_by_owner("unassign-ceo"):
+def unassign(sid):
+    if typed_by_owner("unassign-ceo", sid) is None:
         return refuse("unassign")
     old = read_registry()
     if not os.path.exists(registry_path()):
@@ -224,15 +231,38 @@ def show():
     return 0
 
 
+NOT_HOOK = "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook)"
+
+
+def hook():
+    """The UserPromptSubmit hook: stdin is the hook JSON. Any prompt but the two typed commands: silent, exit 0."""
+    try:
+        data = json.loads(sys.stdin.read())
+    except Exception:
+        return 0
+    if not isinstance(data, dict) or not isinstance(data.get("prompt"), str):
+        return 0
+    prompt = data["prompt"].strip()
+    if prompt not in (PREFIX + "assign-ceo", PREFIX + "unassign-ceo"):
+        return 0
+    sid = data.get("session_id")
+    sid = sid if isinstance(sid, str) else ""
+    cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and data.get("cwd") else os.getcwd()
+    if prompt == PREFIX + "assign-ceo":
+        return assign(sid, cwd)
+    return unassign(sid)
+
+
 def main(argv):
     cmd = argv[0] if argv else ""
-    if cmd == "assign":
-        return assign()
-    if cmd == "unassign":
-        return unassign()
+    if cmd == "hook":
+        return hook()
+    if cmd in ("assign", "unassign"):
+        print(NOT_HOOK)
+        return 1
     if cmd == "show":
         return show()
-    sys.stderr.write("usage: agent-ceo.sh assign|unassign|show\n")
+    sys.stderr.write("usage: agent-ceo.sh show (assign and unassign run only from the prompt hook)\n")
     return 2
 
 
