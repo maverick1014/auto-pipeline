@@ -78,14 +78,16 @@ def merge_in_progress(root):
     return run(root, "rev-parse", "-q", "--verify", "MERGE_HEAD")[0] == 0
 
 
-def verify(root, quote, when, question=None, relayed=None, leader=None):
+def verify(root, quote, when, question=None, relayed=None, leader=None, pointer=None):
     """True when verify accepts; the typed minute is kept in verify.typed."""
     verify.typed = ""
     if leader:
         cmd = [os.path.join(HERE, "agent-owner-order.sh"), "verify", "--relayed-by-leader", leader, "--quote", quote]
     else:
         cmd = [os.path.join(HERE, "agent-owner-order.sh"), "verify", "--repo", relayed or root, "--quote", quote]
-    if when:
+    if pointer:
+        cmd += ["--pointer", pointer]
+    elif when:
         cmd += ["--time", when]
     if question:
         cmd += ["--question", question]
@@ -102,8 +104,12 @@ def verify(root, quote, when, question=None, relayed=None, leader=None):
         said = last_line(r.stdout) or last_line(r.stderr)
         out("refused: the owner's words were not verified%s" % (": " + said if said else ""))
         return False
-    m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", (r.stdout or "").split("\n", 1)[0])
-    verify.typed = m.group(1) if m else ""
+    verify.typed = ""
+    for first in ((r.stdout or "") + "\n" + (r.stderr or "")).split("\n"):    # a note line may come before the verified line
+        m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", first)
+        if m:
+            verify.typed = m.group(1)
+            break
     ids = [l[8:].strip() for l in (r.stdout or "").split("\n") if l.startswith("prompt: ")]
     verify.prompt = ids[0] if ids else ""
     canon = [l[11:].strip() for l in (r.stdout or "").split("\n") if l.startswith("canonical: ")]
@@ -337,8 +343,8 @@ def skip_claim(root, skipped, dry, tip):
                                 skipped["quote"], skipped["typed"], SKIP_MEANS, None, dry=dry)   # no question: the key is the prompt alone, whatever the arguments
 
 
-def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None, skip=None):
-    if not verify(root, quote, when, question, relayed, leader):
+def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None, skip=None, pointer=None):
+    if not verify(root, quote, when, question, relayed, leader, pointer):
         return 1
     import agent_checks
     agent_checks.verify_owner.prompt = verify.prompt
@@ -352,7 +358,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
         out("refused: %s" % exc)
         return 1
     rec = {"quote": quote, "means": means, "typed": verify.typed, "question": question, "relayed_from": relayed,
-           "relayed_by_leader": leader}
+           "relayed_by_leader": leader, "pointer": pointer}
     out(words_line("publish " + wb, rec))
     rc, kind = sync(root, wb, prod)
     ref = "refs/remotes/origin/" + prod
@@ -576,13 +582,13 @@ def direct(root, wb, prod, task, branch, results=None):
 
 # ------------------------------------------------------------------ main
 
-USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] [--skip-full-run-quote \"<words>\"] | --task \"<task>\" --branch <branch> "
+USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t> | --pointer \"<transcript file>#<prompt id>\"] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] [--skip-full-run-quote \"<words>\"] | --task \"<task>\" --branch <branch> "
          "[--results <file>] | --sync\n")
 
 
 def parse(argv):
     opts, i = {}, 0
-    names = {"--owner-quote": "quote", "--means": "means", "--question": "question", "--time": "time", "--relayed-from": "relayed", "--relayed-by-leader": "leader", "--skip-full-run-quote": "skip", "--task": "task", "--branch": "branch",
+    names = {"--owner-quote": "quote", "--means": "means", "--question": "question", "--time": "time", "--relayed-from": "relayed", "--relayed-by-leader": "leader", "--pointer": "pointer", "--skip-full-run-quote": "skip", "--task": "task", "--branch": "branch",
              "--results": "results"}
     while i < len(argv):
         a = argv[i]
@@ -604,11 +610,11 @@ def main(argv):
         sys.stderr.write(USAGE)
         return 2
     if "task" in opts and ("quote" in opts or "time" in opts or "means" in opts or "question" in opts or "relayed" in opts
-                              or "leader" in opts or "skip" in opts):
+                              or "leader" in opts or "skip" in opts or "pointer" in opts):
         out("refused: the owner's words come from the task (todo add --target production --owner-quote), "
             "not from promote")
         return 1
-    quote = means = question = relayed = leader = skip = None
+    quote = means = question = relayed = leader = skip = pointer = None
     if "task" not in opts and not opts.get("sync"):
         quote, means = opts["quote"].strip(), (opts.get("means") or "").strip()
         question = opts["question"].strip() if "question" in opts else None
@@ -628,6 +634,15 @@ def main(argv):
             skip = opts["skip"].strip()
             if not skip or "\n" in skip or "\r" in skip or " | " in skip:
                 out("refused: --skip-full-run-quote needs the owner's words, with no line break or \" | \"")
+                return 1
+        if "pointer" in opts:
+            pointer = opts["pointer"].strip()
+            path, sep, rid = pointer.rpartition("#")
+            if (opts.get("time") or "").strip() or "leader" in opts:
+                out("refused: --pointer goes alone: no --time, no --relayed-by-leader")
+                return 1
+            if not sep or not rid.strip() or not os.path.isabs(path) or "\n" in pointer or "\r" in pointer or " | " in pointer:
+                out("refused: --pointer wants \"<absolute transcript file>#<prompt id>\" (got: %s)" % (pointer or "nothing"))
                 return 1
         if "leader" in opts and "relayed" in opts:
             out("refused: --relayed-from and --relayed-by-leader are two sources; give one")
@@ -651,7 +666,7 @@ def main(argv):
             if why:
                 out("refused: " + why)
                 return 1
-    if opts.get("sync") and ("relayed" in opts or "leader" in opts or "skip" in opts):
+    if opts.get("sync") and ("relayed" in opts or "leader" in opts or "skip" in opts or "pointer" in opts):
         sys.stderr.write(USAGE)
         return 2
     cwd = os.getcwd()
@@ -666,7 +681,7 @@ def main(argv):
     if "task" in opts:
         return direct(root, wb, prod, opts["task"], opts["branch"],
                       os.path.abspath(opts["results"]) if opts.get("results") else None)
-    return publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, leader, skip)
+    return publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, leader, skip, pointer)
 
 
 if __name__ == "__main__":

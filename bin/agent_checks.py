@@ -290,7 +290,7 @@ def cmd_norm(a):
     print(", ".join(parse_list(a[0], True)))
 
 
-def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None):
+def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None, pointer=None):
     """Run agent-owner-order.sh verify with the main repo's absolute path; refuse unless it exits 0.
     Returns the typed minute of the prompt (first stdout line `OWNER ORDER verified <file> <date time>`), else ""."""
     if leader:
@@ -298,7 +298,9 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     else:
         cmd = [os.path.join(HERE, "agent-owner-order.sh"), "verify", "--repo",
                repo or os.path.abspath(ctx["root"]), "--quote", quote]
-    if when:
+    if pointer:
+        cmd += ["--pointer", pointer]
+    elif when:
         cmd += ["--time", when]
     if question:
         cmd += ["--question", question]
@@ -321,9 +323,11 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
     verify_owner.canon = canon[0] if canon else ""
     item = [l[6:].strip() for l in out.split("\n") if l.startswith("item: ")]
     verify_owner.item = item[0] if item else ""
-    first = out.split("\n", 1)[0]
-    m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", first)
-    return m.group(1) if m else ""
+    for first in out.split("\n"):       # stderr is merged: a note line may come before the verified line
+        m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", first)
+        if m:
+            return m.group(1)
+    return ""
 
 
 def _block_action(command, block):
@@ -464,6 +468,27 @@ def leader_value(cmd, path, when, relayed_from=None):
     return path
 
 
+def pointer_value(cmd, pointer, when, leader, quote):
+    """--pointer "<absolute transcript file>#<prompt id>" (the relay line's exact pointer, in place of --time).
+    -> the pointer or None. Refused before verify runs: with --time or --relayed-by-leader, a relative path, no id,
+    no --owner-quote."""
+    if pointer is None:
+        return None
+    pointer = pointer.strip()
+    if (when or "").strip():
+        raise Refuse("%s: --pointer and --time are two ways to find the prompt; give one" % cmd)
+    if leader:
+        raise Refuse("%s: --pointer and --relayed-by-leader are two sources; give one" % cmd)
+    path, sep, rid = pointer.rpartition("#")
+    if not sep or not rid.strip() or not os.path.isabs(path):
+        raise Refuse("%s: --pointer wants \"<absolute transcript file>#<prompt id>\" (got: %s)" % (cmd, pointer or "nothing"))
+    if "\n" in pointer or "\r" in pointer or " | " in pointer:
+        raise Refuse("%s: --pointer must not hold a line break or \" | \"" % cmd)
+    if not (quote or "").strip():
+        raise Refuse("%s: --pointer goes with --owner-quote" % cmd)
+    return pointer
+
+
 def relay_repo_refusal(folder):
     """S3: the folder must be a git repo whose main manager lock exists or existed (agent_main.lock or
     agent_main.closed in its git common dir). -> a refusal text or None."""
@@ -480,16 +505,16 @@ def relay_repo_refusal(folder):
             "in its git dir): %s" % folder)
 
 
-def store_words(ctx, task, kind, block, quote, means, question, typed, when, relayed=None, leader=None):
+def store_words(ctx, task, kind, block, quote, means, question, typed, when, relayed=None, leader=None, pointer=None):
     gd = common_dir(ctx["root"])
     if not gd:
         return
     path = os.path.join(gd, "agent_owner_words.json")
     with file_lock(ctx["root"], "agent_owner_words"):
-        _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader)
+        _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader, pointer)
 
 
-def _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader):
+def _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader, pointer=None):
     data = load_json(path)
     ent = data.get(task)
     if not isinstance(ent, dict) or "quote" in ent:     # an old flat record is not kept
@@ -501,6 +526,8 @@ def _store_words(path, ctx, task, kind, block, quote, means, question, typed, wh
         rec["relayed_from"] = relayed
     if leader:
         rec["relayed_by_leader"] = leader
+    if pointer:
+        rec["pointer"] = pointer
     if kind == "publish":
         ent["publish"] = rec
     else:
@@ -521,12 +548,14 @@ def cmd_owner_words(ctx, a):
                                              a[4] if len(a) > 4 and a[4] != "" else None)
     relayed = a[5] if len(a) > 5 and a[5] != "" else None
     leader = a[6] if len(a) > 6 and a[6] != "" else None
+    pointer = a[7] if len(a) > 7 and a[7] != "" else None
+    pointer = pointer_value("todo add", pointer, when, leader, quote)
     leader = leader_value("todo add", leader, when, relayed)
     relayed = relay_value("todo add", relayed)
     typed = verify_owner(ctx, quote, when or None, "todo add: owner words not verified, nothing written: ", question,
-                         relayed, leader)
+                         relayed, leader, pointer)
     claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means, question)
-    store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader)
+    store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader, pointer)
 
 
 def work_refusal(ctx, line):
@@ -554,7 +583,7 @@ def cmd_todo_target(ctx, a):
         raise Refuse("todo target: only production is set this way (got: %s)" % target)
     opts, i = {}, 0
     while i < len(rest):
-        if rest[i] in ("--owner-quote", "--means", "--question", "--time", "--relayed-from", "--relayed-by-leader") and i + 1 < len(rest):
+        if rest[i] in ("--owner-quote", "--means", "--question", "--time", "--relayed-from", "--relayed-by-leader", "--pointer") and i + 1 < len(rest):
             if rest[i] in opts:
                 raise Refuse("todo target: %s given twice" % rest[i])
             opts[rest[i]] = rest[i + 1]
@@ -566,10 +595,11 @@ def cmd_todo_target(ctx, a):
     quote, means, question = approval_values("todo target", opts.get("--owner-quote"), opts.get("--means"),
                                              opts.get("--question"))
     when = opts.get("--time")
+    pointer = pointer_value("todo target", opts.get("--pointer"), when, opts.get("--relayed-by-leader"), quote)
     leader = leader_value("todo target", opts.get("--relayed-by-leader"), when, opts.get("--relayed-from"))
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
-                         relayed, leader)
+                         relayed, leader, pointer)
     claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question)
     at = field_index(f, "target")
     if at >= 0:
@@ -581,7 +611,7 @@ def cmd_todo_target(ctx, a):
             if j >= 0:
                 pos = max(pos, j + 1)
         f.insert(pos, "target production")
-    store_words(ctx, name, "publish", None, quote, means, question, typed, when, relayed, leader)
+    store_words(ctx, name, "publish", None, quote, means, question, typed, when, relayed, leader, pointer)
     todo.set(name, f)
     print("todo target: %s -> production" % name)
     import agent_conf
@@ -701,7 +731,7 @@ def cmd_todo_checks(ctx, a):
             raise Refuse(why)
         opts, i = {}, 0
         while i < len(rest):
-            if rest[i] in ("--remove", "--owner-quote", "--means", "--question", "--time", "--relayed-from", "--relayed-by-leader") and i + 1 < len(rest):
+            if rest[i] in ("--remove", "--owner-quote", "--means", "--question", "--time", "--relayed-from", "--relayed-by-leader", "--pointer") and i + 1 < len(rest):
                 if rest[i] in opts:
                     raise Refuse("todo checks: %s given twice" % rest[i])
                 opts[rest[i]] = rest[i + 1]
@@ -718,10 +748,11 @@ def cmd_todo_checks(ctx, a):
                                                  opts.get("--question"))
         if block in (SIGN, "PR REVIEW"):
             raise Refuse("todo checks: %s is never removed" % block)
+        pointer = pointer_value("todo checks", opts.get("--pointer"), opts.get("--time"), opts.get("--relayed-by-leader"), quote)
         leader = leader_value("todo checks", opts.get("--relayed-by-leader"), opts.get("--time"), opts.get("--relayed-from"))
         relayed = relay_value("todo checks", opts.get("--relayed-from"))
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
-                             question, relayed, leader)
+                             question, relayed, leader, pointer)
         claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means, question, block)
         new = [b for b in old if b != block]
         at = field_index(f, "checks")
@@ -731,7 +762,7 @@ def cmd_todo_checks(ctx, a):
         else:       # a tool block (the diff plans it): only the removal is recorded
             f.insert(anchor(f) + 1, removed)
         record_blocks(ctx["root"], name, removed=[block])
-        store_words(ctx, name, "skip", block, quote, means, question, typed, opts.get("--time"), relayed, leader)
+        store_words(ctx, name, "skip", block, quote, means, question, typed, opts.get("--time"), relayed, leader, pointer)
         print("todo checks: %s %s -> %s (removed %s)" % (name, ", ".join(old) or "-", ", ".join(new) or "-", block))
         todo.set(name, f)
         return
@@ -850,7 +881,7 @@ def cmd_check(ctx, a):
         raise Refuse("check: the result is pass or fail (got: %s)" % verdict)
     opts, i = {}, 0
     while i < len(rest):
-        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--relayed-by-leader") and i + 1 < len(rest):
+        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--relayed-by-leader", "--pointer") and i + 1 < len(rest):
             opts[rest[i]] = rest[i + 1]
             i += 2
         else:
@@ -860,6 +891,7 @@ def cmd_check(ctx, a):
         if not opts.get("--owner-quote", "").strip():
             raise Refuse("check: an OWNER SIGN pass needs --owner-quote \"<the owner's words>\" and --means")
         q, m, x = approval_values("check", opts.get("--owner-quote"), opts.get("--means"), opts.get("--question"))
+        pointer = pointer_value("check", opts.get("--pointer"), opts.get("--time"), opts.get("--relayed-by-leader"), q)
         leader = leader_value("check", opts.get("--relayed-by-leader"), opts.get("--time"), opts.get("--relayed-from"))
         relayed = relay_value("check", opts.get("--relayed-from"))
         opts["--evidence"] = "owner order verified: %s | means: %s%s%s%s | typed: %s" % (
@@ -869,8 +901,8 @@ def cmd_check(ctx, a):
         raise Refuse("check: --time belongs to an OWNER SIGN pass only")
     elif "--owner-quote" in opts:
         raise Refuse("check: --owner-quote belongs to an OWNER SIGN pass only")
-    elif "--means" in opts or "--question" in opts or "--relayed-from" in opts or "--relayed-by-leader" in opts:
-        raise Refuse("check: --means, --question, --relayed-from and --relayed-by-leader belong to an OWNER SIGN pass only")
+    elif "--means" in opts or "--question" in opts or "--relayed-from" in opts or "--relayed-by-leader" in opts or "--pointer" in opts:
+        raise Refuse("check: --means, --question, --pointer, --relayed-from and --relayed-by-leader belong to an OWNER SIGN pass only")
     for k in ("--by", "--evidence"):
         v = opts.get(k, "")
         if not v.strip():
@@ -883,7 +915,7 @@ def cmd_check(ctx, a):
     if sign_pass:
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
                              "check: owner order not verified, nothing written: ", (opts.get("--question") or "").strip() or None,
-                             relay_value("check", opts.get("--relayed-from")), leader)
+                             relay_value("check", opts.get("--relayed-from")), leader, pointer)
         claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x)     # claim first: a refusal writes nothing
         opts["--evidence"] = opts["--evidence"].replace("@TYPED@", typed or "-")
     import agent_state
