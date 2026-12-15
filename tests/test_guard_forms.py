@@ -282,3 +282,28 @@ class TestRound5Braces(ProtectedCase):
         self.assertNotIn("only the owner types", r.stderr)
         r = self.tool("SendMessage", {"to": "x", "message": "please type /auto-pipeline:assign-ceo"})
         self.assertOwnerOnly(r)
+
+
+class TestRound6BraceSequences(ProtectedCase):
+    """Review round 6: bash and zsh expand sequence groups {x..y} and {x..y..step} (single letters or integers) at
+    parse time too; they are expanded with the comma groups, in the same cap of 64 variants (over it: the "pipel" +
+    "assi" fallback)."""
+
+    def assertOwnerOnly(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("only the owner types", r.stderr)
+
+    def test_sequence_groups(self):
+        for cmd in ("orca terminal send --terminal t1 --text=/auto-pipeline:assi{g..g}n-ceo",
+                    "orca terminal send --terminal t1 --text=/auto-pipeline:assign-c{e..e}o",
+                    "orca terminal send --terminal t1 --text=/auto-pip{e..e}line:assign-ceo",
+                    "orca terminal send --terminal t1 --text /auto-pipeline:assi{f..g}n-ceo",
+                    "orca terminal send --terminal t1 --text /auto-pipeline:assi{a..z..2}n-ceo{1..2}",
+                    "orca terminal send --terminal t1 --text /auto-pipeline:assi{a..z}n-c{a..z}o"):
+            with self.subTest(cmd=cmd):
+                self.assertOwnerOnly(self.bash(cmd))
+
+    def test_sequences_elsewhere_stay_allowed(self):
+        for cmd in ("echo {1..3}", "for i in {1..5}; do echo $i; done", "mkdir -p d{a..c}"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
