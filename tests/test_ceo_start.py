@@ -27,7 +27,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
-from test_agent_start import READ_MAIN, RulesCase  # noqa: E402
+from test_agent_start import READ_MAIN, RULES_BLOCK_CAP, RulesCase, as_if_path  # noqa: E402
 
 READ_CEO = READ_MAIN.replace("READ NOW (main manager): ", "READ NOW (CEO): rules/ceo.md, then ")
 MIGRATE = ("CEO: this repo still has the old role=ceo fact; to make this chat the CEO, the owner types "
@@ -90,6 +90,15 @@ class TestCeoReadingLine(CeoStartCase):
         dead.wait()
         self.register("s-ceo", pid=dead.pid)
         self.assertEqual(self.last(self.rules(sid="s-ceo")), READ_MAIN)
+
+    def test_the_ceo_block_stays_under_the_cap(self):
+        """moved from test_agent_start.TestCeoRole (the old role=ceo fact no longer gives the line)."""
+        for source in ("startup", "compact"):
+            with self.subTest(source=source):
+                self.register("s-ceo-" + source)
+                out = self.rules(source, sid="s-ceo-" + source)
+                self.assertEqual(self.last(out), READ_CEO)
+                self.assertLessEqual(as_if_path(out, self.repo.plugin), RULES_BLOCK_CAP)
 
     def test_a_task_manager_never_does(self):
         self.register("s-ceo")
