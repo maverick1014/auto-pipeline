@@ -26,9 +26,17 @@
 #   .claude/agents/<name>.md         every source agent
 #   .claude/settings.json            merged: every existing key and hook is
 #                                     kept, the SessionStart (start, rules, name),
-#                                     UserPromptSubmit (close case, show todo,
-#                                     Helper title) and city hooks and the
-#                                     permission rules are added
+#                                     UserPromptSubmit (close case, Helper title)
+#                                     and guard (agent-guard.sh: PreToolUse,
+#                                     PostToolUse, SubagentStart, SubagentStop,
+#                                     read from hooks/hooks.json; it writes the
+#                                     launch records) hooks and the permission
+#                                     rules are added. Every packed hook command
+#                                     starts with agent-pack-off.sh: the hook
+#                                     stands down when the plugin is enabled in
+#                                     the session's settings (not in a cloud one), so
+#                                     a repo runs the plugin on a laptop and the
+#                                     pack in the cloud, never both
 #   CLAUDE.md                        one pointer line appended once, never
 #                                     overwritten
 #   agent_*.txt, .secrets/,
@@ -48,7 +56,9 @@
 # --update        refreshes bin/, PRINCIPLES.md, rules/, GLOSSARY.md,
 #                 NOTICE.md, VERSION and the packed skills/agents to match
 #                 this source, and drops any bin/ script or rules/ file the
-#                 source no longer has. Never touches agent_*.txt,
+#                 source no longer has, and any packed guard hook whose
+#                 event and matcher hooks/hooks.json no longer has.
+#                 Never touches agent_*.txt,
 #                 CLAUDE.md, AGENTS.md, .gitignore, the user's own settings
 #                 keys, or the user's own skills and agents.
 #
@@ -73,7 +83,7 @@ die() {
 }
 
 case "${1:-}" in
-  -h|--help) sed -n '2,52p' "$0"; exit 0;;
+  -h|--help) sed -n '2,71p' "$0"; exit 0;;
 esac
 
 . "$(dirname "$0")/agent-roots.sh"
@@ -97,7 +107,7 @@ REPO_PATH="$1"; shift
 UPDATE=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    -h|--help) sed -n '2,52p' "$0"; exit 0;;
+    -h|--help) sed -n '2,71p' "$0"; exit 0;;
     --language)
       echo "agent-cloud-pack.sh: cloud sessions run the defaults; settings live in /plugin -> Installed -> auto-pipeline -> Configure" >&2
       exit 2;;
@@ -369,14 +379,18 @@ python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$PERM_FILE" >/dev/nu
   || die "permission block parse"
 
 # ---- merge .claude/settings.json: keep every existing key and hook ----
-python3 - "$SETTINGS_JSON" "$PERM_FILE" "$PLUGIN_ROOT" <<'PY' || die "settings.json"
+AGENT_PACK_UPDATE=$UPDATE python3 - "$SETTINGS_JSON" "$PERM_FILE" "$PLUGIN_ROOT" <<'PY' || die "settings.json"
 import json
 import os
 import sys
 
 settings_path, perm_path, plugin_root = sys.argv[1], sys.argv[2], sys.argv[3]
 HOOK_MARKER = ".claude/auto-pipeline/bin/agent-start.sh"
-HOOK_CMD = 'bash "$CLAUDE_PROJECT_DIR"/.claude/auto-pipeline/bin/agent-start.sh'
+BIN_CMD = 'bash "$CLAUDE_PROJECT_DIR"/.claude/auto-pipeline/bin/'
+# pack-dual: every packed hook command begins with the stand-down check (agent-pack-off.sh exits 0
+# when the plugin is active in the session), so no hook fires twice
+OFF = BIN_CMD + 'agent-pack-off.sh || '
+HOOK_CMD = OFF + BIN_CMD + 'agent-start.sh'
 
 with open(perm_path) as fh:
     perm_block = json.load(fh)
@@ -405,6 +419,15 @@ def entry_kind(entry):
     return None
 
 
+# an older pack's packed commands get the stand-down prefix once (the user's own hooks never start so)
+for entries in hooks.values():
+    for entry in entries:
+        for hook in entry.get("hooks", []):
+            cmd = hook.get("command", "")
+            if cmd.startswith(BIN_CMD) and "agent-pack-off.sh" not in cmd:
+                hook["command"] = OFF + cmd
+                changed = True
+
 kinds = [entry_kind(e) for e in session_start]
 if "start" not in kinds:
     session_start.append({"hooks": [{"type": "command", "command": HOOK_CMD}]})
@@ -426,7 +449,7 @@ for event, script, args, timeout in (("SessionStart", "agent-name.sh", "", 5),
     if not any(marker in hook.get("command", "")
                for entry in event_list for hook in entry.get("hooks", [])):
         event_list.append({"hooks": [{"type": "command",
-                                      "command": 'bash "$CLAUDE_PROJECT_DIR"/' + marker + args,
+                                      "command": OFF + 'bash "$CLAUDE_PROJECT_DIR"/' + marker + args,
                                       "timeout": timeout}]})
         changed = True
 
@@ -437,6 +460,24 @@ for event, script, args, timeout in (("SessionStart", "agent-name.sh", "", 5),
 GUARD_MARKER = ".claude/auto-pipeline/bin/agent-guard.sh"
 with open(os.path.join(plugin_root, "hooks", "hooks.json")) as fh:
     plugin_hooks = json.load(fh).get("hooks", {})
+wanted_guard = {(event, entry.get("matcher"))
+                for event, entries in plugin_hooks.items() for entry in entries
+                for hook in entry.get("hooks", []) if "agent-guard.sh" in hook.get("command", "")}
+if os.environ.get("AGENT_PACK_UPDATE") == "1":
+    # --update: a packed guard entry whose (event, matcher) hooks.json no longer has is removed, so a
+    # matcher change leaves no twin hook; any other hook of the same entry stays
+    for event, entries in hooks.items():
+        kept = []
+        for entry in entries:
+            if (event, entry.get("matcher")) not in wanted_guard:
+                inner = [h for h in entry.get("hooks", []) if GUARD_MARKER not in h.get("command", "")]
+                if len(inner) != len(entry.get("hooks", [])):
+                    changed = True
+                    if not inner:
+                        continue
+                    entry = dict(entry, hooks=inner)
+            kept.append(entry)
+        entries[:] = kept
 for event, entries in plugin_hooks.items():
     for entry in entries:
         for hook in entry.get("hooks", []):
@@ -448,7 +489,7 @@ for event, entries in plugin_hooks.items():
                    for e in event_list for h in e.get("hooks", [])):
                 continue
             new = {"hooks": [{"type": "command",
-                              "command": 'bash "$CLAUDE_PROJECT_DIR"/' + GUARD_MARKER,
+                              "command": OFF + 'bash "$CLAUDE_PROJECT_DIR"/' + GUARD_MARKER,
                               "timeout": hook.get("timeout", 5)}]}
             if matcher is not None:
                 new = dict([("matcher", matcher)], **new)
@@ -456,7 +497,7 @@ for event, entries in plugin_hooks.items():
             changed = True
 
 permissions = data.setdefault("permissions", {})
-allow =permissions.setdefault("allow", [])
+allow = permissions.setdefault("allow", [])
 for rule in rules:
     if rule not in allow:
         allow.append(rule)

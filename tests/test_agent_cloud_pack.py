@@ -1260,7 +1260,7 @@ class TestPackDual(PackCase):
         head = subprocess.run([SCRIPT, "-h"], capture_output=True, text=True).stdout
         self.assertIn("agent-guard", head)
         self.assertIn("stands down", head)
-        self.assertIn("stand down", read_text(os.path.join(ROOT, "rules", "setup.md")))
+        self.assertIn("stands down", read_text(os.path.join(ROOT, "rules", "setup.md")))
 
 
 if __name__ == "__main__":

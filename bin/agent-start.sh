@@ -969,6 +969,20 @@ state_warn_text() {
   printf 'STATE LONG: agent_state.txt has %s lines (over %s). Trim: %s/bin/agent-file.sh state trim --dry-run, then state trim\n' "$n" "$w" "$PLUGIN_ROOT"
 }
 
+# stale_pack_text: one STALE PACK line (with its newline) when this repo carries a cloud pack older than
+# this plugin, with the exact --update command; nothing otherwise. Only the plugin prints it (a packed copy
+# has no .claude-plugin), only a manager, and it never writes: the repo's own manager runs the command.
+stale_pack_text() {
+  [ -z "${AGENT_ROLE:-}" ] || return 0
+  local pv sv pj="$PLUGIN_ROOT/.claude-plugin/plugin.json"
+  [ -f "$pj" ] && [ -f "$PROJECT_ROOT/.claude/auto-pipeline/VERSION" ] || return 0
+  pv=$(head -n 1 "$PROJECT_ROOT/.claude/auto-pipeline/VERSION" 2>/dev/null) || return 0
+  sv=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$pj" 2>/dev/null | head -n 1)
+  [ -n "$pv" ] && [ -n "$sv" ] && [ "$pv" != "$sv" ] || return 0
+  [ "$(printf '%s\n%s\n' "$pv" "$sv" | sort -V | head -n 1)" = "$pv" ] || return 0
+  printf 'STALE PACK: .claude/auto-pipeline is %s, the plugin is %s. Run in this repo: %s/bin/agent-cloud-pack.sh %s --update\n' "$pv" "$sv" "$PLUGIN_ROOT" "$PROJECT_ROOT"
+}
+
 # autoclear_queue <handle>: the state line, then the waiter, fully detached, unless one lives.
 autoclear_queue() {
   local pf="$PROJECT_GITDIR/agent_autoclear_$SID" pid="" sf="$STATE_DIR/agent_state.txt"
@@ -1342,7 +1356,7 @@ fi
 # the old-file move runs first (inside the batch), so the lines below already read the moved values
 run_start_batch
 NORMAL_TEXT=$(print_normal_lines; printf 'X'); NORMAL_TEXT=${NORMAL_TEXT%X}
-WARN_TEXT=$(state_warn_text; printf 'X'); WARN_TEXT=${WARN_TEXT%X}
+WARN_TEXT=$(state_warn_text; stale_pack_text; printf 'X'); WARN_TEXT=${WARN_TEXT%X}
 # F1/F2: one WATCH line for the main manager or a takeover, orca only. The line comes from the files (no orca call);
 # the runtime probe is made only when there is a line to print.
 WATCH_TEXT=""
