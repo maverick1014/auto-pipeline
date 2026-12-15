@@ -1,5 +1,5 @@
 # PRINCIPLES
-Binding for every agent. Detail: `rules/`, read when the last list names. Terms: `GLOSSARY.md`. License: `NOTICE.md`.
+Binding for every agent in this repo. Detail: `rules/`, read when the last list names. Terms: `GLOSSARY.md`. License: `NOTICE.md`.
 
 ## P1. Fastest correct way
 Owner 2026-11-25: "use the most fast and efficiency way for any of your works". It comes first at every step.
@@ -7,7 +7,7 @@ Owner 2026-11-25: "use the most fast and efficiency way for any of your works". 
 - Parallel first: tasks run on their own branches; the one that merges second resolves the conflict. For an agent that is minutes, cheaper than waiting
 - Parallel also for the same module in a different part, and for a conflict in text that is not logic (docs, lists, wording)
 - One exception: a follow-up on the logic an agent is changing right now goes to that agent. Two agents changing the same logic is a disaster
-- The owner's words, a rule or a loggable default answers it → decide, go on (W1)
+- The owner's words, a rule or a loggable default answers it → decide, go on. Ask the owner only an owner-level or irreversible call (W1)
 - Challenged on a decision: check the facts, then keep it with the evidence, or change it and say what was wrong
 - Smallest change, cheapest tool, same result
 - Fast never means less: no required check skipped, no failure hidden, no cleanup left; a wrong result is the slowest way
