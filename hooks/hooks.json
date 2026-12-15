@@ -39,7 +39,7 @@
         ]
       },
       {
-        "matcher": "Agent|Task|Bash|SendMessage",
+        "matcher": "Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit",
         "hooks": [
           {
             "type": "command",

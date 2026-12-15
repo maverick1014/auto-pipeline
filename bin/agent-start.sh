@@ -1094,11 +1094,13 @@ run_start_batch() {
 # (main manager / human-direct only) UPDATE, auto update apply and the statusline
 # refresh. Every call may fail: the start never breaks, never hangs.
 print_mode_lines() {
-  local m upd
+  local m upd files_line
   m=$(batch_perm) || m=""
   [ -n "$m" ] || m="bypassPermissions (from default)"
   echo "PERMISSION: $m"
   mode_match_line
+  files_line=$("$PLUGIN_ROOT/bin/agent-version.sh" files 2>/dev/null </dev/null) || true   # fail-open; only TAMPERED shows
+  case $files_line in "PLUGIN FILES TAMPERED"*) echo "$files_line";; esac
   printf '%s' "$B_YOU"
   printf '%s' "$B_WARN"
   printf '%s' "$MIGRATE_TEXT"

@@ -911,6 +911,230 @@ def key_of(tid, n):
     return tid if n == 1 else "%s#%d" % (tid, n)
 
 
+# ------------------------------------------------------------------ protected paths (relay-verify hardening)
+
+WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
+PROTECT_WHY = "agents never write transcripts, the plugin, a pack's bin or the CEO registry"
+_SKIP_PREFIX = {"sudo", "command", "env", "time", "nohup", "exec", "builtin", "then", "do", "else", "if", "while",
+                "until", "elif", "!", "{", "}"}
+
+
+def _config_homes():
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from agent_owner_order import config_homes
+        return config_homes()
+    except Exception:
+        import glob
+        home = os.path.expanduser("~")
+        out = [os.environ["CLAUDE_CONFIG_DIR"]] if os.environ.get("CLAUDE_CONFIG_DIR") else []
+        out.append(os.path.join(home, ".claude"))
+        out.extend(sorted(glob.glob(os.path.join(home, "Library", "Application Support", "orca",
+                                                 "claude-profiles", "*", "home"))))
+        return out
+
+
+def _under(path, base):
+    return path == base or path.startswith(base.rstrip("/") + "/")
+
+
+def protected_path(path, cwd):
+    """Why `path` is protected (a short text), or None."""
+    if not path:
+        return None
+    path = os.path.expandvars(os.path.expanduser(path))
+    if not os.path.isabs(path):
+        path = os.path.join(cwd or os.getcwd(), path)
+    real = os.path.realpath(path)
+    homes = [os.path.realpath(os.path.expandvars(os.path.expanduser(h))) for h in _config_homes()]
+    m = re.match(r"^(.*/Library/Application Support/orca/claude-profiles/[^/]+/home)(/|$)", real)
+    if m:   # an Orca profile home that does not exist (yet) is a config home too
+        homes.append(m.group(1))
+    for h in homes:
+        proj = os.path.join(h, "projects")
+        if _under(real, proj):
+            parts = real[len(proj):].strip("/").split("/")
+            if not (len(parts) >= 2 and parts[1] == "memory"):
+                return "transcript dir"
+        if _under(real, os.path.join(h, "plugins")):
+            return "plugin dir"
+    if real == os.path.join(os.path.realpath(os.path.expanduser("~")), ".auto-pipeline", "ceo.json"):
+        return "CEO registry"
+    if "/.claude/auto-pipeline/bin" in real + "/":
+        rc, top = git(cwd or os.getcwd(), "rev-parse", "--show-toplevel")
+        if rc == 0 and top.strip():
+            if _under(real, os.path.join(os.path.realpath(top.strip()), ".claude", "auto-pipeline", "bin")):
+                return "pack bin"
+    return None
+
+
+def _strip_heredocs(text):
+    out, end = [], None
+    for line in text.split("\n"):
+        if end is not None:
+            if line.strip() == end:
+                end = None
+            continue
+        out.append(line)
+        m = re.search(r"<<-?\s*(?:'([^']+)'|\"([^\"]+)\"|\\?([A-Za-z0-9_]+))", line)
+        if m and "<<<" not in line:
+            end = m.group(1) or m.group(2) or m.group(3)
+    return "\n".join(out)
+
+
+def _tokens(text):
+    """Shell-ish tokens: ("sep",), ("redir", op), ("word", text)."""
+    toks, cur, has, i, n = [], [], False, 0, len(text)
+
+    def flush():
+        nonlocal cur, has
+        if has:
+            toks.append(("word", "".join(cur)))
+        cur, has = [], False
+
+    while i < n:
+        c = text[i]
+        if c in " \t\r":
+            flush()
+        elif c in ";\n()":
+            flush()
+            toks.append(("sep",))
+        elif c == "|":
+            flush()
+            toks.append(("sep",))
+            if text[i + 1:i + 2] in ("|", "&"):
+                i += 1
+        elif c == "&":
+            if text[i + 1:i + 2] == ">":
+                flush()
+                i += 1
+                if text[i + 1:i + 2] == ">":
+                    i += 1
+                toks.append(("redir", "&>"))
+            else:
+                flush()
+                toks.append(("sep",))
+                if text[i + 1:i + 2] == "&":
+                    i += 1
+        elif c in "<>":
+            if has and "".join(cur).isdigit():
+                cur, has = [], False
+            else:
+                flush()
+            op = c
+            while text[i + 1:i + 2] in ("<", ">", "|", "&") and len(op) < 3:
+                if c == "<" and text[i + 1] != "<":
+                    break
+                i += 1
+                op += text[i]
+            toks.append(("redir", op))
+        elif c == "'":
+            j = text.find("'", i + 1)
+            j = n if j < 0 else j
+            cur.append(text[i + 1:j])
+            has = True
+            i = j
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                if text[j] == "\\" and j + 1 < n:
+                    j += 1
+                cur.append(text[j])
+                j += 1
+            has = True
+            i = j
+        elif c == "\\" and i + 1 < n:
+            i += 1
+            cur.append(text[i])
+            has = True
+        else:
+            cur.append(c)
+            has = True
+        i += 1
+    flush()
+    return toks
+
+
+def bash_write_targets(command):
+    """Paths one Bash line writes to (the destinations only; reads are never listed)."""
+    out = []
+    cmds, words, swallow = [], [], False
+    for t in _tokens(_strip_heredocs(command)):
+        if t[0] == "sep":
+            cmds.append(words)
+            words, swallow = [], False
+        elif t[0] == "redir":
+            swallow = t[1]
+        elif swallow:
+            op, swallow = swallow, False
+            if ">" in op and not (op.endswith("&") and (t[1].isdigit() or t[1] == "-")):
+                out.append(t[1])
+        else:
+            words.append(t[1])
+    cmds.append(words)
+    for w in cmds:
+        while w and (w[0] in _SKIP_PREFIX or RE_ASSIGN.match(w[0])):
+            w = w[1:]
+        if not w:
+            continue
+        name = os.path.basename(w[0])
+        args = w[1:]
+        opts = [a for a in args if a.startswith("-") and a != "-"]
+        plain = [a for a in args if not (a.startswith("-") and a != "-")]
+        if name == "tee":
+            out += plain
+        elif name in ("cp", "mv", "install", "ln"):
+            tdir = None
+            for k, a in enumerate(args):
+                if a == "-t" and k + 1 < len(args):
+                    tdir = args[k + 1]
+                elif a.startswith("--target-directory="):
+                    tdir = a.split("=", 1)[1]
+                elif re.match(r"^-[A-Za-z]*t.+", a) and not a.startswith("--") and name != "ln":
+                    tdir = a[a.index("t") + 1:]
+            if tdir:
+                out.append(tdir)
+                plain = [a for a in plain if a != tdir]
+            elif plain:
+                out.append(plain[-1])
+            if name == "mv":
+                out += plain[:-1] if not tdir else plain
+        elif name in ("rm", "rmdir", "touch", "unlink", "shred"):
+            out += plain
+        elif name in ("truncate", "chmod", "chown", "chgrp"):
+            skip = set()
+            for k, a in enumerate(args):
+                if name == "truncate" and a in ("-s", "-r", "--size", "--reference") and k + 1 < len(args):
+                    skip.add(args[k + 1])
+            rest = [a for a in plain if a not in skip]
+            out += rest[1:] if name != "truncate" else rest
+        elif name in ("sed", "perl"):
+            if any(re.match(r"^-[A-Za-z]*i", o) and not o.startswith("--") or o.startswith("--in-place")
+                   for o in opts):
+                out += plain
+        elif name == "dd":
+            out += [a[3:] for a in args if a.startswith("of=")]
+    return out
+
+
+def protected_block(payload):
+    """A BLOCK line when this PreToolUse call writes into a protected path, else None."""
+    tool = payload.get("tool_name")
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    cwd = payload.get("cwd") or os.getcwd()
+    if tool in WRITE_TOOLS:
+        paths = [str(tin.get(WRITE_TOOLS[tool]) or "")]
+    elif tool == "Bash":
+        paths = bash_write_targets(str(tin.get("command") or ""))
+    else:
+        return None
+    for path in paths:
+        why = protected_path(path, cwd)
+        if why:
+            return "board guard: protected %s %s: %s" % (why, one_line(path)[:120], PROTECT_WHY)
+    return None
+
+
 def handle(payload):
     ev = payload.get("hook_event_name")
     tool = payload.get("tool_name")
@@ -918,6 +1142,10 @@ def handle(payload):
     tid = payload.get("tool_use_id") or ""
     ops = []
     kind = None
+    if ev == "PreToolUse" and (tool in WRITE_TOOLS or tool == "Bash"):
+        blocked = protected_block(payload)
+        if blocked:
+            return ("BLOCK", blocked)
     if ev in ("PreToolUse", "PostToolUse"):
         if tool in ("Agent", "Task"):
             kind = "agent"
