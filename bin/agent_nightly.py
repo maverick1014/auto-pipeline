@@ -1088,6 +1088,7 @@ def first_failing_merge(root, gitdir, rel, merges):
         if added.returncode != 0:
             return None
         link_deps(root, wt)
+        link_files(root, wt)
         for sha, subject in merges:
             moved = subprocess.run(["git", "-C", wt, "checkout", "-q", "--detach", sha],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1204,10 +1205,60 @@ def unlink_deps(wt):
                 pass
 
 
+def link_file_list(root):
+    """The repo fact full_link_files (comma or space separated relative paths) of the main checkout."""
+    try:
+        with open(os.path.join(root, "agent_repo.conf"), encoding="utf-8") as fh:
+            value = agent_conf._parse_old(fh.read()).get("full_link_files", "")
+    except Exception:
+        return []
+    return [i for i in value.replace(",", " ").split()]
+
+
+def unsafe_link_path(rel):
+    return os.path.isabs(rel) or ".." in rel.replace("\\", "/").split("/")
+
+
+def link_files(root, wt):
+    """Symlink the git-ignored files the app needs (full_link_files) from the main checkout into the scratch tree
+    (never copies: a file may hold keys). A tracked file already there wins. Returns one note line per path skipped."""
+    notes = []
+    for rel in link_file_list(root):
+        if unsafe_link_path(rel):
+            notes.append("NIGHTLY: full_link_files: %s skipped (absolute or with ..)" % rel)
+            continue
+        src, dst = os.path.join(root, rel), os.path.join(wt, rel)
+        if not os.path.lexists(src):
+            notes.append("NIGHTLY: full_link_files: %s is not in the main checkout, not linked" % rel)
+            continue
+        if os.path.lexists(dst):
+            continue
+        try:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            os.symlink(src, dst)
+        except OSError as exc:
+            notes.append("NIGHTLY: full_link_files: %s not linked (%s)" % (rel, exc))
+    return notes
+
+
+def unlink_files(root, wt):
+    """Drop the full_link_files symlinks first, so removing the scratch tree can never reach the main checkout."""
+    for rel in link_file_list(root):
+        if unsafe_link_path(rel):
+            continue
+        path = os.path.join(wt, rel)
+        if os.path.islink(path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
 def drop_scratch(root, wt):
     """Remove the nightly's scratch worktree and its registration, whatever state it is in."""
     if os.path.lexists(wt):
         unlink_deps(wt)
+        unlink_files(root, wt)
         git(root, "worktree", "remove", "--force", wt)
         shutil.rmtree(wt, ignore_errors=True)
     git(root, "worktree", "prune")
@@ -2150,8 +2201,12 @@ def do_run(cwd, rerun=False):
                     output, code = "cannot make the scratch worktree: " + added.stdout, 128
                 else:
                     link_deps(root, wt)
+                    link_notes = link_files(root, wt)
                     began = time.time()
                     with open(log, "wb") as out_fh:
+                        for note in link_notes:
+                            out_fh.write((note + "\n").encode("utf-8"))
+                        out_fh.flush()
                         code, mb, stop = run_monitored(cmd, need, shell=True, cwd=wt, stdin=subprocess.DEVNULL,
                                                        stdout=out_fh, stderr=subprocess.STDOUT)
                     try:
