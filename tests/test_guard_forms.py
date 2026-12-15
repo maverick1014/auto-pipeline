@@ -223,3 +223,31 @@ class TestRound3BestEffortWritten(unittest.TestCase):
         for part in ("osascript", "script file", "printf"):
             with self.subTest(part=part):
                 self.assertIn(part, text)
+
+
+class TestRound4CeoCommandNormalised(ProtectedCase):
+    """Review round 4: line continuation, quotes inside the words the shell prefilter looks for, and brace expansion.
+    The check is one normalisation, in agent_guard.py and in the agent-guard.sh prefilter alike: drop every
+    backslash-newline, then keep only letters and ':' (lower case); the text "autopipeline:assignceo" or
+    "autopipeline:unassignceo" in it is the CEO command. The prefilter (on the hook JSON text: drop the \\n escapes,
+    then quotes, backslashes, braces and commas) sends every command holding "pipeline" or "ceo" to python.
+    These run through agent-guard.sh as a whole, prefilter included."""
+
+    def assertOwnerOnly(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("only the owner types", r.stderr)
+
+    def test_spellings(self):
+        for cmd in ("orca terminal send --terminal t1 --text /auto-pipeline:assign-\\\nceo",
+                    "orca 'terminal' send --terminal t1 --text /auto-pipeline:assign-c'e'o",
+                    "o'r'ca terminal send --terminal t1 --text /auto-pipeline:assign-c\\eo",
+                    "$(command -v orca) terminal send --text /auto-pipe'l'ine:assign-ceo",
+                    "orca terminal send --terminal t1 --text /auto-pipeline:assign-ce{o,}",
+                    "orca terminal send --terminal t1 --text /auto-pipeline:un{assign,}-ceo"):
+            with self.subTest(cmd=cmd):
+                self.assertOwnerOnly(self.bash(cmd))
+
+    def test_ordinary_commands_stay_allowed(self):
+        for cmd in ("git status", "ls -la", "grep -rn pipeline README.md", "echo ceo-1215b"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
