@@ -29,6 +29,8 @@
 #                                  set up, but do not time the build and the guard tests
 #   bin/agent-init.sh --no-branch [<dir>]
 #                                  set up, but no working-branch step (the start makes the branch itself)
+#   bin/agent-init.sh --here <dir>
+#                                  write inside the git toplevel of <dir>, not the main worktree (the cloud pack uses it)
 #   bin/agent-init.sh -h           print this block, create nothing, exit 0
 #
 # Creates, only when missing, in the project root: the four agent_*.txt task
@@ -126,6 +128,7 @@ SCOPE=""
 ADD_PERMS=0
 NO_MEASURE=""
 NO_BRANCH=""
+HERE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --mode|--auto-update)
@@ -134,6 +137,7 @@ while [ $# -gt 0 ]; do
     --add-permissions) ADD_PERMS=1; shift;;
     --no-measure) NO_MEASURE="--no-measure"; shift;;
     --no-branch) NO_BRANCH="--no-branch"; shift;;
+    --here) HERE=1; shift;;
     --scope)
       case "${2:-}" in
         all|selected) SCOPE="$2";;
@@ -166,6 +170,11 @@ fi
 
 roots_read "$TARGET"
 ROOT="$PROJECT_ROOT"
+# --here: write inside the given tree (its git toplevel), never the main worktree
+if [ "$HERE" = 1 ] && [ -n "$TARGET" ]; then
+  ROOT=$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null || true)
+  [ -n "$ROOT" ] || ROOT=$(cd "$TARGET" && pwd -P)
+fi
 
 # Merge the permission block into <root>/.claude/settings.json. Python does the
 # JSON, so it is never edited by hand. Exit 0 = merged or already there,

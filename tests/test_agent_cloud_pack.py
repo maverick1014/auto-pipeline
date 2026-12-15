@@ -1017,6 +1017,38 @@ class TestOneSentenceInstall(PackCase):
         self.assertIn("QUIZ:", out)
 
 
+class TestLinkedWorktree(PackCase):
+    """--update run on a linked worktree writes only inside that worktree."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertOk(self.pack())
+        git(self.target, "add", "-A")
+        git(self.target, "commit", "-q", "-m", "packed")
+        self.wt = os.path.join(self.base, "wt")
+        git(self.target, "worktree", "add", "-q", "-b", "side", self.wt)
+
+    def test_update_in_a_worktree_leaves_the_main_checkout_alone(self):
+        before = snapshot(self.target)
+        self.assertOk(self.pack("--update", target=self.wt, cwd=self.wt))
+        self.assertEqual(snapshot(self.target), before)
+        self.assertTrue(os.path.exists(os.path.join(self.wt, "AGENTS.md")))
+
+    def test_update_from_the_main_cwd_with_a_worktree_target(self):
+        before = snapshot(self.target)
+        self.assertOk(self.pack("--update", target=self.wt, cwd=self.target))
+        self.assertEqual(snapshot(self.target), before)
+
+    def test_no_file_in_the_worktree_holds_an_absolute_path(self):
+        self.assertOk(self.pack("--update", target=self.wt, cwd=self.wt))
+        for rel in ("AGENTS.md", "CLAUDE.md", ".gitignore", "agent_repo.conf"):
+            full = os.path.join(self.wt, rel)
+            if os.path.exists(full):
+                text = read_text(full)
+                for bad in (self.base, "/Users/", "/private/"):
+                    self.assertNotIn(bad, text, rel)
+
+
 def read(*parts):
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as fh:
         return fh.read()
