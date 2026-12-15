@@ -641,7 +641,63 @@ def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=
     return "longer", (n, why), None
 
 
-def search(repo, quote, hours, whole=False, question=None):
+_C_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def local_epoch(text, fmt):
+    """Local epoch of `text`. The ps start form ("%a %b %d %H:%M:%S %Y") is the C-locale one the registry stores:
+    its names are read as English whatever the process locale."""
+    try:
+        text = text.strip()
+        if "%b" in fmt:
+            m = re.match(r"^[A-Za-z]{3} ([A-Za-z]{3}) +(\d+) (\d+:\d+:\d+) (\d+)$", text)
+            if not m or m.group(1) not in _C_MONTHS:
+                return None
+            text = "%s %d %s %s" % (m.group(4), _C_MONTHS.index(m.group(1)) + 1, m.group(2), m.group(3))
+            fmt = "%Y %m %d %H:%M:%S"
+        return time.mktime(time.strptime(text, fmt))
+    except Exception:
+        return None
+
+
+def ceo_pid(state):
+    """(pid, earliest epoch) of the live registered CEO, or None. Reads the registry only when its file exists, once
+    per run. A record counts only at or after the CEO process start and at or after the assignment."""
+    if not state:
+        found = None
+        if os.path.isfile(os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo.json")):
+            try:
+                import agent_ceo_registry
+                live = agent_ceo_registry.live_ceo()
+                if live:
+                    started = local_epoch(live.get("pid_start") or "", "%a %b %d %H:%M:%S %Y")
+                    assigned = local_epoch(live.get("assigned") or "", "%Y-%m-%d %H:%M")
+                    if started is not None and assigned is not None:
+                        found = (live.get("pid"), max(started, assigned))
+            except Exception:
+                found = None
+        state.append(found)
+    return state[0]
+
+
+def ceo_body(obj, state):
+    """The words of a cross-session message the harness attests as sent by the live CEO (origin.body), else None."""
+    origin = obj.get("origin")
+    if obj.get("type") != "user" or not isinstance(origin, dict) or origin.get("kind") != "peer":
+        return None
+    if flag(obj, "isSidechain") or origin.get("verifiedLocal") is not True or origin.get("handback"):
+        return None
+    pid, body = origin.get("verifiedPeerPid"), origin.get("body")
+    if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(body, str):
+        return None
+    live = ceo_pid(state)
+    if live is None or live[0] != pid:
+        return None
+    stamp = parse_ts(obj.get("timestamp") or "")
+    return body if stamp is not None and stamp >= live[1] else None
+
+
+def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
     """-> (owner matches in window, owner matches older, other hits, folders).
 
     whole: only a prompt that equals the quote counts as an owner match; a longer owner prompt
@@ -660,6 +716,7 @@ def search(repo, quote, hours, whole=False, question=None):
     files.sort(reverse=True)
     owner_in, owner_old, others = {}, [], []
     unasked = []
+    ceo_state = []
     for mtime, path in files:
         try:
             fh = open(path, "r", encoding="utf-8", errors="replace")
@@ -679,8 +736,11 @@ def search(repo, quote, hours, whole=False, question=None):
                 if obj.get("type") == "attachment" and queued is None:
                     caveat = False
                     continue
+                cbody = None if queued is not None else ceo_body(obj, ceo_state)
                 if queued is not None:
                     text, results, has_result = queued, "", False
+                elif cbody is not None:
+                    text, results, has_result = cbody, "", False
                 else:
                     text, results, has_result = content_parts(obj.get("message"))
                 skip, caveat = local_state(obj, text, has_result, caveat)
@@ -688,7 +748,7 @@ def search(repo, quote, hours, whole=False, question=None):
                     continue
                 before = ""
                 records, stamps = [], []
-                args = None if queued is not None else command_args(obj, has_result, text)
+                args = None if (queued is not None or cbody is not None) else command_args(obj, has_result, text)
                 if obj.get("type") == "assistant":
                     pending.append(text)
                     pending_t.append(parse_ts(obj.get("timestamp") or ""))
@@ -703,11 +763,17 @@ def search(repo, quote, hours, whole=False, question=None):
                 if find_quote(full, quote) < 0:
                     continue
                 kind = None if (args is not None or queued is not None) else base_kind(obj, has_result)
+                if cbody is not None:
+                    kind = "ceo"
                 cause = None
                 snip_text = full
                 prompt = text if args is None else args
                 if args is not None and find_quote(normalise(args), quote) < 0:
                     kind = "other"
+                if kind == "ceo":
+                    snip_text = normalise(cbody)
+                    if whole and snip_text != quote:
+                        kind = "longer"
                 if kind is None:
                     cut = cut_pasted(prompt)
                     cut2 = cut_injected(cut)
@@ -722,6 +788,8 @@ def search(repo, quote, hours, whole=False, question=None):
                         kind = "injected"
                     else:
                         kind = "pasted"
+                if ceo_only and kind != "ceo":
+                    continue
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
                 claim = None
                 if kind == "owner" and whole:
@@ -737,6 +805,8 @@ def search(repo, quote, hours, whole=False, question=None):
                         unasked.append(hit)
                         continue
                     hit = hit[:5] + got
+                if kind == "ceo":
+                    hit, kind = hit[:3] + (snippet(snip_text, quote),) + hit[4:] + (True,), "owner"
                 if kind == "owner":
                     if epoch >= cutoff:
                         key = minute_of(epoch)
@@ -845,7 +915,12 @@ def run_common(repo, quote, question=None):
     w = width(quote)
     short = w < min_chars
     if short and question is None:
-        return None, "quote too short (%d < %d): %s" % (w, min_chars, short_hint())
+        too_short = "quote too short (%d < %d): %s" % (w, min_chars, short_hint())
+        if os.path.isfile(os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo.json")):
+            inside = search(repo, quote, hours, whole=True, ceo_only=True)[0]
+            if inside:
+                return inside, None
+        return None, too_short
     inside, old, others, folders, unasked = search(repo, quote, hours, whole=short, question=question)
     if inside:
         return inside, None
@@ -1185,6 +1260,8 @@ def verify(argv):
     h = inside[0]
     print("OWNER ORDER verified %s %s" % (shown(h[2]), minute_of(h[0])))
     print('match: "%s"' % h[3])
+    if len(h) > 7 and h[7]:
+        print("by: CEO order (owner words)")
     if "--with-id" in opts:
         print("prompt: %s" % h[4])
         if h[5]:

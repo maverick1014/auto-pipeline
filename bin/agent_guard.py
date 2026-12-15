@@ -911,13 +911,499 @@ def key_of(tid, n):
     return tid if n == 1 else "%s#%d" % (tid, n)
 
 
+# ------------------------------------------------------------------ protected paths (relay-verify hardening)
+
+WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
+PROTECT_WHY = "agents never write transcripts, the plugin, a pack's bin or the CEO registry"
+_SKIP_PREFIX = {"sudo", "command", "env", "time", "nohup", "exec", "builtin", "then", "do", "else", "if", "while",
+                "until", "elif", "!", "{", "}"}
+
+
+def _config_homes():
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from agent_owner_order import config_homes
+        return config_homes()
+    except Exception:
+        import glob
+        home = os.path.expanduser("~")
+        out = [os.environ["CLAUDE_CONFIG_DIR"]] if os.environ.get("CLAUDE_CONFIG_DIR") else []
+        out.append(os.path.join(home, ".claude"))
+        out.extend(sorted(glob.glob(os.path.join(home, "Library", "Application Support", "orca",
+                                                 "claude-profiles", "*", "home"))))
+        return out
+
+
+def _under(path, base):
+    return path == base or path.startswith(base.rstrip("/") + "/")
+
+
+def protected_path(path, cwd):
+    """Why `path` is protected (a short text), or None. Compared case-folded: macOS volumes ignore case."""
+    if not path:
+        return None
+    if os.path.basename(path.rstrip("/")).lower().startswith("agent_plugin_live_"):
+        return "pack-dual live marker"   # <git common dir>/agent_plugin_live_*: only the plugin's own hooks write it
+    path = os.path.expandvars(os.path.expanduser(path))
+    if not os.path.isabs(path):
+        path = os.path.join(cwd or os.getcwd(), path)
+    real = os.path.realpath(path)
+    low = real.lower()
+    homes = [os.path.realpath(os.path.expandvars(os.path.expanduser(h))) for h in _config_homes()]
+    m = re.match(r"^(.*/Library/Application Support/orca/claude-profiles/[^/]+/home)(/|$)", real, re.I)
+    if m:   # an Orca profile home that does not exist (yet) is a config home too
+        homes.append(m.group(1))
+    for h in homes:
+        h = h.lower()
+        proj = os.path.join(h, "projects")
+        if _under(low, proj):
+            parts = low[len(proj):].strip("/").split("/")
+            if not (len(parts) >= 2 and parts[1] == "memory"):
+                return "transcript dir"
+        if _under(low, os.path.join(h, "plugins")):
+            return "plugin dir"
+    reg_dir = os.path.join(os.path.realpath(os.path.expanduser("~")), ".auto-pipeline").lower()
+    if low in (reg_dir, os.path.join(reg_dir, "ceo.json")):
+        return "CEO registry"
+    for cand in (low, os.path.abspath(path).lower()):   # a pack bin: any repo's .claude/auto-pipeline/bin
+        if "/.claude/auto-pipeline/bin/" in cand.rstrip("/") + "/":
+            return "pack bin"
+    return None
+
+
+def _strip_heredocs(text):
+    out, end = [], None
+    for line in text.split("\n"):
+        if end is not None:
+            if line.strip() == end:
+                end = None
+            continue
+        out.append(line)
+        m = re.search(r"<<-?\s*(?:'([^']+)'|\"([^\"]+)\"|\\?([A-Za-z0-9_]+))", line)
+        if m and "<<<" not in line:
+            end = m.group(1) or m.group(2) or m.group(3)
+    return "\n".join(out)
+
+
+def _tokens(text):
+    """Shell-ish tokens: ("sep",), ("redir", op), ("word", text)."""
+    toks, cur, has, i, n = [], [], False, 0, len(text)
+
+    def flush():
+        nonlocal cur, has
+        if has:
+            toks.append(("word", "".join(cur)))
+        cur, has = [], False
+
+    while i < n:
+        c = text[i]
+        if c in " \t\r":
+            flush()
+        elif c in ";\n()":
+            flush()
+            toks.append(("sep",))
+        elif c == "|":
+            flush()
+            toks.append(("sep",))
+            if text[i + 1:i + 2] in ("|", "&"):
+                i += 1
+        elif c == "&":
+            if text[i + 1:i + 2] == ">":
+                flush()
+                i += 1
+                if text[i + 1:i + 2] == ">":
+                    i += 1
+                toks.append(("redir", "&>"))
+            else:
+                flush()
+                toks.append(("sep",))
+                if text[i + 1:i + 2] == "&":
+                    i += 1
+        elif c in "<>":
+            if has and "".join(cur).isdigit():
+                cur, has = [], False
+            else:
+                flush()
+            op = c
+            while text[i + 1:i + 2] in ("<", ">", "|", "&") and len(op) < 3:
+                if c == "<" and text[i + 1] != "<":
+                    break
+                i += 1
+                op += text[i]
+            toks.append(("redir", op))
+        elif c == "'":
+            j = text.find("'", i + 1)
+            j = n if j < 0 else j
+            cur.append(text[i + 1:j])
+            has = True
+            i = j
+        elif c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                if text[j] == "\\" and j + 1 < n:
+                    j += 1
+                cur.append(text[j])
+                j += 1
+            has = True
+            i = j
+        elif c == "\\" and i + 1 < n:
+            i += 1
+            cur.append(text[i])
+            has = True
+        else:
+            cur.append(c)
+            has = True
+        i += 1
+    flush()
+    return toks
+
+
+_SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+_ASSIGN_VERBS = {"assign", "unassign", "hook"}
+RE_REG_IMPORT = re.compile(r"\b(?:import|from)\s+agent_ceo_registry\b", re.I)
+VAR_WORDS = (".auto-pipeline", ".claude/auto-pipeline/bin", "agent_plugin_live_")
+VAR_DIR_WORDS = ("/projects/", "/plugins/")        # count only next to the Claude config home
+VAR_HOME_WORDS = (".claude", "claude-profiles", "claude_config_dir")
+
+
+def _rel(base, t):
+    """A relative write target read from the folder a `cd` prefix moved to."""
+    return t if not base or t[:1] in ("/", "~", "$") else os.path.join(base, t)
+
+
+def _assign_hit(name, args):
+    """True when this command runs the CEO assign paths (only the owner's typed command may, via the hook)."""
+    plain = [a for a in args if not a.startswith("-")]
+    if name == "agent_ceo_registry.py":
+        return True
+    if name == "agent-ceo.sh":
+        return bool(plain) and plain[0].lower() in _ASSIGN_VERBS
+    if name in _SHELLS or name.startswith("python"):
+        for k, a in enumerate(args):
+            b = os.path.basename(a).lower()
+            if b in ("agent_ceo_registry.py", "agent_ceo_registry"):
+                return True
+            if b == "agent-ceo.sh":
+                rest = [x for x in args[k + 1:] if not x.startswith("-")]
+                return bool(rest) and rest[0].lower() in _ASSIGN_VERBS
+    return False
+
+
+def _wrapped_assign(w):
+    """True when agent-ceo.sh appears anywhere in this simple command (behind env, nice, timeout, xargs, sudo ...)
+    and the first word after it that is no option is assign, unassign or hook."""
+    for k, a in enumerate(w):
+        if os.path.basename(a).lower() == "agent-ceo.sh":
+            rest = [x for x in w[k + 1:] if not x.startswith("-")]
+            if rest and rest[0].lower() in _ASSIGN_VERBS:
+                return True
+    return False
+
+
+def _scan(command, base, depth, out, hits):
+    segs, words, redirs, swallow = [], [], [], False
+    for t in _tokens(_strip_heredocs(command)):
+        if t[0] == "sep":
+            segs.append((words, redirs))
+            words, redirs, swallow = [], [], False
+        elif t[0] == "redir":
+            swallow = t[1]
+        elif swallow:
+            op, swallow = swallow, False
+            if ">" in op and not (op.endswith("&") and (t[1].isdigit() or t[1] == "-")):
+                redirs.append(t[1])
+        else:
+            words.append(t[1])
+    segs.append((words, redirs))
+    for w, redirs in segs:
+        out += [_rel(base, r) for r in redirs]
+        while w and (w[0] in _SKIP_PREFIX or RE_ASSIGN.match(w[0])):
+            w = w[1:]
+        if not w:
+            continue
+        name = os.path.basename(w[0]).lower()
+        args = w[1:]
+        if name == "cd":
+            dirs = [a for a in args if a != "--" and not (a.startswith("-") and a != "-")]
+            if dirs:
+                base = _rel(base, dirs[0])
+            continue
+        if _assign_hit(name, args) or _wrapped_assign(w):
+            hits.append(name)
+        if depth < 4:
+            inner = None
+            if name in _SHELLS:
+                for k, a in enumerate(args):
+                    if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", a):
+                        rest = [x for x in args[k + 1:] if not x.startswith("-")]
+                        inner = rest[0] if rest else None
+                        break
+            elif name == "eval":
+                inner = " ".join(args)
+            if inner:
+                _scan(inner, base, depth + 1, out, hits)
+        add = lambda ts: out.extend(_rel(base, x) for x in ts)  # noqa: E731
+        opts = [a for a in args if a.startswith("-") and a != "-"]
+        plain = [a for a in args if not (a.startswith("-") and a != "-")]
+        if name == "tee":
+            add(plain)
+        elif name in ("cp", "mv", "install", "ln", "link"):
+            tdir = None
+            for k, a in enumerate(args):
+                if a == "-t" and k + 1 < len(args):
+                    tdir = args[k + 1]
+                elif a.startswith("--target-directory="):
+                    tdir = a.split("=", 1)[1]
+                elif re.match(r"^-[A-Za-z]*t.+", a) and not a.startswith("--") and name != "ln":
+                    tdir = a[a.index("t") + 1:]
+            if tdir:
+                add([tdir])
+                plain = [a for a in plain if a != tdir]
+            elif plain:
+                add([plain[-1]])
+            if name == "link":
+                linked = True
+            elif name == "ln":
+                linked = not any(a == "--symbolic" or (re.match(r"^-[A-Za-z]*s", a) and not a.startswith("--"))
+                                 for a in args)
+            else:
+                linked = name == "cp" and any(a == "--link" or (re.match(r"^-[A-Za-z]*l", a) and not
+                                                                  a.startswith("--")) for a in args)
+            if linked:   # a hard link to a protected file writes through it: its sources count as targets too
+                add(plain if (tdir or len(plain) < 2) else plain[:-1])
+            if name == "mv":
+                add(plain[:-1] if not tdir else plain)
+        elif name == "rsync":
+            if len(plain) >= 2:
+                add([plain[-1]])
+        elif name in ("curl", "wget"):
+            for k, a in enumerate(args):
+                if name == "curl":
+                    if a in ("-o", "--output") and k + 1 < len(args):
+                        add([args[k + 1]])
+                    elif a.startswith("--output="):
+                        add([a.split("=", 1)[1]])
+                    elif re.match(r"^-[A-Za-z]*o.+", a) and not a.startswith("--"):
+                        add([a[a.index("o") + 1:]])
+                else:
+                    if a in ("-O", "--output-document", "-P", "--directory-prefix") and k + 1 < len(args):
+                        add([args[k + 1]])
+                    elif a.startswith(("--output-document=", "--directory-prefix=")):
+                        add([a.split("=", 1)[1]])
+                    elif a.startswith(("-O", "-P")) and len(a) > 2 and not a.startswith("--"):
+                        add([a[2:]])
+        elif name in ("rm", "rmdir", "touch", "unlink", "shred"):
+            add(plain)
+        elif name in ("truncate", "chmod", "chown", "chgrp"):
+            skip = set()
+            for k, a in enumerate(args):
+                if name == "truncate" and a in ("-s", "-r", "--size", "--reference") and k + 1 < len(args):
+                    skip.add(args[k + 1])
+            rest = [a for a in plain if a not in skip]
+            add(rest[1:] if name != "truncate" else rest)
+        elif name in ("sed", "perl"):
+            if any(re.match(r"^-[A-Za-z]*i", o) and not o.startswith("--") or o.startswith("--in-place")
+                   for o in opts):
+                add(plain)
+        elif name == "dd":
+            add([a[3:] for a in args if a.startswith("of=")])
+
+
+def bash_write_targets(command, hits=None):
+    """Paths one Bash line writes to (the destinations only; reads are never listed). `hits` collects the
+    names of CEO assign-path commands found."""
+    out = []
+    _scan(command, None, 0, out, [] if hits is None else hits)
+    return out
+
+
+def protected_block(payload):
+    """A BLOCK line when this PreToolUse call writes into a protected path, else None."""
+    tool = payload.get("tool_name")
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    cwd = payload.get("cwd") or os.getcwd()
+    if tool in WRITE_TOOLS:
+        paths = [str(tin.get(WRITE_TOOLS[tool]) or "")]
+    elif tool == "Bash":
+        command = str(tin.get("command") or "")
+        hits = []
+        paths = bash_write_targets(command, hits)
+        if hits or RE_REG_IMPORT.search(command):
+            return ("board guard: protected CEO registry %s: only the owner's own typed command assigns the CEO"
+                    % (hits[0] if hits else "agent_ceo_registry"))
+        low = command.lower()
+        named = any(w in low for w in VAR_WORDS) or (
+            any(w in low for w in VAR_DIR_WORDS) and any(w in low for w in VAR_HOME_WORDS))
+    else:
+        return None
+    for path in paths:
+        why = protected_path(path, cwd)
+        if not why and tool == "Bash" and named and re.search(r"\$[A-Za-z_{(]|`|\$\(",
+                                                             os.path.expandvars(os.path.expanduser(path))):
+            why = "variable write target"
+        if why:
+            if why == "pack-dual live marker":
+                return ("board guard: protected %s %s: agents never write the agent_plugin_live_* marker"
+                        % (why, one_line(path)[:120]))
+            return "board guard: protected %s %s: %s" % (why, one_line(path)[:120], PROTECT_WHY)
+    return None
+
+
+RE_CEO_CMD = re.compile(r"/auto-pipeline:(?:un)?assign-ceo", re.I)
+
+
+_RE_SEQ = re.compile(r"^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")
+
+
+def _seq_items(inner, cap):
+    """Items of a {x..y[..step]} group (integers or single letters, either direction); None when it is no sequence;
+    False when it holds more than cap items."""
+    m = _RE_SEQ.match(inner)
+    if not m:
+        return None
+    a, b, st = m.group(1), m.group(2), m.group(3)
+    if a.lstrip("-").isdigit() != b.lstrip("-").isdigit():
+        return None
+    num = a.lstrip("-").isdigit()
+    x, y = (int(a), int(b)) if num else (ord(a), ord(b))
+    step = abs(int(st)) if st and int(st) else 1
+    if abs(y - x) // step + 1 > cap:
+        return False
+    rng = range(x, y + 1, step) if x <= y else range(x, y - 1, -step)
+    return [str(v) if num else chr(v) for v in rng]
+
+
+_RE_DQ = re.compile(r"\$'((?:[^'\\]|\\.)*)'", re.S)
+_RE_DQ_ESC = re.compile(r"\\(x[0-9A-Fa-f]{1,2}|[0-7]{1,3}|u[0-9A-Fa-f]{1,4}|U[0-9A-Fa-f]{1,8}|c.|.)", re.S)
+_DQ_ONE = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+
+
+def _dq_one(m):
+    e = m.group(1)
+    try:
+        if e[0] in "xuU" and len(e) > 1:
+            return chr(int(e[1:], 16))
+        if e[0] in "01234567":
+            return chr(int(e, 8) & 255)
+        if e[0] == "c" and len(e) == 2:
+            return chr(ord(e[1]) & 31)
+    except (ValueError, OverflowError):
+        return ""
+    return _DQ_ONE.get(e, e)
+
+
+def _dollar_quotes(text):
+    """Decode every $'...' part the way bash and zsh do."""
+    return _RE_DQ.sub(lambda m: _RE_DQ_ESC.sub(_dq_one, m.group(1)), text)
+
+
+def _brace_variants(text, cap=64):
+    """Bash brace expansion of {a,b,...} (nested, several groups): the list of variants, or None above cap."""
+    todo, out = [text], []
+    while todo:
+        t = todo.pop()
+        done = True
+        for i, ch in enumerate(t):
+            if ch != "{":
+                continue
+            depth, cuts, j = 0, [], i
+            while j < len(t):
+                if t[j] == "{":
+                    depth += 1
+                elif t[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                elif t[j] == "," and depth == 1:
+                    cuts.append(j)
+                j += 1
+            if j >= len(t):
+                continue
+            if cuts:
+                pts = [i] + cuts + [j]
+                alts = [t[pts[k] + 1:pts[k + 1]] for k in range(len(pts) - 1)]
+            else:
+                alts = _seq_items(t[i + 1:j], cap)
+                if alts is False:
+                    return None
+                if alts is None:
+                    continue
+            for alt in alts:
+                todo.append(t[:i] + alt + t[j + 1:])
+            done = False
+            break
+        if done:
+            out.append(t)
+        if len(out) + len(todo) > cap:
+            return None
+    return out
+
+
+def _ceo_norm(t):
+    return re.sub(r"[^a-z:]", "", t.lower())
+
+
+def ceo_command_block(payload):
+    """BLOCK line when an agent's Bash command or SendMessage text holds the owner's CEO command: the prompt hook
+    takes a header-less typed prompt as the owner's, so an agent must never put it into a pane or a message.
+    Bash: brace groups expanded, then each variant normalised (letters and ':' only). SendMessage: the literal only."""
+    tool = payload.get("tool_name")
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    hit = False
+    if tool == "Bash":
+        text = _dollar_quotes(str(tin.get("command") or "").replace("\\\n", ""))
+        hit = bool(RE_CEO_CMD.search(text))
+        variants = None if hit else _brace_variants(text)
+        if not hit and variants is None:
+            n = _ceo_norm(text)
+            hit = "autopipel" in n and "assi" in n
+        elif not hit:
+            hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
+                      for n in map(_ceo_norm, variants))
+    elif tool == "SendMessage":
+        hit = bool(RE_CEO_CMD.search(json.dumps(tin, ensure_ascii=False) + " " + json.dumps(tin)))
+    else:
+        return None
+    if hit:
+        return ("only the owner types /auto-pipeline:assign-ceo (or unassign-ceo) himself; an agent never sends it "
+                "into a pane, a terminal or a message")
+    return None
+
+
+def ceo_subagent_block(payload):
+    """BLOCK line when a subagent of the live CEO chat calls SendMessage (it would carry the CEO's words)."""
+    if payload.get("tool_name") != "SendMessage" or not payload.get("agent_id"):
+        return None
+    reg = os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo.json")
+    if not os.path.isfile(reg):
+        return None
+    sid = payload.get("session_id")
+    if not sid:
+        return None
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import agent_ceo_registry
+    live = agent_ceo_registry.live_ceo()
+    if live and live.get("session") == sid:
+        return ("a subagent of the CEO chat never messages other sessions (its message would carry the CEO's "
+                "words); the CEO sends it itself")
+    return None
+
+
 def handle(payload):
+    if payload.get("hook_event_name") == "PreToolUse":
+        blocked = ceo_command_block(payload) or ceo_subagent_block(payload)
+        if blocked:
+            return ("BLOCK", blocked)
     ev = payload.get("hook_event_name")
     tool = payload.get("tool_name")
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     tid = payload.get("tool_use_id") or ""
     ops = []
     kind = None
+    if ev == "PreToolUse" and (tool in WRITE_TOOLS or tool == "Bash"):
+        blocked = protected_block(payload)
+        if blocked:
+            return ("BLOCK", blocked)
     if ev in ("PreToolUse", "PostToolUse"):
         if tool in ("Agent", "Task"):
             kind = "agent"

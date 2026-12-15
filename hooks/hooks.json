@@ -39,7 +39,7 @@
         ]
       },
       {
-        "matcher": "Agent|Task|Bash|SendMessage",
+        "matcher": "Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
@@ -230,6 +230,15 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/agent-version.sh hook",
+            "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/agent-ceo.sh hook",
             "timeout": 5
           }
         ]

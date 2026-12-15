@@ -419,7 +419,7 @@ Q18. The Permission mode setting: where is it changed, and which --permission-mo
   A. A repo settings file edited by hand and committed; new terminals use auto
   B. ~/.claude/settings.json written by hand; new terminals copy the session that opens them
   C. A worker changes it; new terminals use bypassPermissions, always
-  D. /plugin -> Installed -> auto-pipeline -> Configure (Permissions: Permission mode; /auto-pipeline:settings only shows it); every new terminal uses that setting, capped at the mode of the session that opens it (agent-settings.sh pane-mode)
+  D. /plugin -> Installed -> auto-pipeline -> Configure (Permissions: Permission mode; /auto-pipeline:settings only shows it); every new terminal uses that setting as is, the owner's Permission mode (agent-settings.sh pane-mode)
 
 Q19. You start a new session. agent-start.sh says a main manager is already running.
   A. Become a second main manager
@@ -682,6 +682,23 @@ repo_is_ceo() {
   [ "${v//[[:space:]]/}" = ceo ]
 }
 
+# ceo_state: live (this session is the registered, live CEO) | gone (registered, its process is gone) |
+# migrate (the old role=ceo fact, this session not the CEO) | nothing. Core stays light: no python start
+# unless $HOME/.auto-pipeline/ceo.json exists (a plain file test first).
+ceo_state() {
+  local f="$HOME/.auto-pipeline/ceo.json" sid="${SID:-${CLAUDE_CODE_SESSION_ID:-}}" st=other
+  if [ -f "$f" ] && [ -n "$sid" ]; then
+    st=$(python3 -c 'import sys
+sys.path.insert(0, sys.argv[1] + "/bin")
+import agent_ceo_registry as r
+d = r.read_registry()
+print("other" if not d or d.get("session") != sys.argv[2] else ("live" if r.live_ceo() else "gone"))' "$PLUGIN_ROOT" "$sid" 2>/dev/null) || st=other
+  fi
+  case $st in live|gone) echo "$st"; return 0;; esac
+  repo_is_ceo && echo migrate
+  return 0
+}
+
 # print_rules_block: the core whole, the output rules, the PATHS line, the role's READ NOW
 # line (md-slim-principles B 6, B 7). Compact: the core, the PATHS line, the READ NOW line.
 # Needs the roots and the role (role_read). Never fails.
@@ -702,7 +719,7 @@ print_rules_block() {
   else
     case $role in
       main|takeover)
-        if repo_is_ceo; then read_line="READ NOW (CEO): rules/ceo.md, then ${MAIN_READS// /, }"
+        if [ "$(ceo_state)" = live ]; then read_line="READ NOW (CEO): rules/ceo.md, then ${MAIN_READS// /, }"
         else read_line="READ NOW (main manager): ${MAIN_READS// /, }"; fi;;
       *) read_line="READ NOW (human-direct session): rules/roles.md, then ${TASK_READS// /, }";;
     esac
@@ -713,6 +730,20 @@ print_rules_block() {
 
 # ---- the two roots (bad or empty stdin JSON falls back to $PWD) ----
 roots_read "$CWD"
+
+# ---- pack-dual: the proof that the plugin's own hooks run in this session. Only the plugin copy writes it
+# (a packed copy has no .claude-plugin); agent-pack-off.sh stands the packed hooks down only when it exists for
+# this claude pid. Markers of dead pids are removed here too. ----
+if [ -d "$PLUGIN_ROOT/.claude-plugin" ] && [ -d "$PROJECT_GITDIR" ]; then
+  _lp=$(agent_pid 2>/dev/null)
+  for _lm in "$PROJECT_GITDIR"/agent_plugin_live_*; do
+    [ -e "$_lm" ] || continue
+    _lq=${_lm##*agent_plugin_live_}
+    case "$_lq" in ''|*[!0-9]*) continue;; esac
+    pid_alive "$_lq" || rm -f "$_lm" 2>/dev/null
+  done
+  case "$_lp" in ''|*[!0-9]*) ;; *) : > "$PROJECT_GITDIR/agent_plugin_live_$_lp" 2>/dev/null || true;; esac
+fi
 
 # ---- --rules on a repo that is not set up: the output part only, nothing written ----
 if [ "$RULES_MODE" = yes ] && ! repo_set_up; then
@@ -899,6 +930,14 @@ lock_first_field() {
   fi
 }
 
+print_ceo_line() {
+  case $(ceo_state) in
+    migrate) echo "CEO: this repo still has the old role=ceo fact; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here";;
+    gone) echo "CEO: this chat was the CEO and its process is gone; the owner types /auto-pipeline:assign-ceo here to take it up again";;
+  esac
+  return 0
+}
+
 print_role_and_project() {
   case $role in
     spawned)
@@ -910,8 +949,8 @@ print_role_and_project() {
         report_how="Report to it with SendMessage."
       fi
       echo "ROLE: $AGENT_ROLE (spawned by an agent, not human-direct). Main manager: \"$REPO Manager\" (not listed by that name: the \"$REPO-<xx>\" row; pid $(lock_first_field)). $report_how";;
-    main)     lock_write "$NOW"; echo "ROLE: main manager (lock: pid $ME). Address: /rename $REPO Manager or claude --name";;
-    takeover) lock_write "$NOW"; echo "ROLE: main manager. Previous main manager (pid $lpid, since $lsince) is dead. Run recovery (S7). Address: /rename $REPO Manager or claude --name";;
+    main)     lock_write "$NOW"; echo "ROLE: main manager (lock: pid $ME). Address: /rename $REPO Manager or claude --name"; print_ceo_line;;
+    takeover) lock_write "$NOW"; echo "ROLE: main manager. Previous main manager (pid $lpid, since $lsince) is dead. Run recovery (S7). Address: /rename $REPO Manager or claude --name"; print_ceo_line;;
     closed)   closed_lines "ROLE: closed.";;
     second)
       echo "ROLE: task manager, human-direct (W10, rules/roles.md). Main manager already running: $(holder_text)."
@@ -967,6 +1006,20 @@ state_warn_text() {
   w=$(conf_int state_warn_lines 300)
   [ "${n:-0}" -gt "$w" ] || return 0
   printf 'STATE LONG: agent_state.txt has %s lines (over %s). Trim: %s/bin/agent-file.sh state trim --dry-run, then state trim\n' "$n" "$w" "$PLUGIN_ROOT"
+}
+
+# stale_pack_text: one STALE PACK line (with its newline) when this repo carries a cloud pack older than
+# this plugin, with the exact --update command; nothing otherwise. Only the plugin prints it (a packed copy
+# has no .claude-plugin), only a manager, and it never writes: the repo's own manager runs the command.
+stale_pack_text() {
+  [ -z "${AGENT_ROLE:-}" ] || return 0
+  local pv sv pj="$PLUGIN_ROOT/.claude-plugin/plugin.json"
+  [ -f "$pj" ] && [ -f "$PROJECT_ROOT/.claude/auto-pipeline/VERSION" ] || return 0
+  pv=$(head -n 1 "$PROJECT_ROOT/.claude/auto-pipeline/VERSION" 2>/dev/null) || return 0
+  sv=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$pj" 2>/dev/null | head -n 1)
+  [ -n "$pv" ] && [ -n "$sv" ] && [ "$pv" != "$sv" ] || return 0
+  [ "$(printf '%s\n%s\n' "$pv" "$sv" | sort -V | head -n 1)" = "$pv" ] || return 0
+  printf 'STALE PACK: .claude/auto-pipeline is %s, the plugin is %s. Run in this repo: %s/bin/agent-cloud-pack.sh %s --update\n' "$pv" "$sv" "$PLUGIN_ROOT" "$PROJECT_ROOT"
 }
 
 # autoclear_queue <handle>: the state line, then the waiter, fully detached, unless one lives.
@@ -1094,11 +1147,13 @@ run_start_batch() {
 # (main manager / human-direct only) UPDATE, auto update apply and the statusline
 # refresh. Every call may fail: the start never breaks, never hangs.
 print_mode_lines() {
-  local m upd
+  local m upd files_line
   m=$(batch_perm) || m=""
   [ -n "$m" ] || m="bypassPermissions (from default)"
   echo "PERMISSION: $m"
   mode_match_line
+  files_line=$("$PLUGIN_ROOT/bin/agent-version.sh" files 2>/dev/null </dev/null) || true   # fail-open; only TAMPERED shows
+  case $files_line in "PLUGIN FILES TAMPERED"*) echo "$files_line";; esac
   printf '%s' "$B_YOU"
   printf '%s' "$B_WARN"
   printf '%s' "$MIGRATE_TEXT"
@@ -1342,7 +1397,7 @@ fi
 # the old-file move runs first (inside the batch), so the lines below already read the moved values
 run_start_batch
 NORMAL_TEXT=$(print_normal_lines; printf 'X'); NORMAL_TEXT=${NORMAL_TEXT%X}
-WARN_TEXT=$(state_warn_text; printf 'X'); WARN_TEXT=${WARN_TEXT%X}
+WARN_TEXT=$(state_warn_text; stale_pack_text; printf 'X'); WARN_TEXT=${WARN_TEXT%X}
 # F1/F2: one WATCH line for the main manager or a takeover, orca only. The line comes from the files (no orca call);
 # the runtime probe is made only when there is a line to print.
 WATCH_TEXT=""

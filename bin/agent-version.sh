@@ -5,6 +5,9 @@
 #   agent-version.sh newest           "<NEWEST>\t<CACHE>/<NEWEST>", or nothing
 #   agent-version.sh check            STALE -> "<RUNNING>\t<NEWEST>\t<CACHE>/<NEWEST>", exit 0
 #                                     else nothing, exit 1
+#   agent-version.sh files [ROOT]     the running plugin's files against the release commit of the marketplace copy
+#                                     (<claude dir>/plugins/marketplaces/auto-pipeline): ok / TAMPERED (exit 1) /
+#                                     unchecked; see agent_files_check.py
 #   agent-version.sh hook             UserPromptSubmit hook: one STALE PLUGIN line per session; in an Orca pane it
 #                                     also starts agent-reload.sh self (the session reloads itself), and says once
 #                                     when that reload did not take
@@ -67,8 +70,22 @@ is_stale() {
   [ -n "$RUNNING" ] && [ -n "$NEWEST" ] && ver_newer "$NEWEST" "$RUNNING"
 }
 
+# files [ROOT]: the release-hash check. Plain bash until a marketplace copy exists; then one python process.
+cmd_files() {
+  local root=${1:-} market="$CLAUDE_DIR/plugins/marketplaces/auto-pipeline"
+  [ -n "$root" ] || root=${SELF_DIR%/*}
+  if [ ! -d "$market" ]; then
+    echo "PLUGIN FILES unchecked: no marketplace copy at $market"
+    exit 0
+  fi
+  python3 "$SELF_DIR/agent_files_check.py" "$root" "$market" 2>/dev/null </dev/null
+  local rc=$?
+  [ "$rc" -le 1 ] || { echo "PLUGIN FILES unchecked: the check did not run"; exit 0; }
+  exit "$rc"
+}
+
 usage() {
-  echo "usage: agent-version.sh running|newest|check|hook" >&2
+  echo "usage: agent-version.sh running|newest|check|hook|files" >&2
   exit 2
 }
 
@@ -132,5 +149,6 @@ case "${1:-}" in
     if is_stale; then printf '%s\t%s\t%s/%s\n' "$RUNNING" "$NEWEST" "$CACHE" "$NEWEST"; exit 0; fi
     exit 1 ;;
   hook)    cmd_hook 2>/dev/null; exit 0 ;;
+  files)   cmd_files "${2:-}" ;;
   *)       usage ;;
 esac
