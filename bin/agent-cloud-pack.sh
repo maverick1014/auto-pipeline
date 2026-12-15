@@ -79,7 +79,7 @@ esac
 . "$(dirname "$0")/agent-roots.sh"
 
 # ---- the source must look like the plugin ----
-for need in bin skills agents PRINCIPLES.md rules GLOSSARY.md NOTICE.md .claude-plugin/plugin.json; do
+for need in bin hooks/hooks.json skills agents PRINCIPLES.md rules GLOSSARY.md NOTICE.md .claude-plugin/plugin.json; do
   if [ ! -e "$PLUGIN_ROOT/$need" ]; then
     echo "agent-cloud-pack.sh: source is missing $need (looked in $PLUGIN_ROOT)" >&2
     exit 2
@@ -369,12 +369,12 @@ python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$PERM_FILE" >/dev/nu
   || die "permission block parse"
 
 # ---- merge .claude/settings.json: keep every existing key and hook ----
-python3 - "$SETTINGS_JSON" "$PERM_FILE" <<'PY' || die "settings.json"
+python3 - "$SETTINGS_JSON" "$PERM_FILE" "$PLUGIN_ROOT" <<'PY' || die "settings.json"
 import json
 import os
 import sys
 
-settings_path, perm_path = sys.argv[1], sys.argv[2]
+settings_path, perm_path, plugin_root = sys.argv[1], sys.argv[2], sys.argv[3]
 HOOK_MARKER = ".claude/auto-pipeline/bin/agent-start.sh"
 HOOK_CMD = 'bash "$CLAUDE_PROJECT_DIR"/.claude/auto-pipeline/bin/agent-start.sh'
 
@@ -430,8 +430,33 @@ for event, script, args, timeout in (("SessionStart", "agent-name.sh", "", 5),
                                       "timeout": timeout}]})
         changed = True
 
+# The guard (agent-guard.sh): every entry of the plugin's hooks/hooks.json that
+# runs it, read from that file now (never a hand copy), with the same event,
+# matcher and timeout. Without it a packed repo writes no agent_launches.jsonl.
+# Marker test per event and matcher, so a rerun or an older pack adds each once.
+GUARD_MARKER = ".claude/auto-pipeline/bin/agent-guard.sh"
+with open(os.path.join(plugin_root, "hooks", "hooks.json")) as fh:
+    plugin_hooks = json.load(fh).get("hooks", {})
+for event, entries in plugin_hooks.items():
+    for entry in entries:
+        for hook in entry.get("hooks", []):
+            if "agent-guard.sh" not in hook.get("command", ""):
+                continue
+            matcher = entry.get("matcher")
+            event_list = hooks.setdefault(event, [])
+            if any(GUARD_MARKER in h.get("command", "") and e.get("matcher") == matcher
+                   for e in event_list for h in e.get("hooks", [])):
+                continue
+            new = {"hooks": [{"type": "command",
+                              "command": 'bash "$CLAUDE_PROJECT_DIR"/' + GUARD_MARKER,
+                              "timeout": hook.get("timeout", 5)}]}
+            if matcher is not None:
+                new = dict([("matcher", matcher)], **new)
+            event_list.append(new)
+            changed = True
+
 permissions = data.setdefault("permissions", {})
-allow = permissions.setdefault("allow", [])
+allow =permissions.setdefault("allow", [])
 for rule in rules:
     if rule not in allow:
         allow.append(rule)
