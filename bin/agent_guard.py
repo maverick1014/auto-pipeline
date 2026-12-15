@@ -1145,7 +1145,7 @@ def _scan(command, base, depth, out, hits):
         plain = [a for a in args if not (a.startswith("-") and a != "-")]
         if name == "tee":
             add(plain)
-        elif name in ("cp", "mv", "install", "ln"):
+        elif name in ("cp", "mv", "install", "ln", "link"):
             tdir = None
             for k, a in enumerate(args):
                 if a == "-t" and k + 1 < len(args):
@@ -1159,7 +1159,9 @@ def _scan(command, base, depth, out, hits):
                 plain = [a for a in plain if a != tdir]
             elif plain:
                 add([plain[-1]])
-            if name == "ln":
+            if name == "link":
+                linked = True
+            elif name == "ln":
                 linked = not any(a == "--symbolic" or (re.match(r"^-[A-Za-z]*s", a) and not a.startswith("--"))
                                  for a in args)
             else:
@@ -1247,6 +1249,38 @@ def protected_block(payload):
 RE_CEO_CMD = re.compile(r"/auto-pipeline:(?:un)?assign-ceo", re.I)
 
 
+def _ceo_spellings(command, depth=0):
+    """Unquoted spellings of each simple command (words joined, and each word alone), inner text of shell -c / eval too."""
+    out, words = [], []
+    segs = []
+    for t in _tokens(_strip_heredocs(command)):
+        if t[0] == "word":
+            words.append(t[1])
+        elif t[0] == "sep":
+            segs.append(words)
+            words = []
+    segs.append(words)
+    for w in segs:
+        if not w:
+            continue
+        out.append(" ".join(w))
+        out.extend(w)
+        if depth < 4:
+            name = os.path.basename(w[0]).lower()
+            inner = None
+            if name in _SHELLS:
+                for k, a in enumerate(w[1:]):
+                    if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", a):
+                        rest = [x for x in w[k + 2:] if not x.startswith("-")]
+                        inner = rest[0] if rest else None
+                        break
+            elif name == "eval":
+                inner = " ".join(w[1:])
+            if inner:
+                out.extend(_ceo_spellings(inner, depth + 1))
+    return out
+
+
 def ceo_command_block(payload):
     """BLOCK line when an agent's Bash command or SendMessage text holds the owner's CEO command: the prompt hook
     takes a header-less typed prompt as the owner's, so an agent must never put it into a pane or a message."""
@@ -1258,7 +1292,13 @@ def ceo_command_block(payload):
         text = json.dumps(tin, ensure_ascii=False) + " " + json.dumps(tin)
     else:
         return None
-    if RE_CEO_CMD.search(text):
+    hit = RE_CEO_CMD.search(text)
+    if not hit and tool == "Bash":
+        try:
+            hit = any(RE_CEO_CMD.search(x) for x in _ceo_spellings(text))
+        except Exception:
+            hit = False
+    if hit:
         return ("only the owner types /auto-pipeline:assign-ceo (or unassign-ceo) himself; an agent never sends it "
                 "into a pane, a terminal or a message")
     return None
