@@ -15,13 +15,13 @@
 #   agent-file.sh todo add ... [--checks "<BLOCK>,<BLOCK>"] [--scope "<glob>,<glob>"] [--builder "<name>"]
 #                                                             -> fields " | checks A, B" (table order) right after guess (else est, else what), " | scope <globs>", " | builder <name>"; an unknown block is refused
 #   agent-file.sh todo checks "<name>" <BLOCK>[,<BLOCK>]      -> union into the checks field, table order; prints "todo checks: <name> <old or -> -> <new>"
-#   agent-file.sh todo checks "<name>" --remove <BLOCK> --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t> | --pointer "<transcript file>#<prompt id>"] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]
+#   agent-file.sh todo checks "<name>" --remove <BLOCK> --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]
 #                                                             -> only on a verified owner order (agent-owner-order.sh verify): the block leaves the field, the line gets " | removed <BLOCK> <date time>"
-#   agent-file.sh todo target "<name>" production --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t> | --pointer "<transcript file>#<prompt id>"] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]
+#   agent-file.sh todo target "<name>" production --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]
 #                                                             -> the owner's yes after the task was added: verified and stored like todo add --target production; the line's target field becomes "target production", every other field stays
 #   agent-file.sh todo builder "<name>" <who>                 -> field " | builder <who>" (replaced in place; a comma list is fine)
 #   agent-file.sh todo est "<name>" <minutes> [--guess <m>]   -> est (and guess) replaced in place; the first est stays as " | est0 <m>m", the sum of every +<m> as " | added <m>m"; prints "todo est: <name> <old>m -> <new>m"
-#   agent-file.sh check "<task>" "<BLOCK>" pass|fail --by <who> --evidence "<text>" [--owner-quote "<words>" --means "<what he signs>" [--question "<q>"] [--pointer "<transcript file>#<prompt id>"] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]]
+#   agent-file.sh check "<task>" "<BLOCK>" pass|fail --by <who> --evidence "<text>" [--owner-quote "<words>" --means "<what he signs>" [--question "<q>"] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]]
 #                                                             -> agent_state.txt of this folder: "CHECK <task> <BLOCK>: pass | by <who> | at <sha12> | <evidence> | <date time>" (OWNER SIGN allowed; [--commit <sha>], default HEAD of this folder)
 #   agent-file.sh checks gather "<task>" --dir <path>         -> appends the task's CHECK lines of <path>/agent_state.txt to the main repo's agent_state.txt (lines already there skipped); prints "checks gather: <task> <n> lines"
 #   agent-file.sh checks pull "<task>" --environment <machine> --dir <path on that machine>
@@ -92,7 +92,7 @@
 #   agent-file.sh tell "<task>" "[<model> <effort>] <msg>"    -> the block "TELL <sha8> ..." at the end of that task's agent_state.txt, then one pointer line into its TM pane (rules D1-D8, requirements/one-watcher.md); prints "TELL OK <task> <sha8>"
 #   agent-file.sh heartbeat "<task>" <step 0-7> "<what runs now>"  -> agent_state.txt: "HEARTBEAT <task>: step <n> of 7, work <m>m, <text> | <date time>"; the work is computed (the todo line as the board counts it, else the WORK START line of this folder's agent_state.txt; neither: refused). The form with typed minutes (<step> <work min> "<text>") still works: a known start wins (a note on stderr when they differ by more than 5)
 #   agent-file.sh helper-join "<task>"                        -> a human-direct Helper becomes a normal agent: its worktree line becomes "<path> | <task> | working | since .. | pane .. | session .."
-#   agent-file.sh todo est "<name>" +<minutes>                -> adds minutes to the estimate (guess stays); todo add also takes --target production|working (production needs --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t> | --pointer "<transcript file>#<prompt id>"] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"], verified at once) and --batch <name>
+#   agent-file.sh todo est "<name>" +<minutes>                -> adds minutes to the estimate (guess stays); todo add also takes --target production|working (production needs --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"], verified at once) and --batch <name>
 #   agent-file.sh state trim [--dry-run]                      -> old lines of agent_state.txt move to agent_state.trim-<date>.txt (rules: requirements/state-trim.md); --dry-run only counts
 #
 # todo stage <name> <stage>: the report stage is a wait: a line that has no open wait gets one, kind review, who main manager, note
@@ -1956,7 +1956,7 @@ case "${1:-}:${2:-}" in
   session-end:*)
     shift; session_end "$@";;
   todo:add)
-    shift 2; guess=""; why=""; haswhy=""; level=""; rest=(); checks=""; scope=""; builder=""; target=""; batch=""; design=""; oquote=""; otime=""; omeans=""; oquestion=""; orelay=""; oleader=""; opointer=""
+    shift 2; guess=""; why=""; haswhy=""; level=""; rest=(); checks=""; scope=""; builder=""; target=""; batch=""; design=""; oquote=""; otime=""; omeans=""; oquestion=""; orelay=""; oleader=""
     # --checks is normalised (python3) in the one start that plans the blocks; a refusal that would have come after its
     # normalising still waits for it: flush_norm runs it first (every refusal below, the usage, the owner words)
     norm_raw=""; norm_pend=""
@@ -1985,9 +1985,9 @@ case "${1:-}:${2:-}" in
       elif [ "$1" = "--target" ]; then
         case "${2:-}" in production|working) target=$2;; *) refuse "todo add: --target wants production or working (got: ${2:-nothing})";; esac
         shift 2
-      elif [ "$1" = "--owner-quote" ] || [ "$1" = "--time" ] || [ "$1" = "--means" ] || [ "$1" = "--question" ] || [ "$1" = "--relayed-from" ] || [ "$1" = "--relayed-by-leader" ] || [ "$1" = "--pointer" ]; then
+      elif [ "$1" = "--owner-quote" ] || [ "$1" = "--time" ] || [ "$1" = "--means" ] || [ "$1" = "--question" ] || [ "$1" = "--relayed-from" ] || [ "$1" = "--relayed-by-leader" ]; then
         [ $# -ge 2 ] && [ -n "$2" ] || refuse "todo add: $1 needs a value"
-        case "$1" in --owner-quote) oquote=$2;; --time) otime=$2;; --means) omeans=$2;; --relayed-from) orelay=$2;; --relayed-by-leader) oleader=$2;; --pointer) opointer=$2;; *) oquestion=$2;; esac
+        case "$1" in --owner-quote) oquote=$2;; --time) otime=$2;; --means) omeans=$2;; --relayed-from) orelay=$2;; --relayed-by-leader) oleader=$2;; *) oquestion=$2;; esac
         shift 2
       elif [ "$1" = "--design" ]; then
         design=1; shift
@@ -2014,8 +2014,8 @@ case "${1:-}:${2:-}" in
     fi
     if [ "$target" = production ]; then   # the direct path is bound to the owner's words, verified at once (F1)
       flush_norm
-      checks_py owner-words "$3" "$oquote" "$otime" "$omeans" "$oquestion" "$orelay" "$oleader" "$opointer" || exit 1
-    elif [ -n "$oquote$otime$omeans$oquestion$orelay$oleader$opointer" ]; then refuse "todo add: --owner-quote, --means, --question, --time, --relayed-from and --relayed-by-leader belong to --target production"
+      checks_py owner-words "$3" "$oquote" "$otime" "$omeans" "$oquestion" "$orelay" "$oleader" || exit 1
+    elif [ -n "$oquote$otime$omeans$oquestion$orelay$oleader" ]; then refuse "todo add: --owner-quote, --means, --question, --time, --relayed-from and --relayed-by-leader belong to --target production"
     fi
     # the blocks this name ever had are planned again (F11); the owner name comes in the same python3 start
     if command -v python3 >/dev/null 2>&1; then

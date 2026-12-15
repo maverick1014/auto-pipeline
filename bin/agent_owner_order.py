@@ -641,128 +641,6 @@ def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=
     return "longer", (n, why), None
 
 
-def scan_file(path, mtime, quote, now, cutoff, whole, question, acc, only_id=None):
-    """Read one transcript file; add its hits to ACC (owner_in, owner_old, others, unasked).
-
-    ONLY_ID (the pointer form): every record is still read in order (the question window needs the records before
-    it), but only the record with that id can add a hit; the record itself is kept in acc["target"], and a record
-    the loop would skip is told apart: a record of another type, a queued record that is not his, a prompt
-    without the quote (acc["noquote"]), a time that cannot be read (acc["notime"])."""
-    owner_in, owner_old, others, unasked = acc["owner_in"], acc["owner_old"], acc["others"], acc["unasked"]
-    try:
-        fh = open(path, "r", encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    pending, pending_t = [], []
-    caveat = False
-    with fh:
-        for raw in fh:
-            try:
-                obj = json.loads(raw)
-            except Exception:
-                continue
-            if not isinstance(obj, dict):
-                continue
-            mine = only_id is not None and "target" not in acc and record_id(obj) == only_id
-            if mine:
-                acc["target"] = obj
-            if obj.get("type") not in ("user", "assistant", "attachment"):
-                if mine:
-                    others.append(("other", 0, mtime, path, "", record_id(obj), None, None))
-                continue
-            queued = queued_prompt(obj) if obj.get("type") == "attachment" else None
-            if obj.get("type") == "attachment" and queued is None:
-                caveat = False
-                if mine:
-                    others.append(("other", 0, mtime, path, "", record_id(obj), None, None))
-                continue
-            if queued is not None:
-                text, results, has_result = queued, "", False
-            else:
-                text, results, has_result = content_parts(obj.get("message"))
-            skip, caveat = local_state(obj, text, has_result, caveat)
-            if skip:
-                if mine:
-                    others.append(("other", 0, mtime, path, "", record_id(obj), None, None))
-                continue
-            before = ""
-            records, stamps = [], []
-            args = None if queued is not None else command_args(obj, has_result, text)
-            if obj.get("type") == "assistant":
-                pending.append(text)
-                pending_t.append(parse_ts(obj.get("timestamp") or ""))
-            elif queued is not None or args is not None or base_kind(obj, has_result) is None:
-                before = "\n".join(pending)
-                records, stamps, pending, pending_t = pending, pending_t, [], []
-            epoch = parse_ts(obj.get("timestamp") or "")
-            if epoch is None or epoch > now + 60:
-                if mine:
-                    acc["notime"] = True
-                continue
-            records, stamps, before = written_before(records, stamps, epoch, before)
-            full = normalise(text + "\n" + results)
-            if find_quote(full, quote) < 0:
-                if mine:
-                    first = None if (args is not None or queued is not None) else base_kind(obj, has_result)
-                    if first is None:
-                        acc["noquote"] = True
-                    else:
-                        others.append((first, epoch, mtime, path, "", record_id(obj), None, None))
-                continue
-            kind = None if (args is not None or queued is not None) else base_kind(obj, has_result)
-            cause = None
-            snip_text = full
-            prompt = text if args is None else args
-            if args is not None and find_quote(normalise(args), quote) < 0:
-                kind = "other"
-            if kind is None:
-                cut = cut_pasted(prompt)
-                cut2 = cut_injected(cut)
-                stray = "<pasted_content" in cut or "</pasted_content>" in cut
-                if agent_typed(cut) or agent_typed(cut2):
-                    kind = "agent-typed"
-                elif injected_whole(cut2):
-                    kind = "injected"
-                elif not stray and find_quote(normalise(cut2), quote) >= 0:
-                    kind, snip_text = "owner", normalise(cut2)
-                elif not stray and find_quote(normalise(cut), quote) >= 0:
-                    kind = "injected"
-                else:
-                    kind = "pasted"
-            hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
-            if only_id is not None and not mine:
-                continue
-            claim = None
-            if kind == "owner" and whole:
-                if question is not None and numbered_start(quote):
-                    kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
-                elif snip_text != quote:
-                    kind = "longer"
-            if kind == "longer" and cause:
-                hit = hit[:5] + (cause, quote)
-            if kind == "owner" and question is not None:
-                got = None if claim == "unasked" else (claim or canonical_match(question, before))
-                if got is None:
-                    unasked.append(hit)
-                    continue
-                hit = hit[:5] + got
-            if kind == "owner":
-                if epoch >= cutoff:
-                    key = minute_of(epoch)
-                    old = owner_in.get(key)
-                    if old is None or mtime > old[1]:
-                        owner_in[key] = hit
-                else:
-                    owner_old.append(hit)
-            else:
-                others.append((kind,) + hit)
-    return True
-
-
-def new_acc():
-    return {"owner_in": {}, "owner_old": [], "others": [], "unasked": []}
-
-
 def search(repo, quote, hours, whole=False, question=None):
     """-> (owner matches in window, owner matches older, other hits, folders).
 
@@ -780,76 +658,97 @@ def search(repo, quote, hours, whole=False, question=None):
             except OSError:
                 pass
     files.sort(reverse=True)
-    acc = new_acc()
+    owner_in, owner_old, others = {}, [], []
+    unasked = []
     for mtime, path in files:
-        scan_file(path, mtime, quote, now, cutoff, whole, question, acc)
-    inside = sorted(acc["owner_in"].values(), key=lambda h: (h[0], h[1]), reverse=True)
-    return inside, acc["owner_old"], acc["others"], folders, acc["unasked"]
-
-
-def parse_pointer(value):
-    """"<absolute file>#<record id>" -> (file, id); Usage for any other shape."""
-    path, sep, rid = value.rpartition("#")
-    if not sep or not path or not rid or not path.startswith("/"):
-        raise Usage('bad --pointer: %s (use "<absolute transcript file>#<prompt id>")' % value)
-    return path, rid
-
-
-def in_transcript_folder(path):
-    """True when PATH lies directly in <config home>/projects/<folder>/."""
-    projects = os.path.realpath(os.path.dirname(os.path.dirname(path)))
-    return any(os.path.realpath(os.path.join(h, "projects")) == projects for h in config_homes())
-
-
-def inside_repo(folder, repo):
-    for f in (folder, os.path.realpath(folder)):
-        for r in (repo, os.path.realpath(repo)):
-            if f == r or f.startswith(r.rstrip("/") + "/"):
-                return True
-    return False
-
-
-def run_pointer(repo, quote, question, pointer):
-    """-> (inside, None) or (None, why): the one record POINTER names, through the same per-file rules as search."""
-    path, rid = parse_pointer(pointer)
-    hours = conf_number("owner_order_hours", DEFAULT_HOURS)
-    min_chars = conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS)
-    short = width(quote) < min_chars
-    if short and question is None:
-        return None, "quote too short (%d < %d): %s" % (width(quote), min_chars, short_hint())
-    if not os.path.isfile(path) or not os.access(path, os.R_OK):
-        return None, "no transcript at %s" % shown(path)
-    if not in_transcript_folder(path):
-        return None, "not a Claude transcript: %s" % path
-    now = time.time()
-    acc = new_acc()
-    try:
-        mtime = os.stat(path).st_mtime
-    except OSError:
-        return None, "no transcript at %s" % shown(path)
-    if not scan_file(path, mtime, quote, now, now - hours * 3600, short, question, acc, only_id=rid):
-        return None, "no transcript at %s" % shown(path)
-    target = acc.get("target")
-    if target is None:
-        return None, "no record %s in %s" % (rid, shown(path))
-    folder = os.path.dirname(path)
-    cwd = target.get("cwd")
-    typed_here = any(os.path.realpath(d) == os.path.realpath(folder) for d in project_folders(repo)) or (
-        isinstance(cwd, str) and cwd.startswith("/") and inside_repo(cwd, repo))
-    if not typed_here:
-        return None, "the pointed prompt was not typed in %s" % repo
-    if acc.get("notime"):
-        return None, "the pointed record has no usable time"
-    others = acc["others"]
-    for o in others:
-        if o[0] != "longer":
-            return None, "the pointed record is a %s record, not a prompt he typed" % o[0]
-    if acc.get("noquote"):
-        return None, "the quote is not in the pointed prompt"
-    inside = sorted(acc["owner_in"].values(), key=lambda h: (h[0], h[1]), reverse=True)
-    if inside:
-        return inside, None
-    return None, reason(acc["unasked"], acc["owner_old"], others, [folder], repo, hours)
+        try:
+            fh = open(path, "r", encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        pending, pending_t = [], []
+        caveat = False
+        with fh:
+            for raw in fh:
+                try:
+                    obj = json.loads(raw)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant", "attachment"):
+                    continue
+                queued = queued_prompt(obj) if obj.get("type") == "attachment" else None
+                if obj.get("type") == "attachment" and queued is None:
+                    caveat = False
+                    continue
+                if queued is not None:
+                    text, results, has_result = queued, "", False
+                else:
+                    text, results, has_result = content_parts(obj.get("message"))
+                skip, caveat = local_state(obj, text, has_result, caveat)
+                if skip:
+                    continue
+                before = ""
+                records, stamps = [], []
+                args = None if queued is not None else command_args(obj, has_result, text)
+                if obj.get("type") == "assistant":
+                    pending.append(text)
+                    pending_t.append(parse_ts(obj.get("timestamp") or ""))
+                elif queued is not None or args is not None or base_kind(obj, has_result) is None:
+                    before = "\n".join(pending)
+                    records, stamps, pending, pending_t = pending, pending_t, [], []
+                epoch = parse_ts(obj.get("timestamp") or "")
+                if epoch is None or epoch > now + 60:
+                    continue
+                records, stamps, before = written_before(records, stamps, epoch, before)
+                full = normalise(text + "\n" + results)
+                if find_quote(full, quote) < 0:
+                    continue
+                kind = None if (args is not None or queued is not None) else base_kind(obj, has_result)
+                cause = None
+                snip_text = full
+                prompt = text if args is None else args
+                if args is not None and find_quote(normalise(args), quote) < 0:
+                    kind = "other"
+                if kind is None:
+                    cut = cut_pasted(prompt)
+                    cut2 = cut_injected(cut)
+                    stray = "<pasted_content" in cut or "</pasted_content>" in cut
+                    if agent_typed(cut) or agent_typed(cut2):
+                        kind = "agent-typed"
+                    elif injected_whole(cut2):
+                        kind = "injected"
+                    elif not stray and find_quote(normalise(cut2), quote) >= 0:
+                        kind, snip_text = "owner", normalise(cut2)
+                    elif not stray and find_quote(normalise(cut), quote) >= 0:
+                        kind = "injected"
+                    else:
+                        kind = "pasted"
+                hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
+                claim = None
+                if kind == "owner" and whole:
+                    if question is not None and numbered_start(quote):
+                        kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
+                    elif snip_text != quote:
+                        kind = "longer"
+                if kind == "longer" and cause:
+                    hit = hit[:5] + (cause, quote)
+                if kind == "owner" and question is not None:
+                    got = None if claim == "unasked" else (claim or canonical_match(question, before))
+                    if got is None:
+                        unasked.append(hit)
+                        continue
+                    hit = hit[:5] + got
+                if kind == "owner":
+                    if epoch >= cutoff:
+                        key = minute_of(epoch)
+                        old = owner_in.get(key)
+                        if old is None or mtime > old[1]:
+                            owner_in[key] = hit
+                    else:
+                        owner_old.append(hit)
+                else:
+                    others.append((kind,) + hit)
+    inside = sorted(owner_in.values(), key=lambda h: (h[0], h[1]), reverse=True)
+    return inside, owner_old, others, folders, unasked
 
 
 def article(kinds):
@@ -1252,9 +1151,7 @@ def verify_leader(opts):
 
 
 def verify(argv):
-    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--relayed-by-leader", "--with-id", "--pointer"))
-    if "--pointer" in opts and ("--time" in opts or "--relayed-by-leader" in opts):
-        raise Usage("--pointer is the exact form: no --time, no --relayed-by-leader")
+    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--relayed-by-leader", "--with-id"))
     if "--relayed-by-leader" in opts:
         return verify_leader(opts)
     if "--repo" not in opts:
@@ -1264,18 +1161,12 @@ def verify(argv):
     quote = get_quote(opts)
     question = get_question(opts)
     when = parse_time(opts["--time"]) if "--time" in opts else None
-    if "--pointer" in opts:
-        parse_pointer(opts["--pointer"])
     pre = "OWNER ORDER not verified: "
     if "--machine" in opts and opts["--machine"] != machine_name():
         print("%ssender on another machine (%s, this is %s)" % (pre, opts["--machine"], machine_name()))
         return 1
     repo = clean_repo(opts["--repo"])
-    if "--pointer" in opts:
-        inside, why = run_pointer(repo, quote, question, opts["--pointer"])
-    else:
-        sys.stderr.write("OWNER ORDER note: old form (text search); the relay line's --pointer is exact\n")
-        inside, why = run_common(repo, quote, question)
+    inside, why = run_common(repo, quote, question)
     if inside is None:
         print(pre + why)
         return 1
@@ -1343,9 +1234,8 @@ def line_cmd(cwd, pid, argv):
     if question is not None:
         print('question: "%s"' % question)
     extra = " --question " + shlex.quote(question) if question is not None else ""
-    pointer = "%s#%s" % (os.path.realpath(inside[0][2]), inside[0][4])
-    print("check: agent-owner-order.sh verify --repo %s --machine %s --pointer %s --quote %s%s" % (
-        shlex.quote(repo), shlex.quote(machine), shlex.quote(pointer), shlex.quote(quote), extra))
+    print("check: agent-owner-order.sh verify --repo %s --machine %s --time %s --quote %s%s" % (
+        shlex.quote(repo), shlex.quote(machine), shlex.quote(minute), shlex.quote(quote), extra))
     return 0
 
 
