@@ -1922,6 +1922,16 @@ released_after() {
   done <<< "$list"
 }
 
+# followup_run done <task> | list: agent_followup.py, started only when $ROOT/requirements/ holds a .md file (no process otherwise);
+# done: never an error; list: one line "no unqueued follow-ups" when there is none
+followup_run() {
+  local f have=
+  for f in "$ROOT"/requirements/*.md; do [ -e "$f" ] && have=1; break; done
+  if [ -z "$have" ]; then [ "$1" != list ] || echo "no unqueued follow-ups"; return 0; fi
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 "$AF_DIR/agent_followup.py" "$ROOT" "$@" 2>/dev/null || true
+}
+
 case "${1:-}:${2:-}" in
   helper-task:*)
     [ $# -ge 2 ] || usage
@@ -2084,7 +2094,7 @@ case "${1:-}:${2:-}" in
     fi
     echo "todo done: $name"
     if [ -n "$tail_mark" ]; then released_list "$tail_names"; else released_after "$name"; fi
-    ! command -v python3 >/dev/null 2>&1 || python3 "$AF_DIR/agent_followup.py" "$ROOT" done "$name" 2>/dev/null || true   # follow-up-todo: unqueued FOLLOW-UP lines gated on this task
+    followup_run done "$name"   # follow-up-todo: unqueued FOLLOW-UP lines gated on this task
     batch_done "$line" "$name"
     [ -n "$counted" ] || echo "files and lines: not counted (no --merge or --range)"
     echo "TIME DATA: $(time_data) of $TIME_DATA_GOAL"
@@ -2095,8 +2105,7 @@ case "${1:-}:${2:-}" in
     est_after_done || true
     sweep_after_last_task;;
   todo:followups)
-    command -v python3 >/dev/null 2>&1 || refuse "todo followups: python3 is needed and was not found"
-    python3 "$AF_DIR/agent_followup.py" "$ROOT" list;;
+    followup_run list;;
   todo:wait)
     shift 2; todo_wait "$@";;
   todo:where)
