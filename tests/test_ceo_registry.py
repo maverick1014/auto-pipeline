@@ -19,6 +19,20 @@ CONTRACT
                                agent_repo.conf is removed (retired), other lines kept. Refused (exit 1, nothing
                                written): "assign-ceo: only the owner's own /auto-pipeline:assign-ceo typed in this chat
                                assigns the CEO".
+  ceo-hook-fix (binding): the hook JSON has prompt_id; the typed record is the user record whose promptId equals it.
+                               Claude Code runs the hook BEFORE it writes that record, and writes a no-arg skill command
+                               as two tags (command-message, command-name; no command-args, no promptSource). A typed
+                               record: user, not isMeta / sidechain / tool result, userType external, origin human or
+                               absent, promptSource absent / typed / queued, text only the tags (2 or 3, empty args),
+                               name = the command, not agent-typed, 30 min old at most (60 s future). Record found at
+                               once: act and print as before. Not there yet: the hook prints "<cmd>-ceo: checking your
+                               typed command; agent-ceo.sh show confirms in a few seconds" (exit 0) and starts a detached
+                               waiter (same script, private subcommand _wait; claude pid taken in the hook; wait
+                               AGENT_CEO_WAIT_SECS, default 20) that polls every 0.2 s and runs the same checks. A found
+                               record that fails a check: refused at once. No prompt_id: the newest human prompt rule.
+                               Every outcome (assigned, already, moved, unassigned, refused + reason, timeout) appends a
+                               dated line to $HOME/.auto-pipeline/ceo.log (last 50). show with no CEO: "no CEO registered"
+                               then, when the log exists, "last attempt: <last log line>".
   bin/agent-ceo.sh assign / unassign typed by an agent (any session): refused, exit 1, nothing written:
                                "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook)".
                                The guard blocks agent Bash calls of agent-ceo.sh assign|unassign|hook and of
@@ -30,8 +44,8 @@ CONTRACT
   bin/agent_ceo_registry.py    live_ceo() -> the registry dict when its pid is alive with the same start time, else
                                None (no file, bad JSON, dead pid, another process on that pid).
   The guard protects the registry file from agent writes (Write/Edit/Bash), like the transcripts.
-  Skills skills/assign-ceo and skills/unassign-ceo: the hook already acted; the skill runs agent-ceo.sh show and
-  prints it (never agent-ceo.sh assign / unassign). hooks/hooks.json wires agent-ceo.sh hook under UserPromptSubmit.
+  Skills skills/assign-ceo and skills/unassign-ceo: the hook already acted; the skill runs agent-ceo.sh show (again after
+  about 3 s when nothing changed: the waiter may be running) and prints it (never agent-ceo.sh assign / unassign). hooks/hooks.json wires agent-ceo.sh hook under UserPromptSubmit.
 """
 
 import json
@@ -231,9 +245,13 @@ class TestRealRecordAndTiming(CeoCase):
                 rec["promptId"] = "P-4"
                 self.session([rec], sid="s-bad")
                 r = self.hook_pid("assign", "P-4", wait="1", sid="s-bad")
-                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                if name == "assistant line":      # not a user record: never found, so the waiter times out
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertTrue(self.wait_for(lambda: "timeout" in self.log(), 6), self.log())
+                else:
+                    self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                    self.assertIn("refused", self.log())
                 self.assertNoRegistry()
-                self.assertIn("refused", self.log())
 
     def test_a_bad_record_that_lands_late_is_refused(self):
         path = self.session([owner("older", ago(5))])

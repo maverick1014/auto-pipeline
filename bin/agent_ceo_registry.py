@@ -6,9 +6,19 @@
 
 Registry: $HOME/.auto-pipeline/ceo.json {"repo","session","pid","pid_start","machine","assigned","typed"}.
 assign / unassign happen only in the UserPromptSubmit hook (the harness runs it in the session the owner typed in, so
-the hook JSON session_id and the parent-walk claude pid belong together), and only when the newest human prompt of that
-session is the typed slash command, at most 30 min old. "typed" is the uuid of that record: one typed command assigns
-one pid.
+the hook JSON session_id and the parent-walk claude pid belong together), and only for a typed slash command record
+of that session, at most 30 min old. "typed" is the uuid of that record: one typed command assigns one pid.
+
+The typed record is a user record (not meta, not a sidechain, no tool result, userType external, origin human or
+absent, promptSource absent / typed / queued) whose text is only command tags: command-message + command-name (the
+shape Claude Code writes for a no-arg skill command) or all three tags with empty command-args. Not agent-typed.
+With a hook JSON prompt_id the record is the one whose promptId is that id; without one, the newest human prompt.
+
+Timing: Claude Code runs the hook BEFORE it writes the typed prompt's record. When the record is not there yet the
+hook computes the claude pid, starts a detached waiter (private subcommand _wait, payload in env
+AGENT_CEO_PAYLOAD) that polls the transcript every 0.2 s for AGENT_CEO_WAIT_SECS (default 20), runs the same checks,
+and acts. Every outcome appends a dated line to $HOME/.auto-pipeline/ceo.log (last 50 kept); show prints
+"last attempt: <last line>" under "no CEO registered".
 """
 import glob
 import json
@@ -19,16 +29,50 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from agent_owner_order import (agent_typed, base_kind, command_args, command_name, config_homes,  # noqa: E402
-                               content_parts, cut_pasted, local_state, machine_name, parse_ts)
+from agent_owner_order import (COMMAND_TAG, agent_typed, base_kind, command_name, config_homes,  # noqa: E402
+                               content_parts, cut_pasted, flag, local_state, machine_name, parse_ts)
 
 MAX_AGE = 30 * 60
+LOG_KEEP = 50
+CHECKING = "%s-ceo: checking your typed command; agent-ceo.sh show confirms in a few seconds"
 PREFIX = "/auto-pipeline:"
 SAFE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def registry_path():
     return os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo.json")
+
+
+def log_path():
+    return os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo.log")
+
+
+def log(text):
+    """Append one dated line to ceo.log (last LOG_KEEP kept). Never raises: the log must not break the hook."""
+    try:
+        path = log_path()
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            lines = []
+        lines.append("%s %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(text.split())))
+        tmp = "%s.tmp.%d" % (path, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines[-LOG_KEEP:]) + "\n")
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def last_log_line():
+    try:
+        with open(log_path(), "r", encoding="utf-8", errors="replace") as fh:
+            lines = [l for l in fh.read().splitlines() if l.strip()]
+    except OSError:
+        return ""
+    return lines[-1] if lines else ""
 
 
 def lstart(pid):
@@ -103,6 +147,33 @@ def now_epoch():
     return time.time()
 
 
+def typed_command(obj, has_result, text):
+    """The command name ("/auto-pipeline:assign-ceo") of a typed slash command record, else None.
+
+    Exact shape only (see the module docstring): the CEO-local twin of agent_owner_order.command_args, which also
+    takes the two-tag form Claude Code writes for a no-arg skill command."""
+    if (obj.get("type") != "user" or flag(obj, "isMeta") or flag(obj, "isSidechain") or has_result
+            or "toolUseResult" in obj or obj.get("userType") != "external"):
+        return None
+    origin = obj.get("origin")
+    if "origin" in obj and not (isinstance(origin, dict) and origin.get("kind") == "human"):
+        return None
+    if "promptSource" in obj and obj.get("promptSource") not in ("typed", "queued"):
+        return None
+    rest, found, pos = text.strip(), {}, 0
+    while pos < len(rest):
+        m = COMMAND_TAG.match(rest, pos)
+        if not m or m.group(1) in found:
+            return None
+        found[m.group(1)] = m.group(2)
+        pos = m.end()
+    if "command-name" not in found or "command-message" not in found:
+        return None
+    if found.get("command-args", "").strip():
+        return None
+    return found["command-name"].strip()
+
+
 def newest_prompt(path):
     """(epoch, name or None, agent_typed, uuid) of the newest human prompt in one transcript, else None."""
     best, caveat = None, False
@@ -122,7 +193,7 @@ def newest_prompt(path):
             skip, caveat = local_state(obj, text, has_result, caveat)
             if skip:
                 continue
-            typed_cmd = command_args(obj, has_result, text) is not None
+            typed_cmd = typed_command(obj, has_result, text) is not None
             if base_kind(obj, has_result) is not None and not typed_cmd:
                 continue
             epoch = parse_ts(obj.get("timestamp") or "")
@@ -152,6 +223,54 @@ def typed_by_owner(command, sid):
     return None
 
 
+def by_prompt_id(command, sid, prompt_id):
+    """("ok", uuid) | ("bad", reason) | ("none", ""): the record whose promptId is PROMPT_ID in session SID."""
+    if not sid or not SAFE.fullmatch(sid):
+        return "none", ""
+    reason, now = "", now_epoch()
+    for home in config_homes():
+        for path in glob.glob(os.path.join(glob.escape(home), "projects", "*", sid + ".jsonl")):
+            try:
+                fh = open(path, "r", encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            with fh:
+                for raw in fh:
+                    if prompt_id not in raw:
+                        continue
+                    try:
+                        obj = json.loads(raw)
+                    except Exception:
+                        continue
+                    if not isinstance(obj, dict) or obj.get("type") != "user" or obj.get("promptId") != prompt_id:
+                        continue
+                    text, _, has_result = content_parts(obj.get("message"))
+                    name = typed_command(obj, has_result, text)
+                    epoch = parse_ts(obj.get("timestamp") or "")
+                    if name is None:
+                        reason = reason or "the record with this promptId is not a typed command"
+                    elif name != PREFIX + command:
+                        reason = "the typed command is %s, not %s%s" % (name, PREFIX, command)
+                    elif agent_typed(cut_pasted(text)):
+                        reason = "the prompt is agent-typed"
+                    elif epoch is None or epoch > now + 60 or now - epoch > MAX_AGE:
+                        reason = "the typed command is not fresh (over 30 min old or in the future)"
+                    else:
+                        uuid = obj.get("uuid")
+                        return "ok", (uuid if isinstance(uuid, str) and uuid else "")
+    return ("bad", reason) if reason else ("none", "")
+
+
+def locate(command, sid, prompt_id):
+    """("ok", typed uuid) | ("bad", reason) | ("none", "") for the typed command of this hook call."""
+    if prompt_id:
+        return by_prompt_id(command, sid, prompt_id)
+    typed = typed_by_owner(command, sid)
+    if typed is None:
+        return "bad", "the newest prompt of this session is not the typed %s%s" % (PREFIX, command)
+    return "ok", typed
+
+
 def git_toplevel(cwd):
     r = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else os.path.abspath(cwd)
@@ -172,23 +291,27 @@ def retire_role_fact(repo):
         os.replace(tmp, conf)
 
 
-def refuse(command):
-    print("%s-ceo: only the owner's own %s%s-ceo typed in this chat assigns the CEO" % (command, PREFIX, command))
+def refuse(command, reason="", out=True):
+    msg = "%s-ceo: only the owner's own %s%s-ceo typed in this chat assigns the CEO" % (command, PREFIX, command)
+    log("%s-ceo: refused: %s" % (command, reason or "no typed command found"))
+    if out:
+        print(msg)
     return 1
 
 
-def assign(sid, cwd):
-    typed = typed_by_owner("assign-ceo", sid)
-    if typed is None:
-        return refuse("assign")
-    pid = session_pid()
+def assign(sid, cwd, typed, pid, out=True):
+    """Assign this claude pid as the CEO; TYPED is the uuid of the owner's typed record (already checked)."""
+    def say(text):
+        if out:
+            print(text)
     if not pid:
-        print("assign-ceo: cannot find this session's claude process")
+        log("assign-ceo: refused: cannot find this session's claude process")
+        say("assign-ceo: cannot find this session's claude process")
         return 1
     repo = git_toplevel(cwd)
     old = read_registry() or {}
     if typed and old.get("typed") == typed and old.get("pid") != pid:
-        return refuse("assign")
+        return refuse("assign", "this typed command already assigned another pid", out)
     same = old.get("session") == sid and old.get("repo") == repo
     data = {"repo": repo, "session": sid, "pid": pid, "pid_start": lstart(pid), "machine": machine_name(),
             "assigned": old.get("assigned") if same and old.get("assigned") else time.strftime("%Y-%m-%d %H:%M"),
@@ -197,27 +320,32 @@ def assign(sid, cwd):
     retire_role_fact(repo)
     tail = "%s (session %s, pid %s)" % (repo, sid, pid)
     if same:
-        print("CEO already assigned: " + tail)
+        log("assign-ceo: already assigned: " + tail)
+        say("CEO already assigned: " + tail)
     elif old.get("repo") and old.get("repo") != repo:
-        print("CEO moved from %s to %s" % (old["repo"], repo))
-        print("CEO assigned: " + tail)
+        log("assign-ceo: moved from %s to %s" % (old["repo"], tail))
+        say("CEO moved from %s to %s" % (old["repo"], repo))
+        say("CEO assigned: " + tail)
     else:
-        print("CEO assigned: " + tail)
+        log("assign-ceo: assigned: " + tail)
+        say("CEO assigned: " + tail)
     return 0
 
 
-def unassign(sid):
-    if typed_by_owner("unassign-ceo", sid) is None:
-        return refuse("unassign")
+def unassign(out=True):
     old = read_registry()
     if not os.path.exists(registry_path()):
-        print("no CEO registered")
+        log("unassign-ceo: no CEO was registered")
+        if out:
+            print("no CEO registered")
         return 0
     try:
         os.remove(registry_path())
     except OSError:
         pass
-    print("CEO unassigned: %s" % ((old or {}).get("repo") or "-"))
+    log("unassign-ceo: unassigned: %s" % ((old or {}).get("repo") or "-"))
+    if out:
+        print("CEO unassigned: %s" % ((old or {}).get("repo") or "-"))
     return 0
 
 
@@ -225,6 +353,9 @@ def show():
     d = read_registry()
     if not d:
         print("no CEO registered")
+        last = last_log_line()
+        if last:
+            print("last attempt: " + last)
         return 0
     pid = d.get("pid")
     alive = isinstance(pid, int) and bool(d.get("pid_start")) and lstart(pid) == d.get("pid_start")
@@ -234,6 +365,12 @@ def show():
 
 
 NOT_HOOK = "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook)"
+
+
+def act(command, sid, cwd, typed, pid, out=True):
+    if command == "assign":
+        return assign(sid, cwd, typed, pid, out)
+    return unassign(out)
 
 
 def hook():
@@ -247,18 +384,69 @@ def hook():
     prompt = data["prompt"].strip()
     if prompt not in (PREFIX + "assign-ceo", PREFIX + "unassign-ceo"):
         return 0
+    command = prompt[len(PREFIX):-len("-ceo")]
     sid = data.get("session_id")
     sid = sid if isinstance(sid, str) else ""
     cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and data.get("cwd") else os.getcwd()
-    if prompt == PREFIX + "assign-ceo":
-        return assign(sid, cwd)
-    return unassign(sid)
+    pid_id = data.get("prompt_id")
+    pid_id = pid_id if isinstance(pid_id, str) and SAFE.fullmatch(pid_id) else ""
+    status, val = locate(command + "-ceo", sid, pid_id)
+    if status == "ok":
+        return act(command, sid, cwd, val, session_pid())
+    if status == "bad" or not pid_id:
+        return refuse(command, val)
+    pid = session_pid()          # the parent walk breaks once the waiter is detached: take it now
+    if command == "assign" and not pid:
+        return assign(sid, cwd, "", None)
+    payload = {"sid": sid, "cwd": cwd, "command": command, "prompt_id": pid_id, "pid": pid}
+    try:
+        subprocess.Popen([sys.executable, "-B", os.path.abspath(__file__), "_wait"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                         env=dict(os.environ, AGENT_CEO_PAYLOAD=json.dumps(payload)))
+    except Exception as exc:
+        log("%s-ceo: refused: cannot start the waiter (%s)" % (command, exc))
+        print("%s-ceo: cannot start the waiter" % command)
+        return 1
+    print(CHECKING % command)
+    return 0
+
+
+def wait_secs():
+    try:
+        return max(0.0, float(os.environ.get("AGENT_CEO_WAIT_SECS", "20")))
+    except ValueError:
+        return 20.0
+
+
+def waiter():
+    """The detached waiter: poll the transcript for the typed record, then run the same act as the hook."""
+    try:
+        p = json.loads(os.environ.get("AGENT_CEO_PAYLOAD", ""))
+        command, sid, cwd, pid_id, pid = p["command"], p["sid"], p["cwd"], p["prompt_id"], p["pid"]
+        if command not in ("assign", "unassign") or not isinstance(pid_id, str) or not SAFE.fullmatch(pid_id):
+            raise ValueError("bad payload")
+    except Exception:
+        log("ceo waiter: refused: no valid payload")
+        return 1
+    end = time.monotonic() + wait_secs()
+    while True:
+        status, val = locate(command + "-ceo", sid, pid_id)
+        if status == "ok":
+            return act(command, sid, cwd, val, pid if isinstance(pid, int) else None, out=False)
+        if status == "bad":
+            return refuse(command, val, out=False)
+        if time.monotonic() >= end:
+            log("%s-ceo: timeout: the typed command never reached the transcript" % command)
+            return 1
+        time.sleep(0.2)
 
 
 def main(argv):
     cmd = argv[0] if argv else ""
     if cmd == "hook":
         return hook()
+    if cmd == "_wait":
+        return waiter()
     if cmd in ("assign", "unassign"):
         print(NOT_HOOK)
         return 1
