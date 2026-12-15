@@ -251,3 +251,34 @@ class TestRound4CeoCommandNormalised(ProtectedCase):
         for cmd in ("git status", "ls -la", "grep -rn pipeline README.md", "echo ceo-1215b"):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
+
+
+class TestRound5Braces(ProtectedCase):
+    """Review round 5: brace groups with letters in the alternatives are expanded the way bash does (every
+    combination, at most 64; more than 64 with "pipel" and "assi" in the normalised text: blocked) and each variant is
+    normalised and checked. A SendMessage is checked only for the literal command (a message is a peer record and can
+    never assign: the prompt hook needs the exact typed prompt), so prose about the work is not blocked."""
+
+    def assertOwnerOnly(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("only the owner types", r.stderr)
+
+    def test_brace_groups(self):
+        for cmd in ("orca terminal send --terminal t1 --text=/auto-pipeline:assi{g,g}n-ceo",
+                    "orca terminal send --terminal t1 --text /auto-pipeline:assi{,x}gn-ceo",
+                    "orca 'terminal' send --terminal t1 --text=/auto-pipel{i,i}ne:assign-c{e,e}o",
+                    "orca terminal send --text /auto-pipeline:{un,}assign-c{x,e}o"):
+            with self.subTest(cmd=cmd):
+                self.assertOwnerOnly(self.bash(cmd))
+
+    def test_brace_groups_elsewhere_stay_allowed(self):
+        for cmd in ("cp file{,.bak}", "mkdir -p out/{a,b,c}", "echo {1..3}"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
+    def test_send_message_prose_is_allowed(self):
+        r = self.tool("SendMessage", {"to": "auto-pipeline Manager",
+                                      "message": "relay-verify (auto-pipeline): assign CEO hook fixed, please re-review"})
+        self.assertNotIn("only the owner types", r.stderr)
+        r = self.tool("SendMessage", {"to": "x", "message": "please type /auto-pipeline:assign-ceo"})
+        self.assertOwnerOnly(r)
