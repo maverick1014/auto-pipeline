@@ -23,6 +23,7 @@ W5. Web UI testing
 - A layout, content or behaviour difference = not done, back to the builder
 - A difference from the real UI theme (colours, fonts, spacing tokens) is fine: keep the real theme, list it as "theme difference" in the report
 - The owner says pass = pass; agents follow his final decision. Only a critical problem (crash, wrong data, security) goes to him
+- On a live site, never use or log into another person's or company's account without the owner's permission (PRINCIPLES.md Never)
 - Ask `agent-runtime.sh browser` first: chrome, headless or none
 - cloud → headless Chromium via Playwright, the extension can never reach a VM
 - none → print the click path under NEEDS HUMAN E2E and stop, wait for the human. Never silent, never forever
