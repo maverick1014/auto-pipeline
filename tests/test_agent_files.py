@@ -686,6 +686,20 @@ class TestFilesSet(FilesCase):
 # ---------------------------------------------------------------- section 2 and 7: the writers commit to ap-data
 
 
+class TestCeoNeverCommits(FilesCase):
+    def test_a_ceo_run_that_changes_a_shared_file_makes_no_data_commit(self):
+        self.commit_all()
+        self.af("todo", "add", "t", "small", "the t task", "30")
+        self.af("todo", "done", "t", "--work", "20", "--type", "script", "--lane", "fast")
+        before = tip(self.dir)
+        self.assertNotEqual(before, "")       # a shared write does commit: the control
+        line = read(os.path.join(self.dir, "agent_completed.txt")).splitlines()[-1].replace("| t |", "| u |")
+        self.repo.write_bin_script("agent_ceo.py", "#!/usr/bin/env python3\nopen('agent_completed.txt', 'a').write(%r + '\\n')\n" % line)
+        self.af("ceo", "board")
+        self.assertIn("| u |", read(os.path.join(self.dir, "agent_completed.txt")))   # the file did change
+        self.assertEqual(tip(self.dir), before)
+
+
 class Ex3TodoDoneCommitsTheHistory(FilesCase):
     def test_the_record_goes_onto_the_data_branch_and_the_checkout_does_not_move(self):
         self.commit_all()
