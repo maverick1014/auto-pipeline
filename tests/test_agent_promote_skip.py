@@ -100,10 +100,12 @@ class TestSkipFullRunQuote(tp.PromoteCase):
     def test_15_skip_words_from_the_publish_prompt_are_refused_whatever_the_line(self):
         self.red()
         self.prompt_stub()
-        for skip in ("SAME skip the full run", "SAME 2. yes"):
-            with self.subTest(skip=skip):
+        for skip, extra in (("SAME skip the full run", ()), ("SAME 2. yes", ()),
+                            ("SAME skip the full run", ("--skip-question", "2. skip the full run?")),
+                            ("SAME skip the full run", ("--skip-time", "2026-12-15 11:01"))):
+            with self.subTest(skip=skip, extra=extra):
                 r = self.pr("--owner-quote", "SAME publish", "--question", "1. publish?",
-                            "--means", "publish the working branch to production", "--skip-full-run-quote", skip)
+                            "--means", "publish the working branch to production", "--skip-full-run-quote", skip, *extra)
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
                 self.assertIn("same owner prompt", r.stdout)
@@ -117,22 +119,137 @@ class TestSkipFullRunQuote(tp.PromoteCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         tip_a = self.tip
         self.commit_red()
-        for extra in ((), ("--question", "2. skip the full run?"), ("--time", "2026-12-15 11:01")):
+        for extra in ((), ("--question", "2. skip the full run?"), ("--time", "2026-12-15 11:01"),
+                      ("--skip-question", "2. skip the full run?"), ("--skip-time", "2026-12-15 11:01")):
             with self.subTest(extra=extra):
                 r = self.pr("--owner-quote", words, "--question", "1. publish?", "--means", "publish the working branch to production",
                             "--skip-full-run-quote", "skip it", *extra)
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertEqual(self.git("rev-parse", "origin/main"), tip_a, "main did not move")
 
-    def test_15c_the_flag_skip_question_is_gone(self):
+    def test_15c_skip_question_alone_is_accepted_and_an_unknown_skip_flag_is_not(self):
         self.red()
         self.verifier()
         r = self.promote("--skip-full-run-quote", SKIP, "--skip-question", "2. skip?")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.promote("--skip-full-run-quote", SKIP, "--skip-nope", "x")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
 
     def test_7f_the_flag_is_not_for_the_direct_path(self):
         r = self.pr("--task", "t", "--branch", "b", "--skip-full-run-quote", SKIP)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+
+class TestSkipOwnTimeQuestionSource(tp.PromoteCase):
+    """skip-quote-time: --skip-time, --skip-question, --skip-relayed-from belong to the skip words alone."""
+
+    red = TestSkipFullRunQuote.red
+
+    def state(self):
+        path = os.path.join(self.repo.dir, "agent_state.txt")
+        return open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+
+    PUB = "yes ship it to production"
+    OK = "ok skip"
+
+    def stub(self, pub_repo="", skip_repo=""):
+        """Publish words: prompt P1 (11:01). Skip words "ok skip": in two prompts, 10:00 (P3) and 11:30 (P2), and
+        in P1 at 11:01; without --time they are ambiguous. "2. ok" is ambiguous without --question."""
+        self.repo.write_bin_script("agent-owner-order.sh", """#!/usr/bin/env bash
+q=; t=; qs=; repo=
+while [ $# -gt 0 ]; do case "$1" in --quote) q="$2";; --time) t="$2";; --question) qs="$2";; --repo) repo="$2";; esac; shift; done
+case "$q" in
+  '%(pub)s') [ -z "%(pr)s" ] || [ "$repo" = "%(pr)s" ] || { echo 'wrong repo'; exit 1; }
+     echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-12-15 11:01'; echo 'prompt: P1';;
+  '%(ok)s'|'2. ok') [ -z "%(sr)s" ] || [ "$repo" = "%(sr)s" ] || { echo 'wrong repo'; exit 1; }
+     if [ "$q" = '2. ok' ]; then [ -n "$qs" ] || { echo 'ambiguous'; exit 1; }; echo 'prompt: P2'; echo 'item: 2'
+        echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-12-15 11:30'; exit 0; fi
+     case "$t" in
+       "") echo 'ambiguous: two prompts'; exit 1;;
+       "2026-12-15 11:30") p=P2;; "2026-12-15 10:00") p=P3;; "2026-12-15 11:01") p=P1;; *) echo 'not found'; exit 1;;
+     esac
+     echo "OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl $t"; echo "prompt: $p";;
+  *) echo 'not found'; exit 1;;
+esac
+""" % {"pub": self.PUB, "ok": self.OK, "pr": pub_repo, "sr": skip_repo})
+
+    def go(self, *extra):
+        return self.pr("--owner-quote", self.PUB, "--means", "publish the working branch to production", *extra)
+
+    def test_a_skip_time_picks_the_prompt_and_without_it_the_words_are_ambiguous(self):
+        self.red()
+        self.stub()
+        r = self.go("--skip-full-run-quote", self.OK)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("ambiguous", r.stdout)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+        r = self.go("--skip-full-run-quote", self.OK, "--skip-time", "2026-12-15 11:30")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+        self.assertIn('OWNER WORDS skip full run: "%s" (typed 2026-12-15 11:30)' % self.OK, r.stdout)
+
+    def test_b_publish_local_and_skip_relayed_from_the_ceo_folder(self):
+        import test_agent_checks as _tcr
+        ceo = _tcr.sender_repo(self.repo.base)
+        self.red()
+        self.stub(pub_repo=self.repo.dir, skip_repo=ceo)
+        r = self.go("--skip-full-run-quote", self.OK, "--skip-relayed-from", ceo, "--skip-time", "2026-12-15 11:30",
+                    "--skip-question", "2. skip?")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+        self.assertIn("OWNER WORDS skip full run", r.stdout)
+
+    def test_f_the_stored_skip_line_names_its_source_and_question(self):
+        import test_agent_checks as _tcr
+        ceo = _tcr.sender_repo(self.repo.base)
+        self.red()
+        self.stub(pub_repo=self.repo.dir, skip_repo=ceo)
+        r = self.go("--skip-full-run-quote", self.OK, "--skip-relayed-from", ceo, "--skip-time", "2026-12-15 11:30",
+                    "--skip-question", "2. skip?")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        want = 'OWNER WORDS skip full run: "%s" (typed 2026-12-15 11:30) | question: "2. skip?" | relayed from %s' % (self.OK, ceo)
+        self.assertIn(want, r.stdout.splitlines())
+        self.assertIn(want, self.state())
+
+    def test_b2_a_bad_skip_relayed_folder_is_refused(self):
+        self.red()
+        self.stub()
+        for bad in ("relative/dir", self.repo.base):
+            r = self.go("--skip-full-run-quote", self.OK, "--skip-relayed-from", bad, "--skip-time", "2026-12-15 11:30")
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_c_both_relayed_pass_on_different_prompts_and_refuse_the_same_prompt(self):
+        import test_agent_checks as _tcr
+        x = _tcr.sender_repo(self.repo.base)
+        self.red()
+        self.stub(pub_repo=x, skip_repo=x)
+        same = self.go("--relayed-from", x, "--skip-full-run-quote", self.OK, "--skip-relayed-from", x,
+                       "--skip-time", "2026-12-15 11:01")
+        self.assertEqual(same.returncode, 1, same.stdout + same.stderr)
+        self.assertIn("same owner prompt", same.stdout)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+        r = self.go("--relayed-from", x, "--skip-full-run-quote", self.OK, "--skip-relayed-from", x,
+                    "--skip-time", "2026-12-15 11:30")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_d_skip_question_narrows_a_short_answer(self):
+        self.red()
+        self.stub()
+        r = self.go("--skip-full-run-quote", "2. ok")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        r = self.go("--skip-full-run-quote", "2. ok", "--skip-question", "2. skip the full run?")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_e_skip_flags_without_skip_words_are_refused(self):
+        self.red()
+        self.stub()
+        for flag, v in (("--skip-time", "2026-12-15 11:30"), ("--skip-question", "2. x"), ("--skip-relayed-from", "/x")):
+            r = self.go(flag, v)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("--skip-full-run-quote", r.stdout)
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ R8 (branches, the net, release)
 - Then `--release-ok` is ok and names each entry with its todo; `--failures` shows the label
 - A "real break" blocks: fixer task, then the full run (`--rerun` when only tests and documents changed)
 - His verified words can skip the full run once, for that one commit (his words must be a prompt of their own): `agent-promote.sh ... --skip-full-run-quote "<his words>"` (printed as `OWNER WORDS skip full run`)
+- The skip words have their own `--skip-time "<t>"`, `--skip-question "<q>"`, `--skip-relayed-from <folder>` (each optional, each only narrows): they verify apart from the publish words, even from another repo
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
 - The connected machine is the person's setting "Load: Full run machine" (an Orca environment name); it is never written into a repo file
