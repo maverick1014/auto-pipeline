@@ -942,6 +942,8 @@ def protected_path(path, cwd):
     """Why `path` is protected (a short text), or None."""
     if not path:
         return None
+    if os.path.basename(path.rstrip("/")).startswith("agent_plugin_live_"):
+        return "pack-dual live marker"   # <git common dir>/agent_plugin_live_*: only the plugin's own hooks write it
     path = os.path.expandvars(os.path.expanduser(path))
     if not os.path.isabs(path):
         path = os.path.join(cwd or os.getcwd(), path)
@@ -1131,6 +1133,9 @@ def protected_block(payload):
     for path in paths:
         why = protected_path(path, cwd)
         if why:
+            if why == "pack-dual live marker":
+                return ("board guard: protected %s %s: agents never write the agent_plugin_live_* marker"
+                        % (why, one_line(path)[:120]))
             return "board guard: protected %s %s: %s" % (why, one_line(path)[:120], PROTECT_WHY)
     return None
 
