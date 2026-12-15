@@ -253,6 +253,18 @@ class TestFilesCheck(FilesCheckCase):
         r = self.run_check()
         self.assertNotIn("CLAUDE.md", r.stdout)
 
+    def test_a_source_checkout_is_unchecked_never_tampered(self):
+        """Found at review round 3 (agent-start.sh in this repo's own worktree said TAMPERED): only an installed copy
+        under <config home>/plugins/cache/ is checked; any other plugin root (a source checkout, --plugin-dir) is
+        "PLUGIN FILES unchecked: <root> is not an installed plugin copy", exit 0."""
+        src = os.path.join(self.base, "src", "auto-pipeline")
+        shutil.copytree(self.cache, src)
+        with open(os.path.join(src, "bin", "agent_guard.py"), "w") as fh:
+            fh.write("print('work in progress')\n")
+        r = self.run_check(root=src)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.strip(), "PLUGIN FILES unchecked: %s is not an installed plugin copy" % src)
+
     def test_no_marketplace_copy_is_unchecked(self):
         shutil.rmtree(self.market)
         r = self.run_check()
