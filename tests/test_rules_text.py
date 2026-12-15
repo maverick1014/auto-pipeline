@@ -4384,3 +4384,19 @@ class TestSecurityContractText(unittest.TestCase):
             with self.subTest(file="/".join(parts)):
                 self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", text.replace("noreply@anthropic.com", "")))
                 self.assertIsNone(re.search(r"(?<![\w.-])\d{10,}(?![\w.-])", text))
+
+
+class TestHandbackIsTheReport(unittest.TestCase):
+    """handback-report: a subagent once ended with the hand-back "placeholder"; every agent file says it must be the report."""
+
+    LINE = "Your final message (the hand-back) is the full report itself, never a placeholder or a pointer to it."
+    EXEMPT = ("interior-designer.md",)   # a chat with the owner, no hand-back
+
+    def test_every_agent_file_has_the_line(self):
+        names = sorted(n for n in os.listdir(os.path.join(ROOT, "agents")) if n.endswith(".md"))
+        self.assertGreaterEqual(len(names), 9)
+        for name in names:
+            if name in self.EXEMPT:
+                continue
+            with self.subTest(agent=name):
+                self.assertIn(self.LINE, read("agents", name))
