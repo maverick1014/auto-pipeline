@@ -26,3 +26,4 @@ Never
 - Edit agent_*.txt by hand. Use `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh`.
 
 Report (H3), first line exactly `CHECK PASS <name>: <BLOCK>` or `CHECK FAIL <name>: <BLOCK>: <why>`. Then: the evidence (what you read or clicked, with the expected and the real result), the differences, the theme differences. What to decide (or "nothing"). The main manager decides; your verdict is evidence.
+Your final message (the hand-back) is the full report itself, never a placeholder or a pointer to it.

@@ -23,11 +23,13 @@ R8 (branches, the net, release)
 - Then `--release-ok` is ok and names each entry with its todo; `--failures` shows the label
 - A "real break" blocks: fixer task, then the full run (`--rerun` when only tests and documents changed)
 - His verified words can skip the full run once, for that one commit (his words must be a prompt of their own): `agent-promote.sh ... --skip-full-run-quote "<his words>"` (printed as `OWNER WORDS skip full run`)
+- The skip words have their own `--skip-time "<t>"`, `--skip-question "<q>"`, `--skip-relayed-from <folder>` (each optional, each only narrows): they verify apart from the publish words, even from another repo
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
 - The connected machine is the person's setting "Load: Full run machine" (an Orca environment name); it is never written into a repo file
 - `agent-nightly.sh --start` then cuts a worktree of the exact commit there (Orca only), runs `full_cmd` there and records it only when that machine reports the commit it ran
 - Optional repo fact `full_setup_cmd` (agent_repo.conf, read from the commit like `full_cmd`, e.g. `pnpm install --frozen-lockfile`): the connected machine runs it first in the fresh worktree, before `full_cmd`
+- Optional repo fact `full_link_files` (relative paths, e.g. `lib/config.dart`): the local run symlinks these ignored files into its scratch tree; the connected machine uses `full_setup_cmd`
 - A failing setup is a failed run ("full_setup_cmd failed, exit N"); `npm_config_yes=false` is set so npx never waits for a "y"; the local run does not use it (it links the dependency folders itself)
 - A different or missing commit, unreadable output or a run cut short is a failed run, never green; the remote worktree and terminal go after success, failure and timeout, a left one at the next start
 - `agent-nightly.sh --status` says where the last full run ran; `--release-ok` and the publish take a green run from the connected machine like a local one

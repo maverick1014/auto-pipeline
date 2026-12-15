@@ -19,3 +19,4 @@ Never
 - Edit any file but your draft. Edit product code. Start agents. Use a browser. Run the full suite.
 
 Report: the draft path, the shared types file path, the open points. One short message.
+Your final message (the hand-back) is the full report itself, never a placeholder or a pointer to it.

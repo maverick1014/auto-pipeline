@@ -23,3 +23,4 @@ Never
 - Touch a file the brief did not name. Read the whole repo (S9).
 
 Report (H3), first line exactly `PASS`, `FAIL: <why>`, or, when you need a decision you cannot make, `QUESTION: <one line>`. Then: what changed (files). What to decide (or "nothing").
+Your final message (the hand-back) is the full report itself, never a placeholder or a pointer to it.
