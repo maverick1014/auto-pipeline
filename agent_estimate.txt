@@ -1908,6 +1908,32 @@
    "p85": 84,
    "live_small": 12,
    "live_big": 41
+  },
+  {
+   "date": "2026-12-15",
+   "tasks": 580,
+   "n": 570,
+   "winner": "blend+repo",
+   "work_bias": -0.18,
+   "work_spread": 1.2,
+   "end_bias": 0.09,
+   "end_spread": 1.23,
+   "p85": 84,
+   "live_small": 12,
+   "live_big": 41
+  },
+  {
+   "date": "2026-12-15",
+   "tasks": 581,
+   "n": 571,
+   "winner": "blend+repo",
+   "work_bias": -0.18,
+   "work_spread": 1.2,
+   "end_bias": 0.08,
+   "end_spread": 1.23,
+   "p85": 84,
+   "live_small": 12,
+   "live_big": 41
   }
  ],
  "checked_date": "2026-12-15"
