@@ -1,6 +1,6 @@
 """Structure of the rule files (requirements/md-slim-principles.md, D 12 and section 4).
 
-The core is PRINCIPLES.md at the plugin root; beside it rules/*.md (22 files),
+The core is PRINCIPLES.md at the plugin root; beside it rules/*.md (23 files),
 GLOSSARY.md and NOTICE.md. Each test names the file it reads; no helper glues
 the files together.
 
@@ -41,7 +41,7 @@ RULE_MAX_LINES = 70
 CODES = ("P1 R1 R2 R3 R4 R5 R6 R7 R8 W1 W2 W3 W4 W5 W6 W7 W8 W9 W10 W11 W12 W13 W14 W15 "
          "W16 W17 W18 H1 H2 H3 H4 S1 S2 S3 S4 S5 S6 S7 S8 S9 E1 E2 E3 E4").split()
 
-RULE_FILES = ["approval.md", "board.md", "branches.md", "checks.md", "close-case.md", "context.md",
+RULE_FILES = ["approval.md", "board.md", "branches.md", "ceo.md", "checks.md", "close-case.md", "context.md",
               "cross-repo.md", "files.md", "human.md", "map.md", "output.md", "questions.md",
               "resources.md", "roles.md", "routing.md", "setup.md", "tests.md", "time.md",
               "traps.md", "ui.md", "watch.md", "worktrees.md"]
@@ -132,7 +132,7 @@ class TestTheFilesAreInPlace(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(os.path.isfile(os.path.join(ROOT, name)), name)
 
-    def test_the_22_rule_files(self):
+    def test_the_23_rule_files(self):
         have = sorted(os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "rules", "*.md")))
         self.assertEqual(have, RULE_FILES)
 
@@ -223,6 +223,8 @@ class TestTheReadWhenList(unittest.TestCase):
     def test_every_rule_file_is_named(self):
         named = read_when_names(read("PRINCIPLES.md"))
         for name in RULE_FILES:
+            if name == "ceo.md":
+                continue   # ceo-role: the core has no room; the CEO's READ NOW line names it (agent-start.sh)
             with self.subTest(name=name):
                 self.assertIn("rules/" + name, named)
 

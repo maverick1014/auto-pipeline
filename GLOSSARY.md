@@ -27,6 +27,7 @@ _Avoid_: Helper (that is a human-direct session)
 **Helper**: the name of a human-direct session: `<repo> Helper - <Task Name>`. The "Helper model" setting is a different thing: the model of workers and deputies.
 _Avoid_: Helper for a worker or deputy
 **Peer**: the main manager of another repo, found as `<other repo folder> Manager` in ListAgents.
+**CEO**: the main manager of a repo whose fact is `role=ceo`; it sits above the repo managers and relays and decides for the owner (`rules/ceo.md`).
 
 ## Work units
 **Task**: one todo line: a name, size, estimate (the number `estimate` prints), owner and its check blocks.

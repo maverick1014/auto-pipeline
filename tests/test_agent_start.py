@@ -1945,6 +1945,40 @@ class TestTheRealSizes(RulesCase):
                     self.assertNotIn("# PRINCIPLES", out)
 
 
+class TestCeoRole(RulesCase):
+    """ceo-role: the repo fact role=ceo gives the main manager the CEO reading line (rules/ceo.md first)."""
+    READ_CEO = READ_MAIN.replace("READ NOW (main manager): ", "READ NOW (CEO): rules/ceo.md, then ")
+
+    def conf(self, text):
+        with open(self.repo.path("agent_repo.conf"), "w") as fh:
+            fh.write(text)
+
+    def test_a_main_manager_of_a_ceo_repo(self):
+        self.conf("version=1\nrole = ceo\n")
+        line = self.lines(self.rules())[-1]
+        self.assertEqual(line, self.READ_CEO)
+        for name in READ_MAIN.split(": ", 1)[1].split(", "):
+            self.assertIn(name, line)
+
+    def test_without_the_fact_it_is_unchanged(self):
+        self.conf("version=1\n")
+        self.assertEqual(self.lines(self.rules())[-1], READ_MAIN)
+        self.conf("version=1\nrole=other\n")
+        self.assertEqual(self.lines(self.rules(sid="s-other"))[-1], READ_MAIN)
+
+    def test_a_task_manager_of_a_ceo_repo_is_unchanged(self):
+        self.conf("role=ceo\n")
+        out = self.rules(env={"AGENT_ROLE": "task-manager"})
+        self.assertEqual(self.lines(out)[-1], READ_TASK)
+
+    def test_the_ceo_block_stays_under_the_cap(self):
+        self.conf("role=ceo\n")
+        for source in ("startup", "compact"):
+            with self.subTest(source=source):
+                out = self.rules(source, sid="s-ceo-" + source)
+                self.assertLessEqual(as_if_path(out, self.repo.plugin), RULES_BLOCK_CAP)
+
+
 class TestNoOutputRules(RulesCase):
     """fix order 7841e72f D (the twin of the old test_principles_without_section_e_prints_nothing_extra): a
     plugin without rules/output.md prints no output block, the hook does not fail, and RULES and QUIZ stay the

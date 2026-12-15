@@ -672,6 +672,16 @@ print_output_part() {
 # by_hand: no hook JSON on stdin (a person, or an agent running the start itself).
 by_hand() { [ -z "$IN" ]; }
 
+# repo_is_ceo: the repo fact role=ceo in agent_repo.conf (the last "role = <value>" line wins)
+repo_is_ceo() {
+  local l v="" f="$PROJECT_ROOT/agent_repo.conf"
+  [ -f "$f" ] && [ -r "$f" ] || return 1
+  while IFS= read -r l || [ -n "$l" ]; do
+    [[ $l =~ ^[[:space:]]*role[[:space:]]*= ]] && v=${l#*=}
+  done < "$f"
+  [ "${v//[[:space:]]/}" = ceo ]
+}
+
 # print_rules_block: the core whole, the output rules, the PATHS line, the role's READ NOW
 # line (md-slim-principles B 6, B 7). Compact: the core, the PATHS line, the READ NOW line.
 # Needs the roots and the role (role_read). Never fails.
@@ -691,7 +701,9 @@ print_rules_block() {
     fi
   else
     case $role in
-      main|takeover) read_line="READ NOW (main manager): ${MAIN_READS// /, }";;
+      main|takeover)
+        if repo_is_ceo; then read_line="READ NOW (CEO): rules/ceo.md, then ${MAIN_READS// /, }"
+        else read_line="READ NOW (main manager): ${MAIN_READS// /, }"; fi;;
       *) read_line="READ NOW (human-direct session): rules/roles.md, then ${TASK_READS// /, }";;
     esac
   fi
