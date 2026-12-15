@@ -86,6 +86,35 @@ class TestFollowUpDone(FollowCase):
         self.assertEqual(names, ["d", "e"])
 
 
+class TestFollowUpForms(FollowCase):
+
+    def test_the_backticked_form_warns(self):
+        self.doc("- `FOLLOW-UP: b after a`\n")
+        self.add("a")
+        self.assertEqual(self.warnings(self.done("a").stdout), [
+            "WARNING follow-up b (after a, requirements/a.md:1) has no todo line: todo add it and queue it"])
+
+    def test_trailing_punctuation_and_backticks_are_stripped(self):
+        self.doc("FOLLOW-UP: b. after a.\nFOLLOW-UP: c after a`\n")
+        self.add("a")
+        names = [w.split()[2] for w in self.warnings(self.done("a").stdout)]
+        self.assertEqual(names, ["b", "c"])
+
+    def test_a_follow_up_in_the_middle_of_prose_does_not_match(self):
+        self.doc("write `FOLLOW-UP: b after a` for each step\n")
+        self.add("a")
+        self.assertEqual(self.warnings(self.done("a").stdout), [])
+
+    def test_names_match_whole(self):
+        self.doc("FOLLOW-UP: a after z\nFOLLOW-UP: ab after z\n")
+        self.add("ab")
+        self.add("xa")
+        self.assertOk(self.done("xa"))
+        out = self.followups().stdout.splitlines()
+        self.assertEqual(len(out), 1)
+        self.assertIn("follow-up a (after z", out[0])
+
+
 class TestFollowUpList(FollowCase):
 
     def test_lists_only_the_unqueued_ones(self):

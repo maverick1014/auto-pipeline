@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """FOLLOW-UP lines of requirements/*.md (follow-up-todo, owner rule 2026-12-15).
 
-A line `FOLLOW-UP: <task> after <gating task>` (an optional "- " or "* " first) is a later step of a requirement doc.
+A line `FOLLOW-UP: <task> after <gating task>` (an optional "- " or "* " first, the part may sit in backticks) is a later step of a requirement doc.
 It "has a todo line" when its task is a name in agent_todo.txt (first field) or agent_completed.txt (second field).
 
   agent_followup.py <root> done <task>   the follow-ups gated on <task> with no todo line, one WARNING line each
@@ -14,7 +14,12 @@ import os
 import re
 import sys
 
-LINE = re.compile(r"^\s*(?:[-*]\s+)?FOLLOW-UP:\s*(\S+)\s+after\s+(\S+)")
+LINE = re.compile(r"^\s*(?:[-*]\s+)?`?FOLLOW-UP:\s*(\S+)\s+after\s+(\S+)")
+
+
+def clean(name):
+    """A name without the trailing punctuation and backticks of its sentence."""
+    return name.rstrip("`.,;:)")
 
 
 def names(path, field):
@@ -39,7 +44,7 @@ def follow_ups(root):
                 for n, raw in enumerate(fh, 1):
                     m = LINE.match(raw)
                     if m:
-                        found.append((m.group(1), m.group(2), "requirements/" + os.path.basename(path), n))
+                        found.append((clean(m.group(1)), clean(m.group(2)), "requirements/" + os.path.basename(path), n))
         except OSError:
             continue
     return found
