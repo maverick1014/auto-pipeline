@@ -131,7 +131,14 @@ def words_line(label, rec):
 
 
 def skip_line(rec):
-    return 'OWNER WORDS skip full run: "%s" (typed %s)' % (rec["quote"], rec.get("typed") or "-")
+    text = 'OWNER WORDS skip full run: "%s" (typed %s)' % (rec["quote"], rec.get("typed") or "-")
+    if rec.get("question"):
+        text += ' | question: "%s"' % rec["question"]
+    if rec.get("relayed_from"):
+        text += " | relayed from %s" % rec["relayed_from"]
+    if rec.get("relayed_by_leader"):
+        text += " | relayed by Leader: %s" % rec["relayed_by_leader"]
+    return text
 
 
 def store_record(root, label, prod, sha, rec, skip=None):
@@ -343,7 +350,8 @@ def skip_claim(root, skipped, dry, tip):
                                 skipped["quote"], skipped["typed"], SKIP_MEANS, None, dry=dry)   # no question: the key is the prompt alone, whatever the arguments
 
 
-def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None, skip=None, pointer=None):
+def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None, skip=None,
+            skip_when=None, skip_question=None, skip_relayed=None, pointer=None):
     if not verify(root, quote, when, question, relayed, leader, pointer):
         return 1
     import agent_checks
@@ -374,9 +382,15 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
     if agent_nightly.release_ok(root) != 0:
         if skip:                  # outdated-no-block: his own separate verified words skip the full run, once
             mine = (verify.typed, verify.prompt, verify.canon, verify.item)
-            if not verify(root, skip, when if leader else None, None, relayed, leader):
+            if skip_relayed:      # skip-quote-time: his skip words may come from another repo than the publish words
+                ok = verify(root, skip, skip_when, skip_question, skip_relayed, None)
+            else:                 # without the own flags: as before (time only for a Leader relay, the publish source)
+                ok = verify(root, skip, skip_when or (when if leader else None), skip_question, relayed, leader)
+            if not ok:
                 return 1
-            skipped = {"quote": skip, "typed": verify.typed, "ids": (verify.prompt, verify.canon, verify.item)}
+            skipped = {"quote": skip, "typed": verify.typed, "ids": (verify.prompt, verify.canon, verify.item),
+                       "question": skip_question,
+                       "relayed_from": skip_relayed or relayed, "relayed_by_leader": None if skip_relayed else leader}
             import agent_owner_order as oo
             same = (mine[1] and mine[1] == verify.prompt) or oo.normalise(skip) == oo.normalise(quote)
             verify.typed, verify.prompt, verify.canon, verify.item = mine
@@ -582,13 +596,14 @@ def direct(root, wb, prod, task, branch, results=None):
 
 # ------------------------------------------------------------------ main
 
-USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t> | --pointer \"<transcript file>#<prompt id>\"] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] [--skip-full-run-quote \"<words>\"] | --task \"<task>\" --branch <branch> "
+USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t> | --pointer \"<transcript file>#<prompt id>\"] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] [--skip-full-run-quote \"<words>\" [--skip-time <t>] [--skip-question \"<q>\"] [--skip-relayed-from <folder>]] | --task \"<task>\" --branch <branch> "
          "[--results <file>] | --sync\n")
 
 
 def parse(argv):
     opts, i = {}, 0
-    names = {"--owner-quote": "quote", "--means": "means", "--question": "question", "--time": "time", "--relayed-from": "relayed", "--relayed-by-leader": "leader", "--pointer": "pointer", "--skip-full-run-quote": "skip", "--task": "task", "--branch": "branch",
+    names = {"--owner-quote": "quote", "--means": "means", "--question": "question", "--time": "time", "--relayed-from": "relayed", "--relayed-by-leader": "leader", "--pointer": "pointer", "--skip-full-run-quote": "skip", "--skip-time": "skip_time", "--skip-question": "skip_question",
+             "--skip-relayed-from": "skip_relayed", "--task": "task", "--branch": "branch",
              "--results": "results"}
     while i < len(argv):
         a = argv[i]
@@ -610,11 +625,13 @@ def main(argv):
         sys.stderr.write(USAGE)
         return 2
     if "task" in opts and ("quote" in opts or "time" in opts or "means" in opts or "question" in opts or "relayed" in opts
-                              or "leader" in opts or "skip" in opts or "pointer" in opts):
+                              or "leader" in opts or "skip" in opts or "skip_time" in opts or "skip_question" in opts
+                              or "skip_relayed" in opts or "pointer" in opts):
         out("refused: the owner's words come from the task (todo add --target production --owner-quote), "
             "not from promote")
         return 1
     quote = means = question = relayed = leader = skip = pointer = None
+    skip_when = skip_question = skip_relayed = None
     if "task" not in opts and not opts.get("sync"):
         quote, means = opts["quote"].strip(), (opts.get("means") or "").strip()
         question = opts["question"].strip() if "question" in opts else None
@@ -634,6 +651,27 @@ def main(argv):
             skip = opts["skip"].strip()
             if not skip or "\n" in skip or "\r" in skip or " | " in skip:
                 out("refused: --skip-full-run-quote needs the owner's words, with no line break or \" | \"")
+                return 1
+        elif any(k in opts for k in ("skip_time", "skip_question", "skip_relayed")):
+            out("refused: --skip-time, --skip-question and --skip-relayed-from go with --skip-full-run-quote")
+            return 1
+        for k, name in (("skip_time", "--skip-time"), ("skip_question", "--skip-question"), ("skip_relayed", "--skip-relayed-from")):
+            if k in opts:
+                v = opts[k].strip()
+                if not v or "\n" in v or "\r" in v or " | " in v:
+                    out("refused: %s must not be empty or hold a line break or \" | \"" % name)
+                    return 1
+        skip_when = opts["skip_time"].strip() if "skip_time" in opts else None
+        skip_question = opts["skip_question"].strip() if "skip_question" in opts else None
+        if "skip_relayed" in opts:
+            skip_relayed = opts["skip_relayed"].strip()
+            if not os.path.isabs(skip_relayed):
+                out("refused: --skip-relayed-from wants an absolute folder (got: %s)" % skip_relayed)
+                return 1
+            import agent_checks
+            why = agent_checks.relay_repo_refusal(skip_relayed)
+            if why:
+                out("refused: " + why.replace("--relayed-from", "--skip-relayed-from", 1))
                 return 1
         if "pointer" in opts:
             pointer = opts["pointer"].strip()
@@ -666,7 +704,8 @@ def main(argv):
             if why:
                 out("refused: " + why)
                 return 1
-    if opts.get("sync") and ("relayed" in opts or "leader" in opts or "skip" in opts or "pointer" in opts):
+    if opts.get("sync") and ("relayed" in opts or "leader" in opts or "skip" in opts or "pointer" in opts
+                             or "skip_time" in opts or "skip_question" in opts or "skip_relayed" in opts):
         sys.stderr.write(USAGE)
         return 2
     cwd = os.getcwd()
@@ -681,7 +720,8 @@ def main(argv):
     if "task" in opts:
         return direct(root, wb, prod, opts["task"], opts["branch"],
                       os.path.abspath(opts["results"]) if opts.get("results") else None)
-    return publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, leader, skip, pointer)
+    return publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, leader, skip,
+                   skip_when, skip_question, skip_relayed, pointer)
 
 
 if __name__ == "__main__":
