@@ -1746,6 +1746,8 @@ def cmd_gate(ctx, a):
     if docs_only_diff(d, base):          # docs-only-gate (owner 2026-12-16): no test run for a document change
         planned -= DOCS_ONLY_SKIPS - asked      # only what the paths planned; a block asked by name stays
         notes.append("note: docs-only change: no test or build block asked")
+        import agent_level
+        notes.extend(agent_level.conf_run_key_notes(d, "%s...HEAD" % base))
     plan = sorted(planned, key=order_key)
     paths = [os.path.join(d, "agent_state.txt"), os.path.join(ctx["root"], "agent_state.txt")]
     if opts.get("--results"):

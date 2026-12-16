@@ -8,7 +8,7 @@ R8. Check blocks
 - Fast lane, a reviewer (CORE REVIEW) only when the diff touches money, permissions, deleting data, publish, or the start or hook scripts; a planned SECURITY or CONTRACT CHECK needs one too
 - It asks: does it do what was asked, nothing else; are the edge list lines covered; is no check deleted; no secret; its cost follows the diff size, one more reason for small tasks
 - A fix round fixes blockers only; a should-fix item becomes a follow-up (`agent-file.sh idea add`), not a fix order (owner 2026-11-27, weekly limit)
-- A docs-only change (documents, agent files, not the rule files) needs no test run (owner 2026-12-16); paths: `is_docs_only_path`, conf keys: `CONF_SAFE_KEYS` (`bin/agent_level.py`)
+- A docs-only change (documents, agent files, not the rule files) needs no test run (owner 2026-12-16); paths: `is_docs_only_path`; agent_repo.conf except `CONF_UNSAFE_KEYS` (`bin/agent_level.py`)
 - A diff of only `.md` files (no `bin/` or `tests/` change) is reviewed at opus-5.5:medium: the one downgrade of the Reviewer model setting
 - A run or browser check (FLOW CHECK, UI CHECK) comes on top only when what the user sees or does changed: only the approved items, a 15-minute time box (`verify_box_min`), extra finds go to the ideas file
 - Owner 2026-11-25: "only do the necessary thing when needed, dont do extra thing. and dont do less thing"

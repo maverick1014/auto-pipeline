@@ -2860,7 +2860,8 @@ def docs_only_line(root, st, target):
     if not diff or raw is None or not agent_level.diff_docs_only(root, "%s..%s" % (base, target)) \
             or not agent_level.docs_only(p.strip("\n") for p in raw.split("\0") if p.strip("\n")):
         return ""
-    return "NIGHTLY: release ok: docs-only change (no full run needed): %d files since %s" % (len(diff), base[:7])
+    line = "NIGHTLY: release ok: docs-only change (no full run needed): %d files since %s" % (len(diff), base[:7])
+    return "\n".join([line] + agent_level.conf_run_key_notes(root, "%s..%s" % (base, target)))
 
 
 def release_ok(cwd):
