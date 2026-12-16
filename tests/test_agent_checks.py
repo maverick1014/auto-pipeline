@@ -2142,10 +2142,53 @@ class TestApprovalReuse(ApprovalCase):
         self.assertEqual(self.todo(), before)
         self.assertNotIn("u", self.words())
 
-    def test_a3_another_means_is_refused(self):
-        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")
-        r = self.target(means="publish t and the release notes to production")
-        self.refused_reuse(r, "todo target", "t", "publish t to production")
+    def test_scope_same_task_another_command_and_means_passes(self):
+        # approval-scope rule 2: todo add, todo target, a retry, a fix round: one yes for the one task
+        self.ok("todo", "add", "t2", "small", "x", "10", "--target", "production", "--owner-quote", self.YES, "--means", "publish t2")
+        self.ok("todo", "target", "t2", "production", "--owner-quote", self.YES, "--means", "publish t2 and the fix to production")
+        self.ok("todo", "target", "t2", "production", "--owner-quote", self.YES, "--means", "retry of t2")
+        self.assertEqual(len(self.claims()), 1)
+        (rec,) = self.claims().values()
+        self.assertEqual(len(rec["claims"]), 3)
+
+    def test_scope_publish_with_no_task_names_the_task_in_means(self):
+        import importlib, agent_checks as c
+        import agent_owner_order as oo
+        held = [{"command": "todo add", "task": "t", "means": "publish t", "block": ""}]
+        def val(means):
+            return {"command": "promote", "task": "-", "means": means, "block": ""}
+        self.assertTrue(c._scope_ok(oo.normalise, held, val("publish t to production"), "promote", ""))
+        self.assertFalse(c._scope_ok(oo.normalise, held, val("publish tt to production"), "promote", ""))
+        self.assertFalse(c._scope_ok(oo.normalise, [{"command": "model ok", "task": "-", "means": "m", "block": ""}],
+                                     {"command": "model ok", "task": "-", "means": "n", "block": ""}, "model ok", ""))
+
+    def test_scope_another_task_without_a_batch_is_refused(self):
+        self.ok("todo", "add", "u", "small", "another", "10")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t")
+        r = self.af("todo", "target", "u", "production", "--owner-quote", self.YES, "--means", "publish t")
+        self.refused_reuse(r, "todo target", "t", "publish t")
+
+    def test_scope_the_same_batch_across_tasks_passes(self):
+        self.ok("todo", "add", "t1", "small", "x", "10", "--batch", "b68", "--target", "production",
+                "--owner-quote", self.YES, "--means", "publish batch b68")
+        self.ok("todo", "add", "t2", "small", "y", "10", "--batch", "b68", "--target", "production",
+                "--owner-quote", self.YES, "--means", "publish batch b68")
+        self.ok("todo", "add", "t3", "small", "z", "10", "--batch", "b68")
+        self.ok("todo", "target", "t3", "production", "--owner-quote", self.YES, "--means", "publish batch b68")   # the line's batch
+
+    def test_scope_a_different_batch_is_refused(self):
+        self.ok("todo", "add", "t1", "small", "x", "10", "--batch", "b68", "--target", "production",
+                "--owner-quote", self.YES, "--means", "publish batch b68")
+        r = self.af("todo", "add", "t2", "small", "y", "10", "--batch", "b69", "--target", "production",
+                    "--owner-quote", self.YES, "--means", "publish batch b68")
+        self.refused_reuse(r, "todo add", "t1", "publish batch b68")
+
+    def test_scope_a_block_removal_stays_per_block(self):
+        self.ok("todo", "checks", "t", "UI CHECK,DATA CHECK")
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t")
+        r = self.af("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", self.YES, "--means", "leave out UI CHECK")
+        self.refused_reuse(r, "todo target", "t", "publish t")
+
 
     def test_a3_a_different_prompt_time_or_quote_is_another_key(self):
         self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t to production")

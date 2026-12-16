@@ -354,12 +354,33 @@ def _block_pair_ok(norm, question, held, value, command):
     return None not in seen and mine not in seen and all(norm(c.get("task")) == value["task"] for c in held)
 
 
-def claim_approval(ctx, prefix, command, task, quote, typed, means, question=None, block=None, dry=False):
+def _scope_ok(norm, held, value, command, batch):
+    """approval-scope rules 2 and 3: True when an earlier claim of this quote covers this one. Only a claim with no block and
+    not an OWNER SIGN may use this, and only such claims count: block actions stay exact."""
+    if value["block"] or command == "check OWNER SIGN":
+        return False
+    plain = [c for c in held if not c.get("block") and c.get("command") != "check OWNER SIGN"]
+    task = value["task"]
+    if task != "-" and any(norm(c.get("task")) == task for c in plain):
+        return True                                           # the same task: any command, any means
+    if batch and any(norm(c.get("batch")) == batch for c in plain):
+        return True                                           # the same batch, another task
+    if task == "-" and command == "promote":                  # publish names its tasks in --means ("publish <task>...")
+        words = norm(value["means"])
+        return any(norm(c.get("task")) not in ("", "-") and
+                   re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(norm(c.get("task"))), words) for c in plain)
+    return False
+
+
+def claim_approval(ctx, prefix, command, task, quote, typed, means, question=None, block=None, dry=False, batch=None):
     """approval-verify A1-A3: after a verify that accepts, tie the owner prompt to this one action.
     Key: the prompt record verify matched (verify_owner.prompt, session and time or uuid; when verify gave none,
     the quote and typed minute stand in) plus the normalised question. Value: (command, task, means, block).
     The same value again is allowed; another is refused with one line naming the first use. dry: check only, write
-    nothing. The load and save run under a file lock."""
+    nothing. The load and save run under a file lock.
+    approval-scope: one yes covers what his words mean. A quote already claimed for task T may be claimed again for T by any
+    command and means (a publish claim with no task, task "-", counts when its means names a task held); for another task only
+    when this claim and an earlier one carry the same batch name. A block action (DATA CHECK removal, OWNER SIGN) stays exact."""
     gd = common_dir(ctx["root"])
     if not gd:
         return
@@ -375,6 +396,7 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
     key = "%s\n%s" % (who, ("item " + item) if item else line)       # one claim per numbered question (approval-tail)
     legacy = "%s\n%s" % (who, norm(question or ""))   # records stored before approval-tail stay readable
     value = {"command": command, "task": norm(task) or "-", "means": norm(means), "block": norm(block or "")}
+    batch = norm(batch or "")
     path = os.path.join(gd, "agent_owner_claims.json")
     import fcntl
     with open(path + ".lock", "a") as lock:
@@ -401,7 +423,7 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
         for first in held:
             if all(norm(first.get(k)) == value[k] for k in ("command", "task", "means", "block")):
                 return
-        if held:
+        if held and not _scope_ok(norm, held, value, command, batch):
             first = held[0]
             if not _block_pair_ok(norm, line, held, value, command):
                 what = first.get("task", "-") + (" " + first["block"] if first.get("block") else "")
@@ -412,6 +434,8 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
         if dry:
             return
         value["at"] = ctx["now"]
+        if batch:
+            value["batch"] = batch
         if canon:
             value["canonical"] = line                      # shown with the words; never part of the key
         data[key] = {"claims": own + [value]} if own else value
@@ -533,7 +557,8 @@ def cmd_owner_words(ctx, a):
     relayed = relay_value("todo add", relayed)
     typed = verify_owner(ctx, quote, when or None, "todo add: owner words not verified, nothing written: ", question,
                          relayed, leader)
-    claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means, question)
+    claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means, question,
+                   batch=a[7] if len(a) > 7 and a[7] != "" else None)
     store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader)
 
 
@@ -562,7 +587,7 @@ def cmd_todo_target(ctx, a):
         raise Refuse("todo target: only production is set this way (got: %s)" % target)
     opts, i = {}, 0
     while i < len(rest):
-        if rest[i] in ("--owner-quote", "--means", "--question", "--time", "--relayed-from", "--relayed-by-leader") and i + 1 < len(rest):
+        if rest[i] in ("--owner-quote", "--means", "--question", "--time", "--relayed-from", "--relayed-by-leader", "--batch") and i + 1 < len(rest):
             if rest[i] in opts:
                 raise Refuse("todo target: %s given twice" % rest[i])
             opts[rest[i]] = rest[i + 1]
@@ -578,7 +603,8 @@ def cmd_todo_target(ctx, a):
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
                          relayed, leader)
-    claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question)
+    claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question,
+                   batch=opts.get("--batch") or field_of(f, "batch"))
     at = field_index(f, "target")
     if at >= 0:
         f[at] = "target production"
