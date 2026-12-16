@@ -65,7 +65,7 @@ $rules
 BLOCK
   echo "Optional, a production push: \"Bash(git push origin $prod)\"."
   echo "Warning: \"gh pr merge *\" allows any PR in that repo, including --admin (skips branch protection) and -R <other repo>; put it in that repo's .claude/settings.local.json only, never in user settings."
-  echo "Add these to this repo's .claude/settings.json (or your user settings) yourself; the plugin never writes permission settings. Without them, a merge, a push or a production write ordered by the CEO needs your own typing in that repo's chat."
+  echo "Add these to this repo's .claude/settings.local.json yourself (the plugin never writes permission settings). Without them, a merge, a push or a production write ordered by the CEO needs your own typing in that repo's chat."
 }
 
 case "${1:-}" in
