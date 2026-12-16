@@ -144,7 +144,8 @@ def minute_local(dt):
 
 
 class TestOwnChatPromptBeforeCeo(CeoWordsCase):
-    """decide-reset: an own-chat "1. ok" that fits another question does not stop the CEO's attested message."""
+    """decide-reset, regression tests (both pass on main too): an own-chat "1. ok" that fits another question does not
+    stop the CEO's attested message."""
 
     OTHER = "1. Rename the report column? A. yes B. no"
     Q33 = "33. v4-plus publish the listed batches? (Recommended: ok, publish at once)"

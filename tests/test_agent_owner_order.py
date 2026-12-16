@@ -2010,11 +2010,21 @@ class TestOnlyQuestionOne(OwnerOrderCase):
         r2 = self.verify("1. ok", "--question", self.Q33, "--with-id", "1")
         self.assertIn("item: 33", self.out_lines(r2))
 
-    def test_one_item_with_the_no_dot_form_is_verified(self):
+    def test_an_earlier_message_asking_item_1_is_refused(self):
+        dt = ago(5)
+        self.write([assistant("1. Rename the report column? A. yes B. no", ago(8)),
+                    assistant("## To decide\n" + self.Q33, ago(6)), owner("1. ok", dt)])
+        self.assertReason(self.verify("1. ok", "--question", self.Q33))
+
+    def test_a_prompt_with_a_line_for_the_items_own_number_is_refused(self):
+        r, _, _ = self.one("## To decide\n" + self.Q33, "1. ok\n33. no", "1. ok")
+        self.assertReason(r)
+
+    def test_regression_one_item_with_the_no_dot_form_is_verified(self):
         r, path, dt = self.one("## To decide\n" + self.Q33, "1 ok", "1 ok")
         self.assertVerified(r, path, dt)
 
-    def test_a_lone_ok_for_one_item_is_verified(self):
+    def test_regression_a_lone_ok_for_one_item_is_verified(self):
         r, path, dt = self.one("## To decide\n" + self.Q33, "ok", "ok")
         self.assertVerified(r, path, dt)
 

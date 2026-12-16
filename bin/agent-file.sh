@@ -78,7 +78,7 @@
 #   agent-file.sh park rm --id <id>                           -> remove the PARKED line with that id (the id `questions` gives)
 #   agent-file.sh owner-todo list                             -> the open OWNER TODO lines, numbered
 #   agent-file.sh owner-todo done <n|text> ["<result>"]       -> close one: OWNER TODO DONE <date time>: .. | result: <result>
-#   agent-file.sh ask "<question>" --rec "<short reply>"      -> files an owner question with a stable plain number n (never reused, never renumbered); prints n (requirements/decide-list.md)
+#   agent-file.sh ask "<question>" --rec "<short reply>"      -> files an owner question with a plain number n (never reused or renumbered while any question is open; none open: a new set starts at 1); prints n (requirements/decide-list.md)
 #   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own number with its recommendation, 无 / none when nothing is open
 #   agent-file.sh answer <n> "<his words>" [--via-ceo]        -> with a live CEO the answer comes back through it: --via-ceo stores "answer (via CEO): ..."
 #   (with a live CEO and a caller that is not the CEO: ask also prints "ASK VIA CEO: send to <CEO name>: [<repo>] Q<n> <q> (Recommended: <r>)" for the session to SendMessage; decide prints "(asked via CEO: Q1, Q3)")

@@ -543,6 +543,25 @@ def only_item(items, n):
     return asked[0] if len(asked) == 1 else None
 
 
+def lone_item(texts, decide, n, prompt, snip, quote):
+    """only_item of the decide message, with two more conditions: no assistant record since the owner's last prompt
+    holds an asked item 1, and a prompt of several lines has no other line that starts with the item's own number."""
+    items = message_layout(texts[decide])[1]
+    k = only_item(items, n)
+    if k is None:
+        return None
+    for t in texts:
+        if any(it[0] == n and is_asked(it[1]) for it in message_layout(t)[1]):
+            return None
+    if snip != quote:
+        own = items[k][0]
+        for line in prompt.splitlines():
+            m = LEADING_NUMBER.match(normalise(line))
+            if m and int(m.group(1)) == own:
+                return None
+    return k
+
+
 def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps=None):
     """The numbered path of a short answer (owner 2026-12-01; position rule owner-order-numbered). -> None when it does
     not apply (no QUESTION, or QUOTE does not start with N then . ) : 、 or their fullwidth forms). Else
@@ -573,7 +592,7 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
                 decide = k
                 break
     if nodot and not any(it[0] == n and is_asked(it[1]) for it in message_layout(texts[decide])[1]) \
-            and only_item(message_layout(texts[decide])[1], n) is None:
+            and lone_item(texts, decide, n, prompt, snip, quote) is None:
         return None     # "N word" is numbered only when the newest counting list has a counting item N (or the only one)
     if snip != quote:
         lines = [normalise(l) for l in prompt.splitlines()]
@@ -616,7 +635,7 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
             if k in asked:
                 return "ok", n, None, items[k][1].translate(SHOW)
         return "fail", n, 'the "%d." item of the assistant message before it is no question (no "?" or recommendation)' % n, None
-    lone = only_item(items, n)
+    lone = lone_item(texts, decide, n, prompt, snip, quote)
     if lone is not None and lone in where:     # decide-reset: "1." answers the one question of the message, whatever its number
         return "ok", items[lone][0], None, items[lone][1].translate(SHOW)
     if where:
@@ -938,11 +957,6 @@ def run_common(repo, quote, question=None):
     inside, old, others, folders, unasked = search(repo, quote, hours, whole=short, question=question)
     if inside:
         return inside, None
-    if question is not None and (unasked or others) and os.path.isfile(os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo.json")):
-        # decide-reset: an own-chat prompt that does not fit the question is not the end; the CEO's attested messages are tried too
-        ceo = search(repo, quote, hours, whole=True, question=question, ceo_only=True)[0]
-        if ceo:
-            return ceo, None
     return None, reason(unasked, old, others, folders, repo, hours)
 
 
@@ -1265,13 +1279,7 @@ def verify(argv):
         print(pre + why)
         return 1
     if when:
-        def at_time(hits):
-            return [h for h in hits if (minute_of(h[0]) if when[0] == "full" else minute_of(h[0])[11:]) == when[1]]
-        kept = at_time(inside)
-        if not kept and question is not None and os.path.isfile(os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo.json")):
-            # decide-reset: the time points to the CEO's attested message, not to the own-chat prompt that was found
-            kept = at_time(search(repo, quote, conf_number("owner_order_hours", DEFAULT_HOURS), whole=True,
-                                  question=question, ceo_only=True)[0])
+        kept = [h for h in inside if (minute_of(h[0]) if when[0] == "full" else minute_of(h[0])[11:]) == when[1]]
         if not kept:
             print("%sno owner prompt at %s (found at %s)" % (
                 pre, opts["--time"], ", ".join(minute_of(h[0]) for h in inside)))

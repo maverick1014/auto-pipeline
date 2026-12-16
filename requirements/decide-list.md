@@ -1,4 +1,4 @@
-# decide-list: owner questions are tracked, never dropped, never renumbered
+# decide-list: owner questions are tracked, never dropped, never renumbered while open
 
 Status: written from the owner's words (relayed by the registered CEO, 2026-12-16). It only writes down his words.
 
@@ -8,7 +8,7 @@ Seen (CEO session, 2026-12-16): an open question asked once and gone from the ne
 
 ## Rules
 
-1. Every question to the owner from a main manager or the CEO is filed first: `agent-file.sh ask "<question>" --rec "<short reply, e.g. ok>"` (or the existing park/questions store, extended). It gets a stable number (Q<n>) that never changes and is never reused.
+1. Every question to the owner from a main manager or the CEO is filed first: `agent-file.sh ask "<question>" --rec "<short reply, e.g. ok>"` (or the existing park/questions store, extended). It gets a stable number (Q<n>) that never changes and is never reused while any question is open; when none is open the next ask starts a new set at Q1 (decide-reset, owner 2026-12-16).
 2. The decide section is printed by the tool, never written from memory: `agent-file.sh decide` prints the heading (zh `## 要你决定`, en `## To decide`, the Language setting) and every open question by its stable number with its recommendation; "无" / "none" when nothing is open.
 3. A question stays open until the owner answers it (`agent-file.sh answer <n> "<his words>"`) or he drops it. It is never removed, merged or renumbered by an agent. Several open questions are never folded into one.
 4. A mechanical check: a Stop hook reads the main manager's / CEO's last reply to the human. When questions are open, it flags a reply that has a decide section but leaves out an open question, shows a number that is not the question's own, or uses another heading. Flag = one line back to the session (block the stop once with the reason, never loop); no open questions and no decide section = silent.
