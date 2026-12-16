@@ -113,8 +113,25 @@ def docs_only(paths):
     return bool(paths) and all(is_docs_only_path(p) for p in paths)
 
 
-def builtin_kind(path):
-    """(kind, label) of a built-in path, or None (package.json is judged apart)."""
+MIGRATION_NAME = re.compile(r"^(\d+([_.\-]|$)|V\d+(\.\d+)*__)", re.IGNORECASE)   # 0001_x, 20240101_x, 2024_01_01_x, 1700-x, V1__x
+
+
+def is_migration_file(path, dirs):
+    """True when a file under a migration folder looks like a real migration: .sql, a number or timestamp prefix
+    (Django, Laravel, Flyway, Knex, EF), a .rb in a migrate folder, or anything under <folder>/versions (Alembic).
+    Plain code of a folder that only has the name (src/migration/convert.ts) is not."""
+    name = os.path.basename(path)
+    low = [d.lower() for d in dirs]
+    if ext_of(name) == ".sql" or MIGRATION_NAME.match(name):
+        return True
+    if ext_of(name) == ".rb" and "migrate" in low:
+        return True
+    return any(low[i] in MIGRATION_DIRS and low[i + 1] == "versions" for i in range(len(low) - 1))
+
+
+def builtin_kind(path, not_db=()):
+    """(kind, label) of a built-in path, or None (package.json is judged apart).
+    not_db: globs (repo fact not_db_paths) of paths that are never a migration or a schema."""
     name = os.path.basename(path)
     if name in LOCK_NAMES or name.endswith(".lock"):
         return "deps", "lockfile"
@@ -126,7 +143,9 @@ def builtin_kind(path):
             or (name.endswith(".txt") and any(d.lower() == "requirements" for d in dirs))
             or path == "gradle/libs.versions.toml" or path.endswith("/gradle/libs.versions.toml")):
         return "deps", "dependency list"
-    if any(part.lower() in MIGRATION_DIRS for part in dirs):
+    if first_glob(not_db, path) is not None:
+        return None
+    if any(part.lower() in MIGRATION_DIRS for part in dirs) and is_migration_file(path, dirs):
         return "migration", "migration"
     if is_schema_name(name):
         return "schema", "schema"
@@ -1640,7 +1659,7 @@ class Repo(object):
             if package_deps_changed(self.top, self.mb, path, status):
                 return "deps", "built-in: package.json deps"
         else:
-            built = builtin_kind(path)
+            built = builtin_kind(path, self.globs("not_db_paths"))
             if built and built[0] == "deps":
                 return "deps", "built-in: %s" % built[1]
         glob = first_glob(self.globs("test_config"), path)
@@ -1649,7 +1668,7 @@ class Repo(object):
             return "ci", "test_config %s" % glob
         if is_ci(path):
             return "ci", "built-in: ci"
-        built = builtin_kind(path)
+        built = builtin_kind(path, self.globs("not_db_paths"))
         if built and built[0] == "migration":
             kinds = ["migration"]
             if is_schema_name(name):
@@ -2435,6 +2454,7 @@ def delta_sign_hits(cwd, since, head="HEAD"):
     files = sorted(set(text_of(x) for x in proc.stdout.split(b"\0") if x))
     repo = Repo(top, since, conf)
     tests, datas, regs = repo.globs("test_config"), repo.globs("data_scripts"), repo.globs("registry_files")
+    not_db = repo.globs("not_db_paths")
 
     def writes_data(path):
         for ref in (since, head):
@@ -2447,7 +2467,7 @@ def delta_sign_hits(cwd, since, head="HEAD"):
     hit = {"DB CHECK": [], "DATA CHECK": [], "MODULE TESTS": []}
     for path in files:
         name, ext = os.path.basename(path), ext_of(path)
-        built = builtin_kind(path)
+        built = builtin_kind(path, not_db)
         if name == "package.json" or (built and built[0] in ("deps", "migration", "schema")):
             hit["MODULE TESTS" if name == "package.json" or built[0] == "deps" else "DB CHECK"].append(path)
         elif (first_glob(tests, path) is not None and first_glob(regs, path) is None) or is_ci(path):
