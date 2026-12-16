@@ -1630,6 +1630,49 @@ def at_head(d, at, head, base):
     return None
 
 
+def patch_id(d, spec):
+    """`git patch-id --stable` of `git diff <spec>`; "" when the diff is empty or git fails."""
+    try:
+        diff = subprocess.run(["git", "-C", d, "diff", spec], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+        if diff.returncode != 0 or not diff.stdout.strip():
+            return ""
+        r = subprocess.run(["git", "-C", d, "patch-id", "--stable"], input=diff.stdout, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    words = r.stdout.decode(errors="replace").split()
+    return words[0] if r.returncode == 0 and words else ""
+
+
+def only_base_merged(d, old, head, base):
+    """Owner 2026-12-16 (sign-carry-merge): a pass at `old` carries to `head` when every commit in old..head that is
+    not in the base is a merge whose other parents are commits of the base (the task brought in nothing of its own)
+    and the task's own diff (`git diff base...old` against `base...head`) has the same stable patch-id. -> the full sha
+    of old, or None."""
+    full = git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % old)
+    if not full or not head or full == head or not git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % base):
+        return None
+    try:
+        if subprocess.run(["git", "-C", d, "merge-base", "--is-ancestor", full, head],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode != 0:
+            return None
+        rows = git_line(d, "rev-list", "--parents", "%s..%s" % (full, head), "--not", base).splitlines()
+        if not rows:
+            return None
+        for row in rows:
+            shas = row.split()
+            if len(shas) < 3:
+                return None
+            for p in shas[2:]:
+                if subprocess.run(["git", "-C", d, "merge-base", "--is-ancestor", p, base],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode != 0:
+                    return None
+    except (OSError, subprocess.SubprocessError):
+        return None
+    a = patch_id(d, "%s...%s" % (base, full))
+    return full if a and a == patch_id(d, "%s...%s" % (base, head)) else None
+
+
 def soon(now):
     """The latest line date the gate believes: one minute after now."""
     try:
@@ -1820,6 +1863,8 @@ def cmd_gate(ctx, a):
             else:
                 lines.append("%s: the pass was at %s, not a commit of this branch, not accepted" % (b, r[3]))
             refused.append("%s not on this branch" % b)
+        elif b == SIGN and only_base_merged(d, r[3], head, base):
+            lines.append("OWNER SIGN carried from %s (only base merged, own diff same)" % r[3][:8])
         elif b in HEAD_BLOCKS and at_head(d, r[3], head, base) is not None:
             why = at_head(d, r[3], head, base)
             moved = sign_delta(d, r[3], head) if b == SIGN and path_sign and not brief_sign else None

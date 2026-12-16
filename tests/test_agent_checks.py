@@ -1161,6 +1161,85 @@ class TestH1AtTheHead(Gate):
 
 
 @only_own
+class TestSignCarryMerge(Gate):
+    """Owner 2026-12-16 (trip TRIP-462): an OWNER SIGN at an older head carries to the new head when only base
+    commits came in by merge and the task's own diff against the base is the same patch."""
+
+    CARRIED = r"^OWNER SIGN carried from [0-9a-f]{8} \(only base merged, own diff same\)$"
+
+    def setUp(self):
+        super().setUp()
+        self.git("branch", "trunk", "base")
+        self.git("push", "-q", "origin", "trunk")
+        self.ok("todo", "checks", "t", "OWNER SIGN")
+        self.all_pass_but()
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes merge it", "--means", "merge t")
+        self.signed = self.head()
+
+    def trunk_commit(self, files, branch="trunk"):
+        self.git("checkout", "-q", branch)
+        self.commit_push(files)
+        self.git("checkout", "-q", "feat")
+
+    def conflict_merge(self):
+        subprocess.run(["git", "-C", self.repo.dir, "merge", "-q", "--no-ff", "--no-commit", "trunk"], capture_output=True)
+
+    def sign_gate(self):
+        return self.af("checks", "gate", "t", "--dir", self.repo.dir, "--base", "origin/trunk")
+
+    def carried(self, r):
+        return [l for l in r.stdout.splitlines() if re.match(self.CARRIED, l)]
+
+    def refused_sign(self, r):
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertFalse(self.carried(r), r.stdout)
+        self.assertIn("OWNER SIGN", r.stdout.splitlines()[-1])
+
+    def test_sign_then_merge_of_the_base_with_the_same_diff_is_carried(self):
+        self.trunk_commit({"other.js": "o()\n"})
+        self.git("merge", "-q", "--no-ff", "-m", "Merge trunk into feat", "trunk")
+        self.git("push", "-q", "origin", "feat")
+        r = self.sign_gate()
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(len(self.carried(r)), 1, r.stdout)
+        self.assertIn("carried from %s " % self.signed[:8], r.stdout)
+
+    def test_a_merge_plus_one_own_commit_is_refused(self):
+        self.trunk_commit({"other.js": "o()\n"})
+        self.git("merge", "-q", "--no-ff", "-m", "Merge trunk into feat", "trunk")
+        self.commit_push({"app.js": "z()\n"})
+        self.all_pass_but()
+        self.refused_sign(self.sign_gate())
+
+    def test_a_merge_resolved_with_a_changed_own_diff_is_refused(self):
+        self.trunk_commit({"app.js": "t()\n"})
+        self.conflict_merge()
+        self.write({"app.js": "q()\n"})
+        self.git("add", "app.js")
+        self.git("commit", "-q", "-m", "Merge trunk into feat")
+        self.git("push", "-q", "origin", "feat")
+        self.refused_sign(self.sign_gate())
+
+    def test_a_rebase_is_refused(self):
+        self.trunk_commit({"other.js": "o()\n"})
+        self.git("rebase", "-q", "--autostash", "origin/trunk")
+        self.git("push", "-q", "-f", "origin", "feat")
+        self.all_pass_but()
+        r = self.sign_gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertFalse(self.carried(r), r.stdout)
+        self.assertIn("OWNER SIGN", r.stdout.splitlines()[-1])
+
+    def test_a_merge_of_a_branch_that_is_not_the_base_is_refused(self):
+        self.git("checkout", "-q", "-b", "other", "base")
+        self.commit_push({"other.js": "o()\n"})
+        self.git("checkout", "-q", "feat")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge other into feat", "other")
+        self.git("push", "-q", "origin", "feat")
+        self.refused_sign(self.sign_gate())
+
+
+@only_own
 class TestSignDeltaScope(Gate):
     """Owner 2026-12-10 ("2. ok"): his OWNER SIGN at an older commit still counts when what came after touches
     nothing that plans a sign. Every other head block keeps needing the head."""
