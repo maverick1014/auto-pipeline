@@ -15,18 +15,19 @@ import test_agent_promote as tp  # noqa: E402
 
 class TestPathList(unittest.TestCase):
     def test_documents_and_agent_files(self):
-        for p in ("README.md", "docs/a/b.html", "guide/x.png", "requirements/x.md", "mock/page.html", "notes.txt",
+        for p in ("README.md", "docs/a/b.html", "guide/x.png", "requirements/x.md", "mock/page.html",
                   "x.rst", "agent_repo.conf", "agent_todo.txt", "agent_state.json", ".gitignore", "LICENSE",
-                  "LICENSE-MIT", "NOTICE.txt", "RELEASES.md", "RELEASING.md", "docs/a.png"):
+                  "LICENSE-MIT", "NOTICE.txt", "RELEASES.md", "RELEASING.md", "docs/a.png", "src/README.md", "pkg/CHANGELOG.md"):
             self.assertTrue(agent_level.is_docs_only_path(p), p)
 
     def test_not_documents(self):
         for p in (".claude/settings.json", ".claude/settings.local.json", "hooks/hooks.json", "bin/x.py", "bin/readme.md",
                   "skills/a/SKILL.md", "rules/branches.md", "agents/a.md", "src/a.py", "package.json",
-                  "tests/data/x.md", "tests/notes.txt", "x.conf", ".claude-plugin/plugin.json",
+                  "tests/data/x.md", "tests/notes.txt", "notes.txt", "x.conf", ".claude-plugin/plugin.json",
                   "requirements.txt", "requirements-dev.txt", "requirements/base.txt", "CMakeLists.txt", "public/robots.txt",
                   "src/locales/en.txt", "docs/conf.py", "docs/package.json", "mock/server.js", "mock/x.sh", "guide/x.py",
                   "src/agent_tools.json", "tests/fixtures/agent_state.json", "tests/agent_todo.txt", "LICENSE.py",
+                  "src/prompts/system.md", "constraints.txt", "src/NOTICE", "dev-requirements.txt", "runtime.txt", "src/a.rst",
                   "PRINCIPLES.md", "GLOSSARY.md", "CLAUDE.md", "AGENTS.md", "sub/AGENTS.md", "docs/agent_repo.conf"):
             self.assertFalse(agent_level.is_docs_only_path(p), p)
 

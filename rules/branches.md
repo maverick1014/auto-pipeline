@@ -17,7 +17,7 @@ R8 (branches, the net, release)
 - The repo fact `nightly_auto` (agent_repo.conf): `on` (default) or `off` (no automatic nightly; `--start` and `--release-ok` unchanged)
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
 - A release also takes a green re-run on the tip (after a sync of production: see the sync line below)
-- A docs-only change merges and publishes with no test run and no full run (owner 2026-12-16); the path list: `is_docs_only_path` in `bin/agent_level.py`
+- A docs-only change merges and publishes with no test run, no full run (owner 2026-12-16); paths: `is_docs_only_path`, conf keys: `CONF_SAFE_KEYS` (`bin/agent_level.py`)
 - A red full run whose failures are all "test out of date" (each cited) does not block the release (owner 2026-12-15); a note or an unlabeled entry still blocks
 - Only a failed test (one that maps to a test file) can be labeled, never a note or a "not run" row
 - Label each: `agent-nightly.sh --outdated "<entry>" --cite "<sha | requirements/<file>.md:<line>>" --todo <task>`; todo add a small fix task first, it runs after the merge

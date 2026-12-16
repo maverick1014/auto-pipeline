@@ -68,7 +68,7 @@ def ext_of(path):
 DOC_EXT = (".md", ".markdown", ".rst", ".adoc")       # the re-run's documents; not .txt: requirements.txt, test data
 NOT_DOC_DIRS = ("tests", "test", "__tests__", "spec", "fixtures", "__fixtures__", "__snapshots__", "__mocks__",
                 "testdata", "test_data")
-DOCS_ONLY_EXT = (".md", ".markdown", ".txt", ".rst", ".adoc")      # a document by its extension (outside NOT_DOC_DIRS)
+DOCS_ONLY_EXT = (".md", ".markdown", ".rst", ".adoc")               # a text document by its extension (placement below)
 DOCS_ONLY_DIRS = ("docs", "guide", "requirements", "mock")         # first folders: only document, page and image files
 DOCS_DIR_EXT = (".md", ".markdown", ".rst", ".adoc", ".html", ".htm", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
 DOCS_ONLY_PREFIX = ("LICENSE", "LICENCE", "NOTICE")                # exact name, or with a document extension
@@ -83,11 +83,11 @@ def conf_key_safe(key):
 
 
 def is_docs_only_path(path):
-    """True when PATH is a document or an agent file (the docs-only list above): *.md/.rst/.adoc/.txt outside the test
-    folders (a .txt only at the top, never a dependency or build list), files of docs/ guide/ requirements/ mock/ that
-    are documents, pages or images, agent_*.txt|json and agent_repo.conf at the top, LICENSE* and NOTICE* names,
-    .gitignore. Never: .claude/, hooks/, bin/, skills/, rules/, agents/, the rule files (PRINCIPLES.md, GLOSSARY.md,
-    CLAUDE.md, AGENTS.md), code, dependency, build or config files."""
+    """True when PATH is a document or an agent file (the docs-only list above): .md/.rst/.adoc at the top, in docs/
+    guide/ requirements/ mock/ (documents, pages, images only), or README / CHANGELOG anywhere; agent_*.txt|json and
+    agent_repo.conf at the top; LICENSE* and NOTICE* (no extension: top only); .gitignore. Never: .txt otherwise,
+    .claude/, hooks/, bin/, skills/, rules/, agents/, the rule files (PRINCIPLES.md, GLOSSARY.md, CLAUDE.md, AGENTS.md),
+    a .md inside a code folder (product text), code, dependency, build or config files."""
     parts = [p for p in path.split("/") if p]
     if not parts or parts[0] in NOT_DOCS_ONLY_DIRS or any(p in NOT_DOC_DIRS for p in parts[:-1]):
         return False
@@ -98,13 +98,13 @@ def is_docs_only_path(path):
         return True
     if top and (name == "agent_repo.conf" or (name.startswith("agent_") and name.endswith((".txt", ".json")))):
         return True
-    if name.upper().startswith(DOCS_ONLY_PREFIX) and ext in ("", ".md", ".markdown", ".txt", ".rst"):
+    if name.upper().startswith(DOCS_ONLY_PREFIX) and (ext in (".md", ".markdown", ".txt", ".rst") or (ext == "" and top)):
         return True
     if parts[0] in DOCS_ONLY_DIRS and not top:
         return ext in DOCS_DIR_EXT
-    if ext == ".txt":
-        return top and builtin_kind(path) is None and name != "CMakeLists.txt" and not name.startswith("requirements")
-    return ext in DOCS_ONLY_EXT
+    # a text document: at the top, in a doc folder (above), or README / CHANGELOG anywhere; inside a code folder it is
+    # product text (a runtime prompt) and needs tests. .txt is never a document here (constraints.txt is a dependency list).
+    return ext in DOCS_ONLY_EXT and (top or os.path.splitext(name)[0].upper() in ("README", "CHANGELOG"))
 
 
 def docs_only(paths):
@@ -2730,10 +2730,6 @@ def main():
         return 2
 
 
-if __name__ == "__main__":
-    sys.exit(main())
-
-
 def conf_diff_safe(top, rng):
     """True when the diff RNG (a git range) changes agent_repo.conf only on keys of CONF_SAFE_KEYS (or comments)."""
     try:
@@ -2768,3 +2764,8 @@ def diff_docs_only(top, rng):
     if res.returncode != 0 or not docs_only(names):
         return False
     return "agent_repo.conf" not in names or conf_diff_safe(top, rng)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
