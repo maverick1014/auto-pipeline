@@ -48,7 +48,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from test_agent_estimate import EstimateCase, steady, version, TODAY  # noqa: E402
+from test_agent_estimate import EstimateCase, steady, version, TODAY, TRAIN_ENV  # noqa: E402
 from test_agent_forecast import BoardForecastCase, history_lines, CELL2, NOW  # noqa: E402
 
 NOT_DUE = re.compile(r"^estimate retrain: not due \((\d+) tasks, next check at (\d+)\)$")
@@ -57,18 +57,20 @@ MEASURE_KEYS = {"date", "tasks", "n", "winner", "work_bias", "work_spread", "end
 
 
 class LearnCase(EstimateCase):
-    """These tests read the verdict and the measures right after todo done: they wait for the run."""
+    """These tests read the verdict and the measures after todo done and the day's training (estimate-runner-cheap:
+    todo done itself trains nothing)."""
 
     def af(self, *args, **kwargs):
-        env = {"AGENT_FAKE_NOW": kwargs.pop("now", "2026-10-05 16:00"), "AGENT_ESTIMATE_WAIT": kwargs.pop("wait", "1")}
+        env = dict(TRAIN_ENV, AGENT_FAKE_NOW=kwargs.pop("now", "2026-10-05 16:00"))
         return self.repo.run("agent-file.sh", *args, env=env, **kwargs)
 
     def todo(self, name="t-new"):
         self.write("agent_todo.txt", "%s | big | one shell script | est 50m | opened 2026-10-05 15:35 | by main\n" % name)
 
     def done(self, name="t-new"):
-        return self.assertOk(self.af("todo", "done", name, "--wait", "0",
-                                     "--lane", "full", "--mock", "no", "--type", "script"))
+        out = self.assertOk(self.af("todo", "done", name, "--wait", "0",
+                                    "--lane", "full", "--mock", "no", "--type", "script"))
+        return out + self.assertOk(self.af("estimate-train", "--force"))
 
 
 # ---------------------------------------------------------------- D12 the cadence
@@ -168,110 +170,6 @@ class TestMeasuresKept(LearnCase):
         out = self.done()
         self.assertIn("todo done: t-new", out)
         self.assertEqual(self.model_text(), "{not json")
-
-
-# ---------------------------------------------------------------- D12b the background run
-
-class TestTodoDoneInTheBackground(LearnCase):
-
-    def git_dir(self, *parts):
-        return os.path.join(self.repo.dir, ".git", *parts)
-
-    def settle(self, timeout=240):
-        """Wait until the runner is gone and the queue is empty."""
-        end = time.time() + timeout
-        while time.time() < end:
-            q = self.git_dir("agent_estimate.queue")
-            if not os.path.isdir(self.git_dir("agent_estimate.lock")) and (not os.path.isdir(q) or not os.listdir(q)):
-                return
-            time.sleep(0.5)
-        self.fail("the estimator run did not end in %d s" % timeout)
-
-    def log(self):
-        path = self.git_dir("agent_estimate.log")
-        return open(path).read() if os.path.exists(path) else ""
-
-    def quick_done(self, name):
-        start = time.time()
-        out = self.assertOk(self.af("todo", "done", name, "--wait", "0", "--lane", "full", "--mock", "no",
-                                    "--type", "script", wait=""))
-        return out, time.time() - start
-
-    def test_todo_done_does_not_wait_for_the_backtest(self):
-        # Proved by order, not by seconds: the detached runner is held at a gate this test controls
-        # (AGENT_ESTIMATE_GATE names a file; the runner waits while it exists). todo done must return while the
-        # gate is closed and no measure is written; then the gate opens and exactly one measure appears.
-        self.completed(steady(120))
-        self.model(checked=120, date=TODAY)
-        self.todo()
-        gate = os.path.join(self.repo.base, "estimate.gate")
-        reached = gate + ".reached"
-        with open(gate, "w") as fh:
-            fh.write("closed\n")
-        self.addCleanup(lambda: os.path.exists(gate) and os.remove(gate))
-        env = self.repo._env({"AGENT_FAKE_NOW": "2026-10-05 16:00", "AGENT_ESTIMATE_GATE": gate})
-        env.pop("AGENT_ESTIMATE_WAIT", None)
-        proc = subprocess.Popen([self.repo.script_path("agent-file.sh"), "todo", "done", "t-new", "--wait", "0",
-                                 "--lane", "full", "--mock", "no", "--type", "script"],
-                                cwd=self.repo.cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True)
-        self.addCleanup(lambda: proc.poll() is None and proc.kill())
-        end = time.time() + 120                          # a hard stop for a broken run only
-        while proc.poll() is None and time.time() < end:
-            if os.path.exists(reached):
-                with open(reached) as fh:
-                    self.assertNotEqual(fh.read().strip(), str(proc.pid),
-                                        "todo done runs the estimator itself (in the foreground)")
-            time.sleep(0.02)
-        self.assertIsNotNone(proc.poll(), "todo done did not return while the runner waits at the gate")
-        out, err = proc.communicate()
-        self.assertEqual(proc.returncode, 0, out + err)
-        self.assertTrue(os.path.exists(gate), "the gate is still closed")
-        self.assertIn("todo done: t-new", out)
-        self.assertEqual([l for l in self.lines(out) if l.startswith("estimate retrain")], [])
-        self.assertEqual(self.model_json().get("measures", []), [], "a measure was written before the gate opened")
-        end = time.time() + 120                          # the detached runner reaches the gate on its own
-        while not os.path.exists(reached) and time.time() < end:
-            time.sleep(0.05)
-        self.assertTrue(os.path.exists(reached), "the detached runner never started")
-        self.assertEqual(self.model_json().get("measures", []), [])
-        os.remove(gate)
-        self.settle()
-        self.assertEqual(len(self.model_json()["measures"]), 1)
-        self.assertNotIn("Traceback", self.log())
-
-    def test_two_todo_done_in_a_row_lose_nothing(self):
-        self.completed(steady(120))
-        self.model(checked=120, date=TODAY)
-        self.write("agent_todo.txt", "".join(
-            "t-%d | big | one shell script | est 50m | opened 2026-10-05 15:35 | by main\n" % i for i in range(2)))
-        self.quick_done("t-0")
-        self.quick_done("t-1")
-        done = [l for l in self.repo.read("agent_completed.txt").splitlines() if " | t-0 | " in l or " | t-1 | " in l]
-        self.assertEqual(len(done), 2)
-        self.settle()
-        self.assertEqual(len(self.model_json()["measures"]), 2)
-        self.assertNotIn("Traceback", self.log())
-
-    def test_a_dead_runner_lock_is_taken_over(self):
-        self.completed(steady(40))
-        self.model(checked=40, date=TODAY)
-        os.makedirs(self.git_dir("agent_estimate.lock"))
-        with open(self.git_dir("agent_estimate.lock", "pid"), "w") as fh:
-            fh.write("999999\n")
-        self.todo()
-        self.quick_done("t-new")
-        self.settle()
-        self.assertEqual(len(self.model_json()["measures"]), 1)
-
-    def test_the_due_retrain_runs_in_the_background_too(self):
-        self.completed(steady(39))
-        self.model(checked=30, date=TODAY)
-        self.todo()
-        self.quick_done("t-new")
-        self.settle()
-        self.assertEqual(self.model_json()["checked_tasks"], 40)
-        self.assertIn("estimate retrain: kept v1", self.log())
 
 
 # ---------------------------------------------------------------- D13 the slip flag

@@ -124,15 +124,16 @@ REAL_SHELL = {
     "TestRealData.test_the_backtest_table",
     "TestSpeed.test_60_tasks",
 }
+# a machine with room, for the daily training (agent-room.sh check reads these)
+TRAIN_ENV = {"AGENT_FAKE_RAM": "10", "AGENT_FAKE_CPU": "10"}
 _DATA_ROWS = {}
 _CONSTANTS = {}
 
 
 def quiet_done(repo):
     """A `todo done` run does two things no test here is about: the cleanup sweep after the last task
-    (skipped when AGENT_CLEANUP_DONE=1) and the detached estimate runner (not started while a live process holds
-    <git dir>/agent_estimate.lock; this process holds it). Both are tested in test_agent_cleanup and
-    test_agent_estimate_learn."""
+    (skipped when AGENT_CLEANUP_DONE=1). It is tested in test_agent_cleanup. todo done starts no training any more
+    (estimate-runner-cheap); the daily training is tested in test_agent_estimate_train."""
     real = repo.run
 
     def run(script, *args, **kwargs):
@@ -140,11 +141,6 @@ def quiet_done(repo):
             env = dict(kwargs.get("env") or {})
             env.setdefault("AGENT_CLEANUP_DONE", "1")
             kwargs["env"] = env
-            lock = os.path.join(repo.dir, ".git", "agent_estimate.lock")
-            if os.path.isdir(os.path.join(repo.dir, ".git")) and not os.path.exists(lock):
-                os.makedirs(lock)
-                with open(os.path.join(lock, "pid"), "w") as fh:
-                    fh.write("%d\n" % os.getpid())
         return real(script, *args, **kwargs)
 
     repo.run = run
@@ -662,19 +658,21 @@ class TestRetrainCheck(EstimateCase):
 # ---------------------------------------------------------------- todo done runs it
 
 class TestTodoDoneRetrains(EstimateCase):
-    """estimate-improve fix order 2: todo done runs the retrain in the background; these tests read its verdict,
-    so they ask todo done to wait for it (AGENT_ESTIMATE_WAIT=1)."""
+    """estimate-runner-cheap: todo done only appends the record; the retrain and the measure run in the daily
+    training (agent-file.sh estimate-train). These tests close a task, then run the training of that day, and read
+    its verdict."""
 
     def af(self, *args, **kwargs):
-        env = {"AGENT_FAKE_NOW": kwargs.pop("now", NOW), "AGENT_ESTIMATE_WAIT": "1"}
+        env = dict(TRAIN_ENV, AGENT_FAKE_NOW=kwargs.pop("now", NOW))
         return self.repo.run("agent-file.sh", *args, env=env, **kwargs)
 
     def todo(self, name="t-new"):
         self.write("agent_todo.txt", "%s | big | one shell script | est 50m | opened 2026-10-05 15:00 | by main\n" % name)
 
     def done(self, name="t-new"):
-        return self.assertOk(self.af("todo", "done", name, "--work", "25", "--wait", "0",
-                                     "--lane", "full", "--mock", "no", "--type", "script"))
+        out = self.assertOk(self.af("todo", "done", name, "--work", "25", "--wait", "0",
+                                    "--lane", "full", "--mock", "no", "--type", "script"))
+        return out + self.assertOk(self.af("estimate-train", "--force"))
 
     def test_the_30th_task_makes_v1(self):
         self.completed(steady(29))

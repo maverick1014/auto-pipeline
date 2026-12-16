@@ -877,10 +877,7 @@ def publish(root, guard=None):
 
 
 def code_cycle(root, message, force=(), guard=None):
-    new_done = _code_cycle(root, message, force, guard)
-    if new_done:
-        start_estimator(root)
-    return new_done
+    return _code_cycle(root, message, force, guard)     # new finished records never start a training (once a day)
 
 
 def _code_cycle(root, message, force=(), guard=None):
@@ -1134,19 +1131,7 @@ def sync_core(root, message):
         made = make_commit(root, new, [], message)
         if made:
             move_ref(root, made, "")
-    if new_done:
-        start_estimator(root)
     return new_done
-
-
-def start_estimator(root):
-    """New finished records came in: the estimator's own background runner (agent-file.sh estimate-queue). Never waited for."""
-    script = os.path.join(HERE, "agent-file.sh")
-    try:
-        subprocess.Popen([script, "estimate-queue"], cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
-    except OSError:
-        pass
 
 
 def sync(root, message="files sync", force=()):

@@ -602,6 +602,21 @@ class Housekeep(object):
                 self.cleanup.append("tmp sweep on %s: %s %d old temp folder(s) of this repo (%s)"
                                     % (name, self.verb, n, "; ".join(l for l in lines if l.startswith(("removed ", "would remove ")))[:300]))
 
+    # ---- the daily training of the estimator (estimate-runner-cheap): once per day and machine, detached, never waited for
+
+    def run_estimate_train(self):
+        script = os.path.join(self.plugin, "bin", "agent-file.sh")
+        if not self.apply or not os.path.isfile(script) or not os.path.isfile(os.path.join(self.root, "agent_estimate.txt")):
+            return
+        try:
+            with open(os.path.join(self.gitdir, "agent_estimate_train.stamp")) as fh:
+                if fh.read().strip() == time.strftime("%Y-%m-%d"):
+                    return
+        except OSError:
+            pass
+        subprocess.Popen([script, "estimate-train"], cwd=self.root, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+
     # ---- f. the nightly run (check-blocks section 15): started in the background when it is due
 
     def run_nightly(self):
@@ -740,6 +755,7 @@ class Housekeep(object):
         self.stage(self.run_cleanup)
         self.stage(self.run_tmp_sweep)
         self.stage(self.run_nightly)
+        self.stage(self.run_estimate_train)
         block = self.block()
         sys.stdout.write("".join(l + "\n" for l in block))
         sys.stdout.flush()
