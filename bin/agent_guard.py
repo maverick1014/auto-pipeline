@@ -470,11 +470,17 @@ def should_prune(d, now, keep_hours):
 
 
 def prune(lines, ctx):
+    """Drop the records should_prune names, except those of a task whose todo line is open (launch-line-prune:
+    a live deputy's line never goes while its task is open, whatever its kind or pid)."""
     out = []
+    opens = None
     for line in lines:
         d = parse_launch(line)
         if d is not None and should_prune(d, ctx["now"], ctx["keep"]):
-            continue
+            if opens is None:
+                opens = read_todo(ctx["main"])[0] or set()
+            if d.get("task") not in opens:
+                continue
         out.append(line)
     return out
 

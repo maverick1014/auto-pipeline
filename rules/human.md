@@ -23,7 +23,7 @@ H3. Report
 - One concrete next action (decided by the main manager 2026-11-26; the owner can veto)
 - Every report ends with the decide section; its questions are numbered, each with a recommendation: PRINCIPLES.md (Talking to the human). The lines below shape it
 - Heading in the Language setting: zh `## 要你决定`, en `## To decide`, other languages a short translation of "to decide"
-- File every question first: `agent-file.sh ask "<question>" --rec "<reply>"` gives its number Q<n>, never reused, never renumbered. Print the decide section with `agent-file.sh decide`, never write it from memory. `answer <n> "<his words>"` closes one; `drop <n>` only on his word. No agent removes, merges or renumbers an open question; a Stop hook flags a wrong heading, a missing open question or a foreign number
+- File every question first: `agent-file.sh ask "<question>" --rec "<reply>"` gives its plain number (1, 2, 3), never reused, never renumbered. Print the decide section with `agent-file.sh decide`, never write it from memory. `answer <n> "<his words>"` closes one; `drop <n>` only on his word. No agent removes, merges or renumbers an open question; a Stop hook flags a wrong heading, a missing open question or a foreign number
 - Every open question is repeated in the decide section of every reply until the owner answers it, even when the reply gets long
 - Each question stands alone: a reader who sees only that line knows what it is about and can decide
 - A named thing (PR, task, branch, ticket, file) gets what it is in a few words: `#305 (stock lock settings page)`, never a bare number, tag or code name

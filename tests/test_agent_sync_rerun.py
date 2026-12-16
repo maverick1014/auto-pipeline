@@ -186,9 +186,9 @@ class SyncCase(NetCase):
         self.commit({"PROJECT_STATUS.md": "head\nl1\nl2 wb\nl3\n"}, "wb status")
         self.nightly("--start", "--wait")
         g = self.status_file()["commit"]
-        self.prod({"PROJECT_STATUS.md": "head\nl1\nl2 prod\nl3\n"})
+        self.prod({"PROJECT_STATUS.md": "head\nl1\nl2 prod\nl3\n", "src/p5.py": "p = 1\n"})   # code: no docs-only shortcut
         self.hand_merge({"PROJECT_STATUS.md": "head\nl1\nwhatever I like\nl3\n"})
-        self.ok(g, 1, 1)
+        self.ok(g, 1, 2)
 
     def test_6_hand_edit_in_a_non_document_file_neither_side_made_is_refused(self):
         self.green_full()
@@ -217,14 +217,14 @@ class SyncCase(NetCase):
 
     def test_9_a_plain_commit_after_g_is_refused(self):
         self.green_full()
-        plain = self.commit({"docs/x.md": "hand\n"})
+        plain = self.commit({"src/x9.py": "hand = 1\n"})
         out = self.not_ok("the last nightly ran on")
         self.assertIn(plain[:7], out)
 
     def test_10_a_second_parent_not_in_production_is_refused(self):
         self.green_full()
         self.git("switch", "-q", "-c", "q", "origin/main")
-        self.put({"docs/q.md": "q\n"})
+        self.put({"src/q.py": "q = 1\n"})
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "not in production")
         self.git("switch", "-q", "ap-main-t")
@@ -288,9 +288,9 @@ class SyncCase(NetCase):
         self.commit({"notes.txt": "n1\nn2 wb\nn3\n"}, "wb notes")
         self.nightly("--start", "--wait")
         g = self.status_file()["commit"]
-        self.prod({"notes.txt": "n1\nn2 prod\nn3\n"})
+        self.prod({"notes.txt": "n1\nn2 prod\nn3\n", "src/p14.py": "p = 1\n"})   # code: no docs-only shortcut
         self.hand_merge({"notes.txt": "n1\nboth\nn3\n"})
-        self.ok(g, 1, 1)
+        self.ok(g, 1, 2)
 
     def test_14b_a_binary_file_changed_on_both_sides_is_refused(self):
         self.green_full()
@@ -346,7 +346,7 @@ class UnionCase(tp.PromoteCase):
         self.wb_change({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 wb")})
         self.green()
         g = self.tip
-        self.prod({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 prod")})
+        self.prod({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 prod"), "src/p.py": "p = 1\n"})   # code: no docs-only shortcut
         r = self.pr("--sync")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         short = self.git("rev-parse", "--short=7", "HEAD")
@@ -359,7 +359,7 @@ class UnionCase(tp.PromoteCase):
         self.assertEqual(len(self.git("rev-list", "--parents", "-n1", "HEAD").split()), 3)
         rel = self.repo.run("agent-nightly.sh", "--release-ok")
         self.assertEqual(rel.returncode, 0, rel.stdout)
-        self.assertIn("only clean merges of production (1 merges, 1 files)", rel.stdout)
+        self.assertIn("only clean merges of production (1 merges, 2 files)", rel.stdout)
 
     def test_s2_a_failing_pre_commit_hook_does_not_stop_the_union_merge(self):
         self.seed("PROJECT_STATUS.md")
@@ -378,9 +378,9 @@ class UnionCase(tp.PromoteCase):
         self.seed("PROJECT_STATUS.md")
         self.wb_change({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 wb")})
         self.green()
-        self.prod({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 prod")})
+        self.prod({"PROJECT_STATUS.md": self.STATUS.replace("l2", "l2 prod"), "src/p.py": "p = 1\n"})
         self.assertEqual(self.pr("--sync").returncode, 0)
-        self.commit_wb({"agent_repo.conf": "version=1\n"}, "drop the fact")        # a plain commit: chain broken
+        self.commit_wb({"agent_repo.conf": "version=1\n", "src/q.py": "q = 1\n"}, "drop the fact")   # a plain code commit: chain broken
         self.assertEqual(self.repo.run("agent-nightly.sh", "--release-ok").returncode, 1)
 
     def test_16_a_conflict_in_another_file_too_waits_and_pushes_nothing(self):

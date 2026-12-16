@@ -78,9 +78,9 @@
 #   agent-file.sh park rm --id <id>                           -> remove the PARKED line with that id (the id `questions` gives)
 #   agent-file.sh owner-todo list                             -> the open OWNER TODO lines, numbered
 #   agent-file.sh owner-todo done <n|text> ["<result>"]       -> close one: OWNER TODO DONE <date time>: .. | result: <result>
-#   agent-file.sh ask "<question>" --rec "<short reply>"      -> files an owner question with a stable number Q<n> (never reused, never renumbered); prints Q<n> (requirements/decide-list.md)
+#   agent-file.sh ask "<question>" --rec "<short reply>"      -> files an owner question with a stable plain number n (never reused, never renumbered); prints n (requirements/decide-list.md)
 #   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own number with its recommendation, 无 / none when nothing is open
-#   agent-file.sh answer <n> "<his words>"                    -> closes Q<n> on his answer; drop <n> "<his words>" only on his word to drop it. No agent removes, merges or renumbers an open question
+#   agent-file.sh answer <n> "<his words>"                    -> closes question n on his answer; drop <n> "<his words>" only on his word to drop it. No agent removes, merges or renumbers an open question
 #   agent-file.sh questions [--self] [--json]                 -> every question that waits on the owner (/auto-pipeline:question)
 #   agent-file.sh questions [--self] --page <file>            -> write the answer page, its map, and the "QUESTIONS PAGE:" line
 #   agent-file.sh questions --url <url>                       -> set the published url on the "QUESTIONS PAGE:" line
@@ -1764,7 +1764,7 @@ questions_run() {
     --url) shift; questions_py url "$@";;
     *)
       questions_py list "$@"
-      # the owner questions filed with `ask` (Q<n>) are listed too, in the plain text list only
+      # the owner questions filed with `ask` (plain numbers) are listed too, in the plain text list only
       case " $* " in *" --json "*|*" --page "*) ;; *)
         if python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" open 2>/dev/null; then
           printf '\nASKED (agent-file.sh ask):\n'

@@ -1275,7 +1275,7 @@ def launch_builders(path, task):
             continue
         kind = parts[0]
         t = parts[1][5:] if parts[1].startswith("task ") else parts[1]
-        if t == task and (re.match(r"worker \d+$", kind) or kind == "tm-pane"):
+        if t == task and (re.match(r"worker \d+$", kind) or kind in ("tm-pane", "deputy")):
             out.append(parts[2].strip())
     return out
 
@@ -1523,6 +1523,18 @@ def main_built_blocks():
     return (set(names) | set(BUILDER_BLOCKS) | {"DIFF SCAN", "BUILD", "RELATED TESTS", "GUARD TESTS", "EXAMPLES TEST"}) - {SIGN}
 
 
+DOCS_ONLY_SKIPS = {"BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS", "EXAMPLES TEST", "FULL SUITE"}
+
+
+def docs_only_diff(d, base):
+    """docs-only-gate: every path of base...HEAD (a rename counts both paths) is a document or an agent file (the list
+    is agent_level's), and agent_repo.conf changes only safe keys."""
+    if not git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % base):
+        return False
+    import agent_level
+    return agent_level.diff_docs_only(d, "%s...HEAD" % base)
+
+
 def gate_change_files(d, base, head):
     """gate-self-check rule 1: the files of base..head that are the gate, the guard or promote."""
     if not head or not git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % base):
@@ -1703,6 +1715,7 @@ def cmd_gate(ctx, a):
             builders += [x.strip() for x in b.split(",") if x.strip()]
     elif "--checks" not in opts:
         raise Refuse("checks gate: no todo line named %s here and no --checks" % task, 2)
+    asked = set(planned)                 # asked by name in the brief (the todo line's checks)
     why = tree_refusal(d)
     if why:
         print("GATE REFUSED %s: %s" % (task, why))
@@ -1726,8 +1739,13 @@ def cmd_gate(ctx, a):
     planned -= set(gone)
     if "--checks" in opts:
         planned |= set(parse_list(opts["--checks"], True))
+        asked |= set(parse_list(opts["--checks"], True))
+    asked |= set(rec_blocks) - set(gone)
     brief_sign = brief_sign or SIGN in set(rec_blocks) - set(gone) \
         or ("--checks" in opts and SIGN in set(parse_list(opts["--checks"], True)))
+    if docs_only_diff(d, base):          # docs-only-gate (owner 2026-12-16): no test run for a document change
+        planned -= DOCS_ONLY_SKIPS - asked      # only what the paths planned; a block asked by name stays
+        notes.append("note: docs-only change: no test or build block asked")
     plan = sorted(planned, key=order_key)
     paths = [os.path.join(d, "agent_state.txt"), os.path.join(ctx["root"], "agent_state.txt")]
     if opts.get("--results"):
@@ -1750,7 +1768,11 @@ def cmd_gate(ctx, a):
         if "CORE REVIEW" not in plan:
             plan = sorted(plan + ["CORE REVIEW"], key=order_key)
     # rule 3: fast lane at the gate only when the guard saw the main manager launch a fast-lane deputy for the task
-    fast = is_fast_lane(builders) and not gate_files \
+    # launch-line-prune: the guard's durable record (agent_launches.jsonl) of a fast-lane deputy launched by the main
+    # manager names the builder too, so a LAUNCH line lost from agent_state.txt cannot flip the lane
+    deputy_by_record = ["%s Deputy" % task] if any(t == "fast-lane-deputy" and by == "main" for (t, by, at) in launches) \
+        else []
+    fast = is_fast_lane(builders + deputy_by_record) and not gate_files \
         and any(t == "fast-lane-deputy" and by == "main" for (t, by, at) in launches)
     main_built = any(by_main_manager(b) for b in builders)
     if fast:

@@ -350,7 +350,7 @@ class TestMainManager(GuardCase):
 
     def test_16_dead_session_hidden_then_pruned_by_the_next_write(self):
         dead = dead_pid()
-        self.put_launch("LAUNCH toolu_d: worker 1 | task state-trim | trim engine | since 2026-11-20 16:40 | "
+        self.put_launch("LAUNCH toolu_d: worker 1 | task old-task | trim engine | since 2026-11-20 16:40 | "
                         "pid %d | by main | type auto-pipeline:worker | agent a1" % dead)
         self.assertNotIn("state-trim 工人 1", [x["Task"] for x in self.rows()])
         self.assertAllowed(self.pre_agent("state-trim Worker 2: housekeep", "auto-pipeline:worker"))
@@ -831,7 +831,7 @@ class TestReviewFixes(GuardCase):
             with self.subTest(stale=stale):
                 open(self.repo.path("agent_state.txt"), "w").close()
                 if stale:  # a stale unlinked record: the guard rewrites the file (prune)
-                    self.put_launch("LAUNCH toolu_old: worker 1 | task state-trim | x | since 2026-11-20 16:40 | "
+                    self.put_launch("LAUNCH toolu_old: worker 1 | task old-task | x | since 2026-11-20 16:40 | "
                                     "pid %d | by main" % LIVE)
                 with open(self.repo.path("agent_state.txt"), "a") as fh:
                     fh.write("OWNER TODO: call the bank | 2026-11-20 16:40")
@@ -843,9 +843,9 @@ class TestReviewFixes(GuardCase):
 
     def test_r4_an_old_pane_of_a_dead_session_is_pruned_a_young_one_kept(self):
         dead = dead_pid()
-        old = ("LAUNCH toolu_p1: tm-pane | task state-trim | state-trim Task Manager | since 2026-11-19 10:00 | "
+        old = ("LAUNCH toolu_p1: tm-pane | task old-task | old-task Task Manager | since 2026-11-19 10:00 | "
                "pid %d | by main | pane term_old" % dead)
-        young = ("LAUNCH toolu_p2: tm-pane | task state-trim | state-trim Task Manager | since 2026-11-20 15:00 | "
+        young = ("LAUNCH toolu_p2: tm-pane | task old-task | old-task Task Manager | since 2026-11-20 15:00 | "
                  "pid %d | by main | pane term_young" % dead)
         self.put_launch(old)
         self.put_launch(young)
@@ -853,6 +853,25 @@ class TestReviewFixes(GuardCase):
         rows = self.launches()
         self.assertNotIn(old, rows)  # dead session, older than state_keep_hours (24)
         self.assertIn(young, rows)
+
+    def test_launch_line_prune_a_line_of_an_open_task_survives_a_write(self):
+        """launch-line-prune: an agent-type LAUNCH line (dead pid, or never linked past two minutes) of a task whose
+        todo line is open stays through the guard's prune; the same line of a closed task goes."""
+        dead = dead_pid()
+        self.put_todo("state-trim")
+        dead_line = ("LAUNCH toolu_a: deputy | task state-trim | state-trim Deputy | since 2026-11-20 16:40 | "
+                     "pid %d | by main | type auto-pipeline:fast-lane-deputy | agent a1" % dead)
+        unlinked = ("LAUNCH toolu_b: deputy | task state-trim | state-trim Deputy | since 2026-11-20 16:00 | "
+                    "pid %d | by main | type auto-pipeline:fast-lane-deputy" % LIVE)
+        gone = ("LAUNCH toolu_c: deputy | task closed-one | closed-one Deputy | since 2026-11-20 16:40 | "
+                "pid %d | by main | type auto-pipeline:fast-lane-deputy | agent a3" % dead)
+        for l in (dead_line, unlinked, gone):
+            self.put_launch(l)
+        self.assertAllowed(self.pre_agent("state-trim Worker 2: housekeep", "auto-pipeline:worker"))
+        rows = self.launches()
+        self.assertIn(dead_line, rows)
+        self.assertIn(unlinked, rows)
+        self.assertNotIn(gone, rows)
 
     def test_r4_orca_down_falls_back_to_the_session_pid(self):
         self.put_unstarted("board-waiting")
@@ -954,7 +973,7 @@ class TestReviewFixes(GuardCase):
         self.assertEqual(len(self.launches()), 1)
 
     def test_r18_no_temp_file_is_left_in_the_folder(self):
-        self.put_launch("LAUNCH toolu_old: worker 1 | task state-trim | x | since 2026-11-20 16:40 | pid %d | by main"
+        self.put_launch("LAUNCH toolu_old: worker 1 | task old-task | x | since 2026-11-20 16:40 | pid %d | by main"
                         % LIVE)
         self.assertAllowed(self.pre_agent("state-trim Merge", "auto-pipeline:merge-deputy"))
         self.assertEqual([n for n in os.listdir(self.repo.dir) if "agent_state" in n], ["agent_state.txt"])

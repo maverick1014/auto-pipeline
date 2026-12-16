@@ -473,16 +473,17 @@ def design_keys(project_root):
     return [(s, slots[s]) for s in DESIGN_SLOTS if s in slots], bad
 
 
+BROAD_GLOBS = ("*", "**", "**/*", "*/**")
 REPO_V1_SINGLE = ("version", "production_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "registry_files", "ceo_repos")
+                  "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "registry_files", "not_db_paths", "ceo_repos")
 REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders",
-                 "registry_files")
+                 "registry_files", "not_db_paths")
 
 
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
-    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch)
+    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch)
     (the last value of a repeated key wins). "groups": [(module, command)] from group.<module>=, in file
     order. Old level3_paths and level4_paths are read as core paths (joined into core_paths). A bad glob
     list is left out with one warning. Never raises."""
@@ -509,8 +510,11 @@ def repo_conf(project_root):
     for key in REPO_V1_SINGLE + REPO_KEYS:
         if key not in values:
             continue
-        if key in ("core_paths", "api_paths", "ui_paths", "rule_docs", "doc_folders", "registry_files") or key in REPO_KEYS:   # one bad item never drops the others
+        if key in ("core_paths", "api_paths", "ui_paths", "rule_docs", "doc_folders", "registry_files", "not_db_paths") or key in REPO_KEYS:   # one bad item never drops the others
             good, bad = _split_globs(values[key])
+            if key == "not_db_paths":   # too broad a glob would hide every migration
+                bad += [(i, "too broad, name a folder like src/migration/**") for i in good if i in BROAD_GLOBS or "/" not in i]
+                good = [i for i in good if i not in BROAD_GLOBS and "/" in i]
             for item, why in bad:
                 notes.append("SETTINGS: %s item '%s' in %s is not valid (%s), left out"
                              % (key, item, REPO_FILE, why))
