@@ -424,15 +424,19 @@ class TestDirectToProduction(PromoteCase):
         self.assertEqual(subprocess.run(["git", "-C", self.repo.dir, "merge-base", "--is-ancestor", "origin/main",
                                          self.wb]).returncode, 0)
 
-    def test_bump_handles_the_agent_release_version_shapes(self):
-        for old, want in (("1.2", "1.3"), ("1.2.3.4", "1.2.3.5")):
-            with self.subTest(old=old):
-                self.plugin_repo(old)
-                b = self.task_branch({"src/total.py": "t = %r\n" % old})
-                r = self.direct(b)
-                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertIn("promote: bumped version %s -> %s" % (old, want), r.stdout.splitlines())
-                self.assertEqual(self.prod_version(), want)
+    def bumped_shape(self, old, want):
+        self.plugin_repo(old)
+        b = self.task_branch({"src/total.py": "t = 1\n"})
+        r = self.direct(b)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("promote: bumped version %s -> %s" % (old, want), r.stdout.splitlines())
+        self.assertEqual(self.prod_version(), want)
+
+    def test_bump_handles_x_y(self):
+        self.bumped_shape("1.2", "1.3")
+
+    def test_bump_handles_x_y_z_w(self):
+        self.bumped_shape("1.2.3.4", "1.2.3.5")
 
     def test_bump_that_gives_invalid_json_is_refused_before_the_push(self):
         self.plugin_repo()
