@@ -9,14 +9,17 @@
 set -u
 [ -z "${AGENT_ROLE:-}" ] || exit 0
 [ -t 0 ] && exit 0
+IN=$(cat 2>/dev/null) || IN=""
 . "$(dirname "$0")/agent-roots.sh" 2>/dev/null || exit 0
 {
-  roots_read ""
+  # the session's own project: the payload cwd (cut out with sed, no python), else CLAUDE_PROJECT_DIR, else PWD
+  HCWD=$(printf '%s' "$IN" | sed -n 's/.*"cwd" *: *"\([^"\\]*\)".*/\1/p' | head -n 1)
+  roots_read "$HCWD"
   STORE="$PROJECT_GITDIR/agent_ask.txt"
   grep -q '^Q[0-9]* | open | ' "$STORE" 2>/dev/null || exit 0
   role_read
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
-  python3 "$PLUGIN_ROOT/bin/agent_decide.py" "$STORE" "$lang" "" hook "$role" "$PROJECT_GITDIR/agent_decide.seen"
+  python3 "$PLUGIN_ROOT/bin/agent_decide.py" "$STORE" "$lang" "" hook "$role" "$PROJECT_GITDIR/agent_decide.seen" <<<"$IN"
 } 2>/dev/null
 exit 0

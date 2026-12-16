@@ -202,6 +202,20 @@ class TestStopHook(HookCase):
         self.assertBlocked(self.stop("\n".join("line %d" % i for i in range(12))), "Q2, Q3 are missing")
         self.assertEqual(self.stop("\n".join("line %d" % i for i in range(9))), "")
 
+    def test_one_open_question_reads_in_the_singular(self):
+        self.ask(QA)
+        out = self.stop("## Result\nAll passed.\n")
+        self.assertBlocked(out, "open question Q1 is missing")
+        self.assertNotIn("questions", json.loads(out)["reason"])
+
+    def test_the_store_is_the_one_of_the_payload_cwd_not_the_process_cwd(self):
+        self.two_open()
+        env = dict(self.env, CLAUDE_PID=MAIN_PID)
+        env.pop("CLAUDE_PROJECT_DIR", None)
+        payload = {"session_id": "s1", "cwd": self.repo.dir, "last_assistant_message": "## Result\nAll passed.\n"}
+        r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=env, cwd=self.repo.base)
+        self.assertBlocked(r.stdout, "Q2, Q3 are missing")
+
     def test_the_payload_last_assistant_message_is_used_first(self):
         self.two_open()
         self.assertBlocked(self.stop(self.reply(self.decide()[2]), message=True), "Q2")

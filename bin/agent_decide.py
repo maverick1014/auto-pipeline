@@ -207,8 +207,8 @@ def flags(rows, lang, reply):
         report = any(MD_HEAD.match(l) for l in lines) or len([l for l in lines if l.strip()]) >= 10
         if not report:
             return []
-        return ["open questions %s %s missing: end the reply with the agent-file.sh decide output"
-                % (", ".join("Q%d" % r["n"] for r in rows), "are" if len(rows) > 1 else "is")]
+        return ["open question%s %s %s missing: end the reply with the agent-file.sh decide output"
+                % ("s" if len(rows) > 1 else "", ", ".join("Q%d" % r["n"] for r in rows), "are" if len(rows) > 1 else "is")]
     heading, body = sec
     out = []
     want = HEAD[lang][3:]
