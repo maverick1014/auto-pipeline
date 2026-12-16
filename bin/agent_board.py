@@ -117,10 +117,12 @@ HEAD_SHORT = {
 STATUS = {
     "zh": {"running": "进行中", "owner": "你的待办", "parked": "搁置的问题", "waiting": "等待", "hold": "暂缓",
            "queue": "排队", "notstarted": "未开始", "after": "在 %s 之后", "waited": "已等 %s", "you": "你",
-           "fold": "+%d 个任务", "fold_one": "+%d 个任务", "idle": "闲置 %s", "design": "设计中"},
+           "fold": "+%d 个任务", "fold_one": "+%d 个任务", "idle": "闲置 %s", "design": "设计中",
+           "s_you": "等你决定", "s_who": "等 %s", "s_queue": "排队 · %s"},
     "en": {"running": "running", "owner": "your to-do", "parked": "parked question", "waiting": "waiting",
            "hold": "hold", "queue": "queue", "notstarted": "not started", "after": "after %s",
-           "waited": "waited %s", "you": "you", "fold": "+%d tasks", "fold_one": "+%d task", "idle": "idle %s", "design": "design"},
+           "waited": "waited %s", "you": "you", "fold": "+%d tasks", "fold_one": "+%d task", "idle": "idle %s", "design": "design",
+           "s_you": "waiting on you", "s_who": "waiting on %s", "s_queue": "queued · %s"},
 }
 DEFAULT_WHAT = {
     "zh": {"mock": "确认样稿或规则表", "question": "回答问题", "review": "合并前签字"},
@@ -826,6 +828,24 @@ class Board:
             cells[2] = plain + self.idle_mark(n) + cells[2][len(plain):]      # before the not confirmed mark
             self.rows[self.rows.index(row)] = (row[0], cells, row[2])
 
+    def short_wait(self, t, kind, owner):
+        """The short board's Status of a wait, hold or queue row: only who is waited for (no what, no waited time)."""
+        w = self.words
+        if kind == "queue":
+            task = self.queue_task(t)
+            return w["s_queue"] % task if task else w["queue"]
+        if owner:
+            return w["s_you"]
+        if t["who"]:
+            return w["s_who"] % t["who"]
+        return w["hold"]
+
+    def queue_task(self, t):
+        if t["after"]:
+            return t["after"]
+        m = re.match(r"after\s+(\S+)", collapse(t["wnote"]), re.IGNORECASE)
+        return m.group(1).rstrip(",;:.") if m else ""
+
     def queue_text(self, t):
         w = self.words
         task = t["after"]
@@ -857,11 +877,13 @@ class Board:
         if kind == "queue":
             group, when, dash = G_QUEUE, t["wsince"], True
             status = self.queue_text(t)
+            short["status"] = self.short_wait(t, kind, owner)
             info = {"type": "short", "name": t["name"], "text": status}
         elif kind:
             group = G_OWNER_WAIT if owner else (G_OTHER_WAIT if who else G_HOLD)
             when, dash = t["wsince"], True
             status = self.wait_text(t, kind, owner, WAIT_WHAT_COLS)
+            short["status"] = self.short_wait(t, kind, owner)
             if group == G_OWNER_WAIT:
                 info = {"type": "wait", "name": t["name"], "text": self.wait_text(t, kind, owner, LINE_WHAT_COLS)}
             elif group == G_OTHER_WAIT:
@@ -1155,7 +1177,7 @@ class Board:
         """The 4 cells of the default board: task (no owner suffix), what, status with its percent (no p50 slip, no
         agent count), the one Done by time (p85)."""
         ex = self.extra.get(seq, {})
-        status = cells[2]
+        status = ex.get("status") or cells[2]
         for key in ("slip", "mark"):
             if ex.get(key):
                 status = status.replace(ex[key], "", 1)
