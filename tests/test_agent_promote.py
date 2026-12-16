@@ -392,6 +392,56 @@ class TestDirectToProduction(PromoteCase):
         with open(log) as fh:
             self.assertEqual(fh.read().split(), ["--push"])
 
+    # promote-auto-bump (requirements/approval-scope.md rule 8): the plugin repo's version is bumped by promote itself
+    def plugin_repo(self, version="1.2.3"):
+        """Production and the working branch have the release build and plugin.json; origin/release is at version."""
+        log = os.path.join(self.repo.base, "release.log")
+        self.put("bin/agent-release.sh", "#!/usr/bin/env bash\ngrep -o '\"version\": *\"[0-9.]*\"' "
+                 ".claude-plugin/plugin.json > %s\n" % log)
+        os.chmod(os.path.join(self.repo.dir, "bin", "agent-release.sh"), 0o755)
+        self.put(".claude-plugin/plugin.json", '{\n  "name": "x",\n  "version": "%s"\n}\n' % version)
+        self.commit_wb({}, "plugin")
+        self.git("push", "-q", "origin", "%s:main" % self.wb)
+        self.git("push", "-q", "origin", "%s:release" % self.wb)
+        self.git("branch", "-f", "main", self.wb)                    # task branches start from production
+        return log
+
+    def prod_version(self):
+        self.git("fetch", "-q", "origin")
+        return json.loads(self.git("show", "origin/main:.claude-plugin/plugin.json"))["version"]
+
+    def test_plugin_repo_branch_not_raised_is_bumped_then_released_and_merged_back(self):
+        log = self.plugin_repo()
+        b = self.task_branch({"src/total.py": "t = 1\n"})
+        r = self.direct(b)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("promote: bumped version 1.2.3 -> 1.2.4", r.stdout.splitlines())
+        self.assertEqual(self.prod_version(), "1.2.4")
+        self.assertIn("Release 1.2.4: version bump only", self.git("log", "-1", "--format=%s", "origin/main"))
+        with open(log) as fh:
+            self.assertIn("1.2.4", fh.read())
+        self.assertIn("merged back: main -> %s" % self.wb, r.stdout.splitlines())
+        self.assertEqual(subprocess.run(["git", "-C", self.repo.dir, "merge-base", "--is-ancestor", "origin/main",
+                                         self.wb]).returncode, 0)
+
+    def test_plugin_repo_branch_already_raised_is_not_bumped(self):
+        self.plugin_repo()
+        b = self.task_branch({".claude-plugin/plugin.json": '{\n  "name": "x",\n  "version": "1.3.0"\n}\n'})
+        r = self.direct(b)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("bumped version", r.stdout)
+        self.assertEqual(self.prod_version(), "1.3.0")
+
+    def test_repo_without_release_build_is_not_bumped(self):
+        self.put(".claude-plugin/plugin.json", '{"version": "1.2.3"}\n')
+        self.commit_wb({}, "plugin only")
+        self.git("push", "-q", "origin", "%s:main" % self.wb)
+        b = self.task_branch({"src/total.py": "t = 1\n"})
+        r = self.direct(b)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("bumped version", r.stdout)
+        self.assertEqual(self.prod_version(), "1.2.3")
+
     def test_not_verified_is_refused_and_nothing_moves(self):
         # section 44 F1: the words are verified when the target is set; unverified -> no production task at all
         self.verified(False)
