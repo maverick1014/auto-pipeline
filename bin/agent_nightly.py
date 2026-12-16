@@ -2856,8 +2856,8 @@ def docs_only_line(root, st, target):
     if not base or base == target:
         return ""
     diff = name_status(root, base, target)          # the net change, and every commit of its own (a revert hides one)
-    raw = git_raw(root, "log", "--no-merges", "--name-only", "-z", "--format=", "%s..%s" % (base, target))
-    if not diff or raw is None or not agent_level.docs_only(p for _, p in diff) \
+    raw = git_raw(root, "log", "--no-merges", "--no-renames", "--name-only", "-z", "--format=", "%s..%s" % (base, target))
+    if not diff or raw is None or not agent_level.diff_docs_only(root, "%s..%s" % (base, target)) \
             or not agent_level.docs_only(p.strip("\n") for p in raw.split("\0") if p.strip("\n")):
         return ""
     return "NIGHTLY: release ok: docs-only change (no full run needed): %d files since %s" % (len(diff), base[:7])

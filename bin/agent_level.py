@@ -69,26 +69,42 @@ DOC_EXT = (".md", ".markdown", ".rst", ".adoc")       # the re-run's documents; 
 NOT_DOC_DIRS = ("tests", "test", "__tests__", "spec", "fixtures", "__fixtures__", "__snapshots__", "__mocks__",
                 "testdata", "test_data")
 DOCS_ONLY_EXT = (".md", ".markdown", ".txt", ".rst", ".adoc")      # a document by its extension (outside NOT_DOC_DIRS)
-DOCS_ONLY_DIRS = ("docs", "guide", "requirements", "mock")         # every file under these first folders
-DOCS_ONLY_NAMES = ("agent_repo.conf", ".gitignore")                # agent file, ignore list
-DOCS_ONLY_PREFIX = ("LICENSE", "NOTICE")
+DOCS_ONLY_DIRS = ("docs", "guide", "requirements", "mock")         # first folders: only document, page and image files
+DOCS_DIR_EXT = (".md", ".markdown", ".rst", ".adoc", ".html", ".htm", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
+DOCS_ONLY_PREFIX = ("LICENSE", "LICENCE", "NOTICE")                # exact name, or with a document extension
 # folders that are behaviour, never docs: hooks and permissions, scripts, the plugin's rules, skills and agents
 NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "rules", "agents")
+# agent_repo.conf is docs-only unless the diff changes a key outside this list (a run, test or path key changes what runs)
+CONF_SAFE_KEYS = ("edge", "version")
+
+
+def conf_key_safe(key):
+    return key in CONF_SAFE_KEYS or key.startswith("weight.") or key.endswith(("_seconds", "_mb"))
 
 
 def is_docs_only_path(path):
-    """True when PATH is a document or an agent file (the docs-only list above); .claude/settings*.json, hooks/, bin/,
-    skills/, rules/, agents/ and every code or config file are not."""
+    """True when PATH is a document or an agent file (the docs-only list above): *.md/.rst/.adoc/.txt outside the test
+    folders (a .txt only at the top, never a dependency or build list), files of docs/ guide/ requirements/ mock/ that
+    are documents, pages or images, agent_*.txt|json and agent_repo.conf at the top, LICENSE* and NOTICE* names,
+    .gitignore. Never: .claude/, hooks/, bin/, skills/, rules/, agents/, the rule files (PRINCIPLES.md, GLOSSARY.md,
+    CLAUDE.md, AGENTS.md), code, dependency, build or config files."""
     parts = [p for p in path.split("/") if p]
-    if not parts or parts[0] in NOT_DOCS_ONLY_DIRS:
+    if not parts or parts[0] in NOT_DOCS_ONLY_DIRS or any(p in NOT_DOC_DIRS for p in parts[:-1]):
         return False
-    name = parts[-1]
-    if name in DOCS_ONLY_NAMES or name.startswith(DOCS_ONLY_PREFIX) or \
-            (name.startswith("agent_") and name.endswith((".txt", ".json"))):
+    name, ext, top = parts[-1], ext_of(parts[-1]), len(parts) == 1
+    if name in RULE_NAMES:
+        return False
+    if name == ".gitignore":
         return True
-    if len(parts) > 1 and parts[0] in DOCS_ONLY_DIRS:
+    if top and (name == "agent_repo.conf" or (name.startswith("agent_") and name.endswith((".txt", ".json")))):
         return True
-    return ext_of(name) in DOCS_ONLY_EXT and not any(p in NOT_DOC_DIRS for p in parts[:-1])
+    if name.upper().startswith(DOCS_ONLY_PREFIX) and ext in ("", ".md", ".markdown", ".txt", ".rst"):
+        return True
+    if parts[0] in DOCS_ONLY_DIRS and not top:
+        return ext in DOCS_DIR_EXT
+    if ext == ".txt":
+        return top and builtin_kind(path) is None and name != "CMakeLists.txt" and not name.startswith("requirements")
+    return ext in DOCS_ONLY_EXT
 
 
 def docs_only(paths):
@@ -1659,7 +1675,7 @@ class Repo(object):
             return "rule", "rule file"
         if ext in TEXT_EXT:
             return "text", "text file"
-        if is_docs_only_path(path):          # docs-only-gate: an agent file or an ignore list is text, not code
+        if is_docs_only_path(path) and os.path.basename(path) != "agent_repo.conf":   # docs-only-gate: an agent file or an ignore list is text, not code
             return "text", "docs-only path"
         if ext in STYLE_EXT:
             return "style", "style file"
@@ -2716,3 +2732,39 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def conf_diff_safe(top, rng):
+    """True when the diff RNG (a git range) changes agent_repo.conf only on keys of CONF_SAFE_KEYS (or comments)."""
+    try:
+        res = subprocess.run(["git", "-C", top, "diff", "--no-renames", "-U0", rng, "--", "agent_repo.conf"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if res.returncode != 0:
+        return False
+    for line in res.stdout.splitlines():
+        if line[:1] not in "+-" or line.startswith(("+++", "---")):
+            continue
+        body = line[1:].strip()
+        if not body or body.startswith("#"):
+            continue
+        if "=" not in body or not conf_key_safe(body.split("=", 1)[0].strip()):
+            return False
+    return True
+
+
+def diff_docs_only(top, rng):
+    """True when the git range RNG (A..B or A...B) changes only docs-only paths (renames count both paths) and, when
+    agent_repo.conf is among them, only its safe keys."""
+    try:
+        res = subprocess.run(["git", "-C", top, "diff", "--no-renames", "--name-only", "-z", rng],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    names = [n for n in res.stdout.split("\0") if n]
+    if res.returncode != 0 or not docs_only(names):
+        return False
+    return "agent_repo.conf" not in names or conf_diff_safe(top, rng)

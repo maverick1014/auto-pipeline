@@ -17,17 +17,47 @@ class TestPathList(unittest.TestCase):
     def test_documents_and_agent_files(self):
         for p in ("README.md", "docs/a/b.html", "guide/x.png", "requirements/x.md", "mock/page.html", "notes.txt",
                   "x.rst", "agent_repo.conf", "agent_todo.txt", "agent_state.json", ".gitignore", "LICENSE",
-                  "LICENSE-MIT", "NOTICE.txt", "AGENTS.md", "RELEASES.md"):
+                  "LICENSE-MIT", "NOTICE.txt", "RELEASES.md", "RELEASING.md", "docs/a.png"):
             self.assertTrue(agent_level.is_docs_only_path(p), p)
 
     def test_not_documents(self):
         for p in (".claude/settings.json", ".claude/settings.local.json", "hooks/hooks.json", "bin/x.py", "bin/readme.md",
                   "skills/a/SKILL.md", "rules/branches.md", "agents/a.md", "src/a.py", "package.json",
-                  "tests/data/x.md", "tests/notes.txt", "x.conf", ".claude-plugin/plugin.json"):
+                  "tests/data/x.md", "tests/notes.txt", "x.conf", ".claude-plugin/plugin.json",
+                  "requirements.txt", "requirements-dev.txt", "requirements/base.txt", "CMakeLists.txt", "public/robots.txt",
+                  "src/locales/en.txt", "docs/conf.py", "docs/package.json", "mock/server.js", "mock/x.sh", "guide/x.py",
+                  "src/agent_tools.json", "tests/fixtures/agent_state.json", "tests/agent_todo.txt", "LICENSE.py",
+                  "PRINCIPLES.md", "GLOSSARY.md", "CLAUDE.md", "AGENTS.md", "sub/AGENTS.md", "docs/agent_repo.conf"):
             self.assertFalse(agent_level.is_docs_only_path(p), p)
 
     def test_empty_is_not_docs_only(self):
         self.assertFalse(agent_level.docs_only([]))
+
+
+class TestDiffs(tn.NetCase):
+    def commit(self, files):
+        self.put(files)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "change")
+
+    def only(self):
+        return agent_level.diff_docs_only(self.repo.dir, "origin/main...HEAD")
+
+    def test_a_rename_of_source_into_docs_is_not_docs_only(self):
+        self.commit({"src/total.py": "t = 1\n"})
+        self.git("push", "-q", "origin", "main")
+        os.makedirs(os.path.join(self.repo.dir, "docs"))
+        self.git("mv", "src/total.py", "docs/total.md")
+        self.git("commit", "-q", "-m", "move")
+        self.assertFalse(self.only())
+
+    def test_conf_edge_line_is_docs_only(self):
+        self.commit({"agent_repo.conf": self.git("show", "HEAD:agent_repo.conf") + "\nedge=a new edge\n"})
+        self.assertTrue(self.only())
+
+    def test_conf_run_key_is_not_docs_only(self):
+        self.commit({"agent_repo.conf": "version=1\nfull_cmd=true\nrelated_cmd=python3 -m unittest {modules}\n"})
+        self.assertFalse(self.only())
 
 
 class TestReleaseOk(tn.NetCase):
@@ -49,7 +79,8 @@ class TestReleaseOk(tn.NetCase):
         self.assertIn("release ok: docs-only change (no full run needed)", r.stdout)
 
     def test_markdown_agent_conf_and_gitignore_pass(self):
-        r = self.ok({"RELEASING.md": "x\n", "agent_repo.conf": "version=1\n", ".gitignore": "x\n"})
+        r = self.ok({"RELEASING.md": "x\n", "agent_repo.conf": self.git("show", "HEAD:agent_repo.conf") + "\nedge=x\n",
+                      ".gitignore": "x\n"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("docs-only change", r.stdout)
 
@@ -106,6 +137,16 @@ class TestPromoteDocsOnly(tp.PromoteCase):
         r = self.pr("--task", "feat-d", "--branch", b)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Merge feat-d (W8)", self.git("log", "-1", "--format=%s", "origin/main"))
+
+    def test_a_block_asked_by_name_stays_for_a_docs_only_gate(self):
+        b = self.branch({"RELEASES.md": "x\n"})
+        self.ready("feat-d", b)
+        wt = os.path.join(self.repo.base, "gate-wt")
+        self.git("worktree", "add", "-q", "--detach", wt, "origin/" + b)
+        r = self.af("checks", "gate", "feat-d", "--dir", wt, "--base", "origin/main", "--checks", "EXAMPLES TEST")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("EXAMPLES TEST: missing", r.stdout)
+        self.assertNotIn("RELATED TESTS", r.stdout)
 
     def test_task_with_code_still_asks_for_the_test_blocks(self):
         b = self.branch({"RELEASES.md": "x\n", "src/total.py": "t = 1\n"})
