@@ -926,14 +926,14 @@ class TestNamesOnIdeasAndQuestions(FilesCase):
 class Ex11TheBoardShowsTheOwner(FilesCase):
     def test_the_board_shows_the_owner_beside_the_task(self):
         write(os.path.join(self.dir, "agent_todo.txt"), todo_line("t", owner="Maverick") + "\n")
-        out = self.af("board").stdout
+        out = self.af("board", "--full").stdout     # board-simple: the owner suffix is in --full only
         row = [l for l in out.splitlines() if l.startswith("|") and " t " in l + " "]
         self.assertTrue(row, out)
         self.assertIn("[Maverick]", row[0])
 
     def test_an_unnamed_task_shows_no_bracket(self):
         write(os.path.join(self.dir, "agent_todo.txt"), todo_line("t") + "\n")
-        self.assertNotIn("[main]", self.af("board").stdout)
+        self.assertNotIn("[main]", self.af("board", "--full").stdout)
 
 
 class Ex10ALocalTodoNeverAsksWhoYouAre(FilesCase):

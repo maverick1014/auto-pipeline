@@ -12,4 +12,5 @@ Words to the human: the Language setting. A spawned worker, deputy or reviewer n
 2. Run this one command from the project folder, nothing else (no agent, no other file read):
    `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh board$BOARD`
 3. Show its output as printed: the table, every row, nothing added, dropped or changed, then its note lines.
+   It is the short board: task, what, status with its percent, one done-by time. Add ` --full` (all 10 columns) only when the human asks for detail.
 4. Then the decide section, heading `## To decide` (zh: `## 要你决定`): one numbered question per row that waits on the owner and per parked question, each with what, why now, evidence, recommendation (H3).

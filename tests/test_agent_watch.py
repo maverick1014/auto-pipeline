@@ -2664,7 +2664,7 @@ class TestHeartbeatBeat(CarryCase):
 
     def test_the_board_shows_the_beat_after_the_bar(self):
         self.carry(None, [HB])
-        board = self.repo.run("agent-file.sh", "board")
+        board = self.repo.run("agent-file.sh", "board", "--full")     # board-simple: the beat is in --full
         self.assertIn("160m full suite running", board.stdout, board.stdout + board.stderr)
 
     def test_the_remote_command_is_one_call_per_sweep_under_500(self):
