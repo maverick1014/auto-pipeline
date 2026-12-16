@@ -3848,6 +3848,15 @@ class TestMigrationDirKind(BlocksCase):
     def test_wildcard_first_part_double_star_migrations_is_refused(self):
         self.wildcard_first_part_is_refused("**/migrations/**")
 
+    def test_not_db_paths_keeps_the_data_scripts_reason(self):
+        self.base({"seed.txt": "x\n"}, "data_scripts=src/migration/seed_*.ts\nnot_db_paths=src/migration/**\n")
+        self.put({"src/migration/seed_users.ts": "q = 'DELETE FROM a'\n"})
+        r = self.check()
+        kinds, why = self.files(r)["src/migration/seed_users.ts"]
+        self.assertEqual(kinds, "data-script")
+        self.assertEqual(why, "data_scripts src/migration/seed_*.ts; not_db_paths src/migration/**")
+        self.assertIn("DATA CHECK", self.blocks(r))
+
     def test_a_good_not_db_paths_item_with_inner_wildcard_still_works(self):
         self.base({"seed.txt": "x\n"}, "not_db_paths=apps/web/public/migrations/**\n")
         self.put({"apps/web/public/migrations/0001_x.sql": "select 1;\n"})

@@ -1669,7 +1669,7 @@ class Repo(object):
             kinds, why = "code", "registry_files %s" % reg   # (only a test_config match becomes code; CI, DB and data stay)
         nd = first_glob(self.globs("not_db_paths"), path)
         if nd is not None and (is_schema_name(os.path.basename(path)) or any(d.lower() in MIGRATION_DIRS for d in path.split("/")[:-1])):
-            why = "not_db_paths %s" % nd   # said, so a wrong glob shows
+            why = ("%s; not_db_paths %s" % (why, nd)) if kinds == "data-script" else "not_db_paths %s" % nd   # said, so a wrong glob shows; the data_scripts reason stays
         if first_glob(self.globs("core_paths"), path) is not None:
             kinds += "+core"
         return kinds, why
