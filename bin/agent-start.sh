@@ -1324,7 +1324,12 @@ fi
 # detached and silent; outside that window nothing starts (agent_estimate_train.py: stamp per machine, room check, nice 19, 20 min limit). The stamp is read here
 # first, so a later start of the same day costs nothing. todo add and todo done never train.
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; } && [ -x "$PLUGIN_ROOT/bin/agent-file.sh" ] && [ -f "$PROJECT_ROOT/agent_completed.txt" ] && [ -d "$PROJECT_ROOT/.git" ]; then
-  et_now=${AGENT_FAKE_NOW:-$(date '+%Y-%m-%d %H:%M')}; et_today=${et_now%% *}; et_hour=${et_now#* }; et_hour=${et_hour%%:*}; et_stamp=
+  et_now=; [ "${AGENT_TESTING:-}" = 1 ] && et_now=${AGENT_FAKE_NOW:-}   # a test clock only under AGENT_TESTING=1
+  et_hour=${et_now#* }; et_hour=${et_hour%%:*}
+  case "$et_now" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\ *:*) ;; *) et_now= ;; esac
+  case "$et_hour" in ""|*[!0-9]*|???*) et_now= ;; esac     # the hour must match ^[0-9]{1,2}$
+  [ -n "$et_now" ] || et_now=$(date '+%Y-%m-%d %H:%M')
+  et_today=${et_now%% *}; et_hour=${et_now#* }; et_hour=${et_hour%%:*}; et_stamp=
   [ -f "$PROJECT_ROOT/.git/agent_estimate_train.stamp" ] && et_stamp=$(<"$PROJECT_ROOT/.git/agent_estimate_train.stamp") 2>/dev/null
   if [ "$et_stamp" != "$et_today" ] && [ "$((10#$et_hour))" -lt 6 ]; then
     ( cd "$PROJECT_ROOT" 2>/dev/null && nohup "$PLUGIN_ROOT/bin/agent-file.sh" estimate-train >/dev/null 2>&1 </dev/null & ) >/dev/null 2>&1 || true

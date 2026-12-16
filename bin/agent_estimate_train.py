@@ -43,6 +43,8 @@ def say(gitdir, line):
 def hour_now():
     """The local hour; AGENT_FAKE_NOW ("YYYY-MM-DD HH:MM") for tests."""
     try:
+        if os.environ.get("AGENT_TESTING") != "1":
+            raise ValueError("a test clock only under AGENT_TESTING=1")
         return datetime.datetime.strptime(os.environ.get("AGENT_FAKE_NOW", "").strip(), "%Y-%m-%d %H:%M").hour
     except ValueError:
         return datetime.datetime.now().hour
@@ -66,25 +68,80 @@ def pid_alive(pid):
     return True
 
 
+def read_owner(path):
+    try:
+        with open(path) as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def release_lock(gitdir):
+    """Removes the lock only while it still holds this process's pid."""
+    path = os.path.join(gitdir, LOCK)
+    if read_owner(path) != str(os.getpid()):
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def take_lock(gitdir):
-    """A lock file holding the owner's pid, so two trainings never run at once. A lock of a dead pid is taken over.
+    """Takes the lock while holding a flock on a guard file (never removed, released at once when the process dies),
+    so the check of a dead lock, its removal and the new creation are one step for all takers. True when this
+    process holds the lock."""
+    guard = None
+    try:
+        import fcntl
+        guard = os.open(os.path.join(gitdir, LOCK + ".guard"), os.O_CREAT | os.O_RDWR)
+        fcntl.flock(guard, fcntl.LOCK_EX)
+    except (ImportError, OSError):
+        pass                                             # no flock here: the O_EXCL creation below still decides
+    try:
+        return take_lock_unguarded(gitdir)
+    finally:
+        if guard is not None:
+            os.close(guard)
+
+
+def take_lock_unguarded(gitdir):
+    """A lock file holding the owner's pid, created atomically (O_CREAT|O_EXCL), so two trainings never run at once.
+    A lock of a dead pid is renamed to a unique name (one taker wins) and the creation is tried once more.
     True when this process holds it."""
     path = os.path.join(gitdir, LOCK)
     for _ in range(2):
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            try:
-                with open(path) as fh:
-                    owner = fh.read().strip()
-            except OSError:
-                owner = ""
+            owner = read_owner(path)
             if owner and pid_alive(owner):
                 return False
+            if not owner:                                # created a moment ago, the pid not yet written: a live taker
+                try:
+                    if time.time() - os.path.getmtime(path) < 10:
+                        return False
+                except OSError:
+                    continue
+            stale = "%s.stale.%d.%d" % (path, os.getpid(), time.time_ns())
             try:
-                os.remove(path)
+                os.rename(path, stale)                   # one taker wins this rename of the dead lock
             except OSError:
+                continue                                 # another taker moved it first: look again
+            if read_owner(stale) != owner:               # it was a fresh lock of another taker: give it back, no overwrite
+                try:
+                    os.link(stale, path)
+                except OSError:
+                    pass
+                try:
+                    os.remove(stale)
+                except OSError:
+                    pass
                 return False
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
             continue
         except OSError:
             return True                                  # cannot lock (read-only dir): do not block the training
@@ -151,10 +208,7 @@ def main(argv):
     try:
         return train(gitdir, root, today)
     finally:
-        try:
-            os.remove(os.path.join(gitdir, LOCK))
-        except OSError:
-            pass
+        release_lock(gitdir)
 
 
 def train(gitdir, root, today):
