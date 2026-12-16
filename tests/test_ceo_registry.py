@@ -645,6 +645,32 @@ class TestPretoolClaim(CeoCase):
         self.assertNoRegistry()
         self.assertIn("already used", self.log())
 
+    def test_the_if_pattern_matches_a_spaced_plugin_root(self):
+        import fnmatch
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        from agent_ceo_registry import runs_show
+        with open(os.path.join(ROOT, "hooks", "hooks.json")) as fh:
+            hooks = json.load(fh)["hooks"]
+        pat = [h["if"] for e in hooks["PreToolUse"] for h in e["hooks"] if "agent-ceo.sh" in h["command"]][0]
+        inner = pat[len("Bash("):-1]
+        root = "/Users/x/Application Support/p/bin"
+        for cmd in ('"%s/agent-ceo.sh" show' % root, '%s/agent-ceo.sh show' % root.replace(" ", "\\ "),
+                    "'%s/agent-ceo.sh' show" % root, "/p/bin/agent-ceo.sh show"):
+            with self.subTest(cmd):
+                self.assertTrue(fnmatch.fnmatchcase(cmd, inner), cmd)
+                self.assertTrue(runs_show(cmd), cmd)
+
+    def test_an_unassign_handled_by_another_path_is_not_a_failure(self):
+        self.session([real("assign-ceo", ago(5), "P-a")])
+        self.assertEqual(self.hook("/auto-pipeline:assign-ceo").returncode, 0)
+        rec = real("unassign-ceo", ago(1), "P-u")
+        self.session([rec], sid="s-other")
+        self.assertEqual(self.hook("/auto-pipeline:unassign-ceo", sid="s-other").returncode, 0)
+        r = self.hook("/auto-pipeline:unassign-ceo", sid="s-other")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("already handled", self.log())
+        self.assertNotIn("unassign-ceo: refused", self.log())
+
     def test_the_trace_needs_the_exact_command(self):
         data = {"session_id": SID, "prompt": "what does /auto-pipeline:assign-ceo do?"}
         self.repo.run(SCRIPT_CEO, "hook", cwd=self.sender, stdin=json.dumps(data), env=self.env({"CLAUDE_PID": self.pid}))
@@ -682,7 +708,7 @@ class TestPretoolClaim(CeoCase):
         self.assertEqual(found[0][0], "Bash")
         self.assertTrue(found[0][1]["command"].rstrip().endswith("agent-ceo.sh pretool"))
         self.assertEqual(found[0][1]["timeout"], 10)
-        self.assertEqual(found[0][1]["if"], "Bash(*agent-ceo.sh show*)")
+        self.assertEqual(found[0][1]["if"], "Bash(*agent-ceo.sh*show*)")
 
 
 class TestSkillsAndGuard(unittest.TestCase):

@@ -433,6 +433,11 @@ def reusable(command, typed, pid):
 def act(command, sid, cwd, typed, pid, out=True):
     """Every typed record acts once (ceo.used); the mtime rule in pretool is a second guard."""
     if not reusable(command, typed, pid):
+        if command == "unassign" and not os.path.exists(registry_path()):    # another path already did exactly this
+            log("unassign-ceo: already handled (%s)" % typed[:8])
+            if out:
+                print("no CEO registered")
+            return 0
         return refuse(command, "this typed record (%s) was already used" % typed[:8], out)
     rc = assign(sid, cwd, typed, pid, out) if command == "assign" else unassign(out)
     if rc == 0:
@@ -531,6 +536,8 @@ def pretool():
             handled = os.path.getmtime(registry_path()) >= epoch     # a registry write after the record handled it
         except OSError:
             handled = False
+        if command == "unassign" and not os.path.exists(registry_path()):
+            return 0
         if not reusable(command, uuid, session_pid() if command == "assign" else None):
             log_once("%s-ceo: claim: refused: this typed record (%s) was already used" % (command, uuid[:8]))
             return 0
