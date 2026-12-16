@@ -150,10 +150,10 @@ class TestOwnChatPromptBeforeCeo(CeoWordsCase):
     Q33 = "33. v4-plus publish the listed batches? (Recommended: ok, publish at once)"
 
     def test_the_ceo_message_fits_and_time_prefers_it(self):
-        own_t, ceo_t = ago(60), ago(5)
+        own_t, ceo_t = ago(60), ago(0)
         self.register(assigned=minute_local(ago(120)))
         path = self.write([assistant(self.OTHER, ago(61)), owner("1. ok", own_t),
-                           assistant("## To decide\n" + self.Q33, ago(6)), ceo_msg("1. ok", ceo_t, self.pid)])
+                           assistant("## To decide\n" + self.Q33, ago(1)), ceo_msg("1. ok", ceo_t, self.pid)])
         r = self.verify("1. ok", "--question", self.Q33, "--time", minute(ceo_t))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn(BY, self.out_lines(r))
