@@ -201,6 +201,20 @@ def fake_elf(align, bits64=True):
     return bytes(hdr + ph)
 
 
+class Example4bPreflight(Work):
+    def test_preflight_names_what_is_missing_and_needs_no_facts(self):
+        r = self.run_script([IOS, "--preflight"], {"PATH": "/usr/bin:/bin"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("this machine lacks", r.stderr + r.stdout)
+        self.assertIn("Flutter SDK", r.stderr + r.stdout)
+        self.assertNotIn("missing repo fact", r.stderr + r.stdout)
+
+    def test_skill_has_no_laptop_only_line(self):
+        sk = open(os.path.join(ROOT, "skills", "release-appstore", "SKILL.md")).read()
+        self.assertNotIn("laptop", sk.lower())
+        self.assertIn("--preflight", sk)
+
+
 class Example5Check16kb(Work):
     def make(self, name, libs):
         path = os.path.join(self.dir, name)

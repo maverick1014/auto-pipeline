@@ -41,6 +41,7 @@ from fractions import Fraction
 
 WATCH_WARN = {"zh": " · 未确认 %dm", "en": " · not confirmed %dm"}
 WATCH_WARN_NO_N = {"zh": " · 未确认", "en": " · not confirmed"}
+PROMPT_WARN = {"zh": " · 卡在权限提示 %d 分钟", "en": " · blocked on prompt %d min"}
 ORPHAN_NOTE = {"zh": "看板可能不准：%s 有活动窗格但没有任务行", "en": "board may be wrong: %s has a live pane but no task line"}
 WATCH_QUIET_DEFAULT = 15
 
@@ -522,6 +523,7 @@ class Board:
         self.todo_rows = {}     # task name -> its todo row (the agents under it show on it, never as rows)
         self.unconfirmed = 0    # target rows that got the "not confirmed" warning
         self.warned = {}        # task name -> minutes (None: unknown) of each "not confirmed" row
+        self.blocked = {}       # prompt-trap: task name -> minutes its pane has sat on a permission prompt
         self.unconfirmed_names = []  # and their task names
         self.watch_setup()
 
@@ -571,16 +573,22 @@ class Board:
             if since is not None:
                 break
         n = minutes(since, self.now)
+        stuck = ""
+        if self.w_live and isinstance(entry.get("prompt"), str) and entry["prompt"]:
+            p = minutes(parse_time(entry["prompt"]), self.now)
+            if p is not None:
+                self.blocked[t["name"]] = p
+                stuck = PROMPT_WARN[self.lang] % p
         if not self.w_live or entry.get("watched") is False:
             warn = True
         else:
             warn = group == G_RUNNING and n is not None and n >= self.w_quiet
         if not warn:
-            return ""
+            return stuck
         self.unconfirmed += 1
         self.warned.setdefault(t["name"], n)
         self.unconfirmed_names.append(t["name"])
-        return (WATCH_WARN[self.lang] % n) if n is not None else WATCH_WARN_NO_N[self.lang]
+        return stuck + ((WATCH_WARN[self.lang] % n) if n is not None else WATCH_WARN_NO_N[self.lang])
 
     # -- words
 
@@ -1361,6 +1369,9 @@ def board_warnings(root, plugin, now):
             n = board.warned[name]
             out.append("WARN not confirmed %s%s -> read its pane or its newest state line, then fix the record or "
                        "the agent" % (name, "" if n is None else " (%dm)" % n))
+    for name, n in sorted(board.blocked.items(), key=lambda kv: (-kv[1], kv[0])):
+        out.append("WARN blocked on prompt %s (%d min) -> tell the human: only a human answers a permission "
+                   "prompt (then add the missing allow rule or change the command)" % (name, n))
     out += idle
     for path in board.w_orphans:
         out.append("WARN pane without a task line %s -> add the todo line or close the pane" % path)

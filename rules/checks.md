@@ -7,7 +7,7 @@ R8. Check blocks
 - Fast lane (built by a `<task> Deputy`, no task manager): the main manager is the reviewer. Its PR REVIEW line (`--by` its name) counts with no launched reviewer; no FLOW CHECK or UI CHECK is asked
 - Fast lane, a reviewer (CORE REVIEW) only when the diff touches money, permissions, deleting data, publish, or the start or hook scripts; a planned SECURITY or CONTRACT CHECK needs one too
 - It asks: does it do what was asked, nothing else; are the edge list lines covered; is no check deleted; no secret; its cost follows the diff size, one more reason for small tasks
-- A fix round fixes blockers only; a should-fix item becomes a follow-up (`agent-file.sh idea add`), not a fix order (owner 2026-11-27, weekly limit)
+- A fix round fixes blockers only; a should-fix that affects the result → `todo add` (a task, fixed), an optional one → `idea add`; not a fix order (owner 2026-11-27, 2026-12-16)
 - A docs-only change (documents, agent files, not the rule files) needs no test run (owner 2026-12-16); paths: `is_docs_only_path`; agent_repo.conf except `CONF_UNSAFE_KEYS` (`bin/agent_level.py`)
 - A diff of only `.md` files (no `bin/` or `tests/` change) is reviewed at opus-5.5:medium: the one downgrade of the Reviewer model setting
 - A run or browser check (FLOW CHECK, UI CHECK) comes on top only when what the user sees or does changed: only the approved items, a 15-minute time box (`verify_box_min`), extra finds go to the ideas file
@@ -50,6 +50,7 @@ R8. Check blocks
 - No task runs the full suite (owner 1A 2026-11-25): MODULE TESTS is the largest per-task check
 - OWNER SIGN is planned when a sign fires: MODULE TESTS on a dependency, lockfile, CI or test-config change, DATA CHECK, DB CHECK on a data change, CORE REVIEW on a permission change
 - The owner's OWNER SIGN at an older commit stays valid (2026-12-10) only when later commits touch no file of a sign kind; a sign the brief planned, and every other block, need the head
+- OWNER SIGN carries to a new head (2026-12-16) when only base commits were merged in and `git diff <base>...old` and `...new` share one `git patch-id --verbatim`; reviewer lines never carry
 - Dispatch plans OWNER SIGN with CORE REVIEW when the brief changes who can see or do what
 - BUILD and GUARD TESTS run per task only when their measured time in agent_repo.conf is under `check_budget_s` (60 s)
 - Slower = heavy: it runs in the net, not in the task

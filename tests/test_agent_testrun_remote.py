@@ -131,7 +131,7 @@ NOROOM = 'case "$PWD" in *remote*) echo "ROOM: no: CPU idle 3%% (< 20%%)"; exit 
 class TestRemoteOnly(TR):
     """--remote-only: wait for room on the connected machine, never run here, refuse after --remote-wait minutes."""
 
-    def only(self, cmd, flags=("--remote-only", "--remote-wait", "0.03"), env=None):
+    def only(self, cmd, flags=("--remote-only", "--remote-wait", "0.2"), env=None):
         return self.tr(cmd, flags=flags, env=dict({"AGENT_TEST_RUN_REMOTE_REFRESH_S": "0.5"}, **(env or {})))
 
     def test_no_room_waits_says_why_then_refuses_and_never_runs_here(self):
@@ -178,6 +178,36 @@ class TestRemoteOnly(TR):
         self.assertIn("ran-local", r.stdout)
         self.assertIn("runs here: no room on the machine %s" % ENV, r.stdout)
         self.assertIn("CPU idle 3% (< 20%)", r.stdout)
+
+
+OLD_G = FAKE_G.replace('[ "$1" = --key ] || {',
+                       'case "$*" in *--lock*) echo "usage: agent-test-run.sh --key <key> -- <command...>" >&2; exit 2;; esac\n'
+                       '[ "$1" = --key ] || {', 1)
+
+
+class TestOldWrapperLock(TR):
+    """prompt-trap: a machine whose installed wrapper does not know --lock says so in one line."""
+
+    def setUp(self):
+        super().setUp()
+        self.put({"bin/agent-test-run.sh": OLD_G})
+        os.chmod(os.path.join(self.repo.dir, "bin", "agent-test-run.sh"), 0o755)
+        self.locks = os.path.join(self.repo.base, "locks")
+
+    def test_remote_ok_says_it_and_runs_here_with_the_lock_taken_here(self):
+        r = self.tr(self.sh("echo ran-local-$PWD"), env={"AGENT_LOCK_DIR": self.locks},
+                    flags=("--remote-ok", "--lock", "heavy"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("runs here: remote wrapper too old for --lock: update the plugin on %s" % ENV, r.stdout)
+        self.assertIn("ran-local-", r.stdout)
+        self.assertEqual(os.listdir(self.locks) if os.path.isdir(self.locks) else [], [])
+
+    def test_remote_only_refuses_with_the_same_line_and_runs_nothing(self):
+        r = self.tr(self.sh("echo ran-local"), env={"AGENT_LOCK_DIR": self.locks},
+                    flags=("--remote-only", "--lock", "heavy"))
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertIn("remote-only: refused: remote wrapper too old for --lock: update the plugin on %s" % ENV, r.stdout)
+        self.assertNotIn("ran-local", r.stdout)
 
 
 class TestStaysLocal(TR):

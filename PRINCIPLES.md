@@ -41,7 +41,7 @@ Before the flow: the main manager writes the requirement doc (fast lane: the bri
 - Never wait for the human, except: the kick-off round, a mock yes, an OWNER SIGN, NEEDS HUMAN E2E
 - Unknown → pick default, log it, continue. Only owner-level or irreversible calls stop the line
 - A rule and reality collide → report the collision, never route around it
-- New ideas → `agent_ideas.txt` (R6), never in the work or the report, except the CLOSE CASE report (W13), which lists them too
+- A gap that affects the result → `todo add` (R6); only optional ideas → `agent_ideas.txt`, never in the work or the report, except the CLOSE CASE report (W13), which lists them too
 
 ## Never
 - R2. Secrets: `.secrets/` (git-ignored), read only; never write, print, copy, commit

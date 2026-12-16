@@ -339,6 +339,14 @@ class TestAllowBlock(ScriptCase):
         for r in rules:
             self.assertFalse(r.startswith("Bash(*"), r)
 
+    def test_prompt_trap_block_allows_write_and_edit_on_the_auto_memory_dirs(self):
+        res = self.repo.run("agent-settings.sh", "allow-block")
+        rules = json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])["permissions"]["allow"]
+        for tool in ("Write", "Edit"):
+            for path in ("~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**",
+                         "~/.claude/projects/*/memory/**"):
+                self.assertIn("%s(%s)" % (tool, path), rules)
+
     def test_block_holds_the_publish_merge_and_push_lines_and_writes_nothing(self):
         before = self.snapshot()
         res = self.repo.run("agent-settings.sh", "allow-block")

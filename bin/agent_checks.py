@@ -388,11 +388,11 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
     norm = oo.normalise
     pid = getattr(verify_owner, "prompt", "") or ""
     who = ("record " + pid) if pid else "%s @ %s" % (norm(quote), typed or "-")
-    canon = (getattr(verify_owner, "canon", "") or "") if question else ""
+    canon = getattr(verify_owner, "canon", "") or ""     # owner-order-multi: no --question, the verify found item N itself
     if question and not canon:                     # never fall back to the passed text (approval-tail)
         raise Refuse("%sthe verify named no assistant line for the question; nothing written" % prefix)
     line = norm(canon)                             # the matched assistant line, not the passed text
-    item = (getattr(verify_owner, "item", "") or "") if question else ""
+    item = getattr(verify_owner, "item", "") or ""
     key = "%s\n%s" % (who, ("item " + item) if item else line)       # one claim per numbered question (approval-tail)
     legacy = "%s\n%s" % (who, norm(question or ""))   # records stored before approval-tail stay readable
     value = {"command": command, "task": norm(task) or "-", "means": norm(means), "block": norm(block or "")}
@@ -557,6 +557,7 @@ def cmd_owner_words(ctx, a):
     relayed = relay_value("todo add", relayed)
     typed = verify_owner(ctx, quote, when or None, "todo add: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    question = question or verify_owner.canon or None     # owner-order-multi: the item text the verify found
     claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means, question,
                    batch=a[7] if len(a) > 7 and a[7] != "" else None)
     store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader)
@@ -606,6 +607,7 @@ def cmd_todo_target(ctx, a):
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    question = question or verify_owner.canon or None
     claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question,
                    batch=opts.get("--batch") or line_batch)
     if opts.get("--batch") and not line_batch:
@@ -763,6 +765,7 @@ def cmd_todo_checks(ctx, a):
         relayed = relay_value("todo checks", opts.get("--relayed-from"))
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
                              question, relayed, leader)
+        question = question or verify_owner.canon or None
         claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means, question, block)
         new = [b for b in old if b != block]
         at = field_index(f, "checks")
@@ -925,6 +928,9 @@ def cmd_check(ctx, a):
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
                              "check: owner order not verified, nothing written: ", (opts.get("--question") or "").strip() or None,
                              relay_value("check", opts.get("--relayed-from")), leader)
+        if not x and verify_owner.canon and " | " not in verify_owner.canon:          # owner-order-multi: the evidence shows the item text the verify found
+            x = verify_owner.canon
+            opts["--evidence"] = opts["--evidence"].replace(" | typed: @TYPED@", " | question: %s | typed: @TYPED@" % x)
         claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x)     # claim first: a refusal writes nothing
         opts["--evidence"] = opts["--evidence"].replace("@TYPED@", typed or "-")
         if getattr(verify_owner, "by_ceo", False):
@@ -1630,6 +1636,49 @@ def at_head(d, at, head, base):
     return None
 
 
+def patch_id(d, spec):
+    """`git patch-id --verbatim` of `git diff <spec>`; "" when the diff is empty or git fails."""
+    try:
+        diff = subprocess.run(["git", "-C", d, "diff", "--no-ext-diff", "--no-textconv", spec], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+        if diff.returncode != 0 or not diff.stdout.strip():
+            return ""
+        r = subprocess.run(["git", "-C", d, "patch-id", "--verbatim"], input=diff.stdout, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    words = r.stdout.decode(errors="replace").split()
+    return words[0] if r.returncode == 0 and words else ""
+
+
+def only_base_merged(d, old, head, base):
+    """Owner 2026-12-16 (sign-carry-merge): a pass at `old` carries to `head` when every commit in old..head that is
+    not in the base is a merge whose other parents are commits of the base (the task brought in nothing of its own)
+    and the task's own diff (`git diff base...old` against `base...head`) has the same stable patch-id. -> the full sha
+    of old, or None."""
+    full = git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % old)
+    if not full or not head or full == head or not git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % base):
+        return None
+    try:
+        if subprocess.run(["git", "-C", d, "merge-base", "--is-ancestor", full, head],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode != 0:
+            return None
+        rows = git_line(d, "rev-list", "--parents", "%s..%s" % (full, head), "--not", base).splitlines()
+        if not rows:
+            return None
+        for row in rows:
+            shas = row.split()
+            if len(shas) < 3:
+                return None
+            for p in shas[2:]:
+                if subprocess.run(["git", "-C", d, "merge-base", "--is-ancestor", p, base],
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode != 0:
+                    return None
+    except (OSError, subprocess.SubprocessError):
+        return None
+    a = patch_id(d, "%s...%s" % (base, full))
+    return full if a and a == patch_id(d, "%s...%s" % (base, head)) else None
+
+
 def soon(now):
     """The latest line date the gate believes: one minute after now."""
     try:
@@ -1820,6 +1869,8 @@ def cmd_gate(ctx, a):
             else:
                 lines.append("%s: the pass was at %s, not a commit of this branch, not accepted" % (b, r[3]))
             refused.append("%s not on this branch" % b)
+        elif b == SIGN and only_base_merged(d, r[3], head, base):
+            lines.append("OWNER SIGN carried from %s (only base merged, own diff same)" % r[3][:8])
         elif b in HEAD_BLOCKS and at_head(d, r[3], head, base) is not None:
             why = at_head(d, r[3], head, base)
             moved = sign_delta(d, r[3], head) if b == SIGN and path_sign and not brief_sign else None
@@ -1994,6 +2045,7 @@ def cmd_model_ok(ctx, a):
         raise Refuse("model ok: your model is not known yet (the hook has not seen it); nothing written")
     typed = verify_owner(ctx, quote, opts.get("--time"), "model ok: owner words not verified, nothing written: ",
                          question)
+    question = question or verify_owner.canon or None
     changed = info.get("changed")
     if changed and (not typed or typed < changed):
         raise Refuse("model ok: the owner's words were typed %s, older than the model change seen at %s: ask him "
