@@ -533,6 +533,35 @@ def question_units(lines, q):
                 yield i, 0, j, len(lines[j][0])
 
 
+def only_item(items, n):
+    """decide-reset: the index of the one counting item of the message when N is 1 and no item of the message is numbered
+    1 (an answer "1." then means "the only question"); None for any other N, a message with two or more counting items,
+    or an item 1."""
+    if n != 1 or any(it[0] == n for it in items):
+        return None
+    asked = [k for k, it in enumerate(items) if is_asked(it[1])]
+    return asked[0] if len(asked) == 1 else None
+
+
+def lone_item(texts, decide, n, prompt, snip, quote):
+    """only_item of the decide message, with two more conditions: no assistant record since the owner's last prompt
+    holds an asked item 1, and a prompt of several lines has no other line that starts with the item's own number."""
+    items = message_layout(texts[decide])[1]
+    k = only_item(items, n)
+    if k is None:
+        return None
+    for t in texts:
+        if any(it[0] == n and is_asked(it[1]) for it in message_layout(t)[1]):
+            return None
+    if snip != quote:
+        own = items[k][0]
+        for line in prompt.splitlines():
+            m = LEADING_NUMBER.match(normalise(line))
+            if m and int(m.group(1)) == own:
+                return None
+    return k
+
+
 def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps=None):
     """The numbered path of a short answer (owner 2026-12-01; position rule owner-order-numbered). -> None when it does
     not apply (no QUESTION, or QUOTE does not start with N then . ) : 、 or their fullwidth forms). Else
@@ -562,8 +591,9 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
             if message_layout(texts[k])[1]:
                 decide = k
                 break
-    if nodot and not any(it[0] == n and is_asked(it[1]) for it in message_layout(texts[decide])[1]):
-        return None     # "N word" is numbered only when the newest counting list has a counting item N
+    if nodot and not any(it[0] == n and is_asked(it[1]) for it in message_layout(texts[decide])[1]) \
+            and lone_item(texts, decide, n, prompt, snip, quote) is None:
+        return None     # "N word" is numbered only when the newest counting list has a counting item N (or the only one)
     if snip != quote:
         lines = [normalise(l) for l in prompt.splitlines()]
         if quote not in lines:
@@ -605,6 +635,9 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
             if k in asked:
                 return "ok", n, None, items[k][1].translate(SHOW)
         return "fail", n, 'the "%d." item of the assistant message before it is no question (no "?" or recommendation)' % n, None
+    lone = lone_item(texts, decide, n, prompt, snip, quote)
+    if lone is not None and lone in where:     # decide-reset: "1." answers the one question of the message, whatever its number
+        return "ok", items[lone][0], None, items[lone][1].translate(SHOW)
     if where:
         return "fail", n, "the question is item %d, not %d" % (items[where[0]][0], n), None
     return "fail", n, 'the question is not a "%d." line of the assistant message before it' % n, None

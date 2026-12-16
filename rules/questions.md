@@ -15,4 +15,5 @@ W18. Question list
 - Read all answers at once with ArtifactData (list, the answers collection) and the map file; pasted lines go by number through it. Show one table: question, answer
 - Per answered question: `questions answer <id> "<answer>"`, then carry on. An unpicked question is still open
 - With a live CEO the open questions go to the CEO (H3, rules/ceo.md); this window lists them as `(asked via CEO: ...)`
+- Numbers: the owner's question numbers (`ask`) restart at 1 once none is open; while one is open they keep counting
 - Headers and words in the Language setting

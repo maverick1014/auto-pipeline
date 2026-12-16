@@ -26,7 +26,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_agent_owner_order import (  # noqa: E402
-    QUOTE, OwnerOrderCase, _base, ago, assistant, owner, peer, tool_result)
+    QUOTE, OwnerOrderCase, _base, ago, assistant, minute, owner, peer, tool_result)
 from test_agent_checks import ApprovalCase, only_own  # noqa: E402
 
 BY = "by: CEO order (owner words)"
@@ -137,6 +137,33 @@ class TestCeoWordsCount(CeoWordsCase):
         r = self.verify(QUOTE)
         self.assertVerified(r, path, dt)
         self.assertNotIn(BY, self.out_lines(r))
+
+
+def minute_local(dt):
+    return dt.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+class TestOwnChatPromptBeforeCeo(CeoWordsCase):
+    """decide-reset, regression tests (both pass on main too): an own-chat "1. ok" that fits another question does not
+    stop the CEO's attested message."""
+
+    OTHER = "1. Rename the report column? A. yes B. no"
+    Q33 = "33. v4-plus publish the listed batches? (Recommended: ok, publish at once)"
+
+    def test_the_ceo_message_fits_and_time_prefers_it(self):
+        own_t, ceo_t = ago(60), ago(0)
+        self.register(assigned=minute_local(ago(120)))
+        path = self.write([assistant(self.OTHER, ago(61)), owner("1. ok", own_t),
+                           assistant("## To decide\n" + self.Q33, ago(1)), ceo_msg("1. ok", ceo_t, self.pid)])
+        r = self.verify("1. ok", "--question", self.Q33, "--time", minute(ceo_t))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(BY, self.out_lines(r))
+        self.assertEqual(self.out_lines(r)[0], "OWNER ORDER verified %s %s" % (self.shown(path), minute(ceo_t)))
+
+    def test_without_a_ceo_the_own_prompt_stays_refused(self):
+        self.write([assistant(self.OTHER, ago(61)), owner("1. ok", ago(60)),
+                    assistant("## To decide\n" + self.Q33, ago(6))])
+        self.assertEqual(self.verify("1. ok", "--question", self.Q33).returncode, 1)
 
 
 class TestNoCeoNoChange(CeoWordsCase):
