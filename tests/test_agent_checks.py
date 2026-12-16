@@ -1230,6 +1230,27 @@ class TestSignCarryMerge(Gate):
         self.assertFalse(self.carried(r), r.stdout)
         self.assertIn("OWNER SIGN", r.stdout.splitlines()[-1])
 
+    def reindent_case(self, own_before, own_after):
+        self.write({"own.js": own_before})
+        self.git("add", "own.js")
+        self.git("commit", "-q", "-m", "own")
+        self.git("push", "-q", "origin", "feat")
+        self.all_pass_but()
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes merge it", "--means", "merge t")
+        self.trunk_commit({"other.js": "o()\n"})
+        self.conflict_merge()
+        self.write({"own.js": own_after})
+        self.git("add", "own.js")
+        self.git("commit", "-q", "-m", "Merge trunk into feat")
+        self.git("push", "-q", "origin", "feat")
+        self.refused_sign(self.sign_gate())
+
+    def test_a_merge_that_only_reindents_an_own_line_is_refused(self):
+        self.reindent_case("if (admin) {\n  delete_all()\n}\n", "if (admin) {\ndelete_all()\n}\n")
+
+    def test_a_whitespace_only_change_in_a_string_is_refused(self):
+        self.reindent_case('s = "a b"\n', 's = "a  b"\n')
+
     def test_a_merge_of_a_branch_that_is_not_the_base_is_refused(self):
         self.git("checkout", "-q", "-b", "other", "base")
         self.commit_push({"other.js": "o()\n"})

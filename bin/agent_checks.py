@@ -1631,12 +1631,12 @@ def at_head(d, at, head, base):
 
 
 def patch_id(d, spec):
-    """`git patch-id --stable` of `git diff <spec>`; "" when the diff is empty or git fails."""
+    """`git patch-id --verbatim` of `git diff <spec>`; "" when the diff is empty or git fails."""
     try:
-        diff = subprocess.run(["git", "-C", d, "diff", spec], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+        diff = subprocess.run(["git", "-C", d, "diff", "--no-ext-diff", "--no-textconv", spec], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
         if diff.returncode != 0 or not diff.stdout.strip():
             return ""
-        r = subprocess.run(["git", "-C", d, "patch-id", "--stable"], input=diff.stdout, stdout=subprocess.PIPE,
+        r = subprocess.run(["git", "-C", d, "patch-id", "--verbatim"], input=diff.stdout, stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return ""
