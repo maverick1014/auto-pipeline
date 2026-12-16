@@ -1674,7 +1674,7 @@ class TestSquashMerged(CleanupCase):
         tip = git(d, "rev-parse", branch).strip()
         git(d, "checkout", "-q", "main")
         with open(os.path.join(d, name + ".txt"), "w") as fh:
-            fh.write(name + "\n")
+            fh.write(name + ".txt\n")
         git(d, "add", name + ".txt")
         git(d, "commit", "-q", "-m", "squash " + name)    # the squash commit: same file, new commit
         self.squash_sha = git(d, "rev-parse", "HEAD").strip()
