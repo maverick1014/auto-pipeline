@@ -632,6 +632,24 @@ class TestPretoolClaim(CeoCase):
         self.assertEqual(self.pretool().returncode, 0)
         self.assertEqual(self.registry()["pid"], int(other))
 
+    def test_a_used_typed_record_never_acts_again(self):
+        rec = real("assign-ceo", ago(5), "P-a")
+        self.session([rec])
+        self.assertEqual(self.hook("/auto-pipeline:assign-ceo").returncode, 0)
+        self.assertIn(rec["uuid"], open(os.path.join(self.home, ".auto-pipeline", "ceo.used")).read())
+        self.session([real("unassign-ceo", ago(1), "P-u")], sid="s-other")
+        self.assertEqual(self.hook("/auto-pipeline:unassign-ceo", sid="s-other").returncode, 0)
+        self.assertNoRegistry()
+        r = self.pretool()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertNoRegistry()
+        self.assertIn("already used", self.log())
+
+    def test_the_trace_needs_the_exact_command(self):
+        data = {"session_id": SID, "prompt": "what does /auto-pipeline:assign-ceo do?"}
+        self.repo.run(SCRIPT_CEO, "hook", cwd=self.sender, stdin=json.dumps(data), env=self.env({"CLAUDE_PID": self.pid}))
+        self.assertNotIn("prompt hook called", self.log())
+
     def test_an_agent_show_after_the_command_does_nothing(self):
         self.session([real("assign-ceo", ago(5), "P-a"), owner("go on", ago(2))])
         self.assertEqual(self.pretool().returncode, 0)
@@ -664,6 +682,7 @@ class TestPretoolClaim(CeoCase):
         self.assertEqual(found[0][0], "Bash")
         self.assertTrue(found[0][1]["command"].rstrip().endswith("agent-ceo.sh pretool"))
         self.assertEqual(found[0][1]["timeout"], 10)
+        self.assertEqual(found[0][1]["if"], "Bash(*agent-ceo.sh show*)")
 
 
 class TestSkillsAndGuard(unittest.TestCase):

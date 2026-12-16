@@ -17,7 +17,9 @@ if [ "${1:-}" = hook ]; then
     *assign-ceo*) ;;
     *) exit 0 ;;
   esac
-  case "$input" in *unassign-ceo*) cmd=unassign-ceo ;; *) cmd=assign-ceo ;; esac
+  # trace only when the prompt is exactly the skill command (the equality the hook checks); a crash here traces anyway
+  cmd=$(printf '%s' "$input" | python3 -B "$(dirname "$0")/agent_ceo_registry.py" promptcmd 2>/dev/null) || cmd=assign-ceo
+  [ -n "$cmd" ] || exit 0
   ceo_log "prompt hook called ($cmd)"
   last=$(tail -n 1 "$HOME/.auto-pipeline/ceo.log" 2>/dev/null) || last=""
   errf=$(mktemp 2>/dev/null) || errf=/dev/null

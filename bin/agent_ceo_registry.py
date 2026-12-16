@@ -25,7 +25,8 @@ So the PreToolUse hook (pretool, matcher Bash) on `agent-ceo.sh show` makes the 
 the session must be the owner's fresh typed assign / unassign record (same checks, so an agent cannot forge it: only a
 transcript record counts and the newest prompt must be the command), and the registry must not have been written after
 that record (then it was handled, or a later assign superseded it). Same pid and typed uuid: no-op. Always exit 0, no
-stdout, never blocks the tool call. agent-ceo.sh hook also traces "prompt hook called" and python crashes in ceo.log.
+stdout, never blocks the tool call. Each typed record acts once: its uuid goes to $HOME/.auto-pipeline/ceo.used (last 200),
+and act() refuses a used uuid (except the same-pid already-assigned no-op); the mtime rule is the second guard. agent-ceo.sh hook also traces "prompt hook called" and python crashes in ceo.log.
 """
 import glob
 import json
@@ -41,6 +42,7 @@ from agent_owner_order import (COMMAND_TAG, agent_typed, base_kind, command_name
 
 MAX_AGE = 30 * 60
 LOG_KEEP = 50
+USED_KEEP = 200
 CHECKING = "%s-ceo: checking your typed command; agent-ceo.sh show confirms in a few seconds"
 PREFIX = "/auto-pipeline:"
 SAFE = re.compile(r"[A-Za-z0-9_-]+")
@@ -392,10 +394,50 @@ def show():
 NOT_HOOK = "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook)"
 
 
+def used_path():
+    return os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo.used")
+
+
+def used_uuids():
+    try:
+        with open(used_path(), "r", encoding="utf-8", errors="replace") as fh:
+            return [l.strip() for l in fh.read().splitlines() if l.strip()]
+    except OSError:
+        return []
+
+
+def mark_used(typed):
+    """Remember the typed record uuid that was acted on (last USED_KEEP). Never raises."""
+    if not typed:
+        return
+    try:
+        path = used_path()
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        lines = [u for u in used_uuids() if u != typed] + [typed]
+        tmp = "%s.tmp.%d" % (path, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines[-USED_KEEP:]) + "\n")
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def reusable(command, typed, pid):
+    """False when this typed record was already acted on, except the same-pid "already assigned" no-op."""
+    if not typed or typed not in used_uuids():
+        return True
+    old = read_registry() or {}
+    return command == "assign" and old.get("typed") == typed and old.get("pid") == pid
+
+
 def act(command, sid, cwd, typed, pid, out=True):
-    if command == "assign":
-        return assign(sid, cwd, typed, pid, out)
-    return unassign(out)
+    """Every typed record acts once (ceo.used); the mtime rule in pretool is a second guard."""
+    if not reusable(command, typed, pid):
+        return refuse(command, "this typed record (%s) was already used" % typed[:8], out)
+    rc = assign(sid, cwd, typed, pid, out) if command == "assign" else unassign(out)
+    if rc == 0:
+        mark_used(typed)
+    return rc
 
 
 def hook():
@@ -489,6 +531,9 @@ def pretool():
             handled = os.path.getmtime(registry_path()) >= epoch     # a registry write after the record handled it
         except OSError:
             handled = False
+        if not reusable(command, uuid, session_pid() if command == "assign" else None):
+            log_once("%s-ceo: claim: refused: this typed record (%s) was already used" % (command, uuid[:8]))
+            return 0
         if command == "unassign":
             if handled or not os.path.exists(registry_path()):
                 return 0
@@ -545,6 +590,14 @@ def main(argv):
     cmd = argv[0] if argv else ""
     if cmd == "hook":
         return hook()
+    if cmd == "promptcmd":      # for agent-ceo.sh hook: assign-ceo | unassign-ceo when the prompt is exactly that command
+        try:
+            prompt = json.loads(sys.stdin.read()).get("prompt")
+        except Exception:
+            return 0
+        if isinstance(prompt, str) and prompt.strip() in (PREFIX + "assign-ceo", PREFIX + "unassign-ceo"):
+            print(prompt.strip()[len(PREFIX):])
+        return 0
     if cmd == "pretool":
         return pretool()
     if cmd == "_wait":

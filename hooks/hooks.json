@@ -53,6 +53,7 @@
         "hooks": [
           {
             "type": "command",
+            "if": "Bash(*agent-ceo.sh show*)",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/agent-ceo.sh pretool",
             "timeout": 10
           }
