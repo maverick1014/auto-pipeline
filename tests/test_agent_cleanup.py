@@ -1656,13 +1656,13 @@ class TestSquashMerged(CleanupCase):
     """A squash-merged branch is not an ancestor of main: a MERGED PR whose last commit is the tip, or an equal
     tree, makes it removable. Every protection still wins."""
 
-    def stub(self, merged=None, oid=""):
+    def stub(self, merged=None, oid="", mc=""):
         with open(self.gh, "w") as fh:
             fh.write("#!/bin/sh\n"
                      "case \"$*\" in\n"
-                     "  *\"--state merged --head %s \"*) echo '[{\"number\":205,\"mergeCommit\":{\"oid\":\"\"}}]';;\n"
+                     "  *\"--state merged --head %s \"*) echo '[{\"number\":205,\"mergeCommit\":{\"oid\":\"%s\"}}]';;\n"
                      "  \"pr view 205 \"*) echo '{\"headRefOid\":\"%s\"}';;\n"
-                     "  *) echo '[]';;\nesac\n" % (merged or "none", oid))
+                     "  *) echo '[]';;\nesac\n" % (merged or "none", mc, oid))
 
     def squashed(self, name="trip", extra=True):
         """A pushed branch whose change reached main as a new commit (squash); main moved on after it."""
@@ -1673,7 +1673,11 @@ class TestSquashMerged(CleanupCase):
         git(d, "push", "-q", "origin", branch)
         tip = git(d, "rev-parse", branch).strip()
         git(d, "checkout", "-q", "main")
-        self.commit_in(d, name + ".txt")      # the squash commit: same file, new commit
+        with open(os.path.join(d, name + ".txt"), "w") as fh:
+            fh.write(name + "\n")
+        git(d, "add", name + ".txt")
+        git(d, "commit", "-q", "-m", "squash " + name)    # the squash commit: same file, new commit
+        self.squash_sha = git(d, "rev-parse", "HEAD").strip()
         if extra:
             self.commit_in(d, "later.txt")
         git(d, "push", "-q", "origin", "main")
@@ -1681,11 +1685,11 @@ class TestSquashMerged(CleanupCase):
 
     def test_a_squash_merged_branch_with_a_merged_pr_is_removed(self):
         branch, tip = self.squashed()
-        self.stub(branch, tip)
+        self.stub(branch, tip, self.squash_sha)
         out = self.ok("--apply")
         self.assertFalse(self.has_origin(branch), out)
         self.assertIn("removed: branch %s" % branch, out)
-        self.assertIn("merged (PR #205", out)
+        self.assertIn("merged (PR #205 squash)", out)
 
     def test_the_list_run_says_would_remove_with_the_reason(self):
         branch, tip = self.squashed()
@@ -1731,7 +1735,7 @@ class TestSquashMerged(CleanupCase):
         with open(self.gh, "w") as fh:
             fh.write("#!/bin/sh\n"
                      "case \"$*\" in\n"
-                     "  *\"--state open --head %s \"*) echo '[{\"number\":9}]';;\n"
+                     "  *\"--head %s --state open\"*) echo '[{\"number\":9}]';;\n"
                      "  *\"--state merged --head %s \"*) echo '[{\"number\":205}]';;\n"
                      "  \"pr view 205 \"*) echo '{\"headRefOid\":\"%s\"}';;\n"
                      "  *) echo '[]';;\nesac\n" % (branch, branch, tip))
@@ -1752,18 +1756,23 @@ class TestSquashMerged(CleanupCase):
         self.assertTrue(self.has_origin(branch), out)
 
     def test_a_tree_equal_to_a_main_commit_is_removed_without_gh(self):
+        # the squash commit is main~1: its tree is the branch tree, with main moved on after it
+        branch, tip = self.squashed()
+        os.environ["AGENT_CLEANUP_GH"] = os.path.join(self.repo.base, "no-such-gh")
+        out = self.ok("--apply")
+        self.assertFalse(self.has_origin(branch), out)
+        self.assertIn("tree equals a main commit", out)
+
+    def test_a_different_tree_without_gh_stays(self):
         branch, tip = self.squashed()
         d = self.repo.dir
-        # main~1 is main~2 + trip.txt; a branch off main~2 with the same file has that very tree
-        git(d, "checkout", "-q", "-b", "chore/equal", "main~2")
-        self.commit_in(d, "trip.txt")
-        git(d, "push", "-q", "origin", "chore/equal")
+        git(d, "checkout", "-q", branch)
+        self.commit_in(d, "extra.txt")
+        git(d, "push", "-q", "origin", branch)
         git(d, "checkout", "-q", "main")
         os.environ["AGENT_CLEANUP_GH"] = os.path.join(self.repo.base, "no-such-gh")
         out = self.ok("--apply")
-        self.assertFalse(self.has_origin("chore/equal"), out)
-        self.assertIn("tree equals a main commit", out)
-        self.assertTrue(self.has_origin(branch), out)    # no gh, tree differs: stays
+        self.assertTrue(self.has_origin(branch), out)
 
 
 if __name__ == "__main__":
