@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The optional CEO: one machine registry (requirements/relay-verify.md 1, 2, 5).
 
-  agent_ceo_registry.py hook|show     (run through agent-ceo.sh; assign / unassign are refused on the command line)
+  agent_ceo_registry.py hook|pretool|show     (run through agent-ceo.sh; assign / unassign are refused on the command line)
   live_ceo() -> the registry dict when its pid is alive with the same start time, else None.
 
 Registry: $HOME/.auto-pipeline/ceo.json {"repo","session","pid","pid_start","machine","assigned","typed"}.
@@ -19,6 +19,13 @@ hook computes the claude pid, starts a detached waiter (private subcommand _wait
 AGENT_CEO_PAYLOAD) that polls the transcript every 0.2 s for AGENT_CEO_WAIT_SECS (default 20), runs the same checks,
 and acts. Every outcome appends a dated line to $HOME/.auto-pipeline/ceo.log (last 50 kept); show prints
 "last attempt: <last line>" under "no CEO registered".
+
+Fallback (ceo-claim-fallback): in a long-lived session the prompt hook has been seen never to reach python (no ceo.log).
+So the PreToolUse hook (pretool, matcher Bash) on `agent-ceo.sh show` makes the same claim: the newest human prompt of
+the session must be the owner's fresh typed assign / unassign record (same checks, so an agent cannot forge it: only a
+transcript record counts and the newest prompt must be the command), and the registry must not have been written after
+that record (then it was handled, or a later assign superseded it). Same pid and typed uuid: no-op. Always exit 0, no
+stdout, never blocks the tool call. agent-ceo.sh hook also traces "prompt hook called" and python crashes in ceo.log.
 """
 import glob
 import json
@@ -204,8 +211,8 @@ def newest_prompt(path):
     return best
 
 
-def typed_by_owner(command, sid):
-    """The uuid of the newest human prompt of session sid when it is the typed /auto-pipeline:<command>, fresh, else None."""
+def newest_of_session(sid):
+    """The newest human prompt (epoch, name or None, agent_typed, uuid) of session sid over every config home, else None."""
     if not sid or not SAFE.fullmatch(sid):
         return None
     newest = None
@@ -214,11 +221,21 @@ def typed_by_owner(command, sid):
             cand = newest_prompt(path)
             if cand and (newest is None or cand[0] > newest[0]):
                 newest = cand
+    return newest
+
+
+def fresh(epoch):
+    now = now_epoch()
+    return epoch <= now + 60 and now - epoch <= MAX_AGE
+
+
+def typed_by_owner(command, sid):
+    """The uuid of the newest human prompt of session sid when it is the typed /auto-pipeline:<command>, fresh, else None."""
+    newest = newest_of_session(sid)
     if newest is None:
         return None
     epoch, name, agent, uuid = newest
-    now = now_epoch()
-    if not agent and name == PREFIX + command and epoch <= now + 60 and now - epoch <= MAX_AGE:
+    if not agent and name == PREFIX + command and fresh(epoch):
         return uuid if isinstance(uuid, str) and uuid else ""
     return None
 
@@ -420,6 +437,73 @@ def hook():
     return 0
 
 
+def runs_show(command):
+    """True when the Bash command line runs agent-ceo.sh show."""
+    import shlex
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace_split = True
+        words = list(lex)
+    except ValueError:
+        words = command.split()
+    for k, w in enumerate(words[:-1]):
+        if os.path.basename(w) == "agent-ceo.sh" and words[k + 1] == "show":
+            return True
+    return False
+
+
+def log_once(text):
+    """log() unless the last log line already says it (a stale command stays the newest prompt for a while)."""
+    last = last_log_line()
+    if not last.endswith(" " + " ".join(text.split())):
+        log(text)
+
+
+def pretool():
+    """The PreToolUse hook on `agent-ceo.sh show`: the fallback claim when the prompt hook never ran. stdin is the hook
+    JSON. Never blocks the tool call: always exit 0, no stdout. Acts only when the newest human prompt of the session
+    is the owner's fresh typed assign / unassign record that no later registry write has handled yet."""
+    try:
+        data = json.loads(sys.stdin.read())
+        if (not isinstance(data, dict) or data.get("tool_name") != "Bash"
+                or not isinstance(data.get("tool_input"), dict)
+                or not isinstance(data["tool_input"].get("command"), str)
+                or not runs_show(data["tool_input"]["command"])):
+            return 0
+        sid = data.get("session_id")
+        sid = sid if isinstance(sid, str) else ""
+        cwd = data.get("cwd") if isinstance(data.get("cwd"), str) and data.get("cwd") else os.getcwd()
+        newest = newest_of_session(sid)
+        if newest is None:
+            return 0
+        epoch, name, agent, uuid = newest
+        if agent or name not in (PREFIX + "assign-ceo", PREFIX + "unassign-ceo"):
+            return 0
+        command = name[len(PREFIX):-len("-ceo")]
+        uuid = uuid if isinstance(uuid, str) else ""
+        if not fresh(epoch):
+            log_once("%s-ceo: claim: refused: the typed command is not fresh (over 30 min old or in the future) (%s)"
+                     % (command, uuid[:8]))
+            return 0
+        try:
+            handled = os.path.getmtime(registry_path()) >= epoch     # a registry write after the record handled it
+        except OSError:
+            handled = False
+        if command == "unassign":
+            if handled or not os.path.exists(registry_path()):
+                return 0
+        else:
+            old = read_registry() or {}
+            pid = session_pid()
+            if handled or (uuid and old.get("typed") == uuid and old.get("pid") == pid):
+                return 0
+        log("%s-ceo: claim: the prompt hook did not act; claiming from the typed record %s" % (command, uuid[:8]))
+        act(command, sid, cwd, uuid, session_pid() if command == "assign" else None, out=False)
+    except Exception as exc:
+        log("claim: failed: %s" % exc)
+    return 0
+
+
 def wait_secs():
     try:
         return max(0.0, float(os.environ.get("AGENT_CEO_WAIT_SECS", "20")))
@@ -461,6 +545,8 @@ def main(argv):
     cmd = argv[0] if argv else ""
     if cmd == "hook":
         return hook()
+    if cmd == "pretool":
+        return pretool()
     if cmd == "_wait":
         return waiter()
     if cmd in ("assign", "unassign"):

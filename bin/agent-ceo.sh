@@ -2,18 +2,44 @@
 # agent-ceo.sh — the optional CEO registry (requirements/relay-verify.md 1, 2, 5).
 #   agent-ceo.sh hook        the UserPromptSubmit hook (stdin: the hook JSON): assign / unassign only for his typed
 #                            /auto-pipeline:assign-ceo or /auto-pipeline:unassign-ceo; any other prompt: exit 0, silent
+#   agent-ceo.sh pretool     the PreToolUse (Bash) hook: when the tool call runs agent-ceo.sh show it completes the
+#                            owner's typed assign / unassign if the prompt hook did not; never blocks, no output
 #   agent-ceo.sh show        who is the CEO
 #   agent-ceo.sh assign|unassign   refused: they run only from the prompt hook
 # Registry: $HOME/.auto-pipeline/ceo.json. Exit 0 ok, 1 refused (stdout says why), 2 usage.
 set -eu
+ceo_log() {   # plain bash trace line, never fails the hook
+  { mkdir -p "$HOME/.auto-pipeline" && printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$HOME/.auto-pipeline/ceo.log"; } 2>/dev/null || true
+}
 if [ "${1:-}" = hook ]; then
   input=$(cat)
   case "$input" in
     *assign-ceo*) ;;
     *) exit 0 ;;
   esac
-  printf '%s' "$input" | python3 -B "$(dirname "$0")/agent_ceo_registry.py" hook
-  exit $?
+  case "$input" in *unassign-ceo*) cmd=unassign-ceo ;; *) cmd=assign-ceo ;; esac
+  ceo_log "prompt hook called ($cmd)"
+  last=$(tail -n 1 "$HOME/.auto-pipeline/ceo.log" 2>/dev/null) || last=""
+  errf=$(mktemp 2>/dev/null) || errf=/dev/null
+  rc=0
+  printf '%s' "$input" | python3 -B "$(dirname "$0")/agent_ceo_registry.py" hook 2>"$errf" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    now=$(tail -n 1 "$HOME/.auto-pipeline/ceo.log" 2>/dev/null) || now=""
+    if [ "$now" = "$last" ]; then
+      ceo_log "prompt hook: python exit $rc: $(head -n 1 "$errf" 2>/dev/null | cut -c1-200)"
+    fi
+  fi
+  [ "$errf" = /dev/null ] || rm -f "$errf"
+  exit $rc
+fi
+if [ "${1:-}" = pretool ]; then   # the PreToolUse fallback claim: silent unless the Bash command runs agent-ceo.sh show
+  input=$(cat)
+  case "$input" in
+    *agent-ceo.sh*show*) ;;
+    *) exit 0 ;;
+  esac
+  printf '%s' "$input" | python3 -B "$(dirname "$0")/agent_ceo_registry.py" pretool >/dev/null 2>&1 || true
+  exit 0
 fi
 case "${1:-}" in
   _*) echo "agent-ceo.sh: private subcommands run only from the prompt hook" >&2; exit 1 ;;

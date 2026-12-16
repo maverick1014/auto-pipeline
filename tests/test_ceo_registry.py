@@ -44,6 +44,18 @@ CONTRACT
   bin/agent_ceo_registry.py    live_ceo() -> the registry dict when its pid is alive with the same start time, else
                                None (no file, bad JSON, dead pid, another process on that pid).
   The guard protects the registry file from agent writes (Write/Edit/Bash), like the transcripts.
+  ceo-claim-fallback (binding): the prompt hook has been seen never to run in a long-lived session. So
+                               bin/agent-ceo.sh pretool (hooks.json PreToolUse, matcher Bash, timeout 10; stdin the hook
+                               JSON) completes the claim when the Bash tool call runs agent-ceo.sh show: any other call
+                               exits 0 silently. It acts only when the newest human prompt of the session is the owner's
+                               typed assign / unassign record (same checks as the hook), at most 30 min old (older:
+                               "claim: refused" logged), and the registry was not written after that record (then it was
+                               handled or a later assign superseded it); same typed uuid and pid: no-op. Unassign only when
+                               a registry exists. Always exit 0, no stdout, never blocks. An agent show in a later turn
+                               does nothing (the newest prompt is then not the command). The guard blocks agent Bash
+                               calls of agent-ceo.sh pretool. agent-ceo.sh hook appends "prompt hook called (<cmd>)" to
+                               ceo.log before python runs, and "prompt hook: python exit <rc>: <stderr line>" when python
+                               failed without a log line.
   Skills skills/assign-ceo and skills/unassign-ceo: the hook already acted; the skill runs agent-ceo.sh show (again after
   about 3 s when nothing changed: the waiter may be running) and prints it (never agent-ceo.sh assign / unassign). hooks/hooks.json wires agent-ceo.sh hook under UserPromptSubmit.
 """
@@ -604,11 +616,21 @@ class TestPretoolClaim(CeoCase):
         self.session([real("assign-ceo", ago(5), "P-a")])
         self.assertEqual(self.hook_assign().returncode, 0)
         self.assertTrue(os.path.exists(self.reg))
+        old = time.time() - 600
+        os.utime(self.reg, (old, old))
         self.session([real("assign-ceo", ago(5), "P-a"), real("unassign-ceo", ago(1), "P-u")])
         r = self.pretool()
         self.assertEqual((r.returncode, r.stdout), (0, ""))
         self.assertNoRegistry()
         self.assertIn("unassign-ceo: unassigned", self.log())
+
+    def test_an_old_typed_assign_does_not_steal_a_newer_registry(self):
+        self.session([real("assign-ceo", ago(5), "P-a")])
+        other = self.sleeper()
+        self.assertEqual(self.hook("/auto-pipeline:assign-ceo", pid=other).returncode, 0)
+        self.assertEqual(self.registry()["pid"], int(other))
+        self.assertEqual(self.pretool().returncode, 0)
+        self.assertEqual(self.registry()["pid"], int(other))
 
     def test_an_agent_show_after_the_command_does_nothing(self):
         self.session([real("assign-ceo", ago(5), "P-a"), owner("go on", ago(2))])
