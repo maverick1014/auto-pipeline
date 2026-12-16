@@ -793,6 +793,7 @@ def kill_group(proc):
 
 
 ACTIVE = []
+RUN_GROUPS = set()      # process groups (= sessions) of the runs started here, for the daemon registry
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
@@ -802,6 +803,7 @@ def run_monitored(cmd, reserved_mb, **popen):
     popen: shell, cwd, stdout ... for the nightly's suite."""
     proc = subprocess.Popen(cmd, start_new_session=True, **popen)
     ACTIVE[:] = [proc]
+    RUN_GROUPS.add(proc.pid)
     me, peak, stop = os.getpid(), 0, None
     while True:
         peak = max(peak, group_kb(proc.pid), tree_kb(proc.pid))
@@ -962,7 +964,7 @@ def stop_daemons(folder, before=None):
     try:
         import agent_daemons
         if before is not None:
-            agent_daemons.register_new(folder, before)
+            agent_daemons.register_new(folder, before, set(RUN_GROUPS))
         mine = repo_name()
         if any(j.get("kind", "test") in ("test", "build") and j.get("repo") == mine and j.get("pid") != os.getpid()
                for j in live_jobs()):

@@ -10,7 +10,8 @@ run (begin / register_new); the ones born during the run are written to <git com
 start time (ps lstart), kind and repo. Only a registered process whose pid AND start time still match, that is idle
 (CPU under IDLE_CPU percent) and not under an IDE is stopped, the match checked again right before the kill. Nothing
 outside the registry is ever stopped (the owner's own `tsc --watch`, IDE daemons, other repos); no git folder means no
-registry and nothing stopped.
+registry and nothing stopped. jest, tsc and dart are tied to the run only through its process tree (the pid or an
+ancestor in the run's process group); Gradle and Kotlin by the daemon log and parent, since Gradle daemons detach.
 Test seams: `ps` is read from PATH, AGENT_DAEMON_KILL_SIGNAL (default TERM). Standard library only.
 """
 
@@ -140,13 +141,6 @@ def inside(path, roots):
     return bool(path) and any(path == r or path.startswith(r + "/") for r in roots)
 
 
-def cwd_of(pid):
-    for line in sh(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"]).splitlines():
-        if line.startswith("n"):
-            return line[1:]
-    return ""
-
-
 def gradle_dirs(pid):
     """The currentDir= lines of the daemon log ~/.gradle/daemon/<ver>/daemon-<pid>.out.log (seam: AGENT_GRADLE_HOME)."""
     home = os.environ.get("AGENT_GRADLE_HOME") or os.environ.get("GRADLE_USER_HOME") or os.path.expanduser("~/.gradle")
@@ -155,7 +149,7 @@ def gradle_dirs(pid):
         try:
             with open(log, errors="replace") as fh:
                 for line in fh.read(300000).splitlines():
-                    m = re.search(r"currentDir=(\S.*)", line)
+                    m = re.search(r"currentDir=([^,}]+)", line)
                     if m:
                         dirs.append(m.group(1).strip())
         except OSError:
@@ -163,19 +157,33 @@ def gradle_dirs(pid):
     return dirs
 
 
-def tied(pid, kind, table, roots, tied_gradle):
-    """Is this process of this repo? jest/tsc/dart: its cwd; Gradle: the daemon log; Kotlin: under a tied Gradle."""
+def in_run(pid, table, groups):
+    """Is pid, or an ancestor of it, in one of the run's process groups (the run starts in a new session, so its
+    group id is its session id)? A process outside the run's tree (the owner's, a sibling agent's) is not."""
+    seen = set()
+    cur = pid
+    while cur and cur not in seen and cur in table:
+        seen.add(cur)
+        if table[cur][4] in groups:
+            return True
+        cur = table[cur][0]
+    return False
+
+
+def tied(pid, kind, table, roots, tied_gradle, groups=()):
+    """Is this process of this repo's run? Gradle: the daemon log (it detaches); Kotlin: under a tied Gradle;
+    jest/tsc/dart: only through the run's own process tree (groups), never by cwd alone."""
     if kind == "GradleDaemon":
         return any(inside(d, roots) or inside(os.path.realpath(d), roots) for d in gradle_dirs(pid))
     if kind == "KotlinCompileDaemon":
         row = table.get(pid)
         return bool(row) and (row[0] in tied_gradle or row[4] in tied_gradle)
-    cwd = cwd_of(pid)
-    return inside(cwd, roots) or inside(os.path.realpath(cwd) if cwd else "", roots)
+    return in_run(pid, table, set(groups or ()))
 
 
-def register_new(folder, before):
-    """After a run: write the daemon-kind processes born since begin() AND tied to this repo to its registry."""
+def register_new(folder, before, groups=None):
+    """After a run: write the daemon-kind processes born since begin() AND tied to this repo to its registry.
+    groups: the process group ids (= session ids) of the run; none given, no jest/tsc/dart is registered."""
     if before is None:
         return []
     try:
@@ -188,11 +196,11 @@ def register_new(folder, before):
         mine = {e["pid"] for e in load(path) if e.get("kind") == "GradleDaemon"}
         tied_gradle = set(mine)
         for (pid, start), kind in born:
-            if kind == "GradleDaemon" and tied(pid, kind, table, roots, tied_gradle):
+            if kind == "GradleDaemon" and tied(pid, kind, table, roots, tied_gradle, groups):
                 tied_gradle.add(pid)
         rows = [{"pid": pid, "start": start, "kind": kind, "repo": top} for (pid, start), kind in born
                 if (kind == "GradleDaemon" and pid in tied_gradle) or
-                (kind != "GradleDaemon" and tied(pid, kind, table, roots, tied_gradle))]
+                (kind != "GradleDaemon" and tied(pid, kind, table, roots, tied_gradle, groups))]
         if not rows:
             return []
 

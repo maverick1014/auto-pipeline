@@ -85,13 +85,15 @@ class TestDaemonStop(MockCase):
         os.makedirs(self.cwds)
         self.tool("lsof", 'f="%s/$3"; [ -f "$f" ] && echo "n$(cat $f)"; exit 0' % self.cwds)
 
-    def log(self, pid, folder):
-        """The real Gradle layout: ~/.gradle/daemon/<ver>/daemon-<pid>.out.log with a currentDir= line."""
+    def log(self, pid, folder, tail="}."):
+        """The real Gradle layout: ~/.gradle/daemon/<ver>/daemon-<pid>.out.log; the line is
+        `Received command: Build{id=..., currentDir=<dir>}.` (tail "}." ) or `...<dir>} with connection: ...`."""
         d = os.path.join(self.ghome, "daemon", "8.5")
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "daemon-%d.out.log" % pid), "w") as fh:
             fh.write("Starting build in new daemon [memory: 512 MiB]\nStarting process 'Gradle build daemon'. "
-                     "Working directory: /home/u/.gradle/daemon/8.5 currentDir=%s\n" % folder)
+                     "Working directory: /home/u/.gradle/daemon/8.5\n"
+                     "Received command: Build{id=abc-123, currentDir=%s%s\n" % (folder, tail))
 
     def cwd(self, pid, folder):
         with open(os.path.join(self.cwds, str(pid)), "w") as fh:
@@ -105,11 +107,11 @@ class TestDaemonStop(MockCase):
         with open(self.psfile, "w") as fh:
             fh.write("\n".join(out) + "\n")
 
-    def run_that_spawns(self, rows, folder=None):
-        """begin() with the current ps, then the rows appear (a run), then register_new()."""
+    def run_that_spawns(self, rows, folder=None, groups=None):
+        """begin() with the current ps, then the rows appear (a run), then register_new(); groups: the run's pgids."""
         before = agent_daemons.begin()
         self.ps(rows)
-        return agent_daemons.register_new(folder or self.repo, before)
+        return agent_daemons.register_new(folder or self.repo, before, groups)
 
     def test_a_daemon_born_during_a_run_is_stopped(self):
         p = self.sleeper()
@@ -175,20 +177,57 @@ class TestDaemonStop(MockCase):
         mine.wait(timeout=10)
         self.assertTrue(self.alive(other))
 
-    def test_a_tsc_watch_and_jest_by_cwd(self):
-        owner, jest_mine, jest_other = self.sleeper(), self.sleeper(), self.sleeper()
-        elsewhere = os.path.join(self.tmp, "orca-terminal")
-        self.cwd(owner.pid, elsewhere)
-        self.cwd(jest_mine.pid, self.repo)
-        self.cwd(jest_other.pid, elsewhere)
+    def test_a_gradle_build_at_the_repo_root_is_stopped(self):
+        p = self.sleeper()
+        self.log(p.pid, self.repo)                               # currentDir=<repo>}.  : the folder is the root itself
+        self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)])
+        self.assertEqual(len(agent_daemons.stop_registered(self.repo)), 1)
+        p.wait(timeout=10)
+
+    def test_a_gradle_build_at_a_worktree_root_is_stopped(self):
+        wt = os.path.join(self.tmp, "wt")
+        subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                        "--allow-empty", "-m", "x"], check=True)
+        subprocess.run(["git", "-C", self.repo, "worktree", "add", "-q", "-b", "wtb", wt], check=True)
+        p = self.sleeper()
+        self.log(p.pid, wt)
+        self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)])
+        self.assertEqual(len(agent_daemons.stop_registered(self.repo)), 1)
+        p.wait(timeout=10)
+
+    def test_a_gradle_log_line_with_a_connection_tail_and_a_subfolder(self):
+        a, b = self.sleeper(), self.sleeper()
+        self.log(a.pid, self.repo, tail="} with connection: socket connection from /127.0.0.1:1 to /127.0.0.1:2.")
+        self.log(b.pid, os.path.join(self.repo, "app"))
+        self.assertEqual(len(self.run_that_spawns([(a.pid, 1, "0.0", T0, GRADLE), (b.pid, 1, "0.0", T0, GRADLE)])), 2)
+        self.assertEqual(agent_daemons.gradle_dirs(a.pid), [self.repo])
+
+    def test_a_gradle_build_elsewhere_with_the_same_tail_is_kept(self):
+        p = self.sleeper()
+        self.log(p.pid, os.path.join(self.tmp, "other"))
+        self.assertEqual(self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)]), [])
+
+    def test_jest_in_the_runs_session_is_stopped_and_a_tsc_watch_outside_it_kept(self):
+        jest_run, jest_child, tsc_owner, jest_other = (self.sleeper() for _ in range(4))
+        for q in (jest_run, jest_child, tsc_owner, jest_other):
+            self.cwd(q.pid, self.repo)                           # every cwd is inside the repo: cwd alone is not a tie
+        run = 9000                                               # the run's group (new session)
+        jw = "node /x/node_modules/jest-worker/build/workers/processChild.js"
         rows = self.run_that_spawns([
-            (owner.pid, 5, "0.0", T0, "node /x/node_modules/.bin/tsc --watch"),
-            (jest_mine.pid, 5, "0.0", T0, "node /x/node_modules/jest-worker/build/workers/processChild.js"),
-            (jest_other.pid, 5, "0.0", T0, "node /y/node_modules/jest-worker/build/workers/processChild.js")])
-        self.assertEqual([r["pid"] for r in rows], [jest_mine.pid])
+            (jest_run.pid, 1, "0.0", T0, jw, run),                       # orphaned worker, still in the run's group
+            (jest_child.pid, jest_run.pid, "0.0", T0, jw, jest_child.pid),   # own group, parent in the run's group
+            (tsc_owner.pid, 5, "0.0", T0, "node /x/node_modules/.bin/tsc --watch", tsc_owner.pid),
+            (jest_other.pid, 5, "0.0", T0, jw, jest_other.pid)], groups={run})
+        self.assertEqual(sorted(r["pid"] for r in rows), sorted([jest_run.pid, jest_child.pid]))
         agent_daemons.stop_registered(self.repo)
-        jest_mine.wait(timeout=10)
-        self.assertTrue(self.alive(owner) and self.alive(jest_other))
+        jest_run.wait(timeout=10)
+        jest_child.wait(timeout=10)
+        self.assertTrue(self.alive(tsc_owner) and self.alive(jest_other))
+
+    def test_with_no_run_group_no_jest_or_tsc_is_registered(self):
+        p = self.sleeper()
+        self.cwd(p.pid, self.repo)
+        self.assertEqual(self.run_that_spawns([(p.pid, 5, "0.0", T0, "node /x/.bin/tsc --watch")]), [])
 
     def test_a_kotlin_daemon_under_a_repo_gradle_is_stopped_under_a_foreign_one_kept(self):
         g_mine, g_other, k_mine, k_other = (self.sleeper() for _ in range(4))
