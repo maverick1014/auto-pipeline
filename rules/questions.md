@@ -14,4 +14,5 @@ W18. Question list
 - Done: the human says 答完了, done or answered (or pastes `1A 2B`) while the page still has an open question. The skill (part B) holds the read-answers rule
 - Read all answers at once with ArtifactData (list, the answers collection) and the map file; pasted lines go by number through it. Show one table: question, answer
 - Per answered question: `questions answer <id> "<answer>"`, then carry on. An unpicked question is still open
+- With a live CEO the open questions go to the CEO (H3, rules/ceo.md); this window lists them as `(asked via CEO: ...)`
 - Headers and words in the Language setting
