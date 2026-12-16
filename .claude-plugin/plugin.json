@@ -2,7 +2,7 @@
   "name": "auto-pipeline",
   "author": { "name": "Maverick" },
   "description": "Agent pipeline rules, scripts, agents, skills and a startup quiz gate for any repo",
-  "version": "0.68.12",
+  "version": "0.68.13",
   "userConfig": {
     "language": {
       "type": "string",
@@ -77,6 +77,14 @@
       "min": 1,
       "max": 100,
       "default": 80
+    },
+    "max_sessions": {
+      "type": "number",
+      "title": "Load: Max Claude sessions",
+      "description": "Most Claude sessions (panes and agents) on this machine; a launch beyond it waits. 0 = by RAM: 4 at 8 GB or less, else 8. Whole number, 0 to 64.",
+      "min": 0,
+      "max": 64,
+      "default": 0
     },
     "permission_mode": {
       "type": "string",

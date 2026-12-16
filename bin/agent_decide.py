@@ -10,7 +10,10 @@ Store (one file, in the project's git dir, never in git): one line per question,
     Q<n> | open | <date time> | <question> | rec <reply>
     Q<n> | answered | <date time> | <question> | rec <reply> | answer: <his words>
     Q<n> | dropped | <date time> | <question> | rec <reply> | dropped: <his words>
-Printed numbers are plain (1. 2. 3.); a reply with "Q3." is still accepted by the hook. The next number is the highest number ever filed + 1, so a number is never reused or renumbered.
+Printed numbers are plain (1. 2. 3.); a reply with "Q3." is still accepted by the hook. Numbers count inside a set (field
+"set <YYYY-MM-DD-HHMM>", the time the set started; an old row without it is the set ""): while any question is open the next
+number is the set's highest + 1, never reused or renumbered; when none is open the next ask starts a new set at Q1. Answered
+and dropped rows stay with their set id. answer, drop and the hook act on the open question of that number only.
 With a live CEO (agent_ceo_registry.live_ceo) and a caller that is not the CEO (its claude pid / session is not the
 registered one): `ask` also prints "ASK VIA CEO: send to <CEO name>: [<repo>] Q<n> <q> (Recommended: <r>)" (the session
 sends it with SendMessage; the plugin cannot), `decide` prints "(asked via CEO: Q1, Q3)" instead of the open questions,
@@ -58,7 +61,8 @@ def read_store(path):
             continue
         f = line.split(" | ")
         via = [x[4:] for x in f[5:] if x.startswith("via ")]
-        rows.append({"n": int(m.group(1)), "state": f[1], "q": f[3] if len(f) > 3 else "",
+        sets = [x[4:] for x in f[5:] if x.startswith("set ")]
+        rows.append({"n": int(m.group(1)), "state": f[1], "q": f[3] if len(f) > 3 else "", "set": sets[0] if sets else "",
                      "rec": f[4][4:] if len(f) > 4 and f[4].startswith("rec ") else "",
                      "via": via[0] if via else ""})
     return rows
@@ -175,8 +179,8 @@ def mark_via(path, nums, sid):
             m = LINE.match(line)
             if m and int(m.group(1)) in nums and m.group(2) == "open":
                 f = line.split(" | ")
-                f = f[:5] + [x for x in f[5:] if not x.startswith("via ")]     # never the question text (field 4)
-                lines[i] = " | ".join(f + ["via %s" % sid])
+                # never the question text (field 4); the via field stays right after rec, the set field after it
+                lines[i] = " | ".join(f[:5] + ["via %s" % sid] + [x for x in f[5:] if not x.startswith("via ")])
         write_atomic(path, lines)
 
 
@@ -184,7 +188,23 @@ def open_rows(path):
     return [r for r in read_store(path) if r["state"] == "open"]
 
 
+def set_id(now, rows):
+    """A new set id from the time the set starts ("2026-12-16 10:00" -> "2026-12-16-1000"), unique among the stored sets."""
+    base = re.sub(r"[^0-9]+", "-", now.strip()).strip("-")
+    parts = base.split("-")
+    if len(parts) >= 5:
+        base = "-".join(parts[:3]) + "-" + parts[3] + parts[4]
+    used = set(r["set"] for r in rows)
+    new, k = base, 1
+    while new in used:
+        k += 1
+        new = "%s-%d" % (base, k)
+    return new
+
+
 def ask(path, now, question, rec):
+    """Numbers count inside a set: while any question is open the next number is the set's highest + 1 and none is ever
+    renumbered; when none is open the next ask starts a new set at Q1 (the old rows stay, under their own set id)."""
     question = clean("ask", question)
     rec = clean("ask --rec", rec)
     with locked(path):
@@ -192,8 +212,14 @@ def ask(path, now, question, rec):
         for r in rows:
             if r["state"] == "open" and r["q"] == question:
                 return "%d (already open)" % r["n"]
-        n = max([r["n"] for r in rows] + [0]) + 1
-        write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s" % (n, now, question, rec)])
+        live = [r for r in rows if r["state"] == "open"]
+        if live:
+            cur = live[-1]["set"]
+            n = max([r["n"] for r in rows if r["set"] == cur] + [0]) + 1
+        else:
+            cur, n = set_id(now, rows), 1
+        tail = " | set %s" % cur if cur else ""
+        write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s%s" % (n, now, question, rec, tail)])
         return "%d" % n
 
 
@@ -227,17 +253,22 @@ def close(path, now, n, words, state, what, via=False):
     num = int(m.group(1))
     with locked(path):
         lines = raw_lines(path)
+        newest = None
         for i, line in enumerate(lines):
             mm = LINE.match(line)
-            if mm and int(mm.group(1)) == num:
-                if mm.group(2) != "open":
-                    raise Refuse("%s: %d is already %s" % (what, num, mm.group(2)))
-                f = line.split(" | ")
-                f[1] = state
-                f.append(("answer (via CEO): " if via else "answer: " if state == "answered" else "dropped: ") + words)
-                lines[i] = " | ".join(f)
-                write_atomic(path, lines)
-                return "%d %s" % (num, state)
+            if not mm or int(mm.group(1)) != num:
+                continue
+            if mm.group(2) != "open":
+                newest = mm.group(2)      # a closed one of an older or the newest set: only an open row of that number acts
+                continue
+            f = line.split(" | ")
+            f[1] = state
+            f.append(("answer (via CEO): " if via else "answer: " if state == "answered" else "dropped: ") + words)
+            lines[i] = " | ".join(f)
+            write_atomic(path, lines)
+            return "%d %s" % (num, state)
+    if newest:
+        raise Refuse("%s: %d is already %s" % (what, num, newest))
     raise Refuse("%s: no question %d" % (what, num))
 
 

@@ -21,6 +21,7 @@ Do
 - An order that says "audit" (build-rules check 4): write no result line, the PR REVIEW first line is not needed, report rule breaks only.
 - Write one line per block you ran (each its own line: `PR REVIEW`, `SECURITY`, `CONTRACT CHECK`, `CORE REVIEW`): `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh check "<name>" "PR REVIEW" pass|fail --by "<name> Review" --commit <head> --evidence "<what you read and found>"`. Same shape: `check "<name>" "SECURITY" pass|fail ...` and `check "<name>" "CONTRACT CHECK" pass|fail ...`. Never a pass line for a block you did not run.
 - A fail is a fix order to the builder, in the fixed shape: where, what is seen, what is expected, evidence.
+- A should-fix that affects the result (correctness, completeness, money, V3 = V4 parity): say so in the report, the main manager makes it a todo line; only an optional improvement is an idea.
 
 Never
 - Edit, write or delete a file. Run git commands that change anything. Merge. Start agents.

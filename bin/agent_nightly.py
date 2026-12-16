@@ -359,17 +359,53 @@ def trees_mb(jobs):
     return kb // 1024
 
 
-def machine_limits():
-    """machine-health rule 2: "CPU idle 2% (< 20%)" and/or "swap 95% used (> 90%)", or "" (within, or not readable)."""
+def machine_limits(strict=False):
+    """machine-health rule 2: "CPU idle 2% (< 20%)" and/or "swap 95% used (> 90%)", or "" (within, or not readable).
+    strict (a new pane or agent, the nightly or full run; swap-relief): also swap over 70% and memory pressure."""
     try:
         import agent_health
-        return agent_health.limits_line()
+        return agent_health.room_limits_line() if strict else agent_health.limits_line()
     except Exception:
         return ""
 
 
-def room(need, reserve_as=None):
-    """(ok, line). need is MB (0 for unknown). With reserve_as = an entry, it is stored in the same locked step,
+def max_sessions():
+    """The Max Claude sessions setting; 0 or unset = by RAM: 4 when the machine has 8 GB or less, else 8."""
+    got = number("max_sessions", 0)
+    if got > 0:
+        return got
+    total = total_mb()
+    return 4 if 0 < total <= 8192 + 256 else 8
+
+
+def claude_processes():
+    """Live `claude` CLI processes on this machine. Seam AGENT_FAKE_SESSIONS; a fake RAM reads 0 (unknown)."""
+    fake = os.environ.get("AGENT_FAKE_SESSIONS", "")
+    if fake:
+        try:
+            return int(float(fake))
+        except ValueError:
+            return 0
+    if os.environ.get("AGENT_FAKE_RAM") or os.environ.get("AGENT_FAKE_RAM_FILE"):
+        return 0
+    try:
+        out = subprocess.run(["ps", "-Ao", "comm="], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return sum(1 for line in out.splitlines() if os.path.basename(line.strip()) == "claude")
+
+
+def session_line(others):
+    """"ROOM: no: <n> Claude sessions running (cap <m>)" or "". n = the larger of the live claude processes and the
+    pane reservations of the room list (a pane being created has no process yet)."""
+    panes = sum(1 for j in others if j.get("kind") == "pane")
+    n, cap = max(claude_processes(), panes), max_sessions()
+    return "ROOM: no: %d Claude sessions running (cap %d)" % (n, cap) if n >= cap else ""
+
+
+def room(need, reserve_as=None, session=False, strict=None):
+    """(ok, line). need is MB (0 for unknown). session (or a pane reservation): also the Claude session cap. With reserve_as = an entry, it is stored in the same locked step,
     so two agents never count the same free memory. Fails closed when RAM or the total cannot be read."""
     with locked():
         jobs, _ = load_jobs()
@@ -388,9 +424,14 @@ def room(need, reserve_as=None):
         used = max(0, used - trees_mb(others))
         if used + reserved + need > limit:
             return False, "ROOM: no: %d MB in use + %d MB reserved + %d MB > %d MB" % (used, reserved, need, limit)
-        busy = machine_limits()
+        pane = bool(reserve_as and reserve_as.get("kind") == "pane")
+        busy = machine_limits(bool(strict) or session or pane)
         if busy:
             return False, "ROOM: no: " + busy
+        if session or pane:
+            line = session_line(others)
+            if line:
+                return False, line
         if reserve_as:
             try:
                 save_jobs(others + [reserve_as])
@@ -399,7 +440,7 @@ def room(need, reserve_as=None):
     return True, "ROOM: ok"
 
 
-def wait_room(need, reserve_as=None, announce=None):
+def wait_room(need, reserve_as=None, announce=None, strict=False):
     """(ok, line): wait for room, capped by AGENT_TEST_RUN_WAIT_S."""
     try:
         cap = float(os.environ.get("AGENT_TEST_RUN_WAIT_S", "3600"))
@@ -408,7 +449,7 @@ def wait_room(need, reserve_as=None, announce=None):
     end = time.time() + cap
     said = False
     while True:
-        ok, line = room(need, reserve_as)
+        ok, line = room(need, reserve_as, strict=strict)
         if ok:
             return True, line
         if time.time() >= end:
@@ -467,7 +508,7 @@ def room_main(argv, cwd):
     if cmd in ("health", "sweep"):
         import agent_health
         return agent_health.main(argv)
-    if cmd == "check" and len(argv) == 2:
+    if cmd == "check" and len(argv) in (2, 3) and (len(argv) == 2 or argv[2] == "--session"):
         if argv[1] == "unknown":
             need = 0
         else:
@@ -476,7 +517,7 @@ def room_main(argv, cwd):
             except ValueError:
                 sys.stderr.write("agent-room.sh check <mb>|unknown\n")
                 return 2
-        ok, line = room(need)
+        ok, line = room(need, session=len(argv) == 3)
         print(line)
         return 0 if ok else 1
     if cmd == "reserve" and len(argv) >= 4:
@@ -752,6 +793,7 @@ def kill_group(proc):
 
 
 ACTIVE = []
+RUN_GROUPS = set()      # process groups (= sessions) of the runs started here, for the daemon registry
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
@@ -761,6 +803,7 @@ def run_monitored(cmd, reserved_mb, **popen):
     popen: shell, cwd, stdout ... for the nightly's suite."""
     proc = subprocess.Popen(cmd, start_new_session=True, **popen)
     ACTIVE[:] = [proc]
+    RUN_GROUPS.add(proc.pid)
     me, peak, stop = os.getpid(), 0, None
     while True:
         peak = max(peak, group_kb(proc.pid), tree_kb(proc.pid))
@@ -815,10 +858,12 @@ def workers():
 
 
 def testrun(argv):
-    key, cmd, flags, i, remote_wait = None, [], set(), 0, 20 * 60.0
+    key, cmd, flags, i, remote_wait, lock, lock_given = None, [], set(), 0, 20 * 60.0, "", False
     while i < len(argv) and argv[i] != "--":
         if argv[i] == "--key" and i + 1 < len(argv):
             key, i = argv[i + 1], i + 2
+        elif argv[i] == "--lock" and i + 1 < len(argv):
+            lock, lock_given, i = argv[i + 1], True, i + 2
         elif argv[i] in ("--remote-ok", "--local-only", "--remote-only"):
             flags.add(argv[i])
             i += 1
@@ -832,11 +877,13 @@ def testrun(argv):
             break
     if i < len(argv) and argv[i] == "--":
         cmd = argv[i + 1:]
-    if not key or not cmd or remote_wait < 0 or ("--remote-only" in flags and "--local-only" in flags):
+    if not key or not cmd or remote_wait < 0 or ("--remote-only" in flags and "--local-only" in flags) \
+            or (lock_given and not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", lock)):
         sys.stderr.write("usage: agent-test-run.sh --key <key> [--remote-ok | --remote-only [--remote-wait <min>]] "
-                         "[--local-only] -- <command...>\n")
+                         "[--local-only] [--lock <name>] -- <command...>\n")
         return 2
     raw = list(cmd)
+    LOCK_ASKED[:] = [lock] if lock else []
     top = git(os.getcwd(), "rev-parse", "--show-toplevel") or os.getcwd()
     conf = os.path.join(top, "agent_repo.conf")
     gitdir = common_dir(os.getcwd())
@@ -852,10 +899,12 @@ def testrun(argv):
         count = str(workers())
         cmd = [a.replace("{workers}", count) for a in cmd]
     me = os.getpid()
+    daemons_before = agent_daemons_begin()
 
     def on_term(signum, frame):
         remote_abort()
         drop_tsc_lock()
+        drop_named_lock()
         for proc in ACTIVE:
             kill_group(proc)
         drop_reservation(me, blocking=False)
@@ -874,6 +923,15 @@ def testrun(argv):
                 return code
             if serial_run(top, key) and not take_tsc_lock(announce, env_seconds("AGENT_TEST_RUN_WAIT_S", 3600)):
                 print("ROOM: no: another type check holds the lock on this machine")
+                return 3
+        if lock:
+            try:
+                got = take_named_lock(lock, announce, env_seconds("AGENT_TEST_RUN_WAIT_S", 3600))
+            except OSError as exc:
+                print("ROOM: no: lock %s could not be taken (%s); nothing was run" % (lock, exc))
+                return 3
+            if not got:
+                print("ROOM: no: lock %s is held by another run on this machine" % lock)
                 return 3
         while True:
             ok, line = wait_room(need, entry(me, need, what, "test", measured), announce)
@@ -902,6 +960,34 @@ def testrun(argv):
     finally:
         drop_reservation(me)
         drop_tsc_lock()
+        drop_named_lock()
+        stop_daemons(top, daemons_before)
+
+
+def agent_daemons_begin():
+    try:
+        import agent_daemons
+        return agent_daemons.begin()
+    except Exception:
+        return None
+
+
+def stop_daemons(folder, before=None):
+    """After a run and in the sweep (swap-relief): register the build daemons born during the run (before = the
+    snapshot taken at its start), then stop this repo's registered idle ones, unless another test or build run of this
+    repo is still live (it may be using them). Never fails the run."""
+    try:
+        import agent_daemons
+        if before is not None:
+            agent_daemons.register_new(folder, before, set(RUN_GROUPS))
+        mine = repo_name()
+        if any(j.get("kind", "test") in ("test", "build") and j.get("repo") == mine and j.get("pid") != os.getpid()
+               for j in live_jobs()):
+            return
+        agent_daemons.stop_registered(folder, out=print)
+        sys.stdout.flush()
+    except Exception:
+        pass
 
 
 # ------------------------------------------------------------------ nightly status (C6)
@@ -1436,7 +1522,7 @@ SERIAL_LOCK = ('LK=${AGENT_TSC_LOCK:-$HOME/.claude/api-tsc.lock.d}; mkdir -p "$(
                'trap \'[ "$(cat "$LK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LK"; rm -rf "$LT"\' EXIT')
 
 
-def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False, fetch_ref="", gate=False, wait_s=60):
+def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False, fetch_ref="", gate=False, wait_s=60, lock=""):
     """The one line the connected machine runs in its worktree. Markers carry the commit it ran and the result;
     the output itself stays in a file inside the worktree, so a long run never has to be read back.
     What is closed: the token is in this text only (never an argument, never exported, the file removes itself
@@ -1489,7 +1575,8 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
         ('if [ -n "$S" ]; then "$G" --key setup -- bash -c "$S" >>"$O" 2>&1 </dev/null; X=$?; '
          if gate else 'if [ -n "$S" ]; then bash -c "$S" >>"$O" 2>&1 </dev/null; X=$?; ')
         + '[ "$X" -eq 0 ] || printf "ERROR: full_setup_cmd failed, exit %s\\n" "$X" >>"$O"; fi',
-        ('if [ "$X" -ne 0 ]; then :; else "$G" --key ' + kq + ' -- bash -c "$F" >>"$O" 2>&1; X=$?; fi') if gate else
+        ('if [ "$X" -ne 0 ]; then :; else "$G" --key ' + kq + (' --lock ' + shlex.quote(lock) if lock else '')
+         + ' -- bash -c "$F" >>"$O" 2>&1; X=$?; fi') if gate else
         ('if [ "$X" -ne 0 ]; then :; '
          'elif [ -n "$G" ] && [ -x "$G" ]; then "$G" --key ' + kq + ' -- bash -c "$F" >>"$O" 2>&1; X=$?; '
          'else bash -c "$F" >>"$O" 2>&1; X=$?; fi'),
@@ -1690,7 +1777,7 @@ def remote_try(root, env, commit, cmd, job=None):
                                                b64(skip) if skip else "",
                                                (job or {}).get("out", 0), (job or {}).get("serial", False),
                                                (job or {}).get("fetch_ref", ""), (job or {}).get("gate", False),
-                                               (job or {}).get("wait_s", 60))))
+                                               (job or {}).get("wait_s", 60), (job or {}).get("lock", ""))))
         wait_prompt(env, handle)
         for line in lines:
             sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
@@ -1964,36 +2051,68 @@ def tsc_lock_path():
     return os.environ.get("AGENT_TSC_LOCK") or os.path.join(os.path.expanduser("~"), ".claude", "api-tsc.lock.d")
 
 
-def read_pid(folder):
+def read_pid(folder, name="pid"):
     try:
-        with open(os.path.join(folder, "pid")) as fh:
-            return fh.read().strip()
+        with open(os.path.join(folder, name)) as fh:
+            return (fh.read().split() or [""])[0]
     except OSError:
         return ""
 
 
-def take_tsc_lock(announce, wait_s):
+LOCK_ASKED = []         # --lock <name> of this run: a run sent to the machine takes it there, not here
+NAMED_LOCK = []         # the folder of the named lock this run holds (prompt-trap: --lock <name>)
+
+
+def named_lock_path(name):
+    base = os.environ.get("AGENT_LOCK_DIR") or os.path.join(os.path.expanduser("~"), ".claude", "agent-locks")
+    return os.path.join(base, name + ".lock.d")
+
+
+def take_named_lock(name, announce, wait_s):
+    """--lock <name>: one run at a time per machine for this name. The folder <lock dir>/<name>.lock.d (AGENT_LOCK_DIR,
+    default ~/.claude/agent-locks) is made by mkdir (rename of a whole folder) and holds an `owner` line "<pid> <key>";
+    a dead owner's lock is taken over. False after wait_s. take_tsc_lock does the work."""
+    path = named_lock_path(name)
+    if take_tsc_lock(announce, wait_s, path, "owner", "lock " + name, strict=True):
+        if os.path.isdir(path) and read_pid(path, "owner") == str(os.getpid()):
+            NAMED_LOCK.append(path)
+        return True
+    return False
+
+
+def drop_named_lock():
+    while NAMED_LOCK:
+        path = NAMED_LOCK.pop()
+        if read_pid(path, "owner") == str(os.getpid()):
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def take_tsc_lock(announce, wait_s, path=None, owner="pid", what="type check", strict=False):
     """Wait for the one-at-a-time lock folder of this machine and take it (the same folder the machine's wrapper script
     uses). A lock of a dead pid is taken over by a rename: only the run that saw the dead pid removes it. False after wait_s."""
-    path, end, told = tsc_lock_path(), time.time() + wait_s, False
+    path, end, told = path or tsc_lock_path(), time.time() + wait_s, False
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
     except OSError:
+        if strict:
+            raise                       # a named lock: no run without it
         return True                     # no place for a lock: never block a run on it
     while True:
         private = "%s.n%d" % (path, os.getpid())
         try:
             shutil.rmtree(private, ignore_errors=True)
             os.mkdir(private)
-            with open(os.path.join(private, "pid"), "w") as fh:
-                fh.write(str(os.getpid()))
+            with open(os.path.join(private, owner), "w") as fh:
+                fh.write(str(os.getpid()) if owner == "pid" else "%d %s\n" % (os.getpid(), time.strftime("%H:%M:%S")))
             os.rename(private, path)            # a lock folder that exists already is never empty: this fails then
             return True
         except OSError:
             shutil.rmtree(private, ignore_errors=True)
             if not os.path.isdir(path):
+                if strict:
+                    raise
                 return True                     # no way to make a lock here: never block a run on it
-        pid = read_pid(path)
+        pid = read_pid(path, owner)
         try:
             young = time.time() - os.stat(path).st_mtime < 60
         except OSError:
@@ -2004,7 +2123,7 @@ def take_tsc_lock(announce, wait_s):
                 os.rename(path, moved)
             except OSError:
                 continue
-            if read_pid(moved) == pid:
+            if read_pid(moved, owner) == pid:
                 shutil.rmtree(moved, ignore_errors=True)
             else:
                 try:
@@ -2013,7 +2132,8 @@ def take_tsc_lock(announce, wait_s):
                     shutil.rmtree(moved, ignore_errors=True)
             continue
         if not told:
-            announce("waiting: another type check holds the lock on this machine")
+            announce("waiting: another %s holds the lock on this machine" % what if what == "type check"
+                     else "waiting: %s is held by another run on this machine" % what)
             told = True
         if time.time() >= end:
             return False
@@ -2103,6 +2223,7 @@ def remote_testrun(root, gitdir, key, argv, flags, announce):
         job = {"key": key, "skip_text": "", "out": int(env_seconds("AGENT_TEST_RUN_OUT_LINES", 150)),
                "serial": serial_run(root, key), "sweep": sweep_runs, "fetch_ref": ref, "gate": True,
                "wait_s": int(env_seconds("AGENT_TEST_RUN_REMOTE_WAIT_S", 60)), "who": "the next test run",
+               "lock": LOCK_ASKED[0] if LOCK_ASKED else "",
                "base": "origin/" + (production_branch(root) or "main"),
                "name": "%s%s-%d-%s-%s" % (ACTIVE_RUN_NAME, repo_label(root), os.getpid(), commit[:7], host_tag(root))}
         announce("runs on the machine %s (temp commit %s)" % (env, commit[:7]))
@@ -2131,6 +2252,8 @@ def remote_testrun(root, gitdir, key, argv, flags, announce):
             announce("no installed wrapper on the machine %s: gated by the repo's own bin/agent-test-run.sh" % env)
         elif wpath:
             announce("gated on the machine by %s" % wpath)
+        if LOCK_ASKED and res.get("exit") == 2 and any("usage: agent-test-run.sh" in str(l) for l in res.get("out_lines") or []):
+            return stay("remote wrapper too old for --lock: update the plugin on %s" % env)
         for line in res.get("out_lines") or []:
             print(line)
         sys.stdout.flush()
@@ -2224,7 +2347,8 @@ def do_run(cwd, rerun=False):
     code, output = 0, ""
     try:
         while True:
-            ok, why = wait_room(need, entry(me, need, "the nightly re-run" if rerun else "the nightly", "test", measured))
+            ok, why = wait_room(need, entry(me, need, "the nightly re-run" if rerun else "the nightly", "test", measured),
+                                strict=True)
             if not ok:
                 if prev:
                     atomic_write(status_path(gitdir), json.dumps(prev))

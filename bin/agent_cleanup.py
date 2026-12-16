@@ -26,6 +26,7 @@ import time
 BUSY = ("working", "permission")
 # One list of branches that are never removed, here or on origin (the CEO bug: origin/production sat at main's
 # commit, counted as merged, was deleted, and a host built the server from it). Names, then fnmatch patterns.
+SQUASH_TREE_COMMITS = 200    # first-parent commits of main checked for an equal tree
 PROTECTED = ("main", "master", "production", "prod", "staging", "stage", "release", "deploy", "gh-pages", "develop")
 PROTECTED_PATTERNS = ("release-*", "release/*", "deploy-*", "deploy/*", "ap-main-*",
                       "production*", "prod-*", "prod/*", "staging*", "stage-*")   # matched without case
@@ -226,6 +227,7 @@ class Sweep(object):
         self.close_tried = set()   # (machine, handle) of every pane close tried
         self.origin_refs = {}    # branch name -> tip, refs/remotes/origin
         self.local_refs = {}     # branch name -> tip, refs/heads
+        self._trees = None       # trees of the main line (squash check)
         self.merged = set()      # full refnames reachable from origin/main
         self.first_parent = None
         self.registered_lines = []
@@ -568,6 +570,71 @@ class Sweep(object):
                     self.first_parent |= set(more.out.split())
         return self.first_parent
 
+    def main_line_trees(self):
+        """The trees of the last SQUASH_TREE_COMMITS first-parent commits of origin/main and the working branch;
+        False when they cannot be read."""
+        if self._trees is None:
+            refs = ["refs/remotes/origin/main"]
+            wbr = self.wb_ref()
+            if wbr:
+                refs.append(wbr)
+            trees = set()
+            for ref in refs:
+                res = self.git("log", "--first-parent", "-n", str(SQUASH_TREE_COMMITS), "--format=%T", ref, long=True)
+                if not res.ok:
+                    trees = False
+                    break
+                trees |= set(res.out.split())
+            self._trees = trees
+        return self._trees
+
+    def squash_reason(self, branch, copies):
+        """Why a branch that is not an ancestor of main counts as merged anyway (squash or rebase merge), else ''.
+        (a) gh shows a MERGED PR whose last commit is the branch tip; (b) the tip's tree is the tree of a recent
+        commit on the first-parent line of origin/main or the working branch. Any doubt: ''."""
+        tips = []
+        if "local" in copies:
+            tips.append(self.local_refs.get(branch))
+        if "origin" in copies:
+            tips.append(self.origin_refs.get(branch))
+        if not tips or not all(tips):
+            return ""
+        gh = os.environ.get("AGENT_CLEANUP_GH") or "gh"
+        res = run([gh, "pr", "list", "--state", "merged", "--head", branch, "--json", "number,mergeCommit"],
+                  cwd=self.root, timeout=self.t * 3, env=self.env)
+        try:
+            if not res.ok:
+                raise ValueError("gh failed")
+            prs = json.loads(res.out or "[]")
+            prs = sorted((p for p in prs if isinstance(p, dict) and isinstance(p.get("number"), int)),
+                         key=lambda p: -p["number"])
+        except (ValueError, TypeError):
+            prs = []
+        for pr in prs:
+            view = run([gh, "pr", "view", str(pr["number"]), "--json", "headRefOid"],
+                       cwd=self.root, timeout=self.t * 3, env=self.env)
+            try:
+                oid = json.loads(view.out)["headRefOid"] if view.ok else ""
+            except (ValueError, TypeError, KeyError):
+                oid = ""
+            if oid and all(t == oid for t in tips):
+                mc = pr.get("mergeCommit")
+                mc = mc.get("oid") if isinstance(mc, dict) else ""
+                kind = "merged"
+                if mc:
+                    par = self.git("rev-list", "--parents", "-n", "1", mc)
+                    if par.ok and len(par.out.split()) == 2:
+                        kind = "squash"
+                return "merged (PR #%d %s)" % (pr["number"], kind)
+        trees = self.main_line_trees()
+        if trees:
+            for tip in tips:
+                t = self.git("rev-parse", "--verify", "-q", tip + "^{tree}")
+                if not t.ok or t.out.strip() not in trees:
+                    return ""
+            return "merged (tree equals a main commit)"
+        return ""
+
     # ---- gathering
 
     def gather_git(self):
@@ -889,10 +956,15 @@ class Sweep(object):
                 refs.append("refs/heads/" + name)
             if "origin" in copies:
                 refs.append("refs/remotes/origin/" + name)
+            squashed = ""
             if not all(ref in self.merged for ref in refs):
-                self.keep("branch " + name, ", ".join(copies), "unmerged",
-                          "merge it into the working branch, or remove it by hand")
-                continue
+                # protections first: a squash-merged branch only counts after they all say no
+                if not self.keep_reason(name, copies, worktree=False):
+                    squashed = self.squash_reason(name, copies)
+                if not squashed:
+                    self.keep("branch " + name, ", ".join(copies), "unmerged",
+                              "merge it into the working branch, or remove it by hand")
+                    continue
             why = self.keep_reason(name, copies, worktree=False)
             if why:
                 self.kept_note(name, why)
@@ -916,10 +988,11 @@ class Sweep(object):
                               "git branch -D " + name if copy == "local"
                               else "git push origin --delete " + name)
             if done:
-                self.lines.append("%s: branch %s (%s)"
+                self.lines.append("%s: branch %s (%s)%s"
                                   % ("removed" if self.apply
                                      else "would remove", name,
-                                     ", ".join(done)))
+                                     ", ".join(done),
+                                     " - " + squashed if squashed else ""))
                 self.n += 1
             if hold:
                 self.keep("branch " + name, "origin", hold,

@@ -202,14 +202,24 @@ def release(cwd):
 
 
 VERSION_FILE = ".claude-plugin/plugin.json"
-VERSION_KEY = re.compile(r'("version"\s*:\s*")([0-9]+\.[0-9]+\.[0-9]+)(")')
+VERSION_KEY = re.compile(r'("version"\s*:\s*")([0-9]+(?:\.[0-9]+)*)(")')
 
 
 def version_at(root, ref):
     """The plugin.json version at a ref as a tuple of ints, else None."""
     rc, text, _ = run(root, "show", "%s:%s" % (ref, VERSION_FILE))
-    m = VERSION_KEY.search(text) if rc == 0 else None
-    return tuple(int(x) for x in m.group(2).split(".")) if m else None
+    try:
+        value = json.loads(text)["version"] if rc == 0 else None      # the top-level key, never a nested one
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]+(\.[0-9]+)*", value):
+        return None
+    return tuple(int(x) for x in value.split("."))
+
+
+def pad(v):
+    """A version tuple padded to four parts, so 1.2 and 1.2.0 compare equal."""
+    return tuple(v) + (0,) * (4 - len(v))
 
 
 def bump_version(root, wt):
@@ -219,18 +229,31 @@ def bump_version(root, wt):
         return False
     path = os.path.join(wt, VERSION_FILE)
     cur = version_at(wt, "HEAD")
-    if cur is None or not os.path.exists(path):
+    if not os.path.exists(path):
         return False
+    if cur is None:
+        out("refused: no readable top-level version in %s of the merged tree; nothing pushed" % VERSION_FILE)
+        return True
     tips = [v for v in (version_at(root, r) for r in ("refs/remotes/origin/release", "refs/heads/release")) if v]
-    if not tips or cur > max(tips):
+    if not tips or pad(cur) > max(pad(t) for t in tips):
         return False
-    new = max(tips + [cur])[:2] + (max(tips + [cur])[2] + 1,)
+    top = max(tips + [cur], key=pad)
+    new = top[:-1] + (top[-1] + 1,)            # X.Y, X.Y.Z, X.Y.Z.W: the last part goes up, as agent_release reads them
+    want = ".".join(map(str, new))
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
-    text2 = VERSION_KEY.sub(lambda m: m.group(1) + ".".join(map(str, new)) + m.group(3), text, count=1)
+    text2 = VERSION_KEY.sub(lambda m: m.group(1) + want + m.group(3), text, count=1)
+    try:
+        got = json.loads(text2)["version"]
+    except (ValueError, KeyError, TypeError):
+        out("refused: the version bump is not valid JSON in %s; nothing committed or pushed" % VERSION_FILE)
+        return True
+    if got != want:
+        out("refused: the version bump gives %s, not %s in %s; nothing committed or pushed" % (got, want, VERSION_FILE))
+        return True
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(text2)
-    rc, _, se = run(wt, "commit", "-q", "-m", "Release %s: version bump only" % ".".join(map(str, new)), "--", VERSION_FILE)
+    rc, _, se = run(wt, "commit", "-q", "-m", "Release %s: version bump only" % want, "--", VERSION_FILE)
     if rc != 0:
         out("refused: the version bump commit failed: %s" % last_line(se))
         return True
@@ -384,7 +407,7 @@ def skip_claim(root, skipped, dry, tip):
     import agent_checks
     agent_checks.verify_owner.prompt, agent_checks.verify_owner.canon, agent_checks.verify_owner.item = skipped["ids"]
     agent_checks.claim_approval({"root": root, "now": agent_state.now_of(None)}, "", SKIP_COMMAND, tip,   # the task is the tip: one commit
-                                skipped["quote"], skipped["typed"], SKIP_MEANS, None, dry=dry)   # no question: the key is the prompt alone, whatever the arguments
+                                skipped["quote"], skipped["typed"], SKIP_MEANS, None, dry=dry)   # the key is the prompt alone; when the verify found an item (numbered answer), the key is that item
 
 
 def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None, skip=None,
@@ -392,6 +415,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
     if not verify(root, quote, when, question, relayed, leader):
         return 1
     import agent_checks
+    question = question or verify.canon or None     # owner-order-multi: the item text the verify found
     agent_checks.verify_owner.prompt = verify.prompt
     agent_checks.verify_owner.canon = verify.canon
     agent_checks.verify_owner.item = verify.item
@@ -428,7 +452,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
             if not ok:
                 return 1
             skipped = {"quote": skip, "typed": verify.typed, "ids": (verify.prompt, verify.canon, verify.item),
-                       "question": skip_question,
+                       "question": skip_question or verify.canon or None,
                        "relayed_from": skip_relayed or relayed, "relayed_by_leader": None if skip_relayed else leader,
                        "by_ceo": verify.by_ceo}
             import agent_owner_order as oo
