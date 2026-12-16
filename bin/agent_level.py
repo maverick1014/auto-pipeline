@@ -62,8 +62,79 @@ def ext_of(path):
     return os.path.splitext(path)[1].lower()
 
 
-def builtin_kind(path):
-    """(kind, label) of a built-in path, or None (package.json is judged apart)."""
+# docs-only-gate (owner 2026-12-16): the ONE list of paths whose change needs no test run. A change set is docs-only
+# when every changed path is a document or an agent file. agent_nightly (rerun_doc, --release-ok), agent_promote
+# and the gate (agent_checks) all read it here.
+DOC_EXT = (".md", ".markdown", ".rst", ".adoc")       # the re-run's documents; not .txt: requirements.txt, test data
+NOT_DOC_DIRS = ("tests", "test", "__tests__", "spec", "fixtures", "__fixtures__", "__snapshots__", "__mocks__",
+                "testdata", "test_data")
+DOCS_ONLY_EXT = (".md", ".markdown", ".rst", ".adoc")               # a text document by its extension (placement below)
+DOCS_ONLY_DIRS = ("docs", "guide", "requirements", "mock")         # first folders: only document, page and image files
+DOCS_DIR_EXT = (".md", ".markdown", ".rst", ".adoc", ".html", ".htm", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
+DOCS_ONLY_PREFIX = ("LICENSE", "LICENCE", "NOTICE")                # exact name, or with a document extension
+# folders that are behaviour, never docs: hooks and permissions, scripts, the plugin's rules, skills and agents
+NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "rules", "agents")
+# agent_repo.conf is docs-only unless the diff changes a key outside this list (a run, test or path key changes what runs)
+CONF_SAFE_KEYS = ("edge", "version")
+
+
+def conf_key_safe(key):
+    return key in CONF_SAFE_KEYS or key.startswith("weight.") or key.endswith(("_seconds", "_mb"))
+
+
+def is_docs_only_path(path):
+    """True when PATH is a document or an agent file (the docs-only list above): .md/.rst/.adoc at the top, in docs/
+    guide/ requirements/ mock/ (documents, pages, images only), or README / CHANGELOG anywhere; agent_*.txt|json and
+    agent_repo.conf at the top; LICENSE* and NOTICE* (no extension: top only); .gitignore. Never: .txt otherwise,
+    .claude/, hooks/, bin/, skills/, rules/, agents/, the rule files (PRINCIPLES.md, GLOSSARY.md, CLAUDE.md, AGENTS.md),
+    a .md inside a code folder (product text), code, dependency, build or config files."""
+    parts = [p for p in path.split("/") if p]
+    if not parts or parts[0] in NOT_DOCS_ONLY_DIRS or any(p in NOT_DOC_DIRS for p in parts[:-1]):
+        return False
+    name, ext, top = parts[-1], ext_of(parts[-1]), len(parts) == 1
+    if name in RULE_NAMES:
+        return False
+    if name == ".gitignore":
+        return True
+    if top and (name == "agent_repo.conf" or (name.startswith("agent_") and name.endswith((".txt", ".json")))):
+        return True
+    if name.upper().startswith(DOCS_ONLY_PREFIX) and (ext in (".md", ".markdown", ".txt", ".rst") or (ext == "" and top)):
+        return True
+    if parts[0] in DOCS_ONLY_DIRS and not top:
+        return ext in DOCS_DIR_EXT
+    # a text document: at the top, in a doc folder (above), or README / CHANGELOG anywhere; inside a code folder it is
+    # product text (a runtime prompt) and needs tests. .txt is never a document here (constraints.txt is a dependency list).
+    return ext in DOCS_ONLY_EXT and (top or os.path.splitext(name)[0].upper() in ("README", "CHANGELOG"))
+
+
+def docs_only(paths):
+    """True when PATHS is not empty and every path is docs-only."""
+    paths = list(paths)
+    return bool(paths) and all(is_docs_only_path(p) for p in paths)
+
+
+MIGRATION_NAME = re.compile(r"^(\d+([_.\-]|$)|V\d+(\.\d+)*__|R__|(Version|Migration)\d{8,})", re.IGNORECASE)
+# 0001_x, 20240101_x, 2024_01_01_x, 1700-x, V1__x, R__x (Flyway), Version20240101120000 (Doctrine), Migration2024... (MikroORM)
+
+
+def is_migration_file(path, dirs):
+    """True when a file under a migration folder looks like a real migration: .sql, a number or timestamp prefix
+    (Django, Laravel, Flyway, Knex, EF), a .rb in a migrate folder, or anything under <folder>/versions (Alembic).
+    Plain code of a folder that only has the name (src/migration/convert.ts) is not."""
+    name = os.path.basename(path)
+    low = [d.lower() for d in dirs]
+    if ext_of(name) == ".sql" or MIGRATION_NAME.match(name):
+        return True
+    if name == "migration_lock.toml" or name.endswith("ModelSnapshot.cs") or (name == "_journal.json" and low[-1:] == ["meta"]):
+        return True   # beside the migrations: Prisma lock, EF snapshot, Drizzle journal
+    if ext_of(name) == ".rb" and "migrate" in low:
+        return True
+    return any(low[i] in MIGRATION_DIRS and low[i + 1] == "versions" for i in range(len(low) - 1))
+
+
+def builtin_kind(path, not_db=()):
+    """(kind, label) of a built-in path, or None (package.json is judged apart).
+    not_db: globs (repo fact not_db_paths) of paths that are never a migration or a schema."""
     name = os.path.basename(path)
     if name in LOCK_NAMES or name.endswith(".lock"):
         return "deps", "lockfile"
@@ -75,7 +146,9 @@ def builtin_kind(path):
             or (name.endswith(".txt") and any(d.lower() == "requirements" for d in dirs))
             or path == "gradle/libs.versions.toml" or path.endswith("/gradle/libs.versions.toml")):
         return "deps", "dependency list"
-    if any(part.lower() in MIGRATION_DIRS for part in dirs):
+    if first_glob(not_db, path) is not None:
+        return None
+    if any(part.lower() in MIGRATION_DIRS for part in dirs) and is_migration_file(path, dirs):
         return "migration", "migration"
     if is_schema_name(name):
         return "schema", "schema"
@@ -1579,6 +1652,9 @@ class Repo(object):
         reg = first_glob(self.globs("registry_files"), path)
         if reg is not None and first_glob(self.globs("test_config"), path) is not None and kinds in ("code", "text", "style"):
             kinds, why = "code", "registry_files %s" % reg   # (only a test_config match becomes code; CI, DB and data stay)
+        nd = first_glob(self.globs("not_db_paths"), path)
+        if nd is not None and (is_schema_name(os.path.basename(path)) or any(d.lower() in MIGRATION_DIRS for d in path.split("/")[:-1])):
+            why = "not_db_paths %s" % nd   # said, so a wrong glob shows
         if first_glob(self.globs("core_paths"), path) is not None:
             kinds += "+core"
         return kinds, why
@@ -1589,7 +1665,7 @@ class Repo(object):
             if package_deps_changed(self.top, self.mb, path, status):
                 return "deps", "built-in: package.json deps"
         else:
-            built = builtin_kind(path)
+            built = builtin_kind(path, self.globs("not_db_paths"))
             if built and built[0] == "deps":
                 return "deps", "built-in: %s" % built[1]
         glob = first_glob(self.globs("test_config"), path)
@@ -1598,7 +1674,7 @@ class Repo(object):
             return "ci", "test_config %s" % glob
         if is_ci(path):
             return "ci", "built-in: ci"
-        built = builtin_kind(path)
+        built = builtin_kind(path, self.globs("not_db_paths"))
         if built and built[0] == "migration":
             kinds = ["migration"]
             if is_schema_name(name):
@@ -1624,6 +1700,8 @@ class Repo(object):
             return "rule", "rule file"
         if ext in TEXT_EXT:
             return "text", "text file"
+        if is_docs_only_path(path) and os.path.basename(path) != "agent_repo.conf":   # docs-only-gate: an agent file or an ignore list is text, not code
+            return "text", "docs-only path"
         if ext in STYLE_EXT:
             return "style", "style file"
         if ext in ASSET_EXT:
@@ -2382,6 +2460,7 @@ def delta_sign_hits(cwd, since, head="HEAD"):
     files = sorted(set(text_of(x) for x in proc.stdout.split(b"\0") if x))
     repo = Repo(top, since, conf)
     tests, datas, regs = repo.globs("test_config"), repo.globs("data_scripts"), repo.globs("registry_files")
+    not_db = repo.globs("not_db_paths")
 
     def writes_data(path):
         for ref in (since, head):
@@ -2394,7 +2473,7 @@ def delta_sign_hits(cwd, since, head="HEAD"):
     hit = {"DB CHECK": [], "DATA CHECK": [], "MODULE TESTS": []}
     for path in files:
         name, ext = os.path.basename(path), ext_of(path)
-        built = builtin_kind(path)
+        built = builtin_kind(path, not_db)
         if name == "package.json" or (built and built[0] in ("deps", "migration", "schema")):
             hit["MODULE TESTS" if name == "package.json" or built[0] == "deps" else "DB CHECK"].append(path)
         elif (first_glob(tests, path) is not None and first_glob(regs, path) is None) or is_ci(path):
@@ -2677,5 +2756,42 @@ def main():
         return 2
 
 
+def conf_diff_safe(top, rng):
+    """True when the diff RNG (a git range) changes agent_repo.conf only on keys of CONF_SAFE_KEYS (or comments)."""
+    try:
+        res = subprocess.run(["git", "-C", top, "diff", "--no-renames", "-U0", rng, "--", "agent_repo.conf"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if res.returncode != 0:
+        return False
+    for line in res.stdout.splitlines():
+        if line[:1] not in "+-" or line.startswith(("+++", "---")):
+            continue
+        body = line[1:].strip()
+        if not body or body.startswith("#"):
+            continue
+        if "=" not in body or not conf_key_safe(body.split("=", 1)[0].strip()):
+            return False
+    return True
+
+
+def diff_docs_only(top, rng):
+    """True when the git range RNG (A..B or A...B) changes only docs-only paths (renames count both paths) and, when
+    agent_repo.conf is among them, only its safe keys."""
+    try:
+        res = subprocess.run(["git", "-C", top, "diff", "--no-renames", "--name-only", "-z", rng],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    names = [n for n in res.stdout.split("\0") if n]
+    if res.returncode != 0 or not docs_only(names):
+        return False
+    return "agent_repo.conf" not in names or conf_diff_safe(top, rng)
+
+
 if __name__ == "__main__":
     sys.exit(main())
+
