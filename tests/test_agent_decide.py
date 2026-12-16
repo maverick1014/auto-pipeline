@@ -312,15 +312,27 @@ class TestStopHookZh(TestStopHook):
 class ViaCeoMixin:
     """With a live CEO and a caller that is not the CEO, the owner's questions go through the CEO."""
 
-    def register_ceo(self):
+    def register_ceo(self, repo=None, session="ceo1"):
         home = self.repo.fake_home()
         os.makedirs(os.path.join(home, ".auto-pipeline"), exist_ok=True)
         pid = os.getpid()
         lstart = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
                                 env=dict(os.environ, LC_ALL="C", LC_TIME="C")).stdout.strip()
         with open(os.path.join(home, ".auto-pipeline", "ceo.json"), "w") as fh:
-            json.dump({"repo": "/x/niagawan-ceo", "session": "ceo1", "pid": pid, "pid_start": lstart}, fh)
+            json.dump({"repo": repo or self.repo.dir, "session": session, "pid": pid, "pid_start": lstart}, fh)
         return pid
+
+    def ceo_repo(self, conf=None):
+        """A separate git repo that holds the CEO's agent_repo.conf (conf text; a folder = an unreadable conf)."""
+        path = os.path.join(self.repo.base, "ceorepo")
+        subprocess.run(["git", "init", "-q", path], check=True, capture_output=True)
+        c = os.path.join(path, "agent_repo.conf")
+        if conf == "unreadable":
+            os.makedirs(c, exist_ok=True)
+        elif conf is not None:
+            with open(c, "w") as fh:
+                fh.write(conf)
+        return path
 
     def as_repo(self):
         self.env = dict(self.env, CLAUDE_PID="777777")
@@ -335,8 +347,9 @@ class TestViaCeo(ViaCeoMixin, DecideCase):
         self.register_ceo()
         out = self.af("ask", QA, "--rec", "ok").stdout.splitlines()
         self.assertEqual(out[0], "1")
-        self.assertEqual(out[1], "ASK VIA CEO: send to niagawan-ceo CEO: [%s] Q1 %s (Recommended: ok)"
-                         % (os.path.basename(self.repo.dir), QA))
+        self.assertEqual(out[1], "ASK VIA CEO: send to %s Manager (session ceo1; agent-ceo.sh show): [%s] Q1 %s (Recommended: ok)"
+                         % (os.path.basename(self.repo.dir), os.path.basename(self.repo.dir), QA))
+        self.assertIn("| via ceo1", open(self.repo.path(".git", "agent_ask.txt")).read())
         self.assertEqual(self.af("ask", QB, "--rec", "ok").stdout.splitlines()[0], "2")
         self.assertIn("Q1 | open", open(self.repo.path(".git", "agent_ask.txt")).read())
 
@@ -356,6 +369,77 @@ class TestViaCeo(ViaCeoMixin, DecideCase):
         with open(path, "w") as fh:
             json.dump(data, fh)
         self.assertEqual(self.af("ask", QB, "--rec", "ok").stdout.strip(), "2")
+
+    def test_the_name_is_the_main_worktree_folder_even_from_a_worktree_registry(self):
+        self.as_repo()
+        wt = os.path.join(self.repo.base, "ceo-wt")
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "ceo-b", wt], check=True,
+                       capture_output=True)
+        self.register_ceo(repo=wt)
+        line = self.af("ask", QA, "--rec", "ok").stdout.splitlines()[1]
+        self.assertTrue(line.startswith("ASK VIA CEO: send to %s Manager (session ceo1; agent-ceo.sh show): "
+                                        % os.path.basename(self.repo.dir)), line)
+
+    def test_a_question_filed_before_the_ceo_was_registered_is_resent_not_hidden(self):
+        self.as_repo()
+        self.ask(QA)                                   # no CEO yet
+        self.register_ceo()
+        out = self.decide()
+        self.assertEqual(out[0], HEAD[self.lang])
+        self.assertEqual(len(out), 2)
+        self.assertTrue(out[1].startswith("ASK VIA CEO: send to "), out)
+        self.assertIn("Q1 %s" % QA, out[1])
+        self.assertEqual(self.decide(), [HEAD[self.lang], "(asked via CEO: Q1)"])   # now sent
+
+    def test_a_question_sent_to_another_ceo_is_resent(self):
+        self.as_repo()
+        self.register_ceo(session="ceoA")
+        self.ask(QA)
+        self.assertEqual(self.decide(), [HEAD[self.lang], "(asked via CEO: Q1)"])
+        self.register_ceo(session="ceoB")              # CEO A is gone, B is live
+        out = self.decide()
+        self.assertEqual(len(out), 2)
+        self.assertIn("(session ceoB;", out[1])
+        self.assertIn("| via ceoB", open(self.repo.path(".git", "agent_ask.txt")).read())
+
+    def scoped(self, conf):
+        self.as_repo()
+        self.register_ceo(repo=self.ceo_repo(conf))
+        return self.af("ask", QA, "--rec", "ok").stdout.splitlines()
+
+    def test_a_listed_repo_with_a_live_ceo_forwards(self):
+        out = self.scoped("ceo_repos=/nowhere/else,%s\n" % self.repo.dir)
+        self.assertEqual(len(out), 2)
+        self.assertTrue(out[1].startswith("ASK VIA CEO: send to ceorepo Manager (session ceo1;"), out)
+
+    def test_an_unlisted_repo_with_a_live_ceo_asks_the_human(self):
+        self.assertEqual(self.scoped("ceo_repos=/nowhere/else\n"), ["1"])
+        self.assertIn(QA, "\n".join(self.decide()))
+        self.assertNotIn("asked via CEO", "\n".join(self.decide()))
+
+    def test_a_worktree_of_a_listed_repo_counts_as_that_repo(self):
+        wt = os.path.join(self.repo.base, "listed-wt")
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "lst-b", wt], check=True,
+                       capture_output=True)
+        out = self.scoped("ceo_repos=%s\n" % wt)          # the list names a worktree of this repo
+        self.assertEqual(len(out), 2, out)
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_decide
+        old = os.environ.get("AGENT_ASK_ROOT")
+        os.environ["AGENT_ASK_ROOT"] = wt                   # and the caller side: it runs from the worktree
+        try:
+            conf = os.path.join(self.repo.base, "ceorepo", "agent_repo.conf")
+            with open(conf, "w") as fh:
+                fh.write("ceo_repos=%s\n" % self.repo.dir)
+            self.assertTrue(agent_decide.in_scope({"repo": os.path.join(self.repo.base, "ceorepo")}))
+        finally:
+            if old is None:
+                os.environ.pop("AGENT_ASK_ROOT", None)
+            else:
+                os.environ["AGENT_ASK_ROOT"] = old
+
+    def test_an_unreadable_conf_asks_the_human(self):
+        self.assertEqual(self.scoped("unreadable"), ["1"])
 
     def test_no_ceo_is_today_s_behaviour(self):
         self.as_repo()
@@ -407,6 +491,41 @@ class TestViaCeoHook(ViaCeoMixin, HookCase):
         self.ask(QA)
         self.ask(QB)
         self.assertBlocked(self.stop(self.reply("(asked via CEO: Q1)")), "open question 2 is missing")
+
+
+    def two_sent(self):
+        self.register_ceo()
+        self.as_repo()
+        self.ask(QA)
+        self.ask(QB)
+        return self.reply("(asked via CEO: Q1, Q2)")
+
+    def test_the_form_for_an_unlisted_repo_is_blocked(self):
+        text = self.two_sent()
+        self.register_ceo(repo=self.ceo_repo("ceo_repos=/nowhere/else\n"))
+        self.assertBlocked(self.stop(text), "open question 1 is missing")
+
+    def test_the_form_with_no_ceo_is_blocked(self):
+        text = self.two_sent()
+        os.remove(os.path.join(self.repo.fake_home(), ".auto-pipeline", "ceo.json"))
+        self.assertBlocked(self.stop(text), "open question 1 is missing")
+
+    def test_the_form_with_a_dead_ceo_is_blocked(self):
+        text = self.two_sent()
+        path = os.path.join(self.repo.fake_home(), ".auto-pipeline", "ceo.json")
+        data = json.load(open(path))
+        data["pid_start"] = "Mon Jan  1 00:00:00 2001"
+        json.dump(data, open(path, "w"))
+        self.assertBlocked(self.stop(text), "open question 1 is missing")
+
+    def test_the_form_in_the_ceo_s_own_session_is_blocked(self):
+        text = self.two_sent()
+        self.assertBlocked(self.stop(text, sid="ceo1"), "open question 1 is missing")
+
+    def test_the_form_for_a_question_sent_to_another_ceo_is_blocked(self):
+        text = self.two_sent()
+        self.register_ceo(session="ceoB")
+        self.assertBlocked(self.stop(text), "open question 1 is missing")
 
 
 class TestViaCeoHookZh(TestViaCeoHook):

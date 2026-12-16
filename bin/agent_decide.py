@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 from contextlib import contextmanager
 
@@ -56,8 +57,10 @@ def read_store(path):
         if not m:
             continue
         f = line.split(" | ")
+        via = [x[4:] for x in f[5:] if x.startswith("via ")]
         rows.append({"n": int(m.group(1)), "state": f[1], "q": f[3] if len(f) > 3 else "",
-                     "rec": f[4][4:] if len(f) > 4 and f[4].startswith("rec ") else ""})
+                     "rec": f[4][4:] if len(f) > 4 and f[4].startswith("rec ") else "",
+                     "via": via[0] if via else ""})
     return rows
 
 
@@ -108,13 +111,72 @@ def via_ceo():
         pid = reg.session_pid()
         if pid is not None and pid == data.get("pid"):
             return None
-        return data
+        return data if in_scope(data) else None
     except Exception:
         return None
 
 
+def main_folder(repo):
+    """The folder name of the main worktree of the project at repo (a worktree path gives its main checkout's name)."""
+    return os.path.basename(main_root(repo))
+
+
+def main_root(repo):
+    """The real path of the main worktree of the project at repo (a worktree path gives its main checkout)."""
+    repo = str(repo or "").rstrip("/")
+    try:
+        r = subprocess.run(["git", "-C", repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True, timeout=10)
+        common = r.stdout.strip()
+        if r.returncode == 0 and common:
+            common = common.rstrip("/")
+            top = os.path.dirname(common) if os.path.basename(common) == ".git" else common
+            return os.path.realpath(top)
+    except Exception:
+        pass
+    return os.path.realpath(repo)
+
+
+def in_scope(ceo):
+    """True when this repo (AGENT_ASK_ROOT, by its main worktree) is in the CEO's scope: the ceo_repos= fact of the CEO
+    repo's agent_repo.conf (a worktree of a listed repo counts as that repo); absent or empty = agent_ceo.py's own
+    fallback (the CEO repo and the list `agent-file.sh repos` prints). An unreadable conf or any doubt: False (the human)."""
+    me = os.environ.get("AGENT_ASK_ROOT", "").strip()
+    if not me:
+        return False
+    try:
+        ceo_main = main_root(ceo.get("repo"))
+        conf = os.path.join(ceo_main, "agent_repo.conf")
+        if os.path.exists(conf):
+            with open(conf, "r", encoding="utf-8") as fh:
+                fh.read()
+        import agent_ceo
+        listed = [main_root(path) for _name, path, exists in agent_ceo.repo_paths(ceo_main) if exists]
+        return main_root(me) in listed
+    except Exception:
+        return False
+
+
 def ceo_name(data):
-    return data.get("name") or ("%s CEO" % (os.path.basename(str(data.get("repo", "")).rstrip("/")) or "the"))
+    """The CEO chat's name as agent-name.sh gives it: "<main worktree folder> Manager"."""
+    return "%s Manager" % (main_folder(data.get("repo")) or "the")
+
+
+def fwd_line(ceo, n, q, rec):
+    return ("ASK VIA CEO: send to %s (session %s; agent-ceo.sh show): [%s] Q%s %s (Recommended: %s)"
+            % (ceo_name(ceo), ceo.get("session"), os.environ.get("AGENT_ASK_REPO") or "repo", n, q.strip(), rec.strip()))
+
+
+def mark_via(path, nums, sid):
+    """Record on the open lines nums which CEO session each was sent to (" | via <session>")."""
+    with locked(path):
+        lines = raw_lines(path)
+        for i, line in enumerate(lines):
+            m = LINE.match(line)
+            if m and int(m.group(1)) in nums and m.group(2) == "open":
+                f = [x for x in line.split(" | ") if not x.startswith("via ")]
+                lines[i] = " | ".join(f + ["via %s" % sid])
+        write_atomic(path, lines)
 
 
 def open_rows(path):
@@ -140,7 +202,16 @@ def render(path, lang):
     if not rows:
         out.append(NONE[lang])
     elif via_ceo():
-        out.append("(asked via CEO: %s)" % ", ".join("Q%d" % r["n"] for r in rows))
+        ceo = via_ceo()
+        sid = ceo.get("session")
+        sent = [r for r in rows if r["via"] == sid]
+        resend = [r for r in rows if r["via"] != sid]
+        if sent:
+            out.append("(asked via CEO: %s)" % ", ".join("Q%d" % r["n"] for r in sent))
+        for r in resend:        # never shown to nobody: sent to no CEO, or to another one: send it to this one now
+            out.append(fwd_line(ceo, r["n"], r["q"], r["rec"]))
+        if resend:
+            mark_via(path, set(r["n"] for r in resend), sid)
         return "\n".join(out)
     for r in rows:
         out.append("%d. %s (%s: %s)" % (r["n"], r["q"], REC[lang], r["rec"]) if r["rec"] else "%d. %s" % (r["n"], r["q"]))
@@ -231,7 +302,7 @@ def norm(text):
     return re.sub(r"[\s\W_]+", "", text.lower())
 
 
-def flags(rows, lang, reply):
+def flags(rows, lang, reply, via_sid=None):
     sec = decide_section(reply)
     if sec is None:
         lines = reply.split("\n")
@@ -250,9 +321,10 @@ def flags(rows, lang, reply):
         m = ITEM.match(line)
         if m:
             shown.setdefault(int(m.group(1)), []).append(norm(line))
-        for v in VIA.finditer(line):       # "(asked via CEO: Q1, Q3)": those open questions went to the CEO
+        for v in VIA.finditer(line):       # "(asked via CEO: Q1, Q3)": counts only for questions sent to the live CEO
             for num in re.findall(r"Q?(\d+)", v.group(1)):
-                shown.setdefault(int(num), []).append("askedviaceo")
+                if via_sid and any(r["n"] == int(num) and r["via"] == via_sid for r in rows):
+                    shown.setdefault(int(num), []).append("askedviaceo")
     by_n = dict((r["n"], r) for r in rows)
     for n in sorted(shown):
         if n not in by_n:
@@ -274,20 +346,22 @@ def hook(path, lang, role, seen_path, payload):
     rows = open_rows(path)
     if not rows:
         return ""
+    session = payload.get("session_id")
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_ceo_registry
+        reg = agent_ceo_registry.live_ceo()
+    except Exception:
+        reg = None
     if role != "main":
-        session = payload.get("session_id")
-        try:
-            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-            import agent_ceo_registry
-            reg = agent_ceo_registry.live_ceo()
-        except Exception:
-            reg = None
         if not reg or not session or reg.get("session") != session:
             return ""
+    # the "(asked via CEO: ...)" form counts only for a live CEO and a session that is not the CEO's own
+    via_sid = reg.get("session") if reg and session and reg.get("session") != session and in_scope(reg) else None
     reply = last_reply(payload)
     if not reply:
         return ""
-    found = flags(rows, lang, reply)
+    found = flags(rows, lang, reply, via_sid)
     if not found:
         return ""
     mark = hashlib.sha1(reply.encode("utf-8", "replace")).hexdigest()[:16]
@@ -315,8 +389,8 @@ def main(argv):
             print(res)
             ceo = via_ceo()
             if ceo:
-                print("ASK VIA CEO: send to %s: [%s] Q%s %s (Recommended: %s)"
-                      % (ceo_name(ceo), os.environ.get("AGENT_ASK_REPO") or "repo", res.split()[0], args[0].strip(), args[1].strip()))
+                print(fwd_line(ceo, res.split()[0], args[0], args[1]))
+                mark_via(store, {int(res.split()[0])}, ceo.get("session"))
         elif cmd == "decide" and not args:
             print(render(store, lang))
         elif cmd == "answer" and len(args) in (2, 3) and (len(args) == 2 or args[2] == "--via-ceo"):

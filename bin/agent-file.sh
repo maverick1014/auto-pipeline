@@ -1743,10 +1743,10 @@ decide_run() {
         esac
       done
       [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" --rec \"<short reply>\""
-      AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" || exit 1;;
+      AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" || exit 1;;
     decide)
       [ $# -eq 0 ] || refuse "decide: takes nothing after it"
-      python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" decide || exit 1;;
+      AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" decide || exit 1;;
     *)
       if [ "$sub" = answer ] && [ $# -eq 3 ]; then   # answer <n> "<words>" --via-ceo (flag anywhere)
         local a via="" rest=()
