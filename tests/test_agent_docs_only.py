@@ -75,10 +75,18 @@ class TestDiffs(tn.NetCase):
 
     def test_conf_unsafe_keys_are_not_docs_only(self):
         for key in ("production_branch", "ceo_repos", "approval_x", "leader_x", "my_skip_x", "core_paths", "api_paths",
-                    "test_run_remote", "full_run_where"):
+                    "test_run_remote", "full_run_where", "sync_union", "scan_marks", "protect_branches", "deploy_branch",
+                    "related_not_run", "ui_standard"):
             self.assertFalse(agent_level.conf_key_safe(key), key)
-        for key in ("full_cmd", "related_cmd", "nightly_auto", "edge", "build_seconds", "weight.x", "group.x"):
+        for key in ("full_cmd", "related_cmd", "rerun_cmd", "full_setup_cmd", "nightly_auto", "edge", "build_seconds", "weight.x", "group.x"):
             self.assertTrue(agent_level.conf_key_safe(key), key)
+
+    def test_conf_run_key_change_is_noted(self):
+        self.commit({"agent_repo.conf": "version=1\nfull_cmd=old run\n"})
+        self.git("push", "-q", "origin", "main")
+        self.commit({"agent_repo.conf": "version=1\nfull_cmd=new run\ngroup.m=t\nnightly_auto=off\n"})
+        self.assertEqual(agent_level.conf_run_key_notes(self.repo.dir, "origin/main...HEAD"),
+                         ["NOTE: run key full_cmd changed: old run -> new run", "NOTE: run key group.m changed: (none) -> t"])
 
     def test_conf_comment_only_is_docs_only(self):
         self.assertTrue(self.conf_with("# just a note\n"))
@@ -178,6 +186,10 @@ class TestPromoteDocsOnly(tp.PromoteCase):
     def test_task_of_the_80ad8225_conf_diff_merges_with_no_test_block(self):
         b = self.branch({"agent_repo.conf": "version=1\n" + self.POSPRO})
         self.ready("feat-d", b)
+        wt = os.path.join(self.repo.base, "gate-wt")
+        self.git("worktree", "add", "-q", "--detach", wt, "origin/" + b)
+        g = self.af("checks", "gate", "feat-d", "--dir", wt, "--base", "origin/main")
+        self.assertIn("NOTE: run key full_cmd changed: (none) -> cd app && FULL_SUITE=1 flutter test -j 4", g.stdout)
         r = self.pr("--task", "feat-d", "--branch", b)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -187,6 +199,7 @@ class TestPromoteDocsOnly(tp.PromoteCase):
         r = self.promote()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("docs-only change (no full run needed)", r.stdout)
+        self.assertIn("NOTE: run key full_cmd changed: (none) -> cd app && FULL_SUITE=1 flutter test -j 4", r.stdout)
         self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
 
     def test_publish_of_an_all_skip_ok_conf_diff_still_needs_a_nightly(self):

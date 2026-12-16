@@ -79,7 +79,8 @@ NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "ru
 # with a CONF_UNSAFE_PREFIX. Run commands (full_cmd, related_cmd, build_cmd), nightly_auto, edge, display and time keys are safe.
 CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "core_paths", "level3_paths", "level4_paths",
                     "guard_tests", "api_paths", "ui_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
-                    "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos")
+                    "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos",
+                    "sync_union", "scan_marks", "protect_branches", "deploy_branch", "related_not_run", "ui_standard")
 CONF_UNSAFE_PARTS = ("skip",)
 CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader")
 
@@ -2761,6 +2762,36 @@ def main():
     except Stop as err:
         sys.stderr.write("agent-level: %s\n" % str(err).replace("\n", " "))
         return 2
+
+
+CONF_RUN_KEYS = ("full_cmd", "related_cmd", "rerun_cmd", "full_setup_cmd", "build_cmd")
+
+
+def conf_run_key_notes(top, rng):
+    """One line per run key (CONF_RUN_KEYS, group.*) that the diff RNG changes in agent_repo.conf: nothing runs for a
+    docs-only change, but the change is shown. Never raises."""
+    try:
+        res = subprocess.run(["git", "-C", top, "diff", "--no-renames", "-U0", rng, "--", "agent_repo.conf"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if res.returncode != 0:
+        return []
+    old, new, order = {}, {}, []
+    for line in res.stdout.splitlines():
+        if line[:1] not in "+-" or line.startswith(("+++", "---")):
+            continue
+        body = line[1:].strip()
+        if not body or body.startswith("#") or "=" not in body:
+            continue
+        key, value = (x.strip() for x in body.split("=", 1))
+        if not (key in CONF_RUN_KEYS or key.startswith("group.")):
+            continue
+        if key not in order:
+            order.append(key)
+        (old if line[0] == "-" else new)[key] = value
+    return ["NOTE: run key %s changed: %s -> %s" % (k, old.get(k, "(none)"), new.get(k, "(none)")) for k in order]
 
 
 def conf_diff_safe(top, rng):
