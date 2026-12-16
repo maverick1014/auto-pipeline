@@ -58,6 +58,7 @@ class TestDiffs(tn.NetCase):
 
     def conf_with(self, extra):
         base = self.git("show", "HEAD:agent_repo.conf") if self.git("ls-tree", "--name-only", "HEAD", "agent_repo.conf") else ""
+        base += "" if base.endswith("\n") or not base else "\n"
         self.commit({"agent_repo.conf": base + extra})
         return self.only()
 
@@ -181,6 +182,7 @@ class TestPromoteDocsOnly(tp.PromoteCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_publish_of_the_80ad8225_conf_diff_needs_no_nightly(self):
+        self.git("push", "-q", "origin", self.wb + ":main")          # production already has the code: only the conf differs
         self.commit_wb({"agent_repo.conf": "version=1\n" + self.POSPRO}, "full run command")     # no finished nightly
         r = self.promote()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -188,6 +190,7 @@ class TestPromoteDocsOnly(tp.PromoteCase):
         self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
 
     def test_publish_of_an_all_skip_ok_conf_diff_still_needs_a_nightly(self):
+        self.git("push", "-q", "origin", self.wb + ":main")
         self.commit_wb({"agent_repo.conf": "version=1\nall_skip_ok = tests/test_a.py: slow\n"}, "skip")
         r = self.promote()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
