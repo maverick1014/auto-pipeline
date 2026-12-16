@@ -2,7 +2,7 @@
 # =============================================================================
 # store-ios-upload.sh — deliver an App Store IPA to App Store Connect through the
 # Transporter app, with no new credentials. The general form of a script proven
-# on one app. Run on the laptop that holds the signing account.
+# on one app. Run on any machine that passes --preflight.
 #
 # Every app value is a repo fact in agent_repo.conf (never in this file):
 #   store_app_dir        the Flutter app folder (default .), relative to the folder of agent_repo.conf
@@ -78,17 +78,37 @@ _ver=""; _bld=""
 trap '_rc=$?; hist_line "$_rc" "$_ver" "$_bld"' EXIT
 
 # ---- arguments --------------------------------------------------------------
-DRY=0; BUILD=0; IPA=""
+DRY=0; BUILD=0; PREFLIGHT=0; IPA=""
 case "${STORE_DRY_RUN:-0}" in 1) DRY=1 ;; esac
 for _a in "$@"; do
   case "$_a" in
     --dry-run) DRY=1 ;;
     --build)   BUILD=1 ;;
+    --preflight) PREFLIGHT=1 ;;
     -h|--help) sed -n '2,37p' "$0"; exit 0 ;;
     -*) die "unknown flag: $_a" ;;
     *) IPA="$_a" ;;
   esac
 done
+
+# ---- preflight: what this machine has, what it lacks (needs no repo facts) ----
+if [ "$PREFLIGHT" = "1" ]; then
+  _miss=""
+  _need () { command -v "$2" >/dev/null 2>&1 || _miss="$_miss; $1"; }
+  _need "Flutter SDK (flutter)" flutter
+  _need "Xcode (xcodebuild)" xcodebuild
+  _need "CocoaPods (pod)" pod
+  _need "orca CLI (orca computer)" orca
+  [ -d "/Applications/Transporter.app" ] || [ -d "$HOME/Applications/Transporter.app" ] || _miss="$_miss; Transporter app"
+  [ -d "/Applications/Google Chrome.app" ] || _miss="$_miss; Google Chrome"
+  if command -v orca >/dev/null 2>&1; then
+    orca computer permissions --json 2>/dev/null | grep -q '"status": *"granted"' \
+      || _miss="$_miss; Orca accessibility permission (orca computer permissions)"
+  fi
+  if [ -n "$_miss" ]; then { trap - EXIT; die "preflight: this machine lacks${_miss#;}"; }; fi
+  log "preflight ok: tools present. Not checkable here: Transporter signed in, Chrome signed in to App Store Connect (the upload stops if Transporter shows no Apple ID)"
+  trap - EXIT; exit 0
+fi
 
 CONF_DIR="$(cd "$(dirname "$CONF")" 2>/dev/null && pwd)" || CONF_DIR="$PWD"
 APPDIR_FACT="$(fact store_app_dir .)"
