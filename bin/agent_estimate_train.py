@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """agent_estimate_train.py: the estimator's daily training (agent-file.sh estimate-train).
 
-Once per calendar day and machine (a stamp file in the git common dir holds the date), from the first trigger
-after 00:00 (agent-start.sh, the housekeep pass of the watch). `todo add` and `todo done` never train.
+Once per calendar day and machine (a stamp file in the git common dir holds the date), only in the night window
+00:00-06:00 local time, from the first trigger inside it (agent-start.sh, the housekeep pass of the watch). Outside the
+window a trigger does nothing (a missed night is no training that day). `--force` ignores the window and the stamp.
+`todo add` and `todo done` never train.
 
     agent_estimate_train.py <git common dir> <project root> <today YYYY-MM-DD> [--force]
 
@@ -17,6 +19,7 @@ import os
 import signal
 import subprocess
 import sys
+import datetime
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +27,7 @@ STAMP = "agent_estimate_train.stamp"
 LOG = "agent_estimate.log"
 NEED_MB = 300
 LIMIT_S = 1200
+WINDOW_END_H = 6      # the night window is 00:00 to this hour, local time
 
 
 def say(gitdir, line):
@@ -33,6 +37,14 @@ def say(gitdir, line):
             fh.write("%s %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), line))
     except OSError:
         pass
+
+
+def hour_now():
+    """The local hour; AGENT_FAKE_NOW ("YYYY-MM-DD HH:MM") for tests."""
+    try:
+        return datetime.datetime.strptime(os.environ.get("AGENT_FAKE_NOW", "").strip(), "%Y-%m-%d %H:%M").hour
+    except ValueError:
+        return datetime.datetime.now().hour
 
 
 def stamped(gitdir):
@@ -90,6 +102,8 @@ def main(argv):
         return 2
     gitdir, root, today = argv[0], argv[1], argv[2]
     force = "--force" in argv[3:]
+    if not force and hour_now() >= WINDOW_END_H:
+        return 0                                         # outside 00:00-06:00: nothing, a missed night is no training
     if not force and stamped(gitdir) == today:
         return 0                                         # trained today on this machine: nothing
     ok, why = has_room()

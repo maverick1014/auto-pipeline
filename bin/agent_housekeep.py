@@ -608,6 +608,8 @@ class Housekeep(object):
         script = os.path.join(self.plugin, "bin", "agent-file.sh")
         if not self.apply or not os.path.isfile(script) or not os.path.isfile(os.path.join(self.root, "agent_estimate.txt")):
             return
+        if int(time.strftime("%H")) >= 6:               # the night window is 00:00-06:00 local time
+            return
         try:
             with open(os.path.join(self.gitdir, "agent_estimate_train.stamp")) as fh:
                 if fh.read().strip() == time.strftime("%Y-%m-%d"):

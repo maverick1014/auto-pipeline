@@ -6,7 +6,9 @@ same day is a no-op; no room means skipped with one logged line; the time limit 
 estimate uses the stored model.
 """
 
+import json
 import os
+import re
 import sys
 import time
 
@@ -17,6 +19,7 @@ if HERE not in sys.path:
 from test_agent_estimate import EstimateCase, steady, version, TRAIN_ENV, TODAY  # noqa: E402
 
 DAY1 = "2026-10-05 16:00"
+NIGHT = "2026-10-05 00:30"       # inside the 00:00-06:00 window
 
 
 class TrainCase(EstimateCase):
@@ -25,7 +28,7 @@ class TrainCase(EstimateCase):
         super().setUp()
         self.marker = os.path.join(self.repo.base, "trained.marker")
 
-    def train(self, now=DAY1, env=None, *args):
+    def train(self, now=NIGHT, env=None, *args):
         e = dict(TRAIN_ENV, AGENT_FAKE_NOW=now, AGENT_ESTIMATE_TRAIN_CMD='echo ran >> "%s"' % self.marker)
         e.update(env or {})
         return self.repo.run("agent-file.sh", "estimate-train", *args, env=e, timeout=60)
@@ -84,19 +87,50 @@ class TestOncePerDay(TrainCase):
         self.assertOk(self.train())
         self.assertEqual(self.runs(), 1)
         self.assertEqual(self.gitfile("agent_estimate_train.stamp").strip(), "2026-10-05")
-        self.assertOk(self.train(now="2026-10-05 23:59"))
+        self.assertOk(self.train(now="2026-10-05 05:59"))
         self.assertEqual(self.runs(), 1)
 
     def test_the_next_trigger_after_midnight_trains_once(self):
         self.assertOk(self.train())
-        self.assertOk(self.train(now="2026-10-07 09:30"))  # the laptop slept through two midnights: once, late
+        self.assertOk(self.train(now="2026-10-07 02:00"))  # a night missed: the next night trains once
         self.assertEqual(self.runs(), 2)
         self.assertEqual(self.gitfile("agent_estimate_train.stamp").strip(), "2026-10-07")
 
     def test_force_trains_again_today(self):
         self.assertOk(self.train())
-        self.assertOk(self.train(DAY1, None, "--force"))
+        self.assertOk(self.train(NIGHT, None, "--force"))
         self.assertEqual(self.runs(), 2)
+
+
+class TestNightWindow(TrainCase):
+
+    def test_a_trigger_at_0900_does_nothing(self):
+        out = self.assertOk(self.train(now="2026-10-05 09:00"))
+        self.assertEqual(self.runs(), 0)
+        self.assertEqual(out.strip(), "")
+        self.assertEqual(self.gitfile("agent_estimate_train.stamp"), "")
+        self.assertEqual(self.gitfile("agent_estimate.log"), "")
+
+    def test_the_window_ends_at_0600(self):
+        self.assertOk(self.train(now="2026-10-05 06:00"))
+        self.assertEqual(self.runs(), 0)
+        self.assertOk(self.train(now="2026-10-05 05:59"))
+        self.assertEqual(self.runs(), 1)
+
+    def test_a_trigger_at_0030_trains_once(self):
+        self.assertOk(self.train(now="2026-10-05 00:30"))
+        self.assertOk(self.train(now="2026-10-05 00:31"))
+        self.assertEqual(self.runs(), 1)
+
+    def test_force_works_at_any_hour(self):
+        self.assertOk(self.train("2026-10-05 09:00", None, "--force"))
+        self.assertEqual(self.runs(), 1)
+
+    def test_no_room_in_the_window_keeps_the_day_open(self):
+        self.assertOk(self.train(now="2026-10-05 00:10", env={"AGENT_FAKE_RAM": "99"}))
+        self.assertEqual(self.runs(), 0)
+        self.assertOk(self.train(now="2026-10-05 03:00"))
+        self.assertEqual(self.runs(), 1)
 
 
 class TestNoRoom(TrainCase):
@@ -143,6 +177,59 @@ class TestEstimateReadsTheStoredModel(TrainCase):
         self.assertIn("(estimator v1, 40 past tasks)", out)
         self.assertEqual(self.model_text(), before)
         self.assertEqual(self.runs(), 0)
+
+    def forbid_backtest(self):
+        """The estimator, with its backtest replaced by a call that dies and leaves a mark."""
+        import shutil
+        src = os.path.join(self.repo.plugin_bin, "agent_estimate.py")
+        shutil.copy(src, os.path.join(self.repo.plugin_bin, "agent_estimate_real.py"))
+        mark = os.path.join(self.repo.base, "backtest.called")
+        self.repo.write_bin_script("agent_estimate.py", (
+            "import os, sys\n"
+            "sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))\n"
+            "import agent_estimate_real as m\n"
+            "def boom(*a, **k):\n"
+            "    open(%r, 'a').write('x')\n"
+            "    raise SystemExit('backtest called')\n"
+            "m.backtest = boom\n"
+            "sys.exit(m.main(sys.argv))\n") % mark)
+        return mark
+
+    def test_estimate_makes_no_backtest_call_and_reads_the_stored_numbers(self):
+        self.completed(steady(40))
+        self.model(checked=30, date=TODAY, versions=[version(k=3, text=0, type=0.5)])
+        stored = self.model_json()
+        stored["stats"] = {"rows": 30, "errors": {k: {"n": 30, "median": 0.0, "p85": 0.5}
+                                                  for k in ("rubric", "est", "fit", "repo", "blend")},
+                           "fit_guess": None, "fit_plain": None, "fit_span": None}
+        self.write("agent_estimate.txt", json.dumps(stored))
+        mark = self.forbid_backtest()
+        out = self.assertOk(self.repo.run("agent-file.sh", *self.ARGS, env={"AGENT_FAKE_NOW": DAY1}))
+        self.assertFalse(os.path.exists(mark), "estimate called the backtest")
+        m = re.search(r"estimate: (\d+)m work", out)
+        p = re.search(r"p50 (\d+)m, p85 (\d+)m \(30 past errors\)", out)
+        self.assertIsNotNone(p, out)
+        self.assertEqual(int(p.group(1)), int(m.group(1)))                      # median error 0
+        self.assertEqual(int(p.group(2)), int(round(int(m.group(1)) * 1.6487)))  # exp(0.5)
+
+    def test_a_model_with_no_stored_numbers_makes_no_backtest_either(self):
+        self.completed(steady(40))
+        self.model(checked=30, date=TODAY, versions=[version(k=3, text=0, type=0.5)])
+        mark = self.forbid_backtest()
+        out = self.assertOk(self.repo.run("agent-file.sh", *self.ARGS, env={"AGENT_FAKE_NOW": DAY1}))
+        self.assertFalse(os.path.exists(mark))
+        self.assertIn("(0 past errors)", out)
+
+    def test_the_training_stores_the_numbers(self):
+        self.completed(steady(40))
+        self.model(checked=40, date=TODAY, versions=[version(k=3, text=0, type=0.5)])
+        out = self.assertOk(self.repo.run("agent-file.sh", "estimate-train", "--force",
+                                          env=dict(TRAIN_ENV, AGENT_FAKE_NOW=NIGHT)))
+        stats = self.model_json()["stats"]
+        self.assertEqual(set(stats["errors"]), {"rubric", "est", "fit", "repo", "blend"})
+        self.assertEqual(stats["errors"]["est"]["n"], 30)
+        out = self.assertOk(self.repo.run("agent-file.sh", *self.ARGS, env={"AGENT_FAKE_NOW": DAY1}))
+        self.assertIn("(30 past errors)", out)
 
     def test_no_stored_model_falls_back_to_the_rubric(self):
         self.completed(steady(40))

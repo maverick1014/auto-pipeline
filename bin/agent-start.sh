@@ -1320,13 +1320,13 @@ print(w[1] if w else 0)' "$PLUGIN_ROOT/bin" 2>/dev/null </dev/null) || nl_mb=0
   fi
 fi
 
-# estimate-runner-cheap: the daily training of the estimator. The first start after 00:00 of a day starts it once,
-# detached and silent (agent_estimate_train.py: stamp per machine, room check, nice 19, 20 min limit). The stamp is read here
+# estimate-runner-cheap: the daily training of the estimator. The first start between 00:00 and 06:00 of a day starts it once,
+# detached and silent; outside that window nothing starts (agent_estimate_train.py: stamp per machine, room check, nice 19, 20 min limit). The stamp is read here
 # first, so a later start of the same day costs nothing. todo add and todo done never train.
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; } && [ -x "$PLUGIN_ROOT/bin/agent-file.sh" ] && [ -f "$PROJECT_ROOT/agent_estimate.txt" ] && [ -d "$PROJECT_ROOT/.git" ]; then
-  et_today=$(date +%F); et_stamp=
+  et_today=$(date +%F); et_stamp=; et_hour=$(date +%H)
   [ -f "$PROJECT_ROOT/.git/agent_estimate_train.stamp" ] && et_stamp=$(<"$PROJECT_ROOT/.git/agent_estimate_train.stamp") 2>/dev/null
-  if [ "$et_stamp" != "$et_today" ]; then
+  if [ "$et_stamp" != "$et_today" ] && [ "$((10#$et_hour))" -lt 6 ]; then
     ( cd "$PROJECT_ROOT" 2>/dev/null && nohup "$PLUGIN_ROOT/bin/agent-file.sh" estimate-train >/dev/null 2>&1 </dev/null & ) >/dev/null 2>&1 || true
   fi
 fi

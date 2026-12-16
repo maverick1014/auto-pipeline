@@ -724,6 +724,8 @@ def save_model(path, data):
            "versions": data["versions"], "checks": data["checks"]}
     if isinstance(data.get("measures"), list):
         out["measures"] = data["measures"]
+    if isinstance(data.get("stats"), dict):
+        out["stats"] = data["stats"]
     if data.get("checked_date"):
         out["checked_date"] = data["checked_date"]
     tmp = "%s.%d.tmp" % (path, os.getpid())
@@ -734,6 +736,47 @@ def save_model(path, data):
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
+
+
+STAT_KEYS = ("rubric", "est", "fit", "repo", "blend")
+
+
+def stats_of(bt):
+    """What `estimate` needs from the backtest, stored in the model file at training time (estimate-runner-cheap):
+    per method the count, median and 85th percentile of ln(work / estimate); the two fits; the fit's range ratios."""
+    rows = bt["rows"] if bt else []
+    errors = {}
+    for key in STAT_KEYS:
+        qs = sorted(math.log(max(r["task"]["work"], 1) / float(max(r[key][0], 1))) for r in rows)
+        errors[key] = {"n": len(qs), "median": statistics.median(qs) if qs else 0.0,
+                       "p85": percentile(qs, 0.85) if qs else 0.0}
+    guess = fit_log([(r["est"][0], r["guess"], r["task"]["work"]) for r in rows if r["guess"] is not None])
+    plain = fit_log([(r["est"][0], r["task"]["work"]) for r in rows], guess=False)
+    ratios = sorted(r["task"]["work"] / float(r["fit"][0]) for r in rows)
+    return {"rows": len(rows), "errors": errors,
+            "fit_guess": list(guess) if guess else None, "fit_plain": list(plain) if plain else None,
+            "fit_span": [percentile(ratios, 0.2), percentile(ratios, 0.8)] if ratios else None}
+
+
+def read_stats(data):
+    """The stored stats of a model file, or None when absent or unreadable."""
+    st = data.get("stats")
+    try:
+        errs = st["errors"]
+        for key in STAT_KEYS:
+            e = errs[key]
+            if not (isinstance(e["n"], int) and is_num(e["median"]) and is_num(e["p85"])):
+                return None
+        for k, n in (("fit_guess", 3), ("fit_plain", 2)):
+            v = st.get(k)
+            if v is not None and not (isinstance(v, list) and len(v) == n and all(is_num(x) for x in v)):
+                return None
+        sp = st.get("fit_span")
+        if sp is not None and not (isinstance(sp, list) and len(sp) == 2 and all(is_num(x) for x in sp)):
+            return None
+        return st
+    except Exception:
+        return None
 
 
 def day(text):
@@ -792,8 +835,8 @@ def cmd_estimate(tasks, model_path, args):
         ver = model[1]
         label, method, setting = "v%d" % ver["version"], ver["method"], setting_of(ver)
 
-    bt = backtest(tasks, env_int("AGENT_ESTIMATE_BIAS_MIN", BIAS_MIN, 1, 1000))
-    rows = bt["rows"] if bt else []
+    # estimate-runner-cheap: no backtest here; the numbers it needs were stored in the model file at training time
+    stats = read_stats(model[0]) if model is not None else None
     ctx = Ctx(tasks, target)
     near = ctx.rank(target, setting[1], setting[2])
     mid, lo, hi = rubric(target)
@@ -805,24 +848,22 @@ def cmd_estimate(tasks, model_path, args):
         key = "est"
         if method == "fit":
             knn = mid
-            if guess is not None:
-                triples = [(r["est"][0], r["guess"], r["task"]["work"]) for r in rows if r["guess"] is not None]
-                coef = fit_log(triples)
-                if coef is not None:
+            coef = None
+            if stats is not None:
+                if guess is not None and stats["fit_guess"]:
+                    coef = tuple(stats["fit_guess"])
                     mid = fit_estimate(coef, knn, guess)
                     why = "fit: estimator %dm, guess %dm, a %.2f b %.2f c %.2f, %d rows" % (
-                        knn, guess, coef[0], coef[1], coef[2], len(triples))
-            else:
-                pairs = [(r["est"][0], r["task"]["work"]) for r in rows]
-                coef = fit_log(pairs, guess=False)
-                if coef is not None:
+                        knn, guess, coef[0], coef[1], coef[2], stats["rows"])
+                elif guess is None and stats["fit_plain"]:
+                    coef = tuple(stats["fit_plain"])
                     mid = fit_estimate(coef, knn)
-                    why = "fit: estimator %dm, a %.2f b %.2f, %d rows" % (knn, coef[0], coef[1], len(pairs))
-            if coef is not None:
-                lo, hi = span_of(sorted(r["task"]["work"] / float(r["fit"][0]) for r in rows), mid)
+                    why = "fit: estimator %dm, a %.2f b %.2f, %d rows" % (knn, coef[0], coef[1], stats["rows"])
+            if coef is not None and stats["fit_span"]:
+                lo, hi = span_of(list(stats["fit_span"]), mid)
                 key = "fit"
             else:
-                method = "blend"                 # fewer than 30 rows: the blend, or the estimator
+                method = "blend"                 # nothing stored, or fewer than 30 rows: the blend, or the estimator
         if method == "blend" and guess is not None:
             repo = os.environ.get("AGENT_ESTIMATE_REPO") or os.path.basename(os.getcwd())
             w = float(ver["weight"])
@@ -842,13 +883,13 @@ def cmd_estimate(tasks, model_path, args):
         print(why)
     elif guess is not None:
         print("guess: %dm, not used: %s is %s" % (guess, label, method))
-    qs = sorted(math.log(max(r["task"]["work"], 1) / float(max(r[key][0], 1))) for r in rows)
-    if len(qs) >= MIN_BEFORE:
-        p50 = max(1, half_up(mid * math.exp(statistics.median(qs))))
-        p85 = max(p50, half_up(mid * math.exp(percentile(qs, 0.85))))
+    st = stats["errors"][key] if stats is not None else {"n": 0}
+    if st["n"] >= MIN_BEFORE:
+        p50 = max(1, half_up(mid * math.exp(st["median"])))
+        p85 = max(p50, half_up(mid * math.exp(st["p85"])))
     else:
         p50, p85 = mid, hi
-    print("p50 %dm, p85 %dm (%d past errors)" % (p50, p85, len(qs)))
+    print("p50 %dm, p85 %dm (%d past errors)" % (p50, p85, st["n"]))
     for t in near[:3]:
         print("like %s: %dm work (%s, %s, mock %s, %s)" % (t["name"], t["work"], t["type"], t["lane"], t["mock"], t["date"]))
     return 0
@@ -907,6 +948,7 @@ def cmd_measure(tasks, model_path, today):
     if bt is None or not bt["rows"]:
         return 0
     data.setdefault("measures", []).append(measure_entry(tasks, bt, today))
+    data["stats"] = stats_of(bt)
     save_model(model_path, data)
     return 0
 
@@ -963,7 +1005,7 @@ def cmd_retrain(tasks, model_path, today, args):
 
     if model is None:
         save_model(model_path, {"current": 1, "checked_tasks": n, "checked_date": today,
-                                "versions": [new], "checks": []})
+                                "versions": [new], "checks": [], "stats": stats_of(bt)})
         if method == "estimator":
             detail = "k %s, text %s, type %s; error %.1fm against the rubric's %.1fm on %d tasks" % (
                 setting[0], setting[1], setting[2], est_err, rub_err, bt["tested"])
@@ -1037,6 +1079,7 @@ def cmd_retrain(tasks, model_path, today, args):
     data["checked_date"] = today
     data["checks"].append({"date": today, "tasks": n, "new": len(positions), "current": cur["version"],
                            "current_error": cur_err, "new_error": new_err, "kept": kept, "basis": basis})
+    data["stats"] = stats_of(bt)
     save_model(model_path, data)
     print("estimate retrain: kept v%d (%s)" % (kept, text))
     if keep_new:

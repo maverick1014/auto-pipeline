@@ -19,6 +19,6 @@ W11. Time
 - Before a new estimate: `bin/agent-file.sh time`, then `bin/agent-file.sh estimate` (dispatch skill)
 - A time question from the human → a duration AND a clock time, and when he is needed next: `bin/agent-file.sh eta`; it prints the board's Done by numbers (p50 and p85)
 - The estimator trains its first version at 30 clean tasks, then retrains after every 10 new finished tasks
-- The model trains once a day at 00:00 on each machine, at nice 19, skipped with no room; `todo add` and `todo done` only append the record
+- The model trains once a day on each machine in the 00:00-06:00 window, at nice 19, skipped with no room; `todo add` and `todo done` only append the record
 - A worse model is never kept
 - Each `todo done` adds a measures entry
