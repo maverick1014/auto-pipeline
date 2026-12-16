@@ -2423,6 +2423,19 @@
    "p85": 83,
    "live_small": 12,
    "live_big": 41
+  },
+  {
+   "date": "2026-12-16",
+   "tasks": 652,
+   "n": 642,
+   "winner": "blend+repo",
+   "work_bias": -0.18,
+   "work_spread": 1.21,
+   "end_bias": 0.09,
+   "end_spread": 1.22,
+   "p85": 83,
+   "live_small": 12,
+   "live_big": 41
   }
  ],
  "checked_date": "2026-12-16"
