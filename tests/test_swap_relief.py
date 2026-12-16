@@ -22,7 +22,7 @@ import agent_daemons  # noqa: E402
 import agent_health  # noqa: E402
 import agent_nightly  # noqa: E402
 
-GRADLE = "/usr/bin/java -Xmx512m -cp gradle.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.5"
+GRADLE = "/usr/bin/java -Xmx512m -cp gradle-launcher.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.5"
 
 
 class MockCase(unittest.TestCase):
@@ -62,73 +62,102 @@ class MockCase(unittest.TestCase):
         return p.poll() is None
 
 
+T0 = "Tue Dec 16 10:00:00 2026"
+T1 = "Tue Dec 16 11:30:00 2026"
+
+
 class TestDaemonStop(MockCase):
+    """A daemon is ours only when it was born during a run (registry), whatever its cwd is."""
 
     def setUp(self):
         super().setUp()
         self.repo = os.path.join(self.tmp, "repo")
         os.makedirs(self.repo)
         subprocess.run(["git", "init", "-q", self.repo], check=True)
-        self.foreign_dir = os.path.join(self.tmp, "other")
-        os.makedirs(self.foreign_dir)
+        self.registry = os.path.join(self.repo, ".git", "agent_daemons.json")
+        self.psfile = os.path.join(self.tmp, "ps.txt")
+        self.tool("ps", 'cat "%s"' % self.psfile)
+        self.ps([])
 
-    def mock(self, rows, cwds):
-        """rows: [(pid, ppid, cpu, args)]; cwds: {pid: folder}"""
-        text = "\n".join("%d %d %s %s" % r for r in rows)
-        self.tool("ps", "cat <<'EOF'\n%s\nEOF" % text)
-        cases = "\n".join("  %d) echo 'n%s';;" % (pid, cwd) for pid, cwd in cwds.items())
-        self.tool("lsof", 'case "$3" in\n%s\n  *) ;;\nesac' % cases)
+    def ps(self, rows):
+        """rows: [(pid, ppid, cpu, start, args)]; a real daemon: ppid 1, no repo path anywhere in it."""
+        with open(self.psfile, "w") as fh:
+            fh.write("\n".join("%d %d %s %s %s" % r for r in rows) + "\n")
 
-    def test_a_repo_daemon_is_stopped_and_a_foreign_one_kept(self):
-        mine, foreign = self.sleeper(), self.sleeper()
-        self.mock([(mine.pid, 1, "0.1", GRADLE), (foreign.pid, 1, "0.1", GRADLE)],
-                  {mine.pid: self.repo, foreign.pid: self.foreign_dir})
-        lines = agent_daemons.stop_idle(self.repo)
-        self.assertEqual(lines, ["stopped GradleDaemon pid %d (idle, from %s)" % (mine.pid, self.repo)])
-        mine.wait(timeout=10)
-        self.assertTrue(self.alive(foreign))
+    def run_that_spawns(self, rows, folder=None):
+        """begin() with the current ps, then the rows appear (a run), then register_new()."""
+        before = agent_daemons.begin()
+        self.ps(rows)
+        return agent_daemons.register_new(folder or self.repo, before)
 
-    def test_a_worktree_of_the_repo_counts_as_the_repo(self):
-        subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
-                        "--allow-empty", "-m", "x"], check=True)
-        wt = os.path.join(self.tmp, "wt")
-        subprocess.run(["git", "-C", self.repo, "worktree", "add", "-q", wt, "-b", "w"], check=True)
+    def test_a_daemon_born_during_a_run_is_stopped(self):
         p = self.sleeper()
-        self.mock([(p.pid, 1, "0.0", "java org.jetbrains.kotlin.daemon.KotlinCompileDaemon --run")], {p.pid: wt})
-        lines = agent_daemons.stop_idle(self.repo)
-        self.assertEqual(len(lines), 1, lines)
-        self.assertIn("stopped KotlinCompileDaemon pid %d (idle, from " % p.pid, lines[0])
+        self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)])
+        lines = agent_daemons.stop_registered(self.repo)
+        self.assertEqual(lines, ["stopped GradleDaemon pid %d (idle, from %s)" % (p.pid, self.repo)])
         p.wait(timeout=10)
+
+    def test_the_same_daemon_not_born_in_a_run_is_kept(self):
+        p = self.sleeper()
+        self.ps([(p.pid, 1, "0.1", T0, GRADLE)])
+        self.assertEqual(self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)]), [])
+        self.assertEqual(agent_daemons.stop_registered(self.repo), [])
+        self.assertTrue(self.alive(p))
+
+    def test_a_reused_pid_with_another_start_time_is_kept(self):
+        p = self.sleeper()
+        self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)])
+        self.ps([(p.pid, 1, "0.1", T1, GRADLE)])            # same pid, a new process
+        self.assertEqual(agent_daemons.stop_registered(self.repo), [])
+        self.assertTrue(self.alive(p))
+        self.assertEqual(agent_daemons.load(self.registry), [])      # the stale entry is dropped
+
+    def test_a_folder_with_no_git_stops_nothing(self):
+        plain = os.path.join(self.tmp, "plain")
+        os.makedirs(plain)
+        p = self.sleeper()
+        self.assertEqual(self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)], folder=plain), [])
+        self.assertEqual(agent_daemons.stop_registered(plain), [])
+        self.assertTrue(self.alive(p))
+        self.assertFalse(os.path.exists(os.path.join(plain, "agent_daemons.json")))
+
+    def test_the_owners_tsc_watch_that_is_not_registered_is_kept(self):
+        mine, owner = self.sleeper(), self.sleeper()
+        self.ps([(owner.pid, 1, "0.0", T0, "node /home/me/app/node_modules/.bin/tsc --watch")])
+        self.run_that_spawns([(owner.pid, 1, "0.0", T0, "node /home/me/app/node_modules/.bin/tsc --watch"),
+                              (mine.pid, 1, "0.0", T1, GRADLE)])
+        agent_daemons.stop_registered(self.repo)
+        mine.wait(timeout=10)
+        self.assertTrue(self.alive(owner))
 
     def test_a_busy_daemon_and_an_ide_child_are_kept(self):
         busy, ide = self.sleeper(), self.sleeper()
-        self.mock([(busy.pid, 1, "80.0", GRADLE),
-                   (7001, 1, "1.0", "/Applications/IntelliJ IDEA.app/Contents/MacOS/idea"),
-                   (ide.pid, 7001, "0.0", GRADLE)],
-                  {busy.pid: self.repo, ide.pid: self.repo})
-        self.assertEqual(agent_daemons.stop_idle(self.repo), [])
+        self.run_that_spawns([(busy.pid, 1, "80.0", T0, GRADLE),
+                              (7001, 1, "1.0", T0, "/Applications/IntelliJ IDEA.app/Contents/MacOS/idea"),
+                              (ide.pid, 7001, "0.0", T0, GRADLE)])
+        self.assertEqual(agent_daemons.stop_registered(self.repo), [])
         self.assertTrue(self.alive(busy) and self.alive(ide))
 
-    def test_the_other_build_tools_and_the_command_line_match(self):
-        tsc, jest, dart = self.sleeper(), self.sleeper(), self.sleeper()
-        self.mock([(tsc.pid, 1, "0.0", "node %s/node_modules/.bin/tsc --watch" % self.repo),
-                   (jest.pid, 1, "0.0", "node %s/node_modules/jest-worker/build/workers/processChild.js" % self.repo),
-                   (dart.pid, 1, "0.0", "dart analysis_server.dart.snapshot --lsp")],
-                  {tsc.pid: self.foreign_dir, jest.pid: self.foreign_dir, dart.pid: self.repo})
-        names = sorted(l.split(" pid ")[0][len("stopped "):] for l in agent_daemons.stop_idle(self.repo))
-        self.assertEqual(names, ["dart analysis server", "jest worker", "tsc --watch"])
-
-    def test_nothing_to_stop_prints_nothing(self):
-        self.mock([], {})
-        self.assertEqual(agent_daemons.stop_idle(self.repo), [])
+    def test_the_sweep_skips_while_a_live_job_of_this_repo_runs(self):
+        p = self.sleeper()
+        self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)])
+        old = (agent_nightly.live_jobs, agent_nightly.repo_name)
+        agent_nightly.live_jobs = lambda: [{"pid": 1, "kind": "test", "repo": "R"}]
+        agent_nightly.repo_name = lambda: "R"
+        self.addCleanup(lambda: (setattr(agent_nightly, "live_jobs", old[0]), setattr(agent_nightly, "repo_name", old[1])))
+        agent_nightly.stop_daemons(self.repo)
+        self.assertTrue(self.alive(p))
+        agent_nightly.live_jobs = lambda: [{"pid": 1, "kind": "test", "repo": "OTHER"}]
+        agent_nightly.stop_daemons(self.repo)
+        p.wait(timeout=10)
 
     def test_stop_leftovers_prints_the_line(self):
-        mine = self.sleeper()
-        self.mock([(mine.pid, 1, "0.0", GRADLE)], {mine.pid: self.repo})
-        env = dict(os.environ, AGENT_RELIEF_REPO=self.repo)
+        p = self.sleeper()
+        self.run_that_spawns([(p.pid, 1, "0.0", T0, GRADLE)])
+        env = dict(os.environ, AGENT_RELIEF_REPO=self.repo, AGENT_RESERVE_FILE=os.path.join(self.tmp, "r.json"))
         r = subprocess.run([os.path.join(BIN, "agent-resources.sh"), "stop-leftovers"], env=env, cwd=self.repo,
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, universal_newlines=True, timeout=60)
-        self.assertIn("stopped GradleDaemon pid %d (idle, from %s)" % (mine.pid, self.repo), r.stdout)
+        self.assertIn("stopped GradleDaemon pid %d (idle, from %s)" % (p.pid, self.repo), r.stdout)
 
 
 class TestSwapGate(MockCase):
@@ -213,6 +242,36 @@ class TestRoomCheck(tr.RoomCase):
     def test_pressure_normal_is_ok(self):
         r = self.room("check", "100", AGENT_FAKE_PRESSURE="normal")
         self.assertEqual(r.returncode, 0, r.stdout)
+
+    HOT = dict(AGENT_FAKE_SWAP="7250/9420", AGENT_FAKE_PRESSURE="warn", AGENT_FAKE_CPU_IDLE="80")   # swap 77%
+
+    def test_a_plain_test_run_at_swap_77_and_pressure_warn_runs(self):
+        r = self.repo.run("agent-test-run.sh", "--key", "k", "--", "true", env=self.env(**self.HOT), timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_pane_at_the_same_reading_is_refused(self):
+        r = self.room("reserve-pane", "--pending", "k1", "300", **self.HOT)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("ROOM: no: swap 77% of 9.2 GB (> 70%); memory pressure warn", r.stdout)
+        r = self.room("check", "100", "--session", **self.HOT)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(self.room("check", "100", **self.HOT).returncode, 0)     # a plain check keeps rule 2
+
+    def test_a_nightly_start_at_the_same_reading_is_refused(self):
+        self.git("config", "--local", "auto-pipeline.workingbranch", "ap-main-t")
+        r = self.repo.run("agent-nightly.sh", "--start", "--wait", env=self.env(**self.HOT), timeout=120)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertIn("ROOM: no: swap 77%", r.stdout + r.stderr)
+
+    def test_the_dispatch_launch_check_names_the_session_flag(self):
+        with open(os.path.join(tr.HERE, "..", "skills", "dispatch", "SKILL.md")) as fh:
+            self.assertIn("agent-room.sh check <pane MB> --session", fh.read())
+
+    def test_the_resume_reason_is_the_room_line(self):
+        with open(os.path.join(tr.HERE, "..", "bin", "agent-resume.sh")) as fh:
+            text = fh.read()
+        self.assertIn("ROOM: no: ", text)
+        self.assertIn("another agent took it first", text)
 
     def test_the_cap_is_reached_gives_no(self):
         r = self.room("reserve-pane", "--pending", "k1", "300", total="8192", AGENT_FAKE_SESSIONS="4")

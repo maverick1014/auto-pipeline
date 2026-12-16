@@ -36,7 +36,7 @@ Touches another repo? → W12: keep your part, send the peer main manager the cr
 3. A new task gets its own branch and agent (rules/routing.md). A follow-up on the logic a live task manager is changing right now must go to that task manager (`SendMessage`), never to a second agent (PRINCIPLES P1). Status `final` → hold it, tell the human. A task given to a live Helper: its TELL starts with "run `agent-file.sh helper-join "<task>"` first".
 4. A task that needs code another open task brings waits for it: `todo wait "<name>" on queue --after <task>` (shared first). Nothing else waits.
 5. Idle or done worktrees in `agent_worktree.txt`? → run `/merge` for each first.
-6. A new pane or job: `agent-room.sh check <pane MB>` on the connected machine first (the one with the most room by S3); the local machine only when no connected machine has room or the job needs it. No room anywhere → close done and idle panes first, then wait and tell the human.
+6. A new pane or job: `agent-room.sh check <pane MB> --session` on the connected machine first (it also refuses at the swap, memory-pressure and Claude session limits) (the one with the most room by S3); the local machine only when no connected machine has room or the job needs it. No room anywhere → close done and idle panes first, then wait and tell the human.
 7. Otherwise, ask `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh kind` first: orca, plain or cloud.
    ```
    ${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "<name>" big "<one line what>" <est_minutes> --guess <your_guess> --checks "<BLOCK>,<BLOCK>" [--target production] [--batch <name>] --builder "<name> Task Manager"

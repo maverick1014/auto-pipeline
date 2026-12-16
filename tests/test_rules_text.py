@@ -2035,6 +2035,10 @@ class TestMemoryGate(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, s4)
 
+    def test_dispatch_checks_the_session_cap_at_launch(self):
+        # swap-relief 2026-12-16: a new pane is checked with the session cap, not the plain memory check
+        self.assertIn("agent-room.sh check <pane MB> --session", read("skills", "dispatch", "SKILL.md"))
+
     def test_s6_no_count_caps(self):
         s6 = part(read("rules", "resources.md"), "S6. ")   # md-slim-principles: rules/resources.md
         self.assertIn("No count caps", s6)

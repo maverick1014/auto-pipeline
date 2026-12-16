@@ -359,11 +359,12 @@ def trees_mb(jobs):
     return kb // 1024
 
 
-def machine_limits():
-    """machine-health rule 2: "CPU idle 2% (< 20%)" and/or "swap 95% used (> 90%)", or "" (within, or not readable)."""
+def machine_limits(strict=False):
+    """machine-health rule 2: "CPU idle 2% (< 20%)" and/or "swap 95% used (> 90%)", or "" (within, or not readable).
+    strict (a new pane or agent, the nightly or full run; swap-relief): also swap over 70% and memory pressure."""
     try:
         import agent_health
-        return agent_health.room_limits_line()
+        return agent_health.room_limits_line() if strict else agent_health.limits_line()
     except Exception:
         return ""
 
@@ -403,7 +404,7 @@ def session_line(others):
     return "ROOM: no: %d Claude sessions running (cap %d)" % (n, cap) if n >= cap else ""
 
 
-def room(need, reserve_as=None, session=False):
+def room(need, reserve_as=None, session=False, strict=None):
     """(ok, line). need is MB (0 for unknown). session (or a pane reservation): also the Claude session cap. With reserve_as = an entry, it is stored in the same locked step,
     so two agents never count the same free memory. Fails closed when RAM or the total cannot be read."""
     with locked():
@@ -423,10 +424,11 @@ def room(need, reserve_as=None, session=False):
         used = max(0, used - trees_mb(others))
         if used + reserved + need > limit:
             return False, "ROOM: no: %d MB in use + %d MB reserved + %d MB > %d MB" % (used, reserved, need, limit)
-        busy = machine_limits()
+        pane = bool(reserve_as and reserve_as.get("kind") == "pane")
+        busy = machine_limits(bool(strict) or session or pane)
         if busy:
             return False, "ROOM: no: " + busy
-        if session or (reserve_as and reserve_as.get("kind") == "pane"):
+        if session or pane:
             line = session_line(others)
             if line:
                 return False, line
@@ -438,7 +440,7 @@ def room(need, reserve_as=None, session=False):
     return True, "ROOM: ok"
 
 
-def wait_room(need, reserve_as=None, announce=None):
+def wait_room(need, reserve_as=None, announce=None, strict=False):
     """(ok, line): wait for room, capped by AGENT_TEST_RUN_WAIT_S."""
     try:
         cap = float(os.environ.get("AGENT_TEST_RUN_WAIT_S", "3600"))
@@ -447,7 +449,7 @@ def wait_room(need, reserve_as=None, announce=None):
     end = time.time() + cap
     said = False
     while True:
-        ok, line = room(need, reserve_as)
+        ok, line = room(need, reserve_as, strict=strict)
         if ok:
             return True, line
         if time.time() >= end:
@@ -891,6 +893,7 @@ def testrun(argv):
         count = str(workers())
         cmd = [a.replace("{workers}", count) for a in cmd]
     me = os.getpid()
+    daemons_before = agent_daemons_begin()
 
     def on_term(signum, frame):
         remote_abort()
@@ -941,18 +944,30 @@ def testrun(argv):
     finally:
         drop_reservation(me)
         drop_tsc_lock()
-        stop_daemons(top)
+        stop_daemons(top, daemons_before)
 
 
-def stop_daemons(folder):
-    """After a run (swap-relief): stop this repo's idle build daemons, unless another test or build run of this
+def agent_daemons_begin():
+    try:
+        import agent_daemons
+        return agent_daemons.begin()
+    except Exception:
+        return None
+
+
+def stop_daemons(folder, before=None):
+    """After a run and in the sweep (swap-relief): register the build daemons born during the run (before = the
+    snapshot taken at its start), then stop this repo's registered idle ones, unless another test or build run of this
     repo is still live (it may be using them). Never fails the run."""
     try:
-        mine = repo_name()
-        if any(j.get("kind", "test") in ("test", "build") and j.get("repo") == mine for j in live_jobs()):
-            return
         import agent_daemons
-        agent_daemons.stop_idle(folder, out=print)
+        if before is not None:
+            agent_daemons.register_new(folder, before)
+        mine = repo_name()
+        if any(j.get("kind", "test") in ("test", "build") and j.get("repo") == mine and j.get("pid") != os.getpid()
+               for j in live_jobs()):
+            return
+        agent_daemons.stop_registered(folder, out=print)
         sys.stdout.flush()
     except Exception:
         pass
@@ -2278,7 +2293,8 @@ def do_run(cwd, rerun=False):
     code, output = 0, ""
     try:
         while True:
-            ok, why = wait_room(need, entry(me, need, "the nightly re-run" if rerun else "the nightly", "test", measured))
+            ok, why = wait_room(need, entry(me, need, "the nightly re-run" if rerun else "the nightly", "test", measured),
+                                strict=True)
             if not ok:
                 if prev:
                     atomic_write(status_path(gitdir), json.dumps(prev))

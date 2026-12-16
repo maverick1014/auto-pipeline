@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""agent_daemons.py - stop the idle build daemons a run left behind (swap-relief, rules/resources.md S4).
+"""agent_daemons.py - stop the idle build daemons a test run started (swap-relief, rules/resources.md S4).
 
-  agent_daemons.py stop [<folder>]    stop idle Gradle / Kotlin compile daemons, dart analysis servers, `tsc --watch`
-                                      and jest workers whose working folder (or command line) lies in this repo or
-                                      one of its worktrees; one line per stop:
+  agent_daemons.py stop [<folder>]    stop the registered daemons of this repo that are idle; one line per stop:
                                       "stopped <name> pid <n> (idle, from <path>)". Nothing to stop: no output.
 
-Only a process of this repo's folders (git worktree list of <folder>, default the current folder) is touched.
-Never a process of another folder, never one under an IDE (IntelliJ, Android Studio, VS Code, Cursor, Xcode,
-Zed: the parent chain is checked), never one that is busy (CPU over IDLE_CPU percent).
-Test seams: `ps` and `lsof` are read from PATH, AGENT_DAEMON_KILL_SIGNAL (default TERM).
-Standard library only.
+How a daemon is "ours": a real Gradle or Kotlin daemon has the user's daemon folder as its cwd, parent pid 1 and no repo
+path, so folders cannot tell. Instead agent-test-run.sh takes a snapshot of the daemon-kind processes before and after a
+run (begin / register_new); the ones born during the run are written to <git common dir>/agent_daemons.json with pid,
+start time (ps lstart), kind and repo. Only a registered process whose pid AND start time still match, that is idle
+(CPU under IDLE_CPU percent) and not under an IDE is stopped, the match checked again right before the kill. Nothing
+outside the registry is ever stopped (the owner's own `tsc --watch`, IDE daemons, other repos); no git folder means no
+registry and nothing stopped.
+Test seams: `ps` is read from PATH, AGENT_DAEMON_KILL_SIGNAL (default TERM). Standard library only.
 """
 
+import fcntl
+import json
 import os
 import re
 import signal
@@ -20,7 +23,7 @@ import subprocess
 import sys
 
 IDLE_CPU = 5.0
-# (name, pattern on the command line). The first match names the process.
+REGISTRY = "agent_daemons.json"
 KINDS = (
     ("GradleDaemon", re.compile(r"org\.gradle\.launcher\.daemon\.bootstrap\.GradleDaemon|\bGradleDaemon\b")),
     ("KotlinCompileDaemon", re.compile(r"KotlinCompileDaemon")),
@@ -30,6 +33,7 @@ KINDS = (
 )
 IDE = re.compile(r"IntelliJ|IDEA|Android Studio|/idea\b|Visual Studio Code|Code Helper|\.vscode|/Cursor|Cursor Helper|"
                  r"Xcode|/Zed\b|WebStorm|PyCharm|CLion|GoLand|Rider|AppCode|Fleet", re.I)
+ROW = re.compile(r"\s*(\d+)\s+(\d+)\s+([\d.,]+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*\S)")
 
 
 def sh(argv, timeout=20):
@@ -40,112 +44,154 @@ def sh(argv, timeout=20):
         return ""
 
 
-def real(path):
-    try:
-        return os.path.realpath(path)
-    except OSError:
-        return path
-
-
-def scopes(folder):
-    """This repo's folders: the folder itself and every worktree of its repo, as given and resolved."""
-    out = set()
-    top = sh(["git", "-C", folder, "rev-parse", "--show-toplevel"]).strip()
-    for root in [folder, top]:
-        if root:
-            out.add(root.rstrip("/") or "/")
-            out.add(real(root).rstrip("/") or "/")
-    for line in sh(["git", "-C", folder, "worktree", "list", "--porcelain"]).splitlines():
-        if line.startswith("worktree "):
-            path = line[len("worktree "):].strip()
-            out.add(path.rstrip("/"))
-            out.add(real(path).rstrip("/"))
-    out.discard("")
-    out.discard("/")
-    return sorted(out)
-
-
 def processes():
-    """{pid: (ppid, cpu, args)} from ps."""
+    """{pid: (ppid, cpu, start, args)} from ps; start is ps lstart with blanks squeezed."""
     table = {}
-    for line in sh(["ps", "-Ao", "pid=,ppid=,pcpu=,args="]).splitlines():
-        m = re.match(r"\s*(\d+)\s+(\d+)\s+([\d.,]+)\s+(.*\S)", line)
+    for line in sh(["ps", "-Ao", "pid=,ppid=,pcpu=,lstart=,args="]).splitlines():
+        m = ROW.match(line)
         if m:
             try:
                 cpu = float(m.group(3).replace(",", "."))
             except ValueError:
                 cpu = 0.0
-            table[int(m.group(1))] = (int(m.group(2)), cpu, m.group(4))
+            table[int(m.group(1))] = (int(m.group(2)), cpu, " ".join(m.group(4).split()), m.group(5))
     return table
 
 
-def cwd_of(pid):
-    for line in sh(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"]).splitlines():
-        if line.startswith("n"):
-            return line[1:]
-    return ""
+def kind_of(args):
+    if IDE.search(args):
+        return None
+    return next((n for n, rx in KINDS if rx.search(args)), None)
+
+
+def snapshot(table=None):
+    """{(pid, start): kind} of every daemon-kind process now."""
+    table = processes() if table is None else table
+    out = {}
+    for pid, (_, _, start, args) in table.items():
+        kind = kind_of(args)
+        if kind:
+            out[(pid, start)] = kind
+    return out
+
+
+def repo_files(folder):
+    """(registry path, repo top folder) of the git repo of folder, or (None, None)."""
+    top = sh(["git", "-C", folder, "rev-parse", "--show-toplevel"]).strip()
+    gdir = sh(["git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
+    if not top or not gdir or not os.path.isdir(gdir):
+        return None, None
+    return os.path.join(gdir, REGISTRY), top
+
+
+def load(path):
+    try:
+        with open(path) as fh:
+            data = json.load(fh)
+        return [e for e in data if isinstance(e, dict) and "pid" in e and "start" in e] if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def update(path, change):
+    """Read the registry under a lock, let change(list) -> list, write it back (atomic)."""
+    with open(path + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        new = change(load(path))
+        tmp = path + ".tmp%d" % os.getpid()
+        with open(tmp, "w") as fh:
+            json.dump(new, fh)
+        os.replace(tmp, path)
+
+
+def begin():
+    """Before a run: the daemon-kind processes that already exist."""
+    try:
+        return set(snapshot())
+    except Exception:
+        return None
+
+
+def register_new(folder, before):
+    """After a run: write the daemon-kind processes born since begin() to the registry of this repo."""
+    if before is None:
+        return []
+    try:
+        path, top = repo_files(folder)
+        if not path:
+            return []
+        born = [(k, kind) for k, kind in snapshot().items() if k not in before]
+        if not born:
+            return []
+        rows = [{"pid": pid, "start": start, "kind": kind, "repo": top} for (pid, start), kind in born]
+
+        def add(cur):
+            have = {(e["pid"], e["start"]) for e in cur}
+            return cur + [r for r in rows if (r["pid"], r["start"]) not in have]
+        update(path, add)
+        return rows
+    except Exception:
+        return []
 
 
 def under_ide(pid, table):
     seen = set()
-    cur = table.get(pid, (0, 0, ""))[0]
+    cur = table.get(pid, (0, 0, "", ""))[0]
     while cur and cur not in seen and cur in table:
         seen.add(cur)
-        ppid, _, args = table[cur]
+        ppid, _, _, args = table[cur]
         if IDE.search(args):
             return True
         cur = ppid
     return False
 
 
-def inside(path, roots):
-    return any(path == r or path.startswith(r + "/") for r in roots)
-
-
-def in_scope(pid, args, roots):
-    """(True, where) when the process cwd or command line lies in one of the roots."""
-    cwd = cwd_of(pid)
-    if cwd and (inside(cwd, roots) or inside(real(cwd), roots)):
-        return True, cwd
-    for r in roots:
-        if r + "/" in args or args.endswith(r):
-            return True, r
-    return False, ""
-
-
-def stop_idle(folder, out=None):
-    """Stop this repo's idle build daemons; return the printed lines."""
+def stop_registered(folder, out=None):
+    """Stop this repo's registered idle daemons; entries of dead or reused pids are dropped. Returns the lines."""
     lines = []
-    me = os.getpid()
-    roots = scopes(folder)
-    if not roots:
+    path, top = repo_files(folder)
+    if not path or not os.path.exists(path):
         return lines
-    table = processes()
     sig = getattr(signal, "SIG" + os.environ.get("AGENT_DAEMON_KILL_SIGNAL", "TERM"), signal.SIGTERM)
-    for pid in sorted(table):
-        ppid, cpu, args = table[pid]
-        if pid == me:
+    table = processes()
+    keep, gone = [], []
+    for e in load(path):
+        pid, start = e["pid"], e["start"]
+        row = table.get(pid)
+        if not row or row[2] != start or not kind_of(row[3]):
+            gone.append(e)                  # dead, or the pid is another process now: never touched
             continue
-        name = next((n for n, rx in KINDS if rx.search(args)), None)
-        if not name or IDE.search(args) or cpu > IDLE_CPU or under_ide(pid, table):
+        if row[1] > IDLE_CPU or under_ide(pid, table):
+            keep.append(e)
             continue
-        ok, where = in_scope(pid, args, roots)
-        if not ok:
+        again = processes().get(pid)        # right before the kill: still the same process?
+        if not again or again[2] != start:
+            gone.append(e)
             continue
         try:
             os.kill(pid, sig)
         except OSError:
+            gone.append(e)
             continue
-        line = "stopped %s pid %d (idle, from %s)" % (name, pid, where)
+        line = "stopped %s pid %d (idle, from %s)" % (e.get("kind", kind_of(row[3])), pid, e.get("repo", top))
         lines.append(line)
+        gone.append(e)
         if out:
             out(line)
+    if gone:
+        dropped = {(e["pid"], e["start"]) for e in gone}
+        update(path, lambda cur: [e for e in cur if (e["pid"], e["start"]) not in dropped])
     return lines
 
 
 def main(argv):
     if argv and argv[0] == "stop" and len(argv) <= 2:
-        stop_idle(argv[1] if len(argv) == 2 else os.getcwd(), out=print)
+        folder = argv[1] if len(argv) == 2 else os.getcwd()
+        try:
+            import agent_nightly                 # the same guard as after a run: not while a job of this repo is live
+            agent_nightly.stop_daemons(folder)
+        except ImportError:
+            stop_registered(folder, out=print)
         return 0
     sys.stderr.write("usage: agent_daemons.py stop [<folder>]\n")
     return 2
