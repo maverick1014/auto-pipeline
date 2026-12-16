@@ -98,8 +98,41 @@ class TestShortBoard(SimpleCase):
         self.put("w | big | needs you | est 60m | opened 2026-11-02 14:00 | by main | started 2026-11-02 14:00"
                  " | waiting mock since 2026-11-02 14:30")
         r = self.row(self.short_rows(), task="w")
-        self.assertTrue(r["Status"].startswith("waiting you"), r)
+        self.assertEqual(r["Status"], "waiting on you")
         self.assertEqual(r["Done by"], "-")
+
+    WAITS = {
+        "owner": "waiting mock since 2026-11-02 14:30",
+        "question": "waiting question since 2026-11-02 14:30: which colour",
+        "review": "waiting review since 2026-11-02 14:30 | who you",
+        "other": "waiting review since 2026-11-02 14:30: owner final review of 23 DROP lines | who main-mgr",
+        "hold": "waiting hold since 2026-11-02 14:30: later",
+        "queue": "waiting queue since 2026-11-02 14:30 | after other-task",
+    }
+
+    def wait_status(self, key, lang_full=False):
+        self.put("w | big | the what | est 60m | opened 2026-11-02 14:00 | by main | started 2026-11-02 14:00"
+                 " | " + self.WAITS[key])
+        if lang_full:
+            return self.row(self.rows(now=tb.NOW), task="w")["Status"]
+        return self.row(self.short_rows(), task="w")["Status"]
+
+    def test_short_wait_texts(self):
+        want = self.SHORT_WAIT
+        for key in ("owner", "question", "review", "other", "hold", "queue"):
+            self.assertEqual(self.wait_status(key), want[key], key)
+
+    def test_full_keeps_the_long_wait_text(self):
+        st = self.wait_status("other", lang_full=True)
+        self.assertIn(self.FULL_WORD, st)
+        self.assertIn("main-mgr", st)
+        self.assertIn("owner final review", st)
+        self.assertIn(self.WAITED, st)
+
+    SHORT_WAIT = {"owner": "waiting on you", "question": "waiting on you", "review": "waiting on you",
+                  "other": "waiting on main-mgr", "hold": "hold", "queue": "queued · other-task"}
+    FULL_WORD = "waiting"
+    WAITED = "waited"
 
     def test_no_progress_columns_and_no_where(self):
         self.history_and_run()
@@ -130,6 +163,11 @@ class TestShortBoardZh(SimpleCase):
         out = self.short()
         self.assertEqual(self.header(out), ["任务", "内容", "状态", "预计完成"])
         self.assertEqual(self.row(self.short_table(out), task="x")["Status"], "进行中 " + self.pct())
+
+    SHORT_WAIT = {"owner": "等你决定", "question": "等你决定", "review": "等你决定",
+                  "other": "等 main-mgr", "hold": "暂缓", "queue": "排队 · other-task"}
+    FULL_WORD = "等待"
+    WAITED = "已等"
 
     def test_zh_full_header(self):
         self.history_and_run()
