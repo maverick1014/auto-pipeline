@@ -50,7 +50,7 @@ R8. Check blocks
 - No task runs the full suite (owner 1A 2026-11-25): MODULE TESTS is the largest per-task check
 - OWNER SIGN is planned when a sign fires: MODULE TESTS on a dependency, lockfile, CI or test-config change, DATA CHECK, DB CHECK on a data change, CORE REVIEW on a permission change
 - The owner's OWNER SIGN at an older commit stays valid (2026-12-10) only when later commits touch no file of a sign kind; a sign the brief planned, and every other block, need the head
-- The owner's OWNER SIGN carries to a new head (2026-12-16) when everything after it is a merge of base commits only and `git diff <base>...old` and `...new` have the same `git patch-id --stable`; the gate prints "OWNER SIGN carried from <old8>"; reviewer lines do not carry this way, any other change needs a new yes
+- OWNER SIGN carries to a new head (2026-12-16) when only base commits were merged in and `git diff <base>...old` and `...new` share one `git patch-id --stable`; reviewer lines never carry
 - Dispatch plans OWNER SIGN with CORE REVIEW when the brief changes who can see or do what
 - BUILD and GUARD TESTS run per task only when their measured time in agent_repo.conf is under `check_budget_s` (60 s)
 - Slower = heavy: it runs in the net, not in the task
