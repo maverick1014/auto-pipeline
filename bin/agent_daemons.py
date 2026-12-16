@@ -15,6 +15,7 @@ Test seams: `ps` is read from PATH, AGENT_DAEMON_KILL_SIGNAL (default TERM). Sta
 """
 
 import fcntl
+import glob
 import json
 import os
 import re
@@ -33,7 +34,7 @@ KINDS = (
 )
 IDE = re.compile(r"IntelliJ|IDEA|Android Studio|/idea\b|Visual Studio Code|Code Helper|\.vscode|/Cursor|Cursor Helper|"
                  r"Xcode|/Zed\b|WebStorm|PyCharm|CLion|GoLand|Rider|AppCode|Fleet", re.I)
-ROW = re.compile(r"\s*(\d+)\s+(\d+)\s+([\d.,]+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*\S)")
+ROW = re.compile(r"\s*(\d+)\s+(\d+)\s+(\d+)\s+([\d.,]+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*\S)")
 
 
 def sh(argv, timeout=20):
@@ -45,16 +46,24 @@ def sh(argv, timeout=20):
 
 
 def processes():
-    """{pid: (ppid, cpu, start, args)} from ps; start is ps lstart with blanks squeezed."""
+    """{pid: (ppid, cpu, start, args, pgid)} from ps; start is ps lstart with blanks squeezed.
+    Raises OSError when ps fails or lists nothing (callers fail closed)."""
+    try:
+        res = subprocess.run(["ps", "-Ao", "pid=,ppid=,pgid=,pcpu=,lstart=,args="], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise OSError("ps failed: %s" % exc)
+    if res.returncode != 0 or not res.stdout.strip():
+        raise OSError("ps failed or listed nothing")
     table = {}
-    for line in sh(["ps", "-Ao", "pid=,ppid=,pcpu=,lstart=,args="]).splitlines():
+    for line in res.stdout.splitlines():
         m = ROW.match(line)
         if m:
             try:
-                cpu = float(m.group(3).replace(",", "."))
+                cpu = float(m.group(4).replace(",", "."))
             except ValueError:
                 cpu = 0.0
-            table[int(m.group(1))] = (int(m.group(2)), cpu, " ".join(m.group(4).split()), m.group(5))
+            table[int(m.group(1))] = (int(m.group(2)), cpu, " ".join(m.group(5).split()), m.group(6), int(m.group(3)))
     return table
 
 
@@ -68,7 +77,7 @@ def snapshot(table=None):
     """{(pid, start): kind} of every daemon-kind process now."""
     table = processes() if table is None else table
     out = {}
-    for pid, (_, _, start, args) in table.items():
+    for pid, (_, _, start, args, _) in table.items():
         kind = kind_of(args)
         if kind:
             out[(pid, start)] = kind
@@ -105,25 +114,87 @@ def update(path, change):
 
 
 def begin():
-    """Before a run: the daemon-kind processes that already exist."""
+    """Before a run: the daemon-kind processes that already exist. None (register nothing) when ps fails."""
     try:
         return set(snapshot())
     except Exception:
         return None
 
 
+def scopes(folder):
+    """This repo's folders: the main checkout and every worktree, as given and resolved."""
+    out = set()
+    for root in [folder, sh(["git", "-C", folder, "rev-parse", "--show-toplevel"]).strip()]:
+        if root:
+            out.update((root.rstrip("/"), os.path.realpath(root).rstrip("/")))
+    for line in sh(["git", "-C", folder, "worktree", "list", "--porcelain"]).splitlines():
+        if line.startswith("worktree "):
+            path = line[len("worktree "):].strip()
+            out.update((path.rstrip("/"), os.path.realpath(path).rstrip("/")))
+    out.discard("")
+    out.discard("/")
+    return sorted(out)
+
+
+def inside(path, roots):
+    return bool(path) and any(path == r or path.startswith(r + "/") for r in roots)
+
+
+def cwd_of(pid):
+    for line in sh(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"]).splitlines():
+        if line.startswith("n"):
+            return line[1:]
+    return ""
+
+
+def gradle_dirs(pid):
+    """The currentDir= lines of the daemon log ~/.gradle/daemon/<ver>/daemon-<pid>.out.log (seam: AGENT_GRADLE_HOME)."""
+    home = os.environ.get("AGENT_GRADLE_HOME") or os.environ.get("GRADLE_USER_HOME") or os.path.expanduser("~/.gradle")
+    dirs = []
+    for log in glob.glob(os.path.join(home, "daemon", "*", "daemon-%d.out.log" % pid)):
+        try:
+            with open(log, errors="replace") as fh:
+                for line in fh.read(300000).splitlines():
+                    m = re.search(r"currentDir=(\S.*)", line)
+                    if m:
+                        dirs.append(m.group(1).strip())
+        except OSError:
+            pass
+    return dirs
+
+
+def tied(pid, kind, table, roots, tied_gradle):
+    """Is this process of this repo? jest/tsc/dart: its cwd; Gradle: the daemon log; Kotlin: under a tied Gradle."""
+    if kind == "GradleDaemon":
+        return any(inside(d, roots) or inside(os.path.realpath(d), roots) for d in gradle_dirs(pid))
+    if kind == "KotlinCompileDaemon":
+        row = table.get(pid)
+        return bool(row) and (row[0] in tied_gradle or row[4] in tied_gradle)
+    cwd = cwd_of(pid)
+    return inside(cwd, roots) or inside(os.path.realpath(cwd) if cwd else "", roots)
+
+
 def register_new(folder, before):
-    """After a run: write the daemon-kind processes born since begin() to the registry of this repo."""
+    """After a run: write the daemon-kind processes born since begin() AND tied to this repo to its registry."""
     if before is None:
         return []
     try:
         path, top = repo_files(folder)
         if not path:
             return []
-        born = [(k, kind) for k, kind in snapshot().items() if k not in before]
-        if not born:
+        table = processes()
+        roots = scopes(folder)
+        born = [(k, kind) for k, kind in snapshot(table).items() if k not in before]
+        mine = {e["pid"] for e in load(path) if e.get("kind") == "GradleDaemon"}
+        tied_gradle = set(mine)
+        for (pid, start), kind in born:
+            if kind == "GradleDaemon" and tied(pid, kind, table, roots, tied_gradle):
+                tied_gradle.add(pid)
+        rows = [{"pid": pid, "start": start, "kind": kind, "repo": top} for (pid, start), kind in born
+                if (kind == "GradleDaemon" and pid in tied_gradle) or
+                (kind != "GradleDaemon" and tied(pid, kind, table, roots, tied_gradle))]
+        if not rows:
             return []
-        rows = [{"pid": pid, "start": start, "kind": kind, "repo": top} for (pid, start), kind in born]
 
         def add(cur):
             have = {(e["pid"], e["start"]) for e in cur}
@@ -136,10 +207,10 @@ def register_new(folder, before):
 
 def under_ide(pid, table):
     seen = set()
-    cur = table.get(pid, (0, 0, "", ""))[0]
+    cur = table.get(pid, (0, 0, "", "", 0))[0]
     while cur and cur not in seen and cur in table:
         seen.add(cur)
-        ppid, _, _, args = table[cur]
+        ppid, _, _, args, _ = table[cur]
         if IDE.search(args):
             return True
         cur = ppid
@@ -153,7 +224,10 @@ def stop_registered(folder, out=None):
     if not path or not os.path.exists(path):
         return lines
     sig = getattr(signal, "SIG" + os.environ.get("AGENT_DAEMON_KILL_SIGNAL", "TERM"), signal.SIGTERM)
-    table = processes()
+    try:
+        table = processes()
+    except OSError:
+        return lines
     keep, gone = [], []
     for e in load(path):
         pid, start = e["pid"], e["start"]
@@ -164,7 +238,10 @@ def stop_registered(folder, out=None):
         if row[1] > IDLE_CPU or under_ide(pid, table):
             keep.append(e)
             continue
-        again = processes().get(pid)        # right before the kill: still the same process?
+        try:
+            again = processes().get(pid)    # right before the kill: still the same process?
+        except OSError:
+            break
         if not again or again[2] != start:
             gone.append(e)
             continue

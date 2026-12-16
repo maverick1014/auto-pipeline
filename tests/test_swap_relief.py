@@ -78,11 +78,32 @@ class TestDaemonStop(MockCase):
         self.psfile = os.path.join(self.tmp, "ps.txt")
         self.tool("ps", 'cat "%s"' % self.psfile)
         self.ps([])
+        self.ghome = os.path.join(self.tmp, "gradlehome")
+        os.environ["AGENT_GRADLE_HOME"] = self.ghome
+        self.addCleanup(os.environ.pop, "AGENT_GRADLE_HOME", None)
+        self.cwds = os.path.join(self.tmp, "cwds")
+        os.makedirs(self.cwds)
+        self.tool("lsof", 'f="%s/$3"; [ -f "$f" ] && echo "n$(cat $f)"; exit 0' % self.cwds)
+
+    def log(self, pid, folder):
+        """The real Gradle layout: ~/.gradle/daemon/<ver>/daemon-<pid>.out.log with a currentDir= line."""
+        d = os.path.join(self.ghome, "daemon", "8.5")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "daemon-%d.out.log" % pid), "w") as fh:
+            fh.write("Starting build in new daemon [memory: 512 MiB]\nStarting process 'Gradle build daemon'. "
+                     "Working directory: /home/u/.gradle/daemon/8.5 currentDir=%s\n" % folder)
+
+    def cwd(self, pid, folder):
+        with open(os.path.join(self.cwds, str(pid)), "w") as fh:
+            fh.write(folder)
 
     def ps(self, rows):
-        """rows: [(pid, ppid, cpu, start, args)]; a real daemon: ppid 1, no repo path anywhere in it."""
+        """rows: [(pid, ppid, cpu, start, args[, pgid])]; a real daemon: ppid 1, no repo path anywhere in it."""
+        out = ["1 0 1 0.0 %s /sbin/init" % T0]
+        for r in rows:
+            out.append("%d %d %d %s %s %s" % (r[0], r[1], r[5] if len(r) > 5 else r[0], r[2], r[3], r[4]))
         with open(self.psfile, "w") as fh:
-            fh.write("\n".join("%d %d %s %s %s" % r for r in rows) + "\n")
+            fh.write("\n".join(out) + "\n")
 
     def run_that_spawns(self, rows, folder=None):
         """begin() with the current ps, then the rows appear (a run), then register_new()."""
@@ -92,6 +113,7 @@ class TestDaemonStop(MockCase):
 
     def test_a_daemon_born_during_a_run_is_stopped(self):
         p = self.sleeper()
+        self.log(p.pid, self.repo)
         self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)])
         lines = agent_daemons.stop_registered(self.repo)
         self.assertEqual(lines, ["stopped GradleDaemon pid %d (idle, from %s)" % (p.pid, self.repo)])
@@ -106,6 +128,7 @@ class TestDaemonStop(MockCase):
 
     def test_a_reused_pid_with_another_start_time_is_kept(self):
         p = self.sleeper()
+        self.log(p.pid, self.repo)
         self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)])
         self.ps([(p.pid, 1, "0.1", T1, GRADLE)])            # same pid, a new process
         self.assertEqual(agent_daemons.stop_registered(self.repo), [])
@@ -116,6 +139,7 @@ class TestDaemonStop(MockCase):
         plain = os.path.join(self.tmp, "plain")
         os.makedirs(plain)
         p = self.sleeper()
+        self.log(p.pid, plain)
         self.assertEqual(self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)], folder=plain), [])
         self.assertEqual(agent_daemons.stop_registered(plain), [])
         self.assertTrue(self.alive(p))
@@ -123,6 +147,7 @@ class TestDaemonStop(MockCase):
 
     def test_the_owners_tsc_watch_that_is_not_registered_is_kept(self):
         mine, owner = self.sleeper(), self.sleeper()
+        self.log(mine.pid, self.repo)
         self.ps([(owner.pid, 1, "0.0", T0, "node /home/me/app/node_modules/.bin/tsc --watch")])
         self.run_that_spawns([(owner.pid, 1, "0.0", T0, "node /home/me/app/node_modules/.bin/tsc --watch"),
                               (mine.pid, 1, "0.0", T1, GRADLE)])
@@ -132,14 +157,65 @@ class TestDaemonStop(MockCase):
 
     def test_a_busy_daemon_and_an_ide_child_are_kept(self):
         busy, ide = self.sleeper(), self.sleeper()
+        self.log(busy.pid, self.repo)
+        self.log(ide.pid, self.repo)
         self.run_that_spawns([(busy.pid, 1, "80.0", T0, GRADLE),
                               (7001, 1, "1.0", T0, "/Applications/IntelliJ IDEA.app/Contents/MacOS/idea"),
                               (ide.pid, 7001, "0.0", T0, GRADLE)])
         self.assertEqual(agent_daemons.stop_registered(self.repo), [])
         self.assertTrue(self.alive(busy) and self.alive(ide))
 
+    def test_a_daemon_of_another_repo_born_in_the_window_is_kept(self):
+        other, mine = self.sleeper(), self.sleeper()
+        self.log(other.pid, os.path.join(self.tmp, "home-shiyawase"))
+        self.log(mine.pid, self.repo)
+        rows = self.run_that_spawns([(other.pid, 1, "0.0", T0, GRADLE), (mine.pid, 1, "0.0", T0, GRADLE)])
+        self.assertEqual([r["pid"] for r in rows], [mine.pid])
+        agent_daemons.stop_registered(self.repo)
+        mine.wait(timeout=10)
+        self.assertTrue(self.alive(other))
+
+    def test_a_tsc_watch_and_jest_by_cwd(self):
+        owner, jest_mine, jest_other = self.sleeper(), self.sleeper(), self.sleeper()
+        elsewhere = os.path.join(self.tmp, "orca-terminal")
+        self.cwd(owner.pid, elsewhere)
+        self.cwd(jest_mine.pid, self.repo)
+        self.cwd(jest_other.pid, elsewhere)
+        rows = self.run_that_spawns([
+            (owner.pid, 5, "0.0", T0, "node /x/node_modules/.bin/tsc --watch"),
+            (jest_mine.pid, 5, "0.0", T0, "node /x/node_modules/jest-worker/build/workers/processChild.js"),
+            (jest_other.pid, 5, "0.0", T0, "node /y/node_modules/jest-worker/build/workers/processChild.js")])
+        self.assertEqual([r["pid"] for r in rows], [jest_mine.pid])
+        agent_daemons.stop_registered(self.repo)
+        jest_mine.wait(timeout=10)
+        self.assertTrue(self.alive(owner) and self.alive(jest_other))
+
+    def test_a_kotlin_daemon_under_a_repo_gradle_is_stopped_under_a_foreign_one_kept(self):
+        g_mine, g_other, k_mine, k_other = (self.sleeper() for _ in range(4))
+        self.log(g_mine.pid, self.repo)
+        self.log(g_other.pid, os.path.join(self.tmp, "elsewhere"))
+        kotlin = "java org.jetbrains.kotlin.daemon.KotlinCompileDaemon --run"
+        self.run_that_spawns([(g_mine.pid, 1, "0.0", T0, GRADLE), (g_other.pid, 1, "0.0", T0, GRADLE),
+                              (k_mine.pid, g_mine.pid, "0.0", T0, kotlin),
+                              (k_other.pid, g_other.pid, "0.0", T0, kotlin)])
+        names = sorted(l.split(" pid ")[0] for l in agent_daemons.stop_registered(self.repo))
+        self.assertEqual(names, ["stopped GradleDaemon", "stopped KotlinCompileDaemon"])
+        g_mine.wait(timeout=10)
+        k_mine.wait(timeout=10)
+        self.assertTrue(self.alive(g_other) and self.alive(k_other))
+
+    def test_a_failing_ps_registers_nothing(self):
+        self.tool("ps", "exit 1")
+        self.assertIsNone(agent_daemons.begin())
+        p = self.sleeper()
+        self.log(p.pid, self.repo)
+        self.assertEqual(agent_daemons.register_new(self.repo, None), [])
+        self.assertEqual(agent_daemons.stop_registered(self.repo), [])
+        self.assertTrue(self.alive(p))
+
     def test_the_sweep_skips_while_a_live_job_of_this_repo_runs(self):
         p = self.sleeper()
+        self.log(p.pid, self.repo)
         self.run_that_spawns([(p.pid, 1, "0.1", T0, GRADLE)])
         old = (agent_nightly.live_jobs, agent_nightly.repo_name)
         agent_nightly.live_jobs = lambda: [{"pid": 1, "kind": "test", "repo": "R"}]
@@ -153,6 +229,7 @@ class TestDaemonStop(MockCase):
 
     def test_stop_leftovers_prints_the_line(self):
         p = self.sleeper()
+        self.log(p.pid, self.repo)
         self.run_that_spawns([(p.pid, 1, "0.0", T0, GRADLE)])
         env = dict(os.environ, AGENT_RELIEF_REPO=self.repo, AGENT_RESERVE_FILE=os.path.join(self.tmp, "r.json"))
         r = subprocess.run([os.path.join(BIN, "agent-resources.sh"), "stop-leftovers"], env=env, cwd=self.repo,
