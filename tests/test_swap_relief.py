@@ -190,6 +190,11 @@ class TestSwapGate(MockCase):
 class TestRoomCheck(tr.RoomCase):
     script = "agent-room.sh"
 
+    def setUp(self):
+        super().setUp()
+        for name in ("agent_health.py", "agent_daemons.py"):     # the plugin copy of a test holds only its COPY_BIN list
+            shutil.copy2(os.path.join(BIN, name), os.path.join(self.repo.plugin_bin, name))
+
     def room(self, *args, **env):
         return self.repo.run("agent-room.sh", *args, env=self.env(**env))
 
