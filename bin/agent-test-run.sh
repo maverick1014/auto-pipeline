@@ -15,5 +15,8 @@
 # "TEST RUN <key>: runs here: <why>" line. Never remote: --local-only, browser E2E, a repo named in the Configure setting
 # "Tests: never send these repos to another machine", test_run_remote=off in agent_repo.conf, AGENT_TEST_RUN_REMOTE=0. A key in serial_keys (default tsc, the API type check) runs one at a time per machine
 # ($AGENT_TSC_LOCK, default ~/.claude/api-tsc.lock.d). Without --remote-ok nothing changes.
+#   agent-test-run.sh --key <key> --remote-only [--remote-wait <min>] -- <command...>   (an agent under "never local")
+# Waits for room on the connected machine (one "remote-only: waiting for room on <machine>: <why>" line a minute), never runs here;
+# no room after --remote-wait minutes (default 20), or any other reason to stay here: "remote-only: refused: <why>", exit 4.
 # Logic: agent_nightly.py (testrun).
 exec python3 "$(cd "$(dirname "$0")" && pwd -P)/agent_nightly.py" testrun "$@"

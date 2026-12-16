@@ -6,6 +6,7 @@ W7 (placement)
 - The automatic nightly starts only where there is room, else it says so; the main manager places a nightly by hand like any heavy job: a connected machine with the most room first
 - While a connected machine exists the automatic nightly never runs the full suite locally; it says so and the main manager places it there
 - A deputy or worker on the laptop runs its tests and type checks with `agent-test-run.sh --remote-ok`: they go to the "Full run machine" when it has room, the agent stays on the laptop; no machine, no room or a failed send runs it here with one `runs here: <why>` line. Never remote: browser E2E, repos in the Configure list "Tests: never send these repos to another machine", `--local-only`, `test_run_remote=off`, `AGENT_TEST_RUN_REMOTE=0` (requirements/tests-to-pc2.md)
+- Under a "never local" order use `agent-test-run.sh --remote-only [--remote-wait <min>]`: it waits for room on the machine (default 20 min, one `remote-only: waiting for room on <machine>: <why>` line a minute), never runs here, and refuses with exit 4 when no room comes or the run cannot go remote.
 
 S3. Resource guard
 - A run (a test command, a build, a new agent pane) starts when need <= the limit: need = memory in use now + memory reserved by other runs + this run's own need; limit = the "Load: Max memory %" setting (default 80): `agent-room.sh check`
