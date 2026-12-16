@@ -66,25 +66,56 @@ def pid_alive(pid):
     return True
 
 
+def read_owner(path):
+    try:
+        with open(path) as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def release_lock(gitdir):
+    """Removes the lock only while it still holds this process's pid."""
+    path = os.path.join(gitdir, LOCK)
+    if read_owner(path) != str(os.getpid()):
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def take_lock(gitdir):
-    """A lock file holding the owner's pid, so two trainings never run at once. A lock of a dead pid is taken over.
+    """A lock file holding the owner's pid, created atomically (O_CREAT|O_EXCL), so two trainings never run at once.
+    A lock of a dead pid is renamed to a unique name (one taker wins) and the creation is tried once more.
     True when this process holds it."""
     path = os.path.join(gitdir, LOCK)
     for _ in range(2):
         try:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            try:
-                with open(path) as fh:
-                    owner = fh.read().strip()
-            except OSError:
-                owner = ""
+            owner = read_owner(path)
             if owner and pid_alive(owner):
                 return False
+            stale = "%s.stale.%d.%d" % (path, os.getpid(), time.time_ns())
             try:
-                os.remove(path)
+                os.rename(path, stale)                   # one taker wins this rename of the dead lock
             except OSError:
+                continue                                 # another taker moved it first: look again
+            if read_owner(stale) != owner:               # it was a fresh lock of another taker: give it back, no overwrite
+                try:
+                    os.link(stale, path)
+                except OSError:
+                    pass
+                try:
+                    os.remove(stale)
+                except OSError:
+                    pass
                 return False
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
             continue
         except OSError:
             return True                                  # cannot lock (read-only dir): do not block the training
@@ -151,10 +182,7 @@ def main(argv):
     try:
         return train(gitdir, root, today)
     finally:
-        try:
-            os.remove(os.path.join(gitdir, LOCK))
-        except OSError:
-            pass
+        release_lock(gitdir)
 
 
 def train(gitdir, root, today):

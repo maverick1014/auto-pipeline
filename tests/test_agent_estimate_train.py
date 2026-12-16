@@ -7,6 +7,7 @@ estimate uses the stored model.
 """
 
 import json
+import multiprocessing
 import os
 import re
 import sys
@@ -17,6 +18,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from scripthelp import ROOT  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "bin"))
+import agent_estimate_train as aet  # noqa: E402
 from test_agent_estimate import EstimateCase, steady, version, TRAIN_ENV, TODAY  # noqa: E402
 
 DAY1 = "2026-10-05 16:00"
@@ -291,6 +294,12 @@ class TestTheStartTrigger(TrainCase):
         self.assertEqual(self.runs(), 1)
 
 
+def _taker(gitdir, barrier, out, done):
+    barrier.wait()
+    out.put(aet.take_lock(gitdir))
+    done.wait(30)
+
+
 class TestTheLock(TrainCase):
 
     def lock(self, pid):
@@ -344,3 +353,56 @@ class TestStoredNumbers(TrainCase):
         out = self.assertOk(self.repo.run("agent-file.sh", "estimate", "--lane", "full", "--mock", "no",
                                           "--type", "script", "one shell script", env={"AGENT_FAKE_NOW": DAY1}))
         self.assertIn("(0 past errors)", out)
+
+    def test_racing_takers_of_one_dead_lock_exactly_one_wins(self):
+        gitdir = os.path.join(self.repo.dir, ".git")
+        for _ in range(5):
+            self.lock(999999)
+            ctx = multiprocessing.get_context("fork")
+            barrier, out, done = ctx.Barrier(6), ctx.Queue(), ctx.Event()
+            procs = [ctx.Process(target=_taker, args=(gitdir, barrier, out, done)) for _ in range(6)]
+            for p in procs:
+                p.start()
+            results = [out.get(timeout=30) for _ in procs]
+            done.set()
+            for p in procs:
+                p.join(30)
+            self.assertEqual(results.count(True), 1, results)
+            os.remove(os.path.join(gitdir, "agent_estimate_train.lock"))
+            self.assertEqual([n for n in os.listdir(gitdir) if n.startswith("agent_estimate_train.lock")], [])
+
+    def test_a_release_leaves_a_lock_of_another_pid(self):
+        self.lock(os.getpid() + 1)
+        aet.release_lock(os.path.join(self.repo.dir, ".git"))
+        self.assertEqual(self.gitfile("agent_estimate_train.lock").strip(), str(os.getpid() + 1))
+
+    def test_a_release_removes_the_own_lock(self):
+        self.lock(os.getpid())
+        aet.release_lock(os.path.join(self.repo.dir, ".git"))
+        self.assertFalse(os.path.exists(os.path.join(self.repo.dir, ".git", "agent_estimate_train.lock")))
+
+
+class TestFakeNowInTheStart(TrainCase):
+
+    def start(self, now, testing):
+        env = dict(TRAIN_ENV, AGENT_FAKE_NOW=now, AGENT_TESTING=testing,
+                   AGENT_ESTIMATE_TRAIN_CMD='echo ran >> "%s"' % self.marker)
+        return self.repo.run("agent-start.sh", env=env, timeout=120)
+
+    def test_a_malformed_value_does_not_abort_the_start(self):
+        self.completed(steady(5))
+        for bad in ("garbage", "2026-10-05 xx:30", "2026-10-05 99999999999999999999:30"):
+            res = self.start(bad, "1")
+            self.assertNotIn("value too great", res.stdout + res.stderr)
+            self.assertNotIn("unbound variable", res.stdout + res.stderr)
+            self.assertOk(res)
+
+    def test_without_testing_the_value_is_ignored(self):
+        self.completed(steady(5))
+        res = self.start("garbage", "0")
+        self.assertOk(res)
+        res = self.start(NIGHT, "0")
+        self.assertOk(res)
+        time.sleep(2)
+        if time.localtime().tm_hour >= 6:                # the real clock is outside the window
+            self.assertEqual(self.runs(), 0)
