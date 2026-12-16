@@ -56,9 +56,41 @@ class TestDiffs(tn.NetCase):
         self.commit({"agent_repo.conf": self.git("show", "HEAD:agent_repo.conf") + "\nedge=a new edge\n"})
         self.assertTrue(self.only())
 
-    def test_conf_run_key_is_not_docs_only(self):
-        self.commit({"agent_repo.conf": "version=1\nfull_cmd=true\nrelated_cmd=python3 -m unittest {modules}\n"})
+    def conf_with(self, extra):
+        base = self.git("show", "HEAD:agent_repo.conf") if self.git("ls-tree", "--name-only", "HEAD", "agent_repo.conf") else ""
+        self.commit({"agent_repo.conf": base + extra})
+        return self.only()
+
+    def test_conf_80ad8225_diff_is_docs_only(self):          # v4-pospro: a full run command and nightly off
+        self.assertTrue(self.conf_with(
+            "# Full run (CEO order 2026-12-16; owner 12-15: nightly off everywhere except v4-plus, full runs on demand allowed)\n"
+            "full_cmd = cd app && FULL_SUITE=1 flutter test -j 4\nnightly_auto = off\n"))
+
+    def test_conf_skip_key_is_not_docs_only(self):
+        self.assertFalse(self.conf_with("all_skip_ok = tests/test_a.py: slow\n"))
+
+    def test_conf_not_db_paths_is_not_docs_only(self):
+        self.assertFalse(self.conf_with("not_db_paths = src/migration/**\n"))
+
+    def test_conf_unsafe_keys_are_not_docs_only(self):
+        for key in ("production_branch", "ceo_repos", "approval_x", "leader_x", "my_skip_x", "core_paths", "api_paths",
+                    "test_run_remote", "full_run_where"):
+            self.assertFalse(agent_level.conf_key_safe(key), key)
+        for key in ("full_cmd", "related_cmd", "nightly_auto", "edge", "build_seconds", "weight.x", "group.x"):
+            self.assertTrue(agent_level.conf_key_safe(key), key)
+
+    def test_conf_comment_only_is_docs_only(self):
+        self.assertTrue(self.conf_with("# just a note\n"))
+
+    def test_conf_removed_unsafe_line_is_not_docs_only(self):
+        self.commit({"agent_repo.conf": "version=1\nall_skip_ok=x: y\n"})
+        self.git("push", "-q", "origin", "main")
+        self.commit({"agent_repo.conf": "version=1\n"})
         self.assertFalse(self.only())
+
+    def test_conf_run_key_is_docs_only(self):                  # a run command is configuration (conf-docs-only)
+        self.commit({"agent_repo.conf": "version=1\nfull_cmd=true\nrelated_cmd=python3 -m unittest {modules}\n"})
+        self.assertTrue(self.only())
 
 
 class TestReleaseOk(tn.NetCase):
@@ -138,6 +170,28 @@ class TestPromoteDocsOnly(tp.PromoteCase):
         r = self.pr("--task", "feat-d", "--branch", b)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Merge feat-d (W8)", self.git("log", "-1", "--format=%s", "origin/main"))
+
+    POSPRO = ("# Full run (CEO order 2026-12-16; owner 12-15: nightly off everywhere except v4-plus, full runs on demand allowed)\n"
+              "full_cmd = cd app && FULL_SUITE=1 flutter test -j 4\nnightly_auto = off\n")
+
+    def test_task_of_the_80ad8225_conf_diff_merges_with_no_test_block(self):
+        b = self.branch({"agent_repo.conf": "version=1\n" + self.POSPRO})
+        self.ready("feat-d", b)
+        r = self.pr("--task", "feat-d", "--branch", b)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_publish_of_the_80ad8225_conf_diff_needs_no_nightly(self):
+        self.commit_wb({"agent_repo.conf": "version=1\n" + self.POSPRO}, "full run command")     # no finished nightly
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("docs-only change (no full run needed)", r.stdout)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_publish_of_an_all_skip_ok_conf_diff_still_needs_a_nightly(self):
+        self.commit_wb({"agent_repo.conf": "version=1\nall_skip_ok = tests/test_a.py: slow\n"}, "skip")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("docs-only", r.stdout)
 
     def test_a_block_asked_by_name_stays_for_a_docs_only_gate(self):
         b = self.branch({"RELEASES.md": "x\n"})

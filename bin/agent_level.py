@@ -74,12 +74,19 @@ DOCS_DIR_EXT = (".md", ".markdown", ".rst", ".adoc", ".html", ".htm", ".png", ".
 DOCS_ONLY_PREFIX = ("LICENSE", "LICENCE", "NOTICE")                # exact name, or with a document extension
 # folders that are behaviour, never docs: hooks and permissions, scripts, the plugin's rules, skills and agents
 NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "rules", "agents")
-# agent_repo.conf is docs-only unless the diff changes a key outside this list (a run, test or path key changes what runs)
-CONF_SAFE_KEYS = ("edge", "version")
+# agent_repo.conf is configuration: docs-only unless the diff touches a key that skips, narrows or redirects checks or
+# approvals (conf-docs-only). A key is unsafe when it is one of CONF_UNSAFE_KEYS, contains a CONF_UNSAFE_PART, or starts
+# with a CONF_UNSAFE_PREFIX. Run commands (full_cmd, related_cmd, build_cmd), nightly_auto, edge, display and time keys are safe.
+CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "core_paths", "level3_paths", "level4_paths",
+                    "guard_tests", "api_paths", "ui_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
+                    "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos")
+CONF_UNSAFE_PARTS = ("skip",)
+CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader")
 
 
 def conf_key_safe(key):
-    return key in CONF_SAFE_KEYS or key.startswith("weight.") or key.endswith(("_seconds", "_mb"))
+    key = key.strip()
+    return not (key in CONF_UNSAFE_KEYS or key.startswith(CONF_UNSAFE_PREFIX) or any(p in key for p in CONF_UNSAFE_PARTS))
 
 
 def is_docs_only_path(path):
@@ -2757,7 +2764,7 @@ def main():
 
 
 def conf_diff_safe(top, rng):
-    """True when the diff RNG (a git range) changes agent_repo.conf only on keys of CONF_SAFE_KEYS (or comments)."""
+    """True when the diff RNG (a git range) changes agent_repo.conf only on keys that are not CONF_UNSAFE_KEYS (or comments)."""
     try:
         res = subprocess.run(["git", "-C", top, "diff", "--no-renames", "-U0", rng, "--", "agent_repo.conf"],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -2773,7 +2780,7 @@ def conf_diff_safe(top, rng):
         if not body or body.startswith("#"):
             continue
         if "=" not in body or not conf_key_safe(body.split("=", 1)[0].strip()):
-            return False
+            return False            # an unsafe key, or a line that is no key = value (unknown: not docs-only)
     return True
 
 
