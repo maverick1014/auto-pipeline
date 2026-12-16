@@ -62,7 +62,7 @@
 #   agent-file.sh todo cross "<name>" <repo>                  -> the todo line says the other repo of a two-repo task: " | cross <repo>" (replaced in place, else appended)
 #   agent-file.sh estimate --lane fast|full --mock yes|no --type <t> [--name <name>] [--guess <m>] "<what>"   -> work minutes, range, like tasks
 #   agent-file.sh backtest [--tasks]                          -> the estimator against the rubric and the todo est, rolling
-#   agent-file.sh estimate-queue                              -> queues one estimator run and starts its background runner (agent_share after a sync that brought finished records); never waits
+#   agent-file.sh estimate-train [--force]                    -> the daily training: only 00:00-06:00 local, once per day and machine (stamp in the git dir), nice 19, skipped with one logged line when agent-room.sh says no room, killed after 20 min; todo add/done never train
 #   agent-file.sh retrain [--force]                           -> learn agent_estimate.txt at 30 clean tasks, then after every 10 new finished tasks
 #                                                             -> an older plugin than installed: one line "retrain skipped: <running> is older than installed <newest>", nothing changes
 #   agent-file.sh eta <name> [--step <n>] [--work-so-far <m>] [--wait <m>]    -> one line: work left, done around, owner needed next; with neither --step nor --work-so-far the numbers are the board's "Done by" cell (p50 and p85 from the history, agent_forecast.py); with one of them, the old rule
@@ -135,7 +135,7 @@
 #   --level <A-D>: old callers only (levels are gone, use --checks) (old 0-4 accepted, stored as a letter; anywhere after "todo add") adds " | level <A-D>" right after guess (else after est, else after the what); done copies it to level=<A-D>.
 #   todo level "<name>" <A-D>: old callers only; sets it in place, every other field stays; prints "todo level: <name> <old> -> <new>" ("-" for none) or "todo level: <name> already type <new>" (writes nothing).
 #     A lower type, no such line, a bad or missing type: refused (one line on stderr, exit 1, nothing written).
-#   Then the retrain, only when due: one line "estimate retrain: ...", never the table. A failure never stops todo done.
+#   todo done only appends the record: no retrain, backtest or measure (estimate-train does them once a day).
 #
 # The line in agent_completed.txt (keys in this order, "-" when not known):
 #   <date> | <name> | <what> | data repo=<r> type=<t> lane=<l> mock=<yes|no> est=<m> work=<m> wait=<m> clock=<m> bounces=<n> workers=<n> files=<n> lines=<n> tests=<n> adds=<n> guess=<m> level=<n> typed=<m> est0=<m> added=<m> built=<m> stages=<s:m,...> slices=<m,...>
@@ -328,7 +328,7 @@ gi_has() {
   return 1
 }
 kept_readonly() {   # a command that never writes one of the five agent files
-  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
+  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
   return 1
 }
 kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
@@ -386,7 +386,7 @@ kept_end() {     # a run that ended 0 copies each of the five files it changed t
   return 0
 }
 kept_start "$@"
-case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
+case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
 
 # the files in git (agent_share.py): a snapshot before and after, one commit on the data branch when a run changed them.
 # Bash only (no python start when nothing changed): the facts are read from agent_repo.conf with grep and sed.
@@ -437,7 +437,7 @@ share_exit() {
   exit "$rc"
 }
 case "${1:-}" in files) ;; *) trap share_exit EXIT;; esac
-case "${1:-}" in show|time|data|repos|estimate|estimate-queue|backtest|eta|ceo) SHARE_COMMITS=0;; esac
+case "${1:-}" in show|time|data|repos|estimate|estimate-train|estimate-train-run|backtest|eta|ceo) SHARE_COMMITS=0;; esac
 
 # a shared todo (agent_share.py): the newest data before a decision (quiet, a failed fetch never blocks), and who may work a task
 share_pull() {
@@ -941,7 +941,7 @@ stale_skip() {
   [ -n "$run" ] && [ -n "$newest" ] || return 1
   echo "retrain skipped: $run is older than installed $newest"
 }
-# the retrain after todo done: one verdict line only when it ran; any failure is swallowed (one short line)
+# the work of the daily training (estimate-train-run): the retrain when due, then one measures entry; one verdict line only when it ran; any failure is swallowed (one short line)
 retrain_auto() {
   local out rc=0
   if stale_skip; then return 0; fi
@@ -954,7 +954,8 @@ retrain_auto() {
   return 0
 }
 
-# --- the estimator after todo done runs in the background (fix order 2B): a queue file, one detached runner
+# --- the daily training (estimate-runner-cheap): todo add and todo done only append the record; the estimator trains
+# once a day per machine, from the first trigger after 00:00 (agent_estimate_train.py: stamp, room check, nice 19, time limit)
 # est_gitdir: the absolute git common dir of the project root; fails when there is none
 est_gitdir() {
   local d
@@ -964,59 +965,6 @@ est_gitdir() {
     case "$d" in /*) ;; *) d="$ROOT/$d";; esac
   fi
   (cd "$d" 2>/dev/null && pwd -P)
-}
-# est_lock <git dir>: takes the lock dir (a dead pid's lock is taken over); returns 1 when a live runner holds it
-est_lock() {
-  local lock="$1/agent_estimate.lock" pid try
-  for try in 1 2; do
-    if mkdir "$lock" 2>/dev/null; then return 0; fi
-    pid=$(cat "$lock/pid" 2>/dev/null) || pid=
-    if [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null; then return 1; fi
-    rm -rf "$lock"
-  done
-  return 1
-}
-# est_gate: a test hook, read only when AGENT_ESTIMATE_GATE names a file: write this pid to <file>.reached, then wait
-# while the file exists (at most 120 s). Unset (production): nothing happens.
-est_gate() {
-  local n=0
-  [ -n "${AGENT_ESTIMATE_GATE:-}" ] || return 0
-  printf '%s\n' "$$" > "$AGENT_ESTIMATE_GATE.reached" 2>/dev/null || true
-  while [ -e "$AGENT_ESTIMATE_GATE" ] && [ "$n" -lt 1200 ]; do sleep 0.1; n=$((n + 1)); done
-  return 0
-}
-# est_runner: oldest queue file first: the retrain when due, then one measures entry; every line goes to the log
-est_runner() {
-  local gd q lock f
-  gd=$(est_gitdir) || return 0
-  q="$gd/agent_estimate.queue"; lock="$gd/agent_estimate.lock"
-  mkdir -p "$q" "$lock" 2>/dev/null || true
-  printf '%s\n' "$$" > "$lock/pid"
-  while :; do
-    while f=$(ls "$q" 2>/dev/null | sort | head -n 1) && [ -n "$f" ]; do
-      est_gate
-      rm -f "$q/$f"
-      retrain_auto || true
-    done
-    rm -rf "$lock"
-    [ -n "$(ls "$q" 2>/dev/null | head -n 1)" ] || break
-    est_lock "$gd" || break
-    printf '%s\n' "$$" > "$lock/pid"
-  done
-  return 0
-}
-# est_after_done: queue one run and start the runner unless one lives; AGENT_ESTIMATE_WAIT=1 runs it here, verdict printed
-est_after_done() {
-  local gd q
-  if [ "${AGENT_ESTIMATE_WAIT:-}" = 1 ]; then retrain_auto; return 0; fi
-  gd=$(est_gitdir) || return 0
-  q="$gd/agent_estimate.queue"
-  mkdir -p "$q" 2>/dev/null || return 0
-  printf '%s\n' "$NOW" > "$q/$(date +%s)-$$-$RANDOM" 2>/dev/null || return 0
-  est_lock "$gd" || return 0
-  ( trap '' HUP; exec "$0" estimate-runner </dev/null >>"$gd/agent_estimate.log" 2>&1 ) </dev/null >/dev/null 2>&1 &
-  printf '%s\n' "$!" > "$gd/agent_estimate.lock/pid" 2>/dev/null || true
-  return 0
 }
 
 # the sweep after the last task closes: agent_todo.txt has no non-blank line, agent_worktree.txt has no
@@ -2160,7 +2108,6 @@ case "${1:-}:${2:-}" in
     if [ -n "$tail_ran" ]; then
       [ -z "${tail_trim#$'\n'}" ] || printf '%s\n' "${tail_trim#$'\n'}"
     elif command -v python3 >/dev/null 2>&1; then python3 "$AF_DIR/agent_state.py" "$PROJECT_ROOT" "$STATE_DIR" "$NOW" trim --auto || true; fi
-    est_after_done || true
     sweep_after_last_task;;
   todo:followups)
     followup_run list;;
@@ -2360,10 +2307,14 @@ case "${1:-}:${2:-}" in
     shift; data_run "$@";;
   repos:*)
     repos_list;;
-  estimate-runner:*)
-    est_runner;;
-  estimate-queue:*)
-    est_after_done; exit 0;;
+  estimate-train:*)
+    # the daily training: once per day and machine, at nice 19, skipped when there is no room; --force trains at any hour and again today
+    gd=$(est_gitdir) || exit 0
+    command -v python3 >/dev/null 2>&1 || exit 0
+    shift
+    python3 "$AF_DIR/agent_estimate_train.py" "$gd" "$ROOT" "${NOW%% *}" "$@"; exit 0;;
+  estimate-train-run:*)
+    retrain_auto; exit 0;;
   estimate:*|backtest:*|retrain:*)
     cmd="$1"; shift
     if [ "$cmd" = retrain ] && stale_skip; then exit 0; fi

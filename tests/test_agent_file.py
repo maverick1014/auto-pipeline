@@ -21,10 +21,8 @@ import test_agent_board as tb  # noqa: E402  (the module only: its tests stay in
 def quiet_done(repo):
     """test-slim-3: a `todo done` run does two things that no test here is about, and that cost more than the
     verb itself (0.9 s of which 0.45 s is the sweep): the cleanup sweep after the last task (agent-cleanup.sh
-    --apply --short, skipped when AGENT_CLEANUP_DONE=1; its wiring is tests/test_agent_cleanup.py) and the detached
-    estimate runner (est_after_done: skipped when a live process holds <git dir>/agent_estimate.lock; the queue
-    and runner are tests/test_agent_estimate_learn.py and tests/test_agent_files_fix1.py). This process holds
-    the lock for the project's git dir, so no runner starts."""
+    --apply --short, skipped when AGENT_CLEANUP_DONE=1; its wiring is tests/test_agent_cleanup.py). todo done
+    starts no estimator run any more (estimate-runner-cheap)."""
     real = repo.run
 
     def run(script, *args, **kwargs):
@@ -32,11 +30,6 @@ def quiet_done(repo):
             env = dict(kwargs.get("env") or {})
             env.setdefault("AGENT_CLEANUP_DONE", "1")
             kwargs["env"] = env
-            lock = os.path.join(repo.dir, ".git", "agent_estimate.lock")
-            if os.path.isdir(os.path.join(repo.dir, ".git")) and not os.path.exists(lock):
-                os.makedirs(lock)
-                with open(os.path.join(lock, "pid"), "w") as fh:
-                    fh.write("%d\n" % os.getpid())
         return real(script, *args, **kwargs)
 
     repo.run = run

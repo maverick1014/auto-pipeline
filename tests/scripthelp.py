@@ -88,7 +88,7 @@ COPY_BIN = [
     "agent_ceo.py",          # ceo-board: the CEO view over many repos, read only
     "agent-questions-page.html",
     "agent-name.sh",
-    "agent_estimate.py",
+    "agent_estimate.py", "agent_estimate_train.py",   # estimate-runner-cheap: the daily training
     "agent_forecast.py",     # estimate-improve: the end time (Monte Carlo), board, eta and backtest share it
     "agent-cleanup.sh",
     "agent_cleanup.py",

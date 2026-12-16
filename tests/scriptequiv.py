@@ -42,7 +42,7 @@ OLD = os.environ.get("AGENT_EQUIV_OLD", "")
 LOG = os.environ.get("AGENT_EQUIV_LOG", "")
 ONLY = [s for s in os.environ.get("AGENT_EQUIV_SCRIPTS", "").split(",") if s]
 # seconds to wait after each run before its files are read, so a job the script started in the
-# background (nohup: nightly start, pane measure, the autoclear waiter, the estimate runner) is done
+# background (nohup: nightly start, pane measure, the autoclear waiter, the daily estimate training) is done
 # in both runs; 0 (unset) = read at once
 try:
     SETTLE = float(os.environ.get("AGENT_EQUIV_SETTLE") or 0)
@@ -57,10 +57,9 @@ _STATE = {"bin": None}
 GIT_SKIP_DIRS = {"objects", "logs"}
 GIT_SKIP_FILES = {"index", "ORIG_HEAD", "FETCH_HEAD", "COMMIT_EDITMSG"}
 SKIP_FILES = {"proc_starts.log"}
-# Written by the detached estimate runner (agent-file.sh estimate-runner, started in the background by
-# todo done): a background process of the old run may still write after the snapshot is put back.
-SKIP_DIRS_ANY = {"agent_estimate.lock", "agent_estimate.queue"}
-SKIP_FILES_ANY_GIT = {"agent_estimate.log"}
+# Written by the daily training (agent-file.sh estimate-train, detached from the start and housekeep triggers): a
+# background process of the old run may still write after the snapshot is put back.
+SKIP_FILES_ANY_GIT = {"agent_estimate.log", "agent_estimate_train.lock", "agent_estimate_train.stamp"}
 
 EPOCH = re.compile(r"\b1[6-9]\d{8}(\.\d+)?\b")          # a time.time() value
 PIDKEY = re.compile(r'("key": "[a-z-]+)-\d+-(\d+")')        # a reservation key: <what>-<pid>-<n>
@@ -143,7 +142,7 @@ def tree(repo):
         rel_top = os.path.relpath(top, base)
         gitdir = os.path.isfile(os.path.join(top, "HEAD")) and (os.path.isdir(os.path.join(top, "refs"))
                                                               or os.path.isfile(os.path.join(top, "commondir")))
-        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and d not in SKIP_DIRS_ANY
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__"
                          and not (gitdir and d in GIT_SKIP_DIRS)
                          and os.path.normpath(os.path.join(rel_top, d)) != os.path.join("plugin", "bin"))
         for f in files:
