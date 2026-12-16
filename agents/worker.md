@@ -20,6 +20,7 @@ Do
 Never
 - Write or edit tests. Run the full suite. Use a browser. Run git.
 - `git stash` / `git stash pop`: the stash is shared by every worktree and session of the repo. To set work aside, ask the task manager (it commits a WIP on the branch).
+- Never put `rm`, `rmdir` or `mv` inside a `bash -c` / `sh -c` string or a long one-liner (the checker cannot see into it and prompts even in bypass mode; nobody answers): call a script file, or use `agent-test-run.sh --lock <name>` (rules/resources.md). No `flock` (macOS has none).
 - Touch a file the brief did not name. Read the whole repo (S9).
 
 Report (H3), first line exactly `PASS`, `FAIL: <why>`, or, when you need a decision you cannot make, `QUESTION: <one line>`. Then: what changed (files). What to decide (or "nothing").

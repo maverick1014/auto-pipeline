@@ -94,6 +94,10 @@ ALLOW_RULES = [
     "Bash(git worktree prune)",
     "Bash(orca worktree rm *)",
     "Bash(orca terminal close *)",
+    "Write(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
+    "Edit(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
+    "Write(~/.claude/projects/*/memory/**)",
+    "Edit(~/.claude/projects/*/memory/**)",
 ]
 
 
@@ -1035,6 +1039,12 @@ class TestF3NoStandingPushToProduction(WorkingInitCase):
     def test_init_points_to_the_allow_block_for_ceo_steps(self):
         out = self.init("--no-measure").stdout
         self.assertIn("agent-settings.sh allow-block", out)
+
+    def test_prompt_trap_init_block_allows_write_and_edit_on_the_auto_memory_dirs(self):
+        out = self.init("--no-measure").stdout
+        for tool in ("Write", "Edit"):
+            self.assertIn('"%s(~/.claude/projects/*/memory/**)"' % tool, out)
+            self.assertIn('"%s(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)"' % tool, out)
 
     def test_init_names_the_working_branch_never_main(self):
         out = self.init("--no-measure").stdout

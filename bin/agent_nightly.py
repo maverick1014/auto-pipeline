@@ -815,10 +815,12 @@ def workers():
 
 
 def testrun(argv):
-    key, cmd, flags, i, remote_wait = None, [], set(), 0, 20 * 60.0
+    key, cmd, flags, i, remote_wait, lock, lock_given = None, [], set(), 0, 20 * 60.0, "", False
     while i < len(argv) and argv[i] != "--":
         if argv[i] == "--key" and i + 1 < len(argv):
             key, i = argv[i + 1], i + 2
+        elif argv[i] == "--lock" and i + 1 < len(argv):
+            lock, lock_given, i = argv[i + 1], True, i + 2
         elif argv[i] in ("--remote-ok", "--local-only", "--remote-only"):
             flags.add(argv[i])
             i += 1
@@ -832,11 +834,13 @@ def testrun(argv):
             break
     if i < len(argv) and argv[i] == "--":
         cmd = argv[i + 1:]
-    if not key or not cmd or remote_wait < 0 or ("--remote-only" in flags and "--local-only" in flags):
+    if not key or not cmd or remote_wait < 0 or ("--remote-only" in flags and "--local-only" in flags) \
+            or (lock_given and not re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$", lock)):
         sys.stderr.write("usage: agent-test-run.sh --key <key> [--remote-ok | --remote-only [--remote-wait <min>]] "
-                         "[--local-only] -- <command...>\n")
+                         "[--local-only] [--lock <name>] -- <command...>\n")
         return 2
     raw = list(cmd)
+    LOCK_ASKED[:] = [lock] if lock else []
     top = git(os.getcwd(), "rev-parse", "--show-toplevel") or os.getcwd()
     conf = os.path.join(top, "agent_repo.conf")
     gitdir = common_dir(os.getcwd())
@@ -856,6 +860,7 @@ def testrun(argv):
     def on_term(signum, frame):
         remote_abort()
         drop_tsc_lock()
+        drop_named_lock()
         for proc in ACTIVE:
             kill_group(proc)
         drop_reservation(me, blocking=False)
@@ -874,6 +879,15 @@ def testrun(argv):
                 return code
             if serial_run(top, key) and not take_tsc_lock(announce, env_seconds("AGENT_TEST_RUN_WAIT_S", 3600)):
                 print("ROOM: no: another type check holds the lock on this machine")
+                return 3
+        if lock:
+            try:
+                got = take_named_lock(lock, announce, env_seconds("AGENT_TEST_RUN_WAIT_S", 3600))
+            except OSError as exc:
+                print("ROOM: no: lock %s could not be taken (%s); nothing was run" % (lock, exc))
+                return 3
+            if not got:
+                print("ROOM: no: lock %s is held by another run on this machine" % lock)
                 return 3
         while True:
             ok, line = wait_room(need, entry(me, need, what, "test", measured), announce)
@@ -902,6 +916,7 @@ def testrun(argv):
     finally:
         drop_reservation(me)
         drop_tsc_lock()
+        drop_named_lock()
 
 
 # ------------------------------------------------------------------ nightly status (C6)
@@ -1436,7 +1451,7 @@ SERIAL_LOCK = ('LK=${AGENT_TSC_LOCK:-$HOME/.claude/api-tsc.lock.d}; mkdir -p "$(
                'trap \'[ "$(cat "$LK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LK"; rm -rf "$LT"\' EXIT')
 
 
-def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False, fetch_ref="", gate=False, wait_s=60):
+def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False, fetch_ref="", gate=False, wait_s=60, lock=""):
     """The one line the connected machine runs in its worktree. Markers carry the commit it ran and the result;
     the output itself stays in a file inside the worktree, so a long run never has to be read back.
     What is closed: the token is in this text only (never an argument, never exported, the file removes itself
@@ -1489,7 +1504,8 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
         ('if [ -n "$S" ]; then "$G" --key setup -- bash -c "$S" >>"$O" 2>&1 </dev/null; X=$?; '
          if gate else 'if [ -n "$S" ]; then bash -c "$S" >>"$O" 2>&1 </dev/null; X=$?; ')
         + '[ "$X" -eq 0 ] || printf "ERROR: full_setup_cmd failed, exit %s\\n" "$X" >>"$O"; fi',
-        ('if [ "$X" -ne 0 ]; then :; else "$G" --key ' + kq + ' -- bash -c "$F" >>"$O" 2>&1; X=$?; fi') if gate else
+        ('if [ "$X" -ne 0 ]; then :; else "$G" --key ' + kq + (' --lock ' + shlex.quote(lock) if lock else '')
+         + ' -- bash -c "$F" >>"$O" 2>&1; X=$?; fi') if gate else
         ('if [ "$X" -ne 0 ]; then :; '
          'elif [ -n "$G" ] && [ -x "$G" ]; then "$G" --key ' + kq + ' -- bash -c "$F" >>"$O" 2>&1; X=$?; '
          'else bash -c "$F" >>"$O" 2>&1; X=$?; fi'),
@@ -1690,7 +1706,7 @@ def remote_try(root, env, commit, cmd, job=None):
                                                b64(skip) if skip else "",
                                                (job or {}).get("out", 0), (job or {}).get("serial", False),
                                                (job or {}).get("fetch_ref", ""), (job or {}).get("gate", False),
-                                               (job or {}).get("wait_s", 60))))
+                                               (job or {}).get("wait_s", 60), (job or {}).get("lock", ""))))
         wait_prompt(env, handle)
         for line in lines:
             sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
@@ -1964,36 +1980,68 @@ def tsc_lock_path():
     return os.environ.get("AGENT_TSC_LOCK") or os.path.join(os.path.expanduser("~"), ".claude", "api-tsc.lock.d")
 
 
-def read_pid(folder):
+def read_pid(folder, name="pid"):
     try:
-        with open(os.path.join(folder, "pid")) as fh:
-            return fh.read().strip()
+        with open(os.path.join(folder, name)) as fh:
+            return (fh.read().split() or [""])[0]
     except OSError:
         return ""
 
 
-def take_tsc_lock(announce, wait_s):
+LOCK_ASKED = []         # --lock <name> of this run: a run sent to the machine takes it there, not here
+NAMED_LOCK = []         # the folder of the named lock this run holds (prompt-trap: --lock <name>)
+
+
+def named_lock_path(name):
+    base = os.environ.get("AGENT_LOCK_DIR") or os.path.join(os.path.expanduser("~"), ".claude", "agent-locks")
+    return os.path.join(base, name + ".lock.d")
+
+
+def take_named_lock(name, announce, wait_s):
+    """--lock <name>: one run at a time per machine for this name. The folder <lock dir>/<name>.lock.d (AGENT_LOCK_DIR,
+    default ~/.claude/agent-locks) is made by mkdir (rename of a whole folder) and holds an `owner` line "<pid> <key>";
+    a dead owner's lock is taken over. False after wait_s. take_tsc_lock does the work."""
+    path = named_lock_path(name)
+    if take_tsc_lock(announce, wait_s, path, "owner", "lock " + name, strict=True):
+        if os.path.isdir(path) and read_pid(path, "owner") == str(os.getpid()):
+            NAMED_LOCK.append(path)
+        return True
+    return False
+
+
+def drop_named_lock():
+    while NAMED_LOCK:
+        path = NAMED_LOCK.pop()
+        if read_pid(path, "owner") == str(os.getpid()):
+            shutil.rmtree(path, ignore_errors=True)
+
+
+def take_tsc_lock(announce, wait_s, path=None, owner="pid", what="type check", strict=False):
     """Wait for the one-at-a-time lock folder of this machine and take it (the same folder the machine's wrapper script
     uses). A lock of a dead pid is taken over by a rename: only the run that saw the dead pid removes it. False after wait_s."""
-    path, end, told = tsc_lock_path(), time.time() + wait_s, False
+    path, end, told = path or tsc_lock_path(), time.time() + wait_s, False
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
     except OSError:
+        if strict:
+            raise                       # a named lock: no run without it
         return True                     # no place for a lock: never block a run on it
     while True:
         private = "%s.n%d" % (path, os.getpid())
         try:
             shutil.rmtree(private, ignore_errors=True)
             os.mkdir(private)
-            with open(os.path.join(private, "pid"), "w") as fh:
-                fh.write(str(os.getpid()))
+            with open(os.path.join(private, owner), "w") as fh:
+                fh.write(str(os.getpid()) if owner == "pid" else "%d %s\n" % (os.getpid(), time.strftime("%H:%M:%S")))
             os.rename(private, path)            # a lock folder that exists already is never empty: this fails then
             return True
         except OSError:
             shutil.rmtree(private, ignore_errors=True)
             if not os.path.isdir(path):
+                if strict:
+                    raise
                 return True                     # no way to make a lock here: never block a run on it
-        pid = read_pid(path)
+        pid = read_pid(path, owner)
         try:
             young = time.time() - os.stat(path).st_mtime < 60
         except OSError:
@@ -2004,7 +2052,7 @@ def take_tsc_lock(announce, wait_s):
                 os.rename(path, moved)
             except OSError:
                 continue
-            if read_pid(moved) == pid:
+            if read_pid(moved, owner) == pid:
                 shutil.rmtree(moved, ignore_errors=True)
             else:
                 try:
@@ -2013,7 +2061,8 @@ def take_tsc_lock(announce, wait_s):
                     shutil.rmtree(moved, ignore_errors=True)
             continue
         if not told:
-            announce("waiting: another type check holds the lock on this machine")
+            announce("waiting: another %s holds the lock on this machine" % what if what == "type check"
+                     else "waiting: %s is held by another run on this machine" % what)
             told = True
         if time.time() >= end:
             return False
@@ -2103,6 +2152,7 @@ def remote_testrun(root, gitdir, key, argv, flags, announce):
         job = {"key": key, "skip_text": "", "out": int(env_seconds("AGENT_TEST_RUN_OUT_LINES", 150)),
                "serial": serial_run(root, key), "sweep": sweep_runs, "fetch_ref": ref, "gate": True,
                "wait_s": int(env_seconds("AGENT_TEST_RUN_REMOTE_WAIT_S", 60)), "who": "the next test run",
+               "lock": LOCK_ASKED[0] if LOCK_ASKED else "",
                "base": "origin/" + (production_branch(root) or "main"),
                "name": "%s%s-%d-%s-%s" % (ACTIVE_RUN_NAME, repo_label(root), os.getpid(), commit[:7], host_tag(root))}
         announce("runs on the machine %s (temp commit %s)" % (env, commit[:7]))
@@ -2131,6 +2181,8 @@ def remote_testrun(root, gitdir, key, argv, flags, announce):
             announce("no installed wrapper on the machine %s: gated by the repo's own bin/agent-test-run.sh" % env)
         elif wpath:
             announce("gated on the machine by %s" % wpath)
+        if LOCK_ASKED and res.get("exit") == 2 and any("usage: agent-test-run.sh" in str(l) for l in res.get("out_lines") or []):
+            return stay("remote wrapper too old for --lock: update the plugin on %s" % env)
         for line in res.get("out_lines") or []:
             print(line)
         sys.stdout.flush()
