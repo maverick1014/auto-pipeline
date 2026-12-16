@@ -4,13 +4,14 @@
 #   ./agent-settings.sh [show]      the settings table, with a * on a value that is not the default
 #   ./agent-settings.sh get <key>   one line: the value and where it comes from
 #   ./agent-settings.sh pane-mode   the --permission-mode for a new pane: the Permission mode setting as is
+#   ./agent-settings.sh allow-block [<dir>]   print the allow lines for a CEO-ordered publish and merge (never writes a file)
 #   ./agent-settings.sh statusline on|off|refresh   progress status line in Claude Code settings.json, sets refreshInterval; refresh: only to a plugin cache root
 set -eu
 PLUGIN_ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 PYBIN="$PLUGIN_ROOT/bin"
 CHANGE="settings change only in /plugin -> Installed -> auto-pipeline -> Configure"
 
-usage() { sed -n '2,8p' "$0"; }
+usage() { sed -n '2,9p' "$0"; }
 py() { PYTHONPATH="$PYBIN${PYTHONPATH:+:$PYTHONPATH}" python3 "$@"; }
 
 getv() {
@@ -35,7 +36,30 @@ statusline() {
   PYTHONPATH="$PYBIN${PYTHONPATH:+:$PYTHONPATH}" python3 "$PYBIN/agent_update.py" statusline "$1" "$PLUGIN_ROOT"
 }
 
+# allow_block: the owner's allow lines for the steps a CEO orders in a repo (rules/ceo.md). Prints only.
+allow_block() {
+  local dir="${1:-.}" prod
+  prod=$(py -c 'import sys, agent_conf as a; print(a.production_branch(sys.argv[1]))' "$dir" 2>/dev/null) || prod=""
+  [ -n "$prod" ] || prod="<your production branch>"
+  cat <<BLOCK
+{
+  "permissions": {
+    "allow": [
+      "Bash(bin/agent-promote.sh *)",
+      "Bash(*/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)",
+      "Bash(bin/agent-release.sh *)",
+      "Bash(*/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-release.sh *)",
+      "Bash(gh pr merge *)"
+    ]
+  }
+}
+BLOCK
+  echo "Optional, a production push: \"Bash(git push origin $prod)\"."
+  echo "Add these to this repo's .claude/settings.json (or your user settings) yourself; the plugin never writes permission settings. Without them, a merge, a push or a production write ordered by the CEO needs your own typing in that repo's chat."
+}
+
 case "${1:-}" in
+  allow-block) [ $# -le 2 ] || { usage >&2; exit 2; }; allow_block "${2:-.}"; exit 0;;
   statusline)
     case "${2:-}" in
       on|off|refresh) [ $# -eq 2 ] || { usage >&2; exit 2; }; statusline "$2" || exit 1; exit 0;;
