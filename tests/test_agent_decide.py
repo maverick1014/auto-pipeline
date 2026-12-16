@@ -87,6 +87,26 @@ class TestAskDecide(DecideCase):
         self.assertEqual(len([l for l in self.decide() if l.startswith("Q")]), 1)
 
 
+class TestAskLock(DecideCase):
+    def test_parallel_asks_get_distinct_numbers_and_lose_no_line(self):
+        script = self.repo.script_path("agent-file.sh")
+        env = self.repo._env(dict(self.env))
+        procs = [subprocess.Popen([script, "ask", "question %d" % i, "--rec", "ok"], cwd=self.repo.cwd, env=env,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for i in range(8)]
+        got = sorted(p.communicate()[0].strip() for p in procs)
+        self.assertEqual(got, sorted("Q%d" % i for i in range(1, 9)))
+        self.assertEqual(len([l for l in self.decide() if l.startswith("Q")]), 8)
+
+    def test_questions_lists_the_open_asked_rows(self):
+        self.ask(QA)
+        self.ask(QB)
+        self.af("answer", "1", "ok")
+        out = self.af("questions").stdout
+        self.assertIn("Q2. " + QB, out)
+        self.assertNotIn(QA, out)
+        self.assertNotIn("Q2.", self.af("questions", "--json").stdout)
+
+
 class TestAskDecideZh(TestAskDecide):
     lang = "zh"
 
@@ -107,13 +127,16 @@ class HookCase(DecideCase):
             fh.write("\n".join(json.dumps(r) for r in recs) + "\n")
         return path
 
-    def stop(self, text, main=True, active=False, sid="s1", agent=False):
+    def stop(self, text, main=True, active=False, sid="s1", agent=False, message=False):
         env = dict(self.env)
         env.update({"CLAUDE_PID": MAIN_PID} if main else {"CLAUDE_PID": "999999", "AGENT_ROLE": "task-manager"})
         payload = {"hook_event_name": "Stop", "session_id": sid, "cwd": self.repo.dir,
                    "transcript_path": self.transcript(text), "stop_hook_active": active}
         if agent:
             payload["agent_id"] = "a1"
+        if message:     # the Stop payload carries the last reply; the transcript is then not needed
+            payload["last_assistant_message"] = text
+            payload["transcript_path"] = os.path.join(self.repo.base, "missing.jsonl")
         r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=env)
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         return r.stdout
@@ -163,9 +186,50 @@ class TestStopHook(HookCase):
         self.assertEqual(self.stop("Done. Nothing more."), "")
         self.assertEqual(self.stop(self.reply("1. an old question")), "")
 
-    def test_no_decide_section_with_open_questions_is_silent(self):
+    def test_a_short_chat_reply_with_open_questions_is_silent(self):
         self.two_open()
         self.assertEqual(self.stop("Done. Short answer."), "")
+
+    def test_a_report_with_a_heading_and_no_decide_section_is_flagged_once(self):
+        self.two_open()
+        text = "## Result\nAll passed.\n"
+        out = self.stop(text)
+        self.assertBlocked(out, "Q2, Q3 are missing", "agent-file.sh decide")
+        self.assertEqual(self.stop(text), "")
+
+    def test_a_long_reply_with_no_decide_section_is_flagged(self):
+        self.two_open()
+        self.assertBlocked(self.stop("\n".join("line %d" % i for i in range(12))), "Q2, Q3 are missing")
+        self.assertEqual(self.stop("\n".join("line %d" % i for i in range(9))), "")
+
+    def test_the_payload_last_assistant_message_is_used_first(self):
+        self.two_open()
+        self.assertBlocked(self.stop(self.reply(self.decide()[2]), message=True), "Q2")
+        self.assertEqual(self.stop(self.reply(*self.decide()[1:]), message=True), "")
+
+    def test_only_the_decide_heading_forms_start_a_section(self):
+        self.two_open()
+        text = "## 已决定\n1. done thing\n2. other\n"
+        self.assertBlocked(self.stop(text), "Q2, Q3 are missing")
+        self.assertBlocked(self.stop("## Decisions\n1. x\n", message=True), "Q2, Q3 are missing")
+
+    def test_indented_sub_steps_are_not_foreign_numbers(self):
+        self.two_open()
+        items = self.decide()[1:]
+        text = self.reply(items[0], "   1. look at the page", "   2. press ok", items[1])
+        self.assertEqual(self.stop(text), "")
+
+    def test_nothing_open_never_starts_python(self):
+        shim = os.path.join(self.repo.base, "shim")
+        os.makedirs(shim)
+        marker = os.path.join(self.repo.base, "python-ran")
+        with open(os.path.join(shim, "python3"), "w") as fh:
+            fh.write("#!/bin/sh\ntouch '%s'\nexit 0\n" % marker)
+        os.chmod(os.path.join(shim, "python3"), 0o755)
+        env = dict(self.env, CLAUDE_PID=MAIN_PID, PATH=shim + os.pathsep + os.environ["PATH"])
+        r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps({"session_id": "s1", "cwd": self.repo.dir}), env=env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse(os.path.exists(marker))
 
     def test_the_same_reply_is_never_blocked_twice(self):
         self.two_open()

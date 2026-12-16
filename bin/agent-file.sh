@@ -1762,7 +1762,15 @@ questions_run() {
         *) printf '%s\n' "$out";;
       esac;;
     --url) shift; questions_py url "$@";;
-    *) questions_py list "$@";;
+    *)
+      questions_py list "$@"
+      # the owner questions filed with `ask` (Q<n>) are listed too, in the plain text list only
+      case " $* " in *" --json "*|*" --page "*) ;; *)
+        if python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" open 2>/dev/null; then
+          printf '\nASKED (agent-file.sh ask):\n'
+          python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$(setting language 2>/dev/null | grep -x zh || echo en)" "$NOW" decide | tail -n +2
+        fi;;
+      esac;;
   esac
 }
 park_run() {

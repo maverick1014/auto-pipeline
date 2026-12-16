@@ -4,7 +4,7 @@ and the Stop hook check (agent-decide-hook.sh). Python 3.9, standard library onl
 
     agent_decide.py <store> <lang> <now> ask <question> <rec>
                                        | decide | answer <n> <words> | drop <n> <words> | open
-                                       | hook <role> <session> <transcript> <stop_hook_active> <seen-file>
+                                       | hook <role> <seen-file>      (the Stop payload JSON on stdin)
 
 Store (one file, in the project's git dir, never in git): one line per question, appended, never removed:
     Q<n> | open | <date time> | <question> | rec <reply>
@@ -13,18 +13,21 @@ Store (one file, in the project's git dir, never in git): one line per question,
 The next number is the highest number ever filed + 1, so a number is never reused or renumbered.
 A refusal is one line on stderr, exit 1, nothing written.
 """
+import fcntl
 import hashlib
 import json
 import os
 import re
 import sys
+from contextlib import contextmanager
 
 HEAD = {"zh": "## 要你决定", "en": "## To decide"}
 NONE = {"zh": "无", "en": "none"}
 REC = {"zh": "建议", "en": "recommended"}
 LINE = re.compile(r"^Q(\d+) \| (open|answered|dropped) \| ")
-SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(.*(?:决定|to decide).*)$", re.I)
-ITEM = re.compile(r"^\s*(?:[-*]\s*)?\**\s*Q?(\d+)\s*[.、):：]")
+SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(要你决定|需要你决定|待你决定|to decide)\s*[:：]?\s*$", re.I)
+MD_HEAD = re.compile(r"^\s{0,3}#{1,6}\s")
+ITEM = re.compile(r"^(?:[-*]\s+)?\**Q?(\d+)\s*[.、):：]")
 TAIL = 262144
 SEEN_KEEP = 40
 
@@ -63,6 +66,20 @@ def write_atomic(path, lines):
     os.replace(tmp, path)
 
 
+@contextmanager
+def locked(path):
+    """An exclusive flock on <store>.lock around a read-change-write: no lost line, no duplicate number."""
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    fh = open(path + ".lock", "a")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+    finally:
+        fh.close()
+
+
 def clean(what, text):
     text = (text or "").strip()
     if not text:
@@ -79,13 +96,14 @@ def open_rows(path):
 def ask(path, now, question, rec):
     question = clean("ask", question)
     rec = clean("ask --rec", rec)
-    rows = read_store(path)
-    for r in rows:
-        if r["state"] == "open" and r["q"] == question:
-            return "Q%d (already open)" % r["n"]
-    n = max([r["n"] for r in rows] + [0]) + 1
-    write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s" % (n, now, question, rec)])
-    return "Q%d" % n
+    with locked(path):
+        rows = read_store(path)
+        for r in rows:
+            if r["state"] == "open" and r["q"] == question:
+                return "Q%d (already open)" % r["n"]
+        n = max([r["n"] for r in rows] + [0]) + 1
+        write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s" % (n, now, question, rec)])
+        return "Q%d" % n
 
 
 def render(path, lang):
@@ -104,26 +122,33 @@ def close(path, now, n, words, state, what):
     if not m:
         raise Refuse("%s: the number is like 2 or Q2 (got: %s)" % (what, n))
     num = int(m.group(1))
-    lines = raw_lines(path)
-    for i, line in enumerate(lines):
-        mm = LINE.match(line)
-        if mm and int(mm.group(1)) == num:
-            if mm.group(2) != "open":
-                raise Refuse("%s: Q%d is already %s" % (what, num, mm.group(2)))
-            f = line.split(" | ")
-            f[1] = state
-            f.append(("answer: " if state == "answered" else "dropped: ") + words)
-            lines[i] = " | ".join(f)
-            write_atomic(path, lines)
-            return "Q%d %s" % (num, state)
+    with locked(path):
+        lines = raw_lines(path)
+        for i, line in enumerate(lines):
+            mm = LINE.match(line)
+            if mm and int(mm.group(1)) == num:
+                if mm.group(2) != "open":
+                    raise Refuse("%s: Q%d is already %s" % (what, num, mm.group(2)))
+                f = line.split(" | ")
+                f[1] = state
+                f.append(("answer: " if state == "answered" else "dropped: ") + words)
+                lines[i] = " | ".join(f)
+                write_atomic(path, lines)
+                return "Q%d %s" % (num, state)
     raise Refuse("%s: no question Q%d" % (what, num))
 
 
 # ---------------------------------------------------------------- the Stop hook check
 
 
-def last_reply(transcript):
-    """The text of the last assistant record that has text, from the tail of the transcript file."""
+def last_reply(payload):
+    """The Stop payload's last_assistant_message; else the last assistant record with text in the transcript tail."""
+    msg = payload.get("last_assistant_message")
+    if isinstance(msg, str) and msg.strip():
+        return msg
+    transcript = payload.get("transcript_path")
+    if not isinstance(transcript, str) or not transcript:
+        return ""
     try:
         size = os.path.getsize(transcript)
         with open(transcript, "rb") as fh:
@@ -178,7 +203,12 @@ def norm(text):
 def flags(rows, lang, reply):
     sec = decide_section(reply)
     if sec is None:
-        return []
+        lines = reply.split("\n")
+        report = any(MD_HEAD.match(l) for l in lines) or len([l for l in lines if l.strip()]) >= 10
+        if not report:
+            return []
+        return ["open questions %s %s missing: end the reply with the agent-file.sh decide output"
+                % (", ".join("Q%d" % r["n"] for r in rows), "are" if len(rows) > 1 else "is")]
     heading, body = sec
     out = []
     want = HEAD[lang][3:]
@@ -203,14 +233,15 @@ def flags(rows, lang, reply):
     return out
 
 
-def hook(path, lang, role, session, transcript, active, seen_path):
+def hook(path, lang, role, seen_path, payload):
     """The block JSON (once per reply) when the decide section of the last reply is wrong, else ''."""
-    if active in ("1", "true", "True"):
+    if payload.get("stop_hook_active") in (True, 1, "1", "true", "True") or payload.get("agent_id"):
         return ""
     rows = open_rows(path)
     if not rows:
         return ""
     if role != "main":
+        session = payload.get("session_id")
         try:
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
             import agent_ceo_registry
@@ -219,7 +250,7 @@ def hook(path, lang, role, session, transcript, active, seen_path):
             reg = None
         if not reg or not session or reg.get("session") != session:
             return ""
-    reply = last_reply(transcript)
+    reply = last_reply(payload)
     if not reply:
         return ""
     found = flags(rows, lang, reply)
@@ -255,8 +286,12 @@ def main(argv):
             print(close(store, now, args[0], args[1], "dropped", "drop"))
         elif cmd == "open" and not args:
             return 0 if open_rows(store) else 1
-        elif cmd == "hook" and len(args) == 5:
-            out = hook(store, lang, *args)
+        elif cmd == "hook" and len(args) == 2:
+            try:
+                payload = json.load(sys.stdin)
+            except ValueError:
+                payload = {}
+            out = hook(store, lang, args[0], args[1], payload if isinstance(payload, dict) else {})
             if out:
                 print(out)
         else:
