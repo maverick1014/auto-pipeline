@@ -334,7 +334,8 @@ class TestTheLock(TrainCase):
                 p.join(30)
             self.assertEqual(results.count(True), 1, results)
             os.remove(os.path.join(gitdir, "agent_estimate_train.lock"))
-            self.assertEqual([n for n in os.listdir(gitdir) if n.startswith("agent_estimate_train.lock")], [])
+            left = [n for n in os.listdir(gitdir) if n.startswith("agent_estimate_train.lock") and not n.endswith(".guard")]
+            self.assertEqual(left, [])
 
     def test_a_release_leaves_a_lock_of_another_pid(self):
         self.lock(os.getpid() + 1)

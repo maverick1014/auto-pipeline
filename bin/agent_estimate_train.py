@@ -86,6 +86,24 @@ def release_lock(gitdir):
 
 
 def take_lock(gitdir):
+    """Takes the lock while holding a flock on a guard file (never removed, released at once when the process dies),
+    so the check of a dead lock, its removal and the new creation are one step for all takers. True when this
+    process holds the lock."""
+    guard = None
+    try:
+        import fcntl
+        guard = os.open(os.path.join(gitdir, LOCK + ".guard"), os.O_CREAT | os.O_RDWR)
+        fcntl.flock(guard, fcntl.LOCK_EX)
+    except (ImportError, OSError):
+        pass                                             # no flock here: the O_EXCL creation below still decides
+    try:
+        return take_lock_unguarded(gitdir)
+    finally:
+        if guard is not None:
+            os.close(guard)
+
+
+def take_lock_unguarded(gitdir):
     """A lock file holding the owner's pid, created atomically (O_CREAT|O_EXCL), so two trainings never run at once.
     A lock of a dead pid is renamed to a unique name (one taker wins) and the creation is tried once more.
     True when this process holds it."""
