@@ -15,4 +15,7 @@ if [ "${1:-}" = hook ]; then
   printf '%s' "$input" | python3 -B "$(dirname "$0")/agent_ceo_registry.py" hook
   exit $?
 fi
+case "${1:-}" in
+  _*) echo "agent-ceo.sh: private subcommands run only from the prompt hook" >&2; exit 1 ;;
+esac
 exec python3 -B "$(dirname "$0")/agent_ceo_registry.py" "$@"

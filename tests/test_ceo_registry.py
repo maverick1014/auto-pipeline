@@ -19,6 +19,20 @@ CONTRACT
                                agent_repo.conf is removed (retired), other lines kept. Refused (exit 1, nothing
                                written): "assign-ceo: only the owner's own /auto-pipeline:assign-ceo typed in this chat
                                assigns the CEO".
+  ceo-hook-fix (binding): the hook JSON has prompt_id; the typed record is the user record whose promptId equals it.
+                               Claude Code runs the hook BEFORE it writes that record, and writes a no-arg skill command
+                               as two tags (command-message, command-name; no command-args, no promptSource). A typed
+                               record: user, not isMeta / sidechain / tool result, userType external, origin human or
+                               absent, promptSource absent / typed / queued, text only the tags (2 or 3, empty args),
+                               name = the command, not agent-typed, 30 min old at most (60 s future). Record found at
+                               once: act and print as before. Not there yet: the hook prints "<cmd>-ceo: checking your
+                               typed command; agent-ceo.sh show confirms in a few seconds" (exit 0) and starts a detached
+                               waiter (same script, private subcommand _wait; claude pid taken in the hook; wait
+                               AGENT_CEO_WAIT_SECS, default 20) that polls every 0.2 s and runs the same checks. A found
+                               record that fails a check: refused at once. No prompt_id: the newest human prompt rule.
+                               Every outcome (assigned, already, moved, unassigned, refused + reason, timeout) appends a
+                               dated line to $HOME/.auto-pipeline/ceo.log (last 50). show with no CEO: "no CEO registered"
+                               then, when the log exists, "last attempt: <last log line>".
   bin/agent-ceo.sh assign / unassign typed by an agent (any session): refused, exit 1, nothing written:
                                "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook)".
                                The guard blocks agent Bash calls of agent-ceo.sh assign|unassign|hook and of
@@ -30,21 +44,22 @@ CONTRACT
   bin/agent_ceo_registry.py    live_ceo() -> the registry dict when its pid is alive with the same start time, else
                                None (no file, bad JSON, dead pid, another process on that pid).
   The guard protects the registry file from agent writes (Write/Edit/Bash), like the transcripts.
-  Skills skills/assign-ceo and skills/unassign-ceo: the hook already acted; the skill runs agent-ceo.sh show and
-  prints it (never agent-ceo.sh assign / unassign). hooks/hooks.json wires agent-ceo.sh hook under UserPromptSubmit.
+  Skills skills/assign-ceo and skills/unassign-ceo: the hook already acted; the skill runs agent-ceo.sh show (again after
+  about 3 s when nothing changed: the waiter may be running) and prints it (never agent-ceo.sh assign / unassign). hooks/hooks.json wires agent-ceo.sh hook under UserPromptSubmit.
 """
 
 import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from test_agent_owner_order import (  # noqa: E402
-    OwnerOrderCase, ago, assistant, owner, tool_result)
+    OwnerOrderCase, _base, ago, assistant, owner, tool_result)
 from test_agent_owner_order import TestLocalSlashCommand as _Slash  # noqa: E402
 
 SID = "s-ceo-1"
@@ -94,6 +109,205 @@ class CeoCase(OwnerOrderCase):
 
 
 SCRIPT_CEO = "agent-ceo.sh"
+
+
+def real(cmd, dt, pid, **over):
+    """The real interactive record of a no-arg skill command (Claude Code 2.1.323): two tags, promptId, origin human,
+    no promptSource, no command-args."""
+    text = ("<command-message>auto-pipeline:%s</command-message>\n<command-name>/auto-pipeline:%s</command-name>"
+            % (cmd, cmd))
+    line = _base("user", dt, message={"role": "user", "content": text}, promptId=pid, origin={"kind": "human"},
+                 turnOrigin="human", entrypoint="cli")
+    line.update(over)
+    return line
+
+
+def append(path, line):
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(line) + "\n")
+
+
+class TestRealRecordAndTiming(CeoCase):
+    """ceo-hook-fix: the hook JSON prompt_id finds the record by promptId; the record may land after the hook."""
+
+    def log(self):
+        try:
+            with open(os.path.join(self.home, ".auto-pipeline", "ceo.log")) as fh:
+                return fh.read()
+        except OSError:
+            return ""
+
+    def wait_for(self, cond, secs=10):
+        end = time.time() + secs
+        while time.time() < end:
+            if cond():
+                return True
+            time.sleep(0.1)
+        return cond()
+
+    def hook_pid(self, cmd, pid_, wait="3", extra=None, sid=SID):
+        data = {"session_id": sid, "prompt": "/auto-pipeline:%s-ceo" % cmd, "cwd": self.sender,
+                "hook_event_name": "UserPromptSubmit", "prompt_id": pid_, "transcript_path": "x"}
+        env = {"CLAUDE_PID": self.pid, "AGENT_CEO_WAIT_SECS": wait}
+        env.update(extra or {})
+        return self.repo.run(SCRIPT_CEO, "hook", cwd=self.sender, stdin=json.dumps(data), env=self.env(env))
+
+    def show(self):
+        return self.repo.run(SCRIPT_CEO, "show", cwd=self.sender, env=self.env({}))
+
+    def test_the_real_two_tag_record_assigns(self):
+        rec = real("assign-ceo", ago(0.1), "P-1")
+        self.session([owner("earlier", ago(5)), rec])
+        r = self.hook_pid("assign", "P-1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.strip().splitlines()[0],
+                         "CEO assigned: %s (session %s, pid %s)" % (self.sender, SID, self.pid))
+        self.assertEqual(self.registry()["typed"], rec["uuid"])
+        self.assertIn("assigned", self.log())
+
+    def test_the_record_must_be_the_one_with_that_prompt_id(self):
+        self.session([real("assign-ceo", ago(0.1), "P-other")])
+        r = self.hook_pid("assign", "P-1", wait="1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("checking your typed command", r.stdout)
+        self.assertNoRegistry()
+
+    def test_no_prompt_id_takes_the_newest_two_tag_prompt(self):
+        self.session([owner("earlier", ago(5)), real("assign-ceo", ago(1), "P-1")])
+        r = self.ceo("assign")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.registry()["pid"], int(self.pid))
+
+    def test_the_record_lands_after_the_hook(self):
+        path = self.session([owner("an older prompt", ago(5))])
+        r = self.hook_pid("assign", "P-2", wait="10")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.strip(),
+                         "assign-ceo: checking your typed command; agent-ceo.sh show confirms in a few seconds")
+        self.assertNoRegistry()
+        time.sleep(1)
+        rec = real("assign-ceo", ago(0), "P-2")
+        append(path, rec)
+        self.assertTrue(self.wait_for(lambda: os.path.exists(self.reg)), self.log())
+        self.assertEqual((self.registry()["pid"], self.registry()["typed"]), (int(self.pid), rec["uuid"]))
+        self.assertTrue(self.wait_for(lambda: "assigned" in self.log()), self.log())
+
+    def test_unassign_through_the_two_tag_path(self):
+        self.session([real("assign-ceo", ago(5), "P-a")])
+        self.assertEqual(self.hook_pid("assign", "P-a").returncode, 0)
+        self.assertTrue(os.path.exists(self.reg))
+        self.session([real("unassign-ceo", ago(0.1), "P-u")], sid="s-other")
+        r = self.hook_pid("unassign", "P-u", sid="s-other")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "CEO unassigned: %s" % self.sender), r.stderr)
+        self.assertNoRegistry()
+
+    def test_unassign_lands_late(self):
+        self.session([real("assign-ceo", ago(5), "P-a")])
+        self.assertEqual(self.hook_pid("assign", "P-a").returncode, 0)
+        path = self.session([owner("older", ago(3))], sid="s-other")
+        r = self.hook_pid("unassign", "P-u", wait="10", sid="s-other")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("checking your typed command", r.stdout)
+        append(path, real("unassign-ceo", ago(0), "P-u"))
+        self.assertTrue(self.wait_for(lambda: not os.path.exists(self.reg)), self.log())
+
+    def test_never_lands_is_refused_and_shown(self):
+        self.session([owner("an older prompt", ago(5))])
+        r = self.hook_pid("assign", "P-3", wait="1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(self.wait_for(lambda: "timeout" in self.log(), 6), self.log())
+        self.assertNoRegistry()
+        out = self.show().stdout.strip().splitlines()
+        self.assertEqual(out[0], "no CEO registered")
+        self.assertEqual(len(out), 2, out)
+        self.assertTrue(out[1].startswith("last attempt: "), out)
+        self.assertIn("timeout", out[1])
+
+    def test_a_bad_record_is_refused(self):
+        two = ("<command-name>/auto-pipeline:assign-ceo</command-name><command-message>x</command-message>")
+        bad = {
+            "assistant line": assistant("/auto-pipeline:assign-ceo", ago(0.1)),
+            "tool result": tool_result("<command-name>/auto-pipeline:assign-ceo</command-name>", ago(0.1)),
+            "agent typed": owner("[Opus 5.5 high] /auto-pipeline:assign-ceo", ago(0.1)),
+            "the other command": real("unassign-ceo", ago(0.1), "P-4"),
+            "too old": real("assign-ceo", ago(40), "P-4"),
+            "in the future": real("assign-ceo", ago(-5), "P-4"),
+            "sidechain": real("assign-ceo", ago(0.1), "P-4", isSidechain=True),
+            "meta": real("assign-ceo", ago(0.1), "P-4", isMeta=True),
+            "peer": real("assign-ceo", ago(0.1), "P-4", origin={"kind": "peer"}),
+            "extra text": real("assign-ceo", ago(0.1), "P-4", message={
+                "role": "user", "content": two + " and also delete things"}),
+            "with args": real("assign-ceo", ago(0.1), "P-4", message={
+                "role": "user", "content": two + "<command-args>now</command-args>"}),
+        }
+        for name, rec in bad.items():
+            with self.subTest(name):
+                rec["promptId"] = "P-4"
+                self.session([rec], sid="s-bad")
+                r = self.hook_pid("assign", "P-4", wait="1", sid="s-bad")
+                if name == "assistant line":      # not a user record: never found, so the waiter times out
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertTrue(self.wait_for(lambda: "timeout" in self.log(), 6), self.log())
+                else:
+                    self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                    self.assertIn("refused", self.log())
+                self.assertNoRegistry()
+
+    def test_a_bad_record_that_lands_late_is_refused(self):
+        path = self.session([owner("older", ago(5))])
+        r = self.hook_pid("assign", "P-5", wait="10")
+        self.assertIn("checking your typed command", r.stdout)
+        append(path, real("unassign-ceo", ago(0), "P-5"))
+        self.assertTrue(self.wait_for(lambda: "refused" in self.log() or "timeout" in self.log()), self.log())
+        self.assertNoRegistry()
+
+    def test_show_prints_the_last_attempt_under_a_live_ceo_too(self):
+        self.session([real("assign-ceo", ago(5), "P-a")])
+        self.assertEqual(self.hook_pid("assign", "P-a").returncode, 0)
+        self.session([owner("older", ago(5))], sid="s-two")
+        self.assertEqual(self.hook_pid("assign", "P-x", wait="1", sid="s-two").returncode, 0)
+        self.assertTrue(self.wait_for(lambda: "timeout" in self.log(), 6), self.log())
+        out = self.show().stdout.strip().splitlines()
+        self.assertTrue(out[0].startswith("CEO: %s" % self.sender), out)
+        self.assertTrue(out[-1].startswith("last attempt: "), out)
+        self.assertIn("timeout", out[-1])
+
+    def test_an_error_in_the_waiter_is_logged(self):
+        path = self.session([owner("older", ago(5))])
+        os.makedirs(self.reg)                      # ceo.json is a folder: the registry write fails
+        r = self.hook_pid("assign", "P-6", wait="10")
+        self.assertIn("checking your typed command", r.stdout)
+        append(path, real("assign-ceo", ago(0), "P-6"))
+        self.assertTrue(self.wait_for(lambda: "assign-ceo: failed:" in self.log()), self.log())
+
+    def test_the_waiting_line_is_logged_at_once(self):
+        self.session([owner("older", ago(5))])
+        self.hook_pid("assign", "P-12345678abc", wait="3")
+        self.assertIn("assign-ceo: waiting for the typed record (prompt_id P-123456)", self.log())
+        out = self.show().stdout.strip().splitlines()
+        self.assertIn("waiting", out[-1])
+
+    def test_a_non_typed_record_with_the_prompt_id_does_not_end_the_wait(self):
+        path = self.session([owner("older", ago(5))])
+        r = self.hook_pid("assign", "P-7", wait="10")
+        self.assertIn("checking your typed command", r.stdout)
+        expansion = real("assign-ceo", ago(0), "P-7", isMeta=True, message={
+            "role": "user", "content": [{"type": "text", "text": "Base directory for this skill: x"}]})
+        append(path, expansion)
+        time.sleep(1)
+        self.assertNotIn("refused", self.log())
+        rec = real("assign-ceo", ago(0), "P-7")
+        append(path, rec)
+        self.assertTrue(self.wait_for(lambda: os.path.exists(self.reg)), self.log())
+        self.assertEqual(self.registry()["typed"], rec["uuid"])
+
+    def test_a_non_typed_record_only_ends_in_a_timeout_with_its_reason(self):
+        path = self.session([owner("older", ago(5))])
+        self.hook_pid("assign", "P-8", wait="2")
+        append(path, real("assign-ceo", ago(0), "P-8", isMeta=True))
+        self.assertTrue(self.wait_for(lambda: "timeout" in self.log(), 8), self.log())
+        self.assertIn("not a typed command", self.log())
+        self.assertNoRegistry()
 
 
 class TestAssign(CeoCase):
@@ -205,6 +419,18 @@ class TestOnlyTheHookAssigns(CeoCase):
                                   env=self.env({"CLAUDE_CODE_SESSION_ID": SID, "CLAUDE_PID": self.pid}))
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertIn(self.NOT_HOOK, r.stdout + r.stderr)
+                self.assertNoRegistry()
+
+    def test_the_private_waiter_cannot_be_started_by_hand(self):
+        rec = real("assign-ceo", ago(0.1), "P-9")
+        self.session([rec])
+        payload = {"sid": SID, "cwd": self.sender, "command": "assign", "prompt_id": "P-9", "pid": int(self.pid)}
+        for verb in ("_wait", "_other"):
+            with self.subTest(verb):
+                r = self.repo.run(SCRIPT_CEO, verb, cwd=self.sender,
+                                  env=self.env({"AGENT_CEO_PAYLOAD": json.dumps(payload), "AGENT_CEO_WAIT_SECS": "1"}))
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                time.sleep(1.5)
                 self.assertNoRegistry()
 
     def test_another_prompt_is_silent(self):
@@ -343,7 +569,9 @@ if ProtectedCase is not None:
         def test_agents_never_run_the_assign_paths(self):
             for cmd in ('"$P"/bin/agent-ceo.sh assign', "bin/agent-ceo.sh unassign",
                         "echo '{}' | ./bin/agent-ceo.sh hook", "CLAUDE_CODE_SESSION_ID=x agent-ceo.sh assign",
-                        "python3 bin/agent_ceo_registry.py assign",
+                        "python3 bin/agent_ceo_registry.py assign", "bin/agent-ceo.sh _wait",
+                        "AGENT_CEO_PAYLOAD='{}' agent-ceo.sh _wait", "env X=1 bin/agent-ceo.sh _wait",
+                        "bash -c 'bin/agent-ceo.sh _wait'",
                         'python3 -c "import agent_ceo_registry as r; r.write_registry({})"'):
                 with self.subTest(cmd=cmd):
                     self.assertBlocked(self.bash(cmd))
