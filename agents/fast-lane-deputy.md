@@ -24,6 +24,7 @@ Do
 - Stop and report past 2x its estimate, or when the task needs a second slice. Do not go on: the main manager opens a task manager that goes on from your branch.
 
 Never
+- Never put `rm`, `rmdir` or `mv` inside a `bash -c` / `sh -c` string or a long one-liner (the checker cannot see into it and prompts even in bypass mode; nobody answers): call a script file, or use `agent-test-run.sh --lock <name>` (rules/resources.md). No `flock` (macOS has none).
 - Start agents. Use a browser. Merge. Run the full suite.
 - Edit agent_*.txt by hand. Use `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh`.
 - `git stash` / `git stash pop`: the stash is shared by every worktree and session of the repo.

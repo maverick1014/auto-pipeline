@@ -624,6 +624,7 @@ class Task:
         self.laststage = self.lastbeat = ""
         self.confirmed = self.changed = ""
         self.stall_reason, self.stall_screen, self.stall_fp = "", "", None
+        self.prompt_since = ""      # prompt-trap: when this pane was first seen on a permission prompt
         self.urgent = False
 
 
@@ -678,7 +679,7 @@ class Engine:
                                                               if isinstance(old.get("signals"), int) else None),
                 "last": t.last if t.last is not None else old.get("last"),
                 "confirmed": t.confirmed or old.get("confirmed") or "",
-                "changed": t.changed or old.get("changed") or "", "stall": stall,
+                "changed": t.changed or old.get("changed") or "", "stall": stall, "prompt": t.prompt_since,
                 "stall_file": list(t.stall_fp) if t.stall_fp else None,
                 "lines": t.prev_fp[1] if t.prev_fp else old.get("lines"),
                 "lost": sorted(t.lost), "no_tm_lost": t.no_tm_lost,
@@ -1063,6 +1064,11 @@ class Engine:
         idle_prompt = is_idle_prompt(o.lines)
         t.idle = t.idle + 1 if (idle_prompt and file_same and not shells) else 0
         t.prev_ok, t.prev_screen, t.prev_fp = True, screen, fp
+        blocked = permission_prompt(o.lines)
+        if not blocked:
+            t.prompt_since = ""
+        elif not t.prompt_since:
+            t.prompt_since = now
         waiting = o.w > 0
         held_reason = ""
         if t.stall_reason:
@@ -1108,7 +1114,9 @@ class Engine:
             return self.lost(t, events)
         if not fired:
             reason = ""
-            if login_expired(o.lines):
+            if blocked and t.same >= 1:
+                reason = "blocked on prompt"
+            elif login_expired(o.lines):
                 reason = "login expired"
             elif not waiting:
                 if idle_prompt and t.idle >= 2:
@@ -1117,7 +1125,8 @@ class Engine:
                     reason = "no change"
             if reason and reason != held_reason:
                 t.stall_reason, t.stall_screen, t.stall_fp = reason, screen, fp
-                events.append(("WATCH STALL %s: %s" % (t.name, reason), o.lines[-15:]))
+                said = prompt_flag(o.lines, t.prompt_since, now) if reason == "blocked on prompt" else reason
+                events.append(("WATCH STALL %s: %s" % (t.name, said), o.lines[-15:]))
         if waiting:
             return "waiting"
         if t.idle > 0:
@@ -1503,7 +1512,7 @@ def stall_held(t, screen, fp):
     """R4: an idle-prompt or login stall is held by (reason, file) only; a no-change stall also by the screen."""
     if fp != t.stall_fp:
         return False
-    return t.stall_reason in ("idle prompt", "login expired") or screen == t.stall_screen
+    return t.stall_reason in ("idle prompt", "login expired", "blocked on prompt") or screen == t.stall_screen
 
 
 def login_expired(lines):
@@ -1517,6 +1526,29 @@ def login_expired(lines):
             region = lines[max(0, i - 10):i]
             break
     return any(w in l for l in region for w in LOGIN_TEXTS)
+
+
+PROMPT_MENU = re.compile(r"^[\W_]*1\. Yes\b")
+PROMPT_NO = re.compile(r"^[\W_]*\d\. No\b")
+
+
+def permission_prompt(lines):
+    """prompt-trap: the last 15 lines show a Claude Code permission prompt: the numbered menu with `1. Yes`, and
+    `Do you want to ...` or a `2. No` / `3. No` option next to it. Prose that only says "Do you want to" is not one."""
+    tail = [l.strip().lstrip(BOX_CHARS) for l in lines[-15:]]
+    if not any(PROMPT_MENU.match(l) for l in tail):
+        return False
+    return any("Do you want to" in l or PROMPT_NO.match(l) for l in tail)
+
+
+def prompt_flag(lines, since, now):
+    """"blocked on prompt for N min" when the pane shows a permission prompt, "" when it does not. since: the time
+    the prompt was first seen (YYYY-MM-DD HH:MM, "" = now)."""
+    if not permission_prompt(lines):
+        return ""
+    a, b = parse_time(since) or parse_time(now), parse_time(now)
+    n = max(0, int((b - a).total_seconds() // 60)) if a and b else 0
+    return "blocked on prompt for %d min" % n
 
 
 def fmt_num(x):

@@ -18,5 +18,10 @@
 #   agent-test-run.sh --key <key> --remote-only [--remote-wait <min>] -- <command...>   (an agent under "never local")
 # Waits for room on the connected machine (one "remote-only: waiting for room on <machine>: <why>" line a minute), never runs here;
 # no room after --remote-wait minutes (default 20), or any other reason to stay here: "remote-only: refused: <why>", exit 4.
+#   agent-test-run.sh --key <key> --lock <name> -- <command...>   (a heavy job that must run alone; never build a lock by hand)
+# A named machine lock: one run at a time per machine for <name> ([A-Za-z0-9_.-]). The folder <lock dir>/<name>.lock.d
+# ($AGENT_LOCK_DIR, default ~/.claude/agent-locks) holds an `owner` line "<pid> <time>". It waits AGENT_TEST_RUN_WAIT_S
+# (default 3600) then exit 3 with a ROOM line; a dead owner's lock is taken over; it is released on every exit. A run sent
+# to the connected machine takes the lock there (the machine's installed wrapper must know --lock).
 # Logic: agent_nightly.py (testrun).
 exec python3 "$(cd "$(dirname "$0")" && pwd -P)/agent_nightly.py" testrun "$@"

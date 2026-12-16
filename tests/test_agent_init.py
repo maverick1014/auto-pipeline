@@ -1036,6 +1036,12 @@ class TestF3NoStandingPushToProduction(WorkingInitCase):
         out = self.init("--no-measure").stdout
         self.assertIn("agent-settings.sh allow-block", out)
 
+    def test_prompt_trap_init_block_allows_write_and_edit_on_the_auto_memory_dirs(self):
+        out = self.init("--no-measure").stdout
+        for tool in ("Write", "Edit"):
+            self.assertIn('"%s(~/.claude/projects/*/memory/**)"' % tool, out)
+            self.assertIn('"%s(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)"' % tool, out)
+
     def test_init_names_the_working_branch_never_main(self):
         out = self.init("--no-measure").stdout
         self.assertNotIn("git push origin main", out)
