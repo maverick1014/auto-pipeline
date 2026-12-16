@@ -176,6 +176,12 @@ class EstimateCase(ScriptCase):
             data["checked_date"] = date
         self.write("agent_estimate.txt", json.dumps(data, indent=1) + "\n")
 
+    def store_stats(self):
+        """What the daily training does after the retrain (estimate-runner-cheap): `measure` stores the numbers
+        that `estimate` reads (p50/p85 errors, the fits) in the model file."""
+        res = self.af_in_process(("measure",), {"AGENT_FAKE_NOW": NOW})
+        self.assertEqual(res.returncode, 0, res.stderr)
+
     def model_text(self):
         return self.repo.read("agent_estimate.txt")
 
@@ -695,6 +701,7 @@ class TestTodoDoneRetrains(EstimateCase):
         # estimate-improve D12: the only change is one more entry in "measures"
         after = self.model_json()
         self.assertEqual(len(after.pop("measures")), 1)
+        self.assertIn("errors", after.pop("stats"))           # estimate-runner-cheap: the training stores the numbers estimate reads
         self.assertEqual(after, dict(before, checks=before.get("checks", [])))
 
     def test_the_10th_new_task_checks_an_undated_file(self):
