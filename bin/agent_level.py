@@ -1597,7 +1597,14 @@ class Repo(object):
         return self._lines[path]
 
     def globs(self, key):
-        return split_globs(self.conf.get(key, ""))
+        items = split_globs(self.conf.get(key, ""))
+        if key == "not_db_paths":   # same refusal as agent_conf: a wildcard in the first path part would hide every migration
+            for i in items:
+                msg = "SETTINGS: not_db_paths item '%s' is too broad (no folder or a wildcard in its first path part), left out" % i
+                if i and agent_conf.not_db_too_broad(i) and msg not in self.warns:
+                    self.warns.append(msg)
+            items = [i for i in items if not agent_conf.not_db_too_broad(i)]
+        return items
 
     def content(self, path):
         if path not in self._content:
