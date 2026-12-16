@@ -2294,7 +2294,7 @@ class TestDataBranchStays(SweepCase):
     def test_another_unmerged_branch_is_still_listed(self):
         self.push_data("ap-data")
         git(self.repo.dir, "checkout", "-q", "-b", "other")
-        git(self.repo.dir, "commit", "-q", "--allow-empty", "-m", "o")
+        self.commit_in(self.repo.dir, "o.txt")    # a real change: an empty branch has main's tree
         git(self.repo.dir, "push", "-q", "origin", "other")
         git(self.repo.dir, "checkout", "-q", "-f", "main")
         out = self.ok()
