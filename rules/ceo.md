@@ -14,5 +14,6 @@ The CEO
 - The CEO sends owner-word orders itself; its subagents never message other sessions (a subagent's message carries the CEO's pid; the guard blocks it)
 - Limit of a relayed yes: the plugin takes the CEO's attested message as the owner's words, but Claude Code does not count a peer message as the user's approval, and its auto-mode classifier judges a risky command from that session's own chat
 - So a merge, a push or a production write in a repo with no allow rule for that command needs the owner's own typing in that repo's chat; the CEO tells him first, with the exact short line to type (e.g. "type `ok merge #498` in <repo>")
-- The fix is the owner's allow rules: `agent-settings.sh allow-block` prints them; the plugin never writes them
+- Two documented ways, set by the owner (the plugin never writes them; `agent-settings.sh allow-block` prints the first): a narrow `permissions.allow` rule in the repo or user settings, and `autoMode.allow` in user settings (the classifier-side exemption)
+- Neither is proven here: a refusal was seen with a `gh pr merge` allow rule in place. Until a live check in that repo passes, plan on the owner's own typing; the CEO gives him the exact line first
 - Known limit: a `*` in an allow rule can also match a longer command; keep allow rules per repo and as narrow as the step needs

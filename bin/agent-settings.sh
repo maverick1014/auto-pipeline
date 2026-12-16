@@ -65,6 +65,7 @@ $rules
 BLOCK
   echo "Optional, a production push: \"Bash(git push origin $prod)\"."
   echo "Warning: \"gh pr merge *\" allows any PR in that repo, including --admin (skips branch protection) and -R <other repo>; put it in that repo's .claude/settings.local.json only, never in user settings."
+  echo "The auto-mode classifier may still refuse a merge or a production step. autoMode.allow in your user settings is the documented classifier-side exemption. Neither is proven here (a refusal was seen with a gh pr merge allow rule in place): run a live check in that repo before relying on either."
   echo "Add these to this repo's .claude/settings.local.json yourself (the plugin never writes permission settings). Without them, a merge, a push or a production write ordered by the CEO needs your own typing in that repo's chat."
 }
 
