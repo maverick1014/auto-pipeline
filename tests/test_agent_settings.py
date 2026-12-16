@@ -336,6 +336,8 @@ class TestAllowBlock(ScriptCase):
         self.assertIn("settings.local.json", res.stdout)
         self.assertIn("autoMode.allow", res.stdout)
         self.assertIn("live check", res.stdout)
+        self.assertIn("plain-language", res.stdout)
+        self.assertIn("until a live check passes", res.stdout)
         self.assertIn("never writes", res.stdout)
         json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])
         self.assertEqual(self.snapshot(), before)
