@@ -888,6 +888,17 @@ class TestApprovalPublish(PromoteCase):
         self.assertEqual(args[args.index("--question") + 1], q)
         self.assertIn('| question: "%s"' % q, r.stdout)
 
+    def test_owner_order_multi_no_question_shows_the_item_text(self):
+        """"2. ok" with no --question: verify finds item 2; the OWNER WORDS line shows its text."""
+        item = "2. Publish the working branch now? A. yes B. wait"
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\n"
+                                   "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
+                                   "echo 'prompt: p9'\necho 'canonical: %s'\necho 'item: 2'\n" % item)
+        self.green()
+        r = self.pr("--owner-quote", "2. ok", "--means", "publish the working branch to production")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('| question: "%s"' % item, r.stdout)
+
 
 class TestPublishRecord(PromoteCase):
     """FIX ORDER 1 R4 (TELL cdacc0c5): the words that moved production stay on record in agent_state.txt."""

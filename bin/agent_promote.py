@@ -384,7 +384,7 @@ def skip_claim(root, skipped, dry, tip):
     import agent_checks
     agent_checks.verify_owner.prompt, agent_checks.verify_owner.canon, agent_checks.verify_owner.item = skipped["ids"]
     agent_checks.claim_approval({"root": root, "now": agent_state.now_of(None)}, "", SKIP_COMMAND, tip,   # the task is the tip: one commit
-                                skipped["quote"], skipped["typed"], SKIP_MEANS, None, dry=dry)   # no question: the key is the prompt alone, whatever the arguments
+                                skipped["quote"], skipped["typed"], SKIP_MEANS, None, dry=dry)   # the key is the prompt alone; when the verify found an item (numbered answer), the key is that item
 
 
 def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None, skip=None,
@@ -392,6 +392,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
     if not verify(root, quote, when, question, relayed, leader):
         return 1
     import agent_checks
+    question = question or verify.canon or None     # owner-order-multi: the item text the verify found
     agent_checks.verify_owner.prompt = verify.prompt
     agent_checks.verify_owner.canon = verify.canon
     agent_checks.verify_owner.item = verify.item
@@ -428,7 +429,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
             if not ok:
                 return 1
             skipped = {"quote": skip, "typed": verify.typed, "ids": (verify.prompt, verify.canon, verify.item),
-                       "question": skip_question,
+                       "question": skip_question or verify.canon or None,
                        "relayed_from": skip_relayed or relayed, "relayed_by_leader": None if skip_relayed else leader,
                        "by_ceo": verify.by_ceo}
             import agent_owner_order as oo
