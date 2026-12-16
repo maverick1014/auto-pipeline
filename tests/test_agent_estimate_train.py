@@ -398,6 +398,23 @@ class TestFakeNowInTheStart(TrainCase):
             self.assertNotIn("unbound variable", res.stdout + res.stderr)
             self.assertOk(res)
 
+    def test_the_trainer_ignores_the_fake_hour_without_testing(self):
+        real = time.localtime().tm_hour
+        fake = "2026-10-05 %02d:30" % ((real + 12) % 24)
+        old = {k: os.environ.get(k) for k in ("AGENT_FAKE_NOW", "AGENT_TESTING")}
+        try:
+            os.environ["AGENT_FAKE_NOW"] = fake
+            os.environ["AGENT_TESTING"] = "1"
+            self.assertEqual(aet.hour_now(), (real + 12) % 24)
+            os.environ.pop("AGENT_TESTING")
+            self.assertIn(aet.hour_now(), (real, time.localtime().tm_hour))
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
     def test_without_testing_the_value_is_ignored(self):
         self.completed(steady(5))
         res = self.start("garbage", "0")

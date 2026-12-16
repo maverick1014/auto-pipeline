@@ -43,6 +43,8 @@ def say(gitdir, line):
 def hour_now():
     """The local hour; AGENT_FAKE_NOW ("YYYY-MM-DD HH:MM") for tests."""
     try:
+        if os.environ.get("AGENT_TESTING") != "1":
+            raise ValueError("a test clock only under AGENT_TESTING=1")
         return datetime.datetime.strptime(os.environ.get("AGENT_FAKE_NOW", "").strip(), "%Y-%m-%d %H:%M").hour
     except ValueError:
         return datetime.datetime.now().hour
