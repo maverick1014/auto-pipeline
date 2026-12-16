@@ -1797,6 +1797,65 @@ class TestProtectedBranches(CleanupCase):
         out = self.check_stays(branch)
         self.assertIn("gh unavailable", out)
 
+    def test_production_eu_staging_2_and_capital_production_stay(self):
+        for name in ("production-eu", "staging-2", "Production"):
+            self.same_as_main(name)
+        out = self.ok("--apply")
+        for name in ("production-eu", "staging-2", "Production"):
+            self.assertTrue(self.has_origin(name), (name, out))
+
+    def test_an_origin_branch_on_the_main_line_stays_whatever_its_name(self):
+        self.same_as_main("mirror-of-main")
+        self.check_stays("mirror-of-main", "tip on main line")
+
+    def test_a_no_ff_merged_feature_branch_is_deleted_a_fast_forward_one_stays(self):
+        d = self.repo.dir
+        gone = self.branch_only("noff")
+        git(d, "switch", "-q", "-c", "feat/ff", "main")
+        self.commit_in(d, "ff.txt")
+        git(d, "push", "-q", "origin", "feat/ff")
+        git(d, "switch", "-q", "main")
+        git(d, "merge", "-q", "--ff-only", "feat/ff")
+        git(d, "push", "-q", "origin", "main")
+        self.ok("--apply")
+        self.assertFalse(self.has_origin(gone))
+        self.assertTrue(self.has_origin("feat/ff"))
+
+    def dir_for(self, name):
+        def make():
+            path = os.path.join(self.repo.dir, name)
+            if os.path.exists(path):
+                os.remove(path)
+            os.mkdir(path)
+        return make
+
+    def unreadable_case(self, what):
+        branch = self.branch_only("merged-feat")
+        what()
+        out = self.ok("--apply")
+        self.assertTrue(self.has_origin(branch), out)
+        self.assertIn("unreadable: kept every origin branch", out)
+
+    def test_an_unreadable_todo_file_keeps_every_origin_branch(self):
+        self.unreadable_case(self.dir_for("agent_todo.txt"))
+
+    def test_an_unreadable_repo_conf_keeps_every_origin_branch(self):
+        self.unreadable_case(self.dir_for("agent_repo.conf"))
+
+    def test_an_unreadable_origin_head_keeps_every_origin_branch(self):
+        def spoil():
+            path = os.path.join(self.repo.dir, ".git", "refs", "remotes", "origin")
+            os.makedirs(path, exist_ok=True)
+            with open(os.path.join(path, "HEAD"), "w") as fh:
+                fh.write("garbage\n")
+        self.unreadable_case(spoil)
+
+    def test_a_branch_an_open_pr_targets_stays(self):
+        branch = self.branch_only("stack-base")
+        with open(self.gh, "w") as fh:
+            fh.write("#!/bin/sh\nif echo \"$@\" | grep -q -- \"--base %s \"; then echo '[{\"number\":2}]'; else echo '[]'; fi\n" % branch)
+        self.check_stays(branch, "base of an open PR")
+
     def test_a_merged_feature_branch_is_still_deleted(self):
         self.same_as_main("production")
         branch = self.branch_only("done")

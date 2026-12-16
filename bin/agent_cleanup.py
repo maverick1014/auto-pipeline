@@ -27,7 +27,8 @@ BUSY = ("working", "permission")
 # One list of branches that are never removed, here or on origin (the CEO bug: origin/production sat at main's
 # commit, counted as merged, was deleted, and a host built the server from it). Names, then fnmatch patterns.
 PROTECTED = ("main", "master", "production", "prod", "staging", "stage", "release", "deploy", "gh-pages", "develop")
-PROTECTED_PATTERNS = ("release-*", "release/*", "deploy-*", "deploy/*", "ap-main-*")
+PROTECTED_PATTERNS = ("release-*", "release/*", "deploy-*", "deploy/*", "ap-main-*",
+                      "production*", "prod-*", "prod/*", "staging*", "stage-*")   # matched without case
 GH_PR_RECENT_DAYS = 7
 UNUSED_PANE_MIN = 30
 
@@ -197,6 +198,7 @@ class Sweep(object):
         self._prod = None
         self._head = None
         self._globs = None
+        self._bad = None
         self._deploy = ""
         self._tasks = None
         self._ups = None
@@ -313,9 +315,10 @@ class Sweep(object):
     def name_reason(self, branch):
         """Why a branch is never removed by its name alone (the list, the repo's production branch, what origin/HEAD
         points to, the repo fact protect_branches), else ''."""
-        if branch == self.production():
+        if branch.lower() == self.production().lower():
             return "production branch"
-        if branch in PROTECTED or any(fnmatch.fnmatchcase(branch, g) for g in PROTECTED_PATTERNS):
+        low = branch.lower()
+        if low in PROTECTED or any(fnmatch.fnmatchcase(low, g) for g in PROTECTED_PATTERNS):
             return "deploy branch"
         if self._head is None:
             res = self.git("symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
@@ -331,11 +334,43 @@ class Sweep(object):
                 self._globs = [g.strip() for g in str(conf.get("protect_branches", "")).split(",") if g.strip()]
             except Exception:
                 pass
-        if self._deploy and branch == self._deploy:
+        if self._deploy and low == self._deploy.lower():
             return "deploy branch"
-        if any(fnmatch.fnmatchcase(branch, g) for g in self._globs):
+        if any(fnmatch.fnmatchcase(low, g.lower()) for g in self._globs):
             return "protect_branches"
         return ""
+
+    def unreadable(self):
+        """The inputs of the protection that could not be read (a missing file is fine, an unreadable one is not).
+        Any of them: every origin branch is kept this run."""
+        if self._bad is None:
+            bad = []
+            for name in ("agent_repo.conf", "agent_todo.txt"):
+                path = os.path.join(self.root, name)
+                if os.path.exists(path):
+                    try:
+                        with open(path, "rb") as fh:
+                            fh.read()
+                    except OSError:
+                        bad.append(name)
+            try:
+                if not agent_conf.production_branch(self.root):
+                    bad.append("production branch")
+            except Exception:
+                bad.append("production branch")
+            res = self.git("symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
+            if res.timed_out or res.rc not in (0, 1):
+                bad.append("origin/HEAD")
+            try:
+                agent_conf.repo_conf(self.root)
+            except Exception:
+                bad.append("agent_repo.conf")
+            if self.first_parent_set() is False:
+                bad.append("origin/main history")
+            self._bad = bad
+            for what in bad:
+                self.note("cleanup: %s unreadable: kept every origin branch" % what)
+        return self._bad
 
     def open_tasks(self):
         """(branch names a todo line says are open task branches, branch names a todo line names as base)."""
@@ -389,15 +424,20 @@ class Sweep(object):
         if "origin" not in copies:
             return ""
         gh = os.environ.get("AGENT_CLEANUP_GH") or "gh"
-        res = run([gh, "pr", "list", "--head", branch, "--state", "open", "--json", "number"],
-                  cwd=self.root, timeout=self.t * 3, env=self.env)
-        if res.ok:
+        answered = True
+        for flag in ("--head", "--base"):    # --base: a stacked PR targets this branch
+            res = run([gh, "pr", "list", flag, branch, "--state", "open", "--json", "number"],
+                      cwd=self.root, timeout=self.t * 3, env=self.env)
             try:
+                if not res.ok:
+                    raise ValueError("gh failed")
                 if json.loads(res.out or "[]"):
-                    return "open PR"
-                return ""
+                    return "open PR" if flag == "--head" else "base of an open PR"
             except ValueError:
-                pass
+                answered = False
+                break
+        if answered:
+            return ""
         t = self.git("log", "-1", "--format=%ct", "refs/remotes/origin/" + branch)
         try:
             age = time.time() - float(t.out.strip())
@@ -413,10 +453,16 @@ class Sweep(object):
         why = self.name_reason(branch)
         if why:
             return why
+        if "origin" in copies and self.unreadable():
+            return "inputs unreadable"
         tip = self.origin_refs.get(branch) or self.local_refs.get(branch)
         why = self.stacked_on(branch, tip)
         if why:
             return why
+        if "origin" in copies:
+            fp = self.first_parent_set()
+            if fp and self.origin_refs.get(branch) in fp:
+                return "tip on main line"
         if worktree and any(w.get("branch") == branch for w in self.wts):
             return "worktree"
         for machine in self.machines:
