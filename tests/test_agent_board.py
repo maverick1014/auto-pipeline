@@ -138,6 +138,8 @@ HOST = "pc2"
 # 检查 / Checks: check-blocks (2026-11-25; was 级别 / Level), R8 text: tests/test_rules_text.py
 HEAD = {"zh": ["任务", "内容", "状态", "进度", "位置", "检查", "估时", "已工作", "已等待", "预计完成"],
         "en": ["Task", "What", "Status", "Progress", "Where", "Checks", "Est", "Work", "Wait", "Done by"]}
+# board-simple (2026-12-16): the default board has 4 columns (tests/test_board_simple.py); the tests here read --full
+HEAD_SHORT_OF = {"zh": ["任务", "内容", "状态", "预计完成"], "en": ["Task", "What", "Status", "Done by"]}
 # board-waiting (2026-11-20): a wait's status is built from parts (TestWaitingRow below)
 STATUS = {
     "zh": {"running": "进行中", "hold": "暂缓", "queue": "排队", "owner": "你的待办",
@@ -179,10 +181,14 @@ class BoardCase(ScriptCase):
 
     # ---- running agent-file.sh ----
 
-    def af(self, *args, now=NOW, cwd=None, ok=True, real=False):
+    def af(self, *args, now=NOW, cwd=None, ok=True, real=False, short=False):
+        # board-simple: the default board has 4 columns; the old tests read today's 10, so a plain `board [--self]`
+        # here runs with --full unless short=True (the default view: TestBoardSimple)
+        if args[:1] == ("board",) and not short and "--full" not in args and set(args[1:]) <= {"--self"}:
+            args = args + ("--full",)
         # test-slim-2: a plain `board` / `board --self` runs agent_board.py in this process (board_py); real=True
         # starts agent-file.sh itself (the shell wrapper's own tests and the end-to-end test of TestBoardShell)
-        if not real and args[:1] == ("board",) and set(args[1:]) <= {"--self"}:
+        if not real and args[:1] == ("board",) and set(args[1:]) <= {"--self", "--full"}:
             result = self.board_py(*args[1:], now=now, cwd=cwd)
         else:
             result = self.repo.run("agent-file.sh", *args, cwd=cwd,
@@ -1962,7 +1968,7 @@ class TestDoneByEnglish(StageCase):
 class TestWatch(StageCase):
     def popen(self, *args, cwd=None):
         env = self.repo._env({"AGENT_FAKE_NOW": STAGE_NOW, "AGENT_FAKE_HOST": HOST})
-        return subprocess.Popen([self.repo.script_path("agent-file.sh"), "board"] + list(args),
+        return subprocess.Popen([self.repo.script_path("agent-file.sh"), "board", "--full"] + list(args),   # board-simple: 10 columns
                                 cwd=cwd or self.repo.cwd, env=env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 start_new_session=True)
