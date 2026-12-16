@@ -26,8 +26,8 @@ class DecideCase(ScriptCase):
 
     def setUp(self):
         super().setUp()
+        self.repo.fake_home()       # never the machine's real CEO registry (before set_conf: settings live in the home)
         self.repo.set_conf("language", self.lang)
-        self.repo.fake_home()       # never the machine's real CEO registry
         self.env = {"AGENT_FAKE_NOW": NOW}
 
     def af(self, *args, ok=True):
@@ -284,6 +284,7 @@ class TestStopHook(HookCase):
 
     def test_the_registered_ceo_session_is_flagged(self):
         self.two_open()
+        full = self.decide()      # read before the CEO is registered: the CEO's own window shows the full list
         home = self.repo.fake_home()
         os.makedirs(os.path.join(home, ".auto-pipeline"))
         pid = os.getpid()
@@ -292,7 +293,7 @@ class TestStopHook(HookCase):
         with open(os.path.join(home, ".auto-pipeline", "ceo.json"), "w") as fh:
             json.dump({"repo": self.repo.dir, "session": "ceo1", "pid": pid, "pid_start": lstart}, fh)
         env = dict(self.env, CLAUDE_PID="777777")
-        payload = {"session_id": "ceo1", "cwd": self.repo.dir, "transcript_path": self.transcript(self.reply(self.decide()[2]))}
+        payload = {"session_id": "ceo1", "cwd": self.repo.dir, "transcript_path": self.transcript(self.reply(full[2]))}
         r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=env)
         self.assertBlocked(r.stdout, "open question 2 is missing")
 
