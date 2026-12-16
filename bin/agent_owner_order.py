@@ -358,7 +358,7 @@ MAX_SPAN = 12
 KEY_TOKEN = re.compile(r"(?:\d+|[A-Za-z])[.)]")
 
 
-ITEM_TOKEN = re.compile(r"([0-9]+)[.)](?=\s|$)")
+ITEM_TOKEN = re.compile(r"(?:Q(?=[0-9]))?([0-9]+)[.)](?=\s|$)")
 
 
 def item_starts(line, token=None):
@@ -456,7 +456,7 @@ LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９
 
 
 ASK_MARK = re.compile(r"[?\uff1f]|\u5efa\u8bae[:\uff1a]|recommendation[:\uff1a]", re.I)
-ITEM_FULL = re.compile(r"([0-9]+)[.)\uff0e\uff09:\uff1a\u3001](?=\s|$)")
+ITEM_FULL = re.compile(r"(?:Q(?=[0-9]))?([0-9]+)[.)\uff0e\uff09:\uff1a\u3001](?=\s|$)")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
 INLINE_CODE = re.compile(r"`[^`]*`")
 

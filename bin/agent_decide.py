@@ -10,7 +10,7 @@ Store (one file, in the project's git dir, never in git): one line per question,
     Q<n> | open | <date time> | <question> | rec <reply>
     Q<n> | answered | <date time> | <question> | rec <reply> | answer: <his words>
     Q<n> | dropped | <date time> | <question> | rec <reply> | dropped: <his words>
-The next number is the highest number ever filed + 1, so a number is never reused or renumbered.
+Printed numbers are plain (1. 2. 3.); a reply with "Q3." is still accepted by the hook. The next number is the highest number ever filed + 1, so a number is never reused or renumbered.
 A refusal is one line on stderr, exit 1, nothing written.
 """
 import fcntl
@@ -100,10 +100,10 @@ def ask(path, now, question, rec):
         rows = read_store(path)
         for r in rows:
             if r["state"] == "open" and r["q"] == question:
-                return "Q%d (already open)" % r["n"]
+                return "%d (already open)" % r["n"]
         n = max([r["n"] for r in rows] + [0]) + 1
         write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s" % (n, now, question, rec)])
-        return "Q%d" % n
+        return "%d" % n
 
 
 def render(path, lang):
@@ -112,7 +112,7 @@ def render(path, lang):
     if not rows:
         out.append(NONE[lang])
     for r in rows:
-        out.append("Q%d. %s (%s: %s)" % (r["n"], r["q"], REC[lang], r["rec"]) if r["rec"] else "Q%d. %s" % (r["n"], r["q"]))
+        out.append("%d. %s (%s: %s)" % (r["n"], r["q"], REC[lang], r["rec"]) if r["rec"] else "%d. %s" % (r["n"], r["q"]))
     return "\n".join(out)
 
 
@@ -120,7 +120,7 @@ def close(path, now, n, words, state, what):
     words = clean(what, words)
     m = re.fullmatch(r"Q?(\d+)", n.strip())
     if not m:
-        raise Refuse("%s: the number is like 2 or Q2 (got: %s)" % (what, n))
+        raise Refuse("%s: the number is like 2 (got: %s)" % (what, n))
     num = int(m.group(1))
     with locked(path):
         lines = raw_lines(path)
@@ -128,14 +128,14 @@ def close(path, now, n, words, state, what):
             mm = LINE.match(line)
             if mm and int(mm.group(1)) == num:
                 if mm.group(2) != "open":
-                    raise Refuse("%s: Q%d is already %s" % (what, num, mm.group(2)))
+                    raise Refuse("%s: %d is already %s" % (what, num, mm.group(2)))
                 f = line.split(" | ")
                 f[1] = state
                 f.append(("answer: " if state == "answered" else "dropped: ") + words)
                 lines[i] = " | ".join(f)
                 write_atomic(path, lines)
-                return "Q%d %s" % (num, state)
-    raise Refuse("%s: no question Q%d" % (what, num))
+                return "%d %s" % (num, state)
+    raise Refuse("%s: no question %d" % (what, num))
 
 
 # ---------------------------------------------------------------- the Stop hook check
@@ -208,7 +208,7 @@ def flags(rows, lang, reply):
         if not report:
             return []
         return ["open question%s %s %s missing: end the reply with the agent-file.sh decide output"
-                % ("s" if len(rows) > 1 else "", ", ".join("Q%d" % r["n"] for r in rows), "are" if len(rows) > 1 else "is")]
+                % ("s" if len(rows) > 1 else "", ", ".join("%d" % r["n"] for r in rows), "are" if len(rows) > 1 else "is")]
     heading, body = sec
     out = []
     want = HEAD[lang][3:]
@@ -222,14 +222,14 @@ def flags(rows, lang, reply):
     by_n = dict((r["n"], r) for r in rows)
     for n in sorted(shown):
         if n not in by_n:
-            out.append("number %d is not an open question's own number (open: %s)" % (n, ", ".join("Q%d" % k for k in sorted(by_n))))
+            out.append("number %d is not an open question's own number (open: %s)" % (n, ", ".join("%d" % k for k in sorted(by_n))))
     for r in rows:
         key = norm(r["q"])[:16]
         text_hit = [n for n, ls in shown.items() if key and any(key in l for l in ls)]
         if text_hit and r["n"] not in text_hit:
-            out.append("Q%d is shown as %s: keep its own number" % (r["n"], ", ".join(str(n) for n in text_hit)))
+            out.append("question %d is shown as %s: keep its own number" % (r["n"], ", ".join(str(n) for n in text_hit)))
         elif r["n"] not in shown and not text_hit:
-            out.append("open question Q%d is missing" % r["n"])
+            out.append("open question %d is missing" % r["n"])
     return out
 
 

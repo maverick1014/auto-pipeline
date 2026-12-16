@@ -11,7 +11,7 @@ Your role, from the `YOU:` line of your start text: main manager (`<repo> Manage
 ## A. List the questions
 
 1. Run this one command from the project folder, nothing else: `$AF questions$Q`
-2. Its first line is the count. 10 or fewer: show all as a numbered list in chat, each a decide item (title, sub line, facts, lettered options, the recommended one marked), nothing dropped. The owner answers like `1A 2B — note`. Then the decide section: run `$AF decide` and paste its output (H3). The list above already shows the open `ask` questions (Q<n>) at its end; a listed question is never filed again with `ask`.
+2. Its first line is the count. 10 or fewer: show all as a numbered list in chat, each a decide item (title, sub line, facts, lettered options, the recommended one marked), nothing dropped. The owner answers like `1A 2B — note`. Then the decide section: run `$AF decide` and paste its output (H3). The list above already shows the open `ask` questions (plain numbers) at its end; a listed question is never filed again with `ask`.
 3. More than 10: the same command with `--page <file>` (a file in your scratchpad); publish that file with the Artifact tool (capabilities db and user). The `QUESTIONS PAGE:` line of `agent_state.txt` holds the url: publish with that url (redeploy). A first publish: record the new url with `$AF questions --url <url>`. Then one chat line: the count, the link, answer all, then tell me (`done`).
 4. No Artifact tool: the chat list (rules/questions.md).
 

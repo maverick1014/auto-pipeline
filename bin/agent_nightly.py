@@ -2398,14 +2398,12 @@ def rerun_test_file(path):
     return not ("setup" in parts[-1].lower() or any(p in ("__mocks__", "__snapshots__", "fixtures") for p in parts[:-1]))
 
 
-DOC_EXT = (".md", ".markdown", ".rst", ".adoc")       # not .txt: requirements.txt, CMakeLists.txt, test data
-NOT_DOC_DIRS = ("tests", "test", "__tests__", "spec", "fixtures", "__fixtures__", "__snapshots__", "__mocks__",
-                "testdata", "test_data")
+import agent_level  # noqa: E402  (the doc lists live there, docs-only-gate)
+DOC_EXT, NOT_DOC_DIRS = agent_level.DOC_EXT, agent_level.NOT_DOC_DIRS
 
 
 def rerun_doc(path):
     """A document for the re-run: a markdown-like file outside every test data folder (e2e stays: QA plans live there)."""
-    import agent_level
     return agent_level.ext_of(path) in DOC_EXT and not any(p in NOT_DOC_DIRS for p in path.split("/")[:-1])
 
 
@@ -2842,11 +2840,42 @@ def clean_merges_line(root, g, tip):
         g[:7], merges, len(diff or [])), ""
 
 
+def docs_only_line(root, st, target):
+    """docs-only-gate (owner 2026-12-16): the line when every path changed since the last green full run (else since
+    production) up to TARGET is a document or an agent file (agent_level.docs_only), else "". No full run is needed."""
+    base = ""
+    green = (st or {}).get("commit") if (st or {}).get("result") == "green" and not (st or {}).get("override") else ""
+    if green and target and is_ancestor(root, green, target):
+        base = green
+    else:
+        prod = production_branch(root)
+        for ref in ("refs/remotes/origin/" + prod, "refs/heads/" + prod):
+            if git(root, "rev-parse", "--verify", "-q", ref + "^{commit}"):
+                base = git(root, "merge-base", ref, target)
+                break
+    if not base or base == target:
+        return ""
+    diff = name_status(root, base, target)          # the net change, and every commit of its own (a revert hides one)
+    raw = git_raw(root, "log", "--no-merges", "--no-renames", "--name-only", "-z", "--format=", "%s..%s" % (base, target))
+    if not diff or raw is None or not agent_level.diff_docs_only(root, "%s..%s" % (base, target)) \
+            or not agent_level.docs_only(p.strip("\n") for p in raw.split("\0") if p.strip("\n")):
+        return ""
+    return "NIGHTLY: release ok: docs-only change (no full run needed): %d files since %s" % (len(diff), base[:7])
+
+
 def release_ok(cwd):
     root, gitdir = main_root(cwd), common_dir(cwd)
     accept = released_commits(root)
     target = accept[-1] if accept else ""
     st = read_status(gitdir)
+    if target:
+        try:
+            line = docs_only_line(root, st, target)
+        except Exception:
+            line = ""
+        if line:
+            print(line)
+            return 0
     fix = start_fix(root, st) if st and st.get("result") == "red" and not st.get("override") else \
         "run %s/agent-nightly.sh --start" % HERE
     if not target:

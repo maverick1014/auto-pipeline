@@ -361,6 +361,7 @@ ask_add_permissions
 if [ -n "$NO_BRANCH" ]; then wb_cmd=stored-working-branch; else wb_cmd=working-branch; fi
 wb_allow=$(python3 "$PLUGIN_ROOT/bin/agent_conf.py" "$wb_cmd" "$ROOT" 2>/dev/null </dev/null) || wb_allow=""
 [ -n "$wb_allow" ] || wb_allow="<your working branch>"
+echo "For the steps a CEO orders in this repo (publish, merge): print the allow lines with $PLUGIN_ROOT/bin/agent-settings.sh allow-block and add them yourself; the plugin never writes them (rules/ceo.md)."
 echo "Optional: if the auto-mode classifier denies the push of your working branch, also allow \"Bash(git push origin $wb_allow)\"."
 
 echo "For cloud sessions (claude.ai/code): the default cloud image already ships Playwright and Chromium. Paste this into the cloud environment's Setup script only if $PLUGIN_ROOT/bin/agent-runtime.sh browser prints none there, it is not a repo file, a plugin cannot set it:"

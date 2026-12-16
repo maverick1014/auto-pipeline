@@ -17,6 +17,7 @@ R8 (branches, the net, release)
 - The repo fact `nightly_auto` (agent_repo.conf): `on` (default) or `off` (no automatic nightly; `--start` and `--release-ok` unchanged)
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
 - A release also takes a green re-run on the tip (after a sync of production: see the sync line below)
+- A docs-only change merges and publishes with no test run, no full run (owner 2026-12-16); paths: `is_docs_only_path`, conf keys: `CONF_SAFE_KEYS` (`bin/agent_level.py`)
 - A red full run whose failures are all "test out of date" (each cited) does not block the release (owner 2026-12-15); a note or an unlabeled entry still blocks
 - Only a failed test (one that maps to a test file) can be labeled, never a note or a "not run" row
 - Label each: `agent-nightly.sh --outdated "<entry>" --cite "<sha | requirements/<file>.md:<line>>" --todo <task>`; todo add a small fix task first, it runs after the merge
@@ -47,6 +48,7 @@ R8 (branches, the net, release)
 - A red batch run goes to a new fixer agent, never back to the builder
 - The fixer is a normal task: todo add first, a brief with target, base and both branches, its own PR REVIEW and gate; then `agent-nightly.sh --start` again
 - Production from the working branch: only on the owner's approval (verified words) and only from a green commit: `agent-promote.sh --owner-quote "<his words>" --means "<what you read>"`
+- A CEO-relayed publish: tested 2026-12-16 (probe and real sessions); the script is the whole command (`cd <dir> &&`, `2>&1` fine; `| tail` was refused) and an allow rule matches its path (rules/ceo.md)
 - A repo with a release build runs it right after, so merged to production = published
 - RELEASE RUN: the full suite runs once on the working branch before such a publish (the batch run on that commit counts)
 - Release run failures: `agent-nightly.sh --failures` names, for each failing test, the merge that introduced it (it runs that test across the merges since the last green run)
