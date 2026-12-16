@@ -1993,5 +1993,44 @@ class TestApprovalTail(OwnerOrderCase):
         self.assertReason(r)
 
 
+class TestOnlyQuestionOne(OwnerOrderCase):
+    """decide-reset (owner 2026-12-16): "1. ok" answers the only question of the message, whatever its number."""
+
+    Q33 = "33. v4-plus publish the listed batches? (Recommended: ok, publish at once)"
+    Q34 = "34. Drop the old column? (Recommended: yes)"
+
+    def one(self, asked, prompt="1. ok", quote="1. ok", question=Q33):
+        dt = ago(5)
+        path = self.write([assistant(asked, ago(6)), owner(prompt, dt)])
+        return self.verify(quote, "--question", question), path, dt
+
+    def test_one_item_33_answered_1_ok_is_verified(self):
+        r, path, dt = self.one("## To decide\n" + self.Q33)
+        self.assertVerified(r, path, dt)
+        r2 = self.verify("1. ok", "--question", self.Q33, "--with-id", "1")
+        self.assertIn("item: 33", self.out_lines(r2))
+
+    def test_one_item_with_the_no_dot_form_is_verified(self):
+        r, path, dt = self.one("## To decide\n" + self.Q33, "1 ok", "1 ok")
+        self.assertVerified(r, path, dt)
+
+    def test_a_lone_ok_for_one_item_is_verified(self):
+        r, path, dt = self.one("## To decide\n" + self.Q33, "ok", "ok")
+        self.assertVerified(r, path, dt)
+
+    def test_two_items_33_and_34_answered_1_ok_is_refused(self):
+        r, _, _ = self.one("## To decide\n" + self.Q33 + "\n" + self.Q34)
+        self.assertReason(r)
+        self.assertEqual(r.returncode, 1)
+
+    def test_other_numbers_are_not_the_only_question(self):
+        r, _, _ = self.one("## To decide\n" + self.Q33, "2. ok", "2. ok")
+        self.assertReason(r)
+
+    def test_a_longer_prompt_still_needs_its_own_line(self):
+        r, _, _ = self.one("## To decide\n" + self.Q33, "1. ok\nand also hold the rest", "1. ok")
+        self.assertReason(r)
+
+
 if __name__ == "__main__":
     unittest.main()
