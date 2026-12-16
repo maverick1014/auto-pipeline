@@ -27,6 +27,8 @@ It is the same idea as the `develop` branch of git-flow, but one per person.
 3. When the batch is done, one full run on `ap-main-maverick` is green.
 4. The owner says ok. The working branch is published to `main`.
 
+One ok covers what his words mean: the same task's retries, bug fixes found while verifying, the version bump and the release. A batch he names is covered as a whole. In the plugin repo `agent-promote.sh --task` bumps the patch version itself, so merge and release happen in one call.
+
 That is how 0.50.0 went out on 2026-11-30.
 
 ## Why the extra layer
@@ -57,7 +59,7 @@ An urgent fix skips the working branch:
 
 1. Branch from `main`.
 2. Make the smallest fix; review it and run its related tests.
-3. Publish to `main`.
+3. Publish to `main` (`agent-promote.sh --task`; his words at dispatch are the yes).
 4. Merge `main` back into the working branch.
 
 ## Caveat
