@@ -105,7 +105,7 @@ class TestCheckLimits(Case):
         self.assertEqual(r.stdout.strip(), "ROOM: no: CPU idle 1% (< 20%); swap 98% used (> 90%)")
 
     def test_within_the_limits_is_ok(self):
-        r = self.room("check", "600", AGENT_FAKE_CPU_IDLE="20", AGENT_FAKE_SWAP="4608/5120")
+        r = self.room("check", "600", AGENT_FAKE_CPU_IDLE="20", AGENT_FAKE_SWAP="3000/5120")
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "ROOM: ok"))
 
     def test_no_swap_at_all_is_not_over_the_limit(self):

@@ -32,6 +32,7 @@ Groups cannot show, so the group is the first word of the title.
 | 6 | helper_model | Models: Helper model | string, picker | sonnet-5:medium | fast_lane_deputy, merge_deputy, worker |
 | 7 | max_agents | Load: Max agents | number 1-16 | 4 | max_agents |
 | 8 | max_usage_percent | Load: Max memory % | number 1-100 | 80 | max_usage_percent |
+| 8b | max_sessions | Load: Max Claude sessions | number 0-64 | 0 (= 4 at 8 GB RAM or less, else 8) | none (new 2026-12-16) |
 | 9 | heavy_test_slots | Load: Heavy test slot/time | number 1-8 | 1 | heavy_test_slots |
 | 10 | permission_mode | Permissions: Permission mode | string, picker | bypassPermissions (owner order 2026-11-25, as since 2026-11-04) | permission_mode (user file wins) |
 | 11 | auto_resume | Permissions: Auto resume | boolean | true | auto_resume |

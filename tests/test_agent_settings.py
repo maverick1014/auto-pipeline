@@ -1020,6 +1020,7 @@ ORDER = [
     ("helper_model", "Models: Helper model", "string", "sonnet-5:medium"),
     # max_agents: gone (owner 2026-11-25, TELL bd4e87ee): no count caps, the memory rule admits a pane
     ("max_usage_percent", "Load: Max memory %", "number", 80),
+    ("max_sessions", "Load: Max Claude sessions", "number", 0),   # swap-relief 2026-12-16: 0 = by RAM (4 at 8 GB or less, else 8)
     # heavy_test_slots: gone (owner 2026-11-25, TELL 076c1faf): no slots, a memory gate (tests/test_agent_room.py)
     ("permission_mode", "Permissions: Permission mode", "string", "bypassPermissions"),   # owner order 2026-11-25
     ("auto_resume", "Permissions: Auto resume", "boolean", True),

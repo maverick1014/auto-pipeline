@@ -2035,6 +2035,10 @@ class TestMemoryGate(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, s4)
 
+    def test_dispatch_checks_the_session_cap_at_launch(self):
+        # swap-relief 2026-12-16: a new pane is checked with the session cap, not the plain memory check
+        self.assertIn("agent-room.sh check <pane MB> --session", read("skills", "dispatch", "SKILL.md"))
+
     def test_s6_no_count_caps(self):
         s6 = part(read("rules", "resources.md"), "S6. ")   # md-slim-principles: rules/resources.md
         self.assertIn("No count caps", s6)
@@ -2049,7 +2053,7 @@ class TestMemoryGate(unittest.TestCase):
             conf = json.load(fh)["userConfig"]
         self.assertNotIn("heavy_test_slots", conf)
         self.assertNotIn("max_agents", conf)
-        self.assertEqual(len(conf), 23)   # + Never-send-repos list (deputy test runs), + Reviewer model (owner 2A), Working branch, Auto clear after quiet, + 3 Team (agent-files), + Leader transcript folder (leader-relay), + Full run machine (nightly-on-machine)
+        self.assertEqual(len(conf), 24)   # + Never-send-repos list (deputy test runs), + Reviewer model (owner 2A), Working branch, Auto clear after quiet, + 3 Team (agent-files), + Leader transcript folder (leader-relay), + Full run machine (nightly-on-machine)
 
 
 class TestKeepTheResultLines(unittest.TestCase):
@@ -2842,7 +2846,7 @@ class TestUserConfig(unittest.TestCase):
     # (owner 2026-11-25): Max agents and Heavy test slot/time are gone, 14 settings
     KEYS = {"language": "string", "runtime": "string", "auto_update": "boolean",
             "main_manager": "string", "task_manager": "string", "reviewer_model": "string", "helper_model": "string",
-            "max_usage_percent": "number",
+            "max_usage_percent": "number", "max_sessions": "number",   # swap-relief 2026-12-16
             "permission_mode": "string", "auto_resume": "boolean", "todo_before_agent": "boolean", "working_branch": "string",
             "watch_quiet_min": "number", "housekeep_interval_min": "number", "clear_quiet_min": "number",
             "city_port": "number", "city_idle_min": "number",   # owner 1A: no Danger paths

@@ -177,12 +177,24 @@ class TestLaunchCommand(ResumeCase):
         path = self.repo.make_worktree(module)
         self.repo.set_conf("task_manager", task_manager)
         self.repo.set_conf("permission_mode", permission_mode)
+        self.repo.set_conf("max_sessions", 64)    # swap-relief: the launches of one test pile up pane reservations
         self.repo.set_worktree_lines([(path, module, "working")])
         self.repo.set_panes([])
         self.assertOk(self.resume())
         calls = self.repo.create_calls()
         self.assertEqual(len(calls), 1, calls)
         return path, calls[0]
+
+    def test_a_refused_room_names_the_room_line(self):
+        # swap-relief: the reason is the line of the room check (here the session cap), not "another agent took it first"
+        path = self.repo.make_worktree("capped-room")
+        self.repo.set_conf("max_sessions", 1)
+        self.repo.set_worktree_lines([(path, "capped-room", "working")])
+        self.repo.set_panes([])
+        self.assertEqual(self.repo.run("agent-room.sh", "reserve-pane", "h1", "300").returncode, 0)
+        out = self.assertOk(self.resume())
+        self.assertIn("no room (1 Claude sessions running (cap 1)), not relaunching %s" % path, out)
+        self.assertEqual(self.repo.create_calls(), [])
 
     def test_full_argument_list(self):
         path, args = self.launch_args()

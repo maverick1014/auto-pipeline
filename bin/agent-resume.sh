@@ -222,9 +222,11 @@ else
           # C24, C25: the room check and the reservation happen before the create, in one step; resume launches
           # on this machine only (no --environment), so the pane is reserved in this machine's list.
           pane_key="resume-$$-$relaunch_count"
-          if ! (cd "$PROJECT_ROOT" && "$PLUGIN_ROOT/bin/agent-room.sh" reserve-pane --pending "$pane_key" "$room_pane") >/dev/null 2>&1 </dev/null; then
+          if ! room_why=$(cd "$PROJECT_ROOT" && "$PLUGIN_ROOT/bin/agent-room.sh" reserve-pane --pending "$pane_key" "$room_pane" 2>/dev/null </dev/null); then
             relaunched="no, no room"
-            cap_lines="${cap_lines}no room (another agent took it first), not relaunching $path
+            # the refusal line of the room check (swap, memory pressure, session cap), else the old reason
+            room_why=$(printf '%s\n' "$room_why" | sed -n '1s/^ROOM: no: //p')
+            cap_lines="${cap_lines}no room (${room_why:-another agent took it first}), not relaunching $path
 "
           # (runtime_launch is the orca terminal create)
           elif launch_out=$(runtime_launch "$path" "TM $module" "$cmd" </dev/null); then
