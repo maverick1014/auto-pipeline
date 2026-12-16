@@ -78,6 +78,9 @@
 #   agent-file.sh park rm --id <id>                           -> remove the PARKED line with that id (the id `questions` gives)
 #   agent-file.sh owner-todo list                             -> the open OWNER TODO lines, numbered
 #   agent-file.sh owner-todo done <n|text> ["<result>"]       -> close one: OWNER TODO DONE <date time>: .. | result: <result>
+#   agent-file.sh ask "<question>" --rec "<short reply>"      -> files an owner question with a stable number Q<n> (never reused, never renumbered); prints Q<n> (requirements/decide-list.md)
+#   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own number with its recommendation, 无 / none when nothing is open
+#   agent-file.sh answer <n> "<his words>"                    -> closes Q<n> on his answer; drop <n> "<his words>" only on his word to drop it. No agent removes, merges or renumbers an open question
 #   agent-file.sh questions [--self] [--json]                 -> every question that waits on the owner (/auto-pipeline:question)
 #   agent-file.sh questions [--self] --page <file>            -> write the answer page, its map, and the "QUESTIONS PAGE:" line
 #   agent-file.sh questions --url <url>                       -> set the published url on the "QUESTIONS PAGE:" line
@@ -323,7 +326,7 @@ gi_has() {
   return 1
 }
 kept_readonly() {   # a command that never writes one of the five agent files
-  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
+  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
   return 1
 }
 kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
@@ -381,7 +384,7 @@ kept_end() {     # a run that ended 0 copies each of the five files it changed t
   return 0
 }
 kept_start "$@"
-case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
+case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-runner:*|estimate-queue:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
 
 # the files in git (agent_share.py): a snapshot before and after, one commit on the data branch when a run changed them.
 # Bash only (no python start when nothing changed): the facts are read from agent_repo.conf with grep and sed.
@@ -1723,6 +1726,30 @@ state_run() {
     *) refuse "state: unknown command: ${1:-} (add, block or trim)";;
   esac
 }
+# ask|decide|answer|drop: the owner's question list; agent_decide.py keeps $PROJECT_GITDIR/agent_ask.txt (lines are never removed)
+decide_run() {
+  local sub=$1 lang rec="" q=""; shift
+  command -v python3 >/dev/null 2>&1 || refuse "$sub: python3 is needed and was not found"
+  lang=$(setting language 2>/dev/null) || lang=en
+  case "$lang" in zh) ;; *) lang=en;; esac
+  case "$sub" in
+    ask)
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --rec) [ $# -ge 2 ] || refuse "ask: --rec needs a reply"; rec=$2; shift 2;;
+          *) [ -z "$q" ] || refuse "ask: one question only (quote it)"; q=$1; shift;;
+        esac
+      done
+      [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" --rec \"<short reply>\""
+      python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" || exit 1;;
+    decide)
+      [ $# -eq 0 ] || refuse "decide: takes nothing after it"
+      python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" decide || exit 1;;
+    *)
+      [ $# -eq 2 ] || refuse "$sub: usage: $sub <n> \"<his words>\""
+      python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" "$sub" "$@" || exit 1;;
+  esac
+}
 questions_run() {
   local out first
   case "${1:-}" in
@@ -2171,6 +2198,8 @@ case "${1:-}:${2:-}" in
     shift; worker_run "$@";;
   board:*)
     shift; board_run "$@";;
+  ask:*|decide:*|answer:*|drop:*)
+    decide_run "$@";;
   questions:*)
     shift; questions_run "$@";;
   ceo:*)
