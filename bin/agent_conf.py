@@ -474,6 +474,13 @@ def design_keys(project_root):
 
 
 BROAD_GLOBS = ("*", "**", "**/*", "*/**")
+
+
+def not_db_too_broad(item):
+    """True when a not_db_paths item has no folder, or a wildcard (* ? [) in its first path part: it would hide every migration."""
+    return item in BROAD_GLOBS or "/" not in item or any(c in item.split("/", 1)[0] for c in "*?[")
+
+
 REPO_V1_SINGLE = ("version", "production_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
                   "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "ceo_repos")
@@ -513,8 +520,8 @@ def repo_conf(project_root):
         if key in ("core_paths", "api_paths", "ui_paths", "rule_docs", "doc_folders", "registry_files", "not_db_paths", "protect_branches") or key in REPO_KEYS:   # one bad item never drops the others
             good, bad = _split_globs(values[key])
             if key == "not_db_paths":   # too broad a glob would hide every migration
-                bad += [(i, "too broad, name a folder like src/migration/**") for i in good if i in BROAD_GLOBS or "/" not in i]
-                good = [i for i in good if i not in BROAD_GLOBS and "/" in i]
+                bad += [(i, "too broad, name a folder like src/migration/**") for i in good if not_db_too_broad(i)]
+                good = [i for i in good if not not_db_too_broad(i)]
             for item, why in bad:
                 notes.append("SETTINGS: %s item '%s' in %s is not valid (%s), left out"
                              % (key, item, REPO_FILE, why))

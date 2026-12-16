@@ -3826,6 +3826,53 @@ class TestMigrationDirKind(BlocksCase):
         self.put({"src/migration/0001_x.sql": "select 1;\n"})
         self.assertEqual(self.files(self.check())["src/migration/0001_x.sql"][1], "not_db_paths src/migration/**")
 
+    def wildcard_first_part_is_refused(self, glob):
+        self.base({"seed.txt": "x\n"}, "not_db_paths=%s\n" % glob)
+        self.put({"db/migrations/0001_x.sql": "select 1;\n"})
+        r = self.check()
+        self.assertIn("migration", self.files(r)["db/migrations/0001_x.sql"][0].split("+"), glob)
+        self.assertIn("DB CHECK", self.blocks(r), glob)
+
+    def test_wildcard_first_part_star_slash_is_refused(self):
+        self.wildcard_first_part_is_refused("*/")
+
+    def test_wildcard_first_part_double_star_slash_is_refused(self):
+        self.wildcard_first_part_is_refused("**/")
+
+    def test_wildcard_first_part_star_slash_star_is_refused(self):
+        self.wildcard_first_part_is_refused("*/*")
+
+    def test_wildcard_first_part_double_star_sql_is_refused(self):
+        self.wildcard_first_part_is_refused("**/*.sql")
+
+    def test_wildcard_first_part_double_star_migrations_is_refused(self):
+        self.wildcard_first_part_is_refused("**/migrations/**")
+
+    def test_not_db_paths_keeps_the_data_scripts_reason(self):
+        self.base({"seed.txt": "x\n"}, "data_scripts=src/migration/seed_*.ts\nnot_db_paths=src/migration/**\n")
+        self.put({"src/migration/seed_users.ts": "q = 'DELETE FROM a'\n"})
+        r = self.check()
+        kinds, why = self.files(r)["src/migration/seed_users.ts"]
+        self.assertEqual(kinds, "data-script")
+        self.assertEqual(why, "data_scripts src/migration/seed_*.ts; not_db_paths src/migration/**")
+        self.assertIn("DATA CHECK", self.blocks(r))
+
+    def test_a_good_not_db_paths_item_with_inner_wildcard_still_works(self):
+        self.base({"seed.txt": "x\n"}, "not_db_paths=apps/web/public/migrations/**\n")
+        self.put({"apps/web/public/migrations/0001_x.sql": "select 1;\n"})
+        self.assertEqual(self.files(self.check())["apps/web/public/migrations/0001_x.sql"][1], "not_db_paths apps/web/public/migrations/**")
+
+    def test_not_db_paths_mixed_list_keeps_the_good_items(self):
+        sys.path.insert(0, BIN)
+        import agent_conf
+        d = tempfile.mkdtemp(prefix="notdb_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("not_db_paths=**/migrations/**,apps/web/public/migrations/**,*/*,src/migration/**\n")
+        found, notes = agent_conf.repo_conf(d)
+        self.assertEqual(found["not_db_paths"], "apps/web/public/migrations/**,src/migration/**")
+        self.assertEqual(len([n for n in notes if "not_db_paths item" in n]), 2, notes)
+
     def test_a_too_broad_not_db_paths_is_refused(self):
         self.base({"seed.txt": "x\n"}, "not_db_paths=**\n")
         self.put({"db/migrations/0001_x.sql": "select 1;\n"})
@@ -3834,7 +3881,7 @@ class TestMigrationDirKind(BlocksCase):
         import agent_conf
         d = tempfile.mkdtemp(prefix="notdb_")
         self.addCleanup(subprocess.run, ["rm", "-rf", d])
-        for glob in ("*", "**", "**/*", "migration"):
+        for glob in ("*", "**", "**/*", "migration", "*/", "*/*", "**/*.sql", "**/migrations/**", "?db/**", "[a]b/**"):
             with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
                 fh.write("not_db_paths=%s,src/migration/**\n" % glob)
             found, notes = agent_conf.repo_conf(d)
