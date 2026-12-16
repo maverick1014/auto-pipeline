@@ -3809,3 +3809,34 @@ class TestMigrationDirKind(BlocksCase):
     def test_not_db_paths_alone_plans_no_db_check(self):
         _, r = self.kinds_after(["src/migration/0001_x.sql"], conf="not_db_paths=src/migration/**\n")
         self.assertNotIn("DB CHECK", self.blocks(r))
+
+    def test_more_migration_names_and_files_beside_them(self):
+        paths = ["src/Migrations/Version20240101120000.php", "orm/migrations/Migration20240101120000.ts",
+                 "db/migration/R__views.sql", "db/migration/R__seed.txt",
+                 "db/migrations/meta/_journal.json", "prisma/migrations/migration_lock.toml",
+                 "Data/Migrations/AppDbContextModelSnapshot.cs", "app/migrate/helper.ts", "app/migrate/meta/other.json"]
+        got, _ = self.kinds_after(paths)
+        for p in paths[:7]:
+            self.assertIn("migration", got[p].split("+"), p)
+        for p in paths[7:]:
+            self.assertNotIn("migration", got[p].split("+"), p)
+
+    def test_not_db_paths_says_why(self):
+        self.base({"seed.txt": "x\n"}, "not_db_paths=src/migration/**\n")
+        self.put({"src/migration/0001_x.sql": "select 1;\n"})
+        self.assertEqual(self.files(self.check())["src/migration/0001_x.sql"][1], "not_db_paths src/migration/**")
+
+    def test_a_too_broad_not_db_paths_is_refused(self):
+        self.base({"seed.txt": "x\n"}, "not_db_paths=**\n")
+        self.put({"db/migrations/0001_x.sql": "select 1;\n"})
+        self.assertIn("migration", self.files(self.check())["db/migrations/0001_x.sql"][0].split("+"))
+        sys.path.insert(0, BIN)
+        import agent_conf
+        d = tempfile.mkdtemp(prefix="notdb_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        for glob in ("*", "**", "**/*", "migration"):
+            with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+                fh.write("not_db_paths=%s,src/migration/**\n" % glob)
+            found, notes = agent_conf.repo_conf(d)
+            self.assertEqual(found["not_db_paths"], "src/migration/**", glob)
+            self.assertTrue(any(n.startswith("SETTINGS: not_db_paths item '%s'" % glob) for n in notes), notes)

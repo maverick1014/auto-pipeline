@@ -113,7 +113,8 @@ def docs_only(paths):
     return bool(paths) and all(is_docs_only_path(p) for p in paths)
 
 
-MIGRATION_NAME = re.compile(r"^(\d+([_.\-]|$)|V\d+(\.\d+)*__)", re.IGNORECASE)   # 0001_x, 20240101_x, 2024_01_01_x, 1700-x, V1__x
+MIGRATION_NAME = re.compile(r"^(\d+([_.\-]|$)|V\d+(\.\d+)*__|R__|(Version|Migration)\d{8,})", re.IGNORECASE)
+# 0001_x, 20240101_x, 2024_01_01_x, 1700-x, V1__x, R__x (Flyway), Version20240101120000 (Doctrine), Migration2024... (MikroORM)
 
 
 def is_migration_file(path, dirs):
@@ -124,6 +125,8 @@ def is_migration_file(path, dirs):
     low = [d.lower() for d in dirs]
     if ext_of(name) == ".sql" or MIGRATION_NAME.match(name):
         return True
+    if name == "migration_lock.toml" or name.endswith("ModelSnapshot.cs") or (name == "_journal.json" and low[-1:] == ["meta"]):
+        return True   # beside the migrations: Prisma lock, EF snapshot, Drizzle journal
     if ext_of(name) == ".rb" and "migrate" in low:
         return True
     return any(low[i] in MIGRATION_DIRS and low[i + 1] == "versions" for i in range(len(low) - 1))
@@ -1649,6 +1652,9 @@ class Repo(object):
         reg = first_glob(self.globs("registry_files"), path)
         if reg is not None and first_glob(self.globs("test_config"), path) is not None and kinds in ("code", "text", "style"):
             kinds, why = "code", "registry_files %s" % reg   # (only a test_config match becomes code; CI, DB and data stay)
+        nd = first_glob(self.globs("not_db_paths"), path)
+        if nd is not None and (is_schema_name(os.path.basename(path)) or any(d.lower() in MIGRATION_DIRS for d in path.split("/")[:-1])):
+            why = "not_db_paths %s" % nd   # said, so a wrong glob shows
         if first_glob(self.globs("core_paths"), path) is not None:
             kinds += "+core"
         return kinds, why
