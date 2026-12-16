@@ -1652,6 +1652,120 @@ class TestTodoDoneWiring(CleanupCase):
         self.assertEqual(self.repo.read("agent_todo.txt").strip(), "")
 
 
+class TestSquashMerged(CleanupCase):
+    """A squash-merged branch is not an ancestor of main: a MERGED PR whose last commit is the tip, or an equal
+    tree, makes it removable. Every protection still wins."""
+
+    def stub(self, merged=None, oid=""):
+        with open(self.gh, "w") as fh:
+            fh.write("#!/bin/sh\n"
+                     "case \"$*\" in\n"
+                     "  *\"--state merged --head %s \"*) echo '[{\"number\":205,\"mergeCommit\":{\"oid\":\"\"}}]';;\n"
+                     "  \"pr view 205 \"*) echo '{\"headRefOid\":\"%s\"}';;\n"
+                     "  *) echo '[]';;\nesac\n" % (merged or "none", oid))
+
+    def squashed(self, name="trip", extra=True):
+        """A pushed branch whose change reached main as a new commit (squash); main moved on after it."""
+        d = self.repo.dir
+        branch = "chore/" + name
+        git(d, "checkout", "-q", "-b", branch)
+        self.commit_in(d, name + ".txt")
+        git(d, "push", "-q", "origin", branch)
+        tip = git(d, "rev-parse", branch).strip()
+        git(d, "checkout", "-q", "main")
+        self.commit_in(d, name + ".txt")      # the squash commit: same file, new commit
+        if extra:
+            self.commit_in(d, "later.txt")
+        git(d, "push", "-q", "origin", "main")
+        return branch, tip
+
+    def test_a_squash_merged_branch_with_a_merged_pr_is_removed(self):
+        branch, tip = self.squashed()
+        self.stub(branch, tip)
+        out = self.ok("--apply")
+        self.assertFalse(self.has_origin(branch), out)
+        self.assertIn("removed: branch %s" % branch, out)
+        self.assertIn("merged (PR #205", out)
+
+    def test_the_list_run_says_would_remove_with_the_reason(self):
+        branch, tip = self.squashed()
+        self.stub(branch, tip)
+        out = self.ok()
+        self.assertTrue(self.has_origin(branch), out)
+        self.assertIn("would remove: branch %s" % branch, out)
+        self.assertIn("merged (PR #205", out)
+
+    def test_a_newer_commit_after_the_merged_pr_keeps_it(self):
+        branch, tip = self.squashed()
+        self.stub(branch, "0" * 40)           # the PR's last commit is not the tip
+        out = self.ok("--apply")
+        self.assertTrue(self.has_origin(branch), out)
+        self.assertNotIn("removed: branch %s" % branch, out)
+
+    def test_a_local_copy_ahead_of_the_pr_keeps_it(self):
+        branch, tip = self.squashed()
+        d = self.repo.dir
+        git(d, "checkout", "-q", branch)
+        self.commit_in(d, "more.txt")
+        git(d, "checkout", "-q", "main")
+        self.stub(branch, tip)
+        out = self.ok("--apply")
+        self.assertTrue(self.has_origin(branch), out)
+        self.assertTrue(self.has_local(branch), out)
+
+    def test_a_protected_name_with_a_merged_pr_stays(self):
+        d = self.repo.dir
+        git(d, "checkout", "-q", "-b", "staging")
+        self.commit_in(d, "st.txt")
+        git(d, "push", "-q", "origin", "staging")
+        tip = git(d, "rev-parse", "staging").strip()
+        git(d, "checkout", "-q", "main")
+        self.commit_in(d, "other.txt")
+        git(d, "push", "-q", "origin", "main")
+        self.stub("staging", tip)
+        out = self.ok("--apply")
+        self.assertTrue(self.has_origin("staging"), out)
+
+    def test_an_open_pr_wins_over_a_merged_one(self):
+        branch, tip = self.squashed()
+        with open(self.gh, "w") as fh:
+            fh.write("#!/bin/sh\n"
+                     "case \"$*\" in\n"
+                     "  *\"--state open --head %s \"*) echo '[{\"number\":9}]';;\n"
+                     "  *\"--state merged --head %s \"*) echo '[{\"number\":205}]';;\n"
+                     "  \"pr view 205 \"*) echo '{\"headRefOid\":\"%s\"}';;\n"
+                     "  *) echo '[]';;\nesac\n" % (branch, branch, tip))
+        out = self.ok("--apply")
+        self.assertTrue(self.has_origin(branch), out)
+
+    def test_without_gh_the_squash_merged_branch_stays(self):
+        branch, tip = self.squashed()
+        os.environ["AGENT_CLEANUP_GH"] = os.path.join(self.repo.base, "no-such-gh")
+        out = self.ok("--apply")
+        self.assertTrue(self.has_origin(branch), out)
+
+    def test_a_failing_gh_keeps_it(self):
+        branch, tip = self.squashed()
+        with open(self.gh, "w") as fh:
+            fh.write("#!/bin/sh\nexit 1\n")
+        out = self.ok("--apply")
+        self.assertTrue(self.has_origin(branch), out)
+
+    def test_a_tree_equal_to_a_main_commit_is_removed_without_gh(self):
+        branch, tip = self.squashed()
+        d = self.repo.dir
+        # main~1 is main~2 + trip.txt; a branch off main~2 with the same file has that very tree
+        git(d, "checkout", "-q", "-b", "chore/equal", "main~2")
+        self.commit_in(d, "trip.txt")
+        git(d, "push", "-q", "origin", "chore/equal")
+        git(d, "checkout", "-q", "main")
+        os.environ["AGENT_CLEANUP_GH"] = os.path.join(self.repo.base, "no-such-gh")
+        out = self.ok("--apply")
+        self.assertFalse(self.has_origin("chore/equal"), out)
+        self.assertIn("tree equals a main commit", out)
+        self.assertTrue(self.has_origin(branch), out)    # no gh, tree differs: stays
+
+
 if __name__ == "__main__":
     unittest.main()
 
