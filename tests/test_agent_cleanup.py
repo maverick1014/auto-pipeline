@@ -272,6 +272,15 @@ class CleanupCase(ScriptCase):
     def setUp(self):
         super().setUp()
         r = self.repo
+        # a gh that answers "no open PR": the real one would fail here and keep every fresh branch
+        self.gh = os.path.join(r.base, "gh-stub.sh")
+        with open(self.gh, "w") as fh:
+            fh.write("#!/bin/sh\nif [ -n \"$GH_PRS\" ] && echo \"$@\" | grep -q -- \"--head $GH_PRS \"; then echo '[{\"number\":1}]'; else echo '[]'; fi\n")
+        os.chmod(self.gh, 0o755)
+        old = os.environ.get("AGENT_CLEANUP_GH")
+        os.environ["AGENT_CLEANUP_GH"] = self.gh
+        self.addCleanup(lambda: os.environ.pop("AGENT_CLEANUP_GH", None) if old is None
+                        else os.environ.__setitem__("AGENT_CLEANUP_GH", old))
         self.origin = os.path.join(r.base, "origin.git")
         self.wts = os.path.join(r.base, "wts")
         head = None
@@ -1685,6 +1694,114 @@ class TestG1TheSweepKeepsProduction(CleanupCase):
         out = self.ok("--apply")
         self.assertFalse([row for row in self.rows(out) if row[0].endswith(" production")], out)
         self.assertTrue(self.has_local("production"))
+        self.assertTrue(self.has_origin("production"))
+
+
+class TestProtectedBranches(CleanupCase):
+    """A branch that looks merged is never deleted when it is a deploy branch, a task base, in a worktree, in a PR."""
+
+    def same_as_main(self, name):
+        d = self.repo.dir
+        git(d, "branch", name, "main")
+        git(d, "push", "-q", "origin", name)
+
+    def conf(self, line):
+        with open(os.path.join(self.repo.dir, "agent_repo.conf"), "a") as fh:
+            fh.write(line + "\n")
+
+    def check_stays(self, name, why=None):
+        out = self.ok("--apply")
+        self.assertTrue(self.has_local(name), out)
+        self.assertTrue(self.has_origin(name), out)
+        self.assertNotIn("removed: branch %s" % name, out)
+        if why:
+            self.assertIn("kept: %s (%s)" % (name, why), out)
+        return out
+
+    def test_production_at_main_commit_stays_when_production_is_main(self):
+        self.same_as_main("production")
+        self.check_stays("production", "deploy branch")
+
+    def test_the_short_hook_form_stays_too(self):
+        self.same_as_main("production")
+        self.ok("--apply", "--short")
+        self.assertTrue(self.has_origin("production"))
+
+    def test_staging_stays(self):
+        self.same_as_main("staging")
+        self.check_stays("staging")
+
+    def test_release_dash_and_slash_names_stay(self):
+        self.same_as_main("release-1.2")
+        self.same_as_main("deploy/eu")
+        self.check_stays("release-1.2")
+        self.check_stays("deploy/eu")
+
+    def test_a_protect_branches_glob_stays(self):
+        self.conf("protect_branches=live-*,hotfix/*")
+        self.same_as_main("live-eu")
+        self.same_as_main("hotfix/a")
+        gone = self.branch_only("old")
+        self.check_stays("live-eu", "protect_branches")
+        self.check_stays("hotfix/a")
+        self.assertFalse(self.has_origin(gone))
+
+    def test_deploy_branch_fact_stays_even_when_equal_to_main(self):
+        self.conf("deploy_branch=shipit")
+        self.same_as_main("shipit")
+        self.check_stays("shipit", "deploy branch")
+
+    def test_deploy_branch_production_stays(self):
+        self.conf("deploy_branch=production")
+        self.same_as_main("production")
+        self.check_stays("production")
+
+    def test_a_branch_a_todo_line_names_as_base_stays(self):
+        self.same_as_main("journal-base")
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "w") as fh:
+            fh.write("stacked | small | x | base journal-base | est 5m\n")
+        self.check_stays("journal-base", "base of an open task")
+
+    def test_a_branch_an_open_task_is_stacked_on_stays(self):
+        d = self.repo.dir
+        base = self.branch_only("journal-unbalanced-flag")
+        git(d, "switch", "-q", "-c", "stacked", base)
+        self.commit_in(d, "s.txt")
+        git(d, "push", "-q", "origin", "stacked")
+        git(d, "switch", "-q", "main")
+        with open(os.path.join(d, "agent_todo.txt"), "w") as fh:
+            fh.write("stacked | small | x | est 5m\n")
+        out = self.check_stays(base)
+        self.assertIn("kept: %s (base of open task stacked)" % base, out)
+
+    def test_a_branch_with_a_worktree_stays(self):
+        d = self.repo.dir
+        branch = self.branch_only("wt")
+        wt = os.path.join(self.wts, "wt")
+        git(d, "worktree", "add", "-q", wt, branch)
+        with open(os.path.join(wt, "dirty.txt"), "w") as fh:
+            fh.write("x")
+        self.list_rows.append(self.list_row(wt, branch))
+        self.save_orca()
+        self.check_stays(branch)
+
+    def test_a_branch_with_an_open_pr_stays(self):
+        branch = self.branch_only("pr")
+        os.environ["GH_PRS"] = branch
+        self.addCleanup(os.environ.pop, "GH_PRS", None)
+        self.check_stays(branch, "open PR")
+
+    def test_without_gh_a_recent_branch_stays_and_it_is_said(self):
+        branch = self.branch_only("fresh")
+        os.environ["AGENT_CLEANUP_GH"] = os.path.join(self.repo.base, "no-such-gh")
+        out = self.check_stays(branch)
+        self.assertIn("gh unavailable", out)
+
+    def test_a_merged_feature_branch_is_still_deleted(self):
+        self.same_as_main("production")
+        branch = self.branch_only("done")
+        self.ok("--apply")
+        self.assertFalse(self.has_origin(branch))
         self.assertTrue(self.has_origin("production"))
 
 
