@@ -440,12 +440,12 @@ class TestDirectToProduction(PromoteCase):
 
     def test_bump_that_gives_invalid_json_is_refused_before_the_push(self):
         self.plugin_repo()
-        # a trailing comma: the regex bump works, the result is not JSON
+        # a trailing comma: the merged plugin.json is not JSON
         b = self.task_branch({".claude-plugin/plugin.json": '{\n  "name": "x",\n  "version": "1.2.3",\n}\n'})
         before = self.git("rev-parse", "origin/main")
         r = self.direct(b)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("refused: the version bump is not valid JSON", r.stdout)
+        self.assertIn("refused: no readable top-level version", r.stdout)
         self.assertEqual(self.git("rev-parse", "origin/main"), before)
 
     def test_bump_that_gives_the_wrong_version_is_refused_before_the_push(self):
