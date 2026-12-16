@@ -102,6 +102,7 @@ main { grid-template-columns: minmax(0, 1fr); } main, section { min-width: 0; } 
       <button type="button" id="b-ceo" data-set="ceo" aria-pressed="true">有 CEO</button>
       <button type="button" id="b-normal" data-set="normal" aria-pressed="false">普通</button>
     </div>
+    <p class="chip ceo" data-only="ceo" style="display:block;border-radius:10px;max-width:68ch;font-size:13.5px"><b>怎么指派 CEO：</b>在那个聊天里自己输入 <code>/auto-pipeline:assign-ceo</code>，这个聊天就成为 CEO，能访问所有 repo 并给它们下指令，它的话等于你本人的话。输入 <code>/auto-pipeline:unassign-ceo</code> 即可取消。</p>
   </header>
 
   <section>
