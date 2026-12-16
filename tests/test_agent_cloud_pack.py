@@ -59,6 +59,11 @@ ALLOW_RULES = [
     "Bash(git worktree prune)",
     "Bash(orca worktree rm *)",
     "Bash(orca terminal close *)",
+    # prompt-trap (8d64304, a2ede7e): the memory-dir rules, the same list as agent-init.sh
+    "Write(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
+    "Edit(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
+    "Write(~/.claude/projects/*/memory/**)",
+    "Edit(~/.claude/projects/*/memory/**)",
 ]
 
 SOURCE_PARTS = ["bin", "skills", "agents", "hooks", ".claude-plugin",

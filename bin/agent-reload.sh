@@ -218,12 +218,13 @@ cmd_run() {
       st=$(printf '%s' "$OUT" | box_state)
     fi
     if [ "$st" = "empty" ]; then
+      SENT=1   # before the send, so a stop while the send is in flight never writes a fail mark over a send that went out
       if ! bg orca terminal send --terminal "$H" --text "/reload-plugins" --enter --json; then
+        SENT=0
         log "send failed: $(printf '%s' "$OUT" | errcode)"
         fail_mark "orca send failed"
         exit 1
       fi
-      SENT=1
       bg sleep "$CONFIRM_SLEEP"
       newest=$("$SELF_DIR/agent-version.sh" newest 2>/dev/null | cut -f1)
       sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
