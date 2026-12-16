@@ -41,7 +41,8 @@ R5. Task files
 - `agent_completed.txt` is never deleted, trimmed or cleaned (every clean-up skips it); only on an explicit owner order
 
 R6. Ideas file
-- `agent_ideas.txt` = ideas outside the current task
+- `agent_ideas.txt` = optional improvements outside the current task, nothing else
+- A gap or should-fix that affects the result (correctness, completeness, money figures, V3 = V4 parity) → `todo add` (a task, fixed), never an idea (owner 2026-12-16)
 - Agents append, keep it clean and current
 - Human reviews it on his own time
 - The housekeep pass removes an exact duplicate idea (the first stays) and flags suspects (an idea naming a task finished after it, or a file that is gone), never removes a suspect
