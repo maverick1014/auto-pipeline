@@ -6,7 +6,8 @@
 
 Registry: $HOME/.auto-pipeline/ceo.json {"repo","session","pid","pid_start","machine","assigned","typed"}.
 assign / unassign happen only in the UserPromptSubmit hook (the harness runs it in the session the owner typed in, so
-the hook JSON session_id and the parent-walk claude pid belong together), and only for a typed slash command record
+the hook JSON session_id and the parent-walk claude pid belong together) or by the fallback claim (PreToolUse on the
+skill's show, below), and only for a typed slash command record
 of that session, at most 30 min old. "typed" is the uuid of that record: one typed command assigns one pid.
 
 The typed record is a user record (not meta, not a sidechain, no tool result, userType external, origin human or
@@ -391,7 +392,7 @@ def show():
     return 0
 
 
-NOT_HOOK = "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook)"
+NOT_HOOK = "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook or the fallback claim on the skill's show)"
 
 
 def used_path():
@@ -614,7 +615,7 @@ def main(argv):
         return 1
     if cmd == "show":
         return show()
-    sys.stderr.write("usage: agent-ceo.sh show (assign and unassign run only from the prompt hook)\n")
+    sys.stderr.write("usage: agent-ceo.sh show (assign and unassign run only from the prompt hook or the fallback claim on show)\n")
     return 2
 
 

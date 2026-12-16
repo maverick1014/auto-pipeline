@@ -1990,11 +1990,11 @@ class TestMemoryGate(unittest.TestCase):
     def test_s3_to_s6(self):
         # md-slim-principles: S3, S4, S6 are rules/resources.md; S5 (test runs) is rules/tests.md
         s = part(read("rules", "resources.md"), "S3. ")
-        for phrase in ("memory in use now + the memory this run is known to need", "Load: Max memory %",
+        for phrase in ("memory in use now + memory reserved by other runs + this run's own need", "Load: Max memory %",
                        "measured peak MB", "never measured", "starts at once with a monitor on its memory",
                        "the newest, unmeasured one first", "records its peak MB", "tried again when there is room",
                        "Only test and build runs are stopped", "a Claude pane counts too",
-                       "CPU", "the soft one", "the hard gate",
+                       "CPU", "CPU idle < 20%", "swap > 90%",
                        "Long but light runs just go", "agent-room.sh"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, s)

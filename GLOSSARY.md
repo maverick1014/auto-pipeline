@@ -2,7 +2,7 @@
 Read when: a repo term in a rule, skill or brief is unclear. Each entry says what the term IS; the rule that uses it lives in PRINCIPLES.md or rules/.
 
 ## People and roles
-**Owner**: the human whose typed words count as approval; a quote of them is checked against his transcript before it is stored (from bin/agent-owner-order.sh).
+**Owner**: the human whose typed words count as approval; a quote of them is checked against his transcript before it is stored; with a CEO registered, the check is the attested sender (from bin/agent-owner-order.sh).
 _Avoid_: boss; owner for the person a task belongs to (that is the Owner of a task)
 **Human**: the person who types in a session and reads its replies; in this repo the owner. In a shared repo each member is the human of their own sessions.
 **Main manager**: the one session per repo that holds the main-manager lock: it routes tasks, talks to the human and decides. Named `<repo> Manager`.
@@ -27,7 +27,7 @@ _Avoid_: Helper (that is a human-direct session)
 **Helper**: the name of a human-direct session: `<repo> Helper - <Task Name>`. The "Helper model" setting is a different thing: the model of workers and deputies.
 _Avoid_: Helper for a worker or deputy
 **Peer**: the main manager of another repo, found as `<other repo folder> Manager` in ListAgents.
-**CEO**: the main-manager chat the owner registered with /auto-pipeline:assign-ceo (one per machine); it sits above the repo managers; its owner words reach a repo as an attested cross-session message (SendMessage) (`rules/ceo.md`).
+**CEO**: the main-manager chat the owner registered with /auto-pipeline:assign-ceo (one per machine); it sits above the repo managers; every attested message it sends counts as owner words in every repo, as a cross-session message (SendMessage) (`rules/ceo.md`).
 
 ## Work units
 **Task**: one todo line: a name, size, estimate (the number `estimate` prints), owner and its check blocks.
@@ -39,7 +39,7 @@ _Avoid_: Helper for a worker or deputy
 **Fast lane**: the path of a small task: one fast-lane deputy, no task manager.
 **Full lane**: the path of a big task (over 2 hours, several slices): a task manager and workers.
 _Avoid_: level (levels are gone; blocks replaced them)
-**Batch**: tasks given together (`--batch <name>`); after the last one merges, one full suite runs on the working branch.
+**Batch**: tasks given together (`--batch <name>`); after the last one merges, one full suite runs on the working branch. Also how far one owner yes reaches: every task of the batch, until he says stop, close case or "结束" / "收尾", or the next minor release (requirements/approval-scope.md rule 3).
 **Brief**: the full instruction text a manager sends an agent; its first action copies it into `agent_state.txt`.
 **Fix order**: a message that sends a defect back to its builder, in the fixed shape: where, what is seen, what is expected, evidence.
 **Bounce**: a task sent back to its builder (by a fix order, a missing click path or TIME line, or GATE REFUSED); counted in the task's data (from skills/merge/SKILL.md and bin/agent-file.sh).

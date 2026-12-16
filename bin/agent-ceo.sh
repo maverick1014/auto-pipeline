@@ -5,7 +5,7 @@
 #   agent-ceo.sh pretool     the PreToolUse (Bash) hook: when the tool call runs agent-ceo.sh show it completes the
 #                            owner's typed assign / unassign if the prompt hook did not; never blocks, no output
 #   agent-ceo.sh show        who is the CEO
-#   agent-ceo.sh assign|unassign   refused: they run only from the prompt hook
+#   agent-ceo.sh assign|unassign   refused: they run only from the prompt hook or the fallback claim (pretool, on show)
 # Registry: $HOME/.auto-pipeline/ceo.json. Exit 0 ok, 1 refused (stdout says why), 2 usage.
 set -eu
 ceo_log() {   # plain bash trace line, never fails the hook
@@ -44,6 +44,6 @@ if [ "${1:-}" = pretool ]; then   # the PreToolUse fallback claim: silent unless
   exit 0
 fi
 case "${1:-}" in
-  _*) echo "agent-ceo.sh: private subcommands run only from the prompt hook" >&2; exit 1 ;;
+  _*) echo "agent-ceo.sh: private subcommands run only from the prompt hook or the fallback claim" >&2; exit 1 ;;
 esac
 exec python3 -B "$(dirname "$0")/agent_ceo_registry.py" "$@"

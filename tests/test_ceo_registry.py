@@ -34,7 +34,7 @@ CONTRACT
                                dated line to $HOME/.auto-pipeline/ceo.log (last 50). show with no CEO: "no CEO registered"
                                then, when the log exists, "last attempt: <last log line>".
   bin/agent-ceo.sh assign / unassign typed by an agent (any session): refused, exit 1, nothing written:
-                               "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook)".
+                               "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook or the fallback claim on the skill's show)".
                                The guard blocks agent Bash calls of agent-ceo.sh assign|unassign|hook and of
                                agent_ceo_registry.py; agent-ceo.sh show stays allowed.
   hook, unassign               the same check with /auto-pipeline:unassign-ceo; removes the registry: "CEO unassigned:
@@ -421,7 +421,7 @@ class TestAssign(CeoCase):
 
 class TestOnlyTheHookAssigns(CeoCase):
     """review fix 2: an agent cannot assign by naming the owner's session id on the command line."""
-    NOT_HOOK = "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook)"
+    NOT_HOOK = "assign-ceo: runs only from the owner's typed /auto-pipeline:assign-ceo (the prompt hook or the fallback claim on the skill's show)"
 
     def test_the_command_line_assign_and_unassign_are_refused(self):
         self.session([slash("/auto-pipeline:assign-ceo", ago(2))])

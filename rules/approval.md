@@ -17,6 +17,7 @@ R8 (owner approval)
   - "stop", "don't publish", "先别发" or a refusal cancels the yes from that point
   - Kept: the words are still verified as his typed words (or a registered CEO's, or a relay the tool verifies); every use prints the OWNER WORDS line with the quote and the `--means`
   - A block removal (`todo checks --remove`) stays per block; OWNER SIGN stays exact
+  - Exception (owner 2026-12-16): the store release skills (`release-appstore`, `release-playstore`) need his word at each store step; one yes never covers a later store step
 - A short answer ("ok", "proceed", "1. ok", "1A") to a numbered question that names the whole action is a full yes, read with `--question`; he never has to write a long sentence (rules/human.md H3)
 - The gate and promote print the stored pair as OWNER WORDS lines; the report to him repeats them
 - Approval cases:
