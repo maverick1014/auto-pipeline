@@ -3828,9 +3828,9 @@ class TestMigrationDirKind(BlocksCase):
 
     def test_a_wildcard_first_part_not_db_paths_is_refused_in_the_level_reader(self):
         for glob in ("*/", "**/", "*/*", "**/*.sql", "**/migrations/**"):
-            self.base({"seed.txt": "x\n"}, "not_db_paths=%s\n" % glob)
-            self.put({"db/migrations/0001_x.sql": "select 1;\n"})
-            self.assertIn("migration", self.files(self.check())["db/migrations/0001_x.sql"][0].split("+"), glob)
+            got, r = self.kinds_after(["db/migrations/0001_x.sql"], conf="not_db_paths=%s\n" % glob)
+            self.assertIn("migration", got["db/migrations/0001_x.sql"].split("+"), glob)
+            self.assertIn("DB CHECK", self.blocks(r), glob)
 
     def test_a_good_not_db_paths_item_with_inner_wildcard_still_works(self):
         self.base({"seed.txt": "x\n"}, "not_db_paths=apps/web/public/migrations/**\n")
