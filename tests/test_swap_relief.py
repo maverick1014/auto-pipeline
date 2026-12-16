@@ -228,7 +228,7 @@ class TestRoomCheck(tr.RoomCase):
         return self.repo.run("agent-room.sh", *args, env=self.env(**env))
 
     def test_swap_84_percent_refuses(self):
-        r = self.room("check", "100", AGENT_FAKE_SWAP="7900/9420", AGENT_FAKE_CPU_IDLE="80")
+        r = self.room("check", "100", "--session", AGENT_FAKE_SWAP="7900/9420", AGENT_FAKE_CPU_IDLE="80")
         self.assertEqual((r.returncode, r.stdout.strip()), (1, "ROOM: no: swap 84% of 9.2 GB (> 70%)"))
 
     def test_swap_60_percent_is_ok(self):
@@ -236,7 +236,7 @@ class TestRoomCheck(tr.RoomCase):
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "ROOM: ok"))
 
     def test_pressure_warn_refuses(self):
-        r = self.room("check", "100", AGENT_FAKE_PRESSURE="warn")
+        r = self.room("check", "100", "--session", AGENT_FAKE_PRESSURE="warn")
         self.assertEqual((r.returncode, r.stdout.strip()), (1, "ROOM: no: memory pressure warn"))
 
     def test_pressure_normal_is_ok(self):

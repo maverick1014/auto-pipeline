@@ -177,6 +177,7 @@ class TestLaunchCommand(ResumeCase):
         path = self.repo.make_worktree(module)
         self.repo.set_conf("task_manager", task_manager)
         self.repo.set_conf("permission_mode", permission_mode)
+        self.repo.set_conf("max_sessions", 64)    # swap-relief: the launches of one test pile up pane reservations
         self.repo.set_worktree_lines([(path, module, "working")])
         self.repo.set_panes([])
         self.assertOk(self.resume())
