@@ -2028,7 +2028,7 @@ class TestOnlyQuestionOne(OwnerOrderCase):
         self.assertReason(r)
 
     def test_a_longer_prompt_still_needs_its_own_line(self):
-        r, _, _ = self.one("## To decide\n" + self.Q33, "1. ok\nand also hold the rest", "1. ok")
+        r, _, _ = self.one("## To decide\n" + self.Q33, "1. ok but wait", "1. ok")
         self.assertReason(r)
 
 

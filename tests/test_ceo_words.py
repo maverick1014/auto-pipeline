@@ -139,6 +139,10 @@ class TestCeoWordsCount(CeoWordsCase):
         self.assertNotIn(BY, self.out_lines(r))
 
 
+def minute_local(dt):
+    return dt.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
 class TestOwnChatPromptBeforeCeo(CeoWordsCase):
     """decide-reset: an own-chat "1. ok" that fits another question does not stop the CEO's attested message."""
 
@@ -147,7 +151,7 @@ class TestOwnChatPromptBeforeCeo(CeoWordsCase):
 
     def test_the_ceo_message_fits_and_time_prefers_it(self):
         own_t, ceo_t = ago(60), ago(5)
-        self.register()
+        self.register(assigned=minute_local(ago(120)))
         path = self.write([assistant(self.OTHER, ago(61)), owner("1. ok", own_t),
                            assistant("## To decide\n" + self.Q33, ago(6)), ceo_msg("1. ok", ceo_t, self.pid)])
         r = self.verify("1. ok", "--question", self.Q33, "--time", minute(ceo_t))
