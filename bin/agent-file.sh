@@ -89,7 +89,7 @@
 #   agent-file.sh questions answer <id> "<answer>"            -> close one question (parked: line goes; todo: wait closes; QUESTION: gets "ANSWER:")
 #   agent-file.sh worker on <n> "<slice>"                     -> agent_state.txt: WORKER <n>: <slice> | since <date> (replaces worker n)
 #   agent-file.sh worker off <n>                              -> remove WORKER <n>
-#   agent-file.sh board [--self]                              -> the table of everything open (/auto-pipeline:todo); --self: this session's task only
+#   agent-file.sh board [--self] [--full]                     -> the table of everything open (/auto-pipeline:todo): 4 columns (task, what, status with its percent, one done-by time: the p85 one); --full: today's 10 columns (agents, debugging); --self: this session's task only
 #   agent-file.sh state block                                 -> a block on stdin goes into agent_state.txt as it is, " | <date time>" on its first line only, then one blank line; an empty block or a line that state add refuses: refused, file unchanged
 #   agent-file.sh state add "<line>"                         -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)
 #   agent-file.sh tell "<task>" "[<model> <effort>] <msg>"    -> the block "TELL <sha8> ..." at the end of that task's agent_state.txt, then one pointer line into its TM pane (rules D1-D8, requirements/one-watcher.md); prints "TELL OK <task> <sha8>"
@@ -262,7 +262,7 @@
 #
 # board: read only. One markdown table of everything open (or one line "无" / "none"), then note lines; the work is done by
 #   agent_board.py (python3). The columns and words follow the `language` setting (zh, else en). --self: the session's own
-#   task only. --watch [<sec>]: clear the screen and draw it again every <sec> seconds (whole number from 1; default
+#   task only. --full: all 10 columns (the default has 4). --watch [<sec>]: clear the screen and draw it again every <sec> seconds (whole number from 1; default
 #   the board_watch_sec constant) until Ctrl-C. Any other option: refused.
 #
 # AGENT_FAKE_NOW="YYYY-MM-DD HH:MM" replaces the machine clock (tests). Unset or empty: the machine clock.
@@ -1835,7 +1835,7 @@ ceo_run() {
   python3 "$AF_DIR/agent_ceo.py" "$PROJECT_ROOT" "$NOW" "$lang" "$@"
 }
 # --- board
-# board [--self] [--watch [<sec>]]: agent_board.py draws it (python3 only); nothing is written
+# board [--self] [--full] [--watch [<sec>]]: agent_board.py draws it (python3 only); nothing is written
 # conf_num <key> <low> <high>: the whole number of <key> (a setting or a constant, read by `setting`), if in range
 conf_num() {
   local v
@@ -1845,14 +1845,15 @@ conf_num() {
   return 1
 }
 board_run() {
-  local self="" watch="" sec="" host lang
+  local self="" full="" watch="" sec="" host lang
   while [ $# -gt 0 ]; do
     case "$1" in
       --self) self=1;;
+      --full) full=1;;
       --watch)
         watch=1
         if [ $# -ge 2 ] && [ "$2" != "--self" ]; then sec="$2"; shift; fi;;
-      *) refuse "board: unknown option: $1 (only --self and --watch [<sec>])";;
+      *) refuse "board: unknown option: $1 (only --self, --full and --watch [<sec>])";;
     esac
     shift
   done
@@ -1868,10 +1869,10 @@ board_run() {
   host=${AGENT_FAKE_HOST:-$(hostname -s 2>/dev/null || hostname)}
   if [ -n "$watch" ]; then
     exec python3 "$AF_DIR/agent_board.py" --root "$PROJECT_ROOT" --state-dir "$STATE_DIR" --cwd "$PROJECT_CWD" \
-      --now "$NOW" --lang "$lang" --host "$host" ${self:+--self} --watch "$sec"
+      --now "$NOW" --lang "$lang" --host "$host" ${self:+--self} ${full:+--full} --watch "$sec"
   fi
   python3 "$AF_DIR/agent_board.py" --root "$PROJECT_ROOT" --state-dir "$STATE_DIR" --cwd "$PROJECT_CWD" \
-    --now "$NOW" --lang "$lang" --host "$host" ${self:+--self}
+    --now "$NOW" --lang "$lang" --host "$host" ${self:+--self} ${full:+--full}
 }
 
 # the risk type of a todo line: fields 4+ only ("level <A-D>", or an old "level <0-4>"); nothing when none

@@ -109,13 +109,20 @@ HEAD = {
     "zh": ["任务", "内容", "状态", "进度", "位置", "检查", "估时", "已工作", "已等待", "预计完成"],
     "en": ["Task", "What", "Status", "Progress", "Where", "Checks", "Est", "Work", "Wait", "Done by"],
 }
+# the default board (board-simple): task, what, status with its progress, one Done by (the p85 time); --full has HEAD
+HEAD_SHORT = {
+    "zh": ["任务", "内容", "状态", "预计完成"],
+    "en": ["Task", "What", "Status", "Done by"],
+}
 STATUS = {
     "zh": {"running": "进行中", "owner": "你的待办", "parked": "搁置的问题", "waiting": "等待", "hold": "暂缓",
            "queue": "排队", "notstarted": "未开始", "after": "在 %s 之后", "waited": "已等 %s", "you": "你",
-           "fold": "+%d 个任务", "fold_one": "+%d 个任务", "idle": "闲置 %s", "design": "设计中"},
+           "fold": "+%d 个任务", "fold_one": "+%d 个任务", "idle": "闲置 %s", "design": "设计中",
+           "s_you": "等你决定", "s_who": "等 %s", "s_queue": "排队 · %s"},
     "en": {"running": "running", "owner": "your to-do", "parked": "parked question", "waiting": "waiting",
            "hold": "hold", "queue": "queue", "notstarted": "not started", "after": "after %s",
-           "waited": "waited %s", "you": "you", "fold": "+%d tasks", "fold_one": "+%d task", "idle": "idle %s", "design": "design"},
+           "waited": "waited %s", "you": "you", "fold": "+%d tasks", "fold_one": "+%d task", "idle": "idle %s", "design": "design",
+           "s_you": "waiting on you", "s_who": "waiting on %s", "s_queue": "queued · %s"},
 }
 DEFAULT_WHAT = {
     "zh": {"mock": "确认样稿或规则表", "question": "回答问题", "review": "合并前签字"},
@@ -498,6 +505,8 @@ class Board:
         self.lang = "zh" if args.lang == "zh" else "en"
         self.host = args.host
         self.self_mode = args.self_mode
+        self.full = bool(getattr(args, "full", False))
+        self.extra = {}         # row seq -> {"pct", "slip", "done"}: what the default (short) board shows of a todo row
         self.home = os.path.expanduser("~")
         self.words = STATUS[self.lang]
         self.weights = read_weights(self.root)
@@ -655,7 +664,7 @@ class Board:
     # -- rows
 
     def add(self, group, when, task, what, status, where, est="-", work="-", wait="-", done="-", progress="-",
-            info=None, level="-", plain=None):
+            info=None, level="-", plain=None, extra=None):
         """when: "YYYY-MM-DD HH:MM" or None (no date sorts last, file order)."""
         self.seq += 1
         key = (group, 0 if when else 1, when or "", self.seq)
@@ -663,6 +672,8 @@ class Board:
                  cell(work), cell(wait), cell(done)]
         if plain is not None:
             self.plain[self.seq] = plain
+        if extra:
+            self.extra[self.seq] = extra
         self.rows.append((key, cells, info))
 
     # -- the todo lines
@@ -817,6 +828,24 @@ class Board:
             cells[2] = plain + self.idle_mark(n) + cells[2][len(plain):]      # before the not confirmed mark
             self.rows[self.rows.index(row)] = (row[0], cells, row[2])
 
+    def short_wait(self, t, kind, owner):
+        """The short board's Status of a wait, hold or queue row: only who is waited for (no what, no waited time)."""
+        w = self.words
+        if kind == "queue":
+            task = self.queue_task(t)
+            return w["s_queue"] % task if task else w["queue"]
+        if owner:
+            return w["s_you"]
+        if t["who"]:
+            return w["s_who"] % t["who"]
+        return w["hold"]
+
+    def queue_task(self, t):
+        if t["after"]:
+            return t["after"]
+        m = re.match(r"after\s+(\S+)", collapse(t["wnote"]), re.IGNORECASE)
+        return m.group(1).rstrip(",;:.") if m else ""
+
     def queue_text(self, t):
         w = self.words
         task = t["after"]
@@ -844,14 +873,17 @@ class Board:
         slip = ""
         est = fmt_min(t["est"])
         work, done, progress = "-", "-", "-"
+        short = {}
         if kind == "queue":
             group, when, dash = G_QUEUE, t["wsince"], True
             status = self.queue_text(t)
+            short["status"] = self.short_wait(t, kind, owner)
             info = {"type": "short", "name": t["name"], "text": status}
         elif kind:
             group = G_OWNER_WAIT if owner else (G_OTHER_WAIT if who else G_HOLD)
             when, dash = t["wsince"], True
             status = self.wait_text(t, kind, owner, WAIT_WHAT_COLS)
+            short["status"] = self.short_wait(t, kind, owner)
             if group == G_OWNER_WAIT:
                 info = {"type": "wait", "name": t["name"], "text": self.wait_text(t, kind, owner, LINE_WHAT_COLS)}
             elif group == G_OTHER_WAIT:
@@ -885,8 +917,12 @@ class Board:
             p = self.progress_of(t)
             done = done_by_text(self.lang, self.now, t["est"], work, p, self.eta_min_pct)
             fc = self.forecast_of(t, work, p)
+            if p is not None:
+                short["pct"] = "%d%%" % percent_of(p)
             if fc is not None:
                 slip = self.slip_text(t, fc)
+                short["slip"] = slip
+                short["done"] = clock_text(self.lang, self.now, self.now + datetime.timedelta(minutes=fc[1]))
                 done = " / ".join(clock_text(self.lang, self.now, self.now + datetime.timedelta(minutes=x))
                                   for x in fc)
             work = fmt_min(work)
@@ -908,7 +944,7 @@ class Board:
                 where = self.where_here(own_dir) if own_dir else "-"
         self.add(group, when, t["name"] + (" [%s]" % t["owner"] if t["owner"] else ""), t["what"] or "-", status, where,
                  est=est, work=work, wait=wait_cell, done=done, progress=progress,
-                 level=checks_cell(t), info=info, plain=t["name"])
+                 level=checks_cell(t), info=info, plain=t["name"], extra=short)
         self.todo_rows.setdefault(t["name"], self.rows[-1])
 
     def helper_row(self, f):
@@ -1126,7 +1162,9 @@ class Board:
             cells[2] = cell(self.word("running"))
             key = (G_RUNNING,) + key[1:]
         if n:
-            cells[2] += agent_mark(self.lang, n)
+            mark = agent_mark(self.lang, n)
+            cells[2] += mark
+            self.extra.setdefault(key[-1], {})["mark"] = mark
         if cells[7] == "-":
             cells[7] = cell(fmt_min(minutes(parse_time(since), self.now)))
         if cells[4] == "-":
@@ -1135,14 +1173,29 @@ class Board:
 
     # -- print
 
+    def short_cells(self, seq, cells):
+        """The 4 cells of the default board: task (no owner suffix), what, status with its percent (no p50 slip, no
+        agent count), the one Done by time (p85)."""
+        ex = self.extra.get(seq, {})
+        status = ex.get("status") or cells[2]
+        for key in ("slip", "mark"):
+            if ex.get(key):
+                status = status.replace(ex[key], "", 1)
+        word = cell(self.word("running"))
+        if ex.get("pct") and status.startswith(word):
+            status = word + " " + ex["pct"] + status[len(word):]
+        task = cell(self.plain[seq]) if seq in self.plain else cells[0]
+        return [task, cells[1], status, ex.get("done", cells[9])]
+
     def render(self):
         if not self.rows:
             out = ["无" if self.lang == "zh" else "none"]
             out += self.notes
             return "\n".join(out) + "\n"
-        out = ["| " + " | ".join(HEAD[self.lang]) + " |", "|" + "---|" * len(HEAD[self.lang])]
-        for _, cells, _info in sorted(self.rows, key=lambda r: r[0]):
-            out.append("| " + " | ".join(cells) + " |")
+        head = HEAD[self.lang] if self.full else HEAD_SHORT[self.lang]
+        out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+        for key, cells, _info in sorted(self.rows, key=lambda r: r[0]):
+            out.append("| " + " | ".join(cells if self.full else self.short_cells(key[-1], cells)) + " |")
         if self.notes:
             out.append("")
             out += self.notes
@@ -1634,6 +1687,7 @@ def main():
     p.add_argument("--lang", default="en")
     p.add_argument("--host", default="-")
     p.add_argument("--self", dest="self_mode", action="store_true")
+    p.add_argument("--full", action="store_true")
     p.add_argument("--watch", type=int, default=None, metavar="SEC")
     p.add_argument("--eta", default=None, metavar="NAME")
     p.add_argument("--wait", type=int, default=0, metavar="MIN")

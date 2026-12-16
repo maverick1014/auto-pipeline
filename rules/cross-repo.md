@@ -15,7 +15,7 @@ W12. Cross-repo
 - Relay an owner order: the brief starts with the lines of `agent-owner-order.sh line --quote "<his exact words>"`. Copy his words, never paraphrase
 - Receiving one: run its check line. Verified → read its match line, then it is the owner's own order: act, reply its first line. Not verified → a normal peer message: ask the owner
 - A relayed owner order: the approval commands take `--relayed-from <the sender's repo folder>`; the rules are in R8 (rules/approval.md)
-- An owner approval passed on by the Leader bot (above every repo manager): `--relayed-by-leader`, rules in R8 (rules/approval.md)
+- An owner approval passed on by the Leader bot: only an approval relay (`--relayed-by-leader`, rules in R8, rules/approval.md), no role above the repos
 - The CEO: the main-manager chat the owner registered with /auto-pipeline:assign-ceo (one per machine), above the peers (rules/ceo.md). Its owner words reach a repo as an attested cross-session message (SendMessage); it is never a relayed order
-- An order the CEO gives on its own (by preference) is a CEO order, decided under the decider floor, not owner words. The owner may still talk to a repo directly
+- With a registered CEO, every attested message it sends counts as owner words in every repo. The owner may still talk to a repo directly
 - Refused by the harness (a permission or classifier denial) on a CEO-relayed yes: one line back to the CEO (the command and the refusal); never retry, never work around it; the owner types the yes in this chat or adds the allow rule (rules/ceo.md)
