@@ -459,6 +459,25 @@ class TestDirectToProduction(PromoteCase):
         self.assertIn("refused: the version bump gives 1.2.3, not 1.2.4", r.stdout)
         self.assertEqual(self.git("rev-parse", "origin/main"), before)
 
+    def test_nested_higher_version_before_the_top_level_does_not_skip_the_bump(self):
+        self.plugin_repo()
+        b = self.task_branch({".claude-plugin/plugin.json":
+                              '{\n  "deps": {"version": "9.9.9"},\n  "version": "1.2.3"\n}\n'})
+        before = self.git("rev-parse", "origin/main")
+        r = self.direct(b)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)       # refused: the regex bump hits the nested key
+        self.assertIn("refused: the version bump gives 1.2.3, not 1.2.4", r.stdout)
+        self.assertEqual(self.git("rev-parse", "origin/main"), before)
+
+    def test_unreadable_top_level_version_is_refused_before_the_push(self):
+        self.plugin_repo()
+        b = self.task_branch({".claude-plugin/plugin.json": '{\n  "name": "x"\n}\n'})
+        before = self.git("rev-parse", "origin/main")
+        r = self.direct(b)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("refused: no readable top-level version", r.stdout)
+        self.assertEqual(self.git("rev-parse", "origin/main"), before)
+
     def test_plugin_repo_branch_already_raised_is_not_bumped(self):
         self.plugin_repo()
         b = self.task_branch({".claude-plugin/plugin.json": '{\n  "name": "x",\n  "version": "1.3.0"\n}\n'})

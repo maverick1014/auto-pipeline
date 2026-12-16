@@ -208,8 +208,13 @@ VERSION_KEY = re.compile(r'("version"\s*:\s*")([0-9]+(?:\.[0-9]+)*)(")')
 def version_at(root, ref):
     """The plugin.json version at a ref as a tuple of ints, else None."""
     rc, text, _ = run(root, "show", "%s:%s" % (ref, VERSION_FILE))
-    m = VERSION_KEY.search(text) if rc == 0 else None
-    return tuple(int(x) for x in m.group(2).split(".")) if m else None
+    try:
+        value = json.loads(text)["version"] if rc == 0 else None      # the top-level key, never a nested one
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]+(\.[0-9]+)*", value):
+        return None
+    return tuple(int(x) for x in value.split("."))
 
 
 def pad(v):
@@ -224,8 +229,11 @@ def bump_version(root, wt):
         return False
     path = os.path.join(wt, VERSION_FILE)
     cur = version_at(wt, "HEAD")
-    if cur is None or not os.path.exists(path):
+    if not os.path.exists(path):
         return False
+    if cur is None:
+        out("refused: no readable top-level version in %s of the merged tree; nothing pushed" % VERSION_FILE)
+        return True
     tips = [v for v in (version_at(root, r) for r in ("refs/remotes/origin/release", "refs/heads/release")) if v]
     if not tips or pad(cur) > max(pad(t) for t in tips):
         return False
