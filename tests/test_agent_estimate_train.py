@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+from scripthelp import ROOT  # noqa: E402
 from test_agent_estimate import EstimateCase, steady, version, TRAIN_ENV, TODAY  # noqa: E402
 
 DAY1 = "2026-10-05 16:00"
@@ -236,3 +237,110 @@ class TestEstimateReadsTheStoredModel(TrainCase):
         out = self.assertOk(self.repo.run("agent-file.sh", *self.ARGS, env={"AGENT_FAKE_NOW": DAY1}))
         self.assertIn("(rubric v0, ", out)
         self.assertFalse(os.path.exists(self.repo.path("agent_estimate.txt")))
+
+
+class TestFirstModelTrainsByItself(TrainCase):
+
+    def test_the_automatic_path_makes_the_first_model(self):
+        self.completed(steady(30))
+        self.assertFalse(os.path.exists(self.repo.path("agent_estimate.txt")))
+        env = dict(TRAIN_ENV, AGENT_FAKE_NOW=NIGHT)
+        out = self.assertOk(self.repo.run("agent-file.sh", "estimate-train", env=env, timeout=120))
+        self.assertIn("estimate retrain: v1 made from 30 tasks", out)
+        data = self.model_json()
+        self.assertEqual(data["current"], 1)
+        self.assertIn("errors", data["stats"])
+
+    def test_under_30_tasks_trains_nothing(self):
+        self.completed(steady(20))
+        env = dict(TRAIN_ENV, AGENT_FAKE_NOW=NIGHT)
+        self.assertOk(self.repo.run("agent-file.sh", "estimate-train", env=env, timeout=120))
+        self.assertFalse(os.path.exists(self.repo.path("agent_estimate.txt")))
+
+
+class TestTheStartTrigger(TrainCase):
+    """agent-start.sh starts the training detached, inside the window only, with no model file yet."""
+
+    def start(self, now):
+        env = dict(TRAIN_ENV, AGENT_FAKE_NOW=now, AGENT_ESTIMATE_TRAIN_CMD='echo ran >> "%s"' % self.marker)
+        return self.repo.run("agent-start.sh", env=env, timeout=120)
+
+    def wait_runs(self, want, seconds=20):
+        end = time.time() + seconds
+        while time.time() < end and self.runs() < want:
+            time.sleep(0.2)
+        return self.runs()
+
+    def test_inside_the_window_it_starts_the_training(self):
+        self.completed(steady(5))
+        self.start(NIGHT)
+        self.assertEqual(self.wait_runs(1), 1)
+
+    def test_outside_the_window_it_starts_nothing(self):
+        self.completed(steady(5))
+        self.start("2026-10-05 09:00")
+        time.sleep(2)
+        self.assertEqual(self.runs(), 0)
+
+    def test_a_second_start_the_same_night_starts_nothing(self):
+        self.completed(steady(5))
+        self.start(NIGHT)
+        self.assertEqual(self.wait_runs(1), 1)
+        self.start("2026-10-05 01:00")
+        time.sleep(2)
+        self.assertEqual(self.runs(), 1)
+
+
+class TestTheLock(TrainCase):
+
+    def lock(self, pid):
+        with open(os.path.join(self.repo.dir, ".git", "agent_estimate_train.lock"), "w") as fh:
+            fh.write("%d\n" % pid)
+
+    def test_a_live_lock_skips_the_training(self):
+        self.lock(os.getpid())
+        out = self.assertOk(self.train())
+        self.assertIn("estimate train: skipped, another training is running", out)
+        self.assertEqual(self.runs(), 0)
+        self.assertEqual(self.gitfile("agent_estimate_train.stamp"), "")
+
+    def test_a_dead_lock_is_taken_over_and_removed_at_the_end(self):
+        self.lock(999999)
+        self.assertOk(self.train())
+        self.assertEqual(self.runs(), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.repo.dir, ".git", "agent_estimate_train.lock")))
+
+
+class TestStoredNumbers(TrainCase):
+
+    def test_the_fit_range_is_the_one_a_backtest_gives(self):
+        import io
+        import importlib.util
+        from test_agent_estimate_fit import alt, fit_version
+        spec = importlib.util.spec_from_file_location("agent_estimate_under_test", os.path.join(ROOT, "bin", "agent_estimate.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        self.completed(alt(60, 10, 200))
+        self.model(versions=[fit_version()])
+        self.store_stats()
+        out = self.assertOk(self.af("estimate", "--lane", "full", "--mock", "no", "--type", "server",
+                                    "--guess", "200", "plain work"))
+        first = re.match(r"^estimate: (\d+)m work, range (\d+)-(\d+)m \(fit ", out)
+        self.assertIsNotNone(first, out)
+        mid = int(first.group(1))
+        rows = self.repo.run("agent-file.sh", "data", "--what").stdout
+        tasks = m.learnable(m.read_tasks(io.StringIO(rows)))
+        bt = m.backtest(tasks)
+        want = m.span_of(sorted(r["task"]["work"] / float(r["fit"][0]) for r in bt["rows"]), mid)
+        self.assertEqual((int(first.group(2)), int(first.group(3))), want)
+
+    def test_a_stats_block_missing_a_key_counts_as_no_stats(self):
+        self.completed(steady(40))
+        self.model(checked=30, date=TODAY, versions=[version(k=3, text=0, type=0.5)])
+        stored = self.model_json()
+        stored["stats"] = {"errors": {k: {"n": 30, "median": 0.0, "p85": 0.5}
+                                      for k in ("rubric", "est", "fit", "repo", "blend")}}   # no rows, no fits
+        self.write("agent_estimate.txt", json.dumps(stored))
+        out = self.assertOk(self.repo.run("agent-file.sh", "estimate", "--lane", "full", "--mock", "no",
+                                          "--type", "script", "one shell script", env={"AGENT_FAKE_NOW": DAY1}))
+        self.assertIn("(0 past errors)", out)

@@ -763,6 +763,8 @@ def read_stats(data):
     st = data.get("stats")
     try:
         errs = st["errors"]
+        if not isinstance(st["rows"], int) or "fit_guess" not in st or "fit_plain" not in st or "fit_span" not in st:
+            return None
         for key in STAT_KEYS:
             e = errs[key]
             if not (isinstance(e["n"], int) and is_num(e["median"]) and is_num(e["p85"])):
@@ -860,7 +862,8 @@ def cmd_estimate(tasks, model_path, args):
                     mid = fit_estimate(coef, knn)
                     why = "fit: estimator %dm, a %.2f b %.2f, %d rows" % (knn, coef[0], coef[1], stats["rows"])
             if coef is not None and stats["fit_span"]:
-                lo, hi = span_of(list(stats["fit_span"]), mid)
+                sp = stats["fit_span"]                    # stored as the 20th and 80th percentile of work / fit
+                lo, hi = max(1, min(half_up(mid * sp[0]), mid)), max(half_up(mid * sp[1]), mid)
                 key = "fit"
             else:
                 method = "blend"                 # nothing stored, or fewer than 30 rows: the blend, or the estimator

@@ -24,6 +24,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STAMP = "agent_estimate_train.stamp"
+LOCK = "agent_estimate_train.lock"
 LOG = "agent_estimate.log"
 NEED_MB = 300
 LIMIT_S = 1200
@@ -53,6 +54,44 @@ def stamped(gitdir):
             return fh.read().strip()
     except OSError:
         return ""
+
+
+def pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, ValueError):
+        return True
+    return True
+
+
+def take_lock(gitdir):
+    """A lock file holding the owner's pid, so two trainings never run at once. A lock of a dead pid is taken over.
+    True when this process holds it."""
+    path = os.path.join(gitdir, LOCK)
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                with open(path) as fh:
+                    owner = fh.read().strip()
+            except OSError:
+                owner = ""
+            if owner and pid_alive(owner):
+                return False
+            try:
+                os.remove(path)
+            except OSError:
+                return False
+            continue
+        except OSError:
+            return True                                  # cannot lock (read-only dir): do not block the training
+        with os.fdopen(fd, "w") as fh:
+            fh.write("%d\n" % os.getpid())
+        return True
+    return False
 
 
 def has_room():
@@ -106,6 +145,19 @@ def main(argv):
         return 0                                         # outside 00:00-06:00: nothing, a missed night is no training
     if not force and stamped(gitdir) == today:
         return 0                                         # trained today on this machine: nothing
+    if not take_lock(gitdir):
+        say(gitdir, "estimate train: skipped, another training is running")
+        return 0
+    try:
+        return train(gitdir, root, today)
+    finally:
+        try:
+            os.remove(os.path.join(gitdir, LOCK))
+        except OSError:
+            pass
+
+
+def train(gitdir, root, today):
     ok, why = has_room()
     if not ok:
         say(gitdir, "estimate train: skipped, no room (%s)" % why)

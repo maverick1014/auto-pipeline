@@ -16,16 +16,9 @@ D12 retrain every 10 finished tasks (bin/agent_estimate.py, bin/agent-file.sh).
          "live_small": <error>, "live_big": <error>}
     each value as the backtest's measure lines print it (numbers; null for "-"). Every save of the file
     keeps the list (retrain included). A failure never stops todo done.
-D12b fix order 2 (main manager, 2026-11-26): todo done never waits for the estimator (on 182 real rows the
-    backtest took about 20 s and todo done about 52 s). After its record is written, todo done queues one
-    estimator run, a file in <git common dir>/agent_estimate.queue/, and starts the runner detached
-    (stdin, stdout and stderr not shared with the caller) unless one runs: <git common dir>/agent_estimate.lock/
-    is a directory holding the runner's pid in the file "pid"; a lock whose pid is dead is taken over. The runner
-    takes the queue files oldest first, for each: the retrain when due, then one measures entry; every line it
-    prints goes to <git common dir>/agent_estimate.log; it removes its lock when the queue is empty and looks once
-    more (a file queued meanwhile is never lost). A second todo done while it runs only queues its file. Nothing of
-    it ever changes todo done's exit code; todo done prints nothing about it and returns in under 3 seconds.
-    AGENT_ESTIMATE_WAIT=1: todo done waits for that run and prints its verdict line (as before fix order 2).
+D12b (superseded by estimate-runner-cheap, 2026-12-16): todo done never trains. The retrain and the measures entry run in
+    the daily training (agent-file.sh estimate-train, tests/test_agent_estimate_train.py); these tests close a task and
+    then run it with --force.
 D13 the slip flag (bin/agent-file.sh todo stage, bin/agent_board.py).
     todo stage on a todo line of this repo: after the stage is written, when the board's forecast of that
     line gives numbers (part C), the field " | p50 <YYYY-MM-DD HH:MM> at <YYYY-MM-DD HH:MM>" (the p50 clock

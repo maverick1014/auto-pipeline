@@ -1721,5 +1721,36 @@ class TestLeftoversHousekeep(HousekeepCase):
         self.assertIn("flag: todo alpha: merged into origin/ap-main-t (branch feat/alpha)", self.body())
 
 
+class TestHousekeepStartsTheDailyTraining(HousekeepCase):
+    """estimate-runner-cheap: the pass starts the estimator's training detached, in the 00:00-06:00 window only."""
+    IN_PROCESS = False
+
+    def setUp(self):
+        super().setUp()
+        with open(self.repo.path("agent_completed.txt"), "w") as fh:
+            fh.write("")
+        self.marker = os.path.join(self.repo.base, "trained.marker")
+
+    def pass_at(self, now):
+        env = {"AGENT_FAKE_NOW": now, "AGENT_FAKE_RAM": "10", "AGENT_FAKE_CPU": "10",
+               "AGENT_ESTIMATE_TRAIN_CMD": 'echo ran >> "%s"' % self.marker}
+        return self.assertOk(self.hk("--apply", env=env))
+
+    def runs(self):
+        return len(open(self.marker).read().split()) if os.path.exists(self.marker) else 0
+
+    def test_inside_the_window_it_starts_it(self):
+        self.pass_at("2026-10-05 00:30")
+        end = time.time() + 20
+        while time.time() < end and not self.runs():
+            time.sleep(0.2)
+        self.assertEqual(self.runs(), 1)
+
+    def test_outside_the_window_it_starts_nothing(self):
+        self.pass_at("2026-10-05 09:00")
+        time.sleep(2)
+        self.assertEqual(self.runs(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

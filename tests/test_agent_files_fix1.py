@@ -8,9 +8,7 @@ A  A repo that still TRACKS an agent file on its code branch (not moved) behaves
 B  The data branch texts say the truth: any branch may be named, the production branch too; then the files live under
    .ap-data/ on that branch, an origin is needed, a commit there can start a deploy. No "refused" in them.
 C  After a sync (files sync, the pull before a decision, a push retry) that brought new finished records, the estimate
-   model is trained again through the estimator's own background runner (agent-file.sh est_after_done: a queue file in
-   <git common dir>/agent_estimate.queue/, one detached runner whose output goes to <git dir>/agent_estimate.log); the
-   command never waits for it.
+   no estimator run starts (estimate-runner-cheap: the model trains once a day in the night window, never after a sync).
 D  One network timeout constant, share_net_timeout_s = 15 in bin/agent_conf.py CONSTANTS (tests may lower it with
    AGENT_SHARE_TIMEOUT under AGENT_TESTING=1). After a network call that timed out or found no remote (no answer), no
    second network call in the same command; a marker in the git dir (agent_share_offline) makes the next writes skip
@@ -163,20 +161,16 @@ class TestBTheTextsSayTheTruth(unittest.TestCase):
 # ---------------------------------------------------------------- C
 
 
-class TestCASyncThatBringsRecordsRetrains(PairCase):
-    def test_the_estimator_runner_is_started(self):
+class TestCASyncThatBringsRecordsTrainsNothing(PairCase):
+    def test_no_estimator_run_starts_after_a_sync_with_records(self):
         log = os.path.join(git_dir(self.b), "agent_estimate.log")
         self.af("todo", "add", "t", "small", "the t task", "30")
         self.af("todo", "done", "t", "--work", "5", "--type", "script", "--lane", "fast")
-        self.assertFalse(os.path.exists(log), "King Lun's clone ran the estimator before")
         began = time.time()
         self.sync(self.b)
         self.assertLess(time.time() - began, 30)
-        for _ in range(100):
-            if os.path.exists(log):
-                break
-            time.sleep(0.1)
-        self.assertTrue(os.path.exists(log), "no estimator run after a sync that brought a finished record")
+        time.sleep(1.5)
+        self.assertFalse(os.path.exists(log), "an estimator run started after a sync")
 
     def test_a_sync_that_brings_no_record_starts_none(self):
         self.af("idea", "add", "only an idea")
