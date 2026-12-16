@@ -30,6 +30,10 @@ H3. Report
 - A named thing (PR, task, branch, ticket, file) gets what it is in a few words: `#305 (stock lock settings page)`, never a bare number, tag or code name
 - A question names every task/PR/ticket by id AND its title, + the state + what is asked, e.g. "Task t10211 - Milah Enterprise invoice duplicate due to calculation error, pending approval to merge to main". Never an id or code alone ("PR 1211 ready, approve?" is wrong). The owner must be able to decide from that line alone, even waking up cold
 - Per question: what, why it needs the human now, one line of evidence, then the recommendation. One or two lines, no long explanation
+- The recommendation names the reply as one short word: ok / proceed, or the option letter
+- The question names the whole action, so his "ok" (or "1. ok") is a full yes, read with `--question` (rules/approval.md)
+- Never ask him for a long sentence
+- Add a short explanation only when there is something he must know
 - The decide section is normally none: the brief, the rules and his words decide; pick a default, log it, go on
 - Ask test: a question goes in only when one of these holds
   - a permission check blocks the action

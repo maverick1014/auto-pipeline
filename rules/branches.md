@@ -8,7 +8,7 @@ R1 (target)
 R8 (branches, the net, release)
 - The full suite is the safety net only: the release run on the working branch and the nightly, never in a task; a heavy test never blocks a merge
 - URGENT FIX: branch from the production branch, the smallest fix, PR REVIEW and the light related tests
-- Here his verified words at dispatch, read as the publish of that task, are his final yes (W12); no second yes after the fix
+- Here his verified words at dispatch, read as the publish of that task, are his final yes (W12); no second yes after the fix, and none for a later step or fix round of that task or its batch (rules/approval.md, Scope)
 - Then merge to production (`agent-promote.sh --task`; the deploy follows) and merge production back into the working branch
 - Outside tasks, the net: NIGHTLY RUN, all tests once every night in the background (`agent-nightly.sh`); it gates nothing
 - A failure the nightly finds that the causing task's own RELATED or MODULE run did not find is a selection miss: one line, the test and the merge (`agent-nightly.sh --misses`)
