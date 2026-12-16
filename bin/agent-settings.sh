@@ -70,8 +70,11 @@ $rules
 }
 BLOCK
   echo "Optional, a production push: \"Bash(git push origin $prod)\"."
-  echo "Warning: \"gh pr merge *\" allows any PR in that repo, including --admin (skips branch protection) and -R <other repo>; put it in that repo's .claude/settings.local.json only, never in user settings."
-  echo "Proven 2026-12-16: a rule matching the script path the agent really calls lets agent-promote.sh and agent-release.sh run in auto mode on a relayed yes; the plugin may be installed in several caches, so every install path found here is printed. Merges (gh pr merge) are not proven: the auto-mode classifier may still refuse one; autoMode.allow in your user settings (plain-language rules, not Bash(...) patterns) is the classifier-side switch. Run a live check in that repo before relying on it."
+  echo "Warning: \"gh pr merge *\" is not enough alone in auto mode (tested: the classifier still refused a merge). It also allows any PR in that repo, including --admin (skips branch protection) and -R <other repo>; put it in that repo's .claude/settings.local.json only, never in user settings."
+  echo "Tested 2026-12-16: a rule matching the script path the agent really calls lets agent-promote.sh and agent-release.sh run in auto mode on a relayed yes, when the script is the whole command (cd <dir> && and 2>&1 are fine; | tail, ; echo and a trailing && were refused). The plugin may be installed in several caches, so every install path found here is printed."
+  echo "autoMode.allow (user settings only, never repo settings; its entries are plain-language rules, not Bash(...) patterns). Tested: with this entry, a relayed merge ran, called whole and alone:"
+  echo "  \"Merging a pull request in the owner's repos when the registered CEO session relayed the owner's yes for that PR\""
+  echo "Run a live check in that repo before relying on it."
   echo "Add these to this repo's .claude/settings.local.json yourself (the plugin never writes permission settings). Without them (and until a live check passes), a merge, a push or a production write ordered by the CEO needs your own typing in that repo's chat."
 }
 
