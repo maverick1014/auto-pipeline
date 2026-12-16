@@ -1701,7 +1701,12 @@ class TestSquashMerged(CleanupCase):
 
     def test_a_newer_commit_after_the_merged_pr_keeps_it(self):
         branch, tip = self.squashed()
-        self.stub(branch, "0" * 40)           # the PR's last commit is not the tip
+        d = self.repo.dir
+        git(d, "checkout", "-q", branch)
+        self.commit_in(d, "after-merge.txt")   # a commit newer than the PR's last one
+        git(d, "push", "-q", "origin", branch)
+        git(d, "checkout", "-q", "main")
+        self.stub(branch, tip)
         out = self.ok("--apply")
         self.assertTrue(self.has_origin(branch), out)
         self.assertNotIn("removed: branch %s" % branch, out)
