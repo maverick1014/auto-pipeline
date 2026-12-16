@@ -115,7 +115,7 @@ class TestDaemonStop(MockCase):
                    (jest.pid, 1, "0.0", "node %s/node_modules/jest-worker/build/workers/processChild.js" % self.repo),
                    (dart.pid, 1, "0.0", "dart analysis_server.dart.snapshot --lsp")],
                   {tsc.pid: self.foreign_dir, jest.pid: self.foreign_dir, dart.pid: self.repo})
-        names = sorted(l.split(" pid ")[0] for l in agent_daemons.stop_idle(self.repo))
+        names = sorted(l.split(" pid ")[0][len("stopped "):] for l in agent_daemons.stop_idle(self.repo))
         self.assertEqual(names, ["dart analysis server", "jest worker", "tsc --watch"])
 
     def test_nothing_to_stop_prints_nothing(self):
