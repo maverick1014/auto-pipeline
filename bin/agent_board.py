@@ -1370,8 +1370,8 @@ def board_warnings(root, plugin, now):
             out.append("WARN not confirmed %s%s -> read its pane or its newest state line, then fix the record or "
                        "the agent" % (name, "" if n is None else " (%dm)" % n))
     for name, n in sorted(board.blocked.items(), key=lambda kv: (-kv[1], kv[0])):
-        out.append("WARN blocked on prompt %s (%d min) -> read its pane and answer the permission prompt, "
-                   "or tell the human" % (name, n))
+        out.append("WARN blocked on prompt %s (%d min) -> tell the human: only a human answers a permission "
+                   "prompt (then add the missing allow rule or change the command)" % (name, n))
     out += idle
     for path in board.w_orphans:
         out.append("WARN pane without a task line %s -> add the todo line or close the pane" % path)

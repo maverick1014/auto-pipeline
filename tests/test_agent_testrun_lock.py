@@ -81,6 +81,22 @@ class TestNamedLock(RoomCase):
         self.assertNotIn("nope", r.stdout)
         self.assertTrue(os.path.exists(self.folder()))
 
+    def test_an_empty_or_over_long_name_is_refused_not_run_unlocked(self):
+        for name in ("", "a" * 65):
+            r = self.repo.run("agent-test-run.sh", "--key", "related", "--lock", name, "--", "echo", "ran",
+                              env=self.lenv())
+            self.assertEqual(r.returncode, 2, name)
+            self.assertNotIn("ran", r.stdout)
+
+    def test_a_lock_dir_that_cannot_be_made_refuses_the_run(self):
+        blocker = os.path.join(self.repo.base, "afile")
+        with open(blocker, "w") as fh:
+            fh.write("x")
+        r = self.repo.run("agent-test-run.sh", "--key", "related", "--lock", "heavy", "--", "echo", "ran",
+                          env=self.env(AGENT_LOCK_DIR=os.path.join(blocker, "sub")), timeout=60)
+        self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+        self.assertNotIn("ran\n", r.stdout)
+
     def test_a_bad_name_is_refused(self):
         r = self.repo.run("agent-test-run.sh", "--key", "related", "--lock", "../x", "--", "true", env=self.lenv())
         self.assertEqual(r.returncode, 2)

@@ -1126,6 +1126,8 @@ class Engine:
             if reason and reason != held_reason:
                 t.stall_reason, t.stall_screen, t.stall_fp = reason, screen, fp
                 said = prompt_flag(o.lines, t.prompt_since, now) if reason == "blocked on prompt" else reason
+                if reason == "blocked on prompt":
+                    said += " -> " + HUMAN_ONLY
                 events.append(("WATCH STALL %s: %s" % (t.name, said), o.lines[-15:]))
         if waiting:
             return "waiting"
@@ -1528,17 +1530,26 @@ def login_expired(lines):
     return any(w in l for l in region for w in LOGIN_TEXTS)
 
 
-PROMPT_MENU = re.compile(r"^[\W_]*1\. Yes\b")
-PROMPT_NO = re.compile(r"^[\W_]*\d\. No\b")
+PROMPT_MENU = re.compile(r"^1\. Yes\b")
+PROMPT_NO = re.compile(r"^\d\. No\b")
+PROMPT_MARK = re.compile(r"^\u276f\s*\d\.\s")
+HUMAN_ONLY = "tell the human: only a human answers a permission prompt (then add the missing allow rule or change the command)"
 
 
 def permission_prompt(lines):
-    """prompt-trap: the last 15 lines show a Claude Code permission prompt: the numbered menu with `1. Yes`, and
-    `Do you want to ...` or a `2. No` / `3. No` option next to it. Prose that only says "Do you want to" is not one."""
-    tail = [l.strip().lstrip(BOX_CHARS) for l in lines[-15:]]
-    if not any(PROMPT_MENU.match(l) for l in tail):
+    """prompt-trap: the pane shows a Claude Code permission prompt. Blank rows at the end are ignored, then the last 15
+    lines must hold the selection marker on a numbered option (`❯ 1. Yes`, as login_expired anchors on ❯), the `1. Yes`
+    option, and `Do you want to ...` or a `2. No` / `3. No` option. A chat list `⏺ 1. Yes ... 2. No` has no marker."""
+    rows = [l.strip().lstrip(BOX_CHARS).rstrip(BOX_CHARS) for l in lines]
+    while rows and not rows[-1]:
+        rows.pop()
+    tail = rows[-15:]
+    if not any(PROMPT_MARK.match(l) for l in tail):
         return False
-    return any("Do you want to" in l or PROMPT_NO.match(l) for l in tail)
+    plain = [re.sub(r"^\u276f\s*", "", l) for l in tail]
+    if not any(PROMPT_MENU.match(l) for l in plain):
+        return False
+    return any("Do you want to" in l or PROMPT_NO.match(l) for l in plain)
 
 
 def prompt_flag(lines, since, now):

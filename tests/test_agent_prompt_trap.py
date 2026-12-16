@@ -23,6 +23,7 @@ PROMPT = [
     "╰──────────────────────────────────────────╯",
 ]
 MENU = ["  Do you want to proceed?", "  ❯ 1. Yes", "    2. No"]
+CHAT_LIST = ["⏺ Options:", "  ⏺ 1. Yes, ship it", "  ⏺ 2. No, wait", "", "❯ "]
 NORMAL = ["⏺ Bash(python3 -m unittest tests.test_x)", "  ⎿  Ran 4 tests in 0.1s", "",
           "✻ Working… (10s · esc to interrupt)", "❯ "]
 PROSE = ["⏺ I asked: Do you want to proceed with the plan? Waiting for the owner.", "", "❯ "]
@@ -34,8 +35,12 @@ class TestPromptText(unittest.TestCase):
             self.assertTrue(agent_watch.permission_prompt(lines), lines)
 
     def test_a_normal_pane_or_prose_is_not(self):
-        for lines in (NORMAL, PROSE, []):
+        for lines in (NORMAL, PROSE, CHAT_LIST, []):
             self.assertFalse(agent_watch.permission_prompt(lines), lines)
+
+    def test_a_real_prompt_with_20_blank_rows_below_is_still_seen(self):
+        self.assertTrue(agent_watch.permission_prompt(PROMPT + [""] * 20))
+        self.assertTrue(agent_watch.permission_prompt(MENU + ["   "] * 20))
 
     def test_the_flag_has_its_minutes(self):
         self.assertEqual(agent_watch.prompt_flag(PROMPT, "2026-12-16 10:00", "2026-12-16 11:05"),
@@ -63,7 +68,11 @@ class TestBoardFlag(tb.WatchBoardCase):
         self.watch(tasks=self.entry(prompt="2026-11-02 14:20"))
         import agent_board
         lines = agent_board.board_warnings(self.repo.dir, "/p", tb.NOW)
-        self.assertTrue([l for l in lines if l.startswith("WARN blocked on prompt alpha (40 min)")], lines)
+        warn = [l for l in lines if l.startswith("WARN blocked on prompt alpha (40 min)")]
+        self.assertTrue(warn, lines)
+        self.assertIn("tell the human: only a human answers a permission prompt", warn[0])
+        self.assertNotIn("answer the permission prompt,", warn[0])
+        self.assertNotIn("read its pane", warn[0])
 
 
 if __name__ == "__main__":
