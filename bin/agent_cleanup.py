@@ -1008,11 +1008,21 @@ class Sweep(object):
                 return True
         return False
 
+    def open_task_names(self):
+        """Names on agent_todo.txt of the main folder (a line there is an open task)."""
+        try:
+            return set(f[0].strip() for f in self.read_fields("agent_todo.txt") if f and f[0].strip())
+        except Exception:
+            return set()
+
     def do_launch_prune(self):
         if G is None or not self.launch_ok:
             return
         plan = {}      # folder -> (gitdir, {key: why})
+        opens = self.open_task_names()
         for folder, gd, d in self.launch_recs:
+            if d.get("task") in opens:
+                continue       # launch-line-prune: a record of an open task stays, whatever its kind or pid
             why = self.launch_why(d)
             if why:
                 plan.setdefault(folder, (gd, {}))[1][d["key"]] = why

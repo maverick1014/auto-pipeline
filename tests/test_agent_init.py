@@ -1032,6 +1032,10 @@ def rule(start, end):
 
 
 class TestF3NoStandingPushToProduction(WorkingInitCase):
+    def test_init_points_to_the_allow_block_for_ceo_steps(self):
+        out = self.init("--no-measure").stdout
+        self.assertIn("agent-settings.sh allow-block", out)
+
     def test_init_names_the_working_branch_never_main(self):
         out = self.init("--no-measure").stdout
         self.assertNotIn("git push origin main", out)

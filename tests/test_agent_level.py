@@ -2531,7 +2531,7 @@ class TestBuiltInLevelFour(LevelCase):
 
     def test_migrations(self):
         self.danger_all(("db/migrations/001_init.py", "db/migrate/20240101_add.rb",
-                         "supabase/migration/x.ts", "alembic/versions/abc.py"), "a = 1\n", "a = 2\n", "migration")
+                         "supabase/migration/20240101_x.ts", "alembic/versions/abc.py"), "a = 1\n", "a = 2\n", "migration")
 
     def test_schema_files(self):
         self.danger_all(("prisma/schema.prisma", "db/schema.rb", "src/user.schema.json", "db/seed.sql"),
@@ -3762,3 +3762,81 @@ class TestDeltaSignHits(unittest.TestCase):
         s = self.repo_with({"scripts/fix.py": 'q = "DELETE FROM a"\n'})
         self.put({"scripts/fix.py": None}, "delta")
         self.assertEqual(self.hits(s), [("DATA CHECK", ["scripts/fix.py"])])
+
+    def test_converter_code_under_a_migration_folder_is_no_db_hit(self):
+        s = self.repo_with({"src/migration/a.ts": "a()\n"})
+        self.put({"src/migration/a.ts": "b()\n"}, "delta")
+        self.assertEqual(self.hits(s), [])
+
+    def test_not_db_paths_keeps_a_migration_named_file_out_of_the_hits(self):
+        s = self.repo_with({"agent_repo.conf": "not_db_paths=src/migration/**\n", "src/migration/0001_x.sql": "select 1;\n"})
+        self.put({"src/migration/0001_x.sql": "select 2;\n"}, "delta")
+        self.assertEqual(self.hits(s), [])
+
+
+class TestMigrationDirKind(BlocksCase):
+    """migration-dir-kind: a file under a migration folder is a DB migration only when it looks like one."""
+
+    def kinds_after(self, paths, conf=None):
+        self.base({"seed.txt": "x\n"}, conf)
+        self.put(dict((p, "export const a = 1\n") for p in paths))
+        r = self.check()
+        got = self.files(r)
+        for p in paths:
+            self.assertIn(p, got, r.stdout)
+        return dict((p, got[p][0]) for p in paths), r
+
+    def test_real_migration_files_and_plain_code(self):
+        paths = ["src/migration/convert.ts", "src/migrate/helper.js", "database/migrations/2024_01_01_000000_create_users_table.php",
+                 "app/migrations/0001_initial.py", "db/migrate/20240101_add_x.rb", "db/migrate/add_x.rb",
+                 "migrations/V1__init.sql", "alembic/versions/abc123_x.py", "alembic/env.py"]
+        got, _ = self.kinds_after(paths)
+        for p in ("src/migration/convert.ts", "src/migrate/helper.js", "alembic/env.py"):
+            self.assertNotIn("migration", got[p].split("+"), p)
+        for p in paths[2:8]:
+            self.assertIn("migration", got[p].split("+"), p)
+
+    def test_a_diff_of_converter_code_plans_no_db_check_or_sign(self):
+        _, r = self.kinds_after(["src/migration/convert.ts", "src/migration/map.ts"])
+        self.assertNotIn("DB CHECK", self.blocks(r))
+        self.assertNotIn("OWNER SIGN", self.blocks(r))
+
+    def test_not_db_paths_wins_over_the_name(self):
+        got, r = self.kinds_after(["src/migration/0001_x.sql", "db/migrations/0001_x.sql"], conf="not_db_paths=src/migration/**\n")
+        self.assertNotIn("migration", got["src/migration/0001_x.sql"].split("+"))
+        self.assertIn("migration", got["db/migrations/0001_x.sql"].split("+"))
+
+    def test_not_db_paths_alone_plans_no_db_check(self):
+        _, r = self.kinds_after(["src/migration/0001_x.sql"], conf="not_db_paths=src/migration/**\n")
+        self.assertNotIn("DB CHECK", self.blocks(r))
+
+    def test_more_migration_names_and_files_beside_them(self):
+        paths = ["src/Migrations/Version20240101120000.php", "orm/migrations/Migration20240101120000.ts",
+                 "db/migration/R__views.sql", "db/migration/R__seed.txt",
+                 "db/migrations/meta/_journal.json", "prisma/migrations/migration_lock.toml",
+                 "Data/Migrations/AppDbContextModelSnapshot.cs", "app/migrate/helper.ts", "app/migrate/meta/other.json"]
+        got, _ = self.kinds_after(paths)
+        for p in paths[:7]:
+            self.assertIn("migration", got[p].split("+"), p)
+        for p in paths[7:]:
+            self.assertNotIn("migration", got[p].split("+"), p)
+
+    def test_not_db_paths_says_why(self):
+        self.base({"seed.txt": "x\n"}, "not_db_paths=src/migration/**\n")
+        self.put({"src/migration/0001_x.sql": "select 1;\n"})
+        self.assertEqual(self.files(self.check())["src/migration/0001_x.sql"][1], "not_db_paths src/migration/**")
+
+    def test_a_too_broad_not_db_paths_is_refused(self):
+        self.base({"seed.txt": "x\n"}, "not_db_paths=**\n")
+        self.put({"db/migrations/0001_x.sql": "select 1;\n"})
+        self.assertIn("migration", self.files(self.check())["db/migrations/0001_x.sql"][0].split("+"))
+        sys.path.insert(0, BIN)
+        import agent_conf
+        d = tempfile.mkdtemp(prefix="notdb_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        for glob in ("*", "**", "**/*", "migration"):
+            with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+                fh.write("not_db_paths=%s,src/migration/**\n" % glob)
+            found, notes = agent_conf.repo_conf(d)
+            self.assertEqual(found["not_db_paths"], "src/migration/**", glob)
+            self.assertTrue(any(n.startswith("SETTINGS: not_db_paths item '%s'" % glob) for n in notes), notes)

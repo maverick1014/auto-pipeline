@@ -44,22 +44,23 @@ class DecideCase(ScriptCase):
 
 class TestAskDecide(DecideCase):
     def test_numbers_are_kept_and_never_reused(self):
-        self.assertEqual(self.ask(QA), "Q1")
-        self.assertEqual(self.ask(QB), "Q2")
+        self.assertEqual(self.ask(QA), "1")
+        self.assertEqual(self.ask(QB), "2")
         self.af("answer", "1", "ok go")
-        self.assertEqual(self.ask(QC), "Q3")
+        self.assertEqual(self.ask(QC), "3")
         out = self.decide()
         self.assertEqual(out[0], HEAD[self.lang])
         self.assertEqual(len(out), 3)
-        self.assertTrue(out[1].startswith("Q2. " + QB), out)
-        self.assertTrue(out[2].startswith("Q3. " + QC), out)
-        self.assertNotIn("Q1.", "\n".join(out))
+        self.assertTrue(out[1].startswith("2. " + QB), out)
+        self.assertTrue(out[2].startswith("3. " + QC), out)
+        self.assertNotIn("1.", "\n".join(out))
+        self.assertNotIn("Q", "\n".join(out[1:]).replace(QB, "").replace(QC, ""))
 
     def test_all_answered_then_the_next_is_not_one_again(self):
         self.ask(QA)
         self.af("answer", "Q1", "ok")
         self.assertEqual(self.decide(), [HEAD[self.lang], NONE[self.lang]])
-        self.assertEqual(self.ask(QB), "Q2")
+        self.assertEqual(self.ask(QB), "2")
 
     def test_nothing_open(self):
         self.assertEqual(self.decide(), [HEAD[self.lang], NONE[self.lang]])
@@ -72,7 +73,7 @@ class TestAskDecide(DecideCase):
         self.ask(QA)
         self.af("drop", "1", "he said forget it")
         self.assertEqual(self.decide()[1], NONE[self.lang])
-        self.assertEqual(self.ask(QB), "Q2")
+        self.assertEqual(self.ask(QB), "2")
 
     def test_answer_or_drop_of_a_closed_or_missing_question_is_refused(self):
         self.ask(QA)
@@ -83,8 +84,8 @@ class TestAskDecide(DecideCase):
 
     def test_the_same_open_question_is_not_filed_twice(self):
         self.ask(QA)
-        self.assertIn("Q1", self.ask(QA))
-        self.assertEqual(len([l for l in self.decide() if l.startswith("Q")]), 1)
+        self.assertEqual(self.ask(QA), "1 (already open)")
+        self.assertEqual(len([l for l in self.decide() if l[:1].isdigit()]), 1)
 
 
 class TestAskLock(DecideCase):
@@ -94,17 +95,17 @@ class TestAskLock(DecideCase):
         procs = [subprocess.Popen([script, "ask", "question %d" % i, "--rec", "ok"], cwd=self.repo.cwd, env=env,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for i in range(8)]
         got = sorted(p.communicate()[0].strip() for p in procs)
-        self.assertEqual(got, sorted("Q%d" % i for i in range(1, 9)))
-        self.assertEqual(len([l for l in self.decide() if l.startswith("Q")]), 8)
+        self.assertEqual(got, sorted(str(i) for i in range(1, 9)))
+        self.assertEqual(len([l for l in self.decide() if l[:1].isdigit()]), 8)
 
     def test_questions_lists_the_open_asked_rows(self):
         self.ask(QA)
         self.ask(QB)
         self.af("answer", "1", "ok")
         out = self.af("questions").stdout
-        self.assertIn("Q2. " + QB, out)
+        self.assertIn("2. " + QB, out)
         self.assertNotIn(QA, out)
-        self.assertNotIn("Q2.", self.af("questions", "--json").stdout)
+        self.assertNotIn("2.", self.af("questions", "--json").stdout)
 
 
 class TestAskDecideZh(TestAskDecide):
@@ -174,13 +175,23 @@ class TestStopHook(HookCase):
 
     def test_a_missing_open_question_is_flagged(self):
         self.two_open()
-        self.assertBlocked(self.stop(self.reply(self.decide()[2])), "Q2")
+        self.assertBlocked(self.stop(self.reply(self.decide()[2])), "open question 2 is missing")
 
     def test_a_number_that_is_not_its_own_is_flagged(self):
         self.two_open()
         out = self.stop(self.reply("1. %s (ok)" % QB, "Q3. %s (ok)" % QC))
         self.assertBlocked(out)
         self.assertTrue("number" in json.loads(out)["reason"] or "own" in json.loads(out)["reason"])
+
+    def test_plain_numbers_are_accepted_and_the_old_q_form_too(self):
+        self.two_open()
+        self.assertEqual(self.stop(self.reply("2. %s (ok)" % QB, "3. %s (ok)" % QC)), "")
+        self.assertEqual(self.stop(self.reply("Q2. %s (ok)" % QB, "Q3. %s (ok)" % QC)), "")
+
+    def test_a_closed_number_is_flagged_plain(self):
+        self.two_open()
+        out = self.stop(self.reply("1. %s (ok)" % QB, "3. %s (ok)" % QC))
+        self.assertBlocked(out, "number 1 is not an open question's own number (open: 2, 3)")
 
     def test_no_decide_section_and_nothing_open_is_silent(self):
         self.assertEqual(self.stop("Done. Nothing more."), "")
@@ -194,18 +205,18 @@ class TestStopHook(HookCase):
         self.two_open()
         text = "## Result\nAll passed.\n"
         out = self.stop(text)
-        self.assertBlocked(out, "Q2, Q3 are missing", "agent-file.sh decide")
+        self.assertBlocked(out, "open questions 2, 3 are missing", "agent-file.sh decide")
         self.assertEqual(self.stop(text), "")
 
     def test_a_long_reply_with_no_decide_section_is_flagged(self):
         self.two_open()
-        self.assertBlocked(self.stop("\n".join("line %d" % i for i in range(12))), "Q2, Q3 are missing")
+        self.assertBlocked(self.stop("\n".join("line %d" % i for i in range(12))), "open questions 2, 3 are missing")
         self.assertEqual(self.stop("\n".join("line %d" % i for i in range(9))), "")
 
     def test_one_open_question_reads_in_the_singular(self):
         self.ask(QA)
         out = self.stop("## Result\nAll passed.\n")
-        self.assertBlocked(out, "open question Q1 is missing")
+        self.assertBlocked(out, "open question 1 is missing")
         self.assertNotIn("questions", json.loads(out)["reason"])
 
     def test_the_store_is_the_one_of_the_payload_cwd_not_the_process_cwd(self):
@@ -214,18 +225,18 @@ class TestStopHook(HookCase):
         env.pop("CLAUDE_PROJECT_DIR", None)
         payload = {"session_id": "s1", "cwd": self.repo.dir, "last_assistant_message": "## Result\nAll passed.\n"}
         r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=env, cwd=self.repo.base)
-        self.assertBlocked(r.stdout, "Q2, Q3 are missing")
+        self.assertBlocked(r.stdout, "open questions 2, 3 are missing")
 
     def test_the_payload_last_assistant_message_is_used_first(self):
         self.two_open()
-        self.assertBlocked(self.stop(self.reply(self.decide()[2]), message=True), "Q2")
+        self.assertBlocked(self.stop(self.reply(self.decide()[2]), message=True), "open question 2 is missing")
         self.assertEqual(self.stop(self.reply(*self.decide()[1:]), message=True), "")
 
     def test_only_the_decide_heading_forms_start_a_section(self):
         self.two_open()
         text = "## 已决定\n1. done thing\n2. other\n"
-        self.assertBlocked(self.stop(text), "Q2, Q3 are missing")
-        self.assertBlocked(self.stop("## Decisions\n1. x\n", message=True), "Q2, Q3 are missing")
+        self.assertBlocked(self.stop(text), "open questions 2, 3 are missing")
+        self.assertBlocked(self.stop("## Decisions\n1. x\n", message=True), "open questions 2, 3 are missing")
 
     def test_indented_sub_steps_are_not_foreign_numbers(self):
         self.two_open()
@@ -248,7 +259,7 @@ class TestStopHook(HookCase):
     def test_the_same_reply_is_never_blocked_twice(self):
         self.two_open()
         bad = self.reply(self.decide()[2])
-        self.assertBlocked(self.stop(bad), "Q2")
+        self.assertBlocked(self.stop(bad), "open question 2 is missing")
         self.assertEqual(self.stop(bad), "")
 
     def test_a_stop_after_a_block_is_never_blocked_again(self):
@@ -282,7 +293,7 @@ class TestStopHook(HookCase):
         env = dict(self.env, CLAUDE_PID="777777")
         payload = {"session_id": "ceo1", "cwd": self.repo.dir, "transcript_path": self.transcript(self.reply(self.decide()[2]))}
         r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=env)
-        self.assertBlocked(r.stdout, "Q2")
+        self.assertBlocked(r.stdout, "open question 2 is missing")
 
     def test_the_hook_is_in_hooks_json_for_stop(self):
         root = os.path.dirname(HERE)

@@ -297,6 +297,72 @@ class TestEffectiveRefusesDefault(TmpCase):
                 self.assertEqual(agent_conf.get("permission_mode"), mode)
 
 
+class TestAllowBlock(ScriptCase):
+    """requirements/ceo-relay-limits.md: the allow block for CEO-ordered steps is printed, never written."""
+    script = "agent-settings.sh"
+
+    def snapshot(self):
+        out = {}
+        for base, _dirs, files in os.walk(self.repo.dir):
+            if os.sep + ".git" in base + os.sep:
+                continue
+            for f in files:
+                path = os.path.join(base, f)
+                out[path] = os.stat(path).st_mtime_ns
+        return out
+
+    def test_rules_are_absolute_from_the_config_dir_never_start_with_a_star(self):
+        cfg = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, cfg, True)
+        res = self.repo.run("agent-settings.sh", "allow-block", env={"CLAUDE_CONFIG_DIR": cfg})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        rules = json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])["permissions"]["allow"]
+        self.assertIn("Bash(%s/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)" % cfg, rules)
+        self.assertIn("Bash(%s/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-release.sh *)" % cfg, rules)
+        for r in rules:
+            self.assertFalse(r.startswith("Bash(*"), r)
+
+    def test_every_plugin_cache_on_the_machine_is_printed(self):
+        home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, home, True)
+        base_dir = os.path.join(home, "Library", "Application Support", "orca", "claude-profiles")
+        prof = os.path.join(base_dir, "p1", "home")
+        empty = os.path.join(base_dir, "p2", "home")
+        os.makedirs(os.path.join(prof, "plugins", "cache", "auto-pipeline"))
+        os.makedirs(empty)
+        res = self.repo.run("agent-settings.sh", "allow-block", env={"HOME": home, "CLAUDE_CONFIG_DIR": ""})
+        rules = json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])["permissions"]["allow"]
+        for base in (home + "/.claude", prof):
+            for script in ("agent-promote.sh", "agent-release.sh"):
+                self.assertIn("Bash(%s/plugins/cache/auto-pipeline/auto-pipeline/*/bin/%s *)" % (base, script), rules)
+        self.assertFalse([r for r in rules if empty in r])
+        for r in rules:
+            self.assertFalse(r.startswith("Bash(*"), r)
+
+    def test_block_holds_the_publish_merge_and_push_lines_and_writes_nothing(self):
+        before = self.snapshot()
+        res = self.repo.run("agent-settings.sh", "allow-block")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        for line in ("Bash(bin/agent-promote.sh *)", "Bash(bin/agent-release.sh *)", "Bash(gh pr merge *)",
+                     "/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)",
+                     "/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-release.sh *)"):
+            self.assertIn(line, res.stdout)
+        self.assertIn("git push origin ", res.stdout)
+        self.assertIn("settings.local.json", res.stdout)
+        self.assertIn("autoMode.allow", res.stdout)
+        self.assertIn("live check", res.stdout)
+        self.assertIn("plain-language", res.stdout)
+        self.assertIn("until a live check passes", res.stdout)
+        self.assertIn("Tested 2026-12-16", res.stdout)
+        self.assertIn("autoMode.allow (user settings only", res.stdout)
+        self.assertIn("Merging a pull request in the owner's repos when the registered CEO session relayed the owner's yes for that PR", res.stdout)
+        self.assertIn("not enough alone in auto mode", res.stdout)
+        self.assertIn("never writes", res.stdout)
+        json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(os.path.exists(self.repo.path(".claude", "settings.json")))
+
+
 class TestScriptsRefuseDefault(ScriptCase):
     script = "agent-settings.sh"
 
