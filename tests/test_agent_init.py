@@ -94,6 +94,10 @@ ALLOW_RULES = [
     "Bash(git worktree prune)",
     "Bash(orca worktree rm *)",
     "Bash(orca terminal close *)",
+    "Write(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
+    "Edit(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
+    "Write(~/.claude/projects/*/memory/**)",
+    "Edit(~/.claude/projects/*/memory/**)",
 ]
 
 
