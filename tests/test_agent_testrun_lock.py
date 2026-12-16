@@ -43,7 +43,7 @@ class TestNamedLock(RoomCase):
             lines = fh.read().split("\n")[:-1]
         self.assertEqual(lines, ["in a", "out a", "in b", "out b"])
 
-    def test_the_owner_line_is_there_while_it_runs_and_the_lock_goes_on_exit(self):
+    def test_the_owner_line_shows_and_the_lock_goes(self):
         p = self.start("heavy", "sleep", "3")
         time.sleep(1.5)
         owner = os.path.join(self.folder(), "owner")
