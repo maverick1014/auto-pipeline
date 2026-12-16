@@ -535,6 +535,115 @@ class TestLiveCeo(CeoCase):
                 self.assertIsNone(self.live())
 
 
+class TestPretoolClaim(CeoCase):
+    """ceo-claim-fallback: the PreToolUse hook on `agent-ceo.sh show` completes the owner's typed assign / unassign
+    when the prompt hook never ran. Never blocks the tool call: exit 0, no stdout."""
+    SHOW = "/p/bin/agent-ceo.sh show"
+
+    def log(self):
+        try:
+            with open(os.path.join(self.home, ".auto-pipeline", "ceo.log")) as fh:
+                return fh.read()
+        except OSError:
+            return ""
+
+    def pretool(self, command=None, sid=SID, tool="Bash"):
+        data = {"session_id": sid, "tool_name": tool, "tool_input": {"command": command or self.SHOW},
+                "hook_event_name": "PreToolUse", "cwd": self.sender}
+        return self.repo.run(SCRIPT_CEO, "pretool", cwd=self.sender, stdin=json.dumps(data),
+                             env=self.env({"CLAUDE_PID": self.pid}))
+
+    def test_the_typed_assign_is_claimed(self):
+        rec = real("assign-ceo", ago(1), "P-1")
+        self.session([owner("earlier", ago(5)), rec])
+        r = self.pretool()
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+        self.assertEqual((self.registry()["pid"], self.registry()["typed"]), (int(self.pid), rec["uuid"]))
+        self.assertIn("assign-ceo: assigned", self.log())
+
+    def test_a_later_plain_prompt_claims_nothing(self):
+        self.session([real("assign-ceo", ago(3), "P-1"), owner("hello", ago(1))])
+        r = self.pretool()
+        self.assertEqual((r.returncode, r.stdout), (0, ""), r.stderr)
+        self.assertNoRegistry()
+
+    def test_not_show_is_silent(self):
+        self.session([real("assign-ceo", ago(1), "P-1")])
+        for cmd in ("ls", "echo agent-ceo.sh", "/p/bin/agent-ceo.sh hook", "echo show"):
+            with self.subTest(cmd):
+                r = self.pretool(cmd)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+                self.assertNoRegistry()
+        r = self.pretool(tool="Write")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertNoRegistry()
+
+    def test_already_assigned_by_the_prompt_hook_is_a_no_op(self):
+        rec = real("assign-ceo", ago(1), "P-1")
+        self.session([rec])
+        self.assertEqual(self.hook_assign().returncode, 0)
+        before = self.registry()
+        before["assigned"] = "2020-01-01 00:00"
+        with open(self.reg, "w") as fh:
+            json.dump(before, fh)
+        r = self.pretool()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(self.registry(), before)
+
+    def hook_assign(self):
+        return self.hook("/auto-pipeline:assign-ceo")
+
+    def test_an_old_record_is_refused_and_logged(self):
+        self.session([real("assign-ceo", ago(45), "P-1")])
+        r = self.pretool()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertNoRegistry()
+        self.assertIn("refused", self.log())
+
+    def test_unassign_by_the_claim(self):
+        self.session([real("assign-ceo", ago(5), "P-a")])
+        self.assertEqual(self.hook_assign().returncode, 0)
+        self.assertTrue(os.path.exists(self.reg))
+        self.session([real("assign-ceo", ago(5), "P-a"), real("unassign-ceo", ago(1), "P-u")])
+        r = self.pretool()
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertNoRegistry()
+        self.assertIn("unassign-ceo: unassigned", self.log())
+
+    def test_an_agent_show_after_the_command_does_nothing(self):
+        self.session([real("assign-ceo", ago(5), "P-a"), owner("go on", ago(2))])
+        self.assertEqual(self.pretool().returncode, 0)
+        self.assertNoRegistry()
+
+    def test_the_prompt_hook_trace_is_written_even_when_python_refuses(self):
+        self.session([owner("hello", ago(1))])
+        r = self.hook_assign()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("prompt hook called", self.log())
+        self.assertNoRegistry()
+
+    def test_the_trace_is_not_written_for_other_prompts(self):
+        self.hook("hello")
+        self.assertNotIn("prompt hook called", self.log())
+
+    def test_a_python_crash_in_the_prompt_hook_is_logged(self):
+        data = {"session_id": SID, "prompt": "/auto-pipeline:assign-ceo"}
+        r = self.repo.run(SCRIPT_CEO, "hook", cwd=self.sender, stdin=json.dumps(data),
+                          env=self.env({"CLAUDE_PID": self.pid, "PYTHONIOENCODING": "bogus-enc"}))
+        self.assertIn("prompt hook called", self.log())
+        self.assertIn("prompt hook: python exit", self.log())
+
+    def test_the_wiring(self):
+        with open(os.path.join(ROOT, "hooks", "hooks.json")) as fh:
+            hooks = json.load(fh)["hooks"]
+        found = [(e.get("matcher"), h) for e in hooks["PreToolUse"] for h in e["hooks"]
+                 if "agent-ceo.sh" in h["command"]]
+        self.assertEqual(len(found), 1, found)
+        self.assertEqual(found[0][0], "Bash")
+        self.assertTrue(found[0][1]["command"].rstrip().endswith("agent-ceo.sh pretool"))
+        self.assertEqual(found[0][1]["timeout"], 10)
+
+
 class TestSkillsAndGuard(unittest.TestCase):
 
     def test_the_two_skills_show_what_the_hook_did(self):
@@ -571,7 +680,8 @@ if ProtectedCase is not None:
                         "echo '{}' | ./bin/agent-ceo.sh hook", "CLAUDE_CODE_SESSION_ID=x agent-ceo.sh assign",
                         "python3 bin/agent_ceo_registry.py assign", "bin/agent-ceo.sh _wait",
                         "AGENT_CEO_PAYLOAD='{}' agent-ceo.sh _wait", "env X=1 bin/agent-ceo.sh _wait",
-                        "bash -c 'bin/agent-ceo.sh _wait'",
+                        "bash -c 'bin/agent-ceo.sh _wait'", "bin/agent-ceo.sh pretool",
+                        "echo '{}' | env X=1 bin/agent-ceo.sh pretool",
                         'python3 -c "import agent_ceo_registry as r; r.write_registry({})"'):
                 with self.subTest(cmd=cmd):
                     self.assertBlocked(self.bash(cmd))
