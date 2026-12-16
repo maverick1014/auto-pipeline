@@ -14,15 +14,22 @@ group, no stdin, a timeout, and a kill of the whole group when cut off. A
 failed call is a result, never an exception out of this file.
 """
 
+import fnmatch
 import json
 import os
 import re
 import signal
 import subprocess
 import sys
+import time
 
 BUSY = ("working", "permission")
-PROTECTED = ("main", "release")      # never a row of the table, never removed
+# One list of branches that are never removed, here or on origin (the CEO bug: origin/production sat at main's
+# commit, counted as merged, was deleted, and a host built the server from it). Names, then fnmatch patterns.
+PROTECTED = ("main", "master", "production", "prod", "staging", "stage", "release", "deploy", "gh-pages", "develop")
+PROTECTED_PATTERNS = ("release-*", "release/*", "deploy-*", "deploy/*", "ap-main-*",
+                      "production*", "prod-*", "prod/*", "staging*", "stage-*")   # matched without case
+GH_PR_RECENT_DAYS = 7
 UNUSED_PANE_MIN = 30
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -189,6 +196,12 @@ class Sweep(object):
         self.root = root
         self._wb = None
         self._prod = None
+        self._head = None
+        self._globs = None
+        self._bad = None
+        self._deploy = ""
+        self._tasks = None
+        self._ups = None
         self._data = None
         self.plugin = plugin
         self.kind = kind
@@ -279,7 +292,7 @@ class Sweep(object):
         branch that starts with the setting's prefix before <name> (default ap-main-), local or origin."""
         if not branch:
             return False
-        if branch in PROTECTED or branch == self.production():
+        if self.name_reason(branch):
             return True
         if branch == self.data_branch():
             return True
@@ -298,6 +311,164 @@ class Sweep(object):
         wb, prefix = self._wb
         # the default prefix is kept whatever this clone's setting is: another person's ap-main-<name> stays
         return branch == wb or branch.startswith("ap-main-") or bool(prefix and branch.startswith(prefix))
+
+    def name_reason(self, branch):
+        """Why a branch is never removed by its name alone (the list, the repo's production branch, what origin/HEAD
+        points to, the repo fact protect_branches), else ''."""
+        if branch.lower() == self.production().lower():
+            return "production branch"
+        low = branch.lower()
+        if low in PROTECTED or any(fnmatch.fnmatchcase(low, g) for g in PROTECTED_PATTERNS):
+            return "deploy branch"
+        if self._head is None:
+            res = self.git("symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
+            self._head = res.out.strip()[len("origin/"):] if res.ok and res.out.startswith("origin/") else ""
+        if self._head and branch == self._head:
+            return "origin/HEAD"
+        if self._globs is None:
+            self._globs = []
+            try:
+                conf = agent_conf.repo_conf(self.root)[0]
+                if conf.get("deploy_branch"):
+                    self._deploy = conf["deploy_branch"].strip()
+                self._globs = [g.strip() for g in str(conf.get("protect_branches", "")).split(",") if g.strip()]
+            except Exception:
+                pass
+        if self._deploy and low == self._deploy.lower():
+            return "deploy branch"
+        if any(fnmatch.fnmatchcase(low, g.lower()) for g in self._globs):
+            return "protect_branches"
+        return ""
+
+    def unreadable(self):
+        """The inputs of the protection that could not be read (a missing file is fine, an unreadable one is not).
+        Any of them: every origin branch is kept this run."""
+        if self._bad is None:
+            bad = []
+            for name in ("agent_repo.conf", "agent_todo.txt"):
+                path = os.path.join(self.root, name)
+                if os.path.exists(path):
+                    try:
+                        with open(path, "rb") as fh:
+                            fh.read()
+                    except OSError:
+                        bad.append(name)
+            try:
+                if not agent_conf.production_branch(self.root):
+                    bad.append("production branch")
+            except Exception:
+                bad.append("production branch")
+            res = self.git("symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
+            if res.timed_out or res.rc not in (0, 1):
+                bad.append("origin/HEAD")
+            try:
+                agent_conf.repo_conf(self.root)
+            except Exception:
+                bad.append("agent_repo.conf")
+            if self.first_parent_set() is False:
+                bad.append("origin/main history")
+            self._bad = bad
+            for what in bad:
+                self.note("cleanup: %s unreadable: kept every origin branch" % what)
+        return self._bad
+
+    def open_tasks(self):
+        """(branch names a todo line says are open task branches, branch names a todo line names as base)."""
+        if self._tasks is None:
+            own, bases = set(), set()
+            for f in self.read_fields("agent_todo.txt"):
+                if not f or not f[0]:
+                    continue
+                own.add(f[0])
+                for item in f[1:]:
+                    m = re.match(r"^(base|branch)\s+(\S+)$", item)
+                    if m:
+                        (bases if m.group(1) == "base" else own).add(m.group(2))
+            self._tasks = (own, bases)
+        return self._tasks
+
+    def stacked_on(self, branch, tip):
+        """Why an open task builds on this branch (a base field, its upstream, or the merge-base), else ''."""
+        own, bases = self.open_tasks()
+        if branch in bases:
+            return "base of an open task"
+        if branch in own:
+            return "open task branch"
+        if self._ups is None:
+            self._ups = {}
+            res = self.git("for-each-ref", "--format=%(refname:short) %(upstream:short)", "refs/heads")
+            for line in res.out.splitlines() if res.ok else []:
+                parts = line.split()
+                if len(parts) == 2 and parts[1].startswith("origin/"):
+                    self._ups[parts[0]] = parts[1][len("origin/"):]
+        bases_ref = ["refs/remotes/origin/main"]
+        wbr = self.wb_ref()
+        if wbr:
+            bases_ref.append(wbr)
+        for t in sorted(own):
+            if t == branch:
+                continue
+            if self._ups.get(t) == branch and t != branch:
+                return "upstream of open task %s" % t
+            for tref in ("refs/heads/" + t, "refs/remotes/origin/" + t):
+                if not self.git("rev-parse", "--verify", "-q", tref).ok:
+                    continue
+                for b in bases_ref:
+                    mb = self.git("merge-base", tref, b)
+                    if mb.ok and tip and mb.out.strip() == tip:
+                        return "base of open task %s" % t
+        return ""
+
+    def pr_reason(self, branch, copies, tip):
+        """An open PR keeps the branch. gh missing or not signed in: kept when pushed in the last 7 days."""
+        if "origin" not in copies:
+            return ""
+        gh = os.environ.get("AGENT_CLEANUP_GH") or "gh"
+        answered = True
+        for flag in ("--head", "--base"):    # --base: a stacked PR targets this branch
+            res = run([gh, "pr", "list", flag, branch, "--state", "open", "--json", "number"],
+                      cwd=self.root, timeout=self.t * 3, env=self.env)
+            try:
+                if not res.ok:
+                    raise ValueError("gh failed")
+                if json.loads(res.out or "[]"):
+                    return "open PR" if flag == "--head" else "base of an open PR"
+            except ValueError:
+                answered = False
+                break
+        if answered:
+            return ""
+        t = self.git("log", "-1", "--format=%ct", "refs/remotes/origin/" + branch)
+        try:
+            age = time.time() - float(t.out.strip())
+        except ValueError:
+            return "gh unavailable, tip age unknown"
+        if age < GH_PR_RECENT_DAYS * 86400:
+            self.note("gh unavailable: branches pushed in the last %d days are kept" % GH_PR_RECENT_DAYS, quiet=True)
+            return "gh unavailable, pushed in the last %d days" % GH_PR_RECENT_DAYS
+        return ""
+
+    def keep_reason(self, branch, copies, worktree=True):
+        """Why a branch about to be removed stays, else ''. When in doubt it stays."""
+        why = self.name_reason(branch)
+        if why:
+            return why
+        if "origin" in copies and self.unreadable():
+            return "inputs unreadable"
+        tip = self.origin_refs.get(branch) or self.local_refs.get(branch)
+        why = self.stacked_on(branch, tip)
+        if why:
+            return why
+        if "origin" in copies:
+            fp = self.first_parent_set()
+            if fp and self.origin_refs.get(branch) in fp:
+                return "tip on main line"
+        if worktree and any(w.get("branch") == branch for w in self.wts):
+            return "worktree"
+        for machine in self.machines:
+            if branch in machine["branches"]:
+                return "worktree on %s" % machine["name"]
+        return self.pr_reason(branch, copies, tip)
 
     def data_branch(self):
         """The configured data branch (agent_conf data_branch, default ap-data): it has its own history, never
@@ -641,6 +812,10 @@ class Sweep(object):
     def branch_after(self, branch, apply_):
         """The branch of a removed worktree: local copy, then origin's."""
         has_origin = branch in self.origin_refs
+        why = self.keep_reason(branch, ["origin"] if has_origin else ["local"], worktree=False)
+        if why:
+            self.note("kept: %s (%s)" % (branch, why), quiet=True)
+            return
         hold = self.origin_hold(branch) if has_origin else None
         if apply_:
             # Orca's worktree rm may have dropped a merged branch already:
@@ -691,14 +866,19 @@ class Sweep(object):
 
     # ---- branches without a worktree
 
+    def kept_note(self, name, why):
+        self.note("kept: %s (%s)" % (name, why), quiet=True)
+
     def do_branches(self):
         if not self.base_ok:
             return
         checked = set(w["branch"] for w in self.wts if w.get("branch"))
         names = (set(self.local_refs) | set(self.origin_refs)) - checked
-        names -= set(PROTECTED)
-        names = set(n for n in names if not self.leave_alone(n))
         for name in sorted(names):
+            if self.leave_alone(name):
+                if self.name_reason(name) and name != "main" and not name.startswith("ap-main-"):
+                    self.kept_note(name, self.name_reason(name))
+                continue
             copies = []
             if name in self.local_refs:
                 copies.append("local")
@@ -712,6 +892,10 @@ class Sweep(object):
             if not all(ref in self.merged for ref in refs):
                 self.keep("branch " + name, ", ".join(copies), "unmerged",
                           "merge it into the working branch, or remove it by hand")
+                continue
+            why = self.keep_reason(name, copies, worktree=False)
+            if why:
+                self.kept_note(name, why)
                 continue
             hold = self.origin_hold(name) if "origin" in copies else None
             plan = [c for c in copies if not (c == "origin" and hold)]
