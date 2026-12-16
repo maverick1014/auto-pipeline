@@ -15,7 +15,7 @@ S3. Resource guard
 - Over the limit the monitor stops the newest, unmeasured one first, records its peak MB, and the run is tried again when there is room. Only test and build runs are stopped
 - CPU: a parallel test runner uses as many processes as keep CPU under the same limit (`{workers}`). Long but light runs just go
 - `agent-room.sh health`: read only, memory, swap, CPU idle, the 5 biggest processes, TMPDIR files by kind and owner. `agent-room.sh sweep [--apply] [--hours N]`: this repo's own temp kinds older than 3 h (N) and not in use; without `--apply` it only lists (requirements/machine-health.md)
-- The watch prints one warning line a sweep when a connected machine is over the health limits
+- The watch looks every 5 min (AGENT_HEALTH_EVERY_S) and prints one `WATCH HEALTH <machine>:` line when a connected machine is over the health limits
 
 S4. Usage cap
 - Over the limit: start nothing new; close done and idle panes first; stop test runs before anything else (`agent-room.sh relief`: test and build runs, newest unmeasured first, never a pane)

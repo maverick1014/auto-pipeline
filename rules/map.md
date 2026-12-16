@@ -23,7 +23,8 @@ Scripts, not agents (cost no tokens):
   bin/agent-init.sh      sets a project up: the four task files, .secrets/, .gitignore lines, AGENTS.md, and it prints the permissions block
   bin/agent-cloud-pack.sh  lays this pipeline into a repo as plain files, for cloud sessions; wires every agent-guard.sh entry of hooks/hooks.json into the project settings
   bin/agent-city.sh       starts/stops the agent city visualiser, a local server
-  bin/agent-city-shim     the ~/.local/bin/agent-city command (newest plugin's agent-city.sh); bin/agent-city-hook.sh: hook that feeds the city, off costs a `test -f`
+  bin/agent-city-shim     the ~/.local/bin/agent-city command; runs the newest installed plugin's agent-city.sh
+  bin/agent-city-hook.sh  hook that feeds the city; off costs a `test -f`, on appends one JSON line
   bin/agent-close-case.sh  UserPromptSubmit hook: tells a released or replaced main manager once
   bin/agent-design-slots.sh  `resolve` (the agent per design slot: repo, plugin default or none), `check`, `set <slot> <agent>`; the 5 slots are fixed, keys `design.<slot>` in agent_repo.conf
   bin/agent-rules-lint.sh  static lint of a repo's rule docs (python helper bin/agent_rules_lint.py): `[--root <dir>] [--json]`; CLAUDE.md over 200 lines, missing pointer, second AGENTS.md copy, empty doc, stale path, said twice, superseded ADR, `hint:` lines for prose-only rules; exit 0 clean, 1 findings, 2 usage (requirements/repo-rules.md); also bin/agent-rules-sessions.sh  `loads` (rule docs: load count, reasons, `never loaded`) and `sessions [--last N]` (edits in scope before the scoped doc was read or loaded; counts only); the hook bin/agent-rules-loaded.sh (InstructionsLoaded) writes the log
@@ -38,11 +39,10 @@ Scripts, not agents (cost no tokens):
   bin/agent-ceo.sh       the CEO registry: `hook` (UserPromptSubmit: assign / unassign on the owner's typed command), `pretool` (the fallback claim, runs on `agent-ceo.sh show`), `show`; writes `~/.auto-pipeline/ceo.json`, `ceo.log` and `ceo.used`
   bin/agent-promote.sh   the working branch to production, only on the owner's verified words (--owner-quote), `--task` for a direct merge (in the plugin repo it bumps the patch version when the branch is not above the release branch), `--sync` for production into the working branch
   bin/agent-runtime.sh   which runtime this agent is in (orca, plain, cloud) and the browser; the one place that knows
-  bin/agent-resources.sh  RAM and CPU readers, sourced by other scripts
+  bin/agent-resources.sh  RAM and CPU readers, sourced by other scripts; bin/agent-roots.sh: the two roots every script needs (project and plugin), sourced
   bin/agent-autoclear.sh  the waiter behind the auto /clear: save prompt, /clear, /goal, only after the human has been quiet (S8)
   bin/agent-release.sh   builds, checks and pushes the `release` branch, one commit per version; `--bump` only for a minor or major version (a patch bump is promote's)
   bin/agent-statusline.sh  the Claude Code status line: one line per running task
-  bin/agent-roots.sh     the two roots every script needs (project and plugin), sourced
   bin/store-play-release.sh  the release-playstore script: an AAB to a Play track through Chrome and `orca computer`; reads the store_* repo facts; --dry-run, PLAY_PUBLISH=0, PLAY_RESUME=1
   bin/store-ios-upload.sh    the release-appstore script: an IPA into Transporter and DELIVER; reads the store_* repo facts; --dry-run, IOS_DELIVER=0; bin/store-release-history.py keeps the repo release history file (store_release_history): record, gate, never; never commits
   bin/store-check-16kb.py    Play's 16 KB page-size gate on an AAB or APK: names every 64-bit .so below 16384

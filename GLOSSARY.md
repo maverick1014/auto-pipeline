@@ -2,7 +2,7 @@
 Read when: a repo term in a rule, skill or brief is unclear. Each entry says what the term IS; the rule that uses it lives in PRINCIPLES.md or rules/.
 
 ## People and roles
-**Owner**: the human whose typed words count as approval; a quote of them is checked against his transcript before it is stored; with a CEO registered, the check is the attested sender (from bin/agent-owner-order.sh).
+**Owner**: the human whose typed words count as approval; a quote of them is checked against his transcript before it is stored; or, for a registered CEO's message, the attested sender (from bin/agent-owner-order.sh).
 _Avoid_: boss; owner for the person a task belongs to (that is the Owner of a task)
 **Human**: the person who types in a session and reads its replies; in this repo the owner. In a shared repo each member is the human of their own sessions.
 **Main manager**: the one session per repo that holds the main-manager lock: it routes tasks, talks to the human and decides. Named `<repo> Manager`.
