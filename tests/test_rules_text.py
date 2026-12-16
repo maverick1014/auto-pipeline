@@ -2508,7 +2508,9 @@ class TestCityHooks(unittest.TestCase):
                         # model-floor: the model change hook, tests/test_model_floor.py
                         and "agent_model.py" not in json.dumps(e)
                         # relay-verify: the CEO assign prompt hook, tests/test_ceo_registry.py
-                        and "agent-ceo.sh" not in json.dumps(e)]
+                        and "agent-ceo.sh" not in json.dumps(e)
+                        # decide-list: the Stop hook of the owner's question list, tests/test_agent_decide.py
+                        and "agent-decide-hook.sh" not in json.dumps(e)]
                 for event, entries in hooks.items()}
 
     # Interaction (tests/test_agent_city_interact.py): PermissionRequest also

@@ -12,4 +12,4 @@ Words to the human: the Language setting. A spawned worker, deputy or reviewer n
 2. Run this one command from the project folder, nothing else (no agent, no other file read):
    `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh board$BOARD`
 3. Show its output as printed: the table, every row, nothing added, dropped or changed, then its note lines.
-4. Then the decide section, heading `## To decide` (zh: `## 要你决定`): one numbered question per row that waits on the owner and per parked question, each with what, why now, evidence, recommendation (H3).
+4. Then the decide section: file each row that waits on the owner and each parked question first (`agent-file.sh ask "<question>" --rec "<reply>"`), then run `agent-file.sh decide` and paste its output (heading in the Language setting, every open question by its own Q number; H3).
