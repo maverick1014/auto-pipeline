@@ -1537,6 +1537,34 @@ class TestNumberedQuestionAmongLists(OwnerOrderCase):
         self.assertEqual(items, {"item: 0"})
 
 
+class TestQPrefixedItems(OwnerOrderCase):
+    """decide-plain-numbers: the owner's "3. ok" binds to the item "3." and to the item "Q3." of the assistant message."""
+    BODY = "Publish tool u to production? (recommended: yes)"
+
+    def run_it(self, item, question, prompt="3. ok", quote="3. ok"):
+        dt = ago(5)
+        asked = "Some report.\n\n## To decide\n1. Another thing? (recommended: no)\n%s" % item
+        path = self.write([assistant(asked, ago(6)), owner(prompt, dt)])
+        return self.verify(quote, "--question", question), path, dt
+
+    def test_a_plain_number_item_binds(self):
+        r, path, dt = self.run_it("3. " + self.BODY, "3. " + self.BODY)
+        self.assertVerified(r, path, dt)
+
+    def test_a_q_number_item_binds_with_its_whole_line(self):
+        r, path, dt = self.run_it("Q3. " + self.BODY, "Q3. " + self.BODY)
+        self.assertVerified(r, path, dt)
+
+    def test_a_q_number_item_binds_with_its_text(self):
+        for item in ("Q3. " + self.BODY, "3. " + self.BODY):
+            r, path, dt = self.run_it(item, "Publish tool u to production?")
+            self.assertVerified(r, path, dt)
+
+    def test_a_q_number_item_does_not_bind_to_another_number(self):
+        r, path, dt = self.run_it("Q4. " + self.BODY, "Publish tool u to production?")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+
 class TestNumberedPosition(OwnerOrderCase):
     """owner-order-numbered fix 2: the claim item of a numbered answer is N itself, and the matched question unit
     must lie inside item N of the message; no substring match elsewhere."""
