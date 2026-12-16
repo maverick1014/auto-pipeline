@@ -3826,11 +3826,27 @@ class TestMigrationDirKind(BlocksCase):
         self.put({"src/migration/0001_x.sql": "select 1;\n"})
         self.assertEqual(self.files(self.check())["src/migration/0001_x.sql"][1], "not_db_paths src/migration/**")
 
-    def test_a_wildcard_first_part_not_db_paths_is_refused_in_the_level_reader(self):
-        for glob in ("*/", "**/", "*/*", "**/*.sql", "**/migrations/**"):
-            got, r = self.kinds_after(["db/migrations/0001_x.sql"], conf="not_db_paths=%s\n" % glob)
-            self.assertIn("migration", got["db/migrations/0001_x.sql"].split("+"), glob)
-            self.assertIn("DB CHECK", self.blocks(r), glob)
+    def wildcard_first_part_is_refused(self, glob):
+        self.base({"seed.txt": "x\n"}, "not_db_paths=%s\n" % glob)
+        self.put({"db/migrations/0001_x.sql": "select 1;\n"})
+        r = self.check()
+        self.assertIn("migration", self.files(r)["db/migrations/0001_x.sql"][0].split("+"), glob)
+        self.assertIn("DB CHECK", self.blocks(r), glob)
+
+    def test_wildcard_first_part_star_slash_is_refused(self):
+        self.wildcard_first_part_is_refused("*/")
+
+    def test_wildcard_first_part_double_star_slash_is_refused(self):
+        self.wildcard_first_part_is_refused("**/")
+
+    def test_wildcard_first_part_star_slash_star_is_refused(self):
+        self.wildcard_first_part_is_refused("*/*")
+
+    def test_wildcard_first_part_double_star_sql_is_refused(self):
+        self.wildcard_first_part_is_refused("**/*.sql")
+
+    def test_wildcard_first_part_double_star_migrations_is_refused(self):
+        self.wildcard_first_part_is_refused("**/migrations/**")
 
     def test_a_good_not_db_paths_item_with_inner_wildcard_still_works(self):
         self.base({"seed.txt": "x\n"}, "not_db_paths=apps/web/public/migrations/**\n")
