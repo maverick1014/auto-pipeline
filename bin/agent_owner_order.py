@@ -562,6 +562,17 @@ def lone_item(texts, decide, n, prompt, snip, quote):
     return k
 
 
+AUTO = "\x00auto"     # owner-order-multi: no --question; the asked item N is found by its number
+
+
+def auto_question(question, quote):
+    """No --question and a short numbered line "N. <answer>" (dot form): AUTO, the question is item N of the message."""
+    if question is None and width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS) \
+            and LINE_NUMBER.match(quote):
+        return AUTO
+    return question
+
+
 def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps=None):
     """The numbered path of a short answer (owner 2026-12-01; position rule owner-order-numbered). -> None when it does
     not apply (no QUESTION, or QUOTE does not start with N then . ) : 、 or their fullwidth forms). Else
@@ -601,6 +612,16 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
         starts = [LEADING_NUMBER.match(l) for l in lines]
         if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
             return "fail", n, "another line of the prompt also starts with %d" % n, None
+    if question is AUTO:     # owner-order-multi: exactly one asked item N since the owner's last prompt, in the decide message
+        items = message_layout(texts[decide])[1]
+        total = sum(1 for t in texts for it in message_layout(t)[1] if it[0] == n and is_asked(it[1]))
+        mine = [k for k, it in enumerate(items) if it[0] == n and is_asked(it[1])]
+        if total == 1 and len(mine) == 1:
+            return "ok", n, None, items[mine[0]][1].translate(SHOW)
+        lone = lone_item(texts, decide, n, prompt, snip, quote)
+        if lone is not None:
+            return "ok", items[lone][0], None, items[lone][1].translate(SHOW)
+        return "fail", n, "item %d not found / ambiguous: give --question" % n, None
     q = plain(question)
     lines, items, owners = message_layout(texts[decide])
     where = []
@@ -1187,7 +1208,7 @@ def verify_leader(opts):
     if not path or "\n" in path or "\r" in path or not os.path.expanduser(path).startswith("/"):
         raise Usage("--relayed-by-leader needs the absolute path of one transcript file")
     quote = get_quote(opts)
-    question = get_question(opts)
+    question = auto_question(get_question(opts), quote)
     pre = "OWNER ORDER not verified: "
     given = shown(os.path.expanduser(path))
     folder = leader_folder()
@@ -1251,7 +1272,7 @@ def verify_leader(opts):
             if kept[0][5]:
                 print("canonical: %s" % kept[0][5])
                 print("item: %s" % kept[0][6])
-        if question is not None:
+        if question is not None and question is not AUTO:
             print('question: "%s"' % question)
         return 0
     print(pre + leader_reason(acc, folder_real, real, hours))
@@ -1267,7 +1288,7 @@ def verify(argv):
     if not os.path.expanduser(opts["--repo"]).startswith("/"):
         raise Usage("--repo must be an absolute folder")
     quote = get_quote(opts)
-    question = get_question(opts)
+    question = auto_question(get_question(opts), quote)
     when = parse_time(opts["--time"]) if "--time" in opts else None
     pre = "OWNER ORDER not verified: "
     if "--machine" in opts and opts["--machine"] != machine_name():
@@ -1300,7 +1321,7 @@ def verify(argv):
         if h[5]:
             print("canonical: %s" % h[5])
             print("item: %s" % h[6])
-    if question is not None:
+    if question is not None and question is not AUTO:
         print('question: "%s"' % question)
     return 0
 
@@ -1329,7 +1350,7 @@ def model_effort(pid):
 def line_cmd(cwd, pid, argv):
     opts = parse_args(argv, ("--quote", "--repo", "--question"))
     quote = get_quote(opts)
-    question = get_question(opts)
+    question = auto_question(get_question(opts), quote)
     repo = (clean_repo(os.path.abspath(os.path.expanduser(opts["--repo"])))
             if "--repo" in opts else git_toplevel(cwd))
     inside, why = run_common(repo, quote, question)
@@ -1341,9 +1362,9 @@ def line_cmd(cwd, pid, argv):
     model, effort = model_effort(pid)
     print("OWNER ORDER [%s %s] repo %s · machine %s · typed %s" % (model, effort, repo, machine, minute))
     print('"%s"' % quote)
-    if question is not None:
+    if question is not None and question is not AUTO:
         print('question: "%s"' % question)
-    extra = " --question " + shlex.quote(question) if question is not None else ""
+    extra = " --question " + shlex.quote(question) if question not in (None, AUTO) else ""
     print("check: agent-owner-order.sh verify --repo %s --machine %s --time %s --quote %s%s" % (
         shlex.quote(repo), shlex.quote(machine), shlex.quote(minute), shlex.quote(quote), extra))
     return 0

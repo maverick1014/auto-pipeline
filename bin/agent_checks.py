@@ -388,11 +388,11 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
     norm = oo.normalise
     pid = getattr(verify_owner, "prompt", "") or ""
     who = ("record " + pid) if pid else "%s @ %s" % (norm(quote), typed or "-")
-    canon = (getattr(verify_owner, "canon", "") or "") if question else ""
+    canon = getattr(verify_owner, "canon", "") or ""     # owner-order-multi: no --question, the verify found item N itself
     if question and not canon:                     # never fall back to the passed text (approval-tail)
         raise Refuse("%sthe verify named no assistant line for the question; nothing written" % prefix)
     line = norm(canon)                             # the matched assistant line, not the passed text
-    item = (getattr(verify_owner, "item", "") or "") if question else ""
+    item = getattr(verify_owner, "item", "") or ""
     key = "%s\n%s" % (who, ("item " + item) if item else line)       # one claim per numbered question (approval-tail)
     legacy = "%s\n%s" % (who, norm(question or ""))   # records stored before approval-tail stay readable
     value = {"command": command, "task": norm(task) or "-", "means": norm(means), "block": norm(block or "")}
@@ -557,6 +557,7 @@ def cmd_owner_words(ctx, a):
     relayed = relay_value("todo add", relayed)
     typed = verify_owner(ctx, quote, when or None, "todo add: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    question = question or verify_owner.canon or None     # owner-order-multi: the item text the verify found
     claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means, question,
                    batch=a[7] if len(a) > 7 and a[7] != "" else None)
     store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader)
@@ -606,6 +607,7 @@ def cmd_todo_target(ctx, a):
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
                          relayed, leader)
+    question = question or verify_owner.canon or None
     claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question,
                    batch=opts.get("--batch") or line_batch)
     if opts.get("--batch") and not line_batch:
@@ -763,6 +765,7 @@ def cmd_todo_checks(ctx, a):
         relayed = relay_value("todo checks", opts.get("--relayed-from"))
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
                              question, relayed, leader)
+        question = question or verify_owner.canon or None
         claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means, question, block)
         new = [b for b in old if b != block]
         at = field_index(f, "checks")
@@ -925,6 +928,9 @@ def cmd_check(ctx, a):
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
                              "check: owner order not verified, nothing written: ", (opts.get("--question") or "").strip() or None,
                              relay_value("check", opts.get("--relayed-from")), leader)
+        if not x and verify_owner.canon and " | " not in verify_owner.canon:          # owner-order-multi: the evidence shows the item text the verify found
+            x = verify_owner.canon
+            opts["--evidence"] = opts["--evidence"].replace(" | typed: @TYPED@", " | question: %s | typed: @TYPED@" % x)
         claim_approval(ctx, "check: ", "check OWNER SIGN", task, q, typed, m, x)     # claim first: a refusal writes nothing
         opts["--evidence"] = opts["--evidence"].replace("@TYPED@", typed or "-")
         if getattr(verify_owner, "by_ceo", False):
@@ -1994,6 +2000,7 @@ def cmd_model_ok(ctx, a):
         raise Refuse("model ok: your model is not known yet (the hook has not seen it); nothing written")
     typed = verify_owner(ctx, quote, opts.get("--time"), "model ok: owner words not verified, nothing written: ",
                          question)
+    question = question or verify_owner.canon or None
     changed = info.get("changed")
     if changed and (not typed or typed < changed):
         raise Refuse("model ok: the owner's words were typed %s, older than the model change seen at %s: ask him "

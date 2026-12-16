@@ -2315,6 +2315,24 @@ class TestApprovalPromptKey(ApprovalCase):
         self.ok("todo", "target", "u", "production", "--owner-quote", "1A 2A", "--question", self.Q2, "--means", "publish u")
         self.assertEqual(len(self.claims()), 2)
 
+    def stub_item(self, n, text):
+        """verify with no --question found item N itself (owner-order-multi): it prints canonical + item."""
+        self.repo.write_bin_script("agent-owner-order.sh",
+            "#!/usr/bin/env bash\necho 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\n"
+            "echo 'match: \"2. ok\"'\necho 'prompt: p1'\necho 'canonical: %s'\necho 'item: %s'\nexit 0\n" % (text, n))
+
+    def test_owner_order_multi_no_question_claims_the_item_and_stores_its_text(self):
+        self.stub_item("2", self.Q2)
+        self.ok("todo", "target", "t", "production", "--owner-quote", "2. ok", "--means", "publish t")
+        self.assertEqual(self.words()["t"]["publish"]["question"], self.Q2)
+        self.assertEqual(list(self.claims()), ["record p1\nitem 2"])
+        r = self.target("u", quote="2. ok")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used for todo target on t", r.stderr)
+        self.stub_item("3", "3. Another? A. yes B. no")
+        self.ok("todo", "target", "u", "production", "--owner-quote", "3. A", "--means", "publish u")
+        self.assertEqual(len(self.claims()), 2)
+
     def test_the_same_question_for_another_task_is_refused(self):
         self.ok("todo", "target", "t", "production", "--owner-quote", "1A 2A", "--question", self.Q1, "--means", "publish t")
         r = self.target("u", question=self.Q1)
