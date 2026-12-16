@@ -57,11 +57,57 @@ class TestAskDecide(DecideCase):
         self.assertNotIn("1.", "\n".join(out))
         self.assertNotIn("Q", "\n".join(out[1:]).replace(QB, "").replace(QC, ""))
 
-    def test_all_answered_then_the_next_is_not_one_again(self):
+    def test_all_answered_then_the_next_starts_at_one_again(self):
         self.ask(QA)
         self.af("answer", "Q1", "ok")
         self.assertEqual(self.decide(), [HEAD[self.lang], NONE[self.lang]])
+        self.assertEqual(self.ask(QB), "1")
+        self.assertTrue(self.decide()[1].startswith("1. " + QB), self.decide())
+
+    def store(self):
+        with open(self.repo.path(".git", "agent_ask.txt")) as fh:
+            return fh.read().splitlines()
+
+    def test_the_old_set_stays_in_history_under_its_own_set_id(self):
+        self.ask(QA)
+        self.af("answer", "1", "ok")
+        self.env["AGENT_FAKE_NOW"] = "2026-12-16 11:30"
+        self.assertEqual(self.ask(QB), "1")
+        rows = self.store()
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(rows[0].startswith("Q1 | answered | " + NOW + " | " + QA + " | rec ok | set 2026-12-16-1000"), rows)
+        self.assertTrue(rows[1].endswith("| rec ok | set 2026-12-16-1130"), rows)
+
+    def test_a_set_id_is_unique_even_in_the_same_minute(self):
+        self.ask(QA)
+        self.af("answer", "1", "ok")
+        self.ask(QB)
+        sets = [l.split(" | ")[5] for l in self.store()]
+        self.assertEqual(len(set(sets)), 2, sets)
+
+    def test_b_open_keeps_the_count_going(self):
+        self.assertEqual(self.ask(QA), "1")
         self.assertEqual(self.ask(QB), "2")
+        self.af("answer", "1", "ok")
+        self.assertEqual(self.ask(QC), "3")
+
+    def test_answer_acts_on_the_open_question_of_the_current_set_only(self):
+        self.ask(QA)
+        self.af("answer", "1", "old")
+        self.ask(QB)                                   # Q1 again, in a new set
+        self.af("answer", "1", "new")
+        rows = self.store()
+        self.assertIn("answer: old", rows[0])
+        self.assertNotIn("answer: new", rows[0])
+        self.assertIn("answer: new", rows[1])
+        r = self.af("answer", "1", "again", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("already answered", r.stderr)
+
+    def test_the_via_field_stays_right_after_rec(self):
+        self.ask(QA)
+        line = self.store()[0]
+        self.assertEqual(line.split(" | ")[:5], ["Q1", "open", NOW, QA, "rec ok"])
 
     def test_nothing_open(self):
         self.assertEqual(self.decide(), [HEAD[self.lang], NONE[self.lang]])
@@ -160,6 +206,13 @@ class TestStopHook(HookCase):
         self.ask(QB)
         self.ask(QC)
         self.af("answer", "1", "ok")          # Q2 and Q3 open
+
+    def test_a_reset_set_is_checked_by_its_own_numbers(self):
+        self.ask(QA)
+        self.af("answer", "1", "ok")
+        self.ask(QB)                                   # Q1 of the new set
+        self.assertEqual(self.stop(self.reply(*self.decide()[1:])), "")
+        self.assertBlocked(self.stop(self.reply("2. " + QB)), "number 2")
 
     def test_a_good_reply_is_silent(self):
         self.two_open()
