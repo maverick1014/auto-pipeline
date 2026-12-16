@@ -363,13 +363,48 @@ def machine_limits():
     """machine-health rule 2: "CPU idle 2% (< 20%)" and/or "swap 95% used (> 90%)", or "" (within, or not readable)."""
     try:
         import agent_health
-        return agent_health.limits_line()
+        return agent_health.room_limits_line()
     except Exception:
         return ""
 
 
-def room(need, reserve_as=None):
-    """(ok, line). need is MB (0 for unknown). With reserve_as = an entry, it is stored in the same locked step,
+def max_sessions():
+    """The Max Claude sessions setting; 0 or unset = by RAM: 4 when the machine has 8 GB or less, else 8."""
+    got = number("max_sessions", 0)
+    if got > 0:
+        return got
+    total = total_mb()
+    return 4 if 0 < total <= 8192 + 256 else 8
+
+
+def claude_processes():
+    """Live `claude` CLI processes on this machine. Seam AGENT_FAKE_SESSIONS; a fake RAM reads 0 (unknown)."""
+    fake = os.environ.get("AGENT_FAKE_SESSIONS", "")
+    if fake:
+        try:
+            return int(float(fake))
+        except ValueError:
+            return 0
+    if os.environ.get("AGENT_FAKE_RAM") or os.environ.get("AGENT_FAKE_RAM_FILE"):
+        return 0
+    try:
+        out = subprocess.run(["ps", "-Ao", "comm="], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0
+    return sum(1 for line in out.splitlines() if os.path.basename(line.strip()) == "claude")
+
+
+def session_line(others):
+    """"ROOM: no: <n> Claude sessions running (cap <m>)" or "". n = the larger of the live claude processes and the
+    pane reservations of the room list (a pane being created has no process yet)."""
+    panes = sum(1 for j in others if j.get("kind") == "pane")
+    n, cap = max(claude_processes(), panes), max_sessions()
+    return "ROOM: no: %d Claude sessions running (cap %d)" % (n, cap) if n >= cap else ""
+
+
+def room(need, reserve_as=None, session=False):
+    """(ok, line). need is MB (0 for unknown). session (or a pane reservation): also the Claude session cap. With reserve_as = an entry, it is stored in the same locked step,
     so two agents never count the same free memory. Fails closed when RAM or the total cannot be read."""
     with locked():
         jobs, _ = load_jobs()
@@ -391,6 +426,10 @@ def room(need, reserve_as=None):
         busy = machine_limits()
         if busy:
             return False, "ROOM: no: " + busy
+        if session or (reserve_as and reserve_as.get("kind") == "pane"):
+            line = session_line(others)
+            if line:
+                return False, line
         if reserve_as:
             try:
                 save_jobs(others + [reserve_as])
@@ -467,7 +506,7 @@ def room_main(argv, cwd):
     if cmd in ("health", "sweep"):
         import agent_health
         return agent_health.main(argv)
-    if cmd == "check" and len(argv) == 2:
+    if cmd == "check" and len(argv) in (2, 3) and (len(argv) == 2 or argv[2] == "--session"):
         if argv[1] == "unknown":
             need = 0
         else:
@@ -476,7 +515,7 @@ def room_main(argv, cwd):
             except ValueError:
                 sys.stderr.write("agent-room.sh check <mb>|unknown\n")
                 return 2
-        ok, line = room(need)
+        ok, line = room(need, session=len(argv) == 3)
         print(line)
         return 0 if ok else 1
     if cmd == "reserve" and len(argv) >= 4:
@@ -902,6 +941,21 @@ def testrun(argv):
     finally:
         drop_reservation(me)
         drop_tsc_lock()
+        stop_daemons(top)
+
+
+def stop_daemons(folder):
+    """After a run (swap-relief): stop this repo's idle build daemons, unless another test or build run of this
+    repo is still live (it may be using them). Never fails the run."""
+    try:
+        mine = repo_name()
+        if any(j.get("kind", "test") in ("test", "build") and j.get("repo") == mine for j in live_jobs()):
+            return
+        import agent_daemons
+        agent_daemons.stop_idle(folder, out=print)
+        sys.stdout.flush()
+    except Exception:
+        pass
 
 
 # ------------------------------------------------------------------ nightly status (C6)

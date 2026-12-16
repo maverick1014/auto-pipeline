@@ -27,6 +27,7 @@ import zlib
 
 CPU_MIN_IDLE = 20     # rule 2: refuse under this CPU idle percent
 SWAP_MAX = 90         # rule 2: refuse over this swap used percent
+SWAP_ROOM_MAX = 70    # swap-relief: a new agent, pane or heavy run is refused over this swap used percent
 SWEEP_HOURS = 3       # rule 3
 # This repo's own temp kinds: (name prefix, owner). Everything else in TMPDIR is "other" and never touched.
 KINDS = (("check-blocks-demo.", "this repo (tests/test_check_blocks_demo.py)"),
@@ -153,6 +154,41 @@ def limits_line(cpu=None, swap=None):
         why.append("CPU idle %d%% (< %d%%)" % (cpu, CPU_MIN_IDLE))
     if swap is not None and swap > SWAP_MAX:
         why.append("swap %d%% used (> %d%%)" % (swap, SWAP_MAX))
+    return "; ".join(why)
+
+
+def pressure_level():
+    """macOS memory pressure: "normal", "warn", "critical", or None (unknown; Linux has none, a fake RAM reads none).
+    Seam: AGENT_FAKE_PRESSURE."""
+    fake = os.environ.get("AGENT_FAKE_PRESSURE", "").strip().lower()
+    if fake:
+        return fake if fake in ("normal", "warn", "critical") else None
+    if faked_ram() or sys.platform != "darwin":
+        return None
+    level = sh(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], 10).strip()
+    if level:
+        return {"1": "normal", "2": "warn", "4": "critical"}.get(level)
+    m = re.search(r"\b(normal|warn|critical)\b", sh(["memory_pressure", "-Q"], 10).lower())
+    return m.group(1) if m else None
+
+
+def room_limits_line(cpu=None, swap=None, pressure=None):
+    """The refusal text of `agent-room.sh check`: rule 2 plus swap-relief ("swap 84% of 9.2 GB (> 70%)", "memory
+    pressure warn"), or "". Swap over SWAP_MAX keeps its old wording. Unknown readings never refuse."""
+    cpu = cpu_idle() if cpu is None else cpu
+    s = swap_mb()
+    pct = None if s is None else swap_pct()
+    swap = pct if swap is None else swap
+    why = []
+    if cpu is not None and cpu < CPU_MIN_IDLE:
+        why.append("CPU idle %d%% (< %d%%)" % (cpu, CPU_MIN_IDLE))
+    if swap is not None and swap > SWAP_MAX:
+        why.append("swap %d%% used (> %d%%)" % (swap, SWAP_MAX))
+    elif swap is not None and swap > SWAP_ROOM_MAX:
+        why.append("swap %d%% of %.1f GB (> %d%%)" % (swap, (s[1] if s else 0) / 1024.0, SWAP_ROOM_MAX))
+    pressure = pressure_level() if pressure is None else pressure
+    if pressure in ("warn", "critical"):
+        why.append("memory pressure " + pressure)
     return "; ".join(why)
 
 

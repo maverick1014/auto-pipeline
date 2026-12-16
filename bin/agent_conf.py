@@ -70,6 +70,8 @@ SETTINGS = [
        options=HELPER_PICKS),
     _s("max_usage_percent", "Load: Max memory %", "number", 80,
        "How much RAM or CPU may be used before agents wait. Whole number, 1 to 100.", min=1, max=100),
+    _s("max_sessions", "Load: Max Claude sessions", "number", 0,
+       "Most Claude sessions (panes and agents) on this machine; a launch beyond it waits. 0 = by RAM: 4 at 8 GB or less, else 8. Whole number, 0 to 64.", min=0, max=64),
     _s("permission_mode", "Permissions: Permission mode", "string", "bypassPermissions",
        "How much an agent may do without asking. bypassPermissions asks nothing; auto lets the model judge.",
        options=PERMISSION_MODES),

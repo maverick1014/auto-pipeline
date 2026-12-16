@@ -15,7 +15,7 @@
 #                                        argument (S4) to bring load back under cap
 #   ./agent-resources.sh stop-leftovers  run directly: stops only the pipeline's own
 #                                        leftovers (finished test watches, orphan
-#                                        watches), prints "stopped ..." lines, no
+#                                        watches, idle build daemons of this repo), prints "stopped ..." lines, no
 #                                        human table, no RESOURCES line, no RAM/CPU read
 #
 # relief stops only what the pipeline owns: test-run watches
@@ -308,6 +308,8 @@ do_relief() {
 # The pipeline's own leftovers only: no human table, no RESOURCES line, no
 # RAM/CPU reading.
 do_stop_leftovers() {
+  # idle build daemons of this repo and its worktrees (swap-relief): one "stopped <name> pid <n> (idle, from <path>)" line each
+  python3 "$(dirname "${BASH_SOURCE[0]}")/agent_daemons.py" stop "${AGENT_RELIEF_REPO:-$PWD}" 2>/dev/null </dev/null || true
   # One pgrep for both passes: the test watches are a part of every watch, so no watch at all means
   # no test watch either (the usual case: the second pgrep is not started).
   _RELIEF_ALL_WATCHES=$(pgrep -f 'agent[-_]watch\.(sh|py) --all' 2>/dev/null || true)
