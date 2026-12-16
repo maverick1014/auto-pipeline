@@ -23,8 +23,8 @@ It is the same idea as the `develop` branch of git-flow, but one per person.
 ## Worked example
 
 1. The task `claims-race-fix` is built on its own branch and worktree.
-2. It is merged into `ap-main-maverick`. Its branch is deleted.
-3. When the batch is done, one full run on `ap-main-maverick` is green.
+2. It is merged into `ap-main-<name>`. Its branch is deleted.
+3. When the batch is done, one full run on `ap-main-<name>` is green.
 4. The owner says ok. The working branch is published to `main`.
 
 One ok covers what his words mean: the same task's retries, bug fixes found while verifying, the version bump and the release. A batch he names is covered as a whole. In the plugin repo `agent-promote.sh --task` bumps the patch version itself, so merge and release happen in one call.
@@ -41,7 +41,7 @@ That is how 0.50.0 went out on 2026-11-30.
 
 | Question | Answer |
 |---|---|
-| Name | `ap-main-` + the git `user.name` in lower case, every run of other characters becomes one `-`. `Maverick` gives `ap-main-maverick`; `Bryant Gan` gives `ap-main-bryant-gan`. |
+| Name | `ap-main-` + the git `user.name` in lower case, every run of other characters becomes one `-`. `Jane` gives `ap-main-jane`; `Jane Lee` gives `ap-main-jane-lee`. |
 | No `user.name` | The login name; if that is empty too, `user`. |
 | Made by | `/auto-pipeline:init`, and checked at every main manager start. |
 | Where it comes from | If origin already has it, the clone tracks it. Otherwise it is made from the production branch and pushed to origin. |

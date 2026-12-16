@@ -52,6 +52,13 @@ Cloud sessions (claude.ai/code): the agent handles them with cloud-pack. Nothing
 | `/auto-pipeline:city` | Start the agent city visualiser and print its URL. |
 | `/auto-pipeline:design-plan` | Plan or rethink a design from the real flow: numbered questions, each with options and a recommendation, never framed on your own idea. |
 | `/auto-pipeline:flow-diagram` | Draw a flow diagram of the agents in the approved style (role tags on top, one diagram, nothing below). |
+| `/auto-pipeline:assign-ceo` | Typed by you only. Makes this session the CEO of the machine: every attested message it sends counts as your words in every repo. |
+| `/auto-pipeline:unassign-ceo` | Typed by you only. Removes the CEO. |
+| `/auto-pipeline:build-rules` | Typed by you only, never on a timer. Set up or audit a repo's rule docs (CLAUDE.md, ARCHITECTURE.md, ADRs) and check that agents read them. |
+| `/auto-pipeline:design-slots` | Choose which of the repo's own agents fills each design slot (brief, examples, mock, domain, architect). |
+| `/auto-pipeline:cloud-pack` | Lay the pipeline into a repo as committed files, so cloud sessions (claude.ai/code) get it too. |
+| `/auto-pipeline:release-playstore` | Build a signed Android bundle and upload it to Google Play Console. Asks for your word at each store step. |
+| `/auto-pipeline:release-appstore` | Build an iOS archive and deliver it to App Store Connect, up to submit. Asks for your word at each store step. |
 
 You can also just type a keyword instead of the command (case does not matter):
 

@@ -8,10 +8,10 @@ Scripts, not agents (cost no tokens):
   bin/agent-start.sh   RAM/CPU guard, prints the rules, 38-question quiz gate, main-manager lock
   bin/agent-nightly.sh  the nightly run of all tests: gates nothing, records selection misses, --release-ok, --rerun (test-and-docs-only fix after a red run); --release-ok also accepts clean merges of production since the green run
   bin/agent-test-run.sh  every test run: reserves its measured memory, a monitor watches it (S3, S5)
-  bin/agent-room.sh  the memory gate: check, reserve, release, list, relief, measure-pane
+  bin/agent-room.sh  the memory gate: check, reserve, release, list, relief (stops test and build runs), measure-pane, reserve-pane, release-pane, health, sweep
   bin/agent-level.sh   the blocks a diff triggers (R8): agent-level.sh check --base <ref>
   bin/agent_blocks.py  the one table of blocks and triggers (R8)
-  bin/agent-owner-order.sh  relayed owner orders between repo managers: `line` prints the OWNER ORDER header (sender), `verify` checks the words are a typed owner prompt in the sender's transcript (receiver)
+  bin/agent-owner-order.sh  relayed owner orders between repo managers: `line` prints the OWNER ORDER header (sender), `verify` checks the words are a typed owner prompt in the sender's transcript, or a registered CEO's attested message; also `--relayed-by-leader <transcript file>` (receiver)
   bin/agent-file.sh    the only writer of agent_*.txt
   bin/agent_estimate.py  the time estimator: learns work minutes from the finished tasks, backtests against the rubric; prints a p50 and a p85
   bin/agent-settings.sh  show the settings (/plugin -> Configure changes them)
@@ -35,19 +35,18 @@ Scripts, not agents (cost no tokens):
   bin/agent-questions-page.html  the page template (one page grouped by task, lettered options, answer bar)
   bin/agent-name.sh       SessionStart + UserPromptSubmit hook: names the session by role (W6; a human-direct one is `<repo> Helper - <Task Name>`), also the Orca tab
   bin/agent-session-end.sh  SessionEnd hook: a session leaves nothing behind (its git-dir markers, a Helper's line and files; agent-file.sh session-end)
-  bin/agent-guard.sh     hook: records every Agent launch and orca pane on the board, refuses a manager's launch that names no open todo task when the Todo before agent setting is on; off records only
-  bin/agent-promote.sh   the working branch to production, only on the owner's verified words (--owner-quote), `--task` for a direct merge, `--sync` for production into the working branch
+  bin/agent-guard.sh     hook: records every Agent launch and orca pane on the board, refuses a manager's launch that names no open todo task when the Todo before agent setting is on; off records only. Also blocks agent writes to transcripts, the plugin cache, a pack's bin and the CEO registry, agent-typed CEO commands, and a CEO subagent's SendMessage
+  bin/agent-ceo.sh       the CEO registry: `hook` (UserPromptSubmit: assign / unassign on the owner's typed command), `pretool` (the fallback claim, runs on `agent-ceo.sh show`), `show`; writes `~/.auto-pipeline/ceo.json`, `ceo.log` and `ceo.used`
+  bin/agent-promote.sh   the working branch to production, only on the owner's verified words (--owner-quote), `--task` for a direct merge (in the plugin repo it bumps the patch version when the branch is not above the release branch), `--sync` for production into the working branch
   bin/agent-runtime.sh   which runtime this agent is in (orca, plain, cloud) and the browser; the one place that knows
-  bin/agent-resources.sh  RAM and CPU readers, sourced by other scripts
+  bin/agent-resources.sh  RAM and CPU readers, sourced by other scripts; bin/agent-roots.sh: the two roots every script needs (project and plugin), sourced
   bin/agent-autoclear.sh  the waiter behind the auto /clear: save prompt, /clear, /goal, only after the human has been quiet (S8)
-  bin/agent-release.sh   builds, checks and pushes the `release` branch, one commit per version
+  bin/agent-release.sh   builds, checks and pushes the `release` branch, one commit per version; `--bump` only for a minor or major version (a patch bump is promote's)
   bin/agent-statusline.sh  the Claude Code status line: one line per running task
-  bin/agent-roots.sh     the two roots every script needs (project and plugin), sourced
   bin/store-play-release.sh  the release-playstore script: an AAB to a Play track through Chrome and `orca computer`; reads the store_* repo facts; --dry-run, PLAY_PUBLISH=0, PLAY_RESUME=1
   bin/store-ios-upload.sh    the release-appstore script: an IPA into Transporter and DELIVER; reads the store_* repo facts; --dry-run, IOS_DELIVER=0; bin/store-release-history.py keeps the repo release history file (store_release_history): record, gate, never; never commits
   bin/store-check-16kb.py    Play's 16 KB page-size gate on an AAB or APK: names every 64-bit .so below 16384
-  bin/agent-version.sh   UserPromptSubmit hook + check: a session running an older plugin than installed gets one STALE PLUGIN line; the start text names old scopes; an old version never retrains
-  bin/agent-reload.sh    a session types /reload-plugins into its own Orca pane at its next idle point (waiter; the STALE PLUGIN hook starts it)
+  bin/agent-version.sh   UserPromptSubmit hook + check: a session running an older plugin than installed gets one STALE PLUGIN line; the start text names old scopes; an old version never retrains; bin/agent-reload.sh: the waiter that types /reload-plugins into its own Orca pane at its next idle point
 ```
 
 ```
@@ -63,6 +62,7 @@ bin/agent-file.sh retrain           # learn the estimate again from the finished
 bin/agent-file.sh next              # the queued tasks that can start now, then the board warnings
 bin/agent-file.sh checks gate <task> --dir <path>  # the merge gate
 bin/agent-nightly.sh --status | --misses | --release-ok | --rerun   # the nightly run of all tests: its state, the selection misses, the release check, the test-only re-run after a red run, clean merges of production need no run; repo fact `sync_union` (files where a sync conflict keeps both sides)
+bin/agent-file.sh ceo board|questions [--json]  # the CEO's read only view of every repo of the `ceo_repos=` fact (agent_repo.conf, comma list of absolute paths): board table, owner questions
 bin/agent-file.sh board             # the todo board: open tasks, waits on the owner, owner to-dos, parked questions
 bin/agent-file.sh questions         # the question list: every question pending on the owner (--self, --json, --page <file>, --url <url>, answer <id> "<answer>")
 bin/agent-city.sh install-shim      # one time: puts the agent-city command in ~/.local/bin; nothing installs it by itself, the init skill offers it

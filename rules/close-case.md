@@ -2,7 +2,7 @@
 Read when: the human or the main manager says close case, or a CLOSE CASE report arrives. The skill /auto-pipeline:close-case carries this out; where the two differ, this file wins.
 
 W13. Close case
-- Trigger: the human or the main manager runs the skill `/auto-pipeline:close-case`; a task manager's brief holds the rule too
+- Trigger: the human or the main manager runs the skill `/auto-pipeline:close-case`; a task manager's brief holds the rule too. A close case ends a batch's yes (R8)
 - Subagents never get this rule; only a task manager, a human-direct session or a main manager does
 - Task manager or human-direct: start nothing new; workers finish their slice or stop; save agent_state.txt; commit + push (WIP if unfinished). Never lose work
 - Report to the upper level: a task manager writes it into its agent_state.txt (`agent-file.sh state block`), the watch wakes the main manager; a human-direct session sends it with SendMessage (decided by the main manager 2026-11-26; the owner can veto); another machine → print it in its own terminal and say so (W10)

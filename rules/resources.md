@@ -8,20 +8,23 @@ W7 (placement)
 - A deputy or worker on the laptop runs its tests and type checks with `agent-test-run.sh --remote-ok`: they go to the "Full run machine" when it has room, the agent stays on the laptop; no machine, no room or a failed send runs it here with one `runs here: <why>` line. Never remote: browser E2E, repos in the Configure list "Tests: never send these repos to another machine", `--local-only`, `test_run_remote=off`, `AGENT_TEST_RUN_REMOTE=0` (requirements/tests-to-pc2.md)
 
 S3. Resource guard
-- A run (a test command, a build, a new agent pane) starts when memory in use now + the memory this run is known to need <= the "Load: Max memory %" limit (default 80): `agent-room.sh check`
+- A run (a test command, a build, a new agent pane) starts when need <= the limit: need = memory in use now + memory reserved by other runs + this run's own need; limit = the "Load: Max memory %" setting (default 80): `agent-room.sh check`
+- `agent-room.sh check` also refuses while the machine is over its health limits: CPU idle < 20% or swap > 90% used (`ROOM: no: ...`)
 - Known to need = the measured peak MB; a Claude pane counts too (about 300-550 MB; 550 MB while never measured)
 - A run that was never measured is not held back: it starts at once with a monitor on its memory; the monitor runs for every test or build run, measured or not
 - Over the limit the monitor stops the newest, unmeasured one first, records its peak MB, and the run is tried again when there is room. Only test and build runs are stopped
-- CPU: a parallel test runner uses as many processes as keep CPU under the same limit (`{workers}`); memory is the hard gate, CPU the soft one. Long but light runs just go
+- CPU: a parallel test runner uses as many processes as keep CPU under the same limit (`{workers}`). Long but light runs just go
+- `agent-room.sh health`: read only, memory, swap, CPU idle, the 5 biggest processes, TMPDIR files by kind and owner. `agent-room.sh sweep [--apply] [--hours N]`: this repo's own temp kinds older than 3 h (N) and not in use; without `--apply` it only lists (requirements/machine-health.md)
+- The watch looks every 5 min (AGENT_HEALTH_EVERY_S) and prints one `WATCH HEALTH <machine>:` line when a connected machine is over the health limits
 
 S4. Usage cap
-- Over the limit: start nothing new; close done and idle panes first; stop test runs before anything else (`agent-room.sh relief`)
+- Over the limit: start nothing new; close done and idle panes first; stop test runs before anything else (`agent-room.sh relief`: test and build runs, newest unmeasured first, never a pane)
 - A working agent is left alone: never stop a working agent, tell the main manager instead, one line: which machine, how much over, what it did
-- relief stops only what the pipeline owns: `agent-watch.sh --all` processes left by tests, watches of repos with no live main manager
+- `agent-resources.sh relief` is another command: it stops watches only, what the pipeline owns: `agent-watch.sh --all` processes left by tests, watches of repos with no live main manager
 - The sweep (W8) runs `agent-resources.sh stop-leftovers`: this repo's orphan watch and finished test watches only, no table
 - A task manager over cap parks: commit, write state, set idle; the main manager closes its pane; resume brings it back
 - The human's apps, other repos' sessions, Gradle or node runners: never killed by an agent. One table to the human: process · MB · CPU · what · suggestion
-- Setting "Load: Max memory %" = 80
+- Setting "Load: Max memory %": default 80 (the S3 limit)
 
 S6. No count caps
 - No count caps: no fixed count of agents, task managers or subagents per machine; a new agent pane is admitted by the same rule as any job (S3)
