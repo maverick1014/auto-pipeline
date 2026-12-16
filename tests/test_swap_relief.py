@@ -215,24 +215,24 @@ class TestRoomCheck(tr.RoomCase):
         self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_the_cap_is_reached_gives_no(self):
-        r = self.room("reserve-pane", "--pending", "k1", "300", AGENT_FAKE_SESSIONS="4")
+        r = self.room("reserve-pane", "--pending", "k1", "300", total="8192", AGENT_FAKE_SESSIONS="4")
         self.assertEqual((r.returncode, r.stdout.strip()), (1, "ROOM: no: 4 Claude sessions running (cap 4)"))
         self.assertEqual(self.jobs(), [])
 
     def test_below_the_cap_gives_ok(self):
-        r = self.room("reserve-pane", "--pending", "k1", "300", AGENT_FAKE_SESSIONS="3")
+        r = self.room("reserve-pane", "--pending", "k1", "300", total="8192", AGENT_FAKE_SESSIONS="3")
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(len(self.jobs()), 1)
 
     def test_check_with_session_flag_counts_the_cap_and_plain_check_does_not(self):
-        r = self.room("check", "100", "--session", AGENT_FAKE_SESSIONS="5")
+        r = self.room("check", "100", "--session", total="8192", AGENT_FAKE_SESSIONS="5")
         self.assertEqual((r.returncode, r.stdout.strip()), (1, "ROOM: no: 5 Claude sessions running (cap 4)"))
-        self.assertEqual(self.room("check", "100", AGENT_FAKE_SESSIONS="5").returncode, 0)
+        self.assertEqual(self.room("check", "100", total="8192", AGENT_FAKE_SESSIONS="5").returncode, 0)
 
     def test_pane_reservations_count_as_sessions(self):
         for i in range(4):
-            self.assertEqual(self.room("reserve-pane", "h%d" % i, "300").returncode, 0)
-        r = self.room("reserve-pane", "--pending", "k9", "300")
+            self.assertEqual(self.room("reserve-pane", "h%d" % i, "300", total="8192").returncode, 0)
+        r = self.room("reserve-pane", "--pending", "k9", "300", total="8192")
         self.assertEqual((r.returncode, r.stdout.strip()), (1, "ROOM: no: 4 Claude sessions running (cap 4)"))
 
     def test_a_bigger_machine_has_the_cap_8(self):
