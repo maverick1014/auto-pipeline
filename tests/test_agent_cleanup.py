@@ -1755,22 +1755,20 @@ class TestSquashMerged(CleanupCase):
         out = self.ok("--apply")
         self.assertTrue(self.has_origin(branch), out)
 
-    def test_a_tree_equal_to_a_main_commit_is_removed_without_gh(self):
+    def test_a_tree_equal_to_a_main_commit_is_removed_without_a_pr(self):
         # the squash commit is main~1: its tree is the branch tree, with main moved on after it
-        branch, tip = self.squashed()
-        os.environ["AGENT_CLEANUP_GH"] = os.path.join(self.repo.base, "no-such-gh")
+        branch, tip = self.squashed()    # gh answers: no PR at all
         out = self.ok("--apply")
         self.assertFalse(self.has_origin(branch), out)
         self.assertIn("tree equals a main commit", out)
 
-    def test_a_different_tree_without_gh_stays(self):
+    def test_a_different_tree_and_no_pr_stays(self):
         branch, tip = self.squashed()
         d = self.repo.dir
         git(d, "checkout", "-q", branch)
         self.commit_in(d, "extra.txt")
         git(d, "push", "-q", "origin", branch)
         git(d, "checkout", "-q", "main")
-        os.environ["AGENT_CLEANUP_GH"] = os.path.join(self.repo.base, "no-such-gh")
         out = self.ok("--apply")
         self.assertTrue(self.has_origin(branch), out)
 
