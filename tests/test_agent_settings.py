@@ -311,6 +311,19 @@ class TestAllowBlock(ScriptCase):
                 out[path] = os.stat(path).st_mtime_ns
         return out
 
+    def test_rules_are_absolute_from_the_config_dir_never_start_with_a_star(self):
+        cfg = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, cfg, True)
+        res = self.repo.run("agent-settings.sh", "allow-block", env={"CLAUDE_CONFIG_DIR": cfg})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        rules = json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])["permissions"]["allow"]
+        self.assertIn("Bash(%s/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)" % cfg, rules)
+        self.assertIn("Bash(%s/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-release.sh *)" % cfg, rules)
+        home = os.path.expanduser("~")
+        self.assertIn("Bash(%s/.claude/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)" % home, rules)
+        for r in rules:
+            self.assertFalse(r.startswith("Bash(*"), r)
+
     def test_block_holds_the_publish_merge_and_push_lines_and_writes_nothing(self):
         before = self.snapshot()
         res = self.repo.run("agent-settings.sh", "allow-block")
@@ -320,6 +333,7 @@ class TestAllowBlock(ScriptCase):
                      "/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-release.sh *)"):
             self.assertIn(line, res.stdout)
         self.assertIn("git push origin ", res.stdout)
+        self.assertIn("settings.local.json", res.stdout)
         self.assertIn("never writes", res.stdout)
         json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])
         self.assertEqual(self.snapshot(), before)

@@ -15,3 +15,4 @@ The CEO
 - Limit of a relayed yes: the plugin takes the CEO's attested message as the owner's words, but Claude Code does not count a peer message as the user's approval, and its auto-mode classifier judges a risky command from that session's own chat
 - So a merge, a push or a production write in a repo with no allow rule for that command needs the owner's own typing in that repo's chat; the CEO tells him first, with the exact short line to type (e.g. "type `ok merge #498` in <repo>")
 - The fix is the owner's allow rules: `agent-settings.sh allow-block` prints them; the plugin never writes them
+- Known limit: a `*` in an allow rule can also match a longer command; keep allow rules per repo and as narrow as the step needs

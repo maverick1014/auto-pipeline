@@ -41,20 +41,30 @@ allow_block() {
   local dir="${1:-.}" prod
   prod=$(py -c 'import sys, agent_conf as a; print(a.production_branch(sys.argv[1]))' "$dir" 2>/dev/null) || prod=""
   [ -n "$prod" ] || prod="<your production branch>"
+  local cd1="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" cd2="${HOME:-}/.claude" sep="" d
+  local rules='      "Bash(bin/agent-promote.sh *)",
+      "Bash(bin/agent-release.sh *)",'
+  for d in "$cd1" "$cd2"; do
+    [ "$d" = "$cd2" ] && [ "$d" = "$cd1" ] && [ -n "$sep" ] && continue
+    [ -n "$d" ] && [ "$d" != "/.claude" ] || continue
+    rules="$rules
+      \"Bash($d/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)\",
+      \"Bash($d/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-release.sh *)\","
+    sep=1
+    [ "$cd1" = "$cd2" ] && break
+  done
   cat <<BLOCK
 {
   "permissions": {
     "allow": [
-      "Bash(bin/agent-promote.sh *)",
-      "Bash(*/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)",
-      "Bash(bin/agent-release.sh *)",
-      "Bash(*/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-release.sh *)",
+$rules
       "Bash(gh pr merge *)"
     ]
   }
 }
 BLOCK
   echo "Optional, a production push: \"Bash(git push origin $prod)\"."
+  echo "Warning: \"gh pr merge *\" allows any PR in that repo, including --admin (skips branch protection) and -R <other repo>; put it in that repo's .claude/settings.local.json only, never in user settings."
   echo "Add these to this repo's .claude/settings.json (or your user settings) yourself; the plugin never writes permission settings. Without them, a merge, a push or a production write ordered by the CEO needs your own typing in that repo's chat."
 }
 
