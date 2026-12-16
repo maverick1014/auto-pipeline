@@ -201,6 +201,43 @@ def release(cwd):
     return 0
 
 
+VERSION_FILE = ".claude-plugin/plugin.json"
+VERSION_KEY = re.compile(r'("version"\s*:\s*")([0-9]+\.[0-9]+\.[0-9]+)(")')
+
+
+def version_at(root, ref):
+    """The plugin.json version at a ref as a tuple of ints, else None."""
+    rc, text, _ = run(root, "show", "%s:%s" % (ref, VERSION_FILE))
+    m = VERSION_KEY.search(text) if rc == 0 else None
+    return tuple(int(x) for x in m.group(2).split(".")) if m else None
+
+
+def bump_version(root, wt):
+    """promote-auto-bump (approval-scope rule 8): in the plugin repo (it has bin/agent-release.sh), when the merged tree's
+    plugin.json version is not above the release branch tip, commit the patch bump in the worktree. True on error."""
+    if not os.path.exists(os.path.join(wt, "bin", "agent-release.sh")):
+        return False
+    path = os.path.join(wt, VERSION_FILE)
+    cur = version_at(wt, "HEAD")
+    if cur is None or not os.path.exists(path):
+        return False
+    tips = [v for v in (version_at(root, r) for r in ("refs/remotes/origin/release", "refs/heads/release")) if v]
+    if not tips or cur > max(tips):
+        return False
+    new = max(tips + [cur])[:2] + (max(tips + [cur])[2] + 1,)
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    text2 = VERSION_KEY.sub(lambda m: m.group(1) + ".".join(map(str, new)) + m.group(3), text, count=1)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text2)
+    rc, _, se = run(wt, "commit", "-q", "-m", "Release %s: version bump only" % ".".join(map(str, new)), "--", VERSION_FILE)
+    if rc != 0:
+        out("refused: the version bump commit failed: %s" % last_line(se))
+        return True
+    out("promote: bumped version %s -> %s" % (".".join(map(str, cur)), ".".join(map(str, new))))
+    return False
+
+
 def remove_worktree(root, wt):
     run(root, "worktree", "remove", "--force", wt)
     if os.path.exists(wt):
@@ -571,6 +608,8 @@ def direct(root, wb, prod, task, branch, results=None):
             run(wt, "merge", "--abort")
             out("refused: origin/%s does not merge into origin/%s without a conflict; merge aborted, nothing pushed"
                 % (branch, prod))
+            return 1
+        if bump_version(root, wt):
             return 1
         sha = run(wt, "rev-parse", "HEAD")[1]
         rc, _, se = run(wt, "push", "origin", "HEAD:refs/heads/" + prod, timeout=300)
