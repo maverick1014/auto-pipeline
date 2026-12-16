@@ -139,8 +139,8 @@ def main_root(repo):
 
 def in_scope(ceo):
     """True when this repo (AGENT_ASK_ROOT, by its main worktree) is in the CEO's scope: the ceo_repos= fact of the CEO
-    repo's agent_repo.conf (a worktree of a listed repo counts as that repo); absent or empty = agent_ceo.py's own
-    fallback (the CEO repo and the list `agent-file.sh repos` prints). An unreadable conf or any doubt: False (the human)."""
+    repo's agent_repo.conf (a worktree of a listed repo counts as that repo); absent or empty = no repo is in scope
+    (routing only; the board view keeps its own fallback). An unreadable conf or any doubt: False (the human)."""
     me = os.environ.get("AGENT_ASK_ROOT", "").strip()
     if not me:
         return False
@@ -151,7 +151,7 @@ def in_scope(ceo):
             with open(conf, "r", encoding="utf-8") as fh:
                 fh.read()
         import agent_ceo
-        listed = [main_root(path) for _name, path, exists in agent_ceo.repo_paths(ceo_main) if exists]
+        listed = [main_root(path) for path in agent_ceo.listed(ceo_main)]
         return main_root(me) in listed
     except Exception:
         return False
@@ -174,7 +174,8 @@ def mark_via(path, nums, sid):
         for i, line in enumerate(lines):
             m = LINE.match(line)
             if m and int(m.group(1)) in nums and m.group(2) == "open":
-                f = [x for x in line.split(" | ") if not x.startswith("via ")]
+                f = line.split(" | ")
+                f = f[:5] + [x for x in f[5:] if not x.startswith("via ")]     # never the question text (field 4)
                 lines[i] = " | ".join(f + ["via %s" % sid])
         write_atomic(path, lines)
 

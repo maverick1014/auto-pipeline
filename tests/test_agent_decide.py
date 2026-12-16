@@ -314,6 +314,7 @@ class ViaCeoMixin:
 
     def register_ceo(self, repo=None, session="ceo1"):
         home = self.repo.fake_home()
+        self.repo.set_repo_conf("ceo_repos", self.repo.dir)      # this repo is in the CEO's scope (the CEO repo's conf)
         os.makedirs(os.path.join(home, ".auto-pipeline"), exist_ok=True)
         pid = os.getpid()
         lstart = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
@@ -437,6 +438,20 @@ class TestViaCeo(ViaCeoMixin, DecideCase):
                 os.environ.pop("AGENT_ASK_ROOT", None)
             else:
                 os.environ["AGENT_ASK_ROOT"] = old
+
+    def test_an_unset_or_empty_ceo_repos_routes_nothing(self):
+        self.assertEqual(self.scoped(None), ["1"])
+        self.assertEqual(len(self.scoped("ceo_repos=\n")), 1)      # same question, still open: no forward line
+
+    def test_a_question_starting_with_via_keeps_its_text_and_rec(self):
+        self.as_repo()
+        self.register_ceo()
+        q = "via DHL or FedEx for the parcel?"
+        out = self.af("ask", q, "--rec", "DHL").stdout.splitlines()
+        self.assertEqual(out[0], "1")
+        self.assertIn("Q1 %s (Recommended: DHL)" % q, out[1])
+        self.assertIn("| %s | rec DHL | via ceo1" % q, open(self.repo.path(".git", "agent_ask.txt")).read())
+        self.assertEqual(self.decide(), [HEAD[self.lang], "(asked via CEO: Q1)"])
 
     def test_an_unreadable_conf_asks_the_human(self):
         self.assertEqual(self.scoped("unreadable"), ["1"])
