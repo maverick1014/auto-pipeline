@@ -18,7 +18,8 @@ Seen (CEO session, 2026-12-16): an open question asked once and gone from the ne
 
 | Case | Expected |
 |---|---|
-| ask A, ask B, answer A, ask C | open: Q1? no; Q2 B, Q3 C (numbers kept, Q1 never reused) |
+| ask A, ask B, answer A, ask C | open: Q1? no; Q2 B, Q3 C (numbers kept while B is open) |
+| ask A, answer A, ask B | open: Q1 B (nothing open: a new set starts at 1; A stays in the store under its own set id) |
 | decide with nothing open | `## 要你决定` then 无 |
 | reply with heading 需要你决定 while Q2 open | flagged: wrong heading |
 | reply lists Q3 only while Q2, Q3 open | flagged: Q2 missing |

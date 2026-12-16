@@ -116,11 +116,11 @@ class TestAskDecide(DecideCase):
         self.ask(QA, "ok")
         self.assertIn("ok", self.decide()[1])
 
-    def test_drop_closes_and_the_number_stays_used(self):
+    def test_drop_closes_and_nothing_open_resets_to_one(self):
         self.ask(QA)
         self.af("drop", "1", "he said forget it")
         self.assertEqual(self.decide()[1], NONE[self.lang])
-        self.assertEqual(self.ask(QB), "2")
+        self.assertEqual(self.ask(QB), "1")
 
     def test_answer_or_drop_of_a_closed_or_missing_question_is_refused(self):
         self.ask(QA)
