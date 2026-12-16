@@ -41,17 +41,23 @@ allow_block() {
   local dir="${1:-.}" prod
   prod=$(py -c 'import sys, agent_conf as a; print(a.production_branch(sys.argv[1]))' "$dir" 2>/dev/null) || prod=""
   [ -n "$prod" ] || prod="<your production branch>"
-  local cd1="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}" cd2="${HOME:-}/.claude" sep="" d
+  # every config dir that holds a plugin cache: CLAUDE_CONFIG_DIR, $HOME/.claude, Orca profile homes
   local rules='      "Bash(bin/agent-promote.sh *)",
-      "Bash(bin/agent-release.sh *)",'
-  for d in "$cd1" "$cd2"; do
-    [ "$d" = "$cd2" ] && [ "$d" = "$cd1" ] && [ -n "$sep" ] && continue
+      "Bash(bin/agent-release.sh *)",' d seen="" cand
+  for cand in "${CLAUDE_CONFIG_DIR:-}" "${HOME:-}/.claude" "${HOME:-}"/Library/Application\ Support/orca/claude-profiles/*/home; do
+    d="$cand"
     [ -n "$d" ] && [ "$d" != "/.claude" ] || continue
+    case "$d" in "${CLAUDE_CONFIG_DIR:-}"|"${HOME:-}/.claude") ;; *) [ -d "$d/plugins/cache/auto-pipeline" ] || continue;; esac
+    case "
+$seen
+" in *"
+$d
+"*) continue;; esac
+    seen="$seen
+$d"
     rules="$rules
       \"Bash($d/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)\",
       \"Bash($d/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-release.sh *)\","
-    sep=1
-    [ "$cd1" = "$cd2" ] && break
   done
   cat <<BLOCK
 {
@@ -65,7 +71,7 @@ $rules
 BLOCK
   echo "Optional, a production push: \"Bash(git push origin $prod)\"."
   echo "Warning: \"gh pr merge *\" allows any PR in that repo, including --admin (skips branch protection) and -R <other repo>; put it in that repo's .claude/settings.local.json only, never in user settings."
-  echo "The auto-mode classifier may still refuse a merge or a production step. autoMode.allow in your user settings is the documented classifier-side exemption; its entries are plain-language rules, not Bash(...) patterns. Neither is proven here (a refusal was seen with a gh pr merge allow rule in place): run a live check in that repo before relying on either."
+  echo "Proven 2026-12-16: a rule matching the script path the agent really calls lets agent-promote.sh and agent-release.sh run in auto mode on a relayed yes; the plugin may be installed in several caches, so every install path found here is printed. Merges (gh pr merge) are not proven: the auto-mode classifier may still refuse one; autoMode.allow in your user settings (plain-language rules, not Bash(...) patterns) is the classifier-side switch. Run a live check in that repo before relying on it."
   echo "Add these to this repo's .claude/settings.local.json yourself (the plugin never writes permission settings). Without them (and until a live check passes), a merge, a push or a production write ordered by the CEO needs your own typing in that repo's chat."
 }
 

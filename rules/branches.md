@@ -47,6 +47,7 @@ R8 (branches, the net, release)
 - A red batch run goes to a new fixer agent, never back to the builder
 - The fixer is a normal task: todo add first, a brief with target, base and both branches, its own PR REVIEW and gate; then `agent-nightly.sh --start` again
 - Production from the working branch: only on the owner's approval (verified words) and only from a green commit: `agent-promote.sh --owner-quote "<his words>" --means "<what you read>"`
+- A CEO-relayed publish: `--relayed-from <CEO repo>`; the script is the whole command, nothing after it (no pipe, `;`, trailing `&&`), or auto mode may refuse it (rules/ceo.md)
 - A repo with a release build runs it right after, so merged to production = published
 - RELEASE RUN: the full suite runs once on the working branch before such a publish (the batch run on that commit counts)
 - Release run failures: `agent-nightly.sh --failures` names, for each failing test, the merge that introduced it (it runs that test across the merges since the last green run)

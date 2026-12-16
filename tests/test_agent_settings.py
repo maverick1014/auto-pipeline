@@ -319,8 +319,23 @@ class TestAllowBlock(ScriptCase):
         rules = json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])["permissions"]["allow"]
         self.assertIn("Bash(%s/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)" % cfg, rules)
         self.assertIn("Bash(%s/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-release.sh *)" % cfg, rules)
-        home = os.path.expanduser("~")
-        self.assertIn("Bash(%s/.claude/plugins/cache/auto-pipeline/auto-pipeline/*/bin/agent-promote.sh *)" % home, rules)
+        for r in rules:
+            self.assertFalse(r.startswith("Bash(*"), r)
+
+    def test_every_plugin_cache_on_the_machine_is_printed(self):
+        home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, home, True)
+        base_dir = os.path.join(home, "Library", "Application Support", "orca", "claude-profiles")
+        prof = os.path.join(base_dir, "p1", "home")
+        empty = os.path.join(base_dir, "p2", "home")
+        os.makedirs(os.path.join(prof, "plugins", "cache", "auto-pipeline"))
+        os.makedirs(empty)
+        res = self.repo.run("agent-settings.sh", "allow-block", env={"HOME": home, "CLAUDE_CONFIG_DIR": ""})
+        rules = json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])["permissions"]["allow"]
+        for base in (home + "/.claude", prof):
+            for script in ("agent-promote.sh", "agent-release.sh"):
+                self.assertIn("Bash(%s/plugins/cache/auto-pipeline/auto-pipeline/*/bin/%s *)" % (base, script), rules)
+        self.assertFalse([r for r in rules if empty in r])
         for r in rules:
             self.assertFalse(r.startswith("Bash(*"), r)
 
@@ -338,6 +353,7 @@ class TestAllowBlock(ScriptCase):
         self.assertIn("live check", res.stdout)
         self.assertIn("plain-language", res.stdout)
         self.assertIn("until a live check passes", res.stdout)
+        self.assertIn("Proven 2026-12-16", res.stdout)
         self.assertIn("never writes", res.stdout)
         json.loads(res.stdout[:res.stdout.index("\n}\n") + 2])
         self.assertEqual(self.snapshot(), before)
