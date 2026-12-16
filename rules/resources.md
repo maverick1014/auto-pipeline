@@ -25,7 +25,7 @@ S4. Usage cap
 - `agent-resources.sh relief` is another command: it stops watches only, what the pipeline owns: `agent-watch.sh --all` processes left by tests, watches of repos with no live main manager
 - The sweep (W8) runs `agent-resources.sh stop-leftovers`: this repo's orphan watch and finished test watches only, no table
 - A task manager over cap parks: commit, write state, set idle; the main manager closes its pane; resume brings it back
-- After every `agent-test-run.sh` run and in the sweep, idle build daemons of this repo and its worktrees (Gradle, Kotlin compile, dart analysis server, `tsc --watch`, jest workers) are stopped: `stopped <name> pid <n> (idle, from <path>)`; one of another folder or under an IDE is kept (`bin/agent_daemons.py`)
+- After every test run and in the sweep, idle build daemons of this repo (Gradle, Kotlin, dart, `tsc --watch`, jest) are stopped, one line each; others and IDE ones stay (`agent_daemons.py`)
 - The human's apps, the IDE, other repos' sessions and runners, other Gradle or node runners: never killed by an agent. One table to the human: process · MB · CPU · what · suggestion
 - Setting "Load: Max memory %": default 80 (the S3 limit)
 
@@ -34,4 +34,4 @@ S6. No count caps
 - A pane in state working or permission is a busy agent; a done or idle pane and the main manager are not counted when the memory rule (S3) adds up panes
 - A finished idle pane (state done): its own repo's main manager closes it once its task is merged, dropped or closed
 - Never one still waiting on a merge, a question or a decision (W8 closes it after the merge). Never another repo's panes
-- Session cap: the "Load: Max Claude sessions" setting (0 = 4 at 8 GB RAM or less, else 8) refuses a pane or job launch when that many Claude sessions run on the machine: `ROOM: no: 4 Claude sessions running (cap 4)`; the launcher queues it
+- Session cap: setting "Load: Max Claude sessions" (0 = 4 at 8 GB RAM or less, else 8): a pane or job launch over it is refused, `ROOM: no: 4 Claude sessions running (cap 4)`
