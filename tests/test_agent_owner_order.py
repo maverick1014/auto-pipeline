@@ -2042,5 +2042,87 @@ class TestOnlyQuestionOne(OwnerOrderCase):
         self.assertReason(r)
 
 
+class TestMultiAnswerNoQuestion(OwnerOrderCase):
+    """owner-order-multi (owner 2026-12-16): "2. ok" of a prompt "1. ok\n2. ok\n3. A" needs no --question: the verifier
+    finds the asked item 2 of the assistant message before the prompt, returns its text and the number as item."""
+
+    I1 = "1. Rename the report column? A. yes B. no"
+    I2 = "2. Publish the export fix to production? A. yes B. wait"
+    I3 = "3. Which colour? A. blue B. red"
+    LIST = "## To decide\n" + I1 + "\n" + I2 + "\n" + I3
+    PROMPT = "1. ok\n2. ok\n3. A"
+
+    def run_it(self, messages, quote="2. ok", prompt=PROMPT, *extra):
+        dt = ago(5)
+        recs = [assistant(m, ago(9 - i)) for i, m in enumerate(messages)]
+        path = self.write(recs + [owner(prompt, dt)])
+        return self.verify(quote, "--with-id", "1", *extra), path, dt
+
+    def test_item_two_is_verified_with_its_text_and_number(self):
+        r, path, dt = self.run_it([self.LIST])
+        self.assertVerified(r, path, dt)
+        lines = self.out_lines(r)
+        self.assertIn("canonical: " + self.I2, lines)
+        self.assertIn("item: 2", lines)
+        self.assertFalse([l for l in lines if l.startswith("question:")])
+
+    def test_each_answer_line_finds_its_own_item(self):
+        for quote, item in (("1. ok", self.I1), ("3. A", self.I3)):
+            r, path, dt = self.run_it([self.LIST], quote)
+            self.assertVerified(r, path, dt)
+            self.assertIn("canonical: " + item, self.out_lines(r))
+
+    def test_a_message_without_item_two_is_refused(self):
+        r, _, _ = self.run_it([self.I1 + "\n" + self.I3])
+        line = self.assertReason(r, "item 2 not found / ambiguous: give --question")
+
+    def test_two_messages_with_item_two_are_ambiguous(self):
+        r, _, _ = self.run_it([self.LIST, "## Again\n" + self.I2])
+        self.assertReason(r, "item 2 not found / ambiguous: give --question")
+
+    def test_an_older_list_with_item_two_is_refused(self):
+        r, _, _ = self.run_it([self.LIST, "## Next\n1. Another thing? A. yes B. no"])
+        self.assertReason(r)
+
+    def test_a_statement_item_two_does_not_count(self):
+        r, _, _ = self.run_it(["1. Rename the column? A. yes B. no\n2. Done: the export fix is in."])
+        self.assertReason(r, "not found / ambiguous")
+
+    def test_a_different_number_for_the_same_item_in_the_prompt_is_refused(self):
+        r, _, _ = self.run_it([self.LIST], "2. ok", "2. ok\n2. wait")
+        self.assertReason(r)
+
+    def test_ok_but_wait_is_refused(self):
+        r, _, _ = self.run_it([self.LIST], "2. ok", "2. ok but wait")
+        self.assertReason(r)
+
+    def test_a_choice_letter_is_verified_as_words_only(self):
+        r, path, dt = self.run_it([self.LIST], "3. A")
+        self.assertVerified(r, path, dt)
+        self.assertIn("item: 3", self.out_lines(r))
+
+    def test_the_question_flag_still_works(self):
+        r, path, dt = self.run_it([self.LIST], "2. ok", self.PROMPT, "--question", "2. Publish the export fix to production?")
+        self.assertVerified(r, path, dt)
+
+    def test_a_lone_one_answers_the_only_item(self):
+        q33 = "33. v4-plus publish the listed batches? (Recommended: ok, publish at once)"
+        dt = ago(5)
+        path = self.write([assistant("## To decide\n" + q33, ago(6)), owner("1. ok", dt)])
+        r = self.verify("1. ok", "--with-id", "1")
+        self.assertVerified(r, path, dt)
+        self.assertIn("item: 33", self.out_lines(r))
+
+    def test_a_lone_one_with_two_items_is_refused(self):
+        dt = ago(5)
+        self.write([assistant("## To decide\n33. Publish? (Recommended: ok)\n34. Drop it? (Recommended: yes)", ago(6)),
+                    owner("1. ok", dt)])
+        self.assertReason(self.verify("1. ok"), "not found / ambiguous")
+
+    def test_a_plain_short_answer_still_needs_a_question(self):
+        self.write([assistant(self.LIST, ago(6)), owner("ok", ago(5))])
+        self.assertRefused(self.verify("ok"), SHORT_NO_QUESTION % (2, 20))
+
+
 if __name__ == "__main__":
     unittest.main()
