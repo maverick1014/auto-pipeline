@@ -815,19 +815,26 @@ def workers():
 
 
 def testrun(argv):
-    key, cmd, flags, i = None, [], set(), 0
+    key, cmd, flags, i, remote_wait = None, [], set(), 0, 20 * 60.0
     while i < len(argv) and argv[i] != "--":
         if argv[i] == "--key" and i + 1 < len(argv):
             key, i = argv[i + 1], i + 2
-        elif argv[i] in ("--remote-ok", "--local-only"):
+        elif argv[i] in ("--remote-ok", "--local-only", "--remote-only"):
             flags.add(argv[i])
             i += 1
+        elif argv[i] == "--remote-wait" and i + 1 < len(argv):
+            try:
+                remote_wait = float(argv[i + 1]) * 60
+            except ValueError:
+                remote_wait = -1
+            i += 2
         else:
             break
     if i < len(argv) and argv[i] == "--":
         cmd = argv[i + 1:]
-    if not key or not cmd:
-        sys.stderr.write("usage: agent-test-run.sh --key <key> [--remote-ok] [--local-only] -- <command...>\n")
+    if not key or not cmd or remote_wait < 0 or ("--remote-only" in flags and "--local-only" in flags):
+        sys.stderr.write("usage: agent-test-run.sh --key <key> [--remote-ok | --remote-only [--remote-wait <min>]] "
+                         "[--local-only] -- <command...>\n")
         return 2
     raw = list(cmd)
     top = git(os.getcwd(), "rev-parse", "--show-toplevel") or os.getcwd()
@@ -859,6 +866,8 @@ def testrun(argv):
     announce = lambda t: (print("TEST RUN %s: %s" % (key, t)), sys.stdout.flush())
     what = ("%s: %s" % (key, " ".join(cmd)))[:120]
     try:
+        if "--remote-only" in flags:
+            return remote_only(top, gitdir, key, raw, flags, announce, remote_wait)
         if "--remote-ok" in flags:
             code = remote_testrun(top, gitdir, key, raw, flags, announce)
             if code is not None:
@@ -2031,29 +2040,64 @@ def remote_abort():
             pass
 
 
+REFUSED, NOROOM = 4, "noroom"           # --remote-only: refused (exit 4); no room yet, ask again
+
+
+def remote_only(root, gitdir, key, argv, flags, announce, wait_s):
+    """--remote-only: the run goes to the connected machine and nowhere else. No room there: ask again (each try waits
+    AGENT_TEST_RUN_REMOTE_WAIT_S on the machine) and say why, one line each AGENT_TEST_RUN_REMOTE_REFRESH_S (60 s);
+    after wait_s (default 20 min) refuse with exit 4. Any other reason to stay here is a refusal too (exit 4)."""
+    refresh = env_seconds("AGENT_TEST_RUN_REMOTE_REFRESH_S", 60)
+    began, last, tries = time.time(), 0.0, 0
+    env = machine_name() or "the connected machine"
+    while True:
+        tries += 1
+        lines = []
+        code = remote_testrun(root, gitdir, key, argv, flags, lines.append)
+        for text in lines:              # the send lines once; the waiting line at most once per refresh
+            if text.startswith("remote-only: waiting"):
+                if time.time() - last >= refresh or tries == 1:
+                    print("TEST RUN %s: %s" % (key, text))
+                    last = time.time()
+            elif tries == 1 or not text.startswith(("sending to", "runs on the machine")):
+                print("TEST RUN %s: %s" % (key, text))
+        sys.stdout.flush()
+        if code != NOROOM:
+            return code
+        left = began + wait_s - time.time()
+        if left <= 0:
+            announce("remote-only: refused: no room on %s after %d min; nothing was run here"
+                     % (env, max(1, int(round(wait_s / 60)))))
+            return REFUSED
+        time.sleep(max(0.05, min(env_seconds("AGENT_NIGHTLY_POLL_S", 5), left)))
+
+
 def remote_testrun(root, gitdir, key, argv, flags, announce):
     """Run ARGV (a deputy's test or type-check command) on the connected machine. None: the run goes on here (one line
     said why, never silent). An int: the command's exit code there, its output printed here, its weight recorded here."""
+    only = "--remote-only" in flags
+
+    def stay(why):
+        """Not remote: the old fallback runs it here (None); --remote-only refuses (REFUSED), it never runs here."""
+        announce(("remote-only: refused: " if only else "runs here: ") + why)
+        return REFUSED if only else None
+
     why = remote_refusal(root, key, argv, flags)
     if why:
-        announce("runs here: " + why)
-        return None
+        return stay(why)
     env = machine_name()
     try:
         commit = temp_commit(root)
     except SecretFile as exc:
-        announce("runs here: %s would be pushed (a secret-looking file; nothing was sent)" % exc)
-        return None
+        return stay("%s would be pushed (a secret-looking file; nothing was sent)" % exc)
     except (RuntimeError, OSError) as exc:
-        announce("runs here: the temp commit could not be made (%s)" % exc)
-        return None
+        return stay("the temp commit could not be made (%s)" % exc)
     safe = re.sub(r"[^A-Za-z0-9_.]", "_", key)[:40]
     ref = "%s%s-%s-%d-%d" % (TEMP_REFS, safe, host_tag(root), os.getpid(), 1)
     announce("sending to %s via temp ref %s (deleted after)" % (env, ref))
     rc, _, err = run_git(root, ["push", "-q", "origin", "%s:%s" % (commit, ref)])
     if rc:
-        announce("runs here: the temp ref push was refused (%s)" % (err or "no reason given"))
-        return None
+        return stay("the temp ref push was refused (%s)" % (err or "no reason given"))
     RUNNING.update(root=root, ref=ref)
     try:
         job = {"key": key, "skip_text": "", "out": int(env_seconds("AGENT_TEST_RUN_OUT_LINES", 150)),
@@ -2071,17 +2115,17 @@ def remote_testrun(root, gitdir, key, argv, flags, announce):
         if res.get("note"):
             announce("note: " + res["note"])
         if state == "nocreate":
-            announce("runs here: no worktree on the machine %s (%s)" % (env, res["failed"][0]))
-            return None
+            return stay("no worktree on the machine %s (%s)" % (env, res["failed"][0]))
         if state == "noroom":
-            announce("runs here: no room on the machine %s" % env)
-            return None
+            reason = str((res.get("failed") or [""])[0]).partition(": ")[2] or "no reason given"
+            if only:
+                announce("remote-only: waiting for room on %s: %s" % (env, reason))
+                return NOROOM
+            return stay("no room on the machine %s (%s)" % (env, reason))
         if state in ("nofetch", "nogate"):
-            announce("runs here: %s (machine %s)" % (res["failed"][0], env))
-            return None
+            return stay("%s (machine %s)" % (res["failed"][0], env))
         if state != "ok" or res.get("exit") is None:
-            announce("runs here: the run on the machine %s failed (%s)" % (env, (res.get("failed") or ["unknown"])[0]))
-            return None
+            return stay("the run on the machine %s failed (%s)" % (env, (res.get("failed") or ["unknown"])[0]))
         kind, _, wpath = str(res.get("wrap") or "").partition(" ")
         if kind == "tree":
             announce("no installed wrapper on the machine %s: gated by the repo's own bin/agent-test-run.sh" % env)

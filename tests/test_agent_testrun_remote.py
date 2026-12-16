@@ -125,6 +125,61 @@ class TestRemoteRun(TR):
         self.assertLocal(r, "no room on the machine " + ENV)
 
 
+NOROOM = 'case "$PWD" in *remote*) echo "ROOM: no: CPU idle 3%% (< 20%%)"; exit 3;; esac; echo ran-local; %s'
+
+
+class TestRemoteOnly(TR):
+    """--remote-only: wait for room on the connected machine, never run here, refuse after --remote-wait minutes."""
+
+    def only(self, cmd, flags=("--remote-only", "--remote-wait", "0.03"), env=None):
+        return self.tr(cmd, flags=flags, env=dict({"AGENT_TEST_RUN_REMOTE_REFRESH_S": "0.5"}, **(env or {})))
+
+    def test_no_room_waits_says_why_then_refuses_and_never_runs_here(self):
+        r = self.only(self.sh(NOROOM % "true"))
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("ran-local", r.stdout)
+        self.assertNotIn("runs here", r.stdout)
+        self.assertIn("remote-only: waiting for room on %s: " % ENV, r.stdout)
+        self.assertIn("CPU idle 3% (< 20%)", r.stdout, "the machine's reason is shown")
+        self.assertRegex(r.stdout, r"remote-only: refused: no room on %s after " % ENV)
+        self.assertGreater(len(self.creates()), 1, "it polled the machine more than once")
+        self.assertEqual(self.refs(), "")
+        self.assertEqual(self.left_over(), [])
+
+    def test_room_after_a_wait_runs_on_the_machine(self):
+        flag = os.path.join(self.repo.base, "room-now")
+        cmd = self.sh('case "$PWD" in *remote*) [ -e %s ] || { touch %s; echo "ROOM: no: x"; exit 3; };; esac; '
+                      'echo where=$PWD' % (flag, flag))
+        r = self.only(cmd, flags=("--remote-only", "--remote-wait", "1"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("where=" + os.path.join(self.repo.orca_dir, "remote", ENV), r.stdout)
+        self.assertEqual(r.stdout.count("remote-only: waiting for room"), 1)
+        self.assertNotIn("runs here", r.stdout)
+
+    def test_with_room_it_runs_remote_at_once(self):
+        r = self.only(self.sh("echo where=$PWD; exit 4"))
+        self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
+        self.assertNotIn("waiting", r.stdout)
+
+    def test_any_other_reason_to_stay_here_is_a_refusal_not_a_local_run(self):
+        r = self.only(self.sh("echo ran-local"), env={"AGENT_TEST_RUN_REMOTE": "0"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("ran-local", r.stdout)
+        self.assertIn("remote-only: refused: AGENT_TEST_RUN_REMOTE=0", r.stdout)
+        self.assertEqual(self.creates(), [])
+
+    def test_local_only_with_remote_only_is_a_usage_error(self):
+        r = self.only(self.sh("echo ran-local"), flags=("--remote-only", "--local-only"))
+        self.assertEqual(r.returncode, 2)
+        self.assertNotIn("ran-local", r.stdout)
+
+    def test_the_old_fallback_says_why_with_the_machine_reason(self):
+        r = self.tr(self.sh(NOROOM % "true"))
+        self.assertIn("ran-local", r.stdout)
+        self.assertIn("runs here: no room on the machine %s" % ENV, r.stdout)
+        self.assertIn("CPU idle 3% (< 20%)", r.stdout)
+
+
 class TestStaysLocal(TR):
     def test_switch_off_in_the_repo(self):
         with open(os.path.join(self.repo.dir, "agent_repo.conf"), "a") as fh:
