@@ -2286,6 +2286,32 @@
    "p85": 84,
    "live_small": 12,
    "live_big": 42
+  },
+  {
+   "date": "2026-12-16",
+   "tasks": 632,
+   "n": 622,
+   "winner": "blend+repo",
+   "work_bias": -0.22,
+   "work_spread": 1.2,
+   "end_bias": 0.07,
+   "end_spread": 1.22,
+   "p85": 84,
+   "live_small": 12,
+   "live_big": 42
+  },
+  {
+   "date": "2026-12-16",
+   "tasks": 633,
+   "n": 623,
+   "winner": "blend+repo",
+   "work_bias": -0.21,
+   "work_spread": 1.21,
+   "end_bias": 0.07,
+   "end_spread": 1.23,
+   "p85": 84,
+   "live_small": 12,
+   "live_big": 42
   }
  ],
  "checked_date": "2026-12-16"
