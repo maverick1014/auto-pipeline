@@ -80,7 +80,9 @@
 #   agent-file.sh owner-todo done <n|text> ["<result>"]       -> close one: OWNER TODO DONE <date time>: .. | result: <result>
 #   agent-file.sh ask "<question>" --rec "<short reply>"      -> files an owner question with a stable plain number n (never reused, never renumbered); prints n (requirements/decide-list.md)
 #   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own number with its recommendation, 无 / none when nothing is open
-#   agent-file.sh answer <n> "<his words>"                    -> closes question n on his answer; drop <n> "<his words>" only on his word to drop it. No agent removes, merges or renumbers an open question
+#   agent-file.sh answer <n> "<his words>" [--via-ceo]        -> with a live CEO the answer comes back through it: --via-ceo stores "answer (via CEO): ..."
+#   (with a live CEO and a caller that is not the CEO: ask also prints "ASK VIA CEO: send to <CEO name>: [<repo>] Q<n> <q> (Recommended: <r>)" for the session to SendMessage; decide prints "(asked via CEO: Q1, Q3)")
+#                                                             -> closes question n on his answer; drop <n> "<his words>" only on his word to drop it. No agent removes, merges or renumbers an open question
 #   agent-file.sh questions [--self] [--json]                 -> every question that waits on the owner (/auto-pipeline:question)
 #   agent-file.sh questions [--self] --page <file>            -> write the answer page, its map, and the "QUESTIONS PAGE:" line
 #   agent-file.sh questions --url <url>                       -> set the published url on the "QUESTIONS PAGE:" line
@@ -1741,12 +1743,18 @@ decide_run() {
         esac
       done
       [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" --rec \"<short reply>\""
-      python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" || exit 1;;
+      AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" || exit 1;;
     decide)
       [ $# -eq 0 ] || refuse "decide: takes nothing after it"
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" decide || exit 1;;
     *)
-      [ $# -eq 2 ] || refuse "$sub: usage: $sub <n> \"<his words>\""
+      if [ "$sub" = answer ] && [ $# -eq 3 ]; then   # answer <n> "<words>" --via-ceo (flag anywhere)
+        local a via="" rest=()
+        for a in "$@"; do if [ "$a" = --via-ceo ]; then via=$a; else rest+=("$a"); fi; done
+        [ -n "$via" ] && [ ${#rest[@]} -eq 2 ] || refuse "answer: usage: answer <n> \"<his words>\" [--via-ceo]"
+        set -- "${rest[@]}" "$via"
+      fi
+      [ $# -eq 2 ] || [ "$sub" = answer -a $# -eq 3 ] || refuse "$sub: usage: $sub <n> \"<his words>\""
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" "$sub" "$@" || exit 1;;
   esac
 }

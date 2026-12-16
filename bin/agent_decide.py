@@ -11,6 +11,10 @@ Store (one file, in the project's git dir, never in git): one line per question,
     Q<n> | answered | <date time> | <question> | rec <reply> | answer: <his words>
     Q<n> | dropped | <date time> | <question> | rec <reply> | dropped: <his words>
 Printed numbers are plain (1. 2. 3.); a reply with "Q3." is still accepted by the hook. The next number is the highest number ever filed + 1, so a number is never reused or renumbered.
+With a live CEO (agent_ceo_registry.live_ceo) and a caller that is not the CEO (its claude pid / session is not the
+registered one): `ask` also prints "ASK VIA CEO: send to <CEO name>: [<repo>] Q<n> <q> (Recommended: <r>)" (the session
+sends it with SendMessage; the plugin cannot), `decide` prints "(asked via CEO: Q1, Q3)" instead of the open questions,
+and `answer <n> <words> --via-ceo` stores "answer (via CEO): <words>". The Stop hook accepts that form.
 A refusal is one line on stderr, exit 1, nothing written.
 """
 import fcntl
@@ -28,6 +32,7 @@ LINE = re.compile(r"^Q(\d+) \| (open|answered|dropped) \| ")
 SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(要你决定|需要你决定|待你决定|to decide)\s*[:：]?\s*$", re.I)
 MD_HEAD = re.compile(r"^\s{0,3}#{1,6}\s")
 ITEM = re.compile(r"^(?:[-*]\s+)?\**Q?(\d+)\s*[.、):：]")
+VIA = re.compile(r"\(asked via CEO:\s*([^)]*)\)", re.I)
 TAIL = 262144
 SEEN_KEEP = 40
 
@@ -89,6 +94,29 @@ def clean(what, text):
     return text
 
 
+def via_ceo():
+    """The live CEO's registry dict when this caller is NOT the CEO (its questions go through the CEO), else None."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_ceo_registry as reg
+        data = reg.live_ceo()
+        if not data:
+            return None
+        sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
+        if sid and sid == data.get("session"):
+            return None
+        pid = reg.session_pid()
+        if pid is not None and pid == data.get("pid"):
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def ceo_name(data):
+    return data.get("name") or ("%s CEO" % (os.path.basename(str(data.get("repo", "")).rstrip("/")) or "the"))
+
+
 def open_rows(path):
     return [r for r in read_store(path) if r["state"] == "open"]
 
@@ -111,12 +139,15 @@ def render(path, lang):
     rows = open_rows(path)
     if not rows:
         out.append(NONE[lang])
+    elif via_ceo():
+        out.append("(asked via CEO: %s)" % ", ".join("Q%d" % r["n"] for r in rows))
+        return "\n".join(out)
     for r in rows:
         out.append("%d. %s (%s: %s)" % (r["n"], r["q"], REC[lang], r["rec"]) if r["rec"] else "%d. %s" % (r["n"], r["q"]))
     return "\n".join(out)
 
 
-def close(path, now, n, words, state, what):
+def close(path, now, n, words, state, what, via=False):
     words = clean(what, words)
     m = re.fullmatch(r"Q?(\d+)", n.strip())
     if not m:
@@ -131,7 +162,7 @@ def close(path, now, n, words, state, what):
                     raise Refuse("%s: %d is already %s" % (what, num, mm.group(2)))
                 f = line.split(" | ")
                 f[1] = state
-                f.append(("answer: " if state == "answered" else "dropped: ") + words)
+                f.append(("answer (via CEO): " if via else "answer: " if state == "answered" else "dropped: ") + words)
                 lines[i] = " | ".join(f)
                 write_atomic(path, lines)
                 return "%d %s" % (num, state)
@@ -219,6 +250,9 @@ def flags(rows, lang, reply):
         m = ITEM.match(line)
         if m:
             shown.setdefault(int(m.group(1)), []).append(norm(line))
+        for v in VIA.finditer(line):       # "(asked via CEO: Q1, Q3)": those open questions went to the CEO
+            for num in re.findall(r"Q?(\d+)", v.group(1)):
+                shown.setdefault(int(num), []).append("askedviaceo")
     by_n = dict((r["n"], r) for r in rows)
     for n in sorted(shown):
         if n not in by_n:
@@ -277,11 +311,16 @@ def main(argv):
     lang = "zh" if lang == "zh" else "en"
     try:
         if cmd == "ask" and len(args) == 2:
-            print(ask(store, now, args[0], args[1]))
+            res = ask(store, now, args[0], args[1])
+            print(res)
+            ceo = via_ceo()
+            if ceo:
+                print("ASK VIA CEO: send to %s: [%s] Q%s %s (Recommended: %s)"
+                      % (ceo_name(ceo), os.environ.get("AGENT_ASK_REPO") or "repo", res.split()[0], args[0].strip(), args[1].strip()))
         elif cmd == "decide" and not args:
             print(render(store, lang))
-        elif cmd == "answer" and len(args) == 2:
-            print(close(store, now, args[0], args[1], "answered", "answer"))
+        elif cmd == "answer" and len(args) in (2, 3) and (len(args) == 2 or args[2] == "--via-ceo"):
+            print(close(store, now, args[0], args[1], "answered", "answer", len(args) == 3))
         elif cmd == "drop" and len(args) == 2:
             print(close(store, now, args[0], args[1], "dropped", "drop"))
         elif cmd == "open" and not args:
@@ -295,7 +334,7 @@ def main(argv):
             if out:
                 print(out)
         else:
-            raise Refuse("usage: ask \"<question>\" --rec \"<reply>\" | decide | answer <n> \"<his words>\" | drop <n> \"<his words>\"")
+            raise Refuse("usage: ask \"<question>\" --rec \"<reply>\" | decide | answer <n> \"<his words>\" [--via-ceo] | drop <n> \"<his words>\"")
     except Refuse as e:
         sys.stderr.write("%s\n" % e)
         return 1

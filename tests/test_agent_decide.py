@@ -27,6 +27,7 @@ class DecideCase(ScriptCase):
     def setUp(self):
         super().setUp()
         self.repo.set_conf("language", self.lang)
+        self.repo.fake_home()       # never the machine's real CEO registry
         self.env = {"AGENT_FAKE_NOW": NOW}
 
     def af(self, *args, ok=True):
@@ -304,6 +305,110 @@ class TestStopHook(HookCase):
 
 
 class TestStopHookZh(TestStopHook):
+    lang = "zh"
+
+
+class ViaCeoMixin:
+    """With a live CEO and a caller that is not the CEO, the owner's questions go through the CEO."""
+
+    def register_ceo(self):
+        home = self.repo.fake_home()
+        os.makedirs(os.path.join(home, ".auto-pipeline"), exist_ok=True)
+        pid = os.getpid()
+        lstart = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                                env=dict(os.environ, LC_ALL="C", LC_TIME="C")).stdout.strip()
+        with open(os.path.join(home, ".auto-pipeline", "ceo.json"), "w") as fh:
+            json.dump({"repo": "/x/niagawan-ceo", "session": "ceo1", "pid": pid, "pid_start": lstart}, fh)
+        return pid
+
+    def as_repo(self):
+        self.env = dict(self.env, CLAUDE_PID="777777")
+
+    def as_ceo(self, pid):
+        self.env = dict(self.env, CLAUDE_PID=str(pid))
+
+
+class TestViaCeo(ViaCeoMixin, DecideCase):
+    def test_live_ceo_ask_prints_the_forward_line_and_keeps_the_number(self):
+        self.as_repo()
+        self.register_ceo()
+        out = self.af("ask", QA, "--rec", "ok").stdout.splitlines()
+        self.assertEqual(out[0], "1")
+        self.assertEqual(out[1], "ASK VIA CEO: send to niagawan-ceo CEO: [%s] Q1 %s (Recommended: ok)"
+                         % (os.path.basename(self.repo.dir), QA))
+        self.assertEqual(self.af("ask", QB, "--rec", "ok").stdout.splitlines()[0], "2")
+        self.assertIn("Q1 | open", open(self.repo.path(".git", "agent_ask.txt")).read())
+
+    def test_a_registered_but_dead_ceo_falls_back_to_the_human(self):
+        self.as_repo()
+        self.register_ceo()
+        path = os.path.join(self.repo.fake_home(), ".auto-pipeline", "ceo.json")
+        with open(path) as fh:
+            data = json.load(fh)
+        data["pid_start"] = "Mon Jan  1 00:00:00 2001"      # the pid is alive but is not the CEO's process any more
+        with open(path, "w") as fh:
+            json.dump(data, fh)
+        self.assertEqual(self.af("ask", QA, "--rec", "ok").stdout.strip(), "1")
+        self.assertIn(QA, "\n".join(self.decide()))
+        self.assertNotIn("asked via CEO", "\n".join(self.decide()))
+        data["pid"] = 999999
+        with open(path, "w") as fh:
+            json.dump(data, fh)
+        self.assertEqual(self.af("ask", QB, "--rec", "ok").stdout.strip(), "2")
+
+    def test_no_ceo_is_today_s_behaviour(self):
+        self.as_repo()
+        self.assertEqual(self.af("ask", QA, "--rec", "ok").stdout.strip(), "1")
+        self.assertEqual(self.decide(), [HEAD[self.lang], "1. %s (%s: ok)" % (QA, "建议" if self.lang == "zh" else "recommended")])
+
+    def test_the_ceo_itself_gets_no_forward_line_and_the_full_list(self):
+        pid = self.register_ceo()
+        self.as_ceo(pid)
+        self.assertEqual(self.af("ask", QA, "--rec", "ok").stdout.strip(), "1")
+        self.assertIn(QA, "\n".join(self.decide()))
+        self.assertNotIn("asked via CEO", "\n".join(self.decide()))
+
+    def test_decide_with_a_ceo_says_asked_via_ceo(self):
+        self.as_repo()
+        self.register_ceo()
+        self.ask(QA)
+        self.ask(QB)
+        self.assertEqual(self.decide(), [HEAD[self.lang], "(asked via CEO: Q1, Q2)"])
+        self.af("answer", "1", "ok")
+        self.af("answer", "2", "ok")
+        self.assertEqual(self.decide(), [HEAD[self.lang], NONE[self.lang]])
+
+    def test_answer_via_ceo_is_recorded(self):
+        self.as_repo()
+        self.register_ceo()
+        self.ask(QA)
+        self.assertEqual(self.af("answer", "1", "yes merge", "--via-ceo").stdout.strip(), "1 answered")
+        self.assertIn("| answer (via CEO): yes merge", open(self.repo.path(".git", "agent_ask.txt")).read())
+        self.assertNotEqual(self.af("answer", "1", "again", "--via-ceo", ok=False).returncode, 0)
+        self.assertNotEqual(self.af("drop", "1", "x", "--via-ceo", ok=False).returncode, 0)
+
+
+class TestViaCeoZh(TestViaCeo):
+    lang = "zh"
+
+
+class TestViaCeoHook(ViaCeoMixin, HookCase):
+    def test_the_stop_hook_accepts_the_asked_via_ceo_form(self):
+        self.register_ceo()
+        self.as_repo()
+        self.ask(QA)
+        self.ask(QB)
+        self.assertEqual(self.stop(self.reply("(asked via CEO: Q1, Q2)")), "")
+
+    def test_the_stop_hook_flags_a_missing_number_in_the_form(self):
+        self.register_ceo()
+        self.as_repo()
+        self.ask(QA)
+        self.ask(QB)
+        self.assertBlocked(self.stop(self.reply("(asked via CEO: Q1)")), "open question 2 is missing")
+
+
+class TestViaCeoHookZh(TestViaCeoHook):
     lang = "zh"
 
 
