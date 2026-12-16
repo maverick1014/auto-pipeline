@@ -2152,13 +2152,16 @@ class TestApprovalReuse(ApprovalCase):
         self.assertEqual(len(rec["claims"]), 3)
 
     def test_scope_publish_with_no_task_names_the_task_in_means(self):
-        import importlib, agent_checks as c
+        import agent_checks as c
         import agent_owner_order as oo
         held = [{"command": "todo add", "task": "t", "means": "publish t", "block": ""}]
         def val(means):
             return {"command": "promote", "task": "-", "means": means, "block": ""}
         self.assertTrue(c._scope_ok(oo.normalise, held, val("publish t to production"), "promote", ""))
         self.assertFalse(c._scope_ok(oo.normalise, held, val("publish tt to production"), "promote", ""))
+        prod = [{"command": "todo add", "task": "production", "means": "publish production", "block": ""}]
+        self.assertFalse(c._scope_ok(oo.normalise, prod, val("publish 0.69.0 to production"), "promote", ""))
+        self.assertTrue(c._scope_ok(oo.normalise, prod, val("publish production and more"), "promote", ""))
         self.assertFalse(c._scope_ok(oo.normalise, [{"command": "model ok", "task": "-", "means": "m", "block": ""}],
                                      {"command": "model ok", "task": "-", "means": "n", "block": ""}, "model ok", ""))
 
@@ -2175,6 +2178,24 @@ class TestApprovalReuse(ApprovalCase):
                 "--owner-quote", self.YES, "--means", "publish batch b68")
         self.ok("todo", "add", "t3", "small", "z", "10", "--batch", "b68")
         self.ok("todo", "target", "t3", "production", "--owner-quote", self.YES, "--means", "publish batch b68")   # the line's batch
+
+    def test_scope_an_earlier_claim_without_a_batch_is_a_plain_refusal(self):
+        self.ok("todo", "target", "t", "production", "--owner-quote", self.YES, "--means", "publish t")
+        r = self.af("todo", "add", "t2", "small", "y", "10", "--batch", "b68", "--target", "production",
+                    "--owner-quote", self.YES, "--means", "publish t")
+        self.refused_reuse(r, "todo target", "t", "publish t")
+        self.assertNotIn("Traceback", r.stderr)
+
+    def test_scope_todo_target_batch_must_match_the_line_or_is_written_to_it(self):
+        self.ok("todo", "add", "t3", "small", "x", "10", "--batch", "b68")
+        r = self.af("todo", "target", "t3", "production", "--batch", "b69", "--owner-quote", self.YES, "--means", "publish t3")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("not the batch of the todo line", r.stderr)
+        self.assertEqual(self.claims(), {})
+        self.ok("todo", "target", "t3", "production", "--batch", "b68", "--owner-quote", self.YES, "--means", "publish t3")
+        self.ok("todo", "add", "t4", "small", "x", "10")
+        self.ok("todo", "target", "t4", "production", "--batch", "b68", "--owner-quote", self.YES, "--means", "publish t4")
+        self.assertIn("batch b68", self.fields("t4"))
 
     def test_scope_a_different_batch_is_refused(self):
         self.ok("todo", "add", "t1", "small", "x", "10", "--batch", "b68", "--target", "production",

@@ -363,12 +363,12 @@ def _scope_ok(norm, held, value, command, batch):
     task = value["task"]
     if task != "-" and any(norm(c.get("task")) == task for c in plain):
         return True                                           # the same task: any command, any means
-    if batch and any(norm(c.get("batch")) == batch for c in plain):
+    if batch and any(norm(c.get("batch") or "") == batch for c in plain):
         return True                                           # the same batch, another task
     if task == "-" and command == "promote":                  # publish names its tasks in --means ("publish <task>...")
-        words = norm(value["means"])
+        words = norm(value["means"])      # the word publish, then the task name as a whole word
         return any(norm(c.get("task")) not in ("", "-") and
-                   re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(norm(c.get("task"))), words) for c in plain)
+                   re.search(r"(?<![\w-])publish\s+%s(?![\w-])" % re.escape(norm(c.get("task"))), words, re.I) for c in plain)
     return False
 
 
@@ -598,13 +598,20 @@ def cmd_todo_target(ctx, a):
         raise Refuse("todo target: production needs --owner-quote \"<the owner's words>\" and --means")
     quote, means, question = approval_values("todo target", opts.get("--owner-quote"), opts.get("--means"),
                                              opts.get("--question"))
+    line_batch = field_of(f, "batch")
+    if opts.get("--batch") and line_batch and opts["--batch"].strip() != line_batch.strip():
+        raise Refuse("todo target: --batch %s is not the batch of the todo line (%s)" % (opts["--batch"], line_batch))
     when = opts.get("--time")
     leader = leader_value("todo target", opts.get("--relayed-by-leader"), when, opts.get("--relayed-from"))
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
                          relayed, leader)
     claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question,
-                   batch=opts.get("--batch") or field_of(f, "batch"))
+                   batch=opts.get("--batch") or line_batch)
+    if opts.get("--batch") and not line_batch:
+        if " | " in opts["--batch"] or "\n" in opts["--batch"]:
+            raise Refuse("todo target: the --batch value must not hold \" | \" or a line break")
+        f.insert(3, "batch " + opts["--batch"].strip())
     at = field_index(f, "target")
     if at >= 0:
         f[at] = "target production"
