@@ -62,7 +62,7 @@
 #   agent-file.sh todo cross "<name>" <repo>                  -> the todo line says the other repo of a two-repo task: " | cross <repo>" (replaced in place, else appended)
 #   agent-file.sh estimate --lane fast|full --mock yes|no --type <t> [--name <name>] [--guess <m>] "<what>"   -> work minutes, range, like tasks
 #   agent-file.sh backtest [--tasks]                          -> the estimator against the rubric and the todo est, rolling
-#   agent-file.sh estimate-train [--force]                    -> the daily training: once per day and machine (stamp in the git dir), nice 19, skipped with one logged line when agent-room.sh says no room, killed after 20 min; todo add/done never train
+#   agent-file.sh estimate-train [--force]                    -> the daily training: only 00:00-06:00 local, once per day and machine (stamp in the git dir), nice 19, skipped with one logged line when agent-room.sh says no room, killed after 20 min; todo add/done never train
 #   agent-file.sh retrain [--force]                           -> learn agent_estimate.txt at 30 clean tasks, then after every 10 new finished tasks
 #                                                             -> an older plugin than installed: one line "retrain skipped: <running> is older than installed <newest>", nothing changes
 #   agent-file.sh eta <name> [--step <n>] [--work-so-far <m>] [--wait <m>]    -> one line: work left, done around, owner needed next; with neither --step nor --work-so-far the numbers are the board's "Done by" cell (p50 and p85 from the history, agent_forecast.py); with one of them, the old rule
@@ -2308,7 +2308,7 @@ case "${1:-}:${2:-}" in
   repos:*)
     repos_list;;
   estimate-train:*)
-    # the daily training: once per day and machine, at nice 19, skipped when there is no room; --force trains again today
+    # the daily training: once per day and machine, at nice 19, skipped when there is no room; --force trains at any hour and again today
     gd=$(est_gitdir) || exit 0
     command -v python3 >/dev/null 2>&1 || exit 0
     shift
