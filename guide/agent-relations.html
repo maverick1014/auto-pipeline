@@ -90,7 +90,7 @@ p { margin: 0; max-width: 68ch; }
 .seg button { font: 600 14px var(--body); color: var(--muted); background: transparent; border: 0; border-radius: 99px; padding: 6px 18px; cursor: pointer; min-height: 36px; }
 .seg button[aria-pressed="true"] { background: var(--c-mm); color: #fff; }
 .seg button:focus-visible { outline: 2px solid var(--c-mm); outline-offset: 2px; }
-main { min-width: 0; } .chart { max-width: 100%; }
+main { grid-template-columns: minmax(0, 1fr); } main, section { min-width: 0; } .chart { max-width: 100%; }
 </style>
 </head>
 <body>

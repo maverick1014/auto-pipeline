@@ -37,6 +37,7 @@
 body { background: var(--bg); color: var(--fg); font: 15px/1.6 var(--body);
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 48px; }
 main { max-width: 960px; margin: 0 auto; display: grid; gap: 28px; }
+main { grid-template-columns: minmax(0, 1fr); } section { min-width: 0; }
 h1 { font: 700 30px/1.2 var(--display); margin: 0; text-wrap: balance; }
 h2 { font: 700 19px/1.3 var(--display); margin: 0 0 12px; text-wrap: balance; }
 p { margin: 0; max-width: 68ch; }
