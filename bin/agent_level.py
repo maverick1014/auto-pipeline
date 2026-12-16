@@ -62,6 +62,41 @@ def ext_of(path):
     return os.path.splitext(path)[1].lower()
 
 
+# docs-only-gate (owner 2026-12-16): the ONE list of paths whose change needs no test run. A change set is docs-only
+# when every changed path is a document or an agent file. agent_nightly (rerun_doc, --release-ok), agent_promote
+# and the gate (agent_checks) all read it here.
+DOC_EXT = (".md", ".markdown", ".rst", ".adoc")       # the re-run's documents; not .txt: requirements.txt, test data
+NOT_DOC_DIRS = ("tests", "test", "__tests__", "spec", "fixtures", "__fixtures__", "__snapshots__", "__mocks__",
+                "testdata", "test_data")
+DOCS_ONLY_EXT = (".md", ".markdown", ".txt", ".rst", ".adoc")      # a document by its extension (outside NOT_DOC_DIRS)
+DOCS_ONLY_DIRS = ("docs", "guide", "requirements", "mock")         # every file under these first folders
+DOCS_ONLY_NAMES = ("agent_repo.conf", ".gitignore")                # agent file, ignore list
+DOCS_ONLY_PREFIX = ("LICENSE", "NOTICE")
+# folders that are behaviour, never docs: hooks and permissions, scripts, the plugin's rules, skills and agents
+NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "rules", "agents")
+
+
+def is_docs_only_path(path):
+    """True when PATH is a document or an agent file (the docs-only list above); .claude/settings*.json, hooks/, bin/,
+    skills/, rules/, agents/ and every code or config file are not."""
+    parts = [p for p in path.split("/") if p]
+    if not parts or parts[0] in NOT_DOCS_ONLY_DIRS:
+        return False
+    name = parts[-1]
+    if name in DOCS_ONLY_NAMES or name.startswith(DOCS_ONLY_PREFIX) or \
+            (name.startswith("agent_") and name.endswith((".txt", ".json"))):
+        return True
+    if len(parts) > 1 and parts[0] in DOCS_ONLY_DIRS:
+        return True
+    return ext_of(name) in DOCS_ONLY_EXT and not any(p in NOT_DOC_DIRS for p in parts[:-1])
+
+
+def docs_only(paths):
+    """True when PATHS is not empty and every path is docs-only."""
+    paths = list(paths)
+    return bool(paths) and all(is_docs_only_path(p) for p in paths)
+
+
 def builtin_kind(path):
     """(kind, label) of a built-in path, or None (package.json is judged apart)."""
     name = os.path.basename(path)
@@ -1624,6 +1659,8 @@ class Repo(object):
             return "rule", "rule file"
         if ext in TEXT_EXT:
             return "text", "text file"
+        if is_docs_only_path(path):          # docs-only-gate: an agent file or an ignore list is text, not code
+            return "text", "docs-only path"
         if ext in STYLE_EXT:
             return "style", "style file"
         if ext in ASSET_EXT:

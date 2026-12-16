@@ -1523,6 +1523,17 @@ def main_built_blocks():
     return (set(names) | set(BUILDER_BLOCKS) | {"DIFF SCAN", "BUILD", "RELATED TESTS", "GUARD TESTS", "EXAMPLES TEST"}) - {SIGN}
 
 
+DOCS_ONLY_SKIPS = {"BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS", "EXAMPLES TEST", "FULL SUITE"}
+
+
+def docs_only_diff(d, base):
+    """docs-only-gate: every path of base...HEAD is a document or an agent file (the list is agent_level's)."""
+    if not git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % base):
+        return False
+    import agent_level
+    return agent_level.docs_only(git_line(d, "diff", "--name-only", "%s...HEAD" % base).splitlines())
+
+
 def gate_change_files(d, base, head):
     """gate-self-check rule 1: the files of base..head that are the gate, the guard or promote."""
     if not head or not git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % base):
@@ -1728,6 +1739,9 @@ def cmd_gate(ctx, a):
         planned |= set(parse_list(opts["--checks"], True))
     brief_sign = brief_sign or SIGN in set(rec_blocks) - set(gone) \
         or ("--checks" in opts and SIGN in set(parse_list(opts["--checks"], True)))
+    if docs_only_diff(d, base):          # docs-only-gate (owner 2026-12-16): no test run for a document change
+        planned -= DOCS_ONLY_SKIPS
+        notes.append("note: docs-only change: no test or build block asked")
     plan = sorted(planned, key=order_key)
     paths = [os.path.join(d, "agent_state.txt"), os.path.join(ctx["root"], "agent_state.txt")]
     if opts.get("--results"):
