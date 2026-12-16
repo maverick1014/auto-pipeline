@@ -97,6 +97,12 @@ def take_lock(gitdir):
             owner = read_owner(path)
             if owner and pid_alive(owner):
                 return False
+            if not owner:                                # created a moment ago, the pid not yet written: a live taker
+                try:
+                    if time.time() - os.path.getmtime(path) < 10:
+                        return False
+                except OSError:
+                    continue
             stale = "%s.stale.%d.%d" % (path, os.getpid(), time.time_ns())
             try:
                 os.rename(path, stale)                   # one taker wins this rename of the dead lock
