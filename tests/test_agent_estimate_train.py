@@ -319,6 +319,33 @@ class TestTheLock(TrainCase):
         self.assertEqual(self.runs(), 1)
         self.assertFalse(os.path.exists(os.path.join(self.repo.dir, ".git", "agent_estimate_train.lock")))
 
+    def test_racing_takers_of_one_dead_lock_exactly_one_wins(self):
+        gitdir = os.path.join(self.repo.dir, ".git")
+        for _ in range(5):
+            self.lock(999999)
+            ctx = multiprocessing.get_context("fork")
+            barrier, out, done = ctx.Barrier(6), ctx.Queue(), ctx.Event()
+            procs = [ctx.Process(target=_taker, args=(gitdir, barrier, out, done)) for _ in range(6)]
+            for p in procs:
+                p.start()
+            results = [out.get(timeout=30) for _ in procs]
+            done.set()
+            for p in procs:
+                p.join(30)
+            self.assertEqual(results.count(True), 1, results)
+            os.remove(os.path.join(gitdir, "agent_estimate_train.lock"))
+            self.assertEqual([n for n in os.listdir(gitdir) if n.startswith("agent_estimate_train.lock")], [])
+
+    def test_a_release_leaves_a_lock_of_another_pid(self):
+        self.lock(os.getpid() + 1)
+        aet.release_lock(os.path.join(self.repo.dir, ".git"))
+        self.assertEqual(self.gitfile("agent_estimate_train.lock").strip(), str(os.getpid() + 1))
+
+    def test_a_release_removes_the_own_lock(self):
+        self.lock(os.getpid())
+        aet.release_lock(os.path.join(self.repo.dir, ".git"))
+        self.assertFalse(os.path.exists(os.path.join(self.repo.dir, ".git", "agent_estimate_train.lock")))
+
 
 class TestStoredNumbers(TrainCase):
 
@@ -353,33 +380,6 @@ class TestStoredNumbers(TrainCase):
         out = self.assertOk(self.repo.run("agent-file.sh", "estimate", "--lane", "full", "--mock", "no",
                                           "--type", "script", "one shell script", env={"AGENT_FAKE_NOW": DAY1}))
         self.assertIn("(0 past errors)", out)
-
-    def test_racing_takers_of_one_dead_lock_exactly_one_wins(self):
-        gitdir = os.path.join(self.repo.dir, ".git")
-        for _ in range(5):
-            self.lock(999999)
-            ctx = multiprocessing.get_context("fork")
-            barrier, out, done = ctx.Barrier(6), ctx.Queue(), ctx.Event()
-            procs = [ctx.Process(target=_taker, args=(gitdir, barrier, out, done)) for _ in range(6)]
-            for p in procs:
-                p.start()
-            results = [out.get(timeout=30) for _ in procs]
-            done.set()
-            for p in procs:
-                p.join(30)
-            self.assertEqual(results.count(True), 1, results)
-            os.remove(os.path.join(gitdir, "agent_estimate_train.lock"))
-            self.assertEqual([n for n in os.listdir(gitdir) if n.startswith("agent_estimate_train.lock")], [])
-
-    def test_a_release_leaves_a_lock_of_another_pid(self):
-        self.lock(os.getpid() + 1)
-        aet.release_lock(os.path.join(self.repo.dir, ".git"))
-        self.assertEqual(self.gitfile("agent_estimate_train.lock").strip(), str(os.getpid() + 1))
-
-    def test_a_release_removes_the_own_lock(self):
-        self.lock(os.getpid())
-        aet.release_lock(os.path.join(self.repo.dir, ".git"))
-        self.assertFalse(os.path.exists(os.path.join(self.repo.dir, ".git", "agent_estimate_train.lock")))
 
 
 class TestFakeNowInTheStart(TrainCase):
