@@ -157,7 +157,25 @@ class TestResumeCounts(CountCase):
     def test_main_manager(self):
         r, starts = self.counted("agent-resume.sh", env={"CLAUDE_PID": NOBODY})
         self.assertOk(r)
-        self.assertStarts(starts, 19, python3=3)
+        self.assertStarts(starts, 19, python3=3)   # swap-relief's daemon stop spawns python3 only when a registry exists
+
+
+class TestStopLeftoversCounts(CountCase):
+    """swap-relief put a python3 start (agent_daemons.py stop) in every start and resume; with no registry file
+    in the repo's git folder there is nothing to stop, so no python3 may start."""
+    script = "agent-resources.sh"
+
+    def test_no_registry_no_python(self):
+        r, starts = self.counted("agent-resources.sh", "stop-leftovers", env={"AGENT_RELIEF_REPO": self.repo.cwd})
+        self.assertOk(r)
+        self.assertEqual(pc.names(starts, "python3"), [], pc.summary(starts))
+
+    def test_registry_runs_the_stop(self):
+        with open(self.repo.path(".git", "agent_daemons.json"), "w") as fh:
+            fh.write("[]")
+        r, starts = self.counted("agent-resources.sh", "stop-leftovers", env={"AGENT_RELIEF_REPO": self.repo.cwd})
+        self.assertOk(r)
+        self.assertEqual(len(pc.names(starts, "python3")), 1, pc.summary(starts))
 
 
 class TestTodoCounts(CountCase):

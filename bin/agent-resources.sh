@@ -305,11 +305,31 @@ do_relief() {
   resources_line "${max_usage_percent:-80}"
 }
 
+# Is there an agent_daemons.json in the git common dir of folder? Bash only, no process start (agent_daemons.py
+# keeps its registry there). Unsure (no .git found, a relative gitdir file): yes, and python3 decides.
+_daemon_registry_may_exist() {
+  local d="$1" g
+  while [ -n "$d" ] && [ "$d" != "/" ]; do
+    if [ -d "$d/.git" ]; then [ -e "$d/.git/agent_daemons.json" ]; return; fi
+    if [ -f "$d/.git" ]; then
+      read -r _ g < "$d/.git" || return 0
+      case "$g" in /*) ;; *) return 0 ;; esac
+      g=${g%/worktrees/*}
+      [ -e "$g/agent_daemons.json" ]; return
+    fi
+    d=${d%/*}
+  done
+  return 0
+}
+
 # The pipeline's own leftovers only: no human table, no RESOURCES line, no
 # RAM/CPU reading.
 do_stop_leftovers() {
   # idle build daemons of this repo and its worktrees (swap-relief): one "stopped <name> pid <n> (idle, from <path>)" line each
-  python3 "$(dirname "${BASH_SOURCE[0]}")/agent_daemons.py" stop "${AGENT_RELIEF_REPO:-$PWD}" 2>/dev/null </dev/null || true
+  # No registry file, no daemon of ours: then no python3 start at all (start and resume call this on every run).
+  if _daemon_registry_may_exist "${AGENT_RELIEF_REPO:-$PWD}"; then
+    python3 "$(dirname "${BASH_SOURCE[0]}")/agent_daemons.py" stop "${AGENT_RELIEF_REPO:-$PWD}" 2>/dev/null </dev/null || true
+  fi
   # One pgrep for both passes: the test watches are a part of every watch, so no watch at all means
   # no test watch either (the usual case: the second pgrep is not started).
   _RELIEF_ALL_WATCHES=$(pgrep -f 'agent[-_]watch\.(sh|py) --all' 2>/dev/null || true)
