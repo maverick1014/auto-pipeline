@@ -108,14 +108,14 @@ main { min-width: 0; } .chart { max-width: 100%; }
     <h2>谁做什么</h2>
     <div class="legend">
       <span class="chip own"><i></i><b>owner（你）</b><span>下指令 · 批准发布</span></span>
-      <span class="chip ceo" data-only="ceo"><i></i><b>CEO</b><span>maverick-ai · 你的话 = 你本人</span></span>
-      <span class="chip mm"><i></i><b>main manager</b><span>Opus high · 每个 repo 一个</span></span>
-      <span class="chip dh"><i></i><b>design helper</b><span>只有大设计才开</span></span>
-      <span class="chip tm"><i></i><b>task manager</b><span>Opus high · 带完整通道</span></span>
-      <span class="chip dep"><i></i><b>worker / fast-lane deputy</b><span>Sonnet · 写代码</span></span>
-      <span class="chip rev"><i></i><b>reviewer</b><span>Opus high · 读 diff</span></span>
-      <span class="chip chk"><i></i><b>check deputy</b><span>Sonnet · 浏览器检查</span></span>
-      <span class="chip mrg"><i></i><b>merge deputy</b><span>Sonnet · 合并、清理</span></span>
+      <span class="chip ceo" data-only="ceo"><i></i><b>CEO</b><span>你指派的会话 · 你的话 = 你本人</span></span>
+      <span class="chip mm"><i></i><b>main manager</b><span>Opus 5.5 high · 每个 repo 一个</span></span>
+      <span class="chip dh"><i></i><b>design helper</b><span>Opus 5.5 high · 只有大设计才开</span></span>
+      <span class="chip tm"><i></i><b>task manager</b><span>Opus 5.5 high · 带完整通道</span></span>
+      <span class="chip dep"><i></i><b>worker / fast-lane deputy</b><span>Sonnet 5 medium · 写代码</span></span>
+      <span class="chip rev"><i></i><b>reviewer</b><span>Opus 5.5 high · 读 diff</span></span>
+      <span class="chip chk"><i></i><b>check deputy</b><span>Sonnet 5 medium · 浏览器检查</span></span>
+      <span class="chip mrg"><i></i><b>merge deputy</b><span>Sonnet 5 medium · 合并、清理</span></span>
       <span class="chip bad"><i></i><b>退回</b><span>红色虚线</span></span>
     </div>
   </section>
@@ -123,7 +123,7 @@ main { min-width: 0; } .chart { max-width: 100%; }
   <section>
     <h2>整体关系</h2>
     <div class="chart" data-m="ceo" id="m-ceo">
-<svg viewBox="0 0 900 1492" role="img" aria-label="Agent 关系图（有 CEO）：owner 把话交给 CEO，CEO 转达到每个 repo 的 main manager；main manager 按规模分到快速通道或完整通道；两条通道在合并门槛汇合，然后合并、经 CEO 汇报、发布">
+<svg viewBox="0 0 900 1492" role="img" aria-label="Agent 关系图（有 CEO）：owner 把话交给 CEO，CEO 转达到每个 repo 的 main manager；main manager 按规模分到快速通道或完整通道；两条通道在合并门槛汇合，然后合并、汇报给 CEO 或你、发布">
   <defs>
     <marker id="ah-ceo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
     <marker id="ahb-ceo" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mkb" d="M0,0 L10,5 L0,10 z"/></marker>
@@ -140,7 +140,7 @@ main { min-width: 0; } .chart { max-width: 100%; }
   <g class="box mm"><rect x="300" y="338" width="300" height="64" rx="10"/><circle cx="322" cy="370" r="12"/><text class="num" x="322" y="374">2</text>
     <text class="t1" x="344" y="365"><tspan class="rn">main manager</tspan> · 写需求、派工</text><text class="t2" x="344" y="387">每个 repo 一个</text></g>
   <path class="ar peer" d="M600,370 H640"/>
-  <g class="box wait"><rect x="640" y="338" width="240" height="64" rx="10"/>
+  <g class="box mm opt"><rect x="640" y="338" width="240" height="64" rx="10"/>
     <text class="t1" x="654" y="365"><tspan class="rn">其他 repo 的 main manager</tspan></text><text class="t2" x="654" y="387">跨 repo 任务互相发</text></g>
   <path class="ar" d="M450,402 V432"/>
 
@@ -187,7 +187,7 @@ main { min-width: 0; } .chart { max-width: 100%; }
     <text class="t1" x="344" y="1139"><tspan class="rn">merge deputy</tspan> · 合并、清理</text><text class="t2" x="344" y="1161">删分支和 worktree</text></g>
   <path class="ar" d="M450,1176 V1206"/>
   <g class="box mm"><rect x="300" y="1206" width="300" height="64" rx="10"/><circle cx="322" cy="1238" r="12"/><text class="num" x="322" y="1242">5</text>
-    <text class="t1" x="344" y="1233"><tspan class="rn">main manager</tspan> · 汇报</text><text class="t2" x="344" y="1255">经 CEO 报给你</text></g>
+    <text class="t1" x="344" y="1233"><tspan class="rn">main manager</tspan> · 汇报</text><text class="t2" x="344" y="1255">报给 CEO 或你</text></g>
   <path class="ar" d="M450,1270 V1300"/>
 
   <g class="dia"><polygon points="330,1342 450,1300 570,1342 450,1384"/><text x="450" y="1347">已批准发布?</text></g>
@@ -217,7 +217,7 @@ main { min-width: 0; } .chart { max-width: 100%; }
   <g class="box mm"><rect x="300" y="338" width="300" height="64" rx="10"/><circle cx="322" cy="370" r="12"/><text class="num" x="322" y="374">2</text>
     <text class="t1" x="344" y="365"><tspan class="rn">main manager</tspan> · 写需求、派工</text><text class="t2" x="344" y="387">每个 repo 一个</text></g>
   <path class="ar peer" d="M600,370 H640"/>
-  <g class="box wait"><rect x="640" y="338" width="240" height="64" rx="10"/>
+  <g class="box mm opt"><rect x="640" y="338" width="240" height="64" rx="10"/>
     <text class="t1" x="654" y="365"><tspan class="rn">其他 repo 的 main manager</tspan></text><text class="t2" x="654" y="387">跨 repo 任务互相发</text></g>
   <path class="ar" d="M450,402 V432"/>
 
@@ -280,7 +280,7 @@ main { min-width: 0; } .chart { max-width: 100%; }
   </g>
 </svg>
     </div>
-    <p class="cap" data-cap="ceo">CEO（maverick-ai）的话等于你本人的话，在每个 repo 都算，不用去查 transcript；只有你自己打的指派命令，才会让一个会话成为 CEO。一句批准按意思覆盖整件事，包括中途修 bug 和整批任务。</p>
+    <p class="cap" data-cap="ceo">CEO（你指派的会话）的话等于你本人的话，在每个 repo 都算，不用去查 transcript；只有你自己打的指派命令，才会让一个会话成为 CEO。一句批准按意思覆盖整件事，包括中途修 bug 和整批任务。</p>
     <p class="cap" data-cap="normal" hidden>每个 repo 各自工作，你的话只在那个 repo 自己的聊天里核对。一句批准按意思覆盖整件事，包括中途修 bug 和整批任务。</p>
   </section>
 </main>
