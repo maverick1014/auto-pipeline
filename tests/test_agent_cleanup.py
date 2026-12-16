@@ -1744,6 +1744,10 @@ class SweepCase(CleanupCase):
         with open(path) as fh:
             return fh.read().splitlines()
 
+    def write_file(self, name, text):
+        with open(self.repo.path(name), "w") as fh:
+            fh.write(text)
+
     def launch(self, key, kind="tm-pane", task="t", pid=LIVE, pane=None, agent=None, worktree=None):
         line = "LAUNCH %s: %s | task %s | %s | since 2026-11-25 10:00 | pid %d | by main" % (
             key, kind, task, "%s Task Manager" % task if kind == "tm-pane" else "%s Worker 1: x" % task, pid)
@@ -1788,6 +1792,15 @@ class TestLaunchPrune(SweepCase):
         self.assertIn("pruned LAUNCH k_gone (pane gone)", lines)
         self.assertEqual(self.keys(), ["k_live", "k_paneold"])
         self.assertIn("NOTE keep me", self.state_lines(self.repo.dir))
+
+    def test_launch_line_prune_a_record_of_an_open_task_stays_until_done(self):
+        self.write_file("agent_todo.txt", "t | big | the t task | est 60m | level 4 | opened 2026-11-25 10:00 | by main\n")
+        out = self.ok("--apply")
+        self.assertNotIn("k_dead", out)
+        self.assertEqual(self.keys(), ["k_dead", "k_gone", "k_live", "k_paneold"])
+        self.write_file("agent_todo.txt", "")            # todo done: the line may go
+        self.ok("--apply")
+        self.assertEqual(self.keys(), ["k_live", "k_paneold"])
 
     def test_a_worktrees_own_records_too(self):
         path, _ = self.worktree("wip")

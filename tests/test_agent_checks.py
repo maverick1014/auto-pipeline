@@ -1414,6 +1414,24 @@ class TestFastLaneGate(TestGate):
     def review(self, by):
         self.ok("check", "t", "PR REVIEW", "pass", "--by", by, "--evidence", "read the diff")
 
+    def test_launch_line_prune_a_lost_launch_line_does_not_flip_the_lane(self):
+        """The todo line has no builder and agent_state.txt has no LAUNCH line: the guard's durable record of the
+        main manager's fast-lane deputy launch still makes the task fast lane."""
+        deputy_launched(self.repo.dir, "t")
+        self.review("auto-pipeline Manager")
+        r = self.gate("--checks", self.PLAN)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("UI CHECK: missing", r.stdout)
+
+    def test_launch_line_prune_a_deputy_launch_line_is_a_builder(self):
+        deputy_launched(self.repo.dir, "t")
+        with open(os.path.join(self.repo.dir, "agent_state.txt"), "a") as fh:
+            fh.write("LAUNCH a1: deputy | task t | t Deputy | since 2026-11-25 12:00 | pid 1 | by main\n")
+        self.review("t Deputy")
+        r = self.gate("--checks", self.PLAN)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("PR REVIEW: pass by the builder (t Deputy), not accepted", r.stdout.splitlines())
+
     def test_main_manager_review_passes_a_fast_lane_task_with_no_flow_or_ui_check(self):
         self.fast_lane()
         self.review("auto-pipeline Manager")

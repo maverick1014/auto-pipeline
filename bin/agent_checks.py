@@ -1275,7 +1275,7 @@ def launch_builders(path, task):
             continue
         kind = parts[0]
         t = parts[1][5:] if parts[1].startswith("task ") else parts[1]
-        if t == task and (re.match(r"worker \d+$", kind) or kind == "tm-pane"):
+        if t == task and (re.match(r"worker \d+$", kind) or kind in ("tm-pane", "deputy")):
             out.append(parts[2].strip())
     return out
 
@@ -1750,7 +1750,11 @@ def cmd_gate(ctx, a):
         if "CORE REVIEW" not in plan:
             plan = sorted(plan + ["CORE REVIEW"], key=order_key)
     # rule 3: fast lane at the gate only when the guard saw the main manager launch a fast-lane deputy for the task
-    fast = is_fast_lane(builders) and not gate_files \
+    # launch-line-prune: the guard's durable record (agent_launches.jsonl) of a fast-lane deputy launched by the main
+    # manager names the builder too, so a LAUNCH line lost from agent_state.txt cannot flip the lane
+    deputy_by_record = ["%s Deputy" % task] if any(t == "fast-lane-deputy" and by == "main" for (t, by, at) in launches) \
+        else []
+    fast = is_fast_lane(builders + deputy_by_record) and not gate_files \
         and any(t == "fast-lane-deputy" and by == "main" for (t, by, at) in launches)
     main_built = any(by_main_manager(b) for b in builders)
     if fast:
