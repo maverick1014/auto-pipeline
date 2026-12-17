@@ -135,11 +135,7 @@ def via_ceo():
         data = reg.live_ceo()
         if not data:
             return None
-        sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-        if sid and sid == data.get("session"):
-            return None
-        pid = reg.session_pid()
-        if pid is not None and pid == data.get("pid"):
+        if reg.caller_ceo():
             return None
         return data if in_scope(data) else None
     except Exception:
@@ -350,18 +346,12 @@ def qid(repo, row):
 
 
 def is_ceo():
-    """The live registered CEO's dict when this caller IS the CEO (its session or claude pid), else None."""
+    """The live registered CEO's dict when this caller IS the CEO (its real claude pid = the registered pid), else None.
+    A second process with the CEO's session id (claude -p --resume) is not the CEO; CLAUDE_PID env is never trusted."""
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import agent_ceo_registry as reg
-        data = reg.live_ceo()
-        if not data:
-            return None
-        sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-        if sid and sid == data.get("session"):
-            return data
-        pid = reg.session_pid()
-        return data if pid is not None and pid == data.get("pid") else None
+        return reg.caller_ceo()
     except Exception:
         return None
 
@@ -678,13 +668,14 @@ def hook(path, lang, role, seen_path, payload):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import agent_ceo_registry
         reg = agent_ceo_registry.live_ceo()
+        me_ceo = bool(agent_ceo_registry.caller_ceo(session or ""))
     except Exception:
-        reg = None
+        reg, me_ceo = None, False
     if role != "main":
-        if not reg or not session or reg.get("session") != session:
+        if not me_ceo:
             return ""
     # the "(asked via CEO: ...)" form counts only for a live CEO and a session that is not the CEO's own
-    via_sid = reg.get("session") if reg and session and reg.get("session") != session and in_scope(reg) else None
+    via_sid = reg.get("session") if reg and session and not me_ceo and in_scope(reg) else None
     reply = last_reply(payload)
     if not reply:
         return ""

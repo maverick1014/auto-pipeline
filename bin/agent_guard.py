@@ -1492,8 +1492,7 @@ def live_ceo_session(payload):
         import agent_ceo_registry as reg
         if not os.path.isfile(reg.registry_path()):
             return False
-        live = reg.live_ceo()
-        return bool(live and payload.get("session_id") and live.get("session") == payload.get("session_id"))
+        return bool(payload.get("session_id") and reg.caller_ceo(payload.get("session_id")))
     except Exception:
         return False
 

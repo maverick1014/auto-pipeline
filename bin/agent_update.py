@@ -695,8 +695,7 @@ def _is_ceo(sid, env):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import agent_ceo_registry
         os.environ["HOME"] = env.get("HOME") or os.environ.get("HOME", "")
-        d = agent_ceo_registry.live_ceo()
-        return bool(d) and bool(sid) and d.get("session") == sid
+        return bool(sid) and bool(agent_ceo_registry.caller_ceo(sid))
     except Exception:
         return False
 

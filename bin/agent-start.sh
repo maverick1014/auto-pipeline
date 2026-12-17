@@ -697,7 +697,7 @@ repo_is_ceo() {
   [ "${v//[[:space:]]/}" = ceo ]
 }
 
-# ceo_state: live (this session is the registered, live CEO) | gone (registered, its process is gone) |
+# ceo_state: live (this session is the registered, live CEO: same session id AND this process's claude pid = the registered pid) | shared (same session id, another process) | gone (registered, its process is gone) |
 # migrate (the old role=ceo fact, this session not the CEO) | nothing. Core stays light: no python start
 # unless $HOME/.auto-pipeline/ceo.json exists (a plain file test first).
 ceo_state() {
@@ -707,9 +707,9 @@ ceo_state() {
 sys.path.insert(0, sys.argv[1] + "/bin")
 import agent_ceo_registry as r
 d = r.read_registry()
-print("other" if not d or d.get("session") != sys.argv[2] else ("live" if r.live_ceo() else "gone"))' "$PLUGIN_ROOT" "$sid" 2>/dev/null) || st=other
+print("other" if not d or d.get("session") != sys.argv[2] else (("live" if r.caller_ceo(sys.argv[2]) else "shared") if r.live_ceo() else "gone"))' "$PLUGIN_ROOT" "$sid" 2>/dev/null) || st=other
   fi
-  case $st in live|gone) echo "$st"; return 0;; esac
+  case $st in live|gone|shared) echo "$st"; return 0;; esac
   repo_is_ceo && echo migrate
   return 0
 }
@@ -1024,6 +1024,7 @@ lock_first_field() {
 print_ceo_line() {
   case $(ceo_state) in
     live) echo "CEO WATCH: run now with Bash run_in_background: $PLUGIN_ROOT/bin/agent-ceo-watch.sh (no LLM call; it exits on an event with one line each; handle them, then run it again; if it says a watch is already running for you, you are covered)";;
+    shared) echo "this session shares the CEO session id but is not the registered CEO process";;
     migrate) echo "CEO: this repo still has the old role=ceo fact; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here";;
     gone) if [ "$SRC" = resume ]; then ceo_resume_hint; else echo "CEO: this chat was the CEO and its process is gone; the owner types /auto-pipeline:assign-ceo here to take it up again"; fi;;
   esac

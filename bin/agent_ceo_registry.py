@@ -118,6 +118,44 @@ def session_pid():
     return None
 
 
+def claude_pid():
+    """The caller's real claude pid from the parent walk (the nearest ancestor named claude), else None. Never the
+    CLAUDE_PID env: an agent can set it. AGENT_FAKE_CLAUDE_PID is the test seam (like AGENT_FAKE_NOW)."""
+    fake = os.environ.get("AGENT_FAKE_CLAUDE_PID", "").strip()
+    if fake:
+        return int(fake) if fake.isdigit() and int(fake) > 0 else None
+    p = os.getppid()
+    for _ in range(10):
+        if p <= 1:
+            break
+        try:
+            r = subprocess.run(["ps", "-o", "ppid=,comm=", "-p", str(p)], capture_output=True, text=True, timeout=5)
+        except Exception:
+            break
+        parts = r.stdout.strip().split(None, 1)
+        if len(parts) < 2:
+            break
+        if os.path.basename(parts[1].strip()) == "claude":
+            return p
+        if not parts[0].isdigit():
+            break
+        p = int(parts[0])
+    return None
+
+
+def caller_ceo(sid=None):
+    """The live registry dict when THIS process is the registered CEO: its real claude pid equals the registered pid
+    (live_ceo already checks the start time) and, when sid is given, the session id matches too. A second process that
+    resumed the same session id is not the CEO. Else None (fail closed: no claude pid found = not the CEO)."""
+    data = live_ceo()
+    if not data:
+        return None
+    if sid is not None and (not sid or data.get("session") != sid):
+        return None
+    pid = claude_pid()
+    return data if pid is not None and pid == data.get("pid") else None
+
+
 def read_registry():
     try:
         with open(registry_path(), "r", encoding="utf-8") as fh:
