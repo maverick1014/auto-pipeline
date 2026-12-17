@@ -86,7 +86,7 @@ class AuditCase(unittest.TestCase):
     def run_audit(self, *args, extra_roots=""):
         env = dict(os.environ, HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg, AGENT_AUDIT_NOW=NOW,
                    AGENT_AUDIT_ROOTS=extra_roots, TZ="UTC")
-        p = subprocess.run(["bash", INIT, "--permission-audit", *args], capture_output=True, text=True, env=env)
+        p = subprocess.run(["bash", INIT, "--permission-audit", *args], capture_output=True, text=True, env=env, cwd=self.tmp)
         return p.returncode, p.stdout, p.stderr
 
 
@@ -302,14 +302,14 @@ class TestSettingsLines(AuditCase):
             "statusLine": {"type": "command", "command": '"%s/0.38.0/bin/agent-statusline.sh"' % c}})
         rc, out, err = self.run_audit()
         self.assertEqual(rc, 0, err)
-        self.assertIn("settings-lines: 2 lines to look at", out)
+        self.assertIn("settings-lines: 3 lines to look at", out)
         self.assertIn("0.12.0", out)
         self.assertIn("no longer exists", out)
         self.assertIn("[statusLine]", out)
         self.assertIn("older than 0.70.0", out)
         self.assertIn("fix:", out)
         self.assertNotIn("x.sh", out)    # the wildcard line is not flagged
-        self.assertNotIn("y.sh", out)    # the current version is not flagged
+        self.assertIn("pinned: goes stale at the next update", out)   # y.sh: the current version, a softer note
         with open(os.path.join(self.cfg, "settings.json")) as fh:
             self.assertEqual(fh.read(), text, "read only")
 
@@ -317,6 +317,7 @@ class TestSettingsLines(AuditCase):
         self.put({})
         spaced = os.path.join(self.tmp, "Application Support", "home", "plugins", "cache", "auto-pipeline", "auto-pipeline")
         os.makedirs(os.path.join(spaced, "0.70.0", "bin"))
+        os.makedirs(os.path.join(spaced, "0.69.0", "bin"))
         repo = os.path.join(self.tmp, "repo")
         os.makedirs(os.path.join(repo, ".claude"))
         subprocess.run(["git", "-C", repo, "init", "-q"], check=True)
@@ -335,7 +336,7 @@ class TestSettingsLines(AuditCase):
         self.assertIn("Bash(rm:*)", out)
         self.assertIn("broad: consider narrowing", out)
         self.assertIn("pinned: goes stale at the next update", out)       # current version, with a space in the path
-        self.assertIn("older than 0.70.0", out)                           # 0.69.0 in the spaced path
+        self.assertIn("older than 0.70.0", out)                           # 0.69.0 in the spaced path (it exists there)
         self.assertIn("Application Support", out)
 
     def test_flags_a_broad_hand_line(self):
