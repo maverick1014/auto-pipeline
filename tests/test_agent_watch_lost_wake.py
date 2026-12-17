@@ -187,6 +187,7 @@ class LostWake(AllCase):
             self.write(os.path.join(plugins, "installed_plugins.json"),
                        json.dumps({"version": 2, "plugins": {"auto-pipeline@auto-pipeline": ent}}))
         self.seed()
+        self.lock()
         return subprocess.run([sys.executable, os.path.join(plugins, "cache", "auto-pipeline", "auto-pipeline", "0.1.0",
                                                             "bin", "agent_watch.py"), "--all", "--follow", "--max", "2"],
                               cwd=self.repo.dir, env=self.repo._env({"AGENT_RUNTIME": "orca",
