@@ -4,8 +4,6 @@
 #                            /auto-pipeline:assign-ceo or /auto-pipeline:unassign-ceo; any other prompt: exit 0, silent
 #   agent-ceo.sh pretool     the PreToolUse (Bash) hook: when the tool call runs agent-ceo.sh show it completes the
 #                            owner's typed assign / unassign if the prompt hook did not; never blocks, no output
-#   agent-ceo.sh resume      the SessionStart (resume) hook: re-binds the CEO registry to this pid when the session id is the
-#                            registered one and the old pid is dead (hook payload only; refused with an argument)
 #   agent-ceo.sh show        who is the CEO
 #   agent-ceo.sh assign|unassign   refused: they run only from the prompt hook or the fallback claim (pretool, on show)
 # Registry: $HOME/.auto-pipeline/ceo.json. Exit 0 ok, 1 refused (stdout says why), 2 usage.
@@ -35,10 +33,6 @@ if [ "${1:-}" = hook ]; then
   fi
   [ "$errf" = /dev/null ] || rm -f "${errf:?}"
   exit $rc
-fi
-if [ "${1:-}" = resume ]; then   # the SessionStart (matcher resume) hook: no registry, no work
-  [ -f "$HOME/.auto-pipeline/ceo.json" ] || { cat >/dev/null; exit 0; }
-  exec python3 -B "$(dirname "$0")/agent_ceo_registry.py" "$@"
 fi
 if [ "${1:-}" = pretool ]; then   # the PreToolUse fallback claim: silent unless the Bash command runs agent-ceo.sh show
   input=$(cat)

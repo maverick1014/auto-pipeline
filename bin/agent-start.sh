@@ -652,6 +652,14 @@ try:
 except Exception: print("SRC=startup; SID=; CWD=; SESSION_MODE=")' 2>/dev/null)"
 fi
 
+# ceo-survives-resume: a resumed session re-binds the CEO registry here, before ceo_state reads it (the hooks of one
+# SessionStart run in parallel, so a separate hook could lose the race). Only hook JSON with source resume and an
+# existing registry; the session id is the hook payload's (agent_ceo_registry.py resume refuses a payload another
+# session piped in, a claude ancestor, a live registered pid, and any other session id). Prints its one line.
+if [ "$SRC" = resume ] && [ -n "$IN" ] && [ -f "$HOME/.auto-pipeline/ceo.json" ]; then
+  printf '%s' "$IN" | python3 -B "$PLUGIN_ROOT/bin/agent_ceo_registry.py" resume 2>/dev/null || true
+fi
+
 # print_output_part: "=== rules/output.md ===" and rules/output.md from its line
 # "E1. Shape" to the end. Nothing when there is no such file or line. Never fails.
 print_output_part() {
