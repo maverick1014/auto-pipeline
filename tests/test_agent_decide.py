@@ -313,6 +313,19 @@ class TestStopHook(HookCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.assertFalse(os.path.exists(marker))
 
+    def test_a_non_main_session_with_a_reply_and_no_ceo_never_starts_python(self):
+        shim = os.path.join(self.repo.base, "shim2")
+        os.makedirs(shim)
+        marker = os.path.join(self.repo.base, "python-ran2")
+        with open(os.path.join(shim, "python3"), "w") as fh:
+            fh.write("#!/bin/sh\ntouch '%s'\nexit 0\n" % marker)
+        os.chmod(os.path.join(shim, "python3"), 0o755)
+        env = dict(self.env, CLAUDE_PID="777777", PATH=shim + os.pathsep + os.environ["PATH"])
+        payload = {"session_id": "s9", "cwd": self.repo.dir, "last_assistant_message": "## Result\nAll passed.\n"}
+        r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse(os.path.exists(marker))
+
     def test_the_same_reply_is_never_blocked_twice(self):
         self.two_open()
         bad = self.reply(self.decide()[2])

@@ -5,7 +5,8 @@
 # blocks the stop ONCE with a one-line reason (marker per reply in $PROJECT_GITDIR/agent_decide.seen; a
 # stop_hook_active stop is never blocked). Nothing open = the repo roots (one git call) and one grep of the store, no
 # python (unless the payload carries a reply: the you-need-to-do section of a report is checked with nothing open too).
-# Task managers, workers and subagents (AGENT_ROLE set, agent_id) are never checked.
+# Task managers, workers and subagents (AGENT_ROLE set, agent_id) are never checked; a non-main session without
+# ~/.auto-pipeline/ceo.json (no CEO registered) starts no python either.
 # Exits 0 in every case, also when python3 is missing; no stderr.
 set -u
 [ -z "${AGENT_ROLE:-}" ] || exit 0
@@ -20,6 +21,8 @@ IN=$(cat 2>/dev/null) || IN=""
   # nothing open and no reply in the payload: nothing to check, no python; else the reply is checked (you-need-to-do section too)
   grep -q '^Q[0-9]* | open | ' "$STORE" 2>/dev/null || printf '%s' "$IN" | grep -q '"last_assistant_message"\|"transcript_path"' || exit 0
   role_read
+  # a task manager or any non-main session is checked only as the registered CEO: no registry file, no python
+  [ "$role" = main ] || [ -f "${HOME:-/nonexistent}/.auto-pipeline/ceo.json" ] || exit 0
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
   AGENT_ASK_ROOT=$PROJECT_ROOT python3 "$PLUGIN_ROOT/bin/agent_decide.py" "$STORE" "$lang" "" hook "$role" "$PROJECT_GITDIR/agent_decide.seen" <<<"$IN"

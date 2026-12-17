@@ -32,21 +32,13 @@ from contextlib import contextmanager
 HEAD = {"zh": "## 要你决定", "en": "## To decide"}
 NONE = {"zh": "无", "en": "none"}
 DO_HEAD = {"zh": "## 需要你做", "en": "## You need to do"}     # actions only the human can do (rules/human.md H3)
-DO_SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(需要你做|你需要做|你要做|要你做|you need to do|you have to do|to do)\s*[:：]?\s*$", re.I)
-# a reply that asks the human to do something: a "! cmd" line, "click / paste / tick / type / sign in", 点 / 输入 / 粘贴 ...
-ASK = re.compile(r"^\s*[`>*\-]*\s*!\s+\S"
-                 r"|^\s*[-*\d.)\s]*(?:please\s+)?(?:click|paste|tick|type|sign in)\b"
-                 r"|\b(?:you\s+(?:need\s+to|must|should|have\s+to|can|please)\s+|please\s+)(?:click|paste|tick|type|sign in)\b"
-                 r"|(?:请|你|您).{0,6}(?:点击?|输入|粘贴|勾选|登录)"
-                 r"|^\s*[-*\d.、)\s]*(?:点击?|输入|粘贴|勾选|登录)", re.I)
-REC = {"zh": "建议", "en": "recommended"}
-LINE = re.compile(r"^Q(\d+) \| (open|answered|dropped) \| ")
-SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(要你决定|需要你决定|待你决定|to decide)\s*[:：]?\s*$", re.I)
-MD_HEAD = re.compile(r"^\s{0,3}#{1,6}\s")
-ITEM = re.compile(r"^(?:[-*]\s+)?\**Q?(\d+)\s*[.、):：]")
-VIA = re.compile(r"\(asked via CEO:\s*([^)]*)\)", re.I)
-TAIL = 262144
-SEEN_KEEP = 40
+DO_SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(需要你做|你需要做|你要做|要你做|you need to do|you have to do)\s*[:：]?\s*$", re.I)
+# a reply that asks the human directly: a bare "! cmd" line, "please click / paste / type / tick / sign in", "you need to ...",
+# zh 请你 / 你需要 + 点击 / 输入 / 粘贴 / 勾选 / 登录. Never a bare verb: "1. Click Save" or "Type check passes" is report text.
+ASK = re.compile(r"^\s*!\s+\S"
+                 r"|\bplease\s+(?:click|paste|type|tick|sign in)\b"
+                 r"|\byou\s+(?:need|have)\s+to\s+(?:click|paste|type|tick|sign in)\b"
+                 r"|(?:请你?|你(?:需要|要|得)|您(?:需要|要))\s*(?:点击?|输入|粘贴|勾选|登录)", re.I)
 
 
 class Refuse(Exception):
@@ -416,7 +408,15 @@ def youdo_flags(lang, reply):
     for rng in (do, dec):
         if rng:
             skip.update(range(rng[0], rng[1]))
-    stray = [l.strip() for i, l in enumerate(lines) if i not in skip and ASK.search(l)]
+    fenced, stray = False, []
+    for i, l in enumerate(lines):
+        if re.match(r"^\s*(```|~~~)", l):
+            fenced = not fenced
+            continue
+        if fenced or i in skip or l.lstrip().startswith(">"):
+            continue
+        if ASK.search(l):
+            stray.append(l.strip())
     if do is None and (is_report(lines) or stray):
         out.append("'%s' section missing: end the reply with it (无 / none when nothing)" % DO_HEAD[lang])
     if stray:
