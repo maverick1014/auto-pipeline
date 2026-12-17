@@ -312,7 +312,7 @@ file_empty() {
   if [ -e "$path" ]; then
     echo "kept: $name"
   else
-    : > "$path"
+    : > "$path" || return 1
     echo "created: $name"
   fi
 }
@@ -342,7 +342,7 @@ dir_secrets() {
   if [ -d "$path" ]; then
     echo "kept: .secrets/"
   else
-    mkdir -p "$path"
+    mkdir -p "$path" || return 1
     echo "created: .secrets/"
   fi
 }
@@ -361,11 +361,11 @@ file_agents_md() {
     if grep -qF "$line" "$path" 2>/dev/null; then
       echo "kept: AGENTS.md"
     else
-      printf '%s\n' "$line" >> "$path"
+      printf '%s\n' "$line" >> "$path" || return 1
       echo "appended: AGENTS.md"
     fi
   else
-    printf '%s\n' "$line" > "$path"
+    printf '%s\n' "$line" > "$path" || return 1
     echo "created: AGENTS.md"
   fi
 }
@@ -375,11 +375,11 @@ file_gitignore() {
   if [ -e "$path" ]; then
     status="kept"
   else
-    : > "$path"
+    : > "$path" || return 1
     status="created"
   fi
   for pat in ".secrets/" "agent_state.txt" "agent_monitor.txt" "agent_monitor.txt.tmp.*" ".auto-pipeline/"; do
-    grep -qxF "$pat" "$path" 2>/dev/null || printf '%s\n' "$pat" >> "$path"
+    grep -qxF "$pat" "$path" 2>/dev/null || printf '%s\n' "$pat" >> "$path" || return 1
   done
   echo "$status: .gitignore"
 }
@@ -397,13 +397,13 @@ repo_conf() {
 # the init-on-upgrade run (--upgrade) both call it: a step added here joins both by itself.
 repo_steps() {
   local rc=0
-  file_empty agent_todo.txt
-  file_empty agent_completed.txt
-  file_empty agent_ideas.txt
-  file_empty agent_worktree.txt
-  dir_secrets
-  file_agents_md
-  file_gitignore
+  file_empty agent_todo.txt || rc=1   # not under set -e here (callers use ||)
+  file_empty agent_completed.txt || rc=1   # not under set -e here (callers use ||)
+  file_empty agent_ideas.txt || rc=1   # not under set -e here (callers use ||)
+  file_empty agent_worktree.txt || rc=1   # not under set -e here (callers use ||)
+  dir_secrets || rc=1   # not under set -e here (callers use ||)
+  file_agents_md || rc=1   # not under set -e here (callers use ||)
+  file_gitignore || rc=1   # not under set -e here (callers use ||)
   repo_conf || rc=1
   # the agent files are git-ignored by the place of agent_repo.conf (data: all five lines; tree, the cloud: none)
   python3 "$(dirname "$0")/agent_share.py" "$ROOT" ignore </dev/null 2>/dev/null || true
@@ -445,8 +445,8 @@ EOF_STEPS
     if [ "$changed" = 1 ]; then
       echo "auto-pipeline: init on upgrade: backup of the touched files: $bk"
     else
-      rm -rf "$bk" 2>/dev/null
-      rmdir "$gd/agent_init_backup" 2>/dev/null || true
+      rm -rf "${bk:?}" 2>/dev/null
+      rmdir "${gd:?}/agent_init_backup" 2>/dev/null || true
     fi
   fi
   kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
@@ -482,7 +482,7 @@ if [ "$UPGRADE" = 1 ]; then
   exit $?
 fi
 
-repo_steps || true
+repo_steps || exit 1   # a failing step stops a plain init (the cloud pack relies on it); only --upgrade is soft
 
 skip_warning_line
 

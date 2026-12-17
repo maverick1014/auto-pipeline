@@ -905,8 +905,6 @@ init_upgrade_check() {
     while IFS= read -r line || [ -n "$line" ]; do
       if [[ $line =~ $re ]]; then ver=${BASH_REMATCH[1]}; break; fi
     done < "$PLUGIN_ROOT/.claude-plugin/plugin.json"
-  elif [ -f "$PLUGIN_ROOT/VERSION" ]; then
-    IFS= read -r ver < "$PLUGIN_ROOT/VERSION" || true
   fi
   [ -n "$ver" ] || return 0
   [ -f "$vf" ] && { IFS= read -r rec < "$vf" || true; }
