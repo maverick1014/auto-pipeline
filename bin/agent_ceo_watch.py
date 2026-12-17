@@ -340,6 +340,10 @@ def main(argv):
         print("ceo-watch: no live CEO registered, not watching")
         return 0
     mine = ident(first)
+    caller = reg.session_pid()                   # the caller's claude pid; None = not found, then the registry decides
+    if caller is not None and str(caller) != str(first.get("pid")):
+        print("ceo-watch: this chat is not the registered CEO; the watch does not start")
+        return 0
     try:
         wait_s = float(os.environ.get("AGENT_CEO_WATCH_TAKEOVER_S", "30"))
     except ValueError:
@@ -349,7 +353,7 @@ def main(argv):
         if why == "same":
             print("ceo-watch: a watch is already running for you (this CEO), nothing to start")
         else:
-            print("ceo-watch: another watch holds the lock (%s) and did not stop, this run exits" % lock_path())
+            print("ceo-watch: another watch holds the lock (%s) and did not stop, this run exits; run it again in a minute" % lock_path())
         return 0
     own = os.environ.get("ORCA_TERMINAL_HANDLE", "")
     while True:

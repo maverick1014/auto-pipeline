@@ -95,7 +95,7 @@ class WatchCase(unittest.TestCase):
                 json.dump({"ok": True, "result": {"terminal": {"handle": h, "status": p["status"], "tail": p["tail"]}}}, fh)
 
     def sweep(self, **env):
-        e = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, PATH=self.bin + os.pathsep + os.environ["PATH"])
+        e = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, CLAUDE_PID=str(self.holder.pid), PATH=self.bin + os.pathsep + os.environ["PATH"])
         e.pop("ORCA_TERMINAL_HANDLE", None)
         e.pop("CLAUDE_PLUGIN_OPTION_CEO_WATCH_MIN", None)
         e.pop("CLAUDE_CONFIG_DIR", None)
@@ -315,7 +315,7 @@ class FixOrder(WatchCase):
         self.assertEqual(self.calls(), [])
 
     def test_same_ceo_second_run_says_covered(self):
-        env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, AGENT_CEO_WATCH_SLICE_S="0.2",
+        env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, CLAUDE_PID=str(self.holder.pid), AGENT_CEO_WATCH_SLICE_S="0.2",
                    PATH=self.bin + os.pathsep + os.environ["PATH"])
         env.pop("CLAUDE_CONFIG_DIR", None)
         a = subprocess.Popen(["bash", SCRIPT], stdout=subprocess.PIPE, text=True, env=env)
@@ -339,7 +339,7 @@ class FixOrder(WatchCase):
         self.fail("the watch never took the lock")
 
     def test_registry_moves_old_watch_stops_new_run_takes_over(self):
-        env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, AGENT_CEO_WATCH_SLICE_S="0.2",
+        env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, CLAUDE_PID=str(self.holder.pid), AGENT_CEO_WATCH_SLICE_S="0.2",
                    PATH=self.bin + os.pathsep + os.environ["PATH"])
         env.pop("CLAUDE_CONFIG_DIR", None)
         a = subprocess.Popen(["bash", SCRIPT], stdout=subprocess.PIPE, text=True, env=env)
@@ -358,7 +358,7 @@ class FixOrder(WatchCase):
             json.dump({"repo": self.ceo_repo, "session": "s2", "pid": holder_b.pid,
                        "pid_start": lstart(holder_b.pid), "machine": "h", "assigned": "x"}, fh)
         self.pane("term_1", "alpha Manager", PROMPT_TAIL)
-        out = self.sweep(AGENT_CEO_WATCH_SLICE_S="0.2")
+        out = self.sweep(AGENT_CEO_WATCH_SLICE_S="0.2", CLAUDE_PID=str(holder_b.pid))
         self.assertEqual(len(self.events(out)), 1, out)                   # the B run got the lock and swept
         a_out = a.communicate(timeout=20)[0]
         self.assertIn("stops", a_out)                                     # the A watch stopped on the mismatch
@@ -378,6 +378,72 @@ class FixOrder(WatchCase):
         self.assertEqual(len(self.events(out)), 20, out)
         self.assertIn("+5 more", out)
         self.assertEqual(self.events(self.sweep()), [])
+
+    def start_old_watch(self):
+        env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, CLAUDE_PID=str(self.holder.pid),
+                   AGENT_CEO_WATCH_SLICE_S="0.2", PATH=self.bin + os.pathsep + os.environ["PATH"])
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        a = subprocess.Popen(["bash", SCRIPT], stdout=subprocess.PIPE, text=True, env=env)
+        self.addCleanup(a.wait)
+        self.addCleanup(a.kill)
+        self.wait_lock("s1")
+        seen = os.path.join(self.home, ".auto-pipeline", "ceo_watch_seen.json")
+        for _ in range(100):
+            if os.path.exists(seen):
+                break
+            time.sleep(0.1)
+        return a
+
+    def reassign(self, session, pid):
+        with open(os.path.join(self.home, ".auto-pipeline", "ceo.json"), "w") as fh:
+            json.dump({"repo": self.ceo_repo, "session": session, "pid": pid,
+                       "pid_start": lstart(pid), "machine": "h", "assigned": "x"}, fh)
+
+    def test_same_pid_new_session_old_watch_stops_new_run_takes_lock(self):
+        a = self.start_old_watch()
+        self.reassign("s2", self.holder.pid)
+        self.pane("term_1", "alpha Manager", PROMPT_TAIL)
+        out = self.sweep(AGENT_CEO_WATCH_SLICE_S="0.2")
+        self.assertEqual(len(self.events(out)), 1, out)
+        a_out = a.communicate(timeout=20)[0]
+        self.assertIn("stops", a_out)
+        self.wait_lock("s2")
+
+    def test_same_session_new_pid_old_watch_stops_new_run_takes_lock(self):
+        a = self.start_old_watch()
+        holder_b = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(holder_b.wait)
+        self.addCleanup(holder_b.kill)
+        self.reassign("s1", holder_b.pid)
+        self.pane("term_1", "alpha Manager", PROMPT_TAIL)
+        out = self.sweep(AGENT_CEO_WATCH_SLICE_S="0.2", CLAUDE_PID=str(holder_b.pid))
+        self.assertEqual(len(self.events(out)), 1, out)
+        a_out = a.communicate(timeout=20)[0]
+        self.assertIn("stops", a_out)
+
+    def test_old_chat_is_not_the_registered_ceo_does_not_start(self):
+        old = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(old.wait)
+        self.addCleanup(old.kill)
+        out = self.sweep(CLAUDE_PID=str(old.pid))
+        self.assertEqual(len(out.strip().splitlines()), 1, out)
+        self.assertIn("not the registered CEO", out)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".auto-pipeline", "ceo_watch.lock")))
+
+    def test_lock_held_line_says_run_again_in_a_minute(self):
+        import fcntl
+        os.makedirs(os.path.join(self.home, ".auto-pipeline"), exist_ok=True)
+        with open(os.path.join(self.home, ".auto-pipeline", "ceo_watch.lock"), "w") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            out = self.sweep(AGENT_CEO_WATCH_TAKEOVER_S="1")
+        self.assertIn("run it again in a minute", out)
+
+    def test_rules_say_one_watch_per_ceo(self):
+        with open(os.path.join(ROOT, "rules", "ceo.md")) as fh:
+            text = fh.read()
+        self.assertIn("one watch per CEO", text)
+        self.assertIn("a watch is already running for you", text)
 
 
 class Printed(unittest.TestCase):
