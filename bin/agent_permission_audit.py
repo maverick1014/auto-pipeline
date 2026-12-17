@@ -47,14 +47,14 @@ _SECRET_PATS = [
     (re.compile(r"(?i)((?:set-)?cookie\s*:\s*)[^'\"]+"), r"\1***"),
     (re.compile(r"(?i)\bbearer\s+\S+"), "Bearer ***"),
     # mysql family: -pSECRET (attached) ; sshpass / docker / podman login: -p SECRET ; redis-cli -a SECRET
-    (re.compile(r"(?i)(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^|;&\n]*?\s)-p(?=\S)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1-p***"),
-    (re.compile(r"(?i)(\b(?:sshpass|(?:docker|podman)\s+login)\b[^|;&\n]*?\s)-p\s*(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1-p ***"),
-    (re.compile(r"(?i)(\bredis-cli\b[^|;&\n]*?\s)-a\s+(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1-a ***"),
+    (re.compile(r"(?i)(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^|;&\n]*?\s[\"']?)-p(?=\S)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1-p***"),
+    (re.compile(r"(?i)(\b(?:sshpass|(?:docker|podman)\s+login)\b[^|;&\n]*?\s[\"']?)-p\s*(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1-p ***"),
+    (re.compile(r"(?i)(\bredis-cli\b[^|;&\n]*?\s[\"']?)-a\s+(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1-a ***"),
     # curl -u / --user user:pass keeps the user
-    (re.compile(r"(?<!\S)((?:-u|--user)(?:\s+|=)['\"]?[^\s:'\"]+):[^\s'\"]*"), r"\1:***"),
+    (re.compile(r"(?<!\S)((?:-u|--user)(?:\s*|=)['\"]?[^\s:'\"]+):[^\s'\"]*"), r"\1:***"),
     (re.compile(r"(?i)(--?(?:password|passwd|token|secret|api-?key|auth)[= ])\S+"), r"\1***"),
     # KEY=value, JSON "password":"x", YAML token: x
-    (re.compile(r"""(?i)(["']?[\w-]*(?:password|passwd|pass|token|secret|key|auth|cred)[\w-]*["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,}'"]+)"""), r"\1***"),
+    (re.compile(r"""(?i)(["']?[\w-]*(?:password|passwd|pass|pwd|pw|token|secret|key|auth|cred)[\w-]*["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,}'"]+)"""), r"\1***"),
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://***@"),
     (re.compile(r"\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[bpas]|AKIA|AIza)[-_A-Za-z0-9]{12,}"), "***"),
     (re.compile(r"\b[A-Fa-f0-9]{32,}\b"), "***"),
@@ -63,10 +63,31 @@ _SECRET_PATS = [
 ]
 
 
+_SEG = re.compile(r"[A-Za-z0-9_+=-]+")
+_PIECE = re.compile(r"[A-Za-z0-9+=]+")
+
+
+def _entropy_mask(text):
+    """Mask token-like segments: split on anything outside [A-Za-z0-9_+=-]; a segment is
+    a secret when a piece (split on - and _) of 16+ chars mixes letters and digits, or the
+    whole segment is 24+ chars of the base64 alphabet. Words, paths, branch names and short
+    ids (8ccd315) stay."""
+    def seg(m):
+        t = m.group(0)
+        if len(t) >= 24 and re.fullmatch(r"[A-Za-z0-9+=]+", t):
+            return "***"
+        for piece in re.split(r"[-_]", t):
+            if len(piece) >= 16 and re.search(r"[A-Za-z]", piece) and re.search(r"\d", piece):
+                return "***"
+        return t
+    return _SEG.sub(seg, text)
+
+
 def redact(text, limit=CMD_MAX):
     text = " ".join(str(text).split())
     for pat, rep in _SECRET_PATS:
         text = pat.sub(rep, text)
+    text = _entropy_mask(text)
     if len(text) > limit:
         text = text[: limit - 3] + "..."
     return text

@@ -228,6 +228,29 @@ class TestRedactUnit(unittest.TestCase):
         self.check("echo aB3dE6gH9jK2mN5pQ8sT1vW4yZ7b/C0eF3hJ6k", "C0eF3hJ6k")
         self.check("secret: ym2ym2", "ym2ym2")
 
+    def test_entropy_forms(self):
+        self.check("curl https://h.test/v1/keys/aB3dE6gH9jK2mN5pQ8sT1v/x", "aB3dE6gH9jK2mN5pQ8sT1v", "/v1/keys/")
+        self.check("curl 'https://h/x?sig=v1.zQ9xW8eR7tY6uI5oP4aS3d&a=b'", "zQ9xW8eR7tY6uI5oP4aS3d", "&a=b")
+        jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+        for part in jwt.split("."):
+            self.check("curl " + jwt, part)
+        sec = "Xx1Yy2Zz" + "3Aa4Bb5C" + "c6Dd7Ee8"
+        hook = "/".join(["https:", "", "hooks.chat.example", "serv" + "ices", "T" + "0" * 8, "B" + "0" * 8, sec])
+        self.check("curl " + hook, sec, "T" + "0" * 8)
+        self.check("MYSQL_PWD=hunter2pw mysql db", "hunter2pw", "mysql db")
+        self.check("curl -uadmin:pw9x h", "pw9x", "admin")
+        self.check('mysql "-pHunter2pw" db', "Hunter2pw")
+        self.check("app PW=abc9 run", "abc9")
+
+    def test_normal_text_stays(self):
+        import agent_permission_audit as a
+        for t in ["ls /Users/maverick/auto-pipeline/bin/agent-file.sh",
+                  "git merge ideas-einvoice-1216 permission-audit",
+                  "git show 8ccd315 and 8ccd3151a2bc",
+                  "cd /Users/maverick/.claude/plugins/cache/auto-pipeline/0.68.12/bin",
+                  "orca terminal close --environment maverick-pc2 --json"]:
+            self.assertEqual(a.redact(t, 300), t)
+
     def test_fallback_reason_is_redacted(self):
         import agent_permission_audit as a
         r = a.classify({"toolDenialKind": "automode-blocked"}, "Reason: token=abc123def456", "Bash")
