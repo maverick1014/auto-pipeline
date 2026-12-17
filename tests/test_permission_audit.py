@@ -313,6 +313,31 @@ class TestSettingsLines(AuditCase):
         with open(os.path.join(self.cfg, "settings.json")) as fh:
             self.assertEqual(fh.read(), text, "read only")
 
+    def test_repo_settings_local_and_a_path_with_a_space_and_a_current_pin(self):
+        self.put({})
+        spaced = os.path.join(self.tmp, "Application Support", "home", "plugins", "cache", "auto-pipeline", "auto-pipeline")
+        os.makedirs(os.path.join(spaced, "0.70.0", "bin"))
+        repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(repo, ".claude"))
+        subprocess.run(["git", "-C", repo, "init", "-q"], check=True)
+        with open(os.path.join(repo, ".claude", "settings.local.json"), "w") as fh:
+            json.dump({"permissions": {"allow": [
+                "Bash(%s/0.56.0/bin/agent-start.sh --release)" % self.cache, "Bash(rm:*)",
+                "Bash(%s/0.70.0/bin/agent-start.sh --take-over)" % spaced,
+                "Bash(%s/0.69.0/bin/z.sh)" % spaced]}}, fh)
+        env = dict(os.environ, HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg, AGENT_AUDIT_NOW=NOW, AGENT_AUDIT_ROOTS="", TZ="UTC")
+        p = subprocess.run(["bash", INIT, "--permission-audit"], capture_output=True, text=True, env=env, cwd=repo)
+        out = p.stdout
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("settings.local.json", out)
+        self.assertIn("0.56.0", out)
+        self.assertIn("no longer exists", out)
+        self.assertIn("Bash(rm:*)", out)
+        self.assertIn("broad: consider narrowing", out)
+        self.assertIn("pinned: goes stale at the next update", out)       # current version, with a space in the path
+        self.assertIn("older than 0.70.0", out)                           # 0.69.0 in the spaced path
+        self.assertIn("Application Support", out)
+
     def test_flags_a_broad_hand_line(self):
         self.put({"permissions": {"allow": ["Bash(rm:*)", "Bash(ls:*)"]}})
         rc, out, _ = self.run_audit()

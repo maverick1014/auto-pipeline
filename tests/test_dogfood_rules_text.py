@@ -33,6 +33,9 @@ class TestRulesText(unittest.TestCase):
         self.assertEqual(len(line), 1)
         self.assertIn("before first contact", line[0].lower())
         self.assertIn("2026-12-15", line[0])
+        self.assertIn("agent-version.sh running", line[0])
+        with open(os.path.join(ROOT, "bin", "agent-version.sh"), encoding="utf-8") as fh:
+            self.assertRegex(fh.read(), r"(?m)^\s*running\)")   # the named command exists
 
 
 if __name__ == "__main__":

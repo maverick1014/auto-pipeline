@@ -377,7 +377,7 @@ def _render(groups, days, nfiles):
 
 # ------------------------------------------------------------------ settings lines (read only)
 
-PIN_RE = re.compile(r"((?:~|/)[^\s\"'()*]*/plugins/cache/auto-pipeline/auto-pipeline)/(\d+(?:\.\d+)*)(?=/)")
+PIN_RE = re.compile(r"((?:~|/)[^\"'()*&;|]*?/plugins/cache/auto-pipeline/auto-pipeline)/(\d+(?:\.\d+)*)(?=/)")   # spaces allowed
 BROAD_RE = re.compile(r"^(?:Bash\((?:rm|sudo|chmod|chown|dd|mv|kill|pkill)(?::\*|\s*\*)?\)|Bash\(\*\)|Bash)$")
 
 
@@ -385,11 +385,32 @@ def _vkey(v):
     return tuple(int(x) for x in v.split("."))
 
 
+def _repo_settings():
+    """The current repo's .claude/settings.json and settings.local.json, and the main checkout's when it differs."""
+    import subprocess
+    tops = []
+    cwd = os.getcwd()
+    tops.append(cwd)
+    try:
+        r = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel", "--git-common-dir"], capture_output=True, text=True, timeout=10)
+        lines = r.stdout.split("\n") if r.returncode == 0 else []
+        if len(lines) >= 2 and lines[0]:
+            tops = [lines[0]]
+            common = lines[1] if os.path.isabs(lines[1]) else os.path.join(lines[0], lines[1])
+            main = os.path.dirname(os.path.realpath(common))
+            if os.path.realpath(main) != os.path.realpath(lines[0]):
+                tops.append(main)
+    except (OSError, ValueError):
+        pass
+    return [os.path.join(t, ".claude", n) for t in tops for n in ("settings.local.json", "settings.json")]
+
+
 def settings_files():
     cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
     found = [os.path.join(cfg, "settings.json"), os.path.join(os.path.expanduser("~"), ".claude", "settings.json")]
     orca = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "orca", "claude-profiles")
     found += sorted(glob.glob(os.path.join(orca, "*", "home", "settings.json")))
+    found += _repo_settings()
     out, seen = [], set()
     for f in found:
         if os.path.isfile(f):
@@ -402,6 +423,7 @@ def settings_files():
 
 def _version_problem(text):
     """None, or a short reason, when TEXT pins an auto-pipeline cache version folder that is gone or is not the newest."""
+    soft = None
     for m in PIN_RE.finditer(text):
         folder, ver = m.group(1), m.group(2)
         if folder.startswith("~"):
@@ -414,7 +436,8 @@ def _version_problem(text):
             continue
         if _vkey(ver) < _vkey(newest):
             return "pins %s, older than %s installed" % (ver, newest)
-    return None
+        soft = "pinned: goes stale at the next update (pins %s)" % ver
+    return soft
 
 
 def settings_findings(files=None):
@@ -435,7 +458,9 @@ def settings_findings(files=None):
             items.append(("statusLine", sl["command"]))
         for where, line in items:
             reason = _version_problem(line)
-            if reason:
+            if reason and reason.startswith("pinned:"):
+                out.append((f, where, line, reason, "use * in place of the version (…/auto-pipeline/*/bin/…)"))
+            elif reason:
                 fix = ("run agent-init.sh --user-settings yes (rewrites the status line to the version-free launcher)"
                        if where == "statusLine" else "replace the version in the line with * (…/auto-pipeline/*/bin/…) or delete the line")
                 out.append((f, where, line, reason, fix))
