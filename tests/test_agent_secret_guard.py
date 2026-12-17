@@ -147,6 +147,75 @@ class TestRefused(unittest.TestCase):
             self.assertFalse(sg.is_secret_path(p), p)
 
 
+class TestReadAndGrepTools(unittest.TestCase):
+
+    def test_read_of_a_secret_file_is_refused(self):
+        for path in ("/app/.env", ".env", "/app/.env.production", "/app/.secrets/db.json"):
+            with self.subTest(path=path):
+                got = sg.tool_block("Read", {"file_path": path})
+                self.assertIsNotNone(got)
+                self.assertNotIn("\n", got)
+                self.assertIn("env-copy", got)
+
+    def test_read_of_other_files_is_allowed(self):
+        for path in ("/app/.env.example", "/app/.env.sample", "/app/.env.template", "/app/src/env.ts", "/app/.envrc",
+                     "/app/README.md"):
+            with self.subTest(path=path):
+                self.assertIsNone(sg.tool_block("Read", {"file_path": path}))
+
+    def test_grep_content_on_a_secret_path_or_glob_is_refused(self):
+        for tin in ({"pattern": "KEY", "path": "/app/.env", "output_mode": "content"},
+                    {"pattern": "KEY", "path": "/app/.secrets", "output_mode": "content"},
+                    {"pattern": "KEY", "path": "/app/.secrets/x.json", "output_mode": "content"},
+                    {"pattern": "KEY", "path": "/app", "glob": ".env*", "output_mode": "content"},
+                    {"pattern": "KEY", "glob": "**/.env", "output_mode": "content"},
+                    {"pattern": "KEY", "glob": "{.env,.env.local}", "output_mode": "content"}):
+            with self.subTest(tin=tin):
+                got = sg.tool_block("Grep", tin)
+                self.assertIsNotNone(got)
+                self.assertNotIn("\n", got)
+
+    def test_grep_counts_file_lists_and_ordinary_paths_are_allowed(self):
+        for tin in ({"pattern": "KEY", "path": "/app/.env", "output_mode": "files_with_matches"},
+                    {"pattern": "KEY", "path": "/app/.env", "output_mode": "count"},
+                    {"pattern": "KEY", "path": "/app/.env"},
+                    {"pattern": "KEY", "path": "/app/.env.example", "output_mode": "content"},
+                    {"pattern": "KEY", "path": "/app/src", "output_mode": "content"},
+                    {"pattern": "KEY", "path": "/app", "glob": "*.py", "output_mode": "content"},
+                    {"pattern": "KEY", "path": "/app", "output_mode": "content"}):   # limit: a folder with a .env
+            with self.subTest(tin=tin):
+                self.assertIsNone(sg.tool_block("Grep", tin))
+
+
+class TestToolHook(GuardCase):
+
+    def tool(self, name, tin):
+        return self.hook({"hook_event_name": "PreToolUse", "tool_name": name, "tool_input": tin,
+                          "tool_use_id": self.tid()})
+
+    def test_read_and_grep_in_the_hook(self):
+        for name, tin in (("Read", {"file_path": "/app/.env"}), ("Read", {"file_path": "/app/.secrets/a"}),
+                          ("Grep", {"pattern": "K", "path": "/app/.env", "output_mode": "content"})):
+            with self.subTest(name=name, tin=tin):
+                r = self.tool(name, tin)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+                self.assertIn("secret guard", r.stderr)
+        for name, tin in (("Read", {"file_path": "/app/.env.example"}), ("Read", {"file_path": "/app/a.py"}),
+                          ("Grep", {"pattern": "K", "path": "/app/.env", "output_mode": "count"}),
+                          ("Grep", {"pattern": "K", "path": "/app", "output_mode": "content"})):
+            with self.subTest(name=name, tin=tin):
+                r = self.tool(name, tin)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_hooks_json_matches_read_and_grep_for_the_guard(self):
+        import json
+        with open(os.path.join(ROOT, "hooks", "hooks.json")) as fh:
+            hooks = json.load(fh)["hooks"]["PreToolUse"]
+        ms = [h["matcher"] for h in hooks if any("agent-guard.sh" in x["command"] for x in h["hooks"])]
+        self.assertTrue(any("Read" in m.split("|") and "Grep" in m.split("|") for m in ms), ms)
+
+
 class TestHook(GuardCase):
     """Through agent-guard.sh: exit 2 with one line on stderr; commands that do not name a secret file stay fast."""
 

@@ -664,6 +664,28 @@ def secret_block(command):
     return None
 
 
+def tool_block(tool, tin):
+    """The Read and Grep tools: a refusal line when they would print a secret file's content, else None."""
+    if not isinstance(tin, dict):
+        return None
+    if tool == "Read":
+        path = str(tin.get("file_path") or "")
+        if is_secret_path(path):
+            return ("secret guard: refused Read of %s: it would print the whole secret file into the tool output; %s"
+                    % (path[:80].replace("\n", " "), HINT))
+        return None
+    if tool == "Grep":
+        if tin.get("output_mode") != "content":
+            return None                     # files_with_matches (the default) and count print no value
+        path = str(tin.get("path") or "")
+        glob = str(tin.get("glob") or "")
+        pieces = [x for x in re.split(r"[{},]", glob) if x]
+        if is_secret_path(path) or any(is_secret_path(x) for x in pieces):
+            return ("secret guard: refused Grep (content) on %s: it would print secret values into the tool output; "
+                    "use output_mode files_with_matches or count; %s" % ((path or glob)[:80].replace("\n", " "), HINT))
+    return None
+
+
 # ------------------------------------------------------------------ env-copy
 
 KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

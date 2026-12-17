@@ -1529,6 +1529,14 @@ def handle(payload):
         blocked = protected_block(payload)
         if blocked:
             return ("BLOCK", blocked)
+    if ev == "PreToolUse" and tool in ("Read", "Grep"):
+        try:
+            import agent_secret_guard
+            blocked = agent_secret_guard.tool_block(tool, tin)
+        except Exception:
+            blocked = None
+        if blocked:
+            return ("BLOCK", blocked)
     if ev == "PreToolUse" and tool == "Bash":
         blocked = secret_print_block(str(tin.get("command") or ""))
         if blocked:

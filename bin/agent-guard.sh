@@ -65,7 +65,12 @@ re_cmd='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 re_wt='"tool_name"[[:space:]]*:[[:space:]]*"(Write|Edit|NotebookEdit)"'
 re_path='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 shopt -s nocasematch   # file names ignore case on macOS: no spelling of a protected word skips python
-if [[ $p =~ $re_wt ]]; then
+re_rg='"tool_name"[[:space:]]*:[[:space:]]*"(Read|Grep)"'
+if [[ $p =~ $re_rg ]]; then
+  # secret-print-guard: Read and Grep go to python only when the payload names a secret file (.env, .secrets)
+  m=${p//[\"\'\\]/}
+  [[ $m =~ $re_secret ]] || exit 0
+elif [[ $p =~ $re_wt ]]; then
   if [[ $p =~ $re_path ]]; then
     [[ ${BASH_REMATCH[2]} =~ $re_words ]] || exit 0
   fi
