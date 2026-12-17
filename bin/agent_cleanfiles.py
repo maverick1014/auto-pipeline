@@ -420,6 +420,8 @@ def keep_doc(rel, docs_keep):
 
 # ---------------------------------------------------------------- the rows
 
+WHY_DOC = "plugin scratch doc (agent_ name)"
+
 
 def file_row(kind, rel, tracked, why):
     return {"kind": kind, "key": rel, "what": rel, "path": rel,
@@ -428,8 +430,15 @@ def file_row(kind, rel, tracked, why):
             "how": "git rm, one commit" if rel in tracked else "rm"}
 
 
+def is_plugin_doc(rel):
+    """A doc the plugin wrote: its name starts with agent_ or agent- (a scratch note). Any other doc is the
+    repo's own and never a row (owner order 2026-12-17: in doubt, keep)."""
+    name = rel.rsplit("/", 1)[-1].lower()
+    return name.startswith(("agent_", "agent-"))
+
+
 def doc_rows(seen, tracked, docs_keep):
-    return [file_row("D", rel, tracked, "doc not allowed by the docs rule")
+    return [file_row("D", rel, tracked, WHY_DOC)
             for rel in seen
             if is_doc(rel) and not keep_doc(rel, docs_keep)]
 
@@ -546,9 +555,10 @@ def compute(ctx):
     docs = doc_rows(seen, tracked, docs_keep + folder_entries(ctx))
     repo_kept_docs = [r for r in docs if repo_kept(r["path"], repo_ent)]
     # owner order 2026-12-17: a doc the plugin did not write is never a removal row (losing a company doc is
-    # irreversible, a leftover only costs disk); class D is empty, the rest is counted and kept
-    other_docs = [r for r in docs if not repo_kept(r["path"], repo_ent)]
-    docs = []
+    # irreversible, a leftover only costs disk); class D is only the plugin's own scratch docs, the rest is counted and kept
+    free = [r for r in docs if not repo_kept(r["path"], repo_ent)]
+    docs = [r for r in free if is_plugin_doc(r["path"])]
+    other_docs = [r for r in free if not is_plugin_doc(r["path"])]
     candidates = (docs
                   + state_rows(ctx, tracked, days)
                   + mock_rows(ctx, seen, tracked))

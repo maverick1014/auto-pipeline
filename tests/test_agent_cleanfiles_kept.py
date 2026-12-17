@@ -47,20 +47,33 @@ class TestKeptDocs(FilesCase):
         self.assertEqual(kept["bugs/ (3 docs)"], "kept (repo rule)")
         self.assertEqual(kept["HANDOVER.md (1 docs)"], "kept (repo rule)")
 
+    def test_1b_hidden_groups_hold_no_repo_doc(self):
+        """2994 hidden lines (v4-plus): 60 docs per folder never make a hidden group or any row (owner order 2026-12-17)."""
+        for f in ("architecture", "changelog", "context", "docs", "qa"):
+            for i in range(60):
+                self.write("%s/n%03d.md" % (f, i))
+        self.commit_all()
+        out = self.dry()
+        self.assertNotIn("hidden groups", out)
+        self.assertEqual(self.rows(out), {})
+        self.assertIn("300 repo docs not written by the plugin", out)
+
     def test_2_a_plugin_leftover_is_still_offered(self):
         """An old agent_state copy is still a row beside the kept repo docs."""
         self.plant()
         self.assertIn("agent_state.2026-11-01-101500.txt", self.by_what(self.dry()))
 
     def test_3_kept_docs_alone_works(self):
-        """No CLAUDE.md: kept_docs=accounting,bugs,HANDOVER.md,qa/* keeps those; the rest is offered."""
+        """No CLAUDE.md: kept_docs=accounting,bugs,HANDOVER.md,qa/* keeps those; the rest is counted, not offered (owner order 2026-12-17)."""
         self.plant(claude=None)
         self.write("agent_repo.conf", "version=1\nkept_docs=accounting,bugs,HANDOVER.md,qa/*\n")
         self.commit_all()
         out = self.dry()
         docs = [w for w, (i, _) in self.by_what(out).items() if i.startswith("D")]
         self.assertFalse([w for w in docs if w.startswith(("accounting/", "bugs/", "qa/", "HANDOVER"))], docs)
-        self.assertIn("architecture/sub/n0.md", docs)
+        self.assertEqual(docs, [])   # owner order 2026-12-17: the rest is counted, never offered
+        self.assertIn("architecture/sub/n0.md".split("/")[0], "architecture")
+        self.assertTrue([k for k in self.kept(out) if k.endswith("repo docs not written by the plugin")])
         self.assertEqual(self.kept(out)["accounting/ (3 docs)"], "kept (repo rule)")
 
     def test_4_without_kept_docs_the_line_to_add_is_printed(self):
