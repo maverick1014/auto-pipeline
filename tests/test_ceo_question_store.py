@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from scripthelp import ScriptCase  # noqa: E402
+from scripthelp import ScriptCase, real_transcript  # noqa: E402
 from test_ceo_subagent import CeoSubagentCase, CEO_SID  # noqa: E402
 
 NOW = "2026-12-17 10:05"
@@ -93,8 +93,7 @@ class StoreCase(ScriptCase):
                "userType": "external", "sessionId": "s1", "version": "2.1.331",
                "message": {"role": "user", "content": words}, "origin": {"kind": "human"},
                "promptSource": "typed", "turnOrigin": "human"}
-        with open(os.path.join(d, "s1.jsonl"), "a") as fh:
-            fh.write(json.dumps(rec) + "\n")
+        real_transcript(os.path.join(d, "s1.jsonl"), [rec], mode="a")
 
     def mark_shown(self, *ids):
         os.makedirs(os.path.join(self.home, ".auto-pipeline"), exist_ok=True)
@@ -216,8 +215,7 @@ class TestCeoAnswer(StoreCase):
         os.makedirs(d, exist_ok=True)
         rec = {"parentUuid": None, "isSidechain": False, "type": "assistant", "uuid": "a-1", "timestamp": utc_iso(),
                "sessionId": "s1", "message": {"role": "assistant", "content": [{"type": "text", "text": WORDS}]}}
-        with open(os.path.join(d, "s1.jsonl"), "w") as fh:
-            fh.write(json.dumps(rec) + "\n")
+        real_transcript(os.path.join(d, "s1.jsonl"), [rec])
         self.assertEqual(self.answer().returncode, 1)
         self.assertNotIn("answered", self.store(self.alpha))
 
