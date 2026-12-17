@@ -45,6 +45,10 @@ class LostWake(AllCase):
         with open(self.tasks[name]["state"], "a") as fh:
             fh.write(line + "\n")
 
+    def append_main(self, line):
+        with open(self.repo.path("agent_state.txt"), "a") as fh:
+            fh.write(line + "\n")
+
     def session_watch(self, **env):
         run_env = self.repo._env(dict({"AGENT_RUNTIME": "orca", "AGENT_WATCH_INTERVAL_S": "0.3",
                                        "AGENT_WATCH_RETRY_S": "0", "AGENT_WATCH_FOLLOW_MAX": "0"}, **env))
@@ -119,7 +123,7 @@ class LostWake(AllCase):
     def test_an_old_check_line_before_a_new_done_pass_still_reminds_once(self):
         self.task("alpha")
         self.todo("alpha")
-        self.append("alpha", "CHECK alpha BUILD: pass | by x | at abc123abc123 | old round | 2020-01-01 10:00")
+        self.append_main("CHECK alpha BUILD: pass | by x | at abc123abc123 | old round | 2020-01-01 10:00")
         self.on_task_read("alpha", {2: "DONE PASS alpha"})
         env = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_UNHEARD_S": "1.5", "AGENT_WATCH_INTERVAL_S": "0.4"}
         self.run_all(real=True, env=env)
@@ -132,7 +136,7 @@ class LostWake(AllCase):
         self.on_task_read("alpha", {2: "DONE PASS alpha"})
         env = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_UNHEARD_S": "1.5", "AGENT_WATCH_INTERVAL_S": "0.4"}
         self.run_all(real=True, env=env)
-        self.append("alpha", "CHECK alpha BUILD: pass | by x | at abc123abc123 | new round | " + time.strftime("%Y-%m-%d %H:%M"))
+        self.append_main("CHECK alpha BUILD: pass | by x | at abc123abc123 | new round | " + time.strftime("%Y-%m-%d %H:%M"))
         r = self.text(self.run_all(real=True, env=env, max_sweeps="12"))
         self.assertEqual([l for l in self.watch_lines(r) if "REMIND" in l], [], r)
 
