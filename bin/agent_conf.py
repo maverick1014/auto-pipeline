@@ -981,9 +981,19 @@ def _repo_branch_keys(repo):
     return found
 
 
+_DEFAULT_BRANCH_MEMO = {}   # repo root -> default branch, once per process (the statusline must not repeat git calls)
+
+
 def default_branch(repo):
     """The repo's default branch: the target of origin/HEAD, else main when refs/heads/main or origin/main exists,
-    else master when it exists, else the current branch (else main)."""
+    else master when it exists, else the current branch (else main). Resolved once per process per repo."""
+    key = os.path.realpath(repo)
+    if key not in _DEFAULT_BRANCH_MEMO:
+        _DEFAULT_BRANCH_MEMO[key] = _default_branch_uncached(repo)
+    return _DEFAULT_BRANCH_MEMO[key]
+
+
+def _default_branch_uncached(repo):
     def git(*a):
         try:
             r = subprocess.run(["git", "-C", repo] + list(a), stdout=subprocess.PIPE,
