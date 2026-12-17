@@ -459,7 +459,7 @@ def settings_findings(files=None):
         for where, line in items:
             reason = _version_problem(line)
             if reason and reason.startswith("pinned:"):
-                out.append((f, where, line, reason, "use * in place of the version (…/auto-pipeline/*/bin/…)"))
+                out.append((f, where, line, reason, "run agent-init.sh --user-settings yes (version-free launcher)" if where == "statusLine" else "use * in place of the version (…/auto-pipeline/*/bin/…)"))
             elif reason:
                 fix = ("run agent-init.sh --user-settings yes (rewrites the status line to the version-free launcher)"
                        if where == "statusLine" else "replace the version in the line with * (…/auto-pipeline/*/bin/…) or delete the line")
