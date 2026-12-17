@@ -1592,7 +1592,7 @@ def is_fast_lane(builders):
 
 
 # gate-self-check rule 1: the code behind `checks gate`, the guard and promote
-GATE_FILES = ("bin/agent_checks.py", "bin/agent-file.sh", "bin/agent_guard.py", "bin/agent-guard.sh",
+GATE_FILES = ("bin/agent_checks.py", "bin/agent-file.sh", "bin/agent_guard.py", "bin/agent-guard.sh", "bin/agent_secret_guard.py",
               "bin/agent_promote.py", "bin/agent-promote.sh", "bin/agent_level.py", "bin/agent-level.sh",
               "bin/agent-owner-order.sh", "bin/agent_owner_order.py", "bin/agent_blocks.py", "bin/agent_model.py", "hooks/hooks.json")
 

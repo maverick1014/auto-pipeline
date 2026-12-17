@@ -246,6 +246,294 @@ class TestHook(GuardCase):
         self.assertEqual(r.returncode, 2, r.stderr)
 
 
+NEW_REFUSED = [
+    # 1 remote runs
+    "ssh host cat /srv/app/.env", "ssh host 'grep KEY .env'", "ssh -p 2222 -i key user@host cat .env",
+    "ssh -o StrictHostKeyChecking=no host 'cd /srv/app && cat .env'", "ssh host sudo cat /srv/app/.env",
+    "docker exec web cat .env", "docker exec -it -u root web cat /app/.env", "docker exec -e A=1 web sh -c 'cat .env'",
+    "docker compose exec web cat .env", "docker compose -f x.yml exec -T web head -3 .env",
+    "docker-compose exec web cat .env.production", "podman exec web cat .secrets/db",
+    "kubectl exec pod -- cat .env", "kubectl exec -n prod -c app pod -- grep KEY .env",
+    "kubectl exec -it pod -- sh -c 'cat /app/.env'",
+    # 2 wrapper options
+    "sudo -u x cat .env", "sudo -u www-data -g grp cat .env", "sudo -n -E cat .env", "stdbuf -o0 cat .env",
+    "stdbuf -oL -eL grep KEY .env", "nice -n 5 cat .env", "nice -5 cat .env", "timeout 10 cat .env",
+    "timeout -s KILL 10 cat .env", "timeout --signal=KILL 10s cat .env", "env VAR=1 cat .env", "env -u X A=1 cat .env",
+    "env -i cat .env", "sudo nice -n 5 timeout 10 cat .env", "ionice -c 3 cat .env", "time -p cat .env",
+    # 3 jq and yq
+    "jq . .secrets/db.json", "jq -r .password .secrets/db.json", "jq -r '.a' .env.json",
+    "yq '.db.password' .secrets/x.yaml", "yq e . .secrets/x.yaml", "cat .secrets/a.json | jq .password",
+    "jq --arg k v '.[$k]' .secrets/db.json",
+    # 4 git
+    "git show HEAD:.env", "git show main~2:config/.env.production", "git cat-file -p HEAD:.env",
+    "git cat-file blob abc123:.env", "git diff .env", "git diff HEAD -- .env", "git diff --cached -- .env",
+    "git -C /app diff -- .env", "git log -p -- .env", "git diff HEAD~1 HEAD -- .secrets/db.json", "git blame .env",
+    "git grep KEY -- .env",
+    # 8 case
+    "cat .ENV", "cat .Env.Local", "head .SECRETS/db",
+    # 9 the pattern is no file, but the file after it is
+    "grep -e KEY .env", "grep --regexp=KEY .env", "grep -e .env .env",
+]
+
+NEW_ALLOWED = [
+    "ssh host ls", "ssh host 'ls -la /srv/app'", "ssh -p 22 host cat /srv/app/README.md", "ssh host",
+    "ssh host test -f /srv/app/.env", "ssh host 'cut -d= -f1 /srv/app/.env'", "ssh host grep -c KEY .env",
+    "ssh host 'V=$(grep ^KEY= .env | cut -d= -f2-); psql \"$V\"'", "ssh host cat /srv/app/.env.example",
+    "docker exec web ls", "docker exec -it web cat /app/.env.example", "docker compose exec web ls -a",
+    "docker exec web sh -c 'cut -d= -f1 .env'", "kubectl exec pod -- ls", "kubectl exec pod -- cat /etc/hosts",
+    "docker compose up -d", "docker ps", "kubectl get pods", "docker run --env-file .env app",
+    "sudo -u www-data ls", "sudo -u www-data cat README.md", "stdbuf -o0 cat README.md", "nice -n 5 ls", "timeout 10 ls",
+    "env VAR=1 ls", "sudo -u x cut -d= -f1 .env", "timeout 10 grep -c KEY .env", "sudo -u x test -f .env",
+    "jq keys .secrets/db.json", "jq -r 'keys[]' .secrets/db.json", "jq 'keys_unsorted' .env.json",
+    "jq length .env.json", "jq . package.json", "jq .env config.json", "cat package.json | jq .env",
+    "yq -i '.a = 1' .secrets/x.yaml", "V=$(jq -r .password .secrets/db.json); psql \"$V\"",
+    "jq . .secrets/db.json > /dev/null", "jq -e . .env.json >/dev/null",
+    "git show HEAD:README.md", "git diff", "git diff --stat -- .env", "git diff --name-only -- .env",
+    "git log --stat -- .env", "git log --oneline -- .env", "git cat-file -e HEAD:.env", "git cat-file -t HEAD:.env",
+    "git grep -n '.env' src", "git grep -l KEY -- .env", "git status --short .env", "git show HEAD:.env.example",
+    "git add .env.example",
+    "cat .envrc", "grep -e .env README.md", "grep -e '.env' -e KEY README.md", "grep --regexp=.env README.md",
+    "grep -n -e .env src/app.js", "grep -ie .secrets README.md",
+]
+
+RECURSIVE_REFUSED = [
+    "grep -r KEY {root}", "grep -rn KEY {root}", "grep -R KEY {root}", "grep -ri KEY {root}",
+    "grep --recursive KEY {root}", "grep -r -e KEY {root}", "egrep -r 'A|B' {root}",
+    "grep -r --include='*' KEY {root}", "grep -r --exclude-dir=.git KEY {root}",
+    "grep -r --exclude='*.log' KEY {root}", "grep -d recurse KEY {root}",
+]
+RECURSIVE_ALLOWED = [
+    "grep -rl KEY {root}", "grep -rc KEY {root}", "grep -rq KEY {root}", "grep -rL KEY {root}",
+    "grep -r --files-with-matches KEY {root}", "grep -r --exclude=.env --exclude-dir=.secrets KEY {root}",
+    "grep -r --exclude-dir=.secrets --exclude=.env* KEY {root}",
+    "grep -r --exclude='.env*' --exclude-dir .secrets KEY {root}",
+    "grep -r --exclude '.env*' --exclude-dir='.sec*' KEY {root}",
+    "grep -r --include='*.py' --exclude='.env*' --exclude-dir=.secrets KEY {root}",
+]
+
+
+class TestSecretGuard2(unittest.TestCase):
+    """The should-fixes of the secret-print-guard review: remote runs, wrapper options, jq/yq, git, grep -r, case."""
+
+    def test_each_new_refused_form(self):
+        for cmd in NEW_REFUSED:
+            with self.subTest(cmd=cmd):
+                got = sg.secret_block(cmd)
+                self.assertIsNotNone(got, cmd)
+                self.assertNotIn("\n", got)
+                self.assertTrue(got.startswith("secret guard: refused"), got)
+
+    def test_each_new_allowed_form(self):
+        for cmd in NEW_ALLOWED:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(sg.secret_block(cmd), cmd)
+
+    def make_tree(self, with_env=False, with_secrets=False, with_variant=False, with_example=False):
+        d = tempfile.mkdtemp(prefix="secret_guard_tree_")
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, "src"))
+        with open(os.path.join(d, "src", "a.py"), "w") as fh:
+            fh.write("KEY = 1\n")
+        if with_env:
+            with open(os.path.join(d, ".env"), "w") as fh:
+                fh.write("KEY=%s\n" % FAKE)
+        if with_variant:
+            with open(os.path.join(d, ".ENV.local"), "w") as fh:
+                fh.write("KEY=%s\n" % FAKE)
+        if with_example:
+            with open(os.path.join(d, ".env.example"), "w") as fh:
+                fh.write("KEY=\n")
+        if with_secrets:
+            os.makedirs(os.path.join(d, ".secrets"))
+            with open(os.path.join(d, ".secrets", "db.json"), "w") as fh:
+                fh.write('{"k": "%s"}\n' % FAKE)
+        return d
+
+    def test_recursive_grep_on_a_root_with_an_env_file_is_refused(self):
+        for kw in ({"with_env": True}, {"with_secrets": True}, {"with_variant": True}):
+            d = self.make_tree(**kw)
+            for tpl in RECURSIVE_REFUSED:
+                with self.subTest(kw=kw, cmd=tpl):
+                    got = sg.secret_block(tpl.format(root=d))
+                    self.assertIsNotNone(got, tpl)
+                    self.assertNotIn("\n", got)
+                    self.assertNotIn(FAKE, got)
+
+    def test_recursive_grep_with_the_flags_or_excludes_is_allowed(self):
+        d = self.make_tree(with_env=True, with_secrets=True)
+        for tpl in RECURSIVE_ALLOWED:
+            with self.subTest(cmd=tpl):
+                self.assertIsNone(sg.secret_block(tpl.format(root=d)), tpl)
+
+    def test_an_exclude_or_include_that_skips_the_env_file_is_allowed(self):
+        d = self.make_tree(with_env=True)
+        v = self.make_tree(with_variant=True)
+        self.assertIsNotNone(sg.secret_block("grep -r --exclude='.env*' KEY %s" % v))   # an exclude is case-sensitive
+        self.assertIsNone(sg.secret_block("grep -r --exclude='.ENV*' KEY %s" % v))
+        for tpl in ("grep -r --exclude='.env*' KEY {root}", "grep -r --exclude '.env*' KEY {root}",
+                    "grep -r --exclude=.env --exclude='.ENV*' KEY {root}", "grep -r --include='*.py' KEY {root}",
+                    "grep -rn --include=*.py --include=*.js KEY {root}"):
+            with self.subTest(cmd=tpl):
+                self.assertIsNone(sg.secret_block(tpl.format(root=d)), tpl)
+        d2 = self.make_tree(with_secrets=True)
+        for tpl in ("grep -r --exclude='.env*' KEY {root}", "grep -r --exclude-dir=.git KEY {root}"):
+            with self.subTest(cmd=tpl):
+                self.assertIsNotNone(sg.secret_block(tpl.format(root=d2)), tpl)   # a .secrets folder needs --exclude-dir
+
+    def test_recursive_grep_on_a_clean_root_is_allowed(self):
+        d = self.make_tree(with_example=True)
+        for tpl in RECURSIVE_REFUSED + RECURSIVE_ALLOWED:
+            with self.subTest(cmd=tpl):
+                self.assertIsNone(sg.secret_block(tpl.format(root=d)), tpl)
+        e = self.make_tree(with_env=True)
+        self.assertIsNone(sg.secret_block("grep -r KEY %s/src" % e))   # the root is src: no .env in it
+
+    def test_a_relative_root_uses_the_cwd(self):
+        d = self.make_tree(with_env=True)
+        self.assertIsNotNone(sg.secret_block("grep -r KEY .", cwd=d))
+        self.assertIsNotNone(sg.secret_block("grep -r KEY", cwd=d))
+        self.assertIsNotNone(sg.secret_block("cd %s && grep -rn KEY ." % d))
+        self.assertIsNone(sg.secret_block("grep -r KEY src", cwd=d))
+        self.assertIsNone(sg.secret_block("grep -r KEY .", cwd=os.path.join(d, "src")))
+        self.assertIsNone(sg.secret_block("grep -rl KEY .", cwd=d))
+        self.assertIsNone(sg.secret_block("grep -r --exclude='.env*' KEY .", cwd=d))
+        self.assertIsNone(sg.secret_block("grep KEY app.js", cwd=d))
+
+    def test_a_missing_root_is_no_error(self):
+        self.assertIsNone(sg.secret_block("grep -r KEY /nonexistent_secret_guard_dir"))
+
+
+class TestSecretGuard2Hook(GuardCase):
+    """Through agent-guard.sh: the fast path sends only .env/.secrets names and recursive greps to python."""
+
+    def fake_python_run(self, command):
+        d = tempfile.mkdtemp(prefix="secret_guard_fast_")
+        self.addCleanup(shutil.rmtree, d, True)
+        marker = os.path.join(d, "started")
+        fake = os.path.join(d, "python3")
+        with open(fake, "w") as fh:
+            fh.write("#!/bin/sh\ntouch '%s'\ncat >/dev/null\necho OK\n" % marker)
+        os.chmod(fake, 0o755)
+        import json as _json
+        payload = _json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1",
+                               "tool_input": {"command": command}, "tool_use_id": self.tid()})
+        env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"])
+        r = subprocess.run([os.path.join(ROOT, "bin", "agent-guard.sh")], input=payload, capture_output=True,
+                           text=True, env=env, timeout=30, cwd=d)
+        return os.path.exists(marker), r
+
+    def test_python_starts_only_for_a_name_or_a_recursive_grep(self):
+        for cmd in ("grep -r KEY src", "grep -rn KEY .", "grep -R KEY .", "grep --recursive KEY .",
+                    "grep -d recurse K .", "egrep -ri KEY .", "cat .env", "ls .secrets", "cat .ENV"):
+            with self.subTest(cmd=cmd):
+                started, r = self.fake_python_run(cmd)
+                self.assertTrue(started, cmd)
+        for cmd in ("ls", "ssh host ls", "docker exec web ls", "sudo -u www-data ls", "grep KEY src/a.py",
+                    "grep -c KEY a.txt", "grep -i KEY a.txt && ls -r", "grep --ignore-case KEY a.txt", "git diff",
+                    "jq . package.json", "echo hi | grep -v x; ls -r", "nice -n 5 ls"):
+            with self.subTest(cmd=cmd):
+                started, r = self.fake_python_run(cmd)
+                self.assertFalse(started, cmd)
+                self.assertEqual(r.returncode, 0)
+
+    def test_the_hook_refuses_the_new_forms_and_allows_the_clean_ones(self):
+        for cmd in ("ssh host cat /srv/app/.env", "docker compose exec web cat .env", "sudo -u x cat .env",
+                    "git show HEAD:.env", "jq . .secrets/a.json", "cat .ENV"):
+            with self.subTest(cmd=cmd):
+                r = self.pre_bash(cmd)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+                self.assertIn("secret guard", r.stderr)
+        for cmd in ("ssh host ls", "sudo -u www-data ls", "grep -r KEY src", "grep -rl KEY ."):
+            with self.subTest(cmd=cmd):
+                r = self.pre_bash(cmd)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("secret guard", r.stderr)
+
+    def test_a_recursive_grep_in_the_hook_uses_the_payload_cwd(self):
+        d = tempfile.mkdtemp(prefix="secret_guard_cwd_")
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.path.join(d, ".env"), "w") as fh:
+            fh.write("KEY=%s\n" % FAKE)
+        r = self.pre_bash("grep -r KEY .", cwd=d)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertNotIn(FAKE, r.stdout + r.stderr)
+        self.assertEqual(self.pre_bash("grep -rl KEY .", cwd=d).returncode, 0)
+
+
+class TestNeverSilent(unittest.TestCase):
+    """A guard exception prints one WARN line and then allows."""
+
+    def run_with_broken_check(self, tool, tin):
+        import json as _json
+        import unittest.mock as mock
+        import agent_guard
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tin, "session_id": "s1",
+                   "tool_use_id": "toolu_x1", "cwd": ROOT}
+        with mock.patch.object(sg, "secret_block", side_effect=ValueError("boom FAKE_NOT_A_SECRET")), \
+                mock.patch.object(sg, "tool_block", side_effect=KeyError("boom FAKE_NOT_A_SECRET")):
+            return agent_guard.run(_json.dumps(payload))
+
+    def test_a_broken_bash_check_warns_and_allows(self):
+        got = self.run_with_broken_check("Bash", {"command": "cat .env"})
+        self.assertEqual(got[0], "WARN", got)
+        self.assertEqual(got[1], "secret guard: could not check (ValueError); allowed")
+        self.assertNotIn(FAKE, got[1])
+
+    def test_a_broken_read_check_warns_and_allows(self):
+        got = self.run_with_broken_check("Read", {"file_path": "/app/.env"})
+        self.assertEqual(got[0], "WARN", got)
+        self.assertEqual(got[1], "secret guard: could not check (KeyError); allowed")
+
+    def test_a_working_check_leaves_no_warn(self):
+        import json as _json
+        import agent_guard
+        got = agent_guard.run(_json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1",
+                                           "tool_input": {"command": "cut -d= -f1 .env"}, "tool_use_id": "toolu_x2"}))
+        self.assertEqual(got[0], "OK", got)
+
+    def test_secret_block_raises_instead_of_hiding_an_error(self):
+        import unittest.mock as mock
+        with mock.patch.object(sg.Check, "run", side_effect=RuntimeError("x")):
+            with self.assertRaises(RuntimeError):
+                sg.secret_block("cat .env")
+
+    def test_the_hook_prints_the_warn_line_once_on_stderr(self):
+        d = tempfile.mkdtemp(prefix="secret_guard_warn_")
+        self.addCleanup(shutil.rmtree, d, True)
+        shim = os.path.join(d, "agent_secret_guard.py")
+        with open(shim, "w") as fh:
+            fh.write("def secret_block(c, cwd=None):\n    raise OSError('boom')\n\ndef tool_block(t, i):\n    return None\n")
+        for name in ("agent_guard.py", "agent-guard.sh"):
+            shutil.copy(os.path.join(ROOT, "bin", name), os.path.join(d, name))
+        os.chmod(os.path.join(d, "agent-guard.sh"), 0o755)
+        import json as _json
+        payload = _json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1",
+                               "tool_input": {"command": "cat .env"}, "tool_use_id": "toolu_x3"})
+        r = subprocess.run([os.path.join(d, "agent-guard.sh")], input=payload, capture_output=True, text=True,
+                           cwd=d, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stderr.strip(), "secret guard: could not check (OSError); allowed")
+
+
+class TestGateFiles(unittest.TestCase):
+
+    def test_the_secret_guard_is_a_gate_file(self):
+        import agent_checks
+        self.assertIn("bin/agent_secret_guard.py", agent_checks.GATE_FILES)
+        self.assertIn("bin/agent_guard.py", agent_checks.GATE_FILES)
+
+
+class TestTrapsText(unittest.TestCase):
+
+    def test_traps_no_longer_says_read_is_not_seen(self):
+        with open(os.path.join(ROOT, "rules", "traps.md")) as fh:
+            text = fh.read()
+        line = next(x for x in text.splitlines() if x.startswith("- The secret guard"))
+        self.assertNotIn("or the Read tool", line)
+        self.assertIn("Read and Grep", line)
+
+
 class TestEnvCopy(unittest.TestCase):
 
     def setUp(self):

@@ -16,9 +16,15 @@ when tainted output reaches the tool output (not redirected to a file or /dev/nu
 A value read into a variable and used without echo/printf is allowed. A file written from tainted output, or a copy of a
 secret file (cp, mv, ln, tee, > file), is secret too in the rest of the same command.
 
+Remote runs are checked as commands too: ssh host cat .env, docker/podman exec, docker compose exec, kubectl exec -- cat
+.env. A recursive grep (-r, -R) without -l -c -q is refused when its root holds a .env file or a .secrets folder (one
+level, a stat) and no --exclude / --exclude-dir covers it. git show REV:.env, git cat-file -p, git diff/log -p on a
+secret path, jq and yq on a secret file are refused too.
+
 Known limit: the check reads the command text only. A script file that prints a secret (python3 dump.py, bash x.sh), a
-recursive grep over a folder that holds a .env (grep -r KEY .), a path built at run time, and interpreter code that
-hides the file name are not seen.
+path built at run time, interpreter code that hides the file name (node -p "require('dotenv').config()...", python -c
+with a computed path), `docker compose config` (it prints the resolved env_file values), a plain `git diff` that names
+no path, rg/ag/ack with --hidden, and a recursive grep whose root is a deeper folder are not seen.
 """
 
 import fnmatch
@@ -34,11 +40,30 @@ HINT = ("read the value into a variable: V=$(grep '^KEY=' .env | cut -d= -f2-) a
 READERS = {"cat", "tac", "head", "tail", "less", "more", "bat", "batcat", "nl", "xxd", "od", "hexdump", "strings",
            "base64", "rev", "fold", "pr", "column", "paste", "sort", "uniq", "tr", "tee", "diff", "sdiff", "comm",
            "cut", "sed", "gsed", "awk", "gawk", "mawk", "nawk", "grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack",
-           "colordiff", "expand", "unexpand", "split", "csplit", "shuf", "look", "join"}
+           "colordiff", "expand", "unexpand", "split", "csplit", "shuf", "look", "join", "jq", "yq", "gojq"}
 GREPS = {"grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 WRAPPERS = {"sudo", "time", "nohup", "command", "builtin", "exec", "nice", "stdbuf", "doas", "timeout", "!", "if", "then",
-            "else", "elif", "do", "while", "until", "{", "}"}
+            "else", "elif", "do", "while", "until", "{", "}", "ionice", "setsid", "unbuffer"}
+# wrapper options that take a value: (short letters, long names); the count of positional words the wrapper takes
+WRAP_OPTS = {"sudo": ("ugChpDRTUrtc", {"user", "group", "host", "prompt", "chdir", "chroot", "role", "type",
+                                       "command-timeout", "other-user", "close-from"}, 0),
+             "doas": ("uC", set(), 0), "stdbuf": ("ioe", {"input", "output", "error"}, 0),
+             "nice": ("n", {"adjustment"}, 0), "ionice": ("cnptP", {"class", "classdata", "pid", "pgid", "uid"}, 0),
+             "timeout": ("sk", {"signal", "kill-after"}, 1), "env": ("uCS", {"unset", "chdir", "split-string"}, 0),
+             "exec": ("a", set(), 0), "setsid": ("", set(), 0)}
+SSH_VAL = "BbcDEeFIiJLlmOopQRSWw"
+REMOTE_EXEC = {"docker", "podman", "nerdctl", "docker-compose", "podman-compose", "kubectl", "oc"}
+EXEC_VAL = "euwncf"
+EXEC_LONG = {"env", "user", "workdir", "env-file", "detach-keys", "index", "namespace", "container", "filename",
+             "kubeconfig", "context", "pod-running-timeout"}
+GIT_PRINT = {"show", "cat-file", "diff", "log", "blame", "annotate", "diff-tree", "diff-index", "format-patch", "grep",
+             "whatchanged", "difftool"}
+GIT_QUIET = {"--name-only", "--name-status", "--stat", "--numstat", "--shortstat", "--summary", "--quiet", "-q",
+             "--check", "-e", "-t", "-s", "--batch-check"}
+RE_GREP_REC = re.compile(r"\b[ef]?grep\b[^|;&]*?\s-(?:-recursive|-dereference-recursive|-directories=recurse|[A-Za-z]*[rR]|d\s*recurse)")
+RE_JQ_NAMES = re.compile(r"(?:\.\s*\|\s*)?(?:keys|keys_unsorted)(?:\[\])?|length|has\([^()]*\)|"
+                         r"to_entries\[\]\s*\|\s*\.key|(?:\.\s*\|\s*)?keys\s*\|\s*\.\[\]")
 INTERP = {"python", "python3", "node", "ruby", "perl", "php", "lua", "deno", "bun"}
 VISIBLE_DEV = ("/dev/stdout", "/dev/stderr", "/dev/tty", "/proc/self/fd/1", "/proc/self/fd/2", "/dev/fd/1", "/dev/fd/2")
 RE_SUB = re.compile(r"__SUB(\d+)__")
@@ -61,7 +86,7 @@ def is_secret_path(p):
     """True when the path names .env, .env.* (not the example kinds) or anything under .secrets/."""
     if not p or len(p) > 400:
         return False
-    parts = [x for x in p.replace("\\", "/").split("/") if x not in ("", ".")]
+    parts = [x for x in p.replace("\\", "/").lower().split("/") if x not in ("", ".")]
     if not parts:
         return False
     if ".secrets" in parts:
@@ -343,6 +368,98 @@ def grep_taint(cmd, args):
     return True
 
 
+def grep_filters(args):
+    """(args without --exclude/--include/--exclude-dir options, [exclude globs], [exclude-dir globs], [include globs])."""
+    out, ex, exd, inc = [], [], [], []
+    k = 0
+    while k < len(args):
+        a = args[k]
+        name, val = (a.split("=", 1) + [None])[:2] if a.startswith("--") else (a, None)
+        if name in ("--exclude", "--exclude-dir", "--include", "--include-dir", "--exclude-from"):
+            if val is None:
+                k += 1
+                val = args[k] if k < len(args) else ""
+            if name == "--exclude":
+                ex.append(val)
+            elif name == "--exclude-dir":
+                exd.append(val)
+            elif name == "--include":
+                inc.append(val)
+            k += 1
+            continue
+        out.append(a)
+        k += 1
+    return out, ex, exd, inc
+
+
+def pattern_indexes(args):
+    """Indexes of the words that are grep patterns given by -e / --regexp (so no files)."""
+    idx = set()
+    for k, a in enumerate(args):
+        if a == "--":
+            break
+        if a == "--regexp":
+            idx.add(k + 1)
+        elif a.startswith("--regexp="):
+            idx.add(k)
+        elif a.startswith("-") and not a.startswith("--") and len(a) > 1:
+            for j, ch in enumerate(a[1:], 1):
+                if ch == "e":
+                    idx.add(k + 1 if j == len(a) - 1 else k)
+                    break
+                if ch in "fmABCdD":
+                    break
+    return idx
+
+
+def grep_recursive(args):
+    """True when the grep options ask for a recursive search (-r -R --recursive -d recurse)."""
+    for k, a in enumerate(args):
+        if a == "--":
+            return False
+        if a in ("--recursive", "--dereference-recursive", "--directories=recurse"):
+            return True
+        if a == "-d" and k + 1 < len(args) and args[k + 1] == "recurse":
+            return True
+        if a.startswith("-") and not a.startswith("--") and len(a) > 1:
+            for ch in a[1:]:
+                if ch in "rR":
+                    return True
+                if ch in "efmABCdD":
+                    break
+    return False
+
+
+def jq_clean(args):
+    """jq/yq args without the options that take a separate value (--arg k v ...)."""
+    out, k = [], 0
+    while k < len(args):
+        a = args[k]
+        if a in ("--arg", "--argjson", "--slurpfile", "--rawfile"):
+            k += 3
+            continue
+        if a in ("--indent", "--input-format", "--output-format"):
+            k += 2
+            continue
+        out.append(a)
+        k += 1
+    return out
+
+
+def jq_taint(cmd, args):
+    args = jq_clean(args)
+    opts, pos = positionals(args, "")
+    if cmd == "yq" and has_flag(opts, "i", ("--inplace",)):
+        return False
+    if cmd == "yq" and len(pos) > 1 and pos[0] in ("e", "eval", "eval-all", "ea"):
+        pos = pos[1:]
+    if any(a in ("-f", "--from-file") for a in args):
+        return True
+    if pos and RE_JQ_NAMES.fullmatch(pos[0].strip()):
+        return False
+    return True
+
+
 def cut_taint(args):
     opts, pos = positionals(args, "dfcb")
     delim = fields = None
@@ -403,6 +520,8 @@ def reader_taint(cmd, args):
         return grep_taint(cmd, args)
     if cmd == "cut":
         return cut_taint(args)
+    if cmd in ("jq", "yq", "gojq"):
+        return jq_taint(cmd, args)
     if cmd in ("sed", "gsed"):
         return sed_taint(args)
     if cmd in ("awk", "gawk", "mawk", "nawk"):
@@ -410,6 +529,75 @@ def reader_taint(cmd, args):
     if cmd in ("diff", "sdiff", "colordiff") and any(a in ("-q", "--brief") for a in args):
         return False
     return True
+
+
+def skip_wrapper(b, w):
+    """w starts with a wrapper word (sudo, nice, timeout, env ...): the words after it and its options."""
+    letters, longs, npos = WRAP_OPTS.get(b, ("", set(), 0))
+    i = 1
+    while i < len(w):
+        a = w[i]
+        if a == "--":
+            i += 1
+            break
+        if a.startswith("--") and len(a) > 2:
+            i += 1
+            if "=" not in a and a[2:] in longs:
+                i += 1
+            continue
+        if a.startswith("-") and len(a) > 1:
+            i += 1
+            for j, ch in enumerate(a[1:], 1):
+                if ch in letters:
+                    if j == len(a) - 1:
+                        i += 1
+                    break
+            continue
+        break
+    return w[min(i + npos, len(w)):]
+
+
+def remote_words(cmd, args):
+    """The command a remote run carries: ssh host CMD, docker/podman/kubectl exec ... CMD; None for any other command."""
+    if cmd == "ssh":
+        k = 0
+        while k < len(args):
+            a = args[k]
+            if a == "--":
+                k += 1
+                break
+            if a.startswith("-") and len(a) > 1:
+                k += 1
+                for j, ch in enumerate(a[1:], 1):
+                    if ch in SSH_VAL:
+                        if j == len(a) - 1:
+                            k += 1
+                        break
+                continue
+            break
+        return args[k + 1:]                    # args[k] is the host
+    if cmd in REMOTE_EXEC:
+        if "exec" not in args:
+            return None
+        after = args[args.index("exec") + 1:]
+        if "--" in after:
+            return after[after.index("--") + 1:]
+        k = 0
+        while k < len(after):
+            a = after[k]
+            if a.startswith("--") and len(a) > 2:
+                k += 1 if "=" in a or a[2:] not in EXEC_LONG else 2
+            elif a.startswith("-") and len(a) > 1:
+                k += 1
+                for j, ch in enumerate(a[1:], 1):
+                    if ch in EXEC_VAL:
+                        if j == len(a) - 1:
+                            k += 1
+                        break
+            else:
+                break
+        return after[k + 1:]                   # after[k] is the container, pod or service
+    return None
 
 
 class Check:
@@ -425,6 +613,7 @@ class Check:
         self.cmd = ""
         self.depth = 0
         self.steps = 0
+        self.cwd = os.getcwd()
 
     # -- words
     def secret_word(self, w):
@@ -528,21 +717,16 @@ class Check:
         w = list(words)
         while w:
             b = os.path.basename(w[0])
-            if b in WRAPPERS or b == "env" or RE_ASSIGN.match(w[0]):
+            if RE_ASSIGN.match(w[0]):
+                assigns.append(w.pop(0))
+                continue
+            if b in WRAPPERS or b == "env":
+                w = skip_wrapper(b, w)
                 if b == "env":
-                    w.pop(0)
-                    while w and (w[0].startswith("-") or RE_ASSIGN.match(w[0])):
-                        if RE_ASSIGN.match(w[0]):
-                            assigns.append(w[0])
-                        w.pop(0)
+                    while w and RE_ASSIGN.match(w[0]):
+                        assigns.append(w.pop(0))
                     if not w:
                         return self.bare("env")
-                    continue
-                if b == "timeout" and len(w) > 1:
-                    w.pop(0)
-                if RE_ASSIGN.match(w[0]):
-                    assigns.append(w[0])
-                w.pop(0)
                 continue
             break
         if not w:
@@ -552,6 +736,18 @@ class Check:
         cmd = os.path.basename(w[0])
         args = w[1:]
         self.cmd = cmd
+        if cmd == "cd" and args:
+            d = os.path.normpath(os.path.join(self.cwd, args[-1]))
+            if os.path.isdir(d):
+                self.cwd = d
+            return False
+        remote = remote_words(cmd, args)
+        if remote is not None:
+            if cmd == "ssh":
+                return self.run(" ".join(remote), False) if remote else False
+            return self.command(remote, [], False, []) if remote else False
+        if cmd == "git":
+            return self.git(args)
         if cmd in ("source", ".") and args:
             if any(self.secret_word(a) for a in args) or any(self.word_taint(a) for a in args):
                 self.sourced = True
@@ -620,10 +816,13 @@ class Check:
                 return True
             return False
         if cmd in READERS:
-            srcs = [a for a in args if self.secret_word(a)]
-            if cmd in GREPS or cmd in ("sed", "gsed", "awk", "gawk", "mawk", "nawk"):
-                # the pattern or the script is no file
-                srcs = [a for a in srcs if not self.is_script_word(cmd, args, a)]
+            ex = exd = inc = ()
+            if cmd in GREPS:
+                args, ex, exd, inc = grep_filters(args)
+            srcs = self.file_words(cmd, args)
+            if cmd in GREPS and grep_recursive(args) and grep_taint(cmd, args) and \
+                    self.recursive_root(args, ex, exd, inc):
+                return True
             if not srcs and not stdin_t and not any(self.word_taint(a) for a in args if a.startswith("__SUB")):
                 return False
             out = reader_taint(cmd, args)
@@ -636,31 +835,111 @@ class Check:
             return out
         return False
 
+    def file_words(self, cmd, args):
+        """The words of a reader's args that name a secret file; a grep pattern or a sed/awk/jq script is no file."""
+        pat = pattern_indexes(args) if cmd in GREPS else set()
+        srcs = [a for k, a in enumerate(args) if k not in pat and self.secret_word(a)]
+        if cmd in GREPS or cmd in ("sed", "gsed", "awk", "gawk", "mawk", "nawk", "jq", "yq", "gojq"):
+            srcs = [a for a in srcs if not self.is_script_word(cmd, args, a)]
+        return srcs
+
+    def recursive_root(self, args, ex, exd, inc):
+        """A recursive grep whose root holds a .env file or a .secrets folder that no --exclude covers."""
+        pat = pattern_indexes(args)
+        pos = positionals(args, "efmABCdD")[1]
+        if pat:
+            pos = [a for k, a in enumerate(args) if k not in pat and not a.startswith("-")]
+        elif pos:
+            pos = pos[1:]
+        for r in pos or ["."]:
+            top = r if os.path.isabs(r) else os.path.join(self.cwd, r)
+            if not os.path.isdir(top):
+                continue
+            try:
+                with os.scandir(top) as it:
+                    for n, e in enumerate(it):
+                        if n > 20000:
+                            break
+                        name = e.name
+                        if name.lower() == ".secrets" and e.is_dir():
+                            if not any(fnmatch.fnmatchcase(name, g) for g in exd):
+                                self.src = os.path.join(r, name)
+                                return True
+                        elif is_secret_path(name) and not e.is_dir():
+                            if any(fnmatch.fnmatchcase(name, g) for g in ex):
+                                continue
+                            if inc and not any(fnmatch.fnmatchcase(name, g) for g in inc):
+                                continue
+                            self.src = os.path.join(r, name)
+                            return True
+            except OSError:
+                continue
+        return False
+
+    def git(self, args):
+        """git show / cat-file / diff / log / blame / grep that names a secret path (also REV:path): true when it prints."""
+        a = list(args)
+        while a and a[0].startswith("-"):
+            a = a[2:] if a[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else a[1:]
+        if not a or a[0] not in GIT_PRINT:
+            return False
+        sub, rest = a[0], a[1:]
+        if any(x in GIT_QUIET for x in rest):
+            return False
+        if sub in ("log", "whatchanged") and not any(
+                x in ("-p", "-u", "-c", "--cc", "--patch", "--patch-with-stat", "--patch-with-raw") or x.startswith("-L")
+                or (x.startswith("-p") and not x.startswith("--")) for x in rest):
+            return False                      # a log without a patch prints commit lines, no file content
+        words = rest
+        if sub == "grep":
+            if not grep_taint("grep", rest):
+                return False
+            skip = pattern_indexes(rest)
+            if not skip:
+                pos = positionals(rest, "efmABCdD")[1]
+                if pos:
+                    skip = {rest.index(pos[0])}
+            words = [x for k, x in enumerate(rest) if k not in skip]
+        for x in words:
+            if x.startswith("-") and not x.startswith("--"):
+                continue
+            if self.secret_word(x):
+                return True
+            if ":" in x and self.secret_word(x.split(":", 1)[1]):
+                return True
+        return False
+
     def is_script_word(self, cmd, args, a):
         """True when a is the pattern of a grep or the script of a sed or awk (no file)."""
         letters = "efmABCdD" if cmd in GREPS else ("Fvf" if cmd.endswith("awk") else "efl")
+        jq = cmd in ("jq", "yq", "gojq")
+        if jq:
+            args = jq_clean(args)
+            letters = ""
         opts, pos = positionals(args, letters)
-        has_e = any(x in ("-e", "-f") or x.startswith(("--expression", "--regexp", "--file")) for x in args)
+        if cmd == "yq" and len(pos) > 1 and pos[0] in ("e", "eval", "eval-all", "ea"):
+            pos = pos[1:]
+        has_e = not jq and any(x in ("-e", "-f") or x.startswith(("--expression", "--regexp", "--file")) for x in args)
         return bool(pos) and not has_e and pos[0] == a
 
     def bare(self, cmd):
         return self.sourced
 
 
-def secret_block(command):
-    """A one-line refusal text, or None."""
+def secret_block(command, cwd=None):
+    """A one-line refusal text, or None. An unexpected error is raised: the caller prints the WARN line."""
     flat = re.sub(r"[\"'\\]", "", command).lower()
-    if ".env" not in flat and ".secrets" not in flat:
+    if ".env" not in flat and ".secrets" not in flat and not RE_GREP_REC.search(flat):
         return None
     ck = Check()
+    if cwd and os.path.isabs(str(cwd)):
+        ck.cwd = str(cwd)
     try:
         ck.run(command, True)
     except Stop:
         what = ck.src or "a value read from a secret file"
         return "secret guard: refused `%s` on %s: it would print a secret value into the tool output; %s" % (
             ck.cmd[:30], what[:80].replace("\n", " "), HINT)
-    except Exception:
-        return None
     return None
 
 
