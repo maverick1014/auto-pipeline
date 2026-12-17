@@ -10,6 +10,9 @@ R8 (branches, the net, release)
 - URGENT FIX: branch from the production branch, the smallest fix, PR REVIEW and the light related tests
 - Here his verified words at dispatch, read as the publish of that task, are his final yes (W12); no second yes after the fix, and none for a later step or fix round of that task or its batch (rules/approval.md, Scope)
 - Then merge to production (`agent-promote.sh --task`; the deploy follows) and merge production back into the working branch
+- Repo facts `prerelease_branch` ("production" above) and `deploy_branch`: same branch = a merge is the publish and the deploy
+- Different: say "published to <p>, not deployed: merge <p> into <d>"; no task merges into <d>
+- Only the user, or his verified yes (`agent-promote.sh --deploy --owner-quote ... --means ...`, never a force push), merges <p> into <d>
 - Outside tasks, the net: NIGHTLY RUN, all tests once every night in the background (`agent-nightly.sh`); it gates nothing
 - A failure the nightly finds that the causing task's own RELATED or MODULE run did not find is a selection miss: one line, the test and the merge (`agent-nightly.sh --misses`)
 - After two weeks the owner reads the selection miss count and decides whether the nightly goes too

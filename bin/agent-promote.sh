@@ -16,6 +16,11 @@
 #       in the main checkout (on the working branch): merge origin/<production> into the working branch when it is not in
 #       yet, push the working branch.
 #
-# Production branch: production_branch in agent_repo.conf, else the target of origin/HEAD, else main.
+#   agent-promote.sh --deploy --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file>]
+#       when deploy_branch differs from the prerelease branch: after verifying his words, merge origin/<prerelease> into origin/<deploy>
+#       (fast-forward, else a merge commit; never a force push). --task also takes --target <branch>: only the prerelease branch is allowed.
+#
+# Production (= prerelease) branch: prerelease_branch (old key production_branch) in agent_repo.conf, else the target of origin/HEAD, else main.
+# Deploy branch: deploy_branch in agent_repo.conf, else origin/HEAD (see agent-settings.sh branches).
 # One refusal = one line, exit 1, nothing changes. Logic: agent_promote.py.
 exec python3 "$(cd "$(dirname "$0")" && pwd -P)/agent_promote.py" "$@"

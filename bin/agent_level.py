@@ -77,7 +77,7 @@ NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "ru
 # agent_repo.conf is configuration: docs-only unless the diff touches a key that skips, narrows or redirects checks or
 # approvals (conf-docs-only). A key is unsafe when it is one of CONF_UNSAFE_KEYS, contains a CONF_UNSAFE_PART, or starts
 # with a CONF_UNSAFE_PREFIX. Run commands (full_cmd, related_cmd, build_cmd), nightly_auto, edge, display and time keys are safe.
-CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "core_paths", "level3_paths", "level4_paths",
+CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "prerelease_branch", "core_paths", "level3_paths", "level4_paths",
                     "guard_tests", "api_paths", "ui_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
                     "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos",
                     "sync_union", "scan_marks", "protect_branches", "deploy_branch", "related_not_run", "ui_standard")

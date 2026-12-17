@@ -74,7 +74,7 @@ class TestDiffs(tn.NetCase):
         self.assertFalse(self.conf_with("not_db_paths = src/migration/**\n"))
 
     def test_conf_unsafe_keys_are_not_docs_only(self):
-        for key in ("production_branch", "ceo_repos", "approval_x", "leader_x", "my_skip_x", "core_paths", "api_paths",
+        for key in ("production_branch", "prerelease_branch", "ceo_repos", "approval_x", "leader_x", "my_skip_x", "core_paths", "api_paths",
                     "test_run_remote", "full_run_where", "sync_union", "scan_marks", "protect_branches", "deploy_branch",
                     "related_not_run", "ui_standard"):
             self.assertFalse(agent_level.conf_key_safe(key), key)

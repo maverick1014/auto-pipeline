@@ -483,7 +483,7 @@ def not_db_too_broad(item):
     return item in BROAD_GLOBS or "/" not in item or any(c in item.split("/", 1)[0] for c in "*?[")
 
 
-REPO_V1_SINGLE = ("version", "production_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
+REPO_V1_SINGLE = ("version", "production_branch", "prerelease_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
                   "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "ceo_repos")
 REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders",
@@ -518,6 +518,9 @@ def repo_conf(project_root):
             values[key] = value
     for key in REPO_V1_SINGLE + REPO_KEYS:
         if key not in values:
+            continue
+        if key in ("prerelease_branch", "production_branch", "deploy_branch") and not valid_branch_name(values[key]):
+            notes.append("SETTINGS: %s=%s in %s is not a valid branch name, left out" % (key, values[key], REPO_FILE))
             continue
         if key in ("core_paths", "api_paths", "ui_paths", "rule_docs", "doc_folders", "registry_files", "not_db_paths", "protect_branches") or key in REPO_KEYS:   # one bad item never drops the others
             good, bad = _split_globs(values[key])
@@ -953,10 +956,34 @@ def cli_model(spec):
 # ------------------------------------------------------------------ working branch
 
 
-def production_branch(repo):
-    """The production branch of a repo (one function for everyone): production_branch in agent_repo.conf, else
-    the target of origin/HEAD, else main when refs/heads/main or origin/main exists, else master when it
-    exists, else the current branch (else main)."""
+BRANCH_BAD = re.compile(r"[\s~^:?*\[\\]|\.\.|@\{|//|\.lock$|[./]$|^[./-]")
+
+
+def valid_branch_name(name):
+    """True for a name git accepts as a branch (the usual subset: no space, no ~ ^ : ? * [ backslash, no .., no leading - . /)."""
+    return bool(name) and not BRANCH_BAD.search(name)
+
+
+def _repo_branch_keys(repo):
+    """{key: value} of prerelease_branch, production_branch and deploy_branch in agent_repo.conf; a value that is not
+    a valid branch name is left out (repo_conf says so in a note). The first line of a key wins."""
+    found, seen = {}, set()
+    try:
+        with open(os.path.join(repo, REPO_FILE), encoding="utf-8", errors="replace") as fh:
+            for line in fh.read().splitlines():
+                m = re.match(r"^\s*(prerelease_branch|production_branch|deploy_branch)\s*=\s*(.*?)\s*$", line)
+                if m and m.group(1) not in seen:      # a repeated key: the first line wins (as before)
+                    seen.add(m.group(1))
+                    if valid_branch_name(m.group(2)):
+                        found[m.group(1)] = m.group(2)
+    except OSError:
+        pass
+    return found
+
+
+def default_branch(repo):
+    """The repo's default branch: the target of origin/HEAD, else main when refs/heads/main or origin/main exists,
+    else master when it exists, else the current branch (else main)."""
     def git(*a):
         try:
             r = subprocess.run(["git", "-C", repo] + list(a), stdout=subprocess.PIPE,
@@ -964,14 +991,6 @@ def production_branch(repo):
             return r.stdout.decode(errors="replace").strip() if r.returncode == 0 else ""
         except (OSError, subprocess.SubprocessError):
             return ""
-    try:
-        with open(os.path.join(repo, REPO_FILE), encoding="utf-8", errors="replace") as fh:
-            for line in fh.read().splitlines():
-                m = re.match(r"^\s*production_branch\s*=\s*(\S+)\s*$", line)
-                if m:
-                    return m.group(1)
-    except OSError:
-        pass
     head = git("symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
     if head.startswith("origin/"):
         return head[len("origin/"):]
@@ -980,6 +999,48 @@ def production_branch(repo):
                 git("rev-parse", "--verify", "-q", "refs/remotes/origin/" + name):
             return name
     return git("symbolic-ref", "--short", "-q", "HEAD") or "main"
+
+
+def production_branch(repo):
+    """The prerelease branch of a repo, the branch tasks publish to (one function for everyone; the old name of the
+    fact): prerelease_branch in agent_repo.conf, else production_branch (the old key), else the default branch
+    (origin/HEAD, else main or master, else the current branch, else main)."""
+    keys = _repo_branch_keys(repo)
+    return keys.get("prerelease_branch") or keys.get("production_branch") or default_branch(repo)
+
+
+prerelease_branch = production_branch
+
+
+def deploy_branch(repo):
+    """The branch a host deploys from: deploy_branch in agent_repo.conf, else the prerelease branch when only the
+    old key production_branch is set (it was the deploy branch too), else the default branch."""
+    keys = _repo_branch_keys(repo)
+    if keys.get("deploy_branch"):
+        return keys["deploy_branch"]
+    if "production_branch" in keys and "prerelease_branch" not in keys:
+        return keys["production_branch"]
+    return default_branch(repo)
+
+
+def deploy_line(prerelease, deploy):
+    """The one line agents say after a publish (deploy-branch rule 3 and 4)."""
+    if prerelease == deploy:
+        return "published to %s (= deployed)" % prerelease
+    return "published to %s, not deployed: merge %s into %s" % (prerelease, prerelease, deploy)
+
+
+def branches_lines(repo):
+    """Two aligned lines for the settings skill: the prerelease and the deploy branch of this repo, with where each
+    value comes from."""
+    keys = _repo_branch_keys(repo)
+    pre, dep = production_branch(repo), deploy_branch(repo)
+    pre_from = "agent_repo.conf" if ("prerelease_branch" in keys or "production_branch" in keys) else "default (origin/HEAD)"
+    dep_from = "agent_repo.conf" if ("deploy_branch" in keys or ("production_branch" in keys and "prerelease_branch" not in keys)) \
+        else "default (origin/HEAD)"
+    return ["prerelease_branch  %s  (from %s)" % (pre, pre_from), "deploy_branch      %s  (from %s)" % (dep, dep_from),
+            ("a merge into %s is the publish and the deploy" % pre) if pre == dep else
+            ("a merge into %s is published, not deployed: merge %s into %s" % (pre, pre, dep))]
 
 
 def _clean_name(text):
@@ -1099,7 +1160,7 @@ def shared_lines(project_root, env=None):
 # ------------------------------------------------------------------ CLI
 
 USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | migrate <project root> "
-         "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | stored-working-branch <repo> | design-keys <project root>\n")
+         "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | branches <repo> | stored-working-branch <repo> | design-keys <project root>\n")
 
 
 def _cmd_get(key):
@@ -1173,6 +1234,8 @@ def main(argv):
         return 0
     if argv == ["show"]:
         return _cmd_lines(show_lines)
+    if len(argv) == 2 and argv[0] == "branches":
+        return _cmd_lines(lambda: branches_lines(argv[1]))
     if len(argv) == 2 and argv[0] == "migrate":
         return _cmd_lines(lambda: migrate(argv[1]))
     if len(argv) in (3, 4) and argv[0] == "you":

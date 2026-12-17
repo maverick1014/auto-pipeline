@@ -51,8 +51,9 @@ _Avoid_: level (levels are gone; blocks replaced them)
 **Mock**: a clickable prototype of a new page or a whole-page re-layout; once the owner says yes, it is the acceptance criterion.
 
 ## Branches
-**Production branch**: the branch users get (`production_branch` of `agent_repo.conf`, else origin/HEAD, else main; from skills/merge/SKILL.md and bin/agent_conf.py).
+**Production branch**: the branch tasks publish to, also called the prerelease branch (`prerelease_branch` of `agent_repo.conf`, old key `production_branch`, else origin/HEAD, else main; from skills/merge/SKILL.md and bin/agent_conf.py).
 _Avoid_: main (as a role name), target branch (a target is production or working)
+**Deploy branch**: the branch a host deploys from (`deploy_branch`, else origin/HEAD); when it differs from the prerelease branch a publish is not yet a deploy.
 **Working branch**: one person's integration branch (setting "Flow: Working branch", default `ap-main-<name>`); every merge lands there first, except a task with target production, which goes straight into the production branch (`agent-promote.sh --task`).
 _Avoid_: ap-main (bare), integration branch
 **Target**: where a task merges: production (only on the owner's verified yes) or working (the default).
