@@ -3,6 +3,7 @@
 # /plugin -> Installed -> auto-pipeline -> Configure
 #   ./agent-settings.sh [show]      the settings table, with a * on a value that is not the default
 #   ./agent-settings.sh get <key>   one line: the value and where it comes from
+#   ./agent-settings.sh branches [<dir>]   the repo's prerelease_branch and deploy_branch (agent_repo.conf, else origin/HEAD)
 #   ./agent-settings.sh pane-mode   the --permission-mode for a new pane: the Permission mode setting as is
 #   ./agent-settings.sh allow-block [<dir>]   print the allow lines for a CEO-ordered publish and merge (never writes a file)
 #   ./agent-settings.sh statusline on|off|refresh   progress status line in Claude Code settings.json, sets refreshInterval; refresh: only to a plugin cache root
@@ -11,7 +12,7 @@ PLUGIN_ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 PYBIN="$PLUGIN_ROOT/bin"
 CHANGE="settings change only in /plugin -> Installed -> auto-pipeline -> Configure"
 
-usage() { sed -n '2,9p' "$0"; }
+usage() { sed -n '2,10p' "$0"; }
 py() { PYTHONPATH="$PYBIN${PYTHONPATH:+:$PYTHONPATH}" python3 "$@"; }
 
 getv() {
@@ -94,6 +95,7 @@ esac
 
 case "${1:-}" in
   ""|show) [ $# -le 1 ] || { echo "$CHANGE"; exit 1; }; py "$PYBIN/agent_conf.py" show;;
+  branches) [ $# -le 2 ] || { usage >&2; exit 2; }; py "$PYBIN/agent_conf.py" branches "${2:-.}";;
   pane-mode) [ $# -eq 1 ] || { usage >&2; exit 2; }; pane_mode;;
   get) [ $# -eq 2 ] || { usage >&2; exit 2; }; getv "$2";;
   -h|--help) usage;;

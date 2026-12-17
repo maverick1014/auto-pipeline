@@ -21,7 +21,7 @@ description: Main manager only. After a task manager reports DONE PASS, send the
    name: <name>
    session: <task manager | helper | fast-lane>   (fast-lane: a subagent's git worktree, no pane; helper only while the human alone drives it; a Helper that ran helper-join is `task manager`, its pane handle from its line)
    working branch: <the working branch (ap-main-<name>), as the main manager's brief names it>
-   production branch: <production_branch of agent_repo.conf, else the target of origin/HEAD, else main>
+   production branch: <the prerelease branch: the name on the first line of `${CLAUDE_PLUGIN_ROOT}/bin/agent-settings.sh branches`, never the deploy branch>
    machine: <the Orca environment name, empty when the worktree is on this machine>
    branch: <branch>
    worktree path: <path>

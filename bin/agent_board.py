@@ -527,6 +527,29 @@ class Board:
         self.unconfirmed_names = []  # and their task names
         self.watch_setup()
 
+    def deploy_note(self):
+        """deploy-branch: one note line when the effective deploy branch differs from the prerelease branch and
+        origin/<deploy> lacks commits of origin/<prerelease>: published, not deployed. Equal names: no git compare."""
+        try:
+            mod = load_conf()
+            if mod is None:
+                return
+            pre, dep = mod.production_branch(self.root), mod.deploy_branch(self.root)
+            if pre == dep:
+                return
+            def git(*a):
+                return subprocess.run(["git", "-C", self.root] + list(a), stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, timeout=10).returncode
+            if git("rev-parse", "--verify", "-q", "refs/remotes/origin/%s^{commit}" % pre) != 0:
+                return
+            if git("rev-parse", "--verify", "-q", "refs/remotes/origin/%s^{commit}" % dep) == 0 and \
+                    git("merge-base", "--is-ancestor", "refs/remotes/origin/" + pre, "refs/remotes/origin/" + dep) == 0:
+                return
+            self.notes.append(("已发布到 %s，未部署：把 %s 合并到 %s" if self.lang == "zh" else
+                               "published to %s, not deployed: merge %s into %s") % (pre, pre, dep))
+        except Exception:
+            return
+
     # -- the watch (F3-F7): the status file is only read, orca is never called
 
     def watch_setup(self):
@@ -1210,9 +1233,9 @@ class Board:
         return "\n".join(out) + "\n"
 
 
-def build(args, now=None, records=True):
+def build(args, now=None, records=True, deploy=True):
     """One fresh Board for these args (now: "YYYY-MM-DD HH:MM", else args.now). records=False: no LAUNCH rows (and
-    no orca call)."""
+    no orca call). deploy=False: no deploy note (the statusline shows no notes, so it spends no git calls on it)."""
     if now is not None:
         args = argparse.Namespace(**dict(vars(args), now=now))
     board = Board(args)
@@ -1223,6 +1246,8 @@ def build(args, now=None, records=True):
     if records:
         board.add_launches()
         board.mark_idle()
+    if deploy:
+        board.deploy_note()
     return board
 
 
@@ -1627,7 +1652,7 @@ def statusline_text(stdin_text, width=None):
     own = os.path.realpath(top) != os.path.realpath(main)
     args = argparse.Namespace(root=main, state_dir=top, cwd=folder, now=clock_now(), lang=lang, host="-",
                               self_mode=own)
-    board = build(args, records=False)
+    board = build(args, records=False, deploy=False)
     read_running(board, launch_records(top), main)
     if width:
         return wide_status(board, args, main, top, own, width)

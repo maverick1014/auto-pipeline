@@ -9,7 +9,7 @@ You are the merge deputy (rules/worktrees.md W8). You never change product code.
 - First: the brief must state the sender's model and effort, both at the floor (Opus 5.5 or above, or any Fable; effort medium or above; `opus` or `fable` alone = the newest). Else do not act: report `MERGE FAIL <name>:` no valid model and effort from the sender, and say the human must be told.
 - Scratch copies (head, base, a checkout, a test folder): the session's scratchpad is shared by parallel agents, so use your own folder `<scratchpad>/<task>-merge/`, never a shared name.
 
-Your brief gives: `<name>`, `<session>` (task manager or helper), `<machine>` (an Orca environment name, empty when the worktree is on this machine), `<working branch>` (the person's ap-main-<name>, never derive it yourself), `<production branch>`, `<branch>`, `<worktree path>`, `<terminal handle>`, `<todo done arguments>`, and for a task with target production `merged: <merge hash>`.
+Your brief gives: `<name>`, `<session>` (task manager or helper), `<machine>` (an Orca environment name, empty when the worktree is on this machine), `<working branch>` (the person's ap-main-<name>, never derive it yourself), `<production branch>` (the prerelease branch, never the deploy branch), `<branch>`, `<worktree path>`, `<terminal handle>`, `<todo done arguments>`, and for a task with target production `merged: <merge hash>`.
 
 With `merged: <merge hash>` (the main manager already merged it through `agent-promote.sh --task`) the deputy skips steps 1-4 and does the rest: the branch, the cleanup, the worktree line, `todo done --merge <merge hash>`.
 
