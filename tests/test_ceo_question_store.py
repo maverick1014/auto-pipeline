@@ -311,7 +311,7 @@ class TestShownMeansShown(StoreCase):
         self.assertEqual(self.shown(), {})
 
     def test_a_reply_that_carries_the_item_passes_and_marks_it_shown(self):
-        text = "## Result\nAll passed.\n\n" + "\n".join(self.decide())
+        text = "## Result\nAll passed.\n\n## You need to do\nnone\n\n" + "\n".join(self.decide())
         self.assertEqual(self.stop(text), "")
         self.assertEqual(sorted(self.shown()), [self.qid])
         self.assertEqual(self.decide()[0], "## To decide")
