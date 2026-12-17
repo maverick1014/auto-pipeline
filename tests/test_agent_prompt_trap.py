@@ -70,9 +70,10 @@ class TestBoardFlag(tb.WatchBoardCase):
         lines = agent_board.board_warnings(self.repo.dir, "/p", tb.NOW)
         warn = [l for l in lines if l.startswith("WARN blocked on prompt alpha (40 min)")]
         self.assertTrue(warn, lines)
-        self.assertIn("tell the human: only a human answers a permission prompt", warn[0])
-        self.assertNotIn("answer the permission prompt,", warn[0])
-        self.assertNotIn("read its pane", warn[0])
+        # alpha is a task manager the main manager dispatched: it answers itself (manager-answers-prompts)
+        self.assertIn("answer it yourself (you launched it): read the pane, check the command is within the task, "
+                      "then send the choice", warn[0])
+        self.assertNotIn("only a human answers", warn[0])
 
 
 if __name__ == "__main__":

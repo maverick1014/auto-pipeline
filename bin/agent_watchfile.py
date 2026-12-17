@@ -125,6 +125,23 @@ def todo_on(line):
     return None
 
 
+def manager_launched(wt_lines, task):
+    """manager-answers-prompts: True when the pane of this task was launched by the main manager (the dispatch of a
+    task manager), False when a human did: a human-direct Helper line whose "task: <Name>" slugs to this task, or a
+    line of the task that a Helper joined (it has a session field). wt_lines: the lines of agent_worktree.txt."""
+    for line in wt_lines:
+        f = [x.strip() for x in line.split(" | ")]
+        if len(f) < 2:
+            continue
+        if f[1] == HELPER_ROLE:
+            for x in f[2:]:
+                if x.startswith("task:") and re.sub(r"[^a-z0-9]+", "-", x[5:].lower()).strip("-") == task:
+                    return False
+        elif f[1] == task and any(x.startswith("session ") for x in f[2:]):
+            return False
+    return True
+
+
 def targets(root):
     """A1: [{"name", "path"}] in order: worktree lines first, then todo lines with an on field."""
     out, seen, names = [], set(), set()

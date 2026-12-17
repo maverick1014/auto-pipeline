@@ -1395,6 +1395,59 @@ def ceo_subagent_block(payload):
     return None
 
 
+RE_CHOICE = re.compile(r"^(?:[1-9]|y|n|yes|no|\[?[abcd]|up|down|left|right)$")
+
+
+def choice_of(text):
+    """The menu choice a `terminal send` text is ("1", "yes", "[b" for an arrow key ...), else None: only
+    such a text can answer a Claude Code permission prompt or question. Escape marks and quotes are dropped."""
+    t = re.sub(r"\\x1b|\\e|\\u001b|\\033|\x1b", "", str(text or "")).strip().strip("$'\"").lower()
+    return t if RE_CHOICE.match(t) else None
+
+
+def live_ceo_session(payload):
+    """True when this payload's session is the live registered CEO chat of this machine."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_ceo_registry as reg
+        if not os.path.isfile(reg.registry_path()):
+            return False
+        live = reg.live_ceo()
+        return bool(live and payload.get("session_id") and live.get("session") == payload.get("session_id"))
+    except Exception:
+        return False
+
+
+def prompt_answer_verdict(ctx, payload, ops):
+    """manager-answers-prompts: a Bash call that sends a menu choice (1, 2, yes, no, an arrow) to a pane with
+    `orca terminal send`. Only the main manager or the live registered CEO may; a worker, deputy, subagent, task
+    manager or Helper never answers for others -> ("BLOCK", line). The main manager's own launched pane (a
+    LAUNCH record with by main and that handle) passes silently; another pane passes with a WARN to tell the human.
+    None: not a prompt answer, or allowed."""
+    sends = [o for op, o in ops if op == "send" and o.get("terminal") and choice_of(o.get("text")) is not None]
+    if not sends:
+        return None
+    why = ("board guard: only the main manager or the registered CEO answers a permission prompt, and only of a pane "
+           "it launched itself; a worker, deputy or subagent never approves for others (tell the main manager)")
+    if payload.get("agent_id"):
+        return ("BLOCK", why)
+    if live_ceo_session(payload):
+        return None
+    if ctx["role"] != "main":
+        return ("BLOCK", why)
+    known = set()
+    for folder in [ctx["folder"], ctx["main"]]:
+        for line in read_lines(os.path.join(folder, "agent_state.txt")):
+            d = parse_launch(line)
+            if d is not None and d.get("pane") and d.get("by") == "main":
+                known.add(d["pane"])
+    for o in sends:
+        if o["terminal"] not in known:
+            return ("WARN", "board guard: pane %s is not launched by you (no LAUNCH record of the main manager): a "
+                    "pane the manager did not launch goes to the human; read it first" % o["terminal"])
+    return None
+
+
 def handle(payload):
     if payload.get("hook_event_name") == "PreToolUse":
         blocked = ceo_command_block(payload) or ceo_subagent_block(payload)
@@ -1450,6 +1503,9 @@ def handle(payload):
                     return ("BLOCK", block)
                 if block:    # mode record never blocks: a warning
                     note = block
+        answered = prompt_answer_verdict(ctx, payload, ops) if kind == "bash" else None
+        if answered:
+            return answered
         if kind == "bash" and not any(op in ("create", "wt_create") for op, _ in ops):
             return ("WARN", note) if note else OK
         if kind == "send":
