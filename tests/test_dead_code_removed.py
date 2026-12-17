@@ -1,12 +1,14 @@
 """self-audit-2026-12-17: each function removed as dead code (zero callers) has no reference left in the repo.
-A name listed here must never come back without a caller; add a caller and drop the name from REMOVED."""
+A name listed here must never come back without a caller; add a caller and drop the name from REMOVED.
+Only tracked files are read (the list of tracked files at ROOT), so worktrees and untracked files never count."""
 import os
 import re
+import subprocess
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SELF = os.path.abspath(__file__)
-VCS = "." + "git"
+AUDIT = os.path.join(ROOT, "requirements", "self-audit-2026-12-17.md")  # the audit names them on purpose
 
 REMOVED = {
     "bin/agent_conf.py": ["_split_items"],
@@ -18,12 +20,12 @@ REMOVED = {
 
 
 def repo_files():
-    for folder, dirs, names in os.walk(ROOT):
-        dirs[:] = [d for d in dirs if d != VCS and d != "__pycache__"]
-        for name in names:
-            path = os.path.join(folder, name)
-            if path != SELF and os.path.isfile(path) and os.path.getsize(path) < 3000000:
-                yield path
+    out = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout
+    for rel in out.decode("utf-8", "replace").split("\0"):
+        path = os.path.join(ROOT, rel)
+        if rel and path not in (SELF, AUDIT) and os.path.isfile(path) and not os.path.islink(path) \
+                and os.path.getsize(path) < 3000000:
+            yield path
 
 
 class DeadCodeRemoved(unittest.TestCase):
