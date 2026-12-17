@@ -1,0 +1,272 @@
+"""ceo-question-store (owner Q1 = B, relayed by the CEO 2026-12-17): the repo's own question store stays the one source;
+the live CEO's `agent-file.sh decide` lists every ceo_repos repo's open owner questions too, `ceo answer` files the owner's
+verified words back and wakes the repo's manager, and nothing is lost.
+
+EXAMPLES (one per rule), each with temp HOME and temp repos, never the real CEO registry:
+- two repos with open questions -> the CEO decide lists both, tagged [repo], with a stable id, evidence and pointer
+- ceo answer with verified words -> filed in the repo, plus a CEO ANSWER wake line in its agent_state.txt
+- the manager is closed -> the answer waits; the next start prints "ANSWERED while you were away: Qn ..." once
+- unverified words -> refused, nothing written
+- an answer to a stale id (closed, or asked again) -> refused with one line
+- no CEO -> nothing changes (decide is the repo's own list; no shown file)
+(the UNSHOWN watch event: tests/test_ceo_watch.py, class Unshown)
+"""
+
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from scripthelp import ScriptCase  # noqa: E402
+
+NOW = "2026-12-17 10:05"
+STAMP = "202612171005"
+WORDS = "Use the blue option for the login page please"
+OWN_Q = "Which release train for the CEO repo"
+
+
+def utc_iso():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+class StoreCase(ScriptCase):
+    script = "agent-file.sh"
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.repo.fake_home()      # never the machine's real CEO registry
+        self.repo.set_conf("language", "en")
+        self.env = {"AGENT_FAKE_NOW": NOW, "CLAUDE_PID": "777777"}
+        self.alpha = self.other("alpha")
+        self.beta = self.other("beta")
+        self.repo.set_repo_conf("ceo_repos", ",".join([self.alpha, self.beta]))
+
+    def other(self, name):
+        path = self.repo.make_project(name)
+        self.repo.git_init(path)
+        for name in ("agent_todo.txt", "agent_completed.txt", "agent_ideas.txt", "agent_worktree.txt"):
+            open(os.path.join(path, name), "a").close()         # a set-up repo, so its start runs
+        return os.path.realpath(path)
+
+    def register_ceo(self, session="ceo1"):
+        os.makedirs(os.path.join(self.home, ".auto-pipeline"), exist_ok=True)
+        pid = os.getpid()
+        lstart = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                                env=dict(os.environ, LC_ALL="C", LC_TIME="C")).stdout.strip()
+        with open(os.path.join(self.home, ".auto-pipeline", "ceo.json"), "w") as fh:
+            json.dump({"repo": self.repo.dir, "session": session, "pid": pid, "pid_start": lstart}, fh)
+        return pid
+
+    def as_ceo(self):
+        self.env = dict(self.env, CLAUDE_PID=str(self.register_ceo()))
+
+    def run_in(self, path, *args, env=None):
+        return self.repo.run("agent-file.sh", *args, cwd=path, env=dict(self.env, **(env or {})))
+
+    def ask_in(self, path, text, *extra):
+        r = self.run_in(path, "ask", text, "--rec", "A", *extra, env={"CLAUDE_PID": "777777"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip().splitlines()[0]
+
+    def ceo(self, *args):
+        return self.repo.run("agent-file.sh", "ceo", *args, env=self.env)
+
+    def decide(self):
+        r = self.repo.run("agent-file.sh", "decide", env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.splitlines()
+
+    def owner_said(self, words):
+        """The owner's typed prompt in the CEO session's transcript (what `verify --repo <CEO cwd>` reads)."""
+        folder = re.sub(r"[^A-Za-z0-9]", "-", self.repo.dir)
+        d = os.path.join(self.home, ".claude", "projects", folder)
+        os.makedirs(d, exist_ok=True)
+        rec = {"parentUuid": None, "isSidechain": False, "type": "user", "uuid": "u-1", "timestamp": utc_iso(),
+               "userType": "external", "sessionId": "s1", "version": "2.1.331",
+               "message": {"role": "user", "content": words}, "origin": {"kind": "human"},
+               "promptSource": "typed", "turnOrigin": "human"}
+        with open(os.path.join(d, "s1.jsonl"), "a") as fh:
+            fh.write(json.dumps(rec) + "\n")
+
+    def store(self, path):
+        with open(os.path.join(path, ".git", "agent_ask.txt")) as fh:
+            return fh.read()
+
+    def state(self, path):
+        try:
+            with open(os.path.join(path, "agent_state.txt")) as fh:
+                return fh.read()
+        except OSError:
+            return ""
+
+
+class TestDecideListsEveryRepo(StoreCase):
+    def test_two_repos_with_open_questions_are_listed_tagged(self):
+        self.ask_in(self.alpha, "Keep the old API for v1 clients", "--opt", "A. keep it", "--opt", "B. drop it",
+                    "--why", "clients still use it", "--ev", "bin/api.py@abc1234")
+        self.ask_in(self.beta, "Rename the export column")
+        self.as_ceo()
+        self.assertEqual(self.ask_in_ceo(OWN_Q), "1")
+        out = self.decide()
+        text = "\n".join(out)
+        self.assertEqual(out[0], "## To decide")
+        self.assertTrue(out[1].startswith("**1.** " + OWN_Q), out)          # the CEO's own question first
+        self.assertIn("**[alpha] 1.** Keep the old API for v1 clients", text)
+        self.assertIn("**[beta] 1.** Rename the export column", text)
+        self.assertIn("id: alpha:1@%s" % STAMP, text)
+        self.assertIn("id: beta:1@%s" % STAMP, text)
+        self.assertIn("evidence: bin/api.py@abc1234", text)                   # an evidence the CEO can show
+        self.assertIn("evidence: none given; see the store | store: %s/.git/agent_ask.txt Q1" % self.beta, text)   # else a pointer
+        i = out.index("**[alpha] 1.** Keep the old API for v1 clients  ")
+        self.assertEqual(out[i + 2:i + 4], ["   A. keep it  ", "   B. drop it  "])   # options on indented lines
+        self.assertEqual(out[i + 4], "Recommendation: A, because clients still use it  ")   # recommendation last
+        shown = json.load(open(os.path.join(self.home, ".auto-pipeline", "ceo_shown.json")))
+        self.assertEqual(sorted(shown), ["alpha:1@" + STAMP, "beta:1@" + STAMP])
+
+    def ask_in_ceo(self, text):
+        r = self.repo.run("agent-file.sh", "ask", text, "--rec", "A", env=self.env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout.strip().splitlines()[0]
+
+    def test_ceo_questions_read_side_holds_the_ask_rows(self):
+        self.ask_in(self.alpha, "Keep the old API for v1 clients", "--ev", "bin/api.py@abc1234")
+        data = json.loads(self.ceo("questions", "--json").stdout)
+        mine = [q for q in data["questions"] if q.get("kind") == "ask"]
+        self.assertEqual([q["id"] for q in mine], ["alpha:1@" + STAMP])
+        self.assertEqual(mine[0]["evidence"], "bin/api.py@abc1234")
+
+    def test_no_ceo_nothing_changes(self):
+        self.ask_in(self.alpha, "Keep the old API for v1 clients")
+        r = self.run_in(self.alpha, "decide")
+        self.assertEqual(r.stdout.splitlines()[:2], ["## To decide", "**1.** Keep the old API for v1 clients  "])
+        self.assertNotIn("[alpha]", r.stdout)
+        self.assertEqual(self.decide(), ["## To decide", "none"])             # the CEO repo's own list stays empty
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".auto-pipeline", "ceo_shown.json")))
+
+    def test_a_repo_session_with_a_live_ceo_never_gets_the_other_repos(self):
+        self.ask_in(self.beta, "Rename the export column")
+        self.register_ceo()                                # the CEO is live, the caller (pid 777777) is not it
+        out = "\n".join(self.decide())
+        self.assertNotIn("Rename the export column", out)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".auto-pipeline", "ceo_shown.json")))
+
+
+class TestCeoAnswer(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.ask_in(self.alpha, "Keep the old API for v1 clients", "--opt", "A. keep it", "--opt", "B. drop it")
+        self.as_ceo()
+        self.qid = "alpha:1@" + STAMP
+
+    def answer(self, ref=None, words=WORDS, repo="alpha"):
+        return self.ceo("answer", repo, ref or self.qid, words)
+
+    def test_verified_words_are_filed_and_wake_the_repo(self):
+        self.owner_said(WORDS)
+        r = self.answer()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("ANSWER FILED: alpha Q1 (%s)" % self.qid, r.stdout)
+        row = [l for l in self.store(self.alpha).splitlines() if l.startswith("Q1 | ")][0]
+        self.assertIn("| answered |", row)
+        self.assertIn("| answer (via CEO): " + WORDS, row)
+        wake = [l for l in self.state(self.alpha).splitlines() if l.startswith("CEO ANSWER ")]
+        self.assertEqual(len(wake), 1, self.state(self.alpha))
+        self.assertIn(self.qid, wake[0])
+        self.assertIn(WORDS, wake[0])
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_watch
+        n, _count, last, _w, wakes = agent_watch.scan_state(self.state(self.alpha))
+        self.assertEqual((n, last.startswith("CEO ANSWER ")), (1, True))      # the watch sees it as a signal
+        self.assertIn("manager closed", r.stdout)                              # no lock: the answer waits in the store
+        self.assertEqual(self.decide()[1:], ["none"])                          # the question is closed, not listed again
+
+    def test_the_bare_number_works_for_an_open_question(self):
+        self.owner_said(WORDS)
+        self.assertEqual(self.answer(ref="1").returncode, 0)
+
+    def test_unverified_words_are_refused_and_nothing_is_written(self):
+        before = self.store(self.alpha)
+        r = self.answer(words="Go with option A because it is cheaper")     # the owner never typed this
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not the owner's words", r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertEqual(self.store(self.alpha), before)
+        self.assertEqual(self.state(self.alpha), "")
+
+    def test_words_typed_by_an_agent_message_are_refused(self):
+        # the same words only as an assistant text in the CEO transcript: not his
+        folder = re.sub(r"[^A-Za-z0-9]", "-", self.repo.dir)
+        d = os.path.join(self.home, ".claude", "projects", folder)
+        os.makedirs(d, exist_ok=True)
+        rec = {"parentUuid": None, "isSidechain": False, "type": "assistant", "uuid": "a-1", "timestamp": utc_iso(),
+               "sessionId": "s1", "message": {"role": "assistant", "content": [{"type": "text", "text": WORDS}]}}
+        with open(os.path.join(d, "s1.jsonl"), "w") as fh:
+            fh.write(json.dumps(rec) + "\n")
+        self.assertEqual(self.answer().returncode, 1)
+        self.assertNotIn("answered", self.store(self.alpha))
+
+    def test_a_stale_id_is_refused(self):
+        self.owner_said(WORDS)
+        self.run_in(self.alpha, "answer", "1", "ok go", env={"CLAUDE_PID": "777777"})      # closed in the repo meanwhile
+        r = self.answer()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("already answered", r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        # asked again: a new question under the same number, another created stamp
+        self.run_in(self.alpha, "ask", "Keep the old API for v2 clients", "--rec", "A",
+                    env={"CLAUDE_PID": "777777", "AGENT_FAKE_NOW": "2026-12-17 11:30"})
+        r = self.answer()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("asked again or changed", r.stderr)
+        self.assertNotIn("answer (via CEO)", self.store(self.alpha))
+        self.assertEqual(self.state(self.alpha), "")
+        self.assertEqual(self.answer(ref="alpha:1@202612171130").returncode, 0)          # the fresh id works
+
+    def test_only_the_live_ceo_files_an_answer(self):
+        self.owner_said(WORDS)
+        self.env = dict(self.env, CLAUDE_PID="777777")
+        r = self.answer()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("only the live registered CEO", r.stderr)
+        self.assertNotIn("answered", self.store(self.alpha))
+
+    def test_an_unknown_repo_is_refused(self):
+        self.owner_said(WORDS)
+        r = self.answer(repo="gamma", ref="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no repo gamma", r.stderr)
+
+
+class TestAnswerWaitsForTheNextStart(StoreCase):
+    def start_alpha(self):
+        r = self.repo.run("agent-start.sh", cwd=self.alpha,
+                          env=dict(self.env, CLAUDE_PID=str(os.getpid())),
+                          stdin=json.dumps({"cwd": self.alpha, "source": "startup"}))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def test_a_closed_manager_finds_the_answer_at_its_next_start_once(self):
+        self.ask_in(self.alpha, "Keep the old API for v1 clients")
+        self.ask_in(self.alpha, "Drop the legacy flag")
+        self.as_ceo()
+        self.owner_said(WORDS)
+        r = self.ceo("answer", "alpha", "alpha:2@" + STAMP, WORDS)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("manager closed", r.stdout)
+        out = self.start_alpha()
+        lines = [l for l in out.splitlines() if l.startswith("ANSWERED while you were away:")]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn("Q2 Drop the legacy flag -> " + WORDS, lines[0])
+        self.assertIn("ceo-seen", self.store(self.alpha))
+        self.assertNotIn("ANSWERED while you were away", self.start_alpha())              # told once
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -136,7 +136,7 @@ CONSTANTS = {
     "docs_keep": "", "owner_order_hours": 24, "owner_order_min_chars": 20,
     "check_budget_s": 60, "unused_pane_min": 30, "leader_transcript_max_mb": 200,
     "nightly_hour": 22, "light_test_s": 120, "light_test_mb": 1024, "verify_box_min": 15,
-    "share_net_timeout_s": 15, "share_offline_min": 5, "ceo_watch_silent_min": 90,
+    "share_net_timeout_s": 15, "share_offline_min": 5, "ceo_watch_silent_min": 90, "ceo_question_unshown_min": 30,
     "cleanup_group_rows": 50, "cleanup_progress_files": 500, "cleanup_progress_s": 10,   # cleanup-doc-folders
 }
 

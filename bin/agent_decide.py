@@ -69,8 +69,12 @@ def raw_lines(path):
 
 
 def read_store(path):
+    return parse_rows(raw_lines(path))
+
+
+def parse_rows(lines):
     rows = []
-    for line in raw_lines(path):
+    for line in lines:
         m = LINE.match(line)
         if not m:
             continue
@@ -78,7 +82,10 @@ def read_store(path):
         via = [x[4:] for x in f[5:] if x.startswith("via ")]
         sets = [x[4:] for x in f[5:] if x.startswith("set ")]
         ans = [x for x in f[5:] if re.match(r"answer( \(via CEO\))?: ", x)]
+        unseen = [x[11:] for x in f[5:] if x.startswith("ceo-unseen ")]
         rows.append({"n": int(m.group(1)), "state": f[1], "q": f[3] if len(f) > 3 else "", "set": sets[0] if sets else "",
+                     "at": f[2] if len(f) > 2 else "", "ev": next((x[3:] for x in f[5:] if x.startswith("ev ")), ""),
+                     "unseen": unseen[0] if unseen else None,
                      "opts": [x[4:] for x in f[5:] if x.startswith("opt ")],
                      "why": next((x[4:] for x in f[5:] if x.startswith("why ")), ""),
                      "ans": ans[0].split(": ", 1)[1] if ans else "",
@@ -236,13 +243,14 @@ def lettered(opts):
     return out
 
 
-def ask(path, now, question, rec, why="", opts=()):
+def ask(path, now, question, rec, why="", opts=(), ev=""):
     """Numbers count inside a set: while any question is open the next number is the set's highest + 1 and none is ever
     renumbered; when none is open the next ask starts a new set at Q1 (the old rows stay, under their own set id)."""
     question = clean("ask", question)
     rec = clean("ask --rec", rec)
     why = clean("ask --why", why) if (why or "").strip() else ""
     opts = lettered(opts)
+    ev = clean("ask --ev", ev) if (ev or "").strip() else ""      # the evidence or pointer (file + commit) the CEO can show
     with locked(path):
         rows = read_store(path)
         for r in rows:
@@ -255,7 +263,7 @@ def ask(path, now, question, rec, why="", opts=()):
         else:
             cur, n = set_id(now, rows), 1
         tail = " | set %s" % cur if cur else ""
-        extra = "".join([" | why %s" % why if why else ""] + [" | opt %s" % o for o in opts])
+        extra = "".join([" | why %s" % why if why else ""] + [" | opt %s" % o for o in opts] + [" | ev %s" % ev if ev else ""])
         write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s%s%s" % (n, now, question, rec, extra, tail)])
         return "%d" % n
 
@@ -263,9 +271,11 @@ def ask(path, now, question, rec, why="", opts=()):
 def render(path, lang):
     out = [HEAD[lang]]
     rows = open_rows(path)
-    if not rows:
+    ceo = is_ceo()          # the registered CEO: its own questions plus every repo's open owner questions (ceo-question-store)
+    extra = ceo_lines(ceo, lang, os.environ.get("AGENT_ASK_ROOT", "")) if ceo else []
+    if not rows and not extra:
         out.append(NONE[lang])
-    elif via_ceo():
+    elif rows and via_ceo():
         ceo = via_ceo()
         sid = ceo.get("session")
         sent = [r for r in rows if r["via"] == sid]
@@ -286,7 +296,9 @@ def render(path, lang):
         if r["rec"]:
             rec = REC_LINE[lang] % (r["rec"], r["why"]) if r["why"] else REC_BARE[lang] % r["rec"]
             # a hard break (not a blank line: that ends an owner_order item span) keeps it on its own line before the next question
-            out.append(rec + (HARD_BREAK if k < len(rows) - 1 else ""))
+            out.append(rec + (HARD_BREAK if k < len(rows) - 1 or extra else ""))
+    if extra:
+        out.extend(extra)
     return "\n".join(out)
 
 
@@ -315,6 +327,113 @@ def close(path, now, n, words, state, what, via=False):
     if newest:
         raise Refuse("%s: %d is already %s" % (what, num, newest))
     raise Refuse("%s: no question %d" % (what, num))
+
+
+# ---------------------------------------------------------------- the CEO's shared question list (ceo-question-store)
+
+
+def stamp_of(at):
+    """The created stamp of a row for its id: the digits of its date time ("2026-12-17 10:05" -> "202612171005")."""
+    return re.sub(r"[^0-9]", "", at or "")[:12]
+
+
+def qid(repo, row):
+    """A stable id: repo + question number + created stamp, so a renumbered or re-asked question never collides."""
+    return "%s:%d@%s" % (repo, row["n"], stamp_of(row["at"]))
+
+
+def is_ceo():
+    """The live registered CEO's dict when this caller IS the CEO (its session or claude pid), else None."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_ceo_registry as reg
+        data = reg.live_ceo()
+        if not data:
+            return None
+        sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
+        if sid and sid == data.get("session"):
+            return data
+        pid = reg.session_pid()
+        return data if pid is not None and pid == data.get("pid") else None
+    except Exception:
+        return None
+
+
+def ceo_lines(ceo, lang, own_root):
+    """The decide lines of every ceo_repos repo's open owner questions, each tagged [repo] with its id, in the decide
+    shape (bold number, indented options, recommendation last); the ids shown are recorded (ceo_shown.json)."""
+    import agent_ceo
+    root = main_root(ceo.get("repo")) if ceo.get("repo") else own_root
+    out, shown = [], []
+    me = os.path.realpath(own_root) if own_root else ""
+    for q in agent_ceo.ask_questions(root, skip=[me, root]):
+        hard = HARD_BREAK if q["options"] or q["rec"] else ""
+        out.append("**[%s] %d.** %s%s" % (q["repo"]["name"], q["num"], q["title"], hard))
+        out.append("%sid: %s | evidence: %s | store: %s%s" % (OPT_INDENT, q["id"], q["evidence"], q["pointer"], HARD_BREAK))
+        out.extend("%s%s%s" % (OPT_INDENT, o["raw"], HARD_BREAK) for o in q["options"])
+        if q["rec"]:
+            out.append((REC_LINE[lang] % (q["rec"], q["why"]) if q["why"] else REC_BARE[lang] % q["rec"]) + HARD_BREAK)
+        shown.append(q["id"])
+    if out:
+        out[-1] = out[-1].rstrip(" ")
+    if shown:
+        agent_ceo.mark_shown(shown)
+    return out
+
+
+def answer_ceo(path, now, num, stamp, words, ceo_note=True):
+    """File the CEO's answer on the open row of that number: "answer (via CEO): <words>" and "ceo-unseen <now>" (the repo's
+    manager has not read it yet; its next start prints it). A closed, missing or changed question (its created stamp is not
+    the one asked) is refused with one line, nothing written. Returns the row's dict."""
+    words = clean("answer", words)
+    with locked(path):
+        lines = raw_lines(path)
+        closed = None
+        for i, line in enumerate(lines):
+            mm = LINE.match(line)
+            if not mm or int(mm.group(1)) != num:
+                continue
+            if mm.group(2) != "open":
+                closed = mm.group(2)
+                continue
+            row = parse_rows([line])[0]
+            if stamp and stamp_of(row["at"]) != stamp:
+                raise Refuse("answer: Q%d was asked again or changed (now created %s, your id says %s): list the questions again"
+                             % (num, stamp_of(row["at"]), stamp))
+            f = line.split(" | ")
+            f[1] = "answered"
+            f.append("answer (via CEO): " + words)
+            f.append("ceo-unseen " + now)
+            lines[i] = " | ".join(f)
+            write_atomic(path, lines)
+            return row
+    if closed:
+        raise Refuse("answer: Q%d is already %s, not open (list the questions again)" % (num, closed))
+    raise Refuse("answer: no open question %d" % num)
+
+
+def told(path, now, limit=3):
+    """The lines "ANSWERED while you were away: Q<n> <question> -> <answer>" for the answers the CEO filed that this repo's
+    manager has not read; each printed one is marked read (ceo-unseen -> ceo-seen). More than limit: the rest wait, one line says so."""
+    with locked(path):
+        lines = raw_lines(path)
+        out, more = [], 0
+        for i, line in enumerate(lines):
+            mm = LINE.match(line)
+            if not mm or mm.group(2) != "answered" or " | ceo-unseen " not in line:
+                continue
+            if len(out) >= limit:
+                more += 1
+                continue
+            f = line.split(" | ")
+            row = parse_rows([line])[0]
+            out.append("ANSWERED while you were away: Q%d %s -> %s (by the CEO)" % (row["n"], row["q"][:80], row["ans"][:160]))
+            lines[i] = " | ".join(("ceo-seen " + now) if x.startswith("ceo-unseen ") else x for x in f)
+        if out:
+            write_atomic(path, lines)
+        if more:
+            out.append("(+%d more answers waiting: agent-file.sh questions)" % more)
+        return out
 
 
 # ---------------------------------------------------------------- the Stop hook check
@@ -556,7 +675,7 @@ def main(argv):
     try:
         if cmd == "ask" and len(args) >= 2:
             why, opts = (args[2] if len(args) > 2 else ""), args[3:]
-            res = ask(store, now, args[0], args[1], why, opts)
+            res = ask(store, now, args[0], args[1], why, opts, os.environ.get("AGENT_ASK_EV", ""))
             print(res)
             ceo = via_ceo()
             if ceo:
@@ -570,6 +689,10 @@ def main(argv):
             print(close(store, now, args[0], args[1], "answered", "answer", len(args) == 3))
         elif cmd == "drop" and len(args) == 2:
             print(close(store, now, args[0], args[1], "dropped", "drop"))
+        elif cmd == "told" and not args:
+            got = told(store, now)
+            if got:
+                print("\n".join(got))
         elif cmd == "open" and not args:
             return 0 if open_rows(store) else 1
         elif cmd == "hook" and len(args) == 2:

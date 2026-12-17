@@ -1517,6 +1517,13 @@ if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; }
 fi
 if [ -n "${NIGHTLY_LINE:-}" ]; then WATCH_TEXT="${WATCH_TEXT}${NIGHTLY_LINE}
 "; fi
+# ceo-question-store: an answer the CEO filed in this repo's question store while no manager read it. A plain grep first (no
+# python start when there is none); each line printed is marked read in the store, the rest waits for the next start.
+if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; } && [ -f "$PROJECT_GITDIR/agent_ask.txt" ] \
+   && grep -qF ' | ceo-unseen ' "$PROJECT_GITDIR/agent_ask.txt" 2>/dev/null; then
+  ans_text=$(python3 "$PLUGIN_ROOT/bin/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" told 2>/dev/null </dev/null; printf 'X'); ans_text=${ans_text%X}
+  [ -z "$ans_text" ] || WATCH_TEXT="${WATCH_TEXT}${ans_text}"
+fi
 # C44: the working branch: made (and pushed) here, the checkout is never switched here. Main manager or takeover only.
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; }; then
   wb_name=$(printf '%s' "$B_WB")
