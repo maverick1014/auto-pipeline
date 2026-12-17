@@ -377,9 +377,9 @@ def _render(groups, days, nfiles):
 
 # ------------------------------------------------------------------ settings lines (read only)
 
-# spaces allowed inside the path, but a path starts at the line start, after a space or after a quote, and a space
+# spaces allowed inside the path, but a path starts at the line start, after a space, a quote or "(", and a space
 # followed by "/" ends it (so "/bin/bash /path/.../bin/x.sh" pins the second path, not "/bin/bash /path")
-PIN_RE = re.compile(r"(?:^|(?<=[\s\"']))((?:~|/)(?:(?!\s/)[^\"'()*&;|])*?/plugins/cache/auto-pipeline/auto-pipeline)/(\d+(?:\.\d+)*)(?=/)")
+PIN_RE = re.compile(r"(?:^|(?<=[\s\"'(]))((?:~|/)(?:(?!\s/)[^\"'()*&;|])*?/plugins/cache/auto-pipeline/auto-pipeline)/(\d+(?:\.\d+)*)(?=/)")
 BROAD_RE = re.compile(r"^(?:Bash\((?:rm|sudo|chmod|chown|dd|mv|kill|pkill)(?::\*|\s*\*)?\)|Bash\(\*\)|Bash)$")
 
 
