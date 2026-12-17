@@ -409,7 +409,7 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
                 if not isinstance(data, dict):
                     raise ValueError("not an object")
             except (OSError, ValueError):
-                raise Refuse("%sthe claim record %s is damaged; nothing written, repair or remove it" % (prefix, path))
+                raise Refuse("%sthe claim record %s is damaged; nothing written; agents may not write this file, so the OWNER repairs or removes it" % (prefix, path))
         held = []
         for k in (key, legacy) if legacy != key else (key,):
             raw = data.get(k)

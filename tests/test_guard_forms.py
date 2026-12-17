@@ -80,6 +80,13 @@ class TestShellForms(ProtectedCase):
             with self.subTest(cmd=cmd):
                 self.assertBlocked(self.bash(cmd))
 
+    def test_a_variable_target_for_an_owner_record(self):
+        for cmd in ("f=agent_owner_claims.json; echo x > .git/$f",
+                    "f=agent_task_blocks.json; echo x > .git/${f}",
+                    "echo x > .git/agent_owner_*.json"):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
     def test_another_repos_pack_bin(self):
         other = os.path.join(os.path.dirname(self.repo.dir), "other-repo", ".claude", "auto-pipeline", "bin", "x.sh")
         self.assertBlocked(self.tool("Write", {"file_path": other, "content": "x"}))

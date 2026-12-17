@@ -18,3 +18,4 @@ W16. Known traps
 - `/reload-plugins`: in Orca the session types it itself at its next idle point (agent-reload.sh); elsewhere, or on a "did not run" line, the human types it; restart only on "did not take"
 - An rm / rmdir on a variable path always uses `${VAR:?}` (`rm -rf "${S:?}/x"`): Claude Code stops on `"$S/x"`, and an empty `$S` would delete a parent; a var that may be empty gets `[ -z "$V" ] || rm ...`; a reviewed exception carries `# rm-guard: ok <why>` (tests/test_rm_var_guard.py)
 - The secret guard reads the command text (and the Read and Grep tools): it cannot see a script file that prints a secret, a path built at run time, `docker compose config` or `node -p "require('dotenv')..."` → never print a secret file by any route (R2)
+- Guard limit: an interpreter write (`python -c "open(...)"`) is not caught by the write guard, for the owner records and the earlier transcript trust alike; a signed claim is a later idea
