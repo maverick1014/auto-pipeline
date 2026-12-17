@@ -195,7 +195,7 @@ class TestIdleClose(IdleCase):
         self.idle_stop()
         self.wait_sends(1)
         self.wait_closed()
-        with open(os.path.join(self.repo.bin, "agent-owner-order.sh.log")) as fh:
+        with open(os.path.join(self.repo.plugin_bin, "agent-owner-order.sh.log")) as fh:
             self.assertIn("--minutes 10", fh.read())
 
     def test_17_a_session_just_started_is_not_quiet(self):
@@ -238,6 +238,7 @@ class TestIdleClose(IdleCase):
     def test_15_the_start_after_the_close_takes_the_seat_and_resumes_from_the_state(self):
         self.idle_stop()
         self.wait_sends(1)
+        self.wait_closed()
         self.assertFalse(os.path.exists(self.lock))
         r = self.repo.run("agent-start.sh", env={"CLAUDE_PID": str(os.getppid()), "HOME": self.home}, timeout=90)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -318,9 +319,14 @@ class TestOpenManager(IdleCase):
                           env={"AGENT_RUNTIME": "orca", "HOME": self.home, "CLAUDE_PID": str(self.me), "AGENT_OPEN_TTL": "0"}, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertEqual(len(self.creates()), 2)
-        plain = self.open_manager(runtime="plain")        # nothing launched: no claim is left behind
+
+    def test_10_a_launch_that_did_not_happen_leaves_no_claim(self):
+        os.remove(self.lock)
+        plain = self.open_manager(runtime="plain")
         self.assertEqual(plain.returncode, 1)
         self.assertIn("NOT OPENED", plain.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.git, "agent_main.opening")))
+        self.assertEqual(self.open_manager().returncode, 0)
 
     def test_5_a_folder_that_is_not_a_repo_is_refused(self):
         r = self.repo.run("agent-ceo.sh", "open-manager", "/nonexistent/x", env={"HOME": self.home})
