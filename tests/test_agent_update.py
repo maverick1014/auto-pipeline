@@ -632,7 +632,8 @@ class TestScopes(unittest.TestCase):
         os.mkdir(os.path.join(self.h.cfg, "plugins", ".auto-pipeline-update.lock"))
         out = self.sync([self.repo])
         self.assertEqual(self.h.calls(), [])
-        self.assertIn("STALE SCOPE: user", out[0])
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("STALE SCOPE: 1 scope older than 0.44.0 (user); another session is updating", out[0])
 
     def test_an_old_lock_is_taken_over_and_removed_after(self):
         self.h.stamp()
@@ -807,6 +808,74 @@ class TestStalledUpdate(unittest.TestCase):
         self.assertEqual(self.sync(), [])
         self.assertEqual(self.h.calls(), [])
         self.assertTrue(os.path.isdir(self.lock), "another session's lock is never removed")
+
+    def test_the_start_makes_no_claude_call_it_only_spawns_the_worker(self):
+        self.all_on("0.68.12")
+        self.h.offer("0.69.0")
+        with mock.patch.object(agent_update, "_spawn_worker") as spawn:
+            out = self.sync(AUTO_PIPELINE_UPDATE_INLINE="0")
+        self.assertEqual(self.h.calls(), [], "the start path never runs claude")
+        self.assertEqual(spawn.call_count, 1)
+        self.assertTrue(spawn.call_args[0][0], "a due window asks the worker to fetch")
+        self.assertEqual(out, [])
+        self.assertTrue(os.path.exists(self.stamp_file), "the window is claimed before the spawn")
+
+    def test_the_real_detached_worker_installs_and_the_next_start_prints_it(self):
+        self.all_on("0.68.12")
+        self.h.offer("0.69.0")
+        first = self.sync(AUTO_PIPELINE_UPDATE_INLINE="0")
+        self.assertEqual(first, [])
+        log = os.path.join(self.h.cfg, "plugins", ".auto-pipeline-update.log")
+        for _ in range(100):
+            if os.path.exists(log):
+                break
+            time.sleep(0.1)
+        self.assertTrue(os.path.exists(log), "the worker left no log")
+        self.assertEqual({v for _s, _p, v in self.versions()}, {"0.69.0"})
+        out = self.sync(AUTO_PIPELINE_UPDATE_INLINE="0")
+        self.assertEqual(len(out), 3, out)
+        self.assertTrue(all(l.startswith("updated ") for l in out), out)
+        self.assertEqual(self.sync(AUTO_PIPELINE_UPDATE_INLINE="0"), [], "an update line shows once")
+
+    def test_a_failing_scope_is_not_retried_inside_the_window(self):
+        self.h.installed([{"scope": "user", "version": "0.43.0"},
+                          {"scope": "project", "projectPath": self.repo, "version": "0.44.0"}])
+        self.h.stamp()
+        self.h.claude_mode("noop")
+        first = self.sync()
+        self.assertEqual(len(first), 1, first)
+        self.assertIn("exited 0 but the scope still runs", first[0])
+        n = len(self.h.calls())
+        self.assertEqual(n, 1)
+        again = self.sync()
+        self.sync()
+        self.assertEqual(len(self.h.calls()), n, "no new claude call inside the window")
+        self.assertEqual(again, first, "the failure stays visible, never silent")
+        self.h.stamp(age=agent_update.FETCH_EVERY_SECONDS + 5, tried=True)
+        self.sync()
+        self.assertEqual([c["args"][:3] for c in self.h.calls()[n:]], [["plugin", "marketplace", "update"], ["plugin", "update", "auto-pipeline@auto-pipeline"]],
+                         "after the window: a new fetch, then the retry")
+
+    def test_a_stamp_that_cannot_be_written_is_shown_once_per_start(self):
+        self.all_on("0.69.0")
+        os.mkdir(self.stamp_file)      # a folder where the file belongs: the write fails
+        for _ in range(2):
+            out = self.sync()
+            self.assertEqual(len(out), 1, out)
+            self.assertTrue(out[0].startswith("update stamp not written: "), out)
+        self.assertEqual(self.h.calls(), [], "no throttle, no worker")
+
+    def test_lock_held_by_another_session_prints_one_summary_line(self):
+        self.h.stamp()
+        self.h.installed([{"scope": "user", "version": "0.40.0"},
+                          {"scope": "project", "projectPath": self.repo, "version": "0.41.0"},
+                          {"scope": "project", "projectPath": self.other, "version": "0.42.0"},
+                          {"scope": "local", "projectPath": self.repo, "version": "0.45.0"}])
+        os.mkdir(self.lock)
+        out = self.sync()
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("3 scopes older than 0.45.0", out[0])
+        self.assertEqual(self.h.calls(), [])
 
     def test_the_clone_version_counts_as_newest(self):
         self.all_on("0.68.12")

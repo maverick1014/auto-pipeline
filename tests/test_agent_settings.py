@@ -1180,6 +1180,7 @@ class Home:
                and k not in ("CLAUDE_CONFIG_DIR", "AUTO_PIPELINE_USER_CONF")}
         env["HOME"] = self.home
         env["PATH"] = self.stub + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+        env["AUTO_PIPELINE_UPDATE_INLINE"] = "1"      # the start's background worker runs inline in a test
         env.update(extra)
         return env
 
@@ -1209,10 +1210,10 @@ class Home:
         with open(os.path.join(self.stub, "offer"), "w") as fh:
             fh.write(version)
 
-    def stamp(self, age=0, error=None):
+    def stamp(self, age=0, error=None, tried=False):
         """A fetch stamp AGE seconds old (negative: in the future): the throttle holds the fetch back."""
         with open(os.path.join(self.cfg, "plugins", ".auto-pipeline-update.stamp"), "w") as fh:
-            json.dump({"at": time.time() - age, "error": error}, fh)
+            json.dump({"at": time.time() - age, "error": error, "tried": tried}, fh)
 
     def installed(self, entries):
         with open(os.path.join(self.cfg, "plugins", "installed_plugins.json"), "w") as fh:
