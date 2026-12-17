@@ -50,7 +50,8 @@ class Base(unittest.TestCase):
         with open(self.path, "w") as fh:
             json.dump({"repo": self.home, "session": SID, "pid": self.holder.pid,
                        "pid_start": reg.lstart(self.holder.pid), "machine": "h", "assigned": "2026-12-15 14:30"}, fh)
-        patch = mock.patch.dict(os.environ, {"HOME": self.home, "CLAUDE_CODE_SESSION_ID": SID})
+        patch = mock.patch.dict(os.environ, {"HOME": self.home, "CLAUDE_CODE_SESSION_ID": SID,
+                                            "AGENT_TESTING": "1"})
         patch.start()
         self.addCleanup(patch.stop)
         for k in ("CLAUDE_PID", "AGENT_FAKE_CLAUDE_PID"):
@@ -126,6 +127,50 @@ class TestDecisionPoints(Base):
                 self.assertEqual(agent_decide.via_ceo()["session"], SID)
             with self.as_pid(self.other.pid, spoof=self.holder.pid):
                 self.assertEqual(agent_decide.via_ceo()["session"], SID)
+
+
+class TestSeamGate(Base):
+    def test_the_seam_is_ignored_without_agent_testing(self):
+        with self.as_pid(self.holder.pid), mock.patch.dict(os.environ, {"AGENT_TESTING": "0"}):
+            self.assertIsNone(reg.caller_ceo(SID))
+        with self.as_pid(self.holder.pid):
+            os.environ.pop("AGENT_TESTING")
+            self.assertIsNone(reg.caller_ceo(SID))
+            self.assertIsNone(agent_decide.is_ceo())
+
+    def test_the_seam_is_ignored_when_the_registry_is_not_under_the_temp_folder(self):
+        with self.as_pid(self.holder.pid):
+            self.assertTrue(reg.seam_ok())
+            with mock.patch.object(reg, "registry_path", return_value=os.path.join(ROOT, "ceo.json")):
+                self.assertFalse(reg.seam_ok())
+                self.assertIsNone(reg.caller_ceo(SID))
+
+    def test_registration_uses_the_same_pid(self):
+        with open(os.path.join(BIN, "agent_ceo_registry.py")) as fh:
+            self.assertNotIn("session_pid", fh.read())
+
+
+class TestGuardBlocksTheSeam(unittest.TestCase):
+    def block(self, cmd, tool="Bash"):
+        return agent_guard.fake_seam_block({"tool_name": tool, "tool_input": {"command": cmd}})
+
+    def test_the_env_forms_are_blocked(self):
+        for cmd in ("AGENT_FAKE_CLAUDE_PID=123 agent-file.sh ceo answer a 1 x",
+                    "AGENT_TESTING=1 AGENT_FAKE_CLAUDE_PID=1 claude -p hi",
+                    "export AGENT_TESTING=1",
+                    "env 'AGENT_FAKE_CLAUDE_PID=5' agent-file.sh decide",
+                    "AGENT_FAKE_CLAUDE_PID\\=5 x",
+                    "python3 -c 'import os; os.environ[\"AGENT_TESTING\"] = \"1\"'",
+                    "export \"AGENT_TESTING\"=1"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(self.block(cmd))
+
+    def test_other_commands_pass(self):
+        for cmd in ("git grep AGENT_TESTING tests", "agent-test-run.sh --key k -- python3 -m unittest x", "ls",
+                    "echo AGENT_FAKE_NOW=1"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(self.block(cmd))
+        self.assertIsNone(self.block("AGENT_TESTING=1", tool="Read"))
 
 
 class TestRelayVerification(Base):

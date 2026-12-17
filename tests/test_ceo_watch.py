@@ -100,7 +100,8 @@ class WatchCase(unittest.TestCase):
         e.pop("CLAUDE_PLUGIN_OPTION_CEO_WATCH_MIN", None)
         e.pop("CLAUDE_CONFIG_DIR", None)
         e.update(env)
-        e["AGENT_FAKE_CLAUDE_PID"] = e["CLAUDE_PID"]       # the caller's claude pid (the env alone is never trusted)
+        e["AGENT_TESTING"] = "1"
+        e["AGENT_FAKE_CLAUDE_PID"] = e["CLAUDE_PID"]      # the caller's claude pid (the env alone is never trusted)
         res = subprocess.run(["bash", SCRIPT, "--once"], capture_output=True, text=True, env=e, timeout=60)
         self.assertEqual(res.returncode, 0, res.stderr)
         return res.stdout
