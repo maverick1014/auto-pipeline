@@ -76,8 +76,12 @@ class TestProfileSwitch(unittest.TestCase):
         put(self.new, {"language": "zh"})
         self.assertEqual(agent_conf.source("full_run_machine", self.env), "default")
         self.assertEqual(agent_conf.get("language", self.env), "zh")
-        self.assertEqual(agent_conf.warnings(self.env), [])
+        lines = agent_conf.warnings(self.env)   # no carry line; the key it lacks is named as dropped, never silently
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn("personal settings carried from", lines[0])
+        self.assertIn("full_run_machine", lines[0])
         put(self.new, {"full_run_machine": "mine"})
+        self.assertEqual(agent_conf.warnings(self.env), [])
         self.assertEqual(agent_conf.get("full_run_machine", self.env), "mine")
         self.assertEqual(agent_conf.source("full_run_machine", self.env), "Configure")
 
@@ -106,6 +110,54 @@ class TestProfileSwitch(unittest.TestCase):
         env = {"HOME": self.home, "CLAUDE_CONFIG_DIR": os.path.join(self.tmp, "plain")}
         self.assertEqual(agent_conf.source("full_run_machine", env), "default")
         self.assertEqual(agent_conf.warnings(env), [])
+
+    def test_approval_and_guard_settings_are_never_carried_and_named(self):
+        put(self.old, {"full_run_machine": "m", "leader_transcript_folder": "/x", "todo_before_agent": False})
+        self.assertEqual(agent_conf.source("leader_transcript_folder", self.env), "default")
+        self.assertEqual(agent_conf.source("todo_before_agent", self.env), "default")
+        self.assertTrue(agent_conf.get("todo_before_agent", self.env))
+        lines = agent_conf.warnings(self.env)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("carried from aaaa1111 (set them in /plugin Configure to keep them here): full_run_machine", lines[0])
+        self.assertNotIn("leader", lines[0])
+        self.assertEqual(lines[1], "SETTINGS: not carried from aaaa1111: set in Configure: "
+                                   "leader_transcript_folder, todo_before_agent")
+
+    def test_only_no_carry_keys_in_the_donor_still_names_them(self):
+        put(self.old, {"leader_transcript_folder": "/x"})
+        lines = agent_conf.warnings(self.env)
+        self.assertEqual(lines, ["SETTINGS: not carried from aaaa1111: set in Configure: leader_transcript_folder"])
+
+    def test_keys_the_current_profile_lacks_are_named_as_dropped(self):
+        put(self.old, {"language": "zh", "test_run_never_remote": "repo-a", "todo_before_agent": False})
+        put(self.new, {"language": "ms"})
+        lines = agent_conf.warnings(self.env)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("not carried from aaaa1111", lines[0])
+        self.assertIn("todo_before_agent, test_run_never_remote", lines[0])
+        self.assertNotIn("language", lines[0])
+        self.assertEqual(agent_conf.get("test_run_never_remote", self.env), "")
+        self.assertEqual(agent_conf.get("language", self.env), "ms")
+
+    def test_a_bad_donor_value_gives_the_default_and_is_not_named_carried(self):
+        put(self.old, {"max_usage_percent": 999, "full_run_machine": "m"})
+        self.assertEqual(agent_conf.source("max_usage_percent", self.env), "default")
+        lines = agent_conf.warnings(self.env)
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn("max_usage_percent", lines[0])
+
+    def test_env_default_never_beats_a_donor_value_but_a_real_env_value_does(self):
+        put(self.old, {"language": "zh"})
+        self.env["CLAUDE_PLUGIN_OPTION_LANGUAGE"] = "en"   # the declared default, exported for a key never set
+        self.assertEqual(agent_conf.get("language", self.env), "zh")
+        self.assertEqual(agent_conf.source("language", self.env), "profile aaaa1111")
+        self.env["CLAUDE_PLUGIN_OPTION_LANGUAGE"] = "ms"
+        self.assertEqual(agent_conf.get("language", self.env), "ms")
+        self.assertEqual(agent_conf.source("language", self.env), "env")
+
+    def test_env_default_still_counts_when_there_is_no_donor(self):
+        self.env["CLAUDE_PLUGIN_OPTION_LANGUAGE"] = "en"
+        self.assertEqual(agent_conf.source("language", self.env), "env")
 
     def test_donor_is_never_written(self):
         path = put(self.old, {"full_run_machine": "m"})
