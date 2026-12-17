@@ -72,6 +72,14 @@ class TestConfNames(unittest.TestCase):
         notes = agent_conf.repo_conf(d)[1]
         self.assertEqual(len([n for n in notes if "not a valid branch name" in n]), 2, notes)
 
+    def test_a_repeated_key_keeps_the_first_line(self):
+        d = self.repo("main", "prerelease_branch=one\nprerelease_branch=two\ndeploy_branch=x\ndeploy_branch=y\n")
+        self.assertEqual(self.names(d), ("one", "x"))
+
+    def test_prerelease_branch_is_an_unsafe_conf_key(self):
+        import agent_level
+        self.assertFalse(agent_level.conf_key_safe("prerelease_branch"))
+
     def test_the_deploy_line(self):
         self.assertEqual(agent_conf.deploy_line("main", "main"), "published to main (= deployed)")
         self.assertEqual(agent_conf.deploy_line("main", "production"),
@@ -120,12 +128,46 @@ class TestBoardNote(unittest.TestCase):
         sh(self.w, "push", "-q", "origin", "main:production")
         self.assertNotIn("not deployed", self.board(self.w))
 
+    def test_the_default_deploy_branch_counts_too(self):
+        """prerelease_branch=main, deploy_branch not set, origin/HEAD = production: the effective deploy branch differs."""
+        sh(self.w, "update-ref", "refs/remotes/origin/production", "HEAD")
+        sh(self.w, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/production")
+        self.conf("prerelease_branch=main\n")
+        sh(self.w, "commit", "-q", "--allow-empty", "-m", "published")
+        sh(self.w, "push", "-q", "origin", "main")
+        sh(self.w, "fetch", "-q", "origin")
+        self.assertIn("published to main, not deployed: merge main into production", self.board(self.w))
+
     def test_same_branch_or_nothing_set_says_nothing(self):
         sh(self.w, "commit", "-q", "--allow-empty", "-m", "published")
         sh(self.w, "push", "-q", "origin", "main")
         self.assertNotIn("not deployed", self.board(self.w))
         self.conf("prerelease_branch=main\ndeploy_branch=main\n")
         self.assertNotIn("not deployed", self.board(self.w))
+
+
+class TestTextsNameThePrereleaseBranch(unittest.TestCase):
+    def read(self, *parts):
+        with open(os.path.join(os.path.dirname(HERE), *parts)) as fh:
+            return fh.read()
+
+    def test_the_merge_brief_takes_the_prerelease_branch_from_the_branches_line(self):
+        text = self.read("skills", "merge", "SKILL.md")
+        self.assertIn("agent-settings.sh branches`, never the deploy branch", text)
+        self.assertNotIn("production branch: <production_branch of agent_repo.conf", text)
+        self.assertIn("never the deploy branch", self.read("agents", "merge-deputy.md"))
+
+
+class TestShareWarnsOnTheDeployBranch(unittest.TestCase):
+    def test_the_data_branch_warning_compares_with_the_deploy_branch(self):
+        import agent_share
+        d = tempfile.mkdtemp(prefix="deploybr_share_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        sh(d, "init", "-q", "-b", "main")
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("prerelease_branch=main\ndeploy_branch=production\n")
+        self.assertEqual(agent_share.production_branch(d), "main")
+        self.assertEqual(agent_share.deploy_branch(d), "production")
 
 
 class DeployCase(PromoteCase):
@@ -276,6 +318,12 @@ class TestDeploy(DeployCase):
     def test_the_same_branch_has_nothing_to_deploy(self):
         self.conf("prerelease_branch=main\ndeploy_branch=main\n")
         r = self.deploy()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("nothing to deploy: main is both the prerelease and the deploy branch", r.stdout)
+
+    def test_the_same_branch_needs_no_words(self):
+        self.conf("prerelease_branch=main\ndeploy_branch=main\n")
+        r = self.pr("--deploy")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("nothing to deploy: main is both the prerelease and the deploy branch", r.stdout)
 

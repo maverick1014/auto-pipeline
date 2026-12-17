@@ -1296,8 +1296,8 @@ def cmd_set(root, args):
         restore_conf(root, old)
         return 1
     say("files set: %s=%s" % (key, value))
-    if key == "data_branch" and is_repo(root) and value == production_branch(root):
-        say("files set: %s is the production branch of this repo: a commit on it can start a deploy" % value)
+    if key == "data_branch" and is_repo(root) and value == deploy_branch(root):
+        say("files set: %s is the deploy branch of this repo: a commit on it can start a deploy" % value)
     if wrote and wrote != "task_files=%s" % value:
         say(team_line(wrote, "the repo had no value"))
     if moves:
@@ -1312,6 +1312,14 @@ def production_branch(root):
     try:
         import agent_conf
         return agent_conf.production_branch(root)
+    except Exception:
+        return ""
+
+
+def deploy_branch(root):
+    try:
+        import agent_conf
+        return agent_conf.deploy_branch(root)
     except Exception:
         return ""
 

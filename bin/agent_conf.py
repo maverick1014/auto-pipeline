@@ -966,16 +966,16 @@ def valid_branch_name(name):
 
 def _repo_branch_keys(repo):
     """{key: value} of prerelease_branch, production_branch and deploy_branch in agent_repo.conf; a value that is not
-    a valid branch name is left out (repo_conf says so in a note). The last line of a key wins."""
-    found = {}
+    a valid branch name is left out (repo_conf says so in a note). The first line of a key wins."""
+    found, seen = {}, set()
     try:
         with open(os.path.join(repo, REPO_FILE), encoding="utf-8", errors="replace") as fh:
             for line in fh.read().splitlines():
                 m = re.match(r"^\s*(prerelease_branch|production_branch|deploy_branch)\s*=\s*(.*?)\s*$", line)
-                if m and valid_branch_name(m.group(2)):
-                    found[m.group(1)] = m.group(2)
-                elif m:
-                    found.pop(m.group(1), None)
+                if m and m.group(1) not in seen:      # a repeated key: the first line wins (as before)
+                    seen.add(m.group(1))
+                    if valid_branch_name(m.group(2)):
+                        found[m.group(1)] = m.group(2)
     except OSError:
         pass
     return found

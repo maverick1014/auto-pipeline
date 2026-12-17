@@ -773,9 +773,6 @@ def main(argv):
         if set(opts) - {"deploy", "quote", "means", "question", "time", "relayed", "leader"}:
             sys.stderr.write(USAGE)
             return 2
-        if not opts.get("quote", "").strip() or not opts.get("means", "").strip():
-            out("refused: deploy needs the owner's verified yes: --owner-quote \"<words>\" --means \"<action>\"")
-            return 1
     elif not opts or not (opts.get("sync") or opts.get("quote") or "task" in opts) \
             or ("task" in opts) != ("branch" in opts) or (opts.get("sync") and len(opts) > 1) \
             or ("target" in opts and "task" not in opts):
@@ -789,7 +786,8 @@ def main(argv):
         return 1
     quote = means = question = relayed = leader = skip = None
     skip_when = skip_question = skip_relayed = None
-    if "task" not in opts and not opts.get("sync"):
+    no_yes = bool(opts.get("deploy")) and not (opts.get("quote", "").strip() and opts.get("means", "").strip())
+    if "task" not in opts and not opts.get("sync") and not no_yes:
         quote, means = opts["quote"].strip(), (opts.get("means") or "").strip()
         question = opts["question"].strip() if "question" in opts else None
         why = None
@@ -865,6 +863,11 @@ def main(argv):
     prod = agent_conf.production_branch(root)
     dep = agent_conf.deploy_branch(root)
     if opts.get("deploy"):
+        if prod == dep:
+            return deploy(root, prod, dep, "", None, "", None, None, None)     # nothing to deploy: no yes needed
+        if no_yes:
+            out("refused: deploy needs the owner's verified yes: --owner-quote \"<words>\" --means \"<action>\"")
+            return 1
         return deploy(root, prod, dep, quote, opts.get("time"), means, question, relayed, leader)
     if "task" in opts:
         why = target_refusal(prod, dep, opts.get("target"))

@@ -528,12 +528,11 @@ class Board:
         self.watch_setup()
 
     def deploy_note(self):
-        """deploy-branch: one note line when the repo names a deploy branch other than the prerelease branch and
-        origin/<deploy> lacks commits of origin/<prerelease>: published, not deployed. Nothing for a repo without
-        a deploy_branch line (no git call then)."""
+        """deploy-branch: one note line when the effective deploy branch differs from the prerelease branch and
+        origin/<deploy> lacks commits of origin/<prerelease>: published, not deployed. Equal names: no git compare."""
         try:
             mod = load_conf()
-            if mod is None or "deploy_branch" not in mod._repo_branch_keys(self.root):
+            if mod is None:
                 return
             pre, dep = mod.production_branch(self.root), mod.deploy_branch(self.root)
             if pre == dep:
