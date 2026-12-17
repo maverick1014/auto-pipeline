@@ -4,6 +4,9 @@
 #
 #   bin/agent-init.sh              set up the current project
 #   bin/agent-init.sh <dir>        set up that project
+#   bin/agent-init.sh --permission-audit [--days N]
+#                                  read only: denied tool calls of the last N days (21)
+#                                  from the transcripts, grouped, with a fix hint each
 #   bin/agent-init.sh --mode ... / --auto-update ...
 #                                  gone: exit 2, one line naming where settings live
 #                                  (/plugin -> Installed -> auto-pipeline -> Configure)
@@ -84,6 +87,7 @@ set -eu
 
 case "${1:-}" in
   -h|--help) awk 'NR > 1 { if (/^#/) print; else exit }' "$0"; exit 0;;
+  --permission-audit) shift; exec nice python3 "$(dirname "$0")/agent_permission_audit.py" "$@";;
 esac
 
 # Plugin on/off per repo or per user. Python does the JSON. Args: all|selected,
