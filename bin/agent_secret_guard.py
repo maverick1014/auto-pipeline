@@ -21,6 +21,10 @@ Remote runs are checked as commands too: ssh host cat .env, docker/podman exec, 
 level, a stat) and no --exclude / --exclude-dir covers it. git show REV:.env, git cat-file -p, git diff/log -p on a
 secret path, jq and yq on a secret file are refused too.
 
+A recursive grep inside ssh / docker / kubectl exec is allowed with a WARN (its root is not on this disk; a remote cd
+does not move the local cwd). A cd that cannot be resolved ($VAR, `cd -`, a missing folder) before a relative recursive
+grep gives a WARN too. rg -r means replace, so it is no recursive grep.
+
 Known limit: the check reads the command text only. A script file that prints a secret (python3 dump.py, bash x.sh), a
 path built at run time, interpreter code that hides the file name (node -p "require('dotenv').config()...", python -c
 with a computed path), `docker compose config` (it prints the resolved env_file values), a plain `git diff` that names
@@ -60,7 +64,11 @@ EXEC_LONG = {"env", "user", "workdir", "env-file", "detach-keys", "index", "name
 GIT_PRINT = {"show", "cat-file", "diff", "log", "blame", "annotate", "diff-tree", "diff-index", "format-patch", "grep",
              "whatchanged", "difftool"}
 GIT_QUIET = {"--name-only", "--name-status", "--stat", "--numstat", "--shortstat", "--summary", "--quiet", "-q",
-             "--check", "-e", "-t", "-s", "--batch-check"}
+             "--check", "-t", "-s", "--batch-check"}          # -e is quiet only for cat-file (git grep -e is a pattern)
+RE_SECRET_PAT = re.compile(r"pass|secret|token|key|database_url|dsn|credential|private", re.I)
+LAST_WARNS = []         # the WARN lines of the last secret_block call (the caller prints them, never silent)
+WAY_OUT = ("a recursive grep prints the .env/.secrets values it finds: add -l (names only), or "
+           "--exclude='.env*' --exclude-dir=.secrets, or use a narrower root (src, app)")
 RE_GREP_REC = re.compile(r"\b[ef]?grep\b[^|;&]*?\s-(?:-recursive|-dereference-recursive|-directories=recurse|[A-Za-z]*[rR]|d\s*recurse)")
 RE_JQ_NAMES = re.compile(r"(?:\.\s*\|\s*)?(?:keys|keys_unsorted)(?:\[\])?|length|has\([^()]*\)|"
                          r"to_entries\[\]\s*\|\s*\.key|(?:\.\s*\|\s*)?keys\s*\|\s*\.\[\]")
@@ -412,8 +420,10 @@ def pattern_indexes(args):
     return idx
 
 
-def grep_recursive(args):
-    """True when the grep options ask for a recursive search (-r -R --recursive -d recurse)."""
+def grep_recursive(args, cmd="grep"):
+    """True when the grep options ask for a recursive search (-r -R --recursive -d recurse). rg -r means replace."""
+    if cmd == "rg":
+        return False
     for k, a in enumerate(args):
         if a == "--":
             return False
@@ -610,10 +620,18 @@ class Check:
         self.sourced = False
         self.read_all = False
         self.src = ""
+        self.rec = False
         self.cmd = ""
         self.depth = 0
         self.steps = 0
         self.cwd = os.getcwd()
+        self.cwd_note = None    # set when a cd could not be resolved: relative roots are then not checked
+        self.remote = False     # inside ssh / docker exec / kubectl exec
+        self.warns = []
+
+    def warn(self, text):
+        if text not in self.warns:
+            self.warns.append(text)
 
     # -- words
     def secret_word(self, w):
@@ -736,16 +754,31 @@ class Check:
         cmd = os.path.basename(w[0])
         args = w[1:]
         self.cmd = cmd
-        if cmd == "cd" and args:
-            d = os.path.normpath(os.path.join(self.cwd, args[-1]))
-            if os.path.isdir(d):
-                self.cwd = d
+        if cmd == "cd":
+            if self.remote:
+                return False
+            target = args[-1] if args else "~"
+            d = None
+            if not (any(c in target for c in "$`") or "__SUB" in target or target == "-"):
+                d = os.path.normpath(os.path.join(self.cwd, os.path.expanduser(target)))
+            if d and os.path.isdir(d):
+                if self.cwd_note and not (os.path.isabs(target) or target.startswith("~")):
+                    pass                    # a relative cd from an unknown folder stays unknown
+                else:
+                    self.cwd, self.cwd_note = d, None
+            else:
+                self.cwd_note = "cd %s" % target[:40].replace("\n", " ")
             return False
         remote = remote_words(cmd, args)
         if remote is not None:
-            if cmd == "ssh":
-                return self.run(" ".join(remote), False) if remote else False
-            return self.command(remote, [], False, []) if remote else False
+            saved = (self.cwd, self.cwd_note, self.remote)
+            self.remote = True              # a remote cd never moves the local cwd; a remote root is not on this disk
+            try:
+                if cmd == "ssh":
+                    return self.run(" ".join(remote), False) if remote else False
+                return self.command(remote, [], False, []) if remote else False
+            finally:
+                self.cwd, self.cwd_note, self.remote = saved
         if cmd == "git":
             return self.git(args)
         if cmd in ("source", ".") and args:
@@ -820,9 +853,19 @@ class Check:
             if cmd in GREPS:
                 args, ex, exd, inc = grep_filters(args)
             srcs = self.file_words(cmd, args)
-            if cmd in GREPS and grep_recursive(args) and grep_taint(cmd, args) and \
-                    self.recursive_root(args, ex, exd, inc):
-                return True
+            if cmd in GREPS and grep_recursive(args, cmd) and grep_taint(cmd, args):
+                if self.remote:
+                    if self.root_unknown(args, ex, exd, inc, "a remote recursive grep",
+                                         "remote recursive grep (-r) root not checked (not on this disk)"):
+                        return True
+                elif self.recursive_root(args, ex, exd, inc):
+                    self.rec = True
+                    return True
+                elif self.cwd_note and any(not os.path.isabs(r) for r in self.grep_roots(args)):
+                    if self.root_unknown(args, ex, exd, inc, "a recursive grep after `%s`" % self.cwd_note,
+                                         "`%s` could not be resolved, so the relative recursive grep root was not "
+                                         "checked" % self.cwd_note):
+                        return True
             if not srcs and not stdin_t and not any(self.word_taint(a) for a in args if a.startswith("__SUB")):
                 return False
             out = reader_taint(cmd, args)
@@ -843,15 +886,37 @@ class Check:
             srcs = [a for a in srcs if not self.is_script_word(cmd, args, a)]
         return srcs
 
-    def recursive_root(self, args, ex, exd, inc):
-        """A recursive grep whose root holds a .env file or a .secrets folder that no --exclude covers."""
+    def grep_roots(self, args):
         pat = pattern_indexes(args)
         pos = positionals(args, "efmABCdD")[1]
         if pat:
             pos = [a for k, a in enumerate(args) if k not in pat and not a.startswith("-")]
         elif pos:
             pos = pos[1:]
-        for r in pos or ["."]:
+        return pos or ["."]
+
+    def root_unknown(self, args, ex, exd, inc, what, why):
+        """A recursive grep whose root cannot be checked (unresolved cd, remote): refused when the pattern looks like a
+        secret key name and the excludes do not cover both .env* and .secrets; else a WARN naming the limit."""
+        env_covered = any(fnmatch.fnmatchcase(".env", g) and fnmatch.fnmatchcase(".env.local", g) for g in ex) or \
+            bool(inc and not any(fnmatch.fnmatchcase(".env", g) for g in inc))
+        if env_covered and any(fnmatch.fnmatchcase(".secrets", g) for g in exd):
+            return False
+        pats = [args[k].split("=", 1)[1] if args[k].startswith("--regexp=") else args[k]
+                for k in sorted(pattern_indexes(args)) if k < len(args)]
+        if not pats:
+            pos = positionals(args, "efmABCdD")[1]
+            pats = pos[:1]
+        if any(RE_SECRET_PAT.search(x) for x in pats):
+            self.src, self.rec = what, True
+            return True
+        self.warn("secret guard: %s; it may print a .env or .secrets value; use -l, --exclude='.env*' "
+                  "--exclude-dir=.secrets, or an absolute local root" % why)
+        return False
+
+    def recursive_root(self, args, ex, exd, inc):
+        """A recursive grep whose root holds a .env file or a .secrets folder that no --exclude covers."""
+        for r in self.grep_roots(args):
             top = r if os.path.isabs(r) else os.path.join(self.cwd, r)
             if not os.path.isdir(top):
                 continue
@@ -884,7 +949,7 @@ class Check:
         if not a or a[0] not in GIT_PRINT:
             return False
         sub, rest = a[0], a[1:]
-        if any(x in GIT_QUIET for x in rest):
+        if any(x in GIT_QUIET for x in rest) or (sub == "cat-file" and "-e" in rest):
             return False
         if sub in ("log", "whatchanged") and not any(
                 x in ("-p", "-u", "-c", "--cc", "--patch", "--patch-with-stat", "--patch-with-raw") or x.startswith("-L")
@@ -928,6 +993,7 @@ class Check:
 
 def secret_block(command, cwd=None):
     """A one-line refusal text, or None. An unexpected error is raised: the caller prints the WARN line."""
+    del LAST_WARNS[:]
     flat = re.sub(r"[\"'\\]", "", command).lower()
     if ".env" not in flat and ".secrets" not in flat and not RE_GREP_REC.search(flat):
         return None
@@ -939,7 +1005,8 @@ def secret_block(command, cwd=None):
     except Stop:
         what = ck.src or "a value read from a secret file"
         return "secret guard: refused `%s` on %s: it would print a secret value into the tool output; %s" % (
-            ck.cmd[:30], what[:80].replace("\n", " "), HINT)
+            ck.cmd[:30], what[:80].replace("\n", " "), WAY_OUT if ck.rec else HINT)
+    LAST_WARNS.extend(ck.warns)
     return None
 
 
