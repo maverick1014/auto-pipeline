@@ -2345,8 +2345,6 @@ class TestOwnerYesFriction(OwnerOrderCase):
                 self.assertReason(r, "item 2 has no '?' or 建议 marker")
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 # ================================================================== youdo-prefix (owner 2026-12-17)
@@ -2385,3 +2383,41 @@ class TestActionAnswerIsNoDecideAnswer(OwnerOrderCase):
         import agent_owner_order as oo
         for msg in (self.MSG, self.MSG_ZH):
             self.assertEqual([n for n, _ in oo.message_layout(msg)[1]], [1, 2])
+
+
+class TestActionAnswerForms(OwnerOrderCase):
+    """youdo-prefix-2: spaced, fullwidth and long A<n> quotes are refused too; "A100 ok" is no action answer."""
+
+    def test_forms(self):
+        import agent_owner_order as oo
+        q = "1. Rename the report column? A. yes B. no"
+        for t in ("A 1 done", "a 1 ok", "\uff21\uff11", "A1 done, I clicked Yes in the window as asked",
+                  "A12 done and then I pasted the token into the field"):
+            self.assertTrue(oo.action_answer(t, q), t)
+        for t in ("A100 ok", "A100 ok and the rest is fine to publish now", "A1x ok", "1. ok"):
+            self.assertFalse(oo.action_answer(t, q), t)
+        self.assertFalse(oo.action_answer("A1 done", None))
+
+
+class TestCeoRepoItems(OwnerOrderCase):
+    """ceo-question-store-2: the CEO decide prints `**[repo] n.**` items; his short "1. ok" / "1A" binds to them."""
+
+    MSG = ("## To decide\n**[alpha] 1.** Keep the old API for v1 clients?  \n   A. keep it  \n   B. drop it  \n"
+           "Recommendation: A, because clients still use it  \n\n"
+           "**[beta] 2.** Rename the export column?  \n   A. yes  \n   B. no  \nRecommendation: A  ")
+
+    def test_short_answers_bind_to_the_repo_tagged_item(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))
+        import agent_owner_order as oo
+        self.assertEqual([n for n, _ in oo.message_layout(self.MSG)[1]], [1, 2])
+        for prompt, item, q in (("1. ok", "1", None), ("1A", "1", "Keep the old API for v1 clients?"),
+                                ("2. ok", "2", None), ("2B", "2", "Rename the export column?")):
+            with self.subTest(prompt):
+                self.write([assistant(self.MSG, ago(6)), owner(prompt, ago(5))])
+                r = self.verify(prompt, "--with-id", "1", *(("--question", q) if q else ()))
+                self.assertEqual(r.returncode, 0, r.stdout)
+                self.assertIn("item: " + item, self.out_lines(r))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -438,7 +438,7 @@ def told(path, now, limit=3):
         if out:
             write_atomic(path, lines)
         if more:
-            out.append("(+%d more answers waiting: agent-file.sh questions)" % more)
+            out.append("(+%d more answers waiting: agent-file.sh questions told)" % more)
         return out
 
 
@@ -590,6 +590,7 @@ def ceo_hook(ceo, reply, own_store):
         qs = agent_ceo.ask_questions(root, skip=[root])
     except Exception:
         return []
+    agent_ceo.prune_shown([q["id"] for q in qs])
     if not qs:
         return []
     sec = decide_section(reply)

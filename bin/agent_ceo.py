@@ -221,6 +221,21 @@ def mark_shown(ids):
         pass
 
 
+def prune_shown(open_ids):
+    """Drop the ids that are no longer open (answered, dropped, asked again) from ceo_shown.json. Never raises."""
+    data = shown_ids()
+    keep = dict((i, t) for i, t in data.items() if i in set(open_ids))
+    if len(keep) == len(data):
+        return
+    try:
+        tmp = "%s.tmp%d" % (shown_path(), os.getpid())
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(keep, fh, sort_keys=True)
+        os.replace(tmp, shown_path())
+    except OSError:
+        pass
+
+
 def ask_questions(root, skip=()):
     """The open `ask` rows (the repo's own question store) of every repo of the ceo_repos list, minus the repos in skip
     (real paths; the CEO's own questions print first). Each: id, num, title, options [{raw, letter}], rec, why, evidence,

@@ -170,5 +170,25 @@ class TestProfileSwitch(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.new, "settings.json")))
 
 
+    def test_dropped_line_skips_default_and_bad_values(self):
+        put(self.old, {"language": "zh", "max_usage_percent": 999, "todo_before_agent": True,
+                       "test_run_never_remote": "repo-a"})
+        put(self.new, {"full_run_machine": "m"})
+        lines = agent_conf.warnings(self.env)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("language", lines[0])
+        self.assertIn("test_run_never_remote", lines[0])
+        self.assertNotIn("max_usage_percent", lines[0])
+        self.assertNotIn("todo_before_agent", lines[0])
+
+    def test_team_settings_are_never_carried(self):
+        for key in ("task_take", "task_files", "data_branch"):
+            self.assertIn(key, agent_conf.NO_CARRY)
+        put(self.old, {"task_take": "anyone", "full_run_machine": "m"})
+        self.assertEqual(agent_conf.source("task_take", self.env), "default")
+        lines = agent_conf.warnings(self.env)
+        self.assertEqual(lines[1], "SETTINGS: not carried from aaaa1111: set in Configure: task_take")
+
+
 if __name__ == "__main__":
     unittest.main()

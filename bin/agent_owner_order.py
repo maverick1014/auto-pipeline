@@ -362,6 +362,9 @@ KEY_TOKEN = re.compile(r"(?:\d+|[A-Za-z])[.)]")
 ITEM_TOKEN = re.compile(r"(?:Q(?=[0-9]))?([0-9]+)[.)](?=\s|$)")
 
 
+REPO_TAG = re.compile(r"\[[^\]\s]+\]\s*")    # the CEO decide's "**[repo] n.**" item: the repo tag before the number
+
+
 def item_starts(line, token=None):
     """-> [(position, number)] of the numbered questions that start in LINE: the first token at the line start, or a
     token that follows a finished sentence ("1. Publish u? 2. Publish v?"); never a number inside a sentence
@@ -369,7 +372,7 @@ def item_starts(line, token=None):
     out = []
     for m in (token or ITEM_TOKEN).finditer(line):
         pos = m.start()
-        if pos == 0 or (line[pos - 1].isspace() and line[:pos].rstrip()[-1:] in ".?!\u3002\uff1f\uff01"):
+        if pos == 0 or REPO_TAG.fullmatch(line[:pos]) or (line[pos - 1].isspace() and line[:pos].rstrip()[-1:] in ".?!\u3002\uff1f\uff01"):
             out.append((pos, str(int(m.group(1)))))
     return out
 
@@ -1053,16 +1056,16 @@ def get_question(opts):
     return question
 
 
-ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*[Aa][0-9]+(?![0-9A-Za-z])")
+ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*[Aa]\s?[0-9]{1,2}(?![0-9A-Za-z])")
 ACTION_WHY = ("the quote starts with A<n>: it answers an item of the you-need-to-do section, never a decide question "
               "(decide items are numbered 1, 2 ...)")
 
 
 def action_answer(quote, question):
-    """youdo-prefix (owner 2026-12-17): "A1 done" / "A1 ok" is the answer to action A1. A short answer that names a
-    question is never read as a yes to it (never decide item 1)."""
-    return question is not None and bool(ACTION_ANSWER.match(quote)) \
-        and width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS)
+    """youdo-prefix (owner 2026-12-17): "A1 done" / "A1 ok" is the answer to action A1 (also "A 1 done", fullwidth "Ａ１").
+    An A1-led quote that names a question is never read as a yes to it, short or long (never decide item 1). A 3-digit
+    "A100 ok" is no action number and passes."""
+    return question is not None and bool(ACTION_ANSWER.match(unicodedata.normalize("NFKC", quote)))
 
 
 def run_common(repo, quote, question=None):

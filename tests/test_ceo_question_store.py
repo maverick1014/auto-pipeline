@@ -216,10 +216,14 @@ class TestCeoAnswer(StoreCase):
         os.makedirs(d, exist_ok=True)
         rec = {"parentUuid": None, "isSidechain": False, "type": "assistant", "uuid": "a-1", "timestamp": utc_iso(),
                "sessionId": "s1", "message": {"role": "assistant", "content": [{"type": "text", "text": WORDS}]}}
+        peer = {"parentUuid": None, "isSidechain": False, "type": "user", "uuid": "u-2", "timestamp": utc_iso(),
+                "userType": "external", "sessionId": "s1", "version": "2.1.331",
+                "message": {"role": "user", "content": WORDS}, "origin": {"kind": "peer"}, "promptSource": "sdk"}
         with open(os.path.join(d, "s1.jsonl"), "w") as fh:
-            fh.write(json.dumps(rec) + "\n")
+            fh.write(json.dumps(rec) + "\n" + json.dumps(peer) + "\n")        # a user-type record that another agent sent
         self.assertEqual(self.answer().returncode, 1)
         self.assertNotIn("answered", self.store(self.alpha))
+        self.assertEqual(self.state(self.alpha), "")                            # no wake line either
 
     def test_a_stale_id_is_refused(self):
         self.owner_said(WORDS)
@@ -355,6 +359,44 @@ class TestAnswerWaitsForTheNextStart(StoreCase):
         self.assertIn("Q2 Drop the legacy flag -> " + WORDS, lines[0])
         self.assertIn("ceo-seen", self.store(self.alpha))
         self.assertNotIn("ANSWERED while you were away", self.start_alpha())              # told once
+
+
+class TestCeoQuestionStore2(StoreCase):
+    def test_shown_ids_of_closed_questions_are_pruned(self):
+        self.ask_in(self.alpha, "Keep the old API for v1 clients")
+        self.as_ceo()
+        self.mark_shown("alpha:1@" + STAMP, "alpha:9@200001010000")
+        payload = {"session_id": "ceo1", "cwd": self.repo.dir, "last_assistant_message": "ok"}
+        self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=dict(self.env, CLAUDE_PID="777777"))
+        with open(os.path.join(self.home, ".auto-pipeline", "ceo_shown.json")) as fh:
+            self.assertEqual(sorted(json.load(fh)), ["alpha:1@" + STAMP])
+
+    def answered_rows(self, n):
+        for i in range(n):
+            self.ask_in(self.alpha, "Question number %d for the owner" % (i + 1))
+        self.as_ceo()
+        for i in range(n):
+            self.owner_said(WORDS)
+            r = self.ceo("answer", "alpha", "alpha:%d@%s" % (i + 1, STAMP), WORDS)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_more_line_names_a_command_that_lists_the_rest(self):
+        self.answered_rows(5)
+        r = self.run_in(self.alpha, "questions", env={"CLAUDE_PID": "777777"})
+        self.assertEqual(len([l for l in r.stdout.splitlines() if l.startswith("ANSWERED while")]), 3, r.stdout)
+        self.assertIn("(+2 more answers waiting: agent-file.sh questions told)", r.stdout)
+        r = self.run_in(self.alpha, "questions", "told", env={"CLAUDE_PID": "777777"})
+        self.assertEqual(len([l for l in r.stdout.splitlines() if l.startswith("ANSWERED while")]), 2, r.stdout)
+        self.assertNotIn("more answers", r.stdout)
+
+    def test_self_and_worker_lists_do_not_take_the_answers(self):
+        self.answered_rows(1)
+        for args, env in ((("questions", "--self"), {}), (("questions",), {"AGENT_ROLE": "worker"})):
+            r = self.run_in(self.alpha, *args, env=dict(env, CLAUDE_PID="777777"))
+            self.assertNotIn("ANSWERED while", r.stdout, args)
+            self.assertNotIn("ceo-seen", self.store(self.alpha))
+        r = self.run_in(self.alpha, "questions", env={"CLAUDE_PID": "777777"})
+        self.assertIn("ANSWERED while", r.stdout)
 
 
 class TestGuardOnCeoAnswer(CeoSubagentCase):
