@@ -31,6 +31,24 @@ PROBE_TITLE = "ap-allocate-probe"         # fixed title prefix of the probe term
 MACHINE_S = 60                            # total limit per machine (the caller's Bash call times out at 120 s)
 
 
+OPEN = {}                                 # probe terminals made and not yet closed: handle -> environment
+TOKEN = uuid.uuid4().hex[:12]             # this run's token: in every probe title and every probe answer line
+
+
+class Budget:
+    """One time budget (seconds, AGENT_ALLOCATE_MACHINE_S) counted from its creation: every call takes what is left."""
+
+    def __init__(self, seconds=None):
+        self.end = time.time() + (env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) if seconds is None else seconds)
+
+    def left(self):
+        return self.end - time.time()
+
+    def t(self, cap):
+        """A call timeout: at most CAP, at most what is left, at least 1 s."""
+        return max(1.0, min(cap, self.left()))
+
+
 def env_float(name, default):
     try:
         return float(os.environ.get(name, default))
@@ -59,9 +77,9 @@ def repo_names(root):
     return {os.path.basename(nightly.main_root(root)).lower(), nightly.repo_label(root).lower()}
 
 
-def repos_on(env):
+def repos_on(env, budget):
     """(paths, why): the repo folders Orca knows on the machine, or None and the reason when it does not answer."""
-    data, why = nightly.orca_call(["repo", "list", "--environment", env, "--json"], 20)
+    data, why = nightly.orca_call(["repo", "list", "--environment", env, "--json"], budget.t(20))
     if data is None:
         return None, why
     rows = nightly.result_of(data).get("repos") or []
@@ -93,52 +111,70 @@ def probe_script(token, mb):
     ) % (mb, token)
 
 
-def close_probe(env, handle):
-    data, why = nightly.orca_call(["terminal", "close", "--terminal", handle, "--environment", env, "--json"], 15)
+def close_probe(env, handle, budget):
+    data, why = nightly.orca_call(["terminal", "close", "--terminal", handle, "--environment", env, "--json"], budget.t(10))
     if data is None:
         sys.stderr.write("agent-allocate.sh: could not close the probe terminal %s on %s (%s)\n" % (handle, env, why))
+    else:
+        OPEN.pop(handle, None)
 
 
-def close_left_over(env):
-    """A create that timed out may still have made a terminal: list once, close any with the probe title."""
-    data, _ = nightly.orca_call(["terminal", "list", "--environment", env, "--json"], 15)
-    rows = nightly.result_of(data).get("terminals") if data else None
+def close_left_over(env, title, budget):
+    """A create that timed out may still have made a terminal: list once, close only the one titled with THIS run's token."""
+    data, why = nightly.orca_call(["terminal", "list", "--environment", env, "--json"], budget.t(10))
+    if data is None:
+        sys.stderr.write("agent-allocate.sh: could not list the terminals on %s to find a probe left over (%s)\n" % (env, why))
+        return
+    rows = nightly.result_of(data).get("terminals")
     for row in rows if isinstance(rows, list) else []:
-        if isinstance(row, dict) and str(row.get("title") or "").startswith(PROBE_TITLE) and row.get("handle"):
-            close_probe(env, str(row["handle"]))
+        if isinstance(row, dict) and row.get("handle") and str(row.get("title") or "") == title:
+            close_probe(env, str(row["handle"]), budget)
 
 
-def probe_remote(env, path, mb):
+def cleanup_open():
+    """Best effort before the exit: close every probe terminal still known, within 10 s in all."""
+    budget = Budget(10)
+    for handle, env in list(OPEN.items()):
+        close_probe(env, handle, budget)
+
+
+def read_tail(env, handle, budget):
+    """The tail lines of the terminal, one direct `orca terminal read` whose timeout is the time left."""
+    data, _ = nightly.orca_call(["terminal", "read", "--terminal", handle, "--limit", "50", "--environment", env,
+                                 "--json"], budget.t(10))
+    tail = (nightly.result_of(data).get("terminal") or {}).get("tail") if data else None
+    return tail if isinstance(tail, list) else []
+
+
+def probe_remote(env, path, mb, budget):
     """The room and size of machine ENV, through one short Orca terminal on its repo folder PATH (closed after).
     A dict {ok, free, cores, ram_mb, disk_gb, why}; ok None = the probe itself failed (why says how).
-    At most MACHINE_S seconds in all (AGENT_ALLOCATE_MACHINE_S)."""
-    limit = env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S)
+    Every call takes the time left of BUDGET; 10 s of it stay for the close."""
     start = time.time()
-    token = uuid.uuid4().hex[:12]
-    b64 = base64.b64encode(probe_script(token, mb).encode("utf-8")).decode("ascii")
+    b64 = base64.b64encode(probe_script(TOKEN, mb).encode("utf-8")).decode("ascii")
+    title = "%s-%s" % (PROBE_TITLE, TOKEN)
     data, why = nightly.orca_call(["terminal", "create", "--environment", env, "--worktree", "path:" + path,
-                                   "--title", "%s-%s" % (PROBE_TITLE, token),
-                                   "--command", "echo %s | base64 -d | sh" % b64, "--json"], max(5, min(30, limit / 2)))
+                                   "--title", title,
+                                   "--command", "echo %s | base64 -d | sh" % b64, "--json"], budget.t(30))
     handle = (nightly.result_of(data).get("terminal") or {}).get("handle") if data else None
     if not handle:
-        close_left_over(env)
+        close_left_over(env, title, budget)
         return {"ok": None, "why": "no terminal (%s)" % (why or "no handle")}
-    pattern = re.compile(r"^APALLOC %s (\d+) (-?\d+) (\d+) (\d+) (\d+) (\S*)\s*$" % token)
+    OPEN[handle] = env
+    pattern = re.compile(r"^APALLOC %s (\d+) (-?\d+) (\d+) (\d+) (\d+) (\S*)\s*$" % TOKEN)
     try:
-        end = start + limit - 15                 # leave 15 s for the close
         while True:
-            tail = nightly.read_terminal(env, handle) or []
-            for line in tail:
+            for line in read_tail(env, handle, budget):
                 m = pattern.match(str(line).strip())
                 if m:
                     rc, free, cores, ram, disk, reason = m.groups()
                     return {"ok": rc == "0", "free": int(free), "cores": int(cores), "ram_mb": int(ram),
                             "disk_gb": int(disk), "why": reason.replace("_", " ")}
-            if time.time() >= min(end, start + env_float("AGENT_ALLOCATE_PROBE_S", 20)):
+            if budget.left() <= 10 or time.time() - start >= env_float("AGENT_ALLOCATE_PROBE_S", 20):
                 return {"ok": None, "why": "no answer from the probe in %d s" % (time.time() - start)}
             time.sleep(env_float("AGENT_ALLOCATE_POLL_S", 0.5))
     finally:
-        close_probe(env, handle)
+        close_probe(env, handle, budget)
 
 
 def phys_ram_mb():
@@ -148,16 +184,17 @@ def phys_ram_mb():
         return 0
 
 
-def probe_local(mb):
-    """The room of this machine by the room rule (its `check` and `numbers`)."""
+def probe_local(mb, budget=None):
+    """The room of this machine by the room rule (its `check` and `numbers`), within the budget."""
+    budget = budget or Budget()
     cmd = room_cmd()
     try:
         chk = subprocess.run([cmd, "check", str(mb)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, universal_newlines=True, timeout=60)
+                             stderr=subprocess.STDOUT, universal_newlines=True, timeout=budget.t(30))
         num = subprocess.run([cmd, "numbers"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=60)
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=budget.t(30))
     except (OSError, subprocess.SubprocessError) as exc:
-        return {"ok": None, "why": "the room rule failed (%s)" % exc}
+        return {"ok": None, "why": "the room rule failed (%s)" % (exc.__class__.__name__)}
     free = 0
     parts = num.stdout.split()
     if num.returncode == 0 and len(parts) >= 3:
@@ -183,7 +220,8 @@ def one_machine(env, names, mb):
 
 
 def one_machine_try(env, names, mb):
-    paths, why = repos_on(env)
+    budget = Budget()                          # one budget for this machine: repo list, create, reads, close
+    paths, why = repos_on(env, budget)
     if paths is None:
         return env, {"skip": "unreachable (%s)" % (why or "no answer")}
     path = ""
@@ -194,7 +232,7 @@ def one_machine_try(env, names, mb):
     path = path or (paths[0] if paths else "")
     if not path:
         return env, {"skip": "no repo known there"}
-    res = probe_remote(env, path, mb)
+    res = probe_remote(env, path, mb, budget)
     if res["ok"] is None:
         res["skip"] = "probe failed: " + res["why"]
     elif not res["ok"]:
@@ -225,11 +263,11 @@ def allocate(kind, root, mb):
     results = {}
     for m, f in theirs:
         try:
-            results[m] = f.result(timeout=env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) + 20)[1]
+            results[m] = f.result(timeout=env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) + 10)[1]
         except Exception as exc:
             results[m] = {"skip": "no answer in time (%s)" % (exc.__class__.__name__)}
     try:
-        me = mine.result(timeout=90)
+        me = mine.result(timeout=env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) + 10)
     except Exception as exc:
         me = {"ok": None, "why": "the room rule gave no answer (%s)" % exc.__class__.__name__}
     pool.shutdown(wait=False)
@@ -261,13 +299,14 @@ def list_machines(root):
     machines = agent_conf.extra_machines()
 
     def view(env):
-        paths, why = repos_on(env)
+        budget = Budget()
+        paths, why = repos_on(env, budget)
         if paths is None:
             return "%s unreachable (%s)" % (env, why or "no answer")
         shown = ", ".join("%s (%s)" % (os.path.basename(p.rstrip("/")), p) for p in paths) or "none"
         size = "size unknown"
         if paths:
-            res = probe_remote(env, paths[0], "unknown")
+            res = probe_remote(env, paths[0], "unknown", budget)
             if res["ok"] is not None:
                 size = "%d cores, %s RAM, %d GB disk free" % (res["cores"], gb(res["ram_mb"]), res["disk_gb"])
             else:
@@ -275,8 +314,14 @@ def list_machines(root):
         return "%s %s; repos: %s" % (env, size, shown)
 
     if machines:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=len(machines)) as pool:
-            lines += list(pool.map(view, machines))
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(machines))
+        futures = [(m, pool.submit(view, m)) for m in machines]
+        for m, f in futures:
+            try:
+                lines.append(f.result(timeout=env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) + 10))
+            except Exception as exc:
+                lines.append("%s skipped: check failed (%s)" % (m, exc.__class__.__name__))
+        pool.shutdown(wait=False)
     return lines
 
 
@@ -312,5 +357,16 @@ def main(argv):
     return 0
 
 
+def finish(code):
+    """Flush the answer, close the probe terminals still known (best effort), and leave at once: a stuck thread never holds the process."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        cleanup_open()
+    finally:
+        sys.stderr.flush()
+        os._exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    finish(main(sys.argv[1:]))

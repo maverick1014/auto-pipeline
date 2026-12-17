@@ -37,6 +37,15 @@ def out(result):
 
 env = opt("--environment")
 verb = " ".join(args[:2])
+if os.environ.get("ALLOC_STUB_SLEEP"):
+    import time
+    time.sleep(float(os.environ["ALLOC_STUB_SLEEP"]))
+if env and os.path.exists(os.path.join(D, env, "list_fail")) and verb == "terminal list":
+    sys.stderr.write("orca: list failed\n")
+    sys.exit(1)
+if env and os.path.exists(os.path.join(D, env, "close_fail")) and verb == "terminal close":
+    sys.stderr.write("orca: close failed\n")
+    sys.exit(1)
 if verb == "environment list":
     names = [n for n in sorted(os.listdir(D)) if os.path.isdir(os.path.join(D, n))]
     out({"environments": [{"name": n} for n in names]})
@@ -47,7 +56,17 @@ if verb == "repo list":
     with open(os.path.join(D, env, "repos")) as fh:
         paths = [l.strip() for l in fh if l.strip()]
     out({"repos": [{"path": p, "displayName": os.path.basename(p)} for p in paths]})
+if verb == "terminal list":
+    rows = [{"handle": "other-run", "title": "ap-allocate-probe-someoneelse"}]
+    mine = os.path.join(D, env, "left_title")
+    if os.path.exists(mine):
+        rows.append({"handle": "left-over", "title": open(mine).read()})
+    out({"terminals": rows})
 if verb == "terminal create":
+    if os.path.exists(os.path.join(D, env, "create_fail")):
+        open(os.path.join(D, env, "left_title"), "w").write(opt("--title"))
+        sys.stderr.write("orca: create timed out\n")
+        sys.exit(1)
     cmd = opt("--command")
     b64 = re.search(r"echo (\S+) \| base64 -d", cmd).group(1)
     token = re.search(r"APALLOC (\w+)", base64.b64decode(b64).decode()).group(1)
@@ -234,13 +253,76 @@ class TestExamples(AllocateCase):
             self.assertTrue(self.alloc(kind).startswith("local "), kind)
         self.assertEqual(self.orca_calls(), [])
 
-    def test_a_probe_that_raises_skips_the_machine(self):
+    def test_a_failed_probe_skips_the_machine(self):
         self.machine("box-one", free=9000)
         os.remove(os.path.join(self.pool, "box-one", "room.json"))     # the stub then fails on read
         self.machines("box-one")
         line = self.alloc("test")
         self.assertTrue(line.startswith("local "), line)
         self.assertIn("box-one", line)
+
+    def test_an_exception_inside_one_machine_is_a_skip(self):
+        import agent_allocate
+        real = agent_allocate.one_machine_try
+
+        def boom(*a):
+            raise RuntimeError("boom")
+        agent_allocate.one_machine_try = boom
+        try:
+            env, res = agent_allocate.one_machine("box-x", set(), "unknown")
+        finally:
+            agent_allocate.one_machine_try = real
+        self.assertEqual(env, "box-x")
+        self.assertIn("boom", res["skip"])
+
+
+class TestBudget(AllocateCase):
+    def run_alloc(self, extra_env, *args):
+        env = self.env()
+        env.update(extra_env)
+        return self.repo.run("agent-allocate.sh", *args, "--repo", self.repo.dir, env=env)
+
+    def test_slow_machines_stay_under_the_budget_and_the_answer_is_printed(self):
+        import time
+        self.machine("box-one", free=9000)
+        self.machine("box-two", free=9000)
+        self.machines("box-one", "box-two")
+        began = time.time()
+        res = self.run_alloc({"ALLOC_STUB_SLEEP": "3", "AGENT_ALLOCATE_MACHINE_S": "8"}, "test")
+        self.assertLess(time.time() - began, 40)
+        lines = res.stdout.splitlines()
+        self.assertEqual(len(lines), 1, res.stdout + res.stderr)
+        self.assertTrue(lines[0].startswith("local "), lines[0])
+        self.assertIn("box-one", lines[0])
+        self.assertIn("box-two", lines[0])
+
+    def test_a_timed_out_create_closes_only_this_runs_left_over_probe(self):
+        self.machine("box-one", free=9000)
+        open(os.path.join(self.pool, "box-one", "create_fail"), "w").close()
+        self.machines("box-one")
+        res = self.run_alloc({}, "test")
+        self.assertTrue(res.stdout.startswith("local "), res.stdout + res.stderr)
+        closed = [c for c in self.orca_calls() if "terminal\tclose" in c]
+        self.assertEqual(len(closed), 1, closed)
+        self.assertIn("left-over", closed[0])
+        self.assertNotIn("other-run", closed[0])
+
+    def test_a_failed_terminal_list_prints_one_line(self):
+        self.machine("box-one", free=9000)
+        for flag in ("create_fail", "list_fail"):
+            open(os.path.join(self.pool, "box-one", flag), "w").close()
+        self.machines("box-one")
+        res = self.run_alloc({}, "test")
+        self.assertTrue(res.stdout.startswith("local "), res.stdout)
+        self.assertEqual(len([l for l in res.stderr.splitlines() if "could not list the terminals" in l]), 1, res.stderr)
+
+    def test_a_failed_close_prints_one_line_and_the_answer_stays(self):
+        self.machine("box-one", free=9000)
+        open(os.path.join(self.pool, "box-one", "close_fail"), "w").close()
+        self.machines("box-one")
+        res = self.run_alloc({}, "test")
+        self.assertTrue(res.stdout.startswith("box-one "), res.stdout + res.stderr)
+        self.assertIn("could not close the probe terminal", res.stderr)
 
 
 class TestList(AllocateCase):
