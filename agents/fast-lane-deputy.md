@@ -26,6 +26,7 @@ Do
 Never
 - Never put `rm`, `rmdir` or `mv` inside a `bash -c` / `sh -c` string or a long one-liner (the checker cannot see into it and prompts even in bypass mode; nobody answers): call a script file, or use `agent-test-run.sh --lock <name>` (rules/resources.md). No `flock` (macOS has none).
 - Start agents. Use a browser. Merge. Run the full suite.
+- Never print a secret file (`.env`, `.env.*` but not `.env.example`, `.secrets/*`): not with cat, grep, sed, awk, head, diff or a copy then cat. Read a value into a variable (`V=$(grep '^KEY=' .env | cut -d= -f2-)`) and use `"$V"`; list names with `cut -d= -f1`; a changed copy of an env file: `${CLAUDE_PLUGIN_ROOT}/bin/agent-secret.sh env-copy <src> <dst> --set KEY=VALUE`. The Bash guard refuses the printing forms.
 - Edit agent_*.txt by hand. Use `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh`.
 - `git stash` / `git stash pop`: the stash is shared by every worktree and session of the repo.
 
