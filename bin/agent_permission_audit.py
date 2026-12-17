@@ -375,6 +375,89 @@ def _render(groups, days, nfiles):
     return "\n".join(lines) + "\n"
 
 
+# ------------------------------------------------------------------ settings lines (read only)
+
+PIN_RE = re.compile(r"((?:~|/)[^\s\"'()*]*/plugins/cache/auto-pipeline/auto-pipeline)/(\d+(?:\.\d+)*)(?=/)")
+BROAD_RE = re.compile(r"^(?:Bash\((?:rm|sudo|chmod|chown|dd|mv|kill|pkill)(?::\*|\s*\*)?\)|Bash\(\*\)|Bash)$")
+
+
+def _vkey(v):
+    return tuple(int(x) for x in v.split("."))
+
+
+def settings_files():
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    found = [os.path.join(cfg, "settings.json"), os.path.join(os.path.expanduser("~"), ".claude", "settings.json")]
+    orca = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "orca", "claude-profiles")
+    found += sorted(glob.glob(os.path.join(orca, "*", "home", "settings.json")))
+    out, seen = [], set()
+    for f in found:
+        if os.path.isfile(f):
+            real = os.path.realpath(f)
+            if real not in seen:
+                seen.add(real)
+                out.append(f)
+    return out
+
+
+def _version_problem(text):
+    """None, or a short reason, when TEXT pins an auto-pipeline cache version folder that is gone or is not the newest."""
+    for m in PIN_RE.finditer(text):
+        folder, ver = m.group(1), m.group(2)
+        if folder.startswith("~"):
+            folder = os.path.expanduser("~") + folder[1:]
+        if not os.path.isdir(folder + "/" + ver):
+            return "pins %s, which no longer exists" % ver
+        try:
+            newest = max((d for d in os.listdir(folder) if re.fullmatch(r"\d+(?:\.\d+)*", d)), key=_vkey)
+        except (OSError, ValueError):
+            continue
+        if _vkey(ver) < _vkey(newest):
+            return "pins %s, older than %s installed" % (ver, newest)
+    return None
+
+
+def settings_findings(files=None):
+    """[(file, where, line, reason, fix)] for allow and statusLine lines. Never writes. Names only."""
+    out = []
+    for f in (settings_files() if files is None else files):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        perms = data.get("permissions") if isinstance(data.get("permissions"), dict) else {}
+        items = [("permissions.allow", l) for l in (perms.get("allow") or []) if isinstance(l, str)]
+        sl = data.get("statusLine")
+        if isinstance(sl, dict) and isinstance(sl.get("command"), str):
+            items.append(("statusLine", sl["command"]))
+        for where, line in items:
+            reason = _version_problem(line)
+            if reason:
+                fix = ("run agent-init.sh --user-settings yes (rewrites the status line to the version-free launcher)"
+                       if where == "statusLine" else "replace the version in the line with * (…/auto-pipeline/*/bin/…) or delete the line")
+                out.append((f, where, line, reason, fix))
+            elif where == "permissions.allow" and BROAD_RE.match(line.strip()):
+                out.append((f, where, line, "broad: consider narrowing", "narrow it to the exact command or path you need"))
+    return out
+
+
+def render_settings(files=None):
+    files = settings_files() if files is None else files
+    if not files:
+        return ""
+    found = settings_findings(files)
+    if not found:
+        return "settings-lines: no stale or broad allow or statusLine lines (%d settings file%s read).\n" % (len(files), "" if len(files) == 1 else "s")
+    lines = ["settings-lines: %d line%s to look at (read only, nothing written):" % (len(found), "" if len(found) == 1 else "s")]
+    for f, where, line, reason, fix in found:
+        lines.append("  %s [%s] %s -- %s" % (f, where, redact(line, 120), reason))
+        lines.append("    fix: %s" % fix)
+    return "\n".join(lines) + "\n"
+
+
 def default_days():
     sys.dont_write_bytecode = True          # read only: no .pyc, not even under a temp HOME
     import agent_retention
@@ -414,7 +497,7 @@ def main(argv):
     except OverflowError:
         sys.stderr.write("agent-init.sh --permission-audit: --days is too large\n")
         return 2
-    sys.stdout.write(render(groups, days, nfiles))
+    sys.stdout.write(render_settings() + render(groups, days, nfiles))
     return 0
 
 

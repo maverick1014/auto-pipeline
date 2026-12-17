@@ -166,6 +166,36 @@ class TestIdempotent(UserSettingsCase):
         self.assertIn("my env line", env)
 
 
+class TestSeatLines(UserSettingsCase):
+    """dogfood-seat-allow-lines: the seat commands and the plugin-cache read are owned allow lines."""
+
+    def test_init_writes_the_seat_and_cache_lines_once(self):
+        self.write({"theme": "dark"})
+        self.assertOk(self.init("yes"))
+        self.assertOk(self.init("yes"))
+        lines = self.allow_lines()
+        seat = [l for l in lines if "agent-start.sh --take-over" in l]
+        self.assertEqual(len(seat), 1)
+        self.assertIn("--release", seat[0])
+        self.assertIn("main manager", seat[0])
+        self.assertIn("2026-10-07", seat[0])
+        self.assertTrue(seat[0].startswith("Owner authorized (auto-pipeline init"))
+        cache = [l for l in lines if "plugins/cache/auto-pipeline" in l and "Reading" in l]
+        self.assertEqual(len(cache), 1)
+        self.assertEqual(len(lines), len(set(lines)))
+
+    def test_the_merge_line_already_covers_gh_pr_merge(self):
+        self.assertOk(self.init("yes"))
+        merge = [l for l in self.allow_lines() if "gh pr merge" in l]
+        self.assertEqual(len(merge), 1, "no second gh pr merge line")
+
+    def test_an_older_seat_line_of_ours_is_replaced(self):
+        self.write({"autoMode": {"allow": ["Owner authorized (auto-pipeline init): old seat words agent-start.sh --take-over"]}})
+        self.assertOk(self.init("yes"))
+        self.assertEqual(len([l for l in self.allow_lines() if "agent-start.sh --take-over" in l]), 1)
+        self.assertFalse([l for l in self.allow_lines() if "old seat words" in l])
+
+
 class TestOwnedLines(UserSettingsCase):
     def test_an_older_wording_is_replaced_not_duplicated(self):
         self.write({"autoMode": {"allow": ["$defaults", "mine", "Owner authorized (auto-pipeline init): an OLD wording of a pipeline line",

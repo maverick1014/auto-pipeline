@@ -281,6 +281,54 @@ class TestRedactUnit(unittest.TestCase):
         self.assertIn("***", a.redact("x aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6kL9mNp"))
 
 
+class TestSettingsLines(AuditCase):
+    """dogfood-stale-settings-paths: read-only flags on allow and statusLine lines."""
+
+    def put(self, data):
+        self.cache = os.path.join(self.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline")
+        for v in ("0.38.0", "0.70.0"):
+            os.makedirs(os.path.join(self.cache, v, "bin"), exist_ok=True)
+        path = os.path.join(self.cfg, "settings.json")
+        with open(path, "w") as fh:
+            json.dump(data, fh)
+        with open(path) as fh:
+            return fh.read()
+
+    def test_flags_a_missing_and_an_old_version_folder(self):
+        c = os.path.join(self.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline")
+        text = self.put({
+            "permissions": {"allow": ["Bash(%s/0.12.0/bin/agent-start.sh --release)" % c, "Bash(%s/*/bin/x.sh)" % c,
+                                      "Bash(%s/0.70.0/bin/y.sh)" % c]},
+            "statusLine": {"type": "command", "command": '"%s/0.38.0/bin/agent-statusline.sh"' % c}})
+        rc, out, err = self.run_audit()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("settings-lines: 2 lines to look at", out)
+        self.assertIn("0.12.0", out)
+        self.assertIn("no longer exists", out)
+        self.assertIn("[statusLine]", out)
+        self.assertIn("older than 0.70.0", out)
+        self.assertIn("fix:", out)
+        self.assertNotIn("x.sh", out)    # the wildcard line is not flagged
+        self.assertNotIn("y.sh", out)    # the current version is not flagged
+        with open(os.path.join(self.cfg, "settings.json")) as fh:
+            self.assertEqual(fh.read(), text, "read only")
+
+    def test_flags_a_broad_hand_line(self):
+        self.put({"permissions": {"allow": ["Bash(rm:*)", "Bash(ls:*)"]}})
+        rc, out, _ = self.run_audit()
+        self.assertIn("Bash(rm:*)", out)
+        self.assertIn("broad: consider narrowing", out)
+        self.assertNotIn("Bash(ls:*)", out)
+
+    def test_nothing_flagged_says_so_and_a_missing_file_prints_nothing(self):
+        self.put({"permissions": {"allow": ["Bash(ls:*)"]}})
+        _, out, _ = self.run_audit()
+        self.assertIn("settings-lines: no stale or broad allow or statusLine lines", out)
+        os.unlink(os.path.join(self.cfg, "settings.json"))
+        _, out, _ = self.run_audit()
+        self.assertNotIn("settings-lines", out)
+
+
 if __name__ == "__main__":
     unittest.main()
 
