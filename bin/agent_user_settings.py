@@ -357,6 +357,7 @@ def apply(args):
     if mode == "ask":
         ans = ask("Write the user settings in %s (one backup first, merge only, every other key kept)? (yes/no) [no]: " % path, "no").lower()
         mode = "yes" if ans in ("y", "yes") else "no"
+        explicit_no = mode == "no"   # answered no at the prompt: declined, the upgrade never nags about it
         if mode == "yes" and has_db and ticks_arg is None:
             have = ",".join(current_ticks(data.get("autoMode", {}).get("allow", []) if isinstance(data.get("autoMode"), dict) else [])) or "none"
             ticks_arg = ask("Production DB access found. Which actions may agents run on it without asking? "
@@ -427,6 +428,9 @@ def reapply(args):
     cfg = config_dir(args.get("config_dir"))
     state = load_state(cfg)
     if state.get("yes") is not True:
+        if state.get("yes") is not False:   # never answered: one line per plugin version (the caller runs this once per version)
+            print("auto-pipeline: init on upgrade: user-level settings are not kept up to date: run "
+                  "agent-init.sh --user-settings yes once")
         return 0
     path = os.path.realpath(os.path.join(cfg, "settings.json"))
     orca_on = (args.get("runtime") or "plain") == "orca"
@@ -464,13 +468,18 @@ def reapply(args):
         key = "prod-db:" + top
         _, has_db = real_data_fact(top)
         if has_db and not ticks and key not in asked:
-            save_state(cfg, asked=[key])
             print("auto-pipeline: init on upgrade: user settings: new choice, production DB actions agents may run without asking "
                   "(none is ticked now), asked once, answer it with decide")
-            print("ASK\t%s\t%s" % (
+            print("ASK\t%s\t%s\t%s" % (
                 "New user setting: this repo has production DB access. Which actions may agents run on it without asking "
                 "(create, read, update, delete, or none)? Default none; nothing was changed.",
-                "none, or e.g. read: agent-init.sh --user-settings yes --prod-db read"))
+                "none, or e.g. read: agent-init.sh --user-settings yes --prod-db read", key))
+    return 0
+
+
+def mark_asked(args):
+    """Mark one choice as asked, after the caller filed the question (init-on-upgrade): never asked twice."""
+    save_state(config_dir(args.get("config_dir")), asked=[args["key"]])
     return 0
 
 
@@ -500,12 +509,12 @@ def prod_db(args):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("apply", "prod-db", "reapply"):
+    if not argv or argv[0] not in ("apply", "prod-db", "reapply", "asked"):
         sys.stderr.write("usage: agent_user_settings.py apply|prod-db ...\n")
         return 2
     args, i = {"repo": []}, 1
     opts = {"--mode": "mode", "--repo": "repo", "--prod-db": "prod_db", "--runtime": "runtime",
-            "--machines": "machines", "--config-dir": "config_dir"}
+            "--machines": "machines", "--config-dir": "config_dir", "--key": "key"}
     while i < len(argv):
         key = opts.get(argv[i])
         if key is None or i + 1 >= len(argv):
@@ -525,7 +534,7 @@ def main(argv):
     try:
         if args.get("prod_db") is not None:
             parse_verbs(args["prod_db"])
-        return {"apply": apply, "prod-db": prod_db, "reapply": reapply}[argv[0]](args)
+        return {"apply": apply, "prod-db": prod_db, "reapply": reapply, "asked": mark_asked}[argv[0]](args)
     except Refused as exc:
         text = str(exc)
         sys.stderr.write("agent-init.sh: %s\n" % text)

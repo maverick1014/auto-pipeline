@@ -354,6 +354,9 @@ file_agents_md() {
     *) plugin_ref="$PLUGIN_ROOT";;
   esac
   line="Run $plugin_ref/bin/agent-start.sh first. No work until the quiz says PASS."
+  # init-on-upgrade never touches an AGENTS.md that is there (a symlink to CLAUDE.md included): the plugin path in the
+  # line changes with every version, so a re-run would append one more line each time
+  if [ "$UPGRADE" = 1 ] && { [ -e "$path" ] || [ -L "$path" ]; }; then return 0; fi
   if [ -e "$path" ]; then
     if grep -qF "$line" "$path" 2>/dev/null; then
       echo "kept: AGENTS.md"
@@ -387,12 +390,13 @@ repo_conf() {
   case "$cap" in ''|*[!0-9]*) cap=80;; esac
   python3 "$(dirname "$0")/agent_repo_init.py" "$ROOT" $NO_MEASURE $NO_BRANCH --cap "$cap" \
     --resources "$(dirname "$0")/agent-resources.sh" </dev/null \
-    || echo "agent_repo.conf: scan failed, nothing written"
+    || { echo "agent_repo.conf: scan failed, nothing written"; return 1; }
 }
 
 # repo_steps: the ONE entry point of the repo-level init steps (idempotent, merge only). A plain init and
 # the init-on-upgrade run (--upgrade) both call it: a step added here joins both by itself.
 repo_steps() {
+  local rc=0
   file_empty agent_todo.txt
   file_empty agent_completed.txt
   file_empty agent_ideas.txt
@@ -400,18 +404,19 @@ repo_steps() {
   dir_secrets
   file_agents_md
   file_gitignore
-  repo_conf
+  repo_conf || rc=1
   # the agent files are git-ignored by the place of agent_repo.conf (data: all five lines; tree, the cloud: none)
   python3 "$(dirname "$0")/agent_share.py" "$ROOT" ignore </dev/null 2>/dev/null || true
   # memory-symlink-dir: under Orca the memory dir goes through a symlink and every memory write asks; the repo's
   # git-ignored .claude/settings.local.json gets autoMemoryDirectory (a plain terminal: nothing). A refusal is said.
-  python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$ROOT" </dev/null || echo "memory dir: not written (see the line above)."
+  python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$ROOT" </dev/null || { echo "memory dir: not written (see the line above)."; rc=1; }
+  return $rc
 }
 
 # init-on-upgrade: repo_steps again after a plugin update, then the user level. Prints one line per change only.
 upgrade_run() {
-  local gd="$PROJECT_GITDIR" bk f out line changed=0 kind uo rc=0 q rec
-  bk="$gd/agent_init_backup/$(date +%Y%m%d-%H%M%S)"
+  local gd="$PROJECT_GITDIR" bk f out line changed=0 kind uo rc=0 q rec key printed=""
+  bk="$gd/agent_init_backup/$(date +%Y%m%d-%H%M%S)-$$"
   mkdir -p "$bk" 2>/dev/null || bk=""
   if [ -n "$bk" ]; then
     for f in agent_repo.conf .gitignore AGENTS.md; do
@@ -424,7 +429,7 @@ upgrade_run() {
     case "$line" in
       ""|kept:*|"agent_repo.conf: kept"|"memory dir: unchanged"*|"memory dir: "*"nothing written"*|"memory dir: "*"nothing to fix"*) ;;
       "agent_repo.conf: added "*) keys="${keys:+$keys, }${line#agent_repo.conf: added }"; changed=1;;   # the new conf keys on one line
-      *) echo "auto-pipeline: init on upgrade: $line"; changed=1;;
+      *) echo "auto-pipeline: init on upgrade: $line"; printed="$printed|$line"; changed=1;;
     esac
   done <<EOF_STEPS
 $out
@@ -433,7 +438,7 @@ EOF_STEPS
   if [ -n "$bk" ]; then
     for f in agent_repo.conf .gitignore AGENTS.md; do
       if [ -f "$bk/$f" ] && ! cmp -s "$bk/$f" "$ROOT/$f"; then
-        case "$out" in *"$f"*) ;; *) echo "auto-pipeline: init on upgrade: updated: $f";; esac
+        case "$printed" in *"$f"*) ;; *) echo "auto-pipeline: init on upgrade: updated: $f";; esac
         changed=1
       fi
     done
@@ -452,8 +457,13 @@ EOF_STEPS
     case "$line" in
       "") ;;
       ASK"$(printf '\t')"*)
-        q=${line#ASK?}; rec=${q#*$(printf '\t')}; q=${q%%$(printf '\t')*}
-        (cd "$ROOT" && "$PLUGIN_ROOT/bin/agent-file.sh" ask "$q" --rec "$rec" >/dev/null 2>&1) || true;;
+        IFS=$'\t' read -r _ q rec key <<<"$line"
+        # marked as asked only after the question is really filed: a failure is said and tried again next update
+        if (cd "$ROOT" && "$PLUGIN_ROOT/bin/agent-file.sh" ask "$q" --rec "$rec" >/dev/null 2>&1); then
+          python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" asked --key "$key" </dev/null >/dev/null 2>&1 || true
+        else
+          echo "auto-pipeline: init on upgrade: user settings: the production DB question could not be filed (agent-file.sh ask failed), it is tried again at the next update"
+        fi;;
       *) echo "$line";;
     esac
   done <<EOF_USER
@@ -472,7 +482,7 @@ if [ "$UPGRADE" = 1 ]; then
   exit $?
 fi
 
-repo_steps
+repo_steps || true
 
 skip_warning_line
 

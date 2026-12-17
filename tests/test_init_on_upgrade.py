@@ -172,6 +172,99 @@ class TestRepoUpgrade(UpgradeCase):
         with open(target) as fh:
             self.assertEqual(fh.read(), first)
 
+    # ---- AGENTS.md: the upgrade never touches one that is there ----
+    def read_bytes(self, path):
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def test_a_symlinked_agents_md_and_claude_md_stay_byte_for_byte(self):
+        agents, claude = self.repo.path("AGENTS.md"), self.repo.path("CLAUDE.md")
+        os.remove(agents)
+        with open(claude, "w") as fh:
+            fh.write("Run ./bin/agent-start.sh first. Follow its output.\n")
+        os.symlink("CLAUDE.md", agents)
+        before = self.read_bytes(claude)
+        for ver in ("9.9.0", "9.9.1"):          # two upgrades, the plugin path of a version differs
+            self.set_plugin_version(ver)
+            self.start()
+        self.assertEqual(self.read_bytes(claude), before)
+        self.assertTrue(os.path.islink(agents))
+        self.assertEqual(self.read_bytes(agents), before)
+
+    def test_an_existing_agents_md_with_any_start_line_is_never_touched(self):
+        agents = self.repo.path("AGENTS.md")
+        for text in ("Run /old/versions/0.1.0/bin/agent-start.sh first. No work until the quiz says PASS.\n",
+                     "Notes\nRun ./bin/agent-start.sh first. Follow its output.\nmore\n",
+                     "my own words only\n"):
+            with self.subTest(text=text):
+                with open(agents, "w") as fh:
+                    fh.write(text)
+                self.write_conf(OLD_CONF)
+                if os.path.exists(self.vfile):
+                    os.remove(self.vfile)
+                self.start()
+                self.assertEqual(self.read_bytes(agents), text.encode())
+
+    def test_a_missing_agents_md_is_created(self):
+        os.remove(self.repo.path("AGENTS.md"))
+        self.start()
+        self.assertIn("bin/agent-start.sh first", open(self.repo.path("AGENTS.md")).read())
+
+    # ---- who may run it ----
+    def test_a_linked_worktree_start_writes_nothing(self):
+        wt = os.path.join(self.repo.base, "linked_wt")
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "wt-x", wt],
+                       check=True, capture_output=True)
+        r = self.repo.run("agent-start.sh", env={"CLAUDE_PID": NOBODY}, cwd=wt)
+        self.assertOk(r)
+        self.assertNotIn("init on upgrade", r.stdout)
+        self.assertEqual(self.conf(), OLD_CONF)
+        self.assertFalse(os.path.exists(self.vfile))
+
+    def test_a_second_session_writes_nothing(self):
+        live = subprocess.Popen(["sleep", "120"])
+        self.addCleanup(live.wait)
+        self.addCleanup(live.kill)
+        with open(os.path.join(self.gitdir, "agent_main.lock"), "w") as fh:
+            fh.write("%d 2026-11-27 08:00 sid-other -\n" % live.pid)
+        out = self.start()
+        self.assertIn("task manager, human-direct", out)
+        self.assertNotIn("init on upgrade", out)
+        self.assertEqual(self.conf(), OLD_CONF)
+        self.assertFalse(os.path.exists(self.vfile))
+
+    def test_a_closed_session_writes_nothing(self):
+        with open(os.path.join(self.gitdir, "agent_main.closed"), "w") as fh:
+            fh.write("%s release 2026-12-01 10:00\n" % NOBODY)
+        out = self.start()
+        self.assertNotIn("init on upgrade", out)
+        self.assertEqual(self.conf(), OLD_CONF)
+        self.assertFalse(os.path.exists(self.vfile))
+
+    # ---- failures and change lines ----
+    def test_a_failed_conf_step_is_not_recorded_so_the_next_start_retries(self):
+        self.repo.write_bin_script("agent_repo_init.py", "import sys\nsys.exit(1)\n")
+        out = self.start()
+        self.assertIn("scan failed", out)
+        self.assertIn("init on upgrade failed", out)
+        self.assertFalse(os.path.exists(self.vfile))
+
+    def test_a_gitignore_change_prints_its_own_line(self):
+        path = self.repo.path(".gitignore")
+        with open(path) as fh:
+            kept = [l for l in fh.read().splitlines() if l != "agent_monitor.txt"]
+        with open(path, "w") as fh:
+            fh.write("\n".join(kept) + "\n")
+        out = self.start()
+        self.assertTrue(any("init on upgrade" in l and ".gitignore" in l for l in out.splitlines()), out)
+
+    def test_two_upgrades_in_one_second_keep_two_backups(self):
+        for _ in range(2):
+            self.write_conf(OLD_CONF)
+            r = self.repo.run("agent-init.sh", "--upgrade", "--no-measure", "--no-branch", self.repo.dir, cwd=self.repo.dir)
+            self.assertOk(r)
+        self.assertEqual(len(glob.glob(os.path.join(self.gitdir, "agent_init_backup", "*"))), 2)
+
     def test_the_upgrade_entry_is_one_command(self):
         r = self.repo.run("agent-init.sh", "--upgrade", "--no-measure", "--no-branch", self.repo.dir, cwd=self.repo.dir)
         self.assertOk(r)
@@ -256,6 +349,24 @@ class TestUserLevel(UpgradeCase):
         self.assertOk(r)
         self.start()
         self.assertEqual(self.ask_text().count("New user setting"), 0)
+
+    def test_no_saved_yes_gets_one_line_and_a_declined_one_gets_none(self):
+        out = self.start()
+        self.assertIn("user-level settings are not kept up to date: run agent-init.sh --user-settings yes once", out)
+        with open(self.state, "w") as fh:
+            json.dump({"yes": False}, fh)
+        self.record("0.0.1")
+        out = self.start()
+        self.assertNotIn("not kept up to date", out)
+
+    def test_a_question_that_could_not_be_filed_is_not_marked_asked(self):
+        self.with_prod_db()
+        self.remember_yes()
+        self.repo.write_bin_script("agent-file.sh", "#!/usr/bin/env bash\nexit 1\n")
+        out = self.start()
+        self.assertIn("could not be filed", out)
+        with open(self.state) as fh:
+            self.assertEqual(json.load(fh).get("asked", []), [])
 
     def test_no_yes_no_question(self):
         self.with_prod_db()

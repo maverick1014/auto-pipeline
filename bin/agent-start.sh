@@ -896,6 +896,10 @@ fi
 init_upgrade_check() {
   [ -z "${AGENT_ROLE:-}" ] || return 0
   [ -d "$PROJECT_GITDIR" ] || return 0
+  # the main checkout only (never a linked worktree: init writes the main checkout's files), and only the session
+  # that is the main manager now or takes over: a second session or a closed one writes nothing
+  [ "$STATE_DIR" = "$PROJECT_ROOT" ] || return 0
+  case "${role:-}" in main|takeover) ;; *) return 0;; esac
   local ver="" rec="" line vf="$PROJECT_GITDIR/agent_init_version" re='"version"[[:space:]]*:[[:space:]]*"([^"]+)"'
   if [ -f "$PLUGIN_ROOT/.claude-plugin/plugin.json" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
