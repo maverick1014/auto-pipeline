@@ -203,7 +203,10 @@ class TestGuardBlocksTheSeam(unittest.TestCase):
                     "/bin/bash -c 'AGENT_TESTING=1 x'",
                     'grep -rn "PATH=" bin; AGENT_TESTING=1 python3 -m unittest "tests.x"',
                     'AGENT_FAKE_CLAUDE_PID=1 agent-file.sh ceo answer a 1 "x"',
-                    'echo "a=" "b"; AGENT_TESTING=1 x "y"'):
+                    'echo "a=" "b"; AGENT_TESTING=1 x "y"',
+                    'R="$(AGENT_TESTING=1 x)"', 'R="`AGENT_TESTING=1 x`"',
+                    'export R="$(AGENT_FAKE_CLAUDE_PID=1 x)"',
+                    "cat <<EOF\nit's here\nEOF\nFOO=\"a b\" AGENT_TESTING=1 x"):
             with self.subTest(cmd=cmd):
                 self.assertIsNotNone(self.block(cmd))
 
@@ -236,7 +239,7 @@ class TestGuardKnownLimits(unittest.TestCase):
 
     def test_one_long_token_is_fast(self):
         import time
-        for cmd in ("a/" * 50000, "x" * 100000 + " AGENT_TESTING:", "(" * 50000, "/usr" * 25000):
+        for cmd in ("do/" * 33000, "if/" * 33000, "a/" * 50000, "x" * 100000 + " AGENT_TESTING:", "(" * 50000, "/usr" * 25000):
             t = time.time()
             self.block(cmd)
             self.assertLess(time.time() - t, 1.0)

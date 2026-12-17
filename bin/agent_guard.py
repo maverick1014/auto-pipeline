@@ -1436,7 +1436,7 @@ _SEAM = r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)"
 #    keyword NAME=v after ( or ,
 # a read passes: grep NAME=, [ "$NAME" = 1 ], environ.get(NAME, ""), ) == "1", a commit message naming them.
 RE_FAKE_SEAM = re.compile(
-    r"(?:^|[;&|(`{!\n]|\b(?:then|do|else|if|elif|while|until)\b)\s*"
+    r"(?:^|[;&|(`{!\n]|(?<![^\s;&|(`{!])(?:then|do|else|if|elif|while|until)\b)\s*"
     r"(?:(?:[^\s;&|(`{!]*/)?(?:export|env|declare|typeset|readonly|local|command|sudo|nohup|time|exec|eval|(?:ba|z|da)?sh)\s+"
     r"(?:-[uCSP]\s+\S+\s+|-\S+\s+)*|[A-Za-z_]\w*=\S*\s+)*"
     + _SEAM + r"\+?=(?!=)"
@@ -1481,9 +1481,11 @@ def fake_seam_block(payload):
         return None
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     text = _dollar_quotes(str(tin.get("command") or "").replace("\\\n", ""))
-    text = _collapse_assigned_quotes(text)
-    text = re.sub(r"[\\'\"]", "", text)
-    if RE_FAKE_SEAM.search(text):
+    # two texts, block when either matches: (a) quotes cut with no pairing (keeps $(...) and backticks inside double
+    # quotes visible, a lone quote hides nothing); (b) quoted X= values collapsed (FOO="a b" AGENT_TESTING=1 x)
+    plain = re.sub(r"[\\'\"]", "", text)
+    collapsed = re.sub(r"[\\'\"]", "", _collapse_assigned_quotes(text))
+    if RE_FAKE_SEAM.search(plain) or RE_FAKE_SEAM.search(collapsed):
         return ("AGENT_FAKE_CLAUDE_PID and AGENT_TESTING are the plugin's test seam; an agent never sets them in a "
                 "command (run tests with agent-test-run.sh). A read that only names them is blocked too when it looks like "
                 "an assignment: write the name without = right after it")
