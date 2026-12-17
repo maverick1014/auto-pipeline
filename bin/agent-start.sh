@@ -887,6 +887,60 @@ if [ "$RULES_MODE" = yes ]; then
   exit 0
 fi
 
+# ---- init-on-upgrade: a repo set up by an older plugin gets the new init settings once. The version this repo was
+# last set up with is one line in <git dir>/agent_init_version. Same or newer: one file read and a compare in bash
+# builtins, no process start. Older or no record: agent-init.sh --upgrade (the one entry point of the repo-level
+# steps; merge only, backup first, one line per change; the user level only after a remembered yes), then the
+# version is recorded. A plugin with no version (a bare copy) does nothing. Managers only (a task manager's
+# start never writes the main checkout). ----
+init_upgrade_check() {
+  [ -z "${AGENT_ROLE:-}" ] || return 0
+  [ -d "$PROJECT_GITDIR" ] || return 0
+  local ver="" rec="" line vf="$PROJECT_GITDIR/agent_init_version" re='"version"[[:space:]]*:[[:space:]]*"([^"]+)"'
+  if [ -f "$PLUGIN_ROOT/.claude-plugin/plugin.json" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      if [[ $line =~ $re ]]; then ver=${BASH_REMATCH[1]}; break; fi
+    done < "$PLUGIN_ROOT/.claude-plugin/plugin.json"
+  elif [ -f "$PLUGIN_ROOT/VERSION" ]; then
+    IFS= read -r ver < "$PLUGIN_ROOT/VERSION" || true
+  fi
+  [ -n "$ver" ] || return 0
+  [ -f "$vf" ] && { IFS= read -r rec < "$vf" || true; }
+  [ "$rec" != "$ver" ] || return 0
+  if [ -n "$rec" ]; then   # the record is newer (a downgrade): nothing to apply
+    local -a a b; local i x y
+    IFS=. read -r -a a <<< "$ver"; IFS=. read -r -a b <<< "$rec"
+    for i in 0 1 2 3; do
+      x=${a[i]:-0}; y=${b[i]:-0}; x=${x//[!0-9]/}; y=${y//[!0-9]/}
+      [ "${x:-0}" -eq "${y:-0}" ] && continue
+      [ "${x:-0}" -gt "${y:-0}" ] && break
+      return 0
+    done
+  fi
+  local out="" n=0 text="" rc=0
+  if [ -z "$SETUP_TEXT" ]; then   # a first run has just done all of this
+    out=$("$PLUGIN_ROOT/bin/agent-init.sh" --upgrade --no-measure --no-branch "$PROJECT_ROOT" 2>&1 </dev/null) || rc=$?
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      n=$((n+1))
+      if [ "$n" -le 6 ]; then text="$text$line
+"; fi
+    done <<EOF_UP
+$out
+EOF_UP
+    [ "$n" -le 6 ] || text="${text}auto-pipeline: init on upgrade: $((n-6)) more lines, run $PLUGIN_ROOT/bin/agent-init.sh --upgrade to see the rest
+"
+    if [ "$rc" -ne 0 ]; then
+      text="${text}auto-pipeline: init on upgrade failed, run /auto-pipeline:init by hand
+"
+    fi
+  fi
+  [ "$rc" -ne 0 ] || printf '%s\n' "$ver" > "$vf" 2>/dev/null || true
+  if [ -n "$text" ]; then SETUP_TEXT="$SETUP_TEXT$text"; printf '%s' "$text"; fi
+  return 0
+}
+init_upgrade_check
+
 # ---- CAP: the whole output, always, at or under this many bytes. The state
 # block (the unbounded one) gets whatever the fixed parts below leave. ----
 CAP=2000

@@ -49,6 +49,12 @@
 #                                  the block. ask: asks once on a terminal (no terminal = no).
 #   bin/agent-init.sh --user-settings-show [<dir>]
 #                                  show the production DB setting (only when the repo has that access)
+#   bin/agent-init.sh --upgrade [--no-measure] [--no-branch] [<dir>]
+#                                  init-on-upgrade (agent-start.sh runs it after a plugin update): the repo-level steps
+#                                  again, through the same one entry point (repo_steps, so a new step joins by itself),
+#                                  then the user-level re-apply when a yes is remembered. Merge only, a backup of the
+#                                  touched files first (<git dir>/agent_init_backup/<time>/), one line per change, nothing
+#                                  printed when nothing changed. A new user-level choice is filed once with agent-file.sh ask.
 #   bin/agent-init.sh -h           print this block, create nothing, exit 0
 #
 # Creates, only when missing, in the project root: the four agent_*.txt task
@@ -149,6 +155,7 @@ ADD_PERMS=0
 NO_MEASURE=""
 NO_BRANCH=""
 HERE=0
+UPGRADE=0
 US_MODE=""
 US_SHOW=0
 US_ARGS=()
@@ -161,6 +168,7 @@ while [ $# -gt 0 ]; do
     --no-measure) NO_MEASURE="--no-measure"; shift;;
     --no-branch) NO_BRANCH="--no-branch"; shift;;
     --here) HERE=1; shift;;
+    --upgrade) UPGRADE=1; shift;;
     --user-settings)
       case "${2:-}" in
         yes|no|ask) US_MODE="$2";;
@@ -368,19 +376,6 @@ file_gitignore() {
   echo "$status: .gitignore"
 }
 
-if [ "$ADD_PERMS" = 1 ]; then
-  add_permissions
-  exit $?
-fi
-
-file_empty agent_todo.txt
-file_empty agent_completed.txt
-file_empty agent_ideas.txt
-file_empty agent_worktree.txt
-dir_secrets
-file_agents_md
-file_gitignore
-
 repo_conf() {
   local cap
   cap=$(setting max_usage_percent 2>/dev/null) || cap=80
@@ -389,9 +384,84 @@ repo_conf() {
     --resources "$(dirname "$0")/agent-resources.sh" </dev/null \
     || echo "agent_repo.conf: scan failed, nothing written"
 }
-repo_conf
-# the agent files are git-ignored by the place of agent_repo.conf (data: all five lines; tree, the cloud: none)
-python3 "$(dirname "$0")/agent_share.py" "$ROOT" ignore </dev/null 2>/dev/null || true
+
+# repo_steps: the ONE entry point of the repo-level init steps (idempotent, merge only). A plain init and
+# the init-on-upgrade run (--upgrade) both call it: a step added here joins both by itself.
+repo_steps() {
+  file_empty agent_todo.txt
+  file_empty agent_completed.txt
+  file_empty agent_ideas.txt
+  file_empty agent_worktree.txt
+  dir_secrets
+  file_agents_md
+  file_gitignore
+  repo_conf
+  # the agent files are git-ignored by the place of agent_repo.conf (data: all five lines; tree, the cloud: none)
+  python3 "$(dirname "$0")/agent_share.py" "$ROOT" ignore </dev/null 2>/dev/null || true
+}
+
+# init-on-upgrade: repo_steps again after a plugin update, then the user level. Prints one line per change only.
+upgrade_run() {
+  local gd="$PROJECT_GITDIR" bk f out line changed=0 kind uo rc=0 q rec
+  bk="$gd/agent_init_backup/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$bk" 2>/dev/null || bk=""
+  if [ -n "$bk" ]; then
+    for f in agent_repo.conf .gitignore AGENTS.md; do
+      [ -f "$ROOT/$f" ] && cp -p "$ROOT/$f" "$bk/$f"
+    done
+  fi
+  out=$(repo_steps 2>&1) || rc=$?
+  while IFS= read -r line; do
+    case "$line" in
+      ""|kept:*|"agent_repo.conf: kept") ;;
+      *) echo "auto-pipeline: init on upgrade: $line"; changed=1;;
+    esac
+  done <<EOF_STEPS
+$out
+EOF_STEPS
+  if [ -n "$bk" ]; then
+    for f in agent_repo.conf .gitignore AGENTS.md; do
+      if [ -f "$bk/$f" ] && ! cmp -s "$bk/$f" "$ROOT/$f"; then
+        case "$out" in *"$f"*) ;; *) echo "auto-pipeline: init on upgrade: updated: $f";; esac
+        changed=1
+      fi
+    done
+    if [ "$changed" = 1 ]; then
+      echo "auto-pipeline: init on upgrade: backup of the touched files: $bk"
+    else
+      rm -rf "$bk" 2>/dev/null
+      rmdir "$gd/agent_init_backup" 2>/dev/null || true
+    fi
+  fi
+  kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
+  [ -n "$kind" ] || kind=plain
+  uo=$(python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" reapply --runtime "$kind" --repo "$ROOT" 2>&1 </dev/null) || {
+    echo "auto-pipeline: init on upgrade: user settings not re-applied: $uo"; uo=""; }
+  while IFS= read -r line; do
+    case "$line" in
+      "") ;;
+      ASK"$(printf '\t')"*)
+        q=${line#ASK?}; rec=${q#*$(printf '\t')}; q=${q%%$(printf '\t')*}
+        (cd "$ROOT" && "$PLUGIN_ROOT/bin/agent-file.sh" ask "$q" --rec "$rec" >/dev/null 2>&1) || true;;
+      *) echo "$line";;
+    esac
+  done <<EOF_USER
+$uo
+EOF_USER
+  return $rc
+}
+
+if [ "$ADD_PERMS" = 1 ]; then
+  add_permissions
+  exit $?
+fi
+
+if [ "$UPGRADE" = 1 ]; then
+  upgrade_run
+  exit $?
+fi
+
+repo_steps
 
 skip_warning_line
 

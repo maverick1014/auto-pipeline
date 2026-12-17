@@ -4,6 +4,11 @@ permission settings, after one yes.
     agent_user_settings.py apply --mode yes|no|ask [--repo P]... [--prod-db create,read|none]
                                  [--runtime orca|plain|cloud] [--machines a,b] [--config-dir D]
     agent_user_settings.py prod-db [--repo P] [--config-dir D]     show the production DB setting
+    agent_user_settings.py reapply [--repo P]... [--runtime K] [--config-dir D]
+                                 init-on-upgrade: after a plugin update, re-apply by itself, only when a yes is remembered
+                                 (<config dir>/auto-pipeline-user-settings.json). Fill only: a value already set stays.
+                                 One line per change. A new choice (the production DB ticks) is never applied: one "ASK" line
+                                 for the caller to file with agent-file.sh ask, once per repo.
 
 The file is <config dir>/settings.json (CLAUDE_CONFIG_DIR, else ~/.claude). yes: a timestamped
 backup first, then a merge only (every other key kept, no line twice), then a diff of what changed.
@@ -207,8 +212,9 @@ def add_unique(lst, items, front=None):
             lst.append(it)
 
 
-def merge(data, repos, machines, orca_on, cfg, ticks):
-    """Merge into DATA in place. ticks: list of verbs, or None = keep the lines that are there."""
+def merge(data, repos, machines, orca_on, cfg, ticks, fill_only=False):
+    """Merge into DATA in place. ticks: list of verbs, or None = keep the lines that are there.
+    fill_only: the two plain values are set only when absent (init-on-upgrade never overwrites a value that is set)."""
     for key, kind in (("permissions", dict), ("autoMode", dict)):
         if key in data and not isinstance(data[key], kind):
             raise Refused("%s is not an object" % key)
@@ -218,8 +224,10 @@ def merge(data, repos, machines, orca_on, cfg, ticks):
         for k in keys:
             if k in obj and not isinstance(obj[k], list):
                 raise Refused("%s is not a list" % k)
-    data["skipDangerousModePermissionPrompt"] = True
-    perms["defaultMode"] = "auto"
+    if not fill_only or "skipDangerousModePermissionPrompt" not in data:
+        data["skipDangerousModePermissionPrompt"] = True
+    if not fill_only or "defaultMode" not in perms:
+        perms["defaultMode"] = "auto"
     # environment: drop the lines this tool wrote before, then add the fresh block
     env = auto.get("environment")
     if env is None:
@@ -249,6 +257,47 @@ def merge(data, repos, machines, orca_on, cfg, ticks):
             pallow = perms.setdefault("allow", [])
             add_unique(pallow, rules)
     return data
+
+
+# ------------------------------------------------------------------ remembered answers (init-on-upgrade)
+
+STATE_NAME = "auto-pipeline-user-settings.json"
+
+
+def state_path(cfg):
+    return os.path.join(cfg, STATE_NAME)
+
+
+def load_state(cfg):
+    try:
+        with open(state_path(cfg), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_state(cfg, **changes):
+    """Merge CHANGES into the remembered answers: the yes, and the choices already asked or made ("asked" list)."""
+    state = load_state(cfg)
+    asked = state.get("asked") if isinstance(state.get("asked"), list) else []
+    for k, v in changes.items():
+        if k == "asked":
+            for item in v:
+                if item not in asked:
+                    asked.append(item)
+        else:
+            state[k] = v
+    state["asked"] = asked
+    try:
+        os.makedirs(cfg, exist_ok=True)
+        tmp = state_path(cfg) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(state, fh, indent=2)
+            fh.write("\n")
+        os.replace(tmp, state_path(cfg))
+    except OSError:
+        pass
 
 
 # ------------------------------------------------------------------ file
@@ -312,6 +361,7 @@ def apply(args):
     repos = [repo_facts(p) for p in repo_paths]
     machines = args["machines"] if args.get("machines") is not None else (orca_machines() if orca_on else [])
     mode = args.get("mode", "ask")
+    explicit_no = mode == "no"
     if mode == "ask" and not sys.stdin.isatty():
         mode = "no"
     # production DB: the existing repo fact, said out loud
@@ -338,6 +388,11 @@ def apply(args):
         ticks = []
     before = json.loads(json.dumps(data))
     after = merge(json.loads(json.dumps(data)), repos, machines, orca_on, cfg, ticks if has_db else None)
+    if mode == "yes":   # init-on-upgrade: the yes is remembered, and a production DB choice once made is never asked again
+        made = ["prod-db:" + top for top, _ in repos] if has_db and ticks_arg is not None else []
+        save_state(cfg, yes=True, asked=made)
+    elif explicit_no:
+        save_state(cfg, yes=False)
     if mode != "yes":
         fresh = merge({}, repos, machines, orca_on, cfg, ticks if has_db else None)
         print("Not written (answer was no): nothing written. This is the block init would merge into %s:" % path)
@@ -368,6 +423,77 @@ def apply(args):
     return 0
 
 
+def changed_keys(before, after):
+    """One short name per changed key, for the one-line-per-change output."""
+    out = []
+    for key in ("skipDangerousModePermissionPrompt",):
+        if before.get(key) != after.get(key):
+            out.append(key)
+    for outer, inner in (("permissions", ("defaultMode", "allow", "additionalDirectories")),
+                         ("autoMode", ("environment", "allow", "soft_deny"))):
+        b, a = before.get(outer) or {}, after.get(outer) or {}
+        for k in inner:
+            if b.get(k) != a.get(k):
+                if isinstance(a.get(k), list):
+                    n = len([l for l in a[k] if l not in (b.get(k) or [])])
+                    out.append("%s.%s (+%d)" % (outer, k, n))
+                else:
+                    out.append("%s.%s" % (outer, k))
+    return out
+
+
+def reapply(args):
+    """init-on-upgrade: the user level, after a plugin update. Silent and untouched without a remembered yes."""
+    cfg = config_dir(args.get("config_dir"))
+    state = load_state(cfg)
+    if state.get("yes") is not True:
+        return 0
+    path = os.path.realpath(os.path.join(cfg, "settings.json"))
+    orca_on = (args.get("runtime") or "plain") == "orca"
+    repo_paths = args.get("repo") or [os.getcwd()]
+    repos = [repo_facts(p) for p in repo_paths]
+    machines = args["machines"] if args.get("machines") is not None else (orca_machines() if orca_on else [])
+    data = load(path)
+    before = json.loads(json.dumps(data))
+    after = merge(json.loads(json.dumps(data)), repos, machines, orca_on, cfg, None, fill_only=True)
+    if before != after:
+        keys = changed_keys(before, after)
+        if os.path.exists(path):
+            backup = "%s.bak-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
+            n = 1
+            while os.path.exists(backup):
+                backup = "%s.bak-%s-%d" % (path, time.strftime("%Y%m%d-%H%M%S"), n)
+                n += 1
+            shutil.copy2(path, backup)
+            print("auto-pipeline: init on upgrade: user settings backup: %s" % backup)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(dump(after))
+            fh.flush()
+            os.fsync(fh.fileno())
+        if os.path.exists(path):
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+        for k in keys:
+            print("auto-pipeline: init on upgrade: user settings: %s changed in %s" % (k, path))
+    # a new choice is asked once, never applied: the production DB ticks, only for a repo with that access
+    asked = state.get("asked") if isinstance(state.get("asked"), list) else []
+    ticks = current_ticks((after.get("autoMode") or {}).get("allow") or [])
+    for top, _ in repos:
+        key = "prod-db:" + top
+        _, has_db = real_data_fact(top)
+        if has_db and not ticks and key not in asked:
+            save_state(cfg, asked=[key])
+            print("auto-pipeline: init on upgrade: user settings: new choice, production DB actions agents may run without asking "
+                  "(none is ticked now), asked once, answer it with decide")
+            print("ASK\t%s\t%s" % (
+                "New user setting: this repo has production DB access. Which actions may agents run on it without asking "
+                "(create, read, update, delete, or none)? Default none; nothing was changed.",
+                "none, or e.g. read: agent-init.sh --user-settings yes --prod-db read"))
+    return 0
+
+
 def prod_db(args):
     """The production DB setting as the settings skill shows it: only with production DB access."""
     cfg = config_dir(args.get("config_dir"))
@@ -394,7 +520,7 @@ def prod_db(args):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("apply", "prod-db"):
+    if not argv or argv[0] not in ("apply", "prod-db", "reapply"):
         sys.stderr.write("usage: agent_user_settings.py apply|prod-db ...\n")
         return 2
     args, i = {"repo": []}, 1
@@ -419,7 +545,7 @@ def main(argv):
     try:
         if args.get("prod_db") is not None:
             parse_verbs(args["prod_db"])
-        return apply(args) if argv[0] == "apply" else prod_db(args)
+        return {"apply": apply, "prod-db": prod_db, "reapply": reapply}[argv[0]](args)
     except Refused as exc:
         text = str(exc)
         sys.stderr.write("agent-init.sh: %s\n" % text)
