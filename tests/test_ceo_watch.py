@@ -346,6 +346,11 @@ class FixOrder(WatchCase):
         self.addCleanup(a.wait)
         self.addCleanup(a.kill)
         self.wait_lock("s1")
+        seen = os.path.join(self.home, ".auto-pipeline", "ceo_watch_seen.json")
+        for _ in range(100):                      # A finished its first sweep (it saves the seen-file), now sleeps
+            if os.path.exists(seen):
+                break
+            time.sleep(0.1)
         holder_b = subprocess.Popen(["sleep", "300"])
         self.addCleanup(holder_b.wait)
         self.addCleanup(holder_b.kill)
