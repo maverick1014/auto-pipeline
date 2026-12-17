@@ -458,6 +458,7 @@ def reapply(args):
     after = merge(json.loads(json.dumps(data)), repos, machines, orca_on, cfg, None, fill_only=True)
     if before != after:
         keys = changed_keys(before, after)
+        backup = ""
         if os.path.exists(path):
             backup = "%s.bak-%s" % (path, time.strftime("%Y%m%d-%H%M%S"))
             n = 1
@@ -465,7 +466,6 @@ def reapply(args):
                 backup = "%s.bak-%s-%d" % (path, time.strftime("%Y%m%d-%H%M%S"), n)
                 n += 1
             shutil.copy2(path, backup)
-            print("auto-pipeline: init on upgrade: user settings backup: %s" % backup)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -475,8 +475,8 @@ def reapply(args):
         if os.path.exists(path):
             os.chmod(tmp, os.stat(path).st_mode & 0o7777)
         os.replace(tmp, path)
-        for k in keys:
-            print("auto-pipeline: init on upgrade: user settings: %s changed in %s" % (k, path))
+        print("auto-pipeline: init on upgrade: user settings updated (%s%s): %s"
+              % (path, ", backup " + backup if backup else "", ", ".join(keys)))
     # a new choice is asked once, never applied: the production DB ticks, only for a repo with that access
     asked = state.get("asked") if isinstance(state.get("asked"), list) else []
     ticks = current_ticks((after.get("autoMode") or {}).get("allow") or [])

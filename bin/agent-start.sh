@@ -923,12 +923,12 @@ init_upgrade_check() {
     while IFS= read -r line; do
       [ -n "$line" ] || continue
       n=$((n+1))
-      if [ "$n" -le 6 ]; then text="$text$line
+      if [ "$n" -le 8 ]; then text="$text$line
 "; fi
     done <<EOF_UP
 $out
 EOF_UP
-    [ "$n" -le 6 ] || text="${text}auto-pipeline: init on upgrade: $((n-6)) more lines, run $PLUGIN_ROOT/bin/agent-init.sh --upgrade to see the rest
+    [ "$n" -le 8 ] || text="${text}auto-pipeline: init on upgrade: $((n-8)) more lines, run $PLUGIN_ROOT/bin/agent-init.sh --upgrade to see the rest
 "
     if [ "$rc" -ne 0 ]; then
       text="${text}auto-pipeline: init on upgrade failed, run /auto-pipeline:init by hand
