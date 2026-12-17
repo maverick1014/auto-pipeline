@@ -545,7 +545,10 @@ def compute(ctx):
     repo_ent = kept_ent + ref_ent
     docs = doc_rows(seen, tracked, docs_keep + folder_entries(ctx))
     repo_kept_docs = [r for r in docs if repo_kept(r["path"], repo_ent)]
-    docs = [r for r in docs if not repo_kept(r["path"], repo_ent)]
+    # owner order 2026-12-17: a doc the plugin did not write is never a removal row (losing a company doc is
+    # irreversible, a leftover only costs disk); class D is empty, the rest is counted and kept
+    other_docs = [r for r in docs if not repo_kept(r["path"], repo_ent)]
+    docs = []
     candidates = (docs
                   + state_rows(ctx, tracked, days)
                   + mock_rows(ctx, seen, tracked))
@@ -569,11 +572,13 @@ def compute(ctx):
             continue
         rows.append(row)
     notes = []
+    if other_docs:
+        kept.append(("%d repo docs not written by the plugin" % len(other_docs), "kept (in doubt, keep)"))
     if not kept_set:
         found = sorted(count)
         if not found:
             found = sorted(set(r["path"].split("/", 1)[0] + ("/" if "/" in r["path"] else "")
-                               for r in rows if r["kind"] == "D"))
+                               for r in other_docs))
         if found:
             notes.append("these look like the repo's own docs, not rubbish: add to agent_repo.conf the line "
                          "kept_docs=%s" % ",".join(f.rstrip("/") if f.endswith("/") else f for f in found))
