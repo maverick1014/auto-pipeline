@@ -2341,8 +2341,6 @@ class TestOwnerYesFriction(OwnerOrderCase):
                 self.assertReason(r, "item 2 has no '?' or 建议 marker")
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 # ================================================================== youdo-prefix (owner 2026-12-17)
@@ -2381,3 +2379,132 @@ class TestActionAnswerIsNoDecideAnswer(OwnerOrderCase):
         import agent_owner_order as oo
         for msg in (self.MSG, self.MSG_ZH):
             self.assertEqual([n for n, _ in oo.message_layout(msg)[1]], [1, 2])
+
+
+class TestActionAnswerForms(OwnerOrderCase):
+    """youdo-prefix-2: spaced, fullwidth and long A<n> quotes are refused too; "A100 ok" is no action answer."""
+
+    def test_forms(self):
+        import agent_owner_order as oo
+        q = "1. Rename the report column? A. yes B. no"
+        for t in ("A 1 done", "\uff21\uff11", "a1 done", "A1 done, I clicked Yes in the window as asked",
+                  "A12 done and then I pasted the token into the field"):
+            self.assertTrue(oo.action_answer(t, q), t)
+        for t in ("a 1 ok", "a 2 week delay is fine, go ahead", "A100 ok", "A100 ok and the rest is fine to publish now", "A1x ok", "1. ok"):
+            self.assertFalse(oo.action_answer(t, q), t)
+        self.assertFalse(oo.action_answer("A1 done", None))
+
+
+class TestCeoRepoItems(OwnerOrderCase):
+    """ceo-question-store-2: the CEO decide prints `**[repo] n.**` items; his short "1. ok" / "1A" binds to them."""
+
+    MSG = ("## To decide\n**[alpha] 1.** Keep the old API for v1 clients?  \n   A. keep it  \n   B. drop it  \n"
+           "Recommendation: A, because clients still use it  \n\n"
+           "**[beta] 2.** Rename the export column?  \n   A. yes  \n   B. no  \nRecommendation: A  ")
+
+    def test_short_answers_bind_to_the_repo_tagged_item(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))
+        import agent_owner_order as oo
+        self.assertEqual([n for n, _ in oo.message_layout(self.MSG)[1]], [1, 2])
+        for prompt, item, q in (("1. ok", "1", None), ("1A", "1", "Keep the old API for v1 clients?"),
+                                ("2. ok", "2", None), ("2B", "2", "Rename the export column?")):
+            with self.subTest(prompt):
+                self.write([assistant(self.MSG, ago(6)), owner(prompt, ago(5))])
+                r = self.verify(prompt, "--with-id", "1", *(("--question", q) if q else ()))
+                self.assertEqual(r.returncode, 0, r.stdout)
+                self.assertIn("item: " + item, self.out_lines(r))
+
+
+
+
+class TestCeoSameNumberAcrossRepos(OwnerOrderCase):
+    """ceo-question-store-2 core review: two `[repo] 1.` items in one message; a number-and-letter answer checks the number."""
+
+    Q_A = "Keep the old API for v1 clients?"
+    Q_B = "Rename the export column?"
+    MSG = ("## To decide\n**[alpha] 1.** " + Q_A + "  \n   A. keep it  \n   B. drop it  \nRecommendation: A  \n\n"
+           "**[beta] 1.** " + Q_B + "  \n   A. yes  \n   B. no  \nRecommendation: A  ")
+    MSG2 = MSG.replace("**[beta] 1.**", "**[beta] 2.**")
+
+    def go(self, msg, prompt, q):
+        self.write([assistant(msg, ago(6)), owner(prompt, ago(5))])
+        return self.verify(prompt, "--with-id", "1", *(("--question", q) if q else ()))
+
+    def test_the_same_number_in_two_repos_is_refused(self):
+        for prompt, q in (("1A", self.Q_A), ("1 A", self.Q_A), ("\uff11\uff21", self.Q_B), ("1. ok", None)):
+            with self.subTest(prompt):
+                self.assertEqual(self.go(self.MSG, prompt, q).returncode, 1, prompt)
+
+    def test_a_wrong_number_is_refused(self):
+        self.assertEqual(self.go(self.MSG2, "1A", self.Q_B).returncode, 1)     # Q_B is item 2
+        self.assertEqual(self.go(self.MSG, "2A", self.Q_A).returncode, 1)
+
+    def test_distinct_numbers_bind(self):
+        for prompt, q, item in (("1A", self.Q_A, "1"), ("2B", self.Q_B, "2"), ("\uff11\uff21", self.Q_A, "1")):
+            r = self.go(self.MSG2, prompt, q)
+            self.assertEqual(r.returncode, 0, (prompt, r.stdout))
+            self.assertIn("item: " + item, self.out_lines(r))
+
+
+class TestMultiAnswerAndLongNumbered(TestCeoSameNumberAcrossRepos):
+    test_the_same_number_in_two_repos_is_refused = test_a_wrong_number_is_refused = test_distinct_numbers_bind = None
+    """round 3: "1A 2B" binds each item by its own token; a long numbered answer checks the number too."""
+
+    Q_C = "Publish the export fix today?"
+    MSG2 = TestCeoSameNumberAcrossRepos.MSG2
+    MSG3 = MSG2 + "\n\n**[gamma] 3.** " + Q_C + "  \n   A. yes  \n   B. no  \nRecommendation: A  "
+    MSG12 = ("## To decide\n1. " + TestCeoSameNumberAcrossRepos.Q_A + "  \n   A. keep it  \n   B. drop it  \n2. " + TestCeoSameNumberAcrossRepos.Q_B + "  \n   A. yes  \n   B. no  ")
+
+    def test_one_line_multi_answer_binds_the_token_of_the_item(self):
+        for prompt in ("1A 2B", "1A, 2B", "1A\uff0c2B", "1A 2B - go on", "\uff11\uff21 \uff12\uff22"):
+            for q, item in ((self.Q_A, "1"), (self.Q_B, "2")):
+                r = self.go(self.MSG12, prompt, q)
+                self.assertEqual(r.returncode, 0, (prompt, q, r.stdout))
+                self.assertIn("item: " + item, self.out_lines(r))
+
+    def test_a_question_whose_number_is_not_in_the_run_is_refused(self):
+        self.assertEqual(self.go(self.MSG3, "1A 2B", self.Q_C).returncode, 1)
+
+    def test_a_multi_answer_with_two_items_sharing_the_number_is_refused(self):
+        self.assertEqual(self.go(self.MSG, "1A 2B", self.Q_A).returncode, 1)
+
+    def test_a_long_numbered_answer_checks_the_number(self):
+        long_a = "1A keep the old API for v1 clients, they still use it"
+        long_b = "1. ok but please keep the old API until the next release"
+        for prompt in (long_a, long_b):
+            r = self.go(self.MSG2, prompt, self.Q_A)
+            self.assertEqual(r.returncode, 0, (prompt, r.stdout))
+            self.assertEqual(self.go(self.MSG2, prompt, self.Q_B).returncode, 1, prompt)    # Q_B is item 2
+            self.assertEqual(self.go(self.MSG, prompt, self.Q_A).returncode, 1, prompt)     # two items 1
+
+class TestPlainYesesStayPlain(TestMultiAnswerAndLongNumbered):
+    """round 4: "24h delay is fine, publish", "4K export ok", "2 more days is fine, publish" are plain yeses, not numbered."""
+
+    test_one_line_multi_answer_binds_the_token_of_the_item = None
+    test_a_question_whose_number_is_not_in_the_run_is_refused = None
+    test_a_multi_answer_with_two_items_sharing_the_number_is_refused = None
+    test_a_long_numbered_answer_checks_the_number = None
+
+    def test_plain_yeses_verify(self):
+        plain_q = "Publish the export fix today?"
+        for prompt in ("24h delay is fine, publish", "4K export ok", "2x slower is fine, go ahead and publish"):
+            self.write([assistant("Ready.\n" + plain_q, ago(6)), owner(prompt, ago(5))])
+            r = self.verify(prompt, "--with-id", "1", "--question", plain_q)
+            self.assertEqual(r.returncode, 0, (prompt, r.stdout))
+
+    def test_a_nodot_long_answer_with_a_two_item_list_stays_plain(self):
+        r = self.go(self.MSG12, "2 more days is fine, publish", self.Q_A)       # answers item 1; "2" is no item number here
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_the_letter_form_still_binds_to_its_item_in_a_two_item_list(self):
+        p = "1A keep the old API for v1 clients, they still use it"
+        self.assertEqual(self.go(self.MSG12, p, self.Q_A).returncode, 0)
+        self.assertEqual(self.go(self.MSG12, p, self.Q_B).returncode, 1)
+
+    def test_a_dash_or_slash_run(self):
+        for prompt in ("1A-2B", "1A/2B"):
+            self.assertEqual(self.go(self.MSG12, prompt, self.Q_B).returncode, 0, prompt)
+
+
+if __name__ == "__main__":
+    unittest.main()

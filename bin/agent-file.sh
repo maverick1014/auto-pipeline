@@ -1770,6 +1770,12 @@ decide_run() {
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" "$sub" "$@" || exit 1;;
   esac
 }
+questions_may_read_told() {
+  # only the main manager / takeover marks the CEO's answers read (a Helper, a task manager or a worker never does)
+  [ -z "${AGENT_ROLE:-}" ] || return 1
+  role_read
+  case "$role" in main|takeover) return 0;; *) return 1;; esac
+}
 questions_run() {
   local out first
   case "${1:-}" in
@@ -1782,9 +1788,15 @@ questions_run() {
         *) printf '%s\n' "$out";;
       esac;;
     --url) shift; questions_py url "$@";;
+    told)
+      # the answers the CEO filed that no manager read yet (the next ones, when a list said "+N more"); main manager / takeover only
+      questions_may_read_told || return 0
+      python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" told 2>/dev/null </dev/null || true;;
     *)
-      # ceo-question-store: the answers the CEO filed that no manager read yet come first (and are marked read); plain text list only
-      case " $* " in *" --json "*|*" --page "*) ;; *)
+      # ceo-question-store: the answers the CEO filed that no manager read yet come first (and are marked read); plain text list only,
+      # for the main manager / takeover only (--self is a task manager's own list, an AGENT_ROLE session is a worker)
+      case " $* " in *" --json "*|*" --page "*|*" --self "*) ;; *)
+        ! questions_may_read_told ||
         python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" told 2>/dev/null </dev/null || true;;
       esac
       questions_py list "$@"

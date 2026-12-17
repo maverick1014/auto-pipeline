@@ -403,7 +403,7 @@ def _read_options_at(path):
 
 
 # Settings that turn on an approval or loosen a guard: never carried, the owner sets them in this profile.
-NO_CARRY = ("leader_transcript_folder", "todo_before_agent")
+NO_CARRY = ("leader_transcript_folder", "todo_before_agent", "task_take", "task_files", "data_branch")
 
 
 def _carry_keys(options):
@@ -445,7 +445,8 @@ def _donor(env):
 
 
 def _newest_other(env):
-    """(label, options) of the newest other profile that holds a carry-able setting, whatever this profile holds."""
+    """(label, options) of the newest other profile whose settings.json holds a known setting (carry-able or not),
+    whatever this profile holds. ("", {}) when none does."""
     best = ("", {}, -1.0)
     for label, d in _profile_homes(env):
         path = os.path.join(d, "settings.json")
@@ -522,7 +523,8 @@ def _warning(setting, raw, why):
 
 
 def warnings(env=None):
-    """One line per stored value that failed its check."""
+    """The SETTINGS lines: a read problem, what was carried from another profile, what was not carried or dropped
+    (a differing, valid value in the newest other profile), and one line per stored value that failed its check."""
     env = os.environ if env is None else env
     options, problem = _read_options(env)
     lines = [problem] if problem else []
@@ -537,8 +539,13 @@ def warnings(env=None):
             lines.append("SETTINGS: not carried from %s: set in Configure: %s" % (label, ", ".join(held)))
     elif any(k in BY_KEY for k in options):
         dlabel, dopts = _newest_other(env)
-        dropped = [s["key"] for s in SETTINGS if s["key"] in dopts and s["key"] not in options
-                   and (s["key"] in NO_CARRY or s["key"] in _carry_keys(dopts))]
+        dropped = []
+        for s in SETTINGS:
+            k = s["key"]
+            if k in dopts and k not in options and (k in NO_CARRY or k in _carry_keys(dopts)):
+                value, why = _check(s, dopts[k])
+                if why is None and value != s["default"]:
+                    dropped.append(k)
         if dropped:
             lines.append("SETTINGS: not carried from %s (this profile has its own settings): set in Configure: %s"
                          % (dlabel, ", ".join(dropped)))
