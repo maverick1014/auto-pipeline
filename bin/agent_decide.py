@@ -410,8 +410,6 @@ def hook(path, lang, role, seen_path, payload):
     if payload.get("stop_hook_active") in (True, 1, "1", "true", "True") or payload.get("agent_id"):
         return ""
     rows = open_rows(path)
-    if not rows:
-        return ""
     session = payload.get("session_id")
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -419,6 +417,8 @@ def hook(path, lang, role, seen_path, payload):
         reg = agent_ceo_registry.live_ceo()
     except Exception:
         reg = None
+    if not rows and not (role == "main" and reg):      # no open question: only the CEO route check below
+        return ""
     if role != "main":
         if not reg or not session or reg.get("session") != session:
             return ""
@@ -427,7 +427,7 @@ def hook(path, lang, role, seen_path, payload):
     reply = last_reply(payload)
     if not reply:
         return ""
-    found = flags(rows, lang, reply, via_sid) + ceo_route(read_store(path), reply, via_sid)
+    found = (flags(rows, lang, reply, via_sid) if rows else []) + ceo_route(read_store(path), reply, via_sid)
     if not found:
         return ""
     mark = hashlib.sha1(reply.encode("utf-8", "replace")).hexdigest()[:16]

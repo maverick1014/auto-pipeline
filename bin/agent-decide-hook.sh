@@ -16,8 +16,12 @@ IN=$(cat 2>/dev/null) || IN=""
   HCWD=$(printf '%s' "$IN" | sed -n 's/.*"cwd" *: *"\([^"\\]*\)".*/\1/p' | head -n 1)
   roots_read "$HCWD"
   STORE="$PROJECT_GITDIR/agent_ask.txt"
-  grep -q '^Q[0-9]* | open | ' "$STORE" 2>/dev/null || exit 0
   role_read
+  # THE GATE (one place): python starts only for an open question, or for the main manager while a CEO is registered
+  # (its decide section is then checked against the CEO route even with an empty store)
+  if ! grep -q '^Q[0-9]* | open | ' "$STORE" 2>/dev/null; then
+    [ "$role" = main ] && [ -f "$HOME/.auto-pipeline/ceo.json" ] || exit 0
+  fi
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
   AGENT_ASK_ROOT=$PROJECT_ROOT python3 "$PLUGIN_ROOT/bin/agent_decide.py" "$STORE" "$lang" "" hook "$role" "$PROJECT_GITDIR/agent_decide.seen" <<<"$IN"

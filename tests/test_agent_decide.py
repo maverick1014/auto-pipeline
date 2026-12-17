@@ -670,6 +670,19 @@ class TestDecideViaCeoHook(ViaCeoMixin, HookCase):
         self.assertEqual(self.stop(self.reply("1. Allow Bash in settings.json")), "")
 
 
+    def test_an_empty_store_with_a_live_ceo_still_checks_the_window_item(self):
+        self.register_ceo()
+        self.as_repo()
+        rec = {"zh": "建议", "en": "recommended"}[self.lang]
+        text = self.reply("1. X? (%s: ok)" % rec)
+        self.assertBlocked(self.stop(text), "item 1 was not sent to the CEO", "agent-file.sh ask")
+        self.assertEqual(self.stop(text), "")
+
+    def test_an_empty_store_with_no_ceo_passes(self):
+        self.as_repo()
+        self.assertEqual(self.stop(self.reply("1. X? (recommended: ok)")), "")
+
+
 class TestDecideViaCeoHookZh(TestDecideViaCeoHook):
     lang = "zh"
 
