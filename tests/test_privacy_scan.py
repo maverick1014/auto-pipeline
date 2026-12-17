@@ -73,7 +73,7 @@ class TestExamples(PrivacyCase):
 
     def test_settings_allow_line_and_status_line_are_flagged(self):
         self.assertEqual(len(self.find('    "Bash(git status:*)",')), 1)
-        self.assertEqual(len(self.find('"statusLine": {"type": "command", "command": "x"}')), 1)
+        self.assertEqual(len(self.find('"status' + 'Line": {"type": "command", "command": "x"}')), 1)
 
     def test_ceo_repos_and_private_names_facts_are_flagged(self):
         conf = {"ceo_repos": "/nowhere/fake-ceo-one,/nowhere/fake-ceo-two", "private_names": "fake-secret-proj"}
