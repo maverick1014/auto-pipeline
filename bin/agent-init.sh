@@ -450,18 +450,24 @@ PY
 
 # tracked_snap: "<path> <blob hash>" of every tracked file that differs from the index (nothing outside a git repo).
 tracked_snap() {
-  local f
+  local f h
   git -C "$ROOT" ls-files -m 2>/dev/null | while IFS= read -r f; do
-    [ -f "$ROOT/$f" ] && printf '%s %s\n' "$f" "$(git -C "$ROOT" hash-object -- "$ROOT/$f" 2>/dev/null)"
+    [ -f "$ROOT/$f" ] || continue
+    h=$(git -C "$ROOT" hash-object -- "$ROOT/$f" 2>/dev/null) && printf '%s %s\n' "$f" "$h"
   done
 }
 
+# The tracked paths repo_steps may write (agent_*.txt, agent_repo.conf, AGENTS.md, .gitignore, .claude/settings.json).
+# Only these are ever auto-committed; any other modified tracked file at report time (a user edit made during the
+# start window) means no commit, only the line.
+INIT_WRITES="agent_repo.conf .gitignore AGENTS.md .claude/settings.json agent_todo.txt agent_completed.txt agent_ideas.txt agent_worktree.txt"
+
 # tracked_report: after the upgrade steps, a tracked file init changed never stays a silent dirty tree. Args: the
-# snapshot from before, "clean" or "dirty" (the whole tree before). Clean before and on the working branch: commit only
-# the paths init wrote (never push). Any other case, or a failed commit: one line with the exact commit command.
-# Untracked and git-ignored files need no line.
+# snapshot from before, "clean" or "dirty" (the whole tree before). Clean before, on the working branch, no signing
+# prompt possible, and every changed tracked file one of INIT_WRITES: commit only those paths (never push). Any other
+# case, or a failed commit: one line with the exact commit command. Untracked and git-ignored files need no line.
 tracked_report() {
-  local before="$1" state="$2" after f files="" quoted="" cur wb msg
+  local before="$1" state="$2" after f files="" quoted="" cur wb msg q ok=1 sig paths=()
   git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
   after=$(tracked_snap)
   while IFS= read -r f; do
@@ -472,18 +478,21 @@ $before
 $f
 "*) continue;; esac
     f=${f% *}
-    files="${files:+$files }$f"; quoted="${quoted:+$quoted }'$f'"
+    paths+=("$f"); files="${files:+$files }$f"
+    printf -v q '%q' "$f"; quoted="${quoted:+$quoted }$q"
+    case " $INIT_WRITES " in *" $f "*) ;; *) ok=0;; esac
   done <<EOF_AFTER
 $after
 EOF_AFTER
   [ -n "$files" ] || return 0
   msg="auto-pipeline init on upgrade: $files"
-  if [ "$state" = clean ]; then
+  if [ "$state" = clean ] && [ "$ok" = 1 ]; then
     cur=$(git -C "$ROOT" symbolic-ref --short -q HEAD 2>/dev/null) || cur=""
     wb=$(python3 "$PLUGIN_ROOT/bin/agent_conf.py" stored-working-branch "$ROOT" 2>/dev/null </dev/null) || wb=""
-    if [ -n "$cur" ] && [ "$cur" = "$wb" ] \
-       && eval "git -C \"\$ROOT\" add -- $quoted" >/dev/null 2>&1 \
-       && eval "git -C \"\$ROOT\" commit -q -m \"\$msg\" -- $quoted" >/dev/null 2>&1; then
+    sig=$(git -C "$ROOT" config --type=bool --get commit.gpgsign 2>/dev/null) || sig=""
+    if [ -n "$cur" ] && [ "$cur" = "$wb" ] && [ "$sig" != true ] \
+       && GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true git -C "$ROOT" add -- "${paths[@]}" >/dev/null 2>&1 \
+       && GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true git -C "$ROOT" commit -q --no-verify -m "$msg" -- "${paths[@]}" </dev/null >/dev/null 2>&1; then
       echo "auto-pipeline: init on upgrade: committed (not pushed) the tracked files init changed: $files"
       return 0
     fi
