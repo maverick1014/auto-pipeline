@@ -50,11 +50,17 @@ echo "RELOAD: waiting for the next idle point"; exit 0
 """
 
 PS_STUB = r"""#!/usr/bin/env bash
-# BSD ps: -u <uid> together with eww is refused; the CEO registry's own lstart question goes to the real ps
-case "$*" in *lstart=*) exec /bin/ps "$@";; esac
+# BSD ps: -u <uid> together with eww is refused. Answers come from files in $STUB_DIR:
+#   lstart_<pid> (the start time of a live pid; no file = the real ps: a gone pid), env_<pid> (that pid's own
+#   environment row), ps.out (the rows of the full scan `ps eww -x`), ps_fail (the full scan fails)
 for a in "$@"; do
   if [ "$a" = "-u" ]; then echo "ps: illegal option combination: -u with eww" >&2; exit 1; fi
 done
+pid=""; prev=""; for a in "$@"; do [ "$prev" = "-p" ] && pid=$a; prev=$a; done
+case "$*" in
+  *lstart=*) if [ -f "$STUB_DIR/lstart_$pid" ]; then cat "$STUB_DIR/lstart_$pid"; exit 0; fi; exec /bin/ps "$@";;
+  *"-p "*) [ -f "$STUB_DIR/env_$pid" ] && cat "$STUB_DIR/env_$pid"; exit 0;;
+esac
 [ -f "$STUB_DIR/ps_fail" ] && { echo "ps: boom" >&2; exit 1; }
 [ -f "$STUB_DIR/ps.out" ] && cat "$STUB_DIR/ps.out"
 echo "999 /bin/ps eww -x -o pid=,args= CLAUDE_CODE_SESSION_ID=sess-psself ORCA_TERMINAL_HANDLE=term_psself"
@@ -75,7 +81,7 @@ class UpdateCase(unittest.TestCase):
         self.old = os.path.join(cache, "0.1.0")
         os.makedirs(os.path.join(self.old, "bin"))
         for name in ("agent-update.sh", "agent-version.sh", "agent-roots.sh", "agent_update.py", "agent_conf.py", "agent_ceo_registry.py",
-                     "agent_owner_order.py"):
+                     "agent_owner_order.py", "agent_ceo.py"):
             shutil.copy(os.path.join(ROOT, "bin", name), os.path.join(self.old, "bin", name))
         self.write(os.path.join(self.old, "bin", "agent-start.sh"), "")
         self.write(os.path.join(self.old, "bin", "agent-reload.sh"), RELOAD_STUB)
@@ -175,16 +181,28 @@ class TestUpdate(UpdateCase):
 
 class TestUpdateAll(UpdateCase):
 
-    def ps_row(self, sid, handle="", cwd=None, version="0.1.0"):
-        row = "%d claude CLAUDE_CODE_SESSION_ID=%s PWD=%s" % (4000 + len(sid), sid, cwd or self.repo)
-        if handle:
-            row += " ORCA_TERMINAL_HANDLE=" + handle
+    START = "Thu Dec 17 05:59:52 2026"
+
+    def session(self, pid, sid, handle="", cwd=None, version="0.1.0", child=True, live=True, proc_start=None):
+        """A Claude session as Claude Code records it: sessions/<pid>.json, the pid's start time, its own env row,
+        and (child=True) a child process row that carries the plugin version."""
+        os.makedirs(os.path.join(self.cfg, "sessions"), exist_ok=True)
+        with open(os.path.join(self.cfg, "sessions", "%d.json" % pid), "w") as fh:
+            json.dump({"pid": pid, "sessionId": sid, "cwd": cwd or self.repo,
+                       "procStart": proc_start or self.START}, fh)
+        if live:
+            self.write(os.path.join(self.stub, "lstart_%d" % pid), self.START + "\n")
+        row = "%d claude ORCA_TERMINAL_HANDLE=%s" % (pid, handle) if handle else "%d claude" % pid
+        self.write(os.path.join(self.stub, "env_%d" % pid), row + "\n")
+        if child:
+            self.child_row(pid + 1, sid, version)
+
+    def child_row(self, pid, sid, version="0.1.0"):
+        row = "%d bash CLAUDE_CODE_SESSION_ID=%s" % (pid, sid)
         if version:
             row += " CLAUDE_PLUGIN_ROOT=%s/plugins/cache/auto-pipeline/auto-pipeline/%s" % (self.cfg, version)
-        return row
-
-    def ps(self, *rows):
-        self.write(os.path.join(self.stub, "ps.out"), "\n".join(rows) + "\n")
+        with open(os.path.join(self.stub, "ps.out"), "a") as fh:
+            fh.write(row + "\n")
 
     def be_ceo(self, sid):
         sys.path.insert(0, os.path.join(ROOT, "bin"))
@@ -194,47 +212,80 @@ class TestUpdateAll(UpdateCase):
             json.dump({"repo": "x", "session": sid, "pid": os.getpid(), "pid_start": reg.lstart(os.getpid())}, fh)
 
     def test_all_lists_a_live_old_session_outside_orca(self):
-        self.ps(self.ps_row("sess-aaa"))
+        self.session(4001, "sess-aaa")
         r = self.run_update("all")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("session sess-aaa (running 0.1.0): no Orca pane found for it: in that session type /reload-plugins", r.stdout)
 
+    def test_a_live_session_with_no_child_rows_is_found_from_its_file(self):
+        self.session(4003, "sess-quiet", child=False)
+        r = self.run_update("all")
+        self.assertIn("session sess-quiet (version unknown)", r.stdout)
+
     def test_all_reloads_an_orca_session_with_its_own_handle_and_sid(self):
-        self.ps(self.ps_row("sess-bbb", "term_other"))
+        self.session(4005, "sess-bbb", "term_other")
         r = self.run_update("all", orca=True, env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("session sess-bbb (running 0.1.0), Orca term_other: reload queued", r.stdout)
         self.assertIn("handle=term_other sid=sess-bbb", self.log("reload.log"))
 
-    def test_the_ps_call_is_accepted_by_bsd_ps_and_its_own_rows_are_skipped(self):
-        self.ps(self.ps_row("sess-bbb"))
-        r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
-        self.assertNotIn("psself", r.stdout)
-        self.assertNotIn("ps failed", r.stdout)
-        self.assertIn("sess-bbb", r.stdout)
+    def test_an_orphan_row_whose_claude_pid_is_gone_is_ignored(self):
+        self.session(4007, "sess-gone", live=False)          # file and child row remain, the pid is gone
+        self.child_row(4010, "sess-orphan")                  # a daemon row with no file at all
+        r = self.run_update("all")
+        self.assertNotIn("sess-gone", r.stdout)
+        self.assertNotIn("sess-orphan", r.stdout)
+        self.assertIn("no other live session of this repo is on an old version", r.stdout)
 
-    def test_a_failing_ps_prints_its_cause_and_never_says_nothing_left(self):
+    def test_a_reused_pid_is_ignored(self):
+        self.session(4011, "sess-old", proc_start="Wed Dec 16 01:00:00 2026")
+        r = self.run_update("all")
+        self.assertNotIn("sess-old", r.stdout)
+        self.assertIn("no other live session", r.stdout)
+
+    def test_an_unreadable_sessions_file_is_named_and_nothing_left_is_not_said(self):
+        os.makedirs(os.path.join(self.cfg, "sessions"))
+        with open(os.path.join(self.cfg, "sessions", "4020.json"), "w") as fh:
+            fh.write("{not json")
+        r = self.run_update("all")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("4020.json unreadable", r.stdout)
+        self.assertNotIn("no other live session", r.stdout)
+
+    def test_a_failing_ps_scan_counts_versions_as_unknown_and_names_the_cause(self):
+        self.session(4030, "sess-v", child=False)
         self.write(os.path.join(self.stub, "ps_fail"), "x")
         r = self.run_update("all")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("all failed: ps failed: ps: boom", r.stdout)
+        self.assertIn("ps failed: ps: boom", r.stdout)
+        self.assertIn("session sess-v (version unknown)", r.stdout)
         self.assertNotIn("no other live session", r.stdout)
+
+    def test_ps_is_called_the_bsd_way_and_its_own_rows_are_skipped(self):
+        self.session(4040, "sess-bbb")
+        r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
+        self.assertNotIn("psself", r.stdout)
+        self.assertNotIn("illegal option", r.stdout)
+        self.assertIn("sess-bbb", r.stdout)
 
     def test_all_skips_a_live_session_on_the_new_version_and_a_dead_mark(self):
         self.write(os.path.join(self.gitdir, "agent_stale_sess-dead"), "0.1.5\n")
-        self.ps(self.ps_row("sess-new", version="0.2.0"))
+        self.session(4050, "sess-new", version="0.2.0")
         r = self.run_update("all")
         self.assertNotIn("sess-new", r.stdout)
         self.assertNotIn("sess-dead", r.stdout)
         self.assertIn("no other live session of this repo is on an old version", r.stdout)
 
-    def test_all_skips_the_own_handle(self):
-        self.ps(self.ps_row("sess-twin", "term_me"))
-        r = self.run_update("all", orca=True)
+    def test_all_skips_the_own_session_and_the_own_handle(self):
+        self.session(4060, "sess-mine")
+        self.session(4062, "sess-twin", "term_me")
+        r = self.run_update("all", orca=True, env={"CLAUDE_CODE_SESSION_ID": "sess-mine"})
+        self.assertNotIn("session sess-mine", r.stdout)
         self.assertNotIn("sess-twin", r.stdout)
 
     def test_a_manager_sees_only_its_repo_and_the_ceo_sees_the_machine(self):
-        self.ps(self.ps_row("sess-in"), self.ps_row("sess-out", cwd=os.path.join(self.tmp, "elsewhere")))
+        self.session(4070, "sess-in")
+        self.session(4072, "sess-out", cwd=os.path.join(self.tmp, "elsewhere"))
         r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
         self.assertIn("sess-in", r.stdout)
         self.assertNotIn("sess-out", r.stdout)
@@ -243,24 +294,29 @@ class TestUpdateAll(UpdateCase):
         self.assertIn("sess-in", r.stdout)
         self.assertIn("sess-out", r.stdout)
 
-    def test_the_ceo_updates_every_scope_a_manager_only_its_own(self):
-        other = os.path.join(self.tmp, "other-repo")
-        os.makedirs(other)
+    def test_the_ceo_updates_the_scopes_of_its_ceo_repos_only(self):
+        listed = os.path.realpath(os.path.join(self.tmp, "listed-repo"))
+        unlisted = os.path.realpath(os.path.join(self.tmp, "unlisted-repo"))
+        os.makedirs(listed)
+        os.makedirs(unlisted)
+        self.write(os.path.join(self.repo, "agent_repo.conf"), "ceo_repos=%s\n" % listed)
         self.installed([{"scope": "user", "version": "0.1.0"},
                         {"scope": "project", "version": "0.1.0", "projectPath": self.repo},
-                        {"scope": "project", "version": "0.1.0", "projectPath": os.path.realpath(other)}])
-        r = self.run_update()
-        self.assertIn("scope user: 0.1.0 -> 0.2.0", r.stdout)
+                        {"scope": "project", "version": "0.1.0", "projectPath": listed},
+                        {"scope": "project", "version": "0.1.0", "projectPath": unlisted}])
+        r = self.run_update("all")                       # not the CEO: its own repo only
         self.assertIn("scope project %s: 0.1.0 -> 0.2.0" % self.repo, r.stdout)
-        self.assertNotIn("other-repo", r.stdout)
+        self.assertNotIn("listed-repo", r.stdout)
         self.installed([{"scope": "user", "version": "0.1.0"},
-                        {"scope": "project", "version": "0.1.0", "projectPath": os.path.realpath(other)}])
+                        {"scope": "project", "version": "0.1.0", "projectPath": listed},
+                        {"scope": "project", "version": "0.1.0", "projectPath": unlisted}])
         self.be_ceo("sess-me")
         r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
-        self.assertIn("scope project %s: 0.1.0 -> 0.2.0" % os.path.realpath(other), r.stdout)
+        self.assertIn("scope project %s: 0.1.0 -> 0.2.0" % listed, r.stdout)
+        self.assertNotIn("unlisted-repo", r.stdout)
 
     def test_a_role_refusal_comes_before_any_update_or_reload(self):
-        self.ps(self.ps_row("sess-ddd", "term_x"))
+        self.session(4080, "sess-ddd", "term_x")
         r = self.run_update("all", orca=True, env={"AGENT_ROLE": "spawned"})
         self.assertEqual(r.returncode, 1)
         self.assertIn("only the CEO or a main manager", r.stdout)

@@ -6,9 +6,11 @@
 #                           (one line more per scope that changed) or "already newest <v>"; then the reload of this
 #                           session (Orca pane: agent-reload.sh self; else the exact step "type /reload-plugins")
 #   agent-update.sh all     the same for CEO or main manager only (the role is checked first, before anything runs),
-#                           then the other live sessions still on an old version (agent_update.py others): found by ps
-#                           (CLAUDE_CODE_SESSION_ID, ORCA_TERMINAL_HANDLE, the plugin version of its process); the CEO
-#                           sees every session on the machine and updates every scope, a main manager only the sessions
+#                           then the other live sessions still on an old version (agent_update.py others): found from Claude Code's
+#                           own files ($CLAUDE_CONFIG_DIR/sessions/<pid>.json, only while the pid lives and its
+#                           procStart fits), the pane handle from the pid's own environment, the plugin version from
+#                           its child processes (unknown = old); the CEO
+#                           sees every session on the machine and updates the scopes of its ceo_repos, a main manager only the sessions
 #                           under its repo and its worktrees; Orca ones reload through agent-reload.sh, the others are
 #                           named with the step to type
 #
@@ -64,17 +66,17 @@ OLD=$("$SELF_DIR/agent-version.sh" running 2>/dev/null)
 err=$(claude plugin marketplace update "$PLUGIN" 2>&1 </dev/null) \
   || fail "marketplace update failed: $(one_line "$err"). Check the network, then run claude plugin marketplace update $PLUGIN by hand"
 
-# the CEO updates every scope on the machine, anyone else the scopes of this repo
-EVERY=""
-if [ "$ALL" = 1 ] && python3 -I -c '
-import sys
-sys.path.insert(0, sys.argv[1])
-import agent_ceo_registry as r
-d = r.live_ceo()
-sys.exit(0 if d and d.get("session") and d.get("session") == sys.argv[2] else 1)' "$SELF_DIR" "${CLAUDE_CODE_SESSION_ID:-}" 2>/dev/null; then
-  EVERY="--every"
+# the CEO (all) also updates the project scopes of its ceo_repos, not every repo on the machine
+if [ "$ALL" = 1 ]; then
+  while IFS= read -r _l; do
+    case "$_l" in
+      "") ;;
+      "!"*) echo "all: ${_l#!}: only the scopes of this repo were updated" ;;
+      *) FOLDERS+=("$_l") ;;
+    esac
+  done < <(python3 "$SELF_DIR/agent_update.py" ceo-repos "${PROJECT_ROOT:-$PWD}" 2>&1 </dev/null)
 fi
-SCOPES=$(python3 "$SELF_DIR/agent_update.py" pull $EVERY "${FOLDERS[@]}" 2>&1 </dev/null); rc=$?
+SCOPES=$(python3 "$SELF_DIR/agent_update.py" pull "${FOLDERS[@]}" 2>&1 </dev/null); rc=$?
 [ "$rc" = 0 ] || fail "plugin update failed: $(one_line "$SCOPES")"
 
 NEW=$(ver_newest)

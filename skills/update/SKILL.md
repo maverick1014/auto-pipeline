@@ -9,4 +9,4 @@ Run `${CLAUDE_PLUGIN_ROOT}/bin/agent-update.sh` (add `all` when the human typed 
 
 A line that starts with `UPDATE FAILED` names the cause and the fix: tell the human that line, do not work around it by hand. Never hide a failed step.
 
-`all` is for the CEO or a main manager only: it lists the other live sessions of this repo still on the old version, reloads the Orca ones and names the others with the step to type. A task manager or Helper: refuse in one line, run nothing.
+`all` is for the CEO or a main manager only; the script checks the role before it updates or reloads anything. It finds the other live sessions from Claude Code's own session files (a dead pid or a reused pid does not count) and reads each one's running plugin version, an unknown one counts as old. The CEO sees every session on the machine and updates the user scope and the project scopes of its ceo_repos; a main manager sees only the sessions under its repo and worktrees. It reloads the old Orca ones and names the others with the step to type. A session it could not read is named with its cause, never skipped. A task manager or Helper: refuse in one line, run nothing.
