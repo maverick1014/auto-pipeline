@@ -877,6 +877,22 @@ class TestStalledUpdate(unittest.TestCase):
         self.assertIn("3 scopes older than 0.45.0", out[0])
         self.assertEqual(self.h.calls(), [])
 
+    def test_a_crashed_worker_leaves_a_line_the_next_start_prints(self):
+        self.all_on("0.69.0")
+        with mock.patch.object(agent_update, "_run_fetch", side_effect=RuntimeError("boom")):
+            out = self.sync()      # inline worker: the crash happens inside it
+        self.assertEqual(out, ["UPDATE FAILED: update worker crashed: RuntimeError: boom"])
+        self.assertFalse(os.path.exists(self.lock), "the lock is released after a crash")
+        self.assertEqual(self.sync(), ["UPDATE FAILED: update worker crashed: RuntimeError: boom"], "shown until a later run replaces it")
+
+    def test_a_worker_that_cannot_start_is_one_line(self):
+        self.all_on("0.69.0")
+        os.mkdir(os.path.join(self.h.cfg, "plugins", ".auto-pipeline-update.out"))      # the output file cannot be opened
+        out = self.sync(AUTO_PIPELINE_UPDATE_INLINE="0")
+        self.assertEqual(len(out), 1, out)
+        self.assertTrue(out[0].startswith("UPDATE FAILED: could not start the update worker: "), out)
+        self.assertEqual(self.h.calls(), [])
+
     def test_the_clone_version_counts_as_newest(self):
         self.all_on("0.68.12")
         self.h.stamp()

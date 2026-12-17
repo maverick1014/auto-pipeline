@@ -447,8 +447,8 @@ def bg_sync(argv, env=None):
     its result lines in the log, which the next start prints. Another session holding the lock: it ends, that one does the work."""
     try:
         env = dict(os.environ if env is None else env)
-        fetch, at, folders = argv[0] == "1", float(argv[1]), list(argv[2:])
         cdir = claude_dir(env)
+        fetch, at, folders = argv[0] == "1", float(argv[1]), list(argv[2:])
         lock = os.path.join(cdir, "plugins", LOCK_NAME)
         lines = []
         if not _take_lock(lock, lines):
@@ -468,19 +468,22 @@ def bg_sync(argv, env=None):
             _write_log(cdir, lines)
         finally:
             shutil.rmtree(lock, ignore_errors=True)
-    except Exception:
-        pass
+    except Exception as e:
+        try:      # never silent: the next start prints this
+            _write_log(claude_dir(env), ["UPDATE FAILED: update worker crashed: %s: %s" % (e.__class__.__name__, e)])
+        except Exception:
+            pass
     return 0
 
 
 def _spawn_worker(fetch, at, folders, env):
     """Start bg_sync detached (output to plugins/.auto-pipeline-update.out). AUTO_PIPELINE_UPDATE_INLINE=1 (tests only) runs it
-    here and waits."""
+    here and waits. Returns None, or the cause when the worker could not be started."""
     try:
         args = ["1" if fetch else "0", repr(float(at))] + list(folders)
         if env.get("AUTO_PIPELINE_UPDATE_INLINE") == "1":
             bg_sync(args, env)
-            return
+            return None
         cdir = claude_dir(env)
         out = open(os.path.join(cdir, "plugins", OUT_NAME), "a")
         try:
@@ -488,8 +491,9 @@ def _spawn_worker(fetch, at, folders, env):
                              stdout=out, stderr=out, start_new_session=True, close_fds=True, env=dict(env))
         finally:
             out.close()
-    except Exception:
-        pass
+        return None
+    except Exception as e:
+        return "%s: %s" % (e.__class__.__name__, getattr(e, "strerror", None) or e)
 
 
 def sync_scopes(folders, env=None):
@@ -521,13 +525,15 @@ def sync_scopes(folders, env=None):
                 if why:
                     extra.append("update stamp not written: %s" % why)
                 else:
-                    _spawn_worker(due, now if due else at, folders, env)
+                    why = _spawn_worker(due, now if due else at, folders, env)
+                    if why:
+                        extra.append("UPDATE FAILED: could not start the update worker: %s" % why)
         logged = _read_log(cdir)
         if not stale:      # fixed since (by hand or by another session): a failure line of the last run is out of date
             logged = [l for l in logged if not l.startswith("STALE SCOPE:")]
         keep = [l for l in logged if not l.startswith("updated ")]
-        if keep != logged:
-            _write_log(cdir, keep)
+        if keep != logged:      # re-read: a worker may have written a newer log since; drop only its "updated" lines
+            _write_log(cdir, [l for l in _read_log(cdir) if not l.startswith("updated ")])
         return logged + extra
     except Exception:
         return []
