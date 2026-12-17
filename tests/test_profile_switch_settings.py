@@ -100,6 +100,13 @@ class TestProfileSwitch(unittest.TestCase):
         put(os.path.join(self.home, ".claude"), {"full_run_machine": "dot"})
         self.assertEqual(agent_conf.source("full_run_machine", self.env), "profile ~/.claude")
 
+    def test_a_config_dir_outside_the_orca_profiles_reads_nothing_else(self):
+        put(self.old, {"full_run_machine": "m"})
+        put(os.path.join(self.home, ".claude"), {"full_run_machine": "dot"})
+        env = {"HOME": self.home, "CLAUDE_CONFIG_DIR": os.path.join(self.tmp, "plain")}
+        self.assertEqual(agent_conf.source("full_run_machine", env), "default")
+        self.assertEqual(agent_conf.warnings(env), [])
+
     def test_donor_is_never_written(self):
         path = put(self.old, {"full_run_machine": "m"})
         with open(path) as fh:

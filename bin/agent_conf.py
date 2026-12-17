@@ -399,15 +399,14 @@ def _carry_keys(options):
 
 
 def _profile_homes(env):
-    """(label, dir) of the other places a profile switch may have left the settings: Orca profile homes, then ~/.claude."""
+    """(label, dir) of the other places a profile switch may have left the settings: the sibling Orca profile homes
+    (only when this config dir is <...>/claude-profiles/<id>/home), then ~/.claude."""
     cur = os.path.realpath(config_dir(env))
     home = env.get("HOME") or os.path.expanduser("~")
-    roots = []
     parent = os.path.dirname(os.path.dirname(cur))
-    if os.path.basename(parent) == "claude-profiles":
-        roots.append(parent)
-    for sub in ("Library/Application Support/orca/claude-profiles", ".config/orca/claude-profiles"):
-        roots.append(os.path.join(home, sub))
+    if os.path.basename(parent) != "claude-profiles":
+        return []   # not an Orca profile: no profile switch to follow (and a test's temp config dir never reads the real ones)
+    roots = [parent]
     homes, seen = [], set()
     for root in roots:
         try:
