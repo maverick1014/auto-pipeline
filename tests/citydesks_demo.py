@@ -36,8 +36,6 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from scripthelp import real_transcript  # noqa: E402
 
 TEAM = "team-floor"
 CROWD = "crowd-floor"
@@ -187,7 +185,10 @@ def transcript(p, sid, title):
     folder = os.path.join(p["base"], "transcripts")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, sid + ".jsonl")
-    return real_transcript(path, [{"type": "custom-title", "customTitle": title, "sessionId": sid}])
+    # odd transcript: a demo script that runs alone (copied into a throwaway repo, no scripthelp); one title record
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps({"type": "custom-title", "customTitle": title, "sessionId": sid}) + "\n")
+    return path
 
 
 def line(p, ev, sid, folder, aid="", at="", tool="", role="", desc="", sub="", file="", tp="", proj=""):

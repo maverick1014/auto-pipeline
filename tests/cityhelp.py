@@ -795,7 +795,8 @@ class TalkServerCase(unittest.TestCase):
     def named(self, sid, name):
         """A transcript that names session SID."""
         path = os.path.join(self.root, "-work-app", sid + ".jsonl")
-        return real_transcript(path, [], raw_tail=title_line(name, sid))
+        # odd transcript: the title record IS the name under test; a real head carries its own custom-title
+        return real_transcript(path, [], head=False, raw_tail=title_line(name, sid))
 
     def line(self, ev, sid, repo=A_REPO, role="", aid="", at="", tool="", ask="", sub="", desc="", tp="", **more):
         self.now += 1.0

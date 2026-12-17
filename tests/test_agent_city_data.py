@@ -3937,7 +3937,8 @@ class TitleCase(unittest.TestCase):
     def transcript(self, name="s1", lines=(), folder="-work-v4-plus"):
         path = os.path.join(self.root, folder, name + ".jsonl")
         new = not os.path.exists(path)
-        return real_transcript(path, [], mode="w" if new else "a", raw_tail="".join(lines))
+        # odd transcript: the title records ARE the test; a real head carries its own custom-title and agent-name
+        return real_transcript(path, [], head=False, mode="w" if new else "a", raw_tail="".join(lines))
 
     def add(self, path, *lines):
         real_transcript(path, [], mode="a", raw_tail="".join(lines))
@@ -4040,7 +4041,7 @@ class TestTitleReader(TitleCase):
         r = self.reader()
         p = self.transcript(lines=[talk_line("y" * 200), title_line("custom-title", "old")])
         self.assertEqual(r.title(p), "old")
-        real_transcript(p, [], raw_tail=title_line("ai-title", "fresh"))
+        real_transcript(p, [], head=False, raw_tail=title_line("ai-title", "fresh"))   # odd transcript: title records only
         self.assertEqual(r.title(p), "fresh")
 
     def test_first_read_is_only_the_tail(self):
