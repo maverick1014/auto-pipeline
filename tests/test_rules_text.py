@@ -2867,7 +2867,8 @@ class TestUserConfig(unittest.TestCase):
             "extra_machines": "string",   # machine-pool 2026-12-17
             "full_run_machine": "string",   # nightly-on-machine 2026-11-26
             "test_run_never_remote": "string",   # deputy test runs on the connected machine 2026-12-10
-            "ceo_watch_min": "number", "leader_transcript_folder": "string"}   # leader-relay 2026-11-26 (TELL 2d1f9c06)
+            "ceo_watch_min": "number", "leader_transcript_folder": "string",   # leader-relay 2026-11-26 (TELL 2d1f9c06)
+            "private_names": "string"}   # fullrun-fix-1217c: was the retired agent.conf fact
     DEFAULTS = {"runtime": "auto", "language": "en",
                 "main_manager": "opus-5.5:high", "max_usage_percent": 80}
 
