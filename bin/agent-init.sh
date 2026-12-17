@@ -31,6 +31,21 @@
 #                                  set up, but no working-branch step (the start makes the branch itself)
 #   bin/agent-init.sh --here <dir>
 #                                  write inside the git toplevel of <dir>, not the main worktree (the cloud pack uses it)
+#   bin/agent-init.sh --user-settings yes|no|ask [--repo <path>]... [--prod-db create,read,update,delete|none] [<dir>]
+#                                  set up the user settings file (~/.claude/settings.json, or
+#                                  $CLAUDE_CONFIG_DIR/settings.json) once the user said yes (init-user-settings):
+#                                  timestamped backup, then a merge only (every other key kept, no line twice),
+#                                  then a diff of what changed; invalid JSON: exit 1, nothing written. It writes
+#                                  skipDangerousModePermissionPrompt true, permissions.defaultMode auto, the
+#                                  autoMode environment (from the git remotes of the --repo repos), the standard
+#                                  autoMode.allow pipeline lines and the DDL/dump soft_deny lines; on Orca only,
+#                                  when the profile projects dir is a symlink, additionalDirectories and the
+#                                  memory Edit/Write rules. --prod-db (default none) ticks the production DB
+#                                  verbs, used only when the repo has production DB access (agent_repo.conf
+#                                  real_data, else a read-only file in .secrets/). no: writes nothing, prints
+#                                  the block. ask: asks once on a terminal (no terminal = no).
+#   bin/agent-init.sh --user-settings-show [<dir>]
+#                                  show the production DB setting (only when the repo has that access)
 #   bin/agent-init.sh -h           print this block, create nothing, exit 0
 #
 # Creates, only when missing, in the project root: the four agent_*.txt task
@@ -46,14 +61,15 @@
 # and .auto-pipeline/ to .gitignore, creating it when missing. Never
 # overwrites a file already there.
 #
-# Asks nothing about settings and writes no settings file: they live only in
+# Asks nothing about the plugin's Configure settings: they live only in
 # /plugin -> Installed -> auto-pipeline -> Configure. After the setup it prints
 # the lines of an old agent file moved into Configure (agent_conf.py migrate),
 # the lines of plugin scopes of this folder brought up to date (agent_update.py
 # sync), then one line "settings: /plugin -> Installed -> auto-pipeline -> Configure".
 # When the Permission mode setting is bypassPermissions and ~/.claude/settings.json
 # lacks "skipDangerousModePermissionPrompt": true, one line says new panes stop on
-# the bypass warning screen. The file is only read, never written.
+# the bypass warning screen. A plain run only reads that file; --user-settings yes (init-user-settings,
+# asked once on a terminal) is the one way init writes it, backup first.
 #
 # Ends by printing two blocks a human pastes himself, since a plugin cannot
 # reach either place:
@@ -129,6 +145,9 @@ ADD_PERMS=0
 NO_MEASURE=""
 NO_BRANCH=""
 HERE=0
+US_MODE=""
+US_SHOW=0
+US_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --mode|--auto-update)
@@ -138,6 +157,16 @@ while [ $# -gt 0 ]; do
     --no-measure) NO_MEASURE="--no-measure"; shift;;
     --no-branch) NO_BRANCH="--no-branch"; shift;;
     --here) HERE=1; shift;;
+    --user-settings)
+      case "${2:-}" in
+        yes|no|ask) US_MODE="$2";;
+        *) echo "agent-init.sh: --user-settings must be yes, no or ask, got: ${2:-}" >&2; exit 2;;
+      esac
+      shift 2;;
+    --user-settings-show) US_SHOW=1; shift;;
+    --repo|--prod-db|--machines)
+      [ $# -ge 2 ] || { echo "agent-init.sh: $1 needs a value" >&2; exit 2; }
+      US_ARGS+=("$1" "$2"); shift 2;;
     --scope)
       case "${2:-}" in
         all|selected) SCOPE="$2";;
@@ -170,6 +199,24 @@ fi
 
 roots_read "$TARGET"
 ROOT="$PROJECT_ROOT"
+
+# init-user-settings: the user-level settings file, only after a yes (logic in agent_user_settings.py)
+user_settings() {
+  local mode="$1"; shift
+  local kind
+  kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
+  [ -n "$kind" ] || kind=plain
+  python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" apply --mode "$mode" --runtime "$kind" "$@"
+}
+if [ "$US_SHOW" = 1 ]; then
+  python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" prod-db --repo "$ROOT"
+  exit $?
+fi
+if [ -n "$US_MODE" ]; then
+  case " ${US_ARGS[*]:-} " in *" --repo "*) ;; *) US_ARGS+=(--repo "$ROOT");; esac
+  user_settings "$US_MODE" "${US_ARGS[@]}"
+  exit $?
+fi
 # --here: write inside the given tree (its git toplevel), never the main worktree
 if [ "$HERE" = 1 ] && [ -n "$TARGET" ]; then
   ROOT=$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null || true)
@@ -366,6 +413,12 @@ BLOCK
 echo "Those permission rules go into .claude/settings.json in this project."
 echo "A plugin cannot add permission rules by itself: either paste the block, or run $PLUGIN_ROOT/bin/agent-init.sh --add-permissions and it merges them for you."
 ask_add_permissions
+# one question on a terminal; no terminal = no (prints the block, writes nothing)
+if [ -t 0 ]; then
+  user_settings ask --repo "$ROOT" ${US_ARGS[@]+"${US_ARGS[@]}"} || true
+else
+  echo "User settings (skipDangerousModePermissionPrompt, defaultMode auto, autoMode lines): not written. Run $PLUGIN_ROOT/bin/agent-init.sh --user-settings yes to merge them (backup first), or --user-settings no to see the block."
+fi
 if [ -n "$NO_BRANCH" ]; then wb_cmd=stored-working-branch; else wb_cmd=working-branch; fi
 wb_allow=$(python3 "$PLUGIN_ROOT/bin/agent_conf.py" "$wb_cmd" "$ROOT" 2>/dev/null </dev/null) || wb_allow=""
 [ -n "$wb_allow" ] || wb_allow="<your working branch>"
