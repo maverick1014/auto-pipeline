@@ -92,6 +92,15 @@ def watch_of(path, now):
     return "alive" if wf.live(status, wf.parse_time(now)) else "dead"
 
 
+def unheard_of(gitdir):
+    """watch-lost-wake: how many wake lines no watch heard (a follower logged them; the next session watch prints them)."""
+    try:
+        with open(os.path.join(gitdir, "agent_watch_unheard.txt"), encoding="utf-8", errors="replace") as fh:
+            return len([l for l in fh.read().splitlines() if l.strip()])
+    except OSError:
+        return 0
+
+
 def full_run_of(gitdir):
     try:
         with open(os.path.join(gitdir, "agent_nightly.json"), encoding="utf-8") as fh:
@@ -121,7 +130,7 @@ def board_row(name, path, now, lang):
              sorted(board.rows, key=lambda r: r[0])]
     asked = agent_questions.Collector(path, path, path, now, lang).collect(False)
     return {"repo": name, "path": path, "status": "ok", "manager": manager_of(gitdir), "watch": watch_of(path, now),
-            "full_run": full_run_of(gitdir), "open": len(tasks), "tasks": tasks, "questions": asked["count"]}
+            "full_run": full_run_of(gitdir), "unheard": unheard_of(gitdir), "open": len(tasks), "tasks": tasks, "questions": asked["count"]}
 
 
 def board_data(root, now, lang):
@@ -153,7 +162,9 @@ def board_text(data):
             out.append("%s | %s" % (r["repo"], r["status"]))
             continue
         out.append("%s | manager %s | watch %s | full run %s | open %d | questions %d"
-                   % (r["repo"], r["manager"], r["watch"], r["full_run"], r["open"], r["questions"]))
+                   % (r["repo"], r["manager"], r["watch"], r["full_run"], r["open"], r["questions"])
+                   + (" | unheard %d (a wake no watch heard: tell the manager to restart its watch)" % r["unheard"]
+                      if r.get("unheard") else ""))
         for t in r["tasks"]:
             out.append("  %s: %s" % (t["task"], t["status"]))
     return "\n".join(out) + "\n"

@@ -41,6 +41,15 @@ def sa(total, ts=STATE_TS):
     return assistant(total, ts=ts, tools=[("Bash", {"command": "/p/bin/agent-file.sh state add \"progress\""})])
 
 
+# the first records of a real transcript: metadata without a timestamp (keys only, no content)
+REAL_HEAD = [
+    {"type": "custom-title", "customTitle": "t", "sessionId": SID},
+    {"type": "agent-name", "agentName": "n", "sessionId": SID},
+    {"type": "mode", "mode": "auto", "sessionId": SID},
+    {"type": "session-owner", "accountUuid": "a", "organizationUuid": "o", "sessionId": SID},
+    {"type": "file-history-snapshot", "messageId": "m", "snapshot": {"trackedFileBackups": {}}, "isSnapshotUpdate": False},
+]
+
 QUIET_YES = "#!/usr/bin/env bash\nexit 0\n"
 QUIET_NO = "#!/usr/bin/env bash\necho 'typed 10:00'\nexit 1\n"
 
@@ -63,7 +72,7 @@ class ContextCase(ScriptCase):
 
     def transcript(self, *recs):
         with open(self.tp, "w") as fh:
-            for r in recs:
+            for r in REAL_HEAD + list(recs):
                 fh.write(json.dumps(r) + "\n")
 
     def write_state(self, line="progress | 2026-12-17 10:00"):

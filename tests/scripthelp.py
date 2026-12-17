@@ -82,6 +82,7 @@ COPY_BIN = [
     "agent-city.html",
     "agent-close-case.sh",
     "agent-context.sh", "agent_context.py", "agent-reload.sh",   # context-auto-clear: the Stop hook, its decision, the self-typing waiter
+    "agent-idle-close.sh", "agent-manager-open.sh", "agent_manager_open.py",   # manager-on-demand: the idle close and the reopen
     "agent_board.py",
     "agent_questions.py",
     "agent_decide.py", "agent-decide-hook.sh",   # decide-list: ask, decide, answer, drop and the Stop hook check
@@ -126,6 +127,7 @@ COPY_BIN = [
     "agent-owner-order.sh",  # owner-relay: verify / line of a relayed owner order
     "agent-ceo.sh", "agent_ceo_registry.py",  # relay-verify C1: the optional CEO registry
     "agent_owner_order.py",  # owner-relay: its logic (requirements/owner-relay.md)
+    "agent_retention.py",  # transcript-retention: the cleanupPeriodDays reader (the refusal line of a verify)
     "agent_model.py",        # model-floor: the header check, the hook, the MODEL OK record
     "agent_share.py",        # agent-files: where the task files live, the commits, the merge drivers, who may work a task
 ]

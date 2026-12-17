@@ -1,10 +1,15 @@
-"""The one reader of the 26 auto-pipeline settings.
+"""The one reader of the 27 auto-pipeline settings.
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
 pluginConfigs["auto-pipeline@auto-pipeline"].options.<key>. Order of a read: that file,
 then the hook env CLAUDE_PLUGIN_OPTION_<KEY>, then the default in SETTINGS. A stored
 value that fails its check gives the default and one warning line (warnings()).
+
+A profile switch (Orca) leaves Configure empty: when this profile holds no setting, the newest sibling Orca profile
+(then ~/.claude) that holds some is read as a fallback, read only: known non-secret keys only, never the NO_CARRY
+ones. Order then: Configure, env (a declared default in the env never beats a donor value), donor, default.
+The source reads "profile <id8>"; warnings() names what was carried, not carried or dropped.
 
 CLI: agent_conf.py get <key> [<key> ...] | show | migrate <project root> | cli-model <spec>
      | you <role_key> <pid>
@@ -93,6 +98,8 @@ SETTINGS = [
     _s("context_clear_at", "Context: Clear or compact at (tokens)", "number", 150000,
        "A manager or CEO session saves its state, then clears or compacts itself at this many tokens of context, or when its task closes. 0 = off. Whole number, 0 to 1000000.",
        min=0, max=1000000),
+    _s("manager_idle_close", "Context: Close an idle main manager", "boolean", True,
+       "With a live CEO and this repo in its ceo_repos: an idle main manager (nothing open, state saved, no human typing) closes itself; the CEO reopens it on demand. No CEO: nothing changes."),
     _s("city_port", "City: City port", "number", 4777,
        "Port the agent city listens on, on 127.0.0.1 only. Whole number, 1024 to 65535.",
        min=1024, max=65535),
@@ -125,7 +132,7 @@ CONSTANTS = {
     "statusline_refresh_sec": 60, "city_governor_wait_sec": 60, "estimate_target_pct": 50,
     "gate_big_diff_commits": 100, "estimate_bias_min": 5, "estimate_big_min": 120,
     "estimate_suspect_work_min": 480, "estimate_shared_rows": 3, "estimate_shared_work_min": 60,
-    "estimate_shared_gap_min": 3, "state_keep_hours": 24, "watch_idle_cap_hours": 24,
+    "estimate_shared_gap_min": 3, "state_keep_hours": 24, "watch_idle_cap_hours": 24, "watch_unheard_min": 5,
     "state_warn_lines": 300, "state_header_lines": 40, "state_trim_auto": "on",
     "compact_clear_at": 2, "compact_clear_check_sec": 30, "cleanup_days": 14,
     "docs_keep": "", "owner_order_hours": 24, "owner_order_min_chars": 20,
@@ -380,6 +387,78 @@ def _read_options(env):
     return (options, None) if isinstance(options, dict) else ({}, None)
 
 
+SECRET_KEY_RE = re.compile(r"secret|token|passw|credential|api_?key|private", re.I)
+
+
+def _read_options_at(path):
+    """The auto-pipeline options of one settings.json, read only; {} on any problem."""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            options = json.load(fh)["pluginConfigs"][PLUGIN_ID]["options"]
+    except Exception:
+        return {}
+    return options if isinstance(options, dict) else {}
+
+
+# Settings that turn on an approval or loosen a guard: never carried, the owner sets them in this profile.
+NO_CARRY = ("leader_transcript_folder", "todo_before_agent")
+
+
+def _carry_keys(options):
+    """The personal setting keys of OPTIONS that may be carried: known settings only, never a secret-like name,
+    never an approval or guard-loosening one (NO_CARRY)."""
+    return [k for k in options if k in BY_KEY and k not in NO_CARRY and not SECRET_KEY_RE.search(k)]
+
+
+def _profile_homes(env):
+    """(label, dir) of the other places a profile switch may have left the settings: the sibling Orca profile homes
+    (only when this config dir is <...>/claude-profiles/<id>/home), then ~/.claude."""
+    cur = os.path.realpath(config_dir(env))
+    home = env.get("HOME") or os.path.expanduser("~")
+    parent = os.path.dirname(os.path.dirname(cur))
+    if os.path.basename(parent) != "claude-profiles":
+        return []   # not an Orca profile: no profile switch to follow (and a test's temp config dir never reads the real ones)
+    roots = [parent]
+    homes, seen = [], set()
+    for root in roots:
+        try:
+            names = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for n in names:
+            d = os.path.join(root, n, "home")
+            if os.path.realpath(d) not in seen:
+                seen.add(os.path.realpath(d))
+                homes.append((n[:8], d))
+    homes.append(("~/.claude", os.path.join(home, ".claude")))
+    return [(label, d) for label, d in homes if os.path.realpath(d) != cur]
+
+
+def _donor(env):
+    """(label, options) of the newest other profile that holds personal settings, when this profile holds none.
+    Read only, never written. ("", {}) when this profile has settings of its own or no other has any."""
+    if any(k in BY_KEY for k in _read_options(env)[0]):
+        return "", {}
+    return _newest_other(env)
+
+
+def _newest_other(env):
+    """(label, options) of the newest other profile that holds a carry-able setting, whatever this profile holds."""
+    best = ("", {}, -1.0)
+    for label, d in _profile_homes(env):
+        path = os.path.join(d, "settings.json")
+        options = _read_options_at(path)
+        if not any(k in BY_KEY for k in options):
+            continue
+        try:
+            mt = os.path.getmtime(path)
+        except OSError:
+            continue
+        if mt > best[2]:
+            best = (label, options, mt)
+    return best[0], best[1]
+
+
 def _resolve(key, env):
     """(value, source) for KEY. KeyError for an unknown key."""
     env = os.environ if env is None else env
@@ -393,11 +472,20 @@ def _resolve(key, env):
         value, why = _check(setting, options[key])
         if why is None:
             return value, "Configure"
+    label, donor = _donor(env)
+    from_donor = None
+    if key in _carry_keys(donor):
+        value, why = _check(setting, donor[key])
+        if why is None:
+            from_donor = (value, "profile " + label)
+    # The hook env may export a declared default for a key never set here; that must not beat a real donor value.
     raw = env.get("CLAUDE_PLUGIN_OPTION_" + key.upper())
     if raw:
         value, why = _check(setting, raw)
-        if why is None:
+        if why is None and not (from_donor and value == setting["default"]):
             return value, "env"
+    if from_donor:
+        return from_donor
     return setting["default"], "default"
 
 
@@ -422,6 +510,22 @@ def warnings(env=None):
     env = os.environ if env is None else env
     options, problem = _read_options(env)
     lines = [problem] if problem else []
+    label, donor = _donor(env)
+    carried = [s["key"] for s in SETTINGS if s["key"] in _carry_keys(donor) and _check(s, donor[s["key"]])[1] is None]
+    if carried:
+        lines.append("SETTINGS: personal settings carried from %s (set them in /plugin Configure to keep them here): %s"
+                     % (label, ", ".join(carried)))
+    if donor:
+        held = [k for k in NO_CARRY if k in donor]
+        if held:
+            lines.append("SETTINGS: not carried from %s: set in Configure: %s" % (label, ", ".join(held)))
+    elif any(k in BY_KEY for k in options):
+        dlabel, dopts = _newest_other(env)
+        dropped = [s["key"] for s in SETTINGS if s["key"] in dopts and s["key"] not in options
+                   and (s["key"] in NO_CARRY or s["key"] in _carry_keys(dopts))]
+        if dropped:
+            lines.append("SETTINGS: not carried from %s (this profile has its own settings): set in Configure: %s"
+                         % (dlabel, ", ".join(dropped)))
     for setting in SETTINGS:
         if setting["key"] in options:
             _, why = _check(setting, options[setting["key"]])

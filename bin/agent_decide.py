@@ -563,7 +563,7 @@ def main(argv):
                 print(fwd_line(ceo, res.split()[0], args[0], args[1], why, lettered(opts)))
                 mark_via(store, {int(res.split()[0])}, ceo.get("session"))
         elif cmd == "youdo":
-            print("\n".join([DO_HEAD[lang]] + (["%d. %s" % (i + 1, clean("youdo", a)) for i, a in enumerate(args)] or [NONE[lang]])))
+            print("\n".join([DO_HEAD[lang]] + (["**A%d.** %s" % (i + 1, clean("youdo", a)) for i, a in enumerate(args)] or [NONE[lang]])))
         elif cmd == "decide" and not args:
             print(render(store, lang))
         elif cmd == "answer" and len(args) in (2, 3) and (len(args) == 2 or args[2] == "--via-ceo"):

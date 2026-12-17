@@ -28,7 +28,9 @@ QUOTE = "keep it, this features is needed ya"
 LONG = ("Some other notes here. keep it, this features is needed ya. because it can make "
         "the cross communication more reliable")
 LONG_SNIPPET = "…e other notes here. keep it, this features is needed ya. because it can make the…"
-NOT_FOUND = "OWNER ORDER not verified: not found (paraphrased, or typed on another machine?)"
+RETENTION = ("Claude Code deletes chat transcripts idle more than 30 days (cleanupPeriodDays 30), "
+             "so older owner words cannot be verified: ask the owner again")
+NOT_FOUND = "OWNER ORDER not verified: not found (paraphrased, or typed on another machine?); " + RETENTION
 # approval-design (requirements/check-blocks.md section 53 A4): a short quote needs the question it answered
 SHORT_NO_QUESTION = ('OWNER ORDER not verified: quote too short (%d < %d): '
                      'a short answer needs --question "<the question it answered>"')
@@ -405,7 +407,7 @@ class TestWhere(OwnerOrderCase):
     def test_a4_no_project_folder(self):
         r = self.verify()
         line = self.assertReason(r, "no transcript for %s on this machine (looked in: " % self.sender)
-        self.assertTrue(line.endswith(")"), line)
+        self.assertIn("(cleanupPeriodDays 30)", line)      # transcript-retention: the line names the retention
 
     def test_h26_subagent_files_are_not_read(self):
         self.write([owner("an earlier prompt here", ago(40))])
@@ -792,7 +794,7 @@ class TestLine(OwnerOrderCase):
         r = self.line()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertEqual(self.out_lines(r),
-                         ["OWNER ORDER not found: not found (paraphrased, or typed on another machine?)"])
+                         ["OWNER ORDER not found: not found (paraphrased, or typed on another machine?); " + RETENTION])
 
     def test_e5_too_short(self):
         r = self.line("rules yes")
@@ -2345,3 +2347,41 @@ class TestOwnerYesFriction(OwnerOrderCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ================================================================== youdo-prefix (owner 2026-12-17)
+
+class TestActionAnswerIsNoDecideAnswer(OwnerOrderCase):
+    """The you-need-to-do items are A1, A2 ...; the decide items 1, 2 ... "A1 done" answers the action, never decide item 1,
+    and never counts as a yes to question 1. "1. ok" still answers decide item 1."""
+
+    Q1 = "1. Rename the report column? A. yes B. no"
+    MSG = ("## You need to do\n**A1.** Click Yes in the window.\n**A2.** Paste the token.\n\n"
+           "## To decide\n" + Q1 + "\n2. Publish the export fix? A. yes B. wait")
+    MSG_ZH = ("## 需要你做\n**A1.** 点击窗口里的 Yes。\n**A2.** 粘贴令牌。\n\n"
+              "## 要你决定\n1. 重命名报表列？ A. 同意 B. 不做\n2. 发布导出修复？ A. 同意 B. 等")
+
+    def run_it(self, msg, prompt, *extra):
+        self.write([assistant(msg, ago(6)), owner(prompt, ago(5))])
+        return self.verify(prompt, "--with-id", "1", *extra)
+
+    def test_a1_done_is_no_answer_to_item_one(self):
+        for msg, q in ((self.MSG, self.Q1), (self.MSG_ZH, "1. 重命名报表列？ A. 同意 B. 不做")):
+            for prompt in ("A1 done", "A1 ok", "a1 done", "A1. done"):
+                r = self.run_it(msg, prompt, "--question", q)
+                self.assertReason(r, "you-need-to-do")
+                r = self.run_it(msg, prompt)
+                self.assertEqual(r.returncode, 1, prompt)
+
+    def test_a_plain_one_still_answers_item_one(self):
+        for msg in (self.MSG, self.MSG_ZH):
+            self.write([assistant(msg, ago(6)), owner("1. ok", ago(5))])
+            r = self.verify("1. ok", "--with-id", "1")
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("item: 1", self.out_lines(r))
+
+    def test_the_action_items_are_no_decide_items(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))
+        import agent_owner_order as oo
+        for msg in (self.MSG, self.MSG_ZH):
+            self.assertEqual([n for n, _ in oo.message_layout(msg)[1]], [1, 2])

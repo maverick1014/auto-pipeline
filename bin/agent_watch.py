@@ -618,6 +618,7 @@ class Task:
         self.last = None            # last wake line seen (R13)
         self.lost = set()           # pane handles already reported LOST (R3)
         self.no_tm_lost = False     # "no task manager pane" already reported LOST for this loss
+        self.pending = None         # watch-lost-wake: {"line", "at", "reminded"}: a wake line this watch delivered
         self.no_tm_cleared = False  # this process saw the task watched again after its saved loss
         self.prev_ok, self.prev_screen, self.prev_fp = False, "", None
         self.same = self.idle = self.fails = 0
@@ -682,7 +683,7 @@ class Engine:
                 "changed": t.changed or old.get("changed") or "", "stall": stall, "prompt": t.prompt_since,
                 "stall_file": list(t.stall_fp) if t.stall_fp else None,
                 "lines": t.prev_fp[1] if t.prev_fp else old.get("lines"),
-                "lost": sorted(t.lost), "no_tm_lost": t.no_tm_lost,
+                "lost": sorted(t.lost), "no_tm_lost": t.no_tm_lost, "pending": t.pending,
             }
         data = {"pid": os.getpid(), "started": self.started, "sweep": self.sweep_time,
                 "interval_min": self.interval_min, "tasks": tasks, "orphans": self.orphans,
@@ -948,6 +949,7 @@ class Engine:
         saved = self.saved.get(t.name) or {}
         o = self.observe(t)
         sig = saved.get("signals")
+        t.pending = saved["pending"] if isinstance(saved.get("pending"), dict) else None
         if o.kind == "exited" or (o.kind == "ok" and o.exited):
             if t.pane not in t.lost:
                 t.urgent = True
@@ -1105,6 +1107,8 @@ class Engine:
             more = len(asked) - 1
             fired[asked[0]] += " (+%d more question%s: read agent_state.txt)" % (more, "" if more == 1 else "s")
             fired = [l for i, l in enumerate(fired) if i not in asked[1:]]
+        if not self.follow:
+            self.track_delivered(t, o, fired, events)
         for i, line in enumerate(fired):
             ev = list(o.lines[-15:])
             if note and i == len(fired) - 1:
@@ -1136,6 +1140,45 @@ class Engine:
         if t.same > 0:
             return "same %d" % t.same
         return "ok"
+
+    def track_delivered(self, t, o, fired, events):
+        """watch-lost-wake: a wake line this watch prints is delivered: a restarted watch never fires it again. It is
+        reminded ONCE after watch_unheard_min minutes, and only for a line that still needs the manager: QUESTION:,
+        MOCK READY (until ANSWER:, ACK or TELL) and DONE FAIL (until a TELL or a fix). A DONE PASS counts as handled
+        when its todo line is at stage e2e or merge, a CHECK line of the task is filed, or the todo line is gone
+        (a review, gate and merge write no TELL). CLOSE CASE and DESIGN lines never remind. A new wake line starts a
+        new record. The follower never calls this."""
+        if fired and WAKE.match(o.last or ""):
+            t.pending = {"line": o.last, "at": time.time(), "reminded": False}
+            return
+        p = t.pending
+        if not p:
+            return
+        line = str(p.get("line"))
+        if o.w <= 0 or (o.last or "")[:LAST_CUT] != line[:LAST_CUT]:
+            t.pending = None
+        elif not p.get("reminded") and time.time() - float(p.get("at") or 0) >= unheard_s():
+            kind = re.sub(r"^\[[^\]]*\] ", "", line)
+            if not (OPEN_WAKE.match(line) or kind.startswith("DONE FAIL")
+                    or (kind.startswith("DONE PASS") and not self.pass_handled(t.name))):
+                return
+            p["reminded"] = True
+            mins = max(1, int((time.time() - float(p.get("at") or 0)) / 60))
+            events.append(("WATCH REMIND %s: still unhandled after %d min: %s" % (t.name, mins, line), None))
+
+    def pass_handled(self, name):
+        """A DONE PASS the manager is working on: the todo line is gone, at stage e2e or merge, or a CHECK line is filed."""
+        found = False
+        for line in read_lines(self.ctx.file("agent_todo.txt")):
+            parts = line.split(" | ")
+            if parts[0].strip() == name:
+                found = True
+                if any(re.match(r"stage (e2e|merge)\b", f.strip()) for f in parts[1:]):
+                    return True
+        if not found:
+            return True
+        head = "CHECK %s " % name
+        return any(l.lstrip().startswith(head) for l in read_lines(self.ctx.file("agent_state.txt")))
 
     def shells_lapsed(self, t, o, now, screen):
         """The shells on screen stop excusing an idle prompt when the state file has been quiet for more than
@@ -1331,8 +1374,18 @@ class Engine:
     # ---- main loop
 
     def run(self):
-        if not self.follow:
+        if self.follow:
+            why = version_ends()
+            pid = self.load_status().get("pid")
+            if not why and isinstance(pid, int) and pid != os.getpid() and str(pid) != os.environ.get(
+                    "AGENT_WATCH_PARENT", "") and pid_alive(pid) and is_all_watch(pid):
+                why = "a watch runs (pid %d): a follower never takes its place" % pid   # watch-lost-wake
+            if why:
+                out("%s watch follower ends: %s" % (hhmm(), why))
+                return 0
+        else:
             self.replace_older()
+            self.print_unheard()
         status = self.load_status()
         self.saved = {k: v for k, v in (status.get("tasks") or {}).items() if isinstance(v, dict)}
         if isinstance(status.get("slots"), list):
@@ -1357,8 +1410,11 @@ class Engine:
                 why = self.follow_ends()
                 if why:
                     out("%s watch follower ends: %s" % (hhmm(), why))
+                    self.note_unheard([], final=True)
                     return 0
             events = self.one_sweep()
+            if self.follow:
+                self.note_unheard(events)
             self.housekeep_round()
             if events and not self.follow:
                 self.start_follower()
@@ -1375,6 +1431,8 @@ class Engine:
             idle_n = 0
             if n >= self.max:
                 out("WATCH MAX all")
+                if self.follow:
+                    self.note_unheard([], final=True)
                 return 0
 
     def idle_cap(self):
@@ -1422,6 +1480,9 @@ class Engine:
     def follow_ends(self):
         """Why this follower must end now, or "": a newer watch took the status file (its pid is neither ours nor
         the parent's that started us), or the main manager's lock names no live pid."""
+        gone = version_ends()
+        if gone:
+            return gone
         pid = self.load_status().get("pid")
         parent = os.environ.get("AGENT_WATCH_PARENT", "")
         if isinstance(pid, int) and pid != os.getpid() and str(pid) != parent:
@@ -1430,6 +1491,46 @@ class Engine:
         if not lock or not lock[0].isdigit() or not pid_alive(int(lock[0])):
             return "the main manager is gone"
         return ""
+
+    # ---- watch-lost-wake: an event that reached no live listener is itself an event
+
+    def unheard_path(self):
+        return os.path.join(self.ctx.gitdir, "agent_watch_unheard.txt")
+
+    def note_unheard(self, events, final=False):
+        """Follower: what it logs wakes nobody. A wake line still unheard after N min (or when the follower ends) goes
+        to <git dir>/agent_watch_unheard.txt: the next session watch prints it at once, and the CEO board counts it."""
+        try:
+            held = getattr(self, "held", None)
+            if held is None:
+                held = self.held = []
+            now = time.time()
+            for line, _ev in events:
+                held.append((now, line))
+            due = [h for h in held if final or now - h[0] >= unheard_s()]
+            if not due:
+                return
+            self.held = [h for h in held if h not in due]
+            os.makedirs(self.ctx.gitdir, exist_ok=True)
+            with open(self.unheard_path(), "a", encoding="utf-8") as fh:
+                for at, line in due:
+                    fh.write("%s | %s\n" % (datetime.datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M"), line))
+        except Exception:
+            return
+
+    def print_unheard(self):
+        """Session watch start: the lines no watch heard, once, then the file is gone."""
+        try:
+            path = self.unheard_path()
+            lines = [l for l in read_lines(path) if l.strip()]
+            if not lines:
+                return
+            os.remove(path)
+            out("UNHEARD %d: no watch was listening when these came (the follower only logged them):" % len(lines))
+            for l in lines:
+                out("  " + l)
+        except Exception:
+            return
 
     def start_follower(self):
         """The watch of the main manager (no AGENT_ROLE, a live main-manager lock) leaves one detached
@@ -1453,7 +1554,9 @@ class Engine:
                              stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=self.ctx.cwd,
                              start_new_session=True)
             log.close()
-            out("%s watch: a follower keeps the board moving (log: %s)" % (hhmm(), log.name))
+            out("%s watch: a follower keeps the board moving (log: %s); it wakes nobody, it never replaces this watch"
+                % (hhmm(), log.name))
+            out("NEXT: handle the signal, then start `agent-watch.sh --all` in the background again at once")
         except Exception:
             return
 
@@ -1496,9 +1599,68 @@ class Engine:
         """R9: a newer --all replaced this one (it wrote its pid into the status file first)."""
         pid = self.load_status().get("pid")
         if isinstance(pid, int) and pid != os.getpid() and pid_alive(pid) and is_all_watch(pid):
+            if not self.follow and is_follower(pid):
+                # watch-lost-wake: a detached follower wakes nobody, it never replaces a session watch
+                out("%s watch: a stop from follower pid %d is ignored; this watch keeps running" % (hhmm(), pid))
+                st = self.load_status()
+                st["pid"] = os.getpid()
+                self.dump_status(st)
+                return
             out("WATCH REPLACED all: a newer watch runs (pid %d); do not restart" % pid)
             os._exit(0)
         os._exit(143)
+
+
+def unheard_s():
+    """N of watch-lost-wake in seconds: watch_unheard_min (5) minutes; AGENT_WATCH_UNHEARD_S wins (tests)."""
+    try:
+        return float(os.environ["AGENT_WATCH_UNHEARD_S"])
+    except (KeyError, ValueError):
+        pass
+    try:
+        import agent_conf
+        return float(agent_conf.CONSTANTS["watch_unheard_min"]) * 60
+    except Exception:
+        return 300.0
+
+
+def watch_args(pid):
+    try:
+        return subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True,
+                              timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def is_follower(pid):
+    """A detached `agent_watch.py --all --follow`: it logs, it wakes nobody."""
+    return is_all_watch(pid) and "--follow" in watch_args(pid)
+
+
+def version_key(text):
+    return tuple(int(x) for x in text.split("."))
+
+
+def version_ends():
+    """watch-lost-wake: "" or why a follower of an older plugin version ends. It compares itself with the installed
+    path in <plugins>/installed_plugins.json (auto-pipeline@auto-pipeline), never with the folders of the cache: an
+    orphan newer folder ends nobody. Unreadable file or no entry: it does not end."""
+    try:
+        own = os.path.dirname(HERE)
+        plugins = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(own))))
+        with open(os.path.join(plugins, "installed_plugins.json"), encoding="utf-8") as fh:
+            entries = json.load(fh)["plugins"]["auto-pipeline@auto-pipeline"]
+        paths = [e["installPath"] for e in entries if isinstance(e, dict) and e.get("installPath")]
+        vers = [e["version"] for e in entries if isinstance(e, dict) and e.get("installPath") and e.get("version")]
+        if not paths or any(os.path.normpath(p) == os.path.normpath(own) for p in paths):
+            return ""
+        mine = os.path.basename(own)
+        newest = max(vers, key=version_key)
+        if version_key(newest) > version_key(mine):
+            return "plugin updated: this follower is %s, installed %s" % (mine, newest)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return ""
 
 
 def is_all_watch(pid):

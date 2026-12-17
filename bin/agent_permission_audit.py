@@ -3,7 +3,8 @@
 
 Read only. Scans the Claude Code transcripts (CLAUDE_CONFIG_DIR/projects, default
 ~/.claude/projects, plus the Orca profile dirs <orca>/claude-profiles/*/home/projects)
-for denied tool calls of the last N days (default 21), groups them by reason, tool
+for denied tool calls of the last N days (default min(21, cleanupPeriodDays of the effective settings), see
+agent_retention.py; Claude Code deletes older transcripts), groups them by reason, tool
 and repo, and prints a table with one fix hint per group. Writes nothing.
 
 Record shapes (found in real transcripts, 2026-12):
@@ -32,6 +33,8 @@ import json
 import os
 import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 DEFAULT_DAYS = 21
 CMD_MAX = 60
@@ -138,7 +141,7 @@ def roots():
     return out
 
 
-def transcript_files(root_list, cutoff_epoch):
+def transcript_files(root_list, cutoff_epoch, oldest=None):
     """Yield each .jsonl once (by realpath), following symlinks, newer than the cutoff."""
     seen_files, seen_dirs = set(), set()
     real_roots = [os.path.realpath(r) for r in root_list]
@@ -161,9 +164,12 @@ def transcript_files(root_list, cutoff_epoch):
                     continue
                 seen_files.add(path)
                 try:
-                    if os.stat(path).st_mtime < cutoff_epoch:
-                        continue
+                    mtime = os.stat(path).st_mtime
                 except OSError:
+                    continue
+                if oldest is not None and (oldest[0] is None or mtime < oldest[0]):
+                    oldest[0] = mtime
+                if mtime < cutoff_epoch:
                     continue
                 yield path
 
@@ -316,13 +322,36 @@ def audit(days=DEFAULT_DAYS, root_list=None):
     cutoff = now - datetime.timedelta(days=days)
     groups = {}
     nfiles = 0
-    for path in transcript_files(root_list if root_list is not None else roots(), cutoff.timestamp()):
+    oldest = [None]
+    for path in transcript_files(root_list if root_list is not None else roots(), cutoff.timestamp(), oldest):
         nfiles += 1
         scan_file(path, cutoff, now, groups)
+    audit.covered = 0.0 if oldest[0] is None else min(float(days), max(0.0, (now.timestamp() - oldest[0]) / 86400.0))
+    audit.oldest = oldest[0]
     return groups, nfiles
 
 
+def covered_line(days):
+    cov = getattr(audit, "covered", None)
+    if cov is None:
+        return ""
+    old = getattr(audit, "oldest", None)
+    if old is None:
+        return "Covered: 0 days (no transcript found)."
+    when = datetime.datetime.fromtimestamp(old).strftime("%Y-%m-%d %H:%M")
+    return "Covered: %.1f days (oldest transcript found %s, to now; window %d)." % (cov, when, days)
+
+
 def render(groups, days, nfiles):
+    text = _render(groups, days, nfiles)
+    extra = covered_line(days)
+    if not extra:
+        return text
+    first, _, rest = text.partition("\n")
+    return first + "\n" + extra + "\n" + rest
+
+
+def _render(groups, days, nfiles):
     lines = []
     rows = sorted(groups.items(), key=lambda kv: (-kv[1]["n"], kv[0]))
     if not rows:
@@ -346,8 +375,14 @@ def render(groups, days, nfiles):
     return "\n".join(lines) + "\n"
 
 
+def default_days():
+    sys.dont_write_bytecode = True          # read only: no .pyc, not even under a temp HOME
+    import agent_retention
+    return max(1, min(DEFAULT_DAYS, agent_retention.days()))
+
+
 def main(argv):
-    days = DEFAULT_DAYS
+    days = None
     args = list(argv)
     while args:
         a = args.pop(0)
@@ -368,6 +403,8 @@ def main(argv):
         except ValueError:
             sys.stderr.write("agent-init.sh --permission-audit: --days needs a whole number from 1 to 36500\n")
             return 2
+    if days is None:
+        days = default_days()
     try:
         os.nice(10)
     except (OSError, AttributeError):

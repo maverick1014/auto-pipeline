@@ -1030,6 +1030,7 @@ ORDER = [
     # owner order 2026-11-25 (TELL 9bb87b13): the auto clear waits until no human typed for this long
     ("clear_quiet_min", "Context: Auto clear after quiet (min)", "number", 30),
     ("context_clear_at", "Context: Clear or compact at (tokens)", "number", 150000),
+    ("manager_idle_close", "Context: Close an idle main manager", "boolean", True),   # manager-on-demand 2026-12-17
     ("city_port", "City: City port", "number", 4777),
     ("city_idle_min", "City: City auto close (min)", "number", 30),
     # owner 2026-11-26 (agent-files, TELL 3a14d2f4 and 50d02f90): the person's default; a repo value wins
@@ -1051,7 +1052,7 @@ CONSTANTS = {
     "stage_e2e": 10, "stage_merge": 5, "board_watch_sec": 60, "progress_eta_min_pct": 20,
     "statusline_refresh_sec": 60, "city_governor_wait_sec": 60, "estimate_target_pct": 50,
     "gate_big_diff_commits": 100, "estimate_bias_min": 5, "estimate_big_min": 120, "state_keep_hours": 24,
-    "watch_idle_cap_hours": 24,
+    "watch_idle_cap_hours": 24, "watch_unheard_min": 5,
     "state_warn_lines": 300, "state_header_lines": 40, "state_trim_auto": "on",
     "compact_clear_at": 2, "compact_clear_check_sec": 30, "cleanup_days": 14,
     "docs_keep": "", "owner_order_hours": 24, "owner_order_min_chars": 20,

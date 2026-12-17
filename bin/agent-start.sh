@@ -60,7 +60,12 @@ lock_write() {
   sid="${SID:-${CLAUDE_CODE_SESSION_ID:-}}"; sid=${sid//[[:space:]]/_}
   term="${ORCA_TERMINAL_HANDLE:-}"; term=${term//[[:space:]]/_}
   tmp="$LOCK.tmp.$$"
-  printf '%s %s %s %s\n' "$ME" "$1" "${sid:--}" "${term:--}" > "$tmp" && mv "$tmp" "$LOCK"
+  printf '%s %s %s %s\n' "$ME" "$1" "${sid:--}" "${term:--}" > "$tmp" && mv "$tmp" "$LOCK" || return 1
+  # the opening claim of agent-manager-open.sh ends with the lock (manager-on-demand)
+  if [ -d "$PROJECT_GITDIR/agent_main.opening" ]; then   # builtin test first: no process start on the usual start
+    rm -f "$PROJECT_GITDIR/agent_main.opening/stamp" "$PROJECT_GITDIR/agent_main.opening/handle" 2>/dev/null; rmdir "$PROJECT_GITDIR/agent_main.opening" 2>/dev/null
+  fi
+  return 0
 }
 
 # closed_update <add-pid|-> <drop-pid|-> <why>: rewrite the closed list. Dead

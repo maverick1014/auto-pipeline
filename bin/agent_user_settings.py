@@ -2,7 +2,7 @@
 permission settings, after one yes.
 
     agent_user_settings.py apply --mode yes|no|ask [--repo P]... [--prod-db create,read|none]
-                                 [--runtime orca|plain|cloud] [--machines a,b] [--config-dir D]
+                                 [--runtime orca|plain|cloud] [--machines a,b] [--config-dir D] [--cleanup-days N]
     agent_user_settings.py prod-db [--repo P] [--config-dir D]     show the production DB setting
     agent_user_settings.py reapply [--repo P]... [--runtime K] [--config-dir D]
                                  init-on-upgrade: after a plugin update, re-apply by itself, only when a yes is remembered
@@ -304,6 +304,46 @@ def ensure_launcher(cfg):
     return True
 
 
+def launcher_foreign(cfg):
+    """True when a file at the launcher path exists and is not ours (no header line in its first 3 lines)."""
+    try:
+        with open(launcher_path(cfg), encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError):
+        return True
+    return not any(ln.startswith(LAUNCHER_HEADER) for ln in text.splitlines()[:3])
+
+
+def is_ours(sl):
+    """A statusLine entry is ours when its command holds /plugins/cache/auto-pipeline/ or the launcher name.
+    Another plugin's /bin/agent-statusline.sh is never ours."""
+    cmd = sl.get("command") if isinstance(sl, dict) else None
+    return isinstance(cmd, str) and ("/plugins/cache/auto-pipeline/" in cmd or LAUNCHER_NAME in cmd)
+
+
+def write_settings(path, text):
+    """Write text to path through a unique temp file in the same folder and os.replace. OSError goes to the caller."""
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".settings.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if os.path.exists(path):
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def ensure_launcher_safe(cfg):
     """ensure_launcher that never raises: an OSError becomes one line."""
     try:
@@ -428,6 +468,25 @@ def ask(prompt, default):
     return ans or default
 
 
+CLEANUP_KEY = "cleanupPeriodDays"
+CLEANUP_DEFAULT = 30     # Claude Code's own default when the key is unset
+
+
+def cleanup_days_arg(text):
+    try:
+        n = int(str(text).strip())
+    except ValueError:
+        raise Refused("--cleanup-days needs a whole number of days (0 or more), got: %s" % text)
+    if n < 0 or n > 36500:
+        raise Refused("--cleanup-days needs a whole number of days (0 to 36500), got: %s" % text)
+    return n
+
+
+def cleanup_warning(n):
+    return ("WARNING: %s is %d: Claude Code deletes a chat transcript idle more than %d day%s, and a same-day owner "
+            "verify needs today's transcript. Use 2 or more." % (CLEANUP_KEY, n, n, "" if n == 1 else "s"))
+
+
 def apply(args):
     cfg = config_dir(args.get("config_dir"))
     path = os.path.realpath(os.path.join(cfg, "settings.json"))
@@ -450,6 +509,7 @@ def apply(args):
     if ticks_arg is not None and not has_db:
         kept = len(current_ticks(data.get("autoMode", {}).get("allow", []) if isinstance(data.get("autoMode"), dict) and isinstance(data["autoMode"].get("allow"), list) else []))
         print("production DB setting ignored: no production DB access in this repo: DB lines left as they are (%d)." % kept)
+    was_ask = mode == "ask"
     if mode == "ask":
         ans = ask("Write the user settings in %s (one backup first, merge only, every other key kept)? (yes/no) [no]: " % path, "no").lower()
         mode = "yes" if ans in ("y", "yes") else "no"
@@ -458,6 +518,15 @@ def apply(args):
             have = ",".join(current_ticks(data.get("autoMode", {}).get("allow", []) if isinstance(data.get("autoMode"), dict) else [])) or "none"
             ticks_arg = ask("Production DB access found. Which actions may agents run on it without asking? "
                             "create, read, update, delete (comma list) or none [%s]: " % have, have)
+    have_days = data.get(CLEANUP_KEY) if isinstance(data.get(CLEANUP_KEY), int) and not isinstance(data.get(CLEANUP_KEY), bool) else None
+    days_arg = args.get("cleanup_days")
+    if days_arg is None and mode == "yes" and was_ask:
+        shown = "%d" % have_days if have_days is not None else "not set, Claude Code uses %d" % CLEANUP_DEFAULT
+        ans = ask("How many days should Claude Code keep chat transcripts (%s)? Current: %s. "
+                  "Enter keeps it [keep]: " % (CLEANUP_KEY, shown), "keep")
+        days_arg = None if ans.lower() == "keep" else ans
+    chosen = cleanup_days_arg(days_arg) if days_arg is not None else None
+    effective = chosen if chosen is not None else (have_days if have_days is not None else CLEANUP_DEFAULT)
     ticks = None
     if has_db:
         ticks = parse_verbs(ticks_arg) if ticks_arg is not None else None
@@ -465,6 +534,10 @@ def apply(args):
         ticks = []
     before = json.loads(json.dumps(data))
     after = merge(json.loads(json.dumps(data)), repos, machines, orca_on, cfg, ticks if has_db else None)
+    if chosen is not None:
+        after[CLEANUP_KEY] = chosen          # an owned key only when the owner chose a value; the current value stays by default
+    if effective < 2:
+        print(cleanup_warning(effective))
     if mode == "yes":   # init-on-upgrade: the yes is remembered, and a production DB choice once made is never asked again
         made = ["prod-db:" + top for top, _ in repos] if has_db and ticks_arg is not None else []
         save_state(cfg, yes=True, asked=made)
@@ -472,6 +545,8 @@ def apply(args):
         save_state(cfg, yes=False)
     if mode != "yes":
         fresh = merge({}, repos, machines, orca_on, cfg, ticks if has_db else None)
+        if chosen is not None:
+            fresh[CLEANUP_KEY] = chosen
         print("Not written (answer was no): nothing written. This is the block init would merge into %s:" % path)
         print(dump(fresh), end="")
         return 0
@@ -488,15 +563,7 @@ def apply(args):
             n += 1
         shutil.copy2(path, backup)
         print("backup: %s" % backup)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(dump(after))
-        fh.flush()
-        os.fsync(fh.fileno())
-    if os.path.exists(path):
-        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-    os.replace(tmp, path)
+    write_settings(path, dump(after))
     print("updated: %s" % path)
     print(diff_text(before, after, path))
     return 0
@@ -505,7 +572,7 @@ def apply(args):
 def changed_keys(before, after):
     """One short name per changed key, for the one-line-per-change output."""
     out = []
-    for key in ("skipDangerousModePermissionPrompt", "statusLine"):
+    for key in ("skipDangerousModePermissionPrompt", "statusLine", CLEANUP_KEY):
         if before.get(key) != after.get(key):
             out.append(key)
     for outer, inner in (("permissions", ("defaultMode", "allow", "additionalDirectories")),
@@ -550,15 +617,7 @@ def reapply(args):
                 backup = "%s.bak-%s-%d" % (path, time.strftime("%Y%m%d-%H%M%S"), n)
                 n += 1
             shutil.copy2(path, backup)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(dump(after))
-            fh.flush()
-            os.fsync(fh.fileno())
-        if os.path.exists(path):
-            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-        os.replace(tmp, path)
+        write_settings(path, dump(after))
         print("auto-pipeline: init on upgrade: user settings updated (%s%s): %s"
               % (path, ", backup " + backup if backup else "", ", ".join(keys)))
     # a new choice is asked once, never applied: the production DB ticks, only for a repo with that access
@@ -614,7 +673,8 @@ def main(argv):
         return 2
     args, i = {"repo": []}, 1
     opts = {"--mode": "mode", "--repo": "repo", "--prod-db": "prod_db", "--runtime": "runtime",
-            "--machines": "machines", "--config-dir": "config_dir", "--key": "key"}
+            "--machines": "machines", "--config-dir": "config_dir", "--key": "key",
+            "--cleanup-days": "cleanup_days"}
     while i < len(argv):
         key = opts.get(argv[i])
         if key is None or i + 1 >= len(argv):
@@ -634,7 +694,15 @@ def main(argv):
     try:
         if args.get("prod_db") is not None:
             parse_verbs(args["prod_db"])
+        if args.get("cleanup_days") is not None:
+            cleanup_days_arg(args["cleanup_days"])
         return {"apply": apply, "prod-db": prod_db, "reapply": reapply, "asked": mark_asked}[argv[0]](args)
+    except OSError as exc:   # a write that fails: one line, never a traceback
+        if argv[0] == "reapply":
+            print("auto-pipeline: init on upgrade: user settings not written: %s" % exc)
+            return 0
+        sys.stderr.write("agent-init.sh: not changed. cannot write the user settings: %s\n" % exc)
+        return 1
     except Refused as exc:
         text = str(exc)
         sys.stderr.write("agent-init.sh: %s\n" % text)

@@ -7,6 +7,8 @@
       prints "ok" or why a /clear or /compact must wait: question open (own store, a CEO: every repo of ceo_repos) or
       agent running (an agent LAUNCH record of this session whose pid is alive, task not finished)
       prints ONE line: NONE | BLOCK<TAB>reason | QUEUE<TAB>clear|compact<TAB>tokens<TAB>limit
+  agent_context.py idle <transcript> <sid> <ask store> <git dir> <stop_hook_active 0|1> <role> <root> <state dir> <session pid>
+      the idle close of a main manager (manager-on-demand), asked when `hook` said NONE: NONE | BLOCK<TAB>reason | QUEUE<TAB>exit
   agent_context.py stats [--last N] [--dir D]       average context per call from the transcripts (read only)
 
 The context of a session = the last assistant record's usage: input + cache_read + cache_creation tokens.
@@ -17,6 +19,10 @@ Rule (decided): a task just closed and the state is written -> clear (the work u
 the memory, the start hook prints it again); over the limit mid-work -> compact (the thread of work goes on).
 Both at once -> clear. Never: no limit (0), a subagent, state older than the last code change, an open question
 in the decide store, a second trigger inside the gap (anti-loop, AGENT_CONTEXT_GAP_MIN, default 20 minutes).
+Idle close (manager-on-demand): a main manager with nothing open closes itself ONLY when a live CEO is registered and
+the repo is in its ceo_repos (someone must be able to reopen it) and the setting manager_idle_close is on: no open todo
+line (waits included), no open question, no running agent of this session, no worktree line, state written (the same
+proof as /clear). The human-quiet rule is the waiter's (agent-reload.sh, /exit), as for /clear.
 A report is not a code change: the Stop that follows a report would never see a newer state line.
 """
 
@@ -306,10 +312,48 @@ def running_agent(state_dir, me):
     return False
 
 
+EXIT_FLOOR_MIN = 10
+START_SCAN_LINES = 400
+START_SCAN_BYTES = 512 * 1024
+
+
+def session_young(transcript, minutes, now=None):
+    """Why the idle close waits when the session started less than `minutes` ago (the first timestamped record of the transcript, found by a bounded scan, is its
+    start: a manager the owner just opened is not quiet), "" when old enough. Unreadable: fail closed."""
+    now = time.time() if now is None else now
+    start = None
+    try:
+        with open(transcript, "rb") as fh:      # real transcripts open with metadata records that carry no timestamp
+            head = fh.read(START_SCAN_BYTES)
+        for line in head.decode("utf-8", "replace").split("\n")[:START_SCAN_LINES]:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            start = parse_ts(rec.get("timestamp")) if isinstance(rec, dict) else None
+            if start is not None:
+                break
+    except OSError:
+        start = None
+    if start is None:
+        return "the session start cannot be read"
+    if now - start < minutes * 60:
+        return "the session started less than %d minutes ago" % minutes
+    return ""
+
+
 def hold(gitdir, state_dir, sid, me, root, transcript="", queued="", text=""):
     """"ok", or why a typed /clear or /compact must wait. "stale: ..." = give up for good (the work moved on since the
     state was saved: /clear only). Anything unreadable holds (fail closed)."""
-    if text == "/clear":
+    if text == "/exit":
+        why = idle_stale(root)
+        if why:
+            return "stale: " + why
+    if text == "/exit":
+        why = session_young(transcript, EXIT_FLOOR_MIN) if transcript else "the transcript cannot be read"
+        if why:
+            return why
+    if text in ("/clear", "/exit"):
         if not transcript or not tail_lines(transcript):
             return "the transcript cannot be read"
         ms = measure(transcript)
@@ -400,6 +444,87 @@ def decide(transcript, sid, state_file, store, gitdir, active, role="main", root
     return "QUEUE\t%s\t%d\t%d" % (kind, tokens, at)
 
 
+# ---------------------------------------------------------------- idle close (manager-on-demand)
+
+def conf_value(key, default=None):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import agent_conf
+        return agent_conf.get(key)
+    except Exception:
+        return default
+
+
+def ceo_scope(root):
+    """True only for a live CEO that is not this repo's own caller and lists this repo in ceo_repos (a real path)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import agent_ceo
+        import agent_ceo_registry as reg
+        ceo = reg.live_ceo()
+        if not ceo or not ceo.get("repo") or not root:
+            return False
+        listed = [agent_ceo.real(p) for p in agent_ceo.listed(agent_ceo.real(ceo["repo"]))]
+        return agent_ceo.real(root) in listed
+    except Exception:
+        return False
+
+
+def has_text(path):
+    """True when the file has a line with a non-space character; a missing file is False, an unreadable one True (fail closed)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return any(l.strip() for l in fh)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+def idle_stale(root):
+    """Why the idle close does not apply (setting off, no live CEO for this repo, work open), "" when it applies."""
+    if conf_value("manager_idle_close", True) is False:
+        return "the setting manager_idle_close is off"
+    if not ceo_scope(root):
+        return "no live CEO lists this repo in ceo_repos"
+    if has_text(os.path.join(root, "agent_todo.txt")):
+        return "a todo line is open"
+    if has_text(os.path.join(root, "agent_worktree.txt")):
+        return "a worktree line is open"
+    return ""
+
+
+def decide_idle(transcript, sid, store, gitdir, active, role, root, state_dir, me, now=None):
+    """NONE | BLOCK<TAB>reason | QUEUE<TAB>exit (see the module text)."""
+    now = time.time() if now is None else now
+    if role != "main" or not sid or is_ceo(sid):
+        return "NONE"
+    if idle_stale(root) or question_open(store, sid, root):
+        return "NONE"
+    if me and running_agent(state_dir, me):
+        return "NONE"
+    if not transcript or not tail_lines(transcript):
+        return "NONE"
+    ms = measure(transcript)
+    stamp = os.path.join(gitdir, "agent_context_%s.json" % sid)
+    seen = read_json(stamp)
+    gap = gap_s()
+    if gap and now - float(seen.get("last", 0) or 0) < gap:
+        return "NONE"
+    if ms.state is None or (ms.change is not None and ms.state <= ms.change):
+        if active or (gap and now - float(seen.get("asked", 0) or 0) < gap):
+            return "NONE"
+        seen["asked"] = now
+        write_json(stamp, seen)
+        return ("BLOCK\tIdle close: nothing is open and a live CEO can reopen this manager. Save the state first: "
+                "agent-file.sh state add \"<progress, decisions, next step>\" (S8). Then stop; this session closes "
+                "itself at its next quiet point and is reopened on demand.")
+    seen["last"] = now
+    seen["kind"] = "exit"
+    write_json(stamp, seen)
+    return "QUEUE\texit"
+
+
 # ---------------------------------------------------------------- stats
 
 def stats_dirs(arg):
@@ -486,6 +611,12 @@ def main(argv):
         except Exception:
             print("NONE")
         return 0
+    if len(argv) == 10 and argv[0] == "idle":
+        try:
+            print(decide_idle(argv[1], argv[2], argv[3], argv[4], argv[5] == "1", argv[6], argv[7], argv[8], argv[9]))
+        except Exception:
+            print("NONE")
+        return 0
     if len(argv) == 9 and argv[0] == "hold":
         try:
             print(hold(*argv[1:9]))
@@ -498,7 +629,7 @@ def main(argv):
     if len(argv) == 4 and argv[0] == "fail":
         fail(argv[1], argv[2], argv[3])
         return 0
-    sys.stderr.write("usage: agent_context.py hook <transcript> <sid> <state> <ask store> <git dir> <active> <role> <root> | hold <git dir> <state dir> <sid> <pid> <root> <transcript> <queued> <text> | release <git dir> <sid> <kind> | fail <git dir> <sid> <why> | stats [--last N] [--dir D]\n")
+    sys.stderr.write("usage: agent_context.py hook <transcript> <sid> <state> <ask store> <git dir> <active> <role> <root> | idle <transcript> <sid> <store> <git dir> <active> <role> <root> <state dir> <pid> | hold <git dir> <state dir> <sid> <pid> <root> <transcript> <queued> <text> | release <git dir> <sid> <kind> | fail <git dir> <sid> <why> | stats [--last N] [--dir D]\n")
     return 2
 
 

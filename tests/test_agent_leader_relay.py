@@ -1079,6 +1079,28 @@ class TestApprovalCommands(ApprovalCase):
         rec = self.words()["t"]["skip"]["UI CHECK"]
         self.assertEqual((rec["relayed_by_leader"], rec["typed"]), (self.file, self.when))
 
+    NOT_OK = "OWNER SIGN: pass not verified, not accepted"
+
+    def claims_path(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        return os.path.join(gd, "agent_owner_claims.json")
+
+    def edit_claims(self, change):
+        """change(claim dict) edits every stored claim of the OWNER SIGN in place; None as the result removes the file."""
+        path = self.claims_path()
+        with open(path) as fh:
+            data = json.load(fh)
+        for v in data.values():
+            for c in (v["claims"] if isinstance(v, dict) and "claims" in v else [v]):
+                change(c)
+        with open(path, "w") as fh:
+            json.dump(data, fh)
+
+    def signed_then_gone(self):
+        self.ok("todo", "checks", "t", "OWNER SIGN")
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", *self.relay(), "--means", "sign t")
+        os.remove(self.file)                             # the words cannot be proven from the transcript any more
+
     def test_owner_sign_takes_it_and_the_gate_believes_it_again(self):
         self.ok("todo", "checks", "t", "OWNER SIGN")
         self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", *self.relay(), "--means", "sign t")
@@ -1086,10 +1108,30 @@ class TestApprovalCommands(ApprovalCase):
         self.assertIn("| relayed by Leader: %s |" % self.file, last)
         self.assertIn("| typed: %s" % self.when, last)
         r = self.gate()
-        self.assertNotIn("OWNER SIGN: pass not verified, not accepted", r.stdout.splitlines())
-        os.remove(self.file)                             # the words cannot be proven any more
+        self.assertNotIn(self.NOT_OK, r.stdout.splitlines())
+        os.remove(self.file)                             # transcript-retention: the stored claim is believed, no file needed
         r = self.gate()
-        self.assertIn("OWNER SIGN: pass not verified, not accepted", r.stdout.splitlines())
+        self.assertNotIn(self.NOT_OK, r.stdout.splitlines())
+
+    def test_twin_claim_removed_is_not_verified(self):
+        self.signed_then_gone()
+        os.remove(self.claims_path())
+        self.assertIn(self.NOT_OK, self.gate().stdout.splitlines())
+
+    def test_twin_claim_with_no_quote_is_not_verified(self):
+        self.signed_then_gone()
+        self.edit_claims(lambda c: c.pop("quote", None))
+        self.assertIn(self.NOT_OK, self.gate().stdout.splitlines())
+
+    def test_twin_claim_for_another_task_is_not_verified(self):
+        self.signed_then_gone()
+        self.edit_claims(lambda c: c.__setitem__("task", "other"))
+        self.assertIn(self.NOT_OK, self.gate().stdout.splitlines())
+
+    def test_twin_claim_with_other_means_is_not_verified(self):
+        self.signed_then_gone()
+        self.edit_claims(lambda c: c.__setitem__("means", "sign something else"))
+        self.assertIn(self.NOT_OK, self.gate().stdout.splitlines())
 
     def test_a_short_answer_with_its_question(self):
         dt = ago(20)
@@ -1474,7 +1516,7 @@ class TestSettingAndTexts(unittest.TestCase):
         s = agent_conf.BY_KEY[KEY]
         self.assertEqual((s["title"], s["type"], s["default"]), ("Approval: Leader transcript folder", "string", ""))
         self.assertEqual(agent_conf.SETTINGS[-1]["key"], KEY)
-        self.assertEqual(len(agent_conf.SETTINGS), 26)
+        self.assertEqual(len(agent_conf.SETTINGS), 27)
         for good in ("", "/abs/folder", "~/folder"):
             self.assertIsNone(agent_conf.validate_value(KEY, good), good)
         for bad in ("rel/folder", "/a\nb", "/a | b"):
@@ -1484,8 +1526,8 @@ class TestSettingAndTexts(unittest.TestCase):
         self.assertEqual(agent_conf.CONSTANTS["leader_transcript_max_mb"], 200)
 
     def test_the_count_is_23(self):
-        self.assertIn("26 auto-pipeline settings", self.read("bin", "agent_conf.py"))
-        self.assertIn("26 settings", self.read("rules", "setup.md"))
+        self.assertIn("27 auto-pipeline settings", self.read("bin", "agent_conf.py"))
+        self.assertIn("27 settings", self.read("rules", "setup.md"))
 
     def test_the_usage_texts_name_the_option(self):
         head = self.read("bin", "agent-owner-order.sh")
