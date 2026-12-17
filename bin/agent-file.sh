@@ -633,14 +633,14 @@ split_facts() {
       } else wout = "-"
       m = split(bs, p, ","); for (i = 1; i <= m; i++) { split(p[i], kv, "="); bv[kv[1]] += kv[2] + 0; bsum += kv[2] + 0 }
       if (B ~ /^[0-9]+$/) {
-        if (B + 0 > bsum) bv["unknown"] += B - bsum; else B = bsum
-        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = (r == "" ? "none" : r); tot = B
+        if (B + 0 > bsum) bv["unknown"] += B - bsum; else B = bsum + 0
+        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = (r == "" ? "none" : r); tot = B + 0
       } else if (bsum > 0) {
         r = join(bv, "manager reviewer check gate fullrun unknown"); bout = r; tot = bsum
       } else { bout = "-"; tot = "-" }
       print wout; print bout; print tot
     }')
-  d_wsplit=${res%%$'\n'*}; res=${res#*$'\n'}; d_bsplit=${res%%$'\n'*}; d_bounces=${res#*$'\n'}
+  d_wsplit=${res%%$'\n'*}; res=${res#*$'\n'}; d_bsplit=${res%%$'\n'*}; res=${res#*$'\n'}; d_bounces=$res
 }
 # stage_facts "<todo line>" <work>: d_stages d_slices d_built from the " | stage log" field ("-" when there is none)
 stage_facts() {

@@ -561,7 +561,7 @@ class TestTodoDoneData(DataCase):
             "2026-10-01 | t1 | build the thing | " + block(
                 repo="project", type="script", lane="full", mock="no",
                 est=90, work=105, wait=45, clock=150, bounces=1, workers=3,
-                tests=38, adds=2, typed=85, est0=90, by="t")])     # estimate-improve A1: work = clock 150 - wait 45
+                tests=38, adds=2, wsplit="other:45", bsplit="unknown:1", typed=85, est0=90, by="t")])     # estimate-improve A1: work = clock 150 - wait 45
         self.assertNotIn("t1 |", self.read("agent_todo.txt"))
 
     def test_the_old_call_still_works_and_knows_what_it_can(self):
