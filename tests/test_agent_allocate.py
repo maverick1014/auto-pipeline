@@ -356,5 +356,50 @@ class TestSetting(unittest.TestCase):
         self.assertEqual(agent_conf.extra_machines({}), [])
 
 
+class TestSafetyNet(unittest.TestCase):
+    """machine-pool review: main() exceptions reach finish(); the result waits share one deadline."""
+
+    def test_an_exception_in_main_still_reaches_finish(self):
+        import agent_allocate as aa
+        from unittest import mock
+        left = []
+        with mock.patch.object(aa, "main", side_effect=RuntimeError("boom")):
+            aa.run(["test"], leave=left.append)
+        self.assertEqual(left, [1])
+
+    def test_a_system_exit_keeps_its_code_and_reaches_finish(self):
+        import agent_allocate as aa
+        from unittest import mock
+        left = []
+        stop = SystemExit
+
+        def bail(argv):
+            raise stop(2)
+
+        with mock.patch.object(aa, "main", side_effect=bail):
+            aa.run(["test"], leave=left.append)
+        self.assertEqual(left, [2])
+
+    def test_result_waits_share_one_deadline(self):
+        import time
+        import agent_allocate as aa
+        from unittest import mock
+
+        def slow(*a, **k):
+            time.sleep(4)
+            return "x", {"skip": "late"}
+
+        env = {"AGENT_ALLOCATE_MACHINE_S": "1", "AGENT_ALLOCATE_GRACE_S": "0"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(aa.agent_conf, "extra_machines", return_value=["m1", "m2", "m3"]), \
+                mock.patch.object(aa, "one_machine", side_effect=slow), \
+                mock.patch.object(aa, "probe_local", side_effect=lambda *a, **k: slow()[1]), \
+                mock.patch.object(aa, "never_remote", return_value=False):
+            t0 = time.time()
+            aa.allocate("test", "/tmp", "100")
+            took = time.time() - t0
+        self.assertLess(took, 2.5, took)
+
+
 if __name__ == "__main__":
     unittest.main()

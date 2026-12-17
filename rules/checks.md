@@ -34,7 +34,7 @@ R8. Check blocks
 | REAL DATA COUNT | brief | a rule, limit or validation is added or tightened, or a list, print or export changes | one read-only count on real data: how many existing records would be refused, and the largest real size. No read access: skipped with one printed line, never silently | no |
 
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
-- DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths and settings lines in added text; word cut to 3 characters; facts `private_names`, `privacy_allow`
+- DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths, settings lines in added text and paths; cut to 3 chars; facts `privacy_allow`, `private_names`
 - SECURITY and CONTRACT CHECK: planned from the repo facts `api_paths` and `ui_paths` (rules/setup.md); the gate refuses without the line
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff

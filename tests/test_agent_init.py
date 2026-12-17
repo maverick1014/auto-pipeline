@@ -33,6 +33,7 @@ and adds these lines to .gitignore when they are not already there:
     agent_monitor.txt
     agent_monitor.txt.tmp.*
     .auto-pipeline/            where the private files go when there is no git dir
+    agent.conf                 the untracked private_names file
 
 It never overwrites a file that is already there. It prints one line per file,
 saying created or kept, then two blocks the human has to paste himself:
@@ -85,7 +86,7 @@ MADE_FILES = ["agent_todo.txt", "agent_completed.txt",
               "agent_repo.conf"]   # check-blocks: the repo facts, tests/test_agent_init.py
 
 GITIGNORE_LINES = [".secrets/", "agent_state.txt", "agent_monitor.txt",
-                   "agent_monitor.txt.tmp.*", ".auto-pipeline/"]
+                   "agent_monitor.txt.tmp.*", ".auto-pipeline/", "agent.conf"]
 
 ALLOW_RULES = [
     "Bash(git push origin --delete *)",

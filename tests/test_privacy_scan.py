@@ -114,6 +114,85 @@ class TestExamples(PrivacyCase):
         self.assertEqual(self.find("in %s" % MEMORY, {"privacy_allow": MEMORY}), [])
 
 
+class TestReviewItems(PrivacyCase):
+    def test_1_a_permission_rule_with_a_home_path_is_flagged_unless_claude(self):
+        self.assertEqual(len(self.find("allow `Bash(~/elsewhere/x)` first")), 1)
+        self.assertEqual(len(self.find("allow `Read(%s/elsewhere/**)` first" % self.home)), 1)
+        self.assertEqual(self.find("allow `Bash(~/.claude/plugins/cache/x/bin/tool.sh:*)` first"), [])
+
+    def test_3_only_tilde_forms_of_claude_are_exempt(self):
+        self.assertEqual(len(self.find("see %s/.claude/plugins/x" % self.home)), 1)
+        self.assertEqual(self.find("see ~/.claude/plugins/x and $HOME/.claude/y"), [])
+
+    def test_3_a_name_under_an_exempt_path_is_still_found(self):
+        got = self.find("see ~/.claude/projects/-Users-fakeowner-%s/x" % SIBLING)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("repo name", got[0])
+
+    def test_4_the_plugin_own_folders_pass_and_are_one_constant(self):
+        for p in ("$HOME/.auto-pipeline/ceo.log", "~/.cache/agent-city/x", "$HOME/.cache/agent-city", "~/.local/bin/y"):
+            self.assertEqual(self.find("see " + p), [], p)
+        self.assertIn(".auto-pipeline", ps.OWN_FOLDERS)
+        self.assertEqual(len(self.find("see ~/.cache/other-thing/x")), 1)
+        self.assertEqual(len(self.find("see %s/.auto-pipeline/ceo.log" % self.home)), 1)
+        self.assertEqual(len(self.find("see ~/.auto-pipelinex/y")), 1)
+        self.assertEqual(len(self.find("see ~/.auto-pipeline/%s/y" % SIBLING)), 1)
+
+    def test_2_every_name_in_a_printed_path_is_cut(self):
+        os.makedirs(os.path.join(self.home, "work", "zork-second-app", ".git"))
+        added = {"docs/%s/%s/n.md" % (SIBLING, "zork-second-app"): [(1, "see %s" % SIBLING)]}
+        got = ps.diff_findings(self.repo, self.repo, {}, added, self.env)
+        self.assertTrue(got)
+        for line in got:
+            self.assertNotIn("zork-sibling-app", line)
+            self.assertNotIn("zork-second-app", line)
+        self.assertTrue(any(":1 repo name" in l for l in got), got)
+
+    def test_2_tilde_and_home_var_paths_outside_claude_are_flagged(self):
+        self.assertEqual(self.find("run ~/elsewhere/tool.sh now"), ["privacy: doc.md:1 home path els…"])
+        self.assertEqual(self.find("run $HOME/elsewhere/tool.sh now"), ["privacy: doc.md:1 home path els…"])
+        self.assertEqual(self.find("run ${HOME}/elsewhere/tool.sh now"), ["privacy: doc.md:1 home path els…"])
+        self.assertEqual(self.find("edit ~/work/thisrepo/bin/x.py"), [])
+
+    def test_3_private_names_come_from_untracked_places(self):
+        with open(os.path.join(self.repo, "agent.conf"), "w") as fh:
+            fh.write("private_names=fake-untracked-one\n")
+        self.assertEqual(len(self.find("about fake-untracked-one")), 1)
+        user = os.path.join(self.tmp, "user.conf")
+        with open(user, "w") as fh:
+            fh.write("private_names=fake-user-two\n")
+        env = dict(self.env, AUTO_PIPELINE_USER_CONF=user)
+        self.assertEqual(len(self.find("about fake-user-two", env=env)), 1)
+
+    def test_3_names_in_the_tracked_repo_conf_still_work_and_warn_once(self):
+        import contextlib
+        import io
+        ps._WARNED[:] = []
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(len(self.find("about fake-old-name", {"private_names": "fake-old-name"})), 1)
+            self.assertEqual(len(self.find("about fake-old-name", {"private_names": "fake-old-name"})), 1)
+        self.assertEqual(err.getvalue().count("private_names is in the tracked"), 1, err.getvalue())
+
+    def test_4_second_level_siblings_and_other_remotes_are_flagged(self):
+        os.makedirs(os.path.join(self.home, "work", "group", "zork-deep-app", ".git"))
+        self.assertEqual(len(self.find("see zork-deep-app")), 1)
+        git(self.repo, "remote", "add", "upstream", "git@example.invalid:fake/zork-remote-app.git")
+        self.assertEqual(len(self.find("see zork-remote-app")), 1)
+
+    def test_5_a_three_char_name_is_masked(self):
+        got = self.find("see abc now", {"private_names": "abc"})
+        self.assertEqual(got, ["privacy: doc.md:1 repo name a…"])
+        self.assertNotIn("abc", "".join(got))
+
+    def test_6_a_new_file_path_is_scanned_and_cut(self):
+        added = {"docs/%s/notes.md" % SIBLING: [(1, "clean text")]}
+        got = ps.diff_findings(self.repo, self.repo, {}, added, self.env)
+        self.assertEqual(len(got), 1, got)
+        self.assertNotIn(SIBLING, got[0])
+        self.assertIn("repo name", got[0])
+
+
 class TestThroughAgentLevel(PrivacyCase):
     def level(self, text, conf=""):
         with open(os.path.join(self.repo, "agent_repo.conf"), "w") as fh:

@@ -11,3 +11,4 @@ agent_completed.txt
 agent_estimate.txt
 .auto-pipeline/
 .claude/settings.local.json.bak-*
+agent.conf
