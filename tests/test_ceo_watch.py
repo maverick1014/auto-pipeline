@@ -269,6 +269,67 @@ class Examples(WatchCase):
         self.assertEqual(self.events(self.sweep()), [])
 
 
+class FixOrder(WatchCase):
+
+    def store(self, *rows):
+        with open(os.path.join(self.repo, ".git", "agent_ask.txt"), "w") as fh:
+            fh.write("".join(rows))
+
+    def test_changing_line_below_a_prompt_fires_once(self):
+        fill = ["f1", "f2", "f3", "f4", "f5"]
+        self.pane("term_1", "alpha Manager", ["Do you want me to go on? (y/n)"] + fill + ["status 5 min"])
+        self.assertEqual(len(self.events(self.sweep())), 1)
+        self.pane("term_1", "alpha Manager", ["Do you want me to go on? (y/n)"] + fill + ["status 6 min"])
+        self.assertEqual(self.events(self.sweep()), [])
+
+    def test_stale_prompt_far_above_the_bottom_is_no_event(self):
+        self.pane("term_1", "alpha Manager", ["Do you want me to go on? (y/n)"] + ["line %d" % i for i in range(14)])
+        self.assertEqual(self.events(self.sweep()), [])
+
+    def test_list_failure_keeps_seen_keys_and_runs_file_checks(self):
+        self.pane("term_1", "alpha Manager", PROMPT_TAIL)
+        self.assertEqual(len(self.events(self.sweep())), 1)
+        os.remove(os.path.join(self.stub, "list.json"))
+        self.store("Q1 | open | 2026-12-17 10:00 | Which colour? | rec blue | set a\n")
+        kinds = sorted(l.split()[3].rstrip(":") for l in self.events(self.sweep()))
+        self.assertEqual(kinds, ["ORCA", "QUESTION"])
+        self.write_panes()
+        self.assertEqual(self.events(self.sweep()), [])          # the prompt is not new again
+
+    def test_read_failure_carries_the_panes_keys(self):
+        self.pane("term_1", "alpha Manager", PROMPT_TAIL)
+        self.assertEqual(len(self.events(self.sweep())), 1)
+        os.remove(os.path.join(self.stub, "read-term_1.json"))
+        self.assertEqual(self.events(self.sweep()), [])
+        self.write_panes()
+        self.assertEqual(self.events(self.sweep()), [])
+
+    def test_second_run_exits_at_once(self):
+        import fcntl
+        os.makedirs(os.path.join(self.home, ".auto-pipeline"), exist_ok=True)
+        with open(os.path.join(self.home, ".auto-pipeline", "ceo_watch.lock"), "w") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            out = self.sweep()
+        self.assertEqual(len(out.strip().splitlines()), 1, out)
+        self.assertIn("already running", out)
+        self.assertEqual(self.calls(), [])
+
+    def test_question_sent_to_the_live_ceo_is_skipped(self):
+        self.store("Q1 | open | 2026-12-17 10:00 | sent | rec a | via s1 | set a\n",
+                   "Q2 | open | 2026-12-17 10:00 | old ceo | rec a | via older | set a\n",
+                   "Q3 | open | 2026-12-17 10:00 | no via | rec a | set a\n")
+        ev = self.events(self.sweep())
+        self.assertEqual(len(ev), 2, ev)
+        self.assertFalse([e for e in ev if "sent" in e.split(": ", 1)[1]])
+
+    def test_first_run_cap(self):
+        self.store(*["Q%d | open | 2026-12-17 10:00 | question %d | rec a | set a\n" % (i, i) for i in range(1, 26)])
+        out = self.sweep()
+        self.assertEqual(len(self.events(out)), 20, out)
+        self.assertIn("+5 more", out)
+        self.assertEqual(self.events(self.sweep()), [])
+
+
 class Printed(unittest.TestCase):
 
     def test_assign_and_start_print_the_run_line(self):

@@ -48,6 +48,9 @@ WAKE = re.compile(r"^(\[[^\]]*\] )?(DONE (PASS|FAIL)|DESIGN DONE|DESIGN CANCELLE
 OPEN_Q = re.compile(r"^Q(\d+) \| open \| ")
 PARALLEL = 8
 KEEP_LINES = 25
+NEAR_BOTTOM = 12
+MAX_LINES = 20
+PANE_KINDS = ("PROMPT", "NO-REPORT", "SILENT", "MANAGER")
 
 
 def seen_path():
@@ -73,6 +76,24 @@ def save_seen(data):
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+def lock_path():
+    return os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo_watch.lock")
+
+
+def single_instance():
+    """The open lock file (keep it referenced while running), or None when another watch holds the lock."""
+    import fcntl
+    try:
+        os.makedirs(os.path.dirname(lock_path()), exist_ok=True)
+        fh = open(lock_path(), "a")
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fh
+    except BlockingIOError:
+        return None
+    except OSError:
+        return open(os.devnull)         # cannot lock: run anyway, never block the watch
 
 
 def sig(*parts):
@@ -145,9 +166,12 @@ def at_shell(tail, status):
 
 
 def prompt_seen(tail):
-    for i in range(len(tail) - 1, -1, -1):
+    """A prompt only counts near the bottom of the screen; its signature is the match window, never the lines
+    below it (a statusline or spinner that changes must not make the same prompt a new event)."""
+    low = max(0, len(tail) - NEAR_BOTTOM)
+    for i in range(len(tail) - 1, low - 1, -1):
         if PROMPT.search(tail[i]):
-            ctx = tail[max(0, i - 3):]
+            ctx = tail[max(0, i - 3):i + 4]
             return one_line(" / ".join(x.strip() for x in ctx if x.strip()), 160), sig(*ctx)
     return None
 
@@ -163,7 +187,7 @@ def manager_open(repo):
                for l in lines_of(os.path.join(repo, "agent_todo.txt")))
 
 
-def question_events(repo, name, active):
+def question_events(repo, name, active, ceo_session):
     gd = gitdir_of(repo)
     for line in lines_of(os.path.join(gd, "agent_ask.txt")) if gd else []:
         if not OPEN_Q.match(line):
@@ -171,6 +195,8 @@ def question_events(repo, name, active):
         f = line.split(" | ")
         text = f[3] if len(f) > 3 else ""
         sets = [x[4:] for x in f[5:] if x.startswith("set ")]
+        if ceo_session and ceo_session in [x[4:] for x in f[5:] if x.startswith("via ")]:
+            continue            # already sent to the live CEO
         key = "QUESTION|%s|%s|%s" % (repo, sets[0] if sets else "", sig(f[0], text))
         active[key] = (sig(text), "-", name, "QUESTION", "%s asked the owner: %s" % (f[0], one_line(text, 140)))
 
@@ -209,34 +235,50 @@ def pane_events(t, repo, main_path, tail, status, now_ms, silent_min, active):
                                                       "%s silent %d min with open work" % (title, (now_ms - last) / 60000))
 
 
-def sweep(root, own_handle, silent_min, now_ms):
-    """{key: (signature, handle, repo name, kind, what)} of what is wrong right now; one orca list, parallel reads."""
-    active = {}
+def sweep(root, own_handle, silent_min, now_ms, ceo_session=""):
+    """(active, unknown): active = {key: (signature, handle, repo name, kind, what)} of what is wrong right now;
+    unknown = None, or "all" (orca list failed) or the set of handles whose read failed: their earlier keys carry on.
+    One orca list, parallel reads; the file checks (questions, dead lock) always run."""
+    active, unknown = {}, set()
     repos = [(n, p) for n, p, ok in agent_ceo.repo_paths(root) if ok]
     listing, why = orca_json("terminal", "list")
     if listing is None:
         active["ORCA|list"] = (why, "-", "-", "ORCA", "orca terminal list failed: " + why)
-        return active
-    owner = {}                                   # real worktree path -> (repo path, repo real main path)
-    for _name, repo in repos:
-        for w in worktrees_of(repo):
-            owner.setdefault(w, repo)
-    panes = []
-    for t in listing.get("terminals") or []:
-        if not isinstance(t, dict) or not t.get("handle") or t.get("handle") == own_handle:
-            continue
-        repo = owner.get(os.path.realpath(t.get("worktreePath") or ""))
-        if repo:
-            panes.append((t, repo))
-    with concurrent.futures.ThreadPoolExecutor(max_workers=PARALLEL) as pool:
-        reads = list(pool.map(lambda tr: orca_json("terminal", "read", "--terminal", tr[0]["handle"], "--screen"), panes))
-    for (t, repo), (res, _why) in zip(panes, reads):
-        tail, status = tail_of(res)
-        pane_events(t, repo, repo, tail, status, now_ms, silent_min, active)
+        unknown = "all"
+    else:
+        owner = {}                               # real worktree path -> repo path
+        for _name, repo in repos:
+            for w in worktrees_of(repo):
+                owner.setdefault(w, repo)
+        panes = []
+        for t in listing.get("terminals") or []:
+            if not isinstance(t, dict) or not t.get("handle") or t.get("handle") == own_handle:
+                continue
+            repo = owner.get(os.path.realpath(t.get("worktreePath") or ""))
+            if repo:
+                panes.append((t, repo))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=PARALLEL) as pool:
+            reads = list(pool.map(lambda tr: orca_json("terminal", "read", "--terminal", tr[0]["handle"], "--screen"), panes))
+        for (t, repo), (res, _why) in zip(panes, reads):
+            if res is None:
+                unknown.add(t["handle"])
+                continue
+            tail, status = tail_of(res)
+            pane_events(t, repo, repo, tail, status, now_ms, silent_min, active)
     for name, repo in repos:
-        question_events(repo, name, active)
+        question_events(repo, name, active, ceo_session)
         manager_dead_event(repo, name, active)
-    return active
+    return active, unknown
+
+
+def carried(seen, unknown):
+    """The earlier pane keys of panes that could not be read this sweep."""
+    out = {}
+    for key, value in seen.items():
+        parts = key.split("|")
+        if parts[0] in PANE_KINDS and len(parts) == 3 and parts[2] != "lock" and (unknown == "all" or parts[2] in unknown):
+            out[key] = value
+    return out
 
 
 def fresh_events(active, seen):
@@ -259,6 +301,10 @@ def main(argv):
     if not reg.live_ceo():
         print("ceo-watch: no live CEO registered, not watching")
         return 0
+    lock = single_instance()
+    if lock is None:
+        print("ceo-watch: already running (lock %s), this run exits" % lock_path())
+        return 0
     own = os.environ.get("ORCA_TERMINAL_HANDLE", "")
     while True:
         minutes = agent_conf.get("ceo_watch_min")
@@ -270,10 +316,17 @@ def main(argv):
             print("ceo-watch: the CEO is gone, stopped")
             return 0
         root = info.get("repo") or os.getcwd()
-        active = sweep(root, own, agent_conf.get("ceo_watch_silent_min"), time.time() * 1000)
-        events, new = fresh_events(active, load_seen())
+        active, unknown = sweep(root, own, agent_conf.get("ceo_watch_silent_min"), time.time() * 1000,
+                                info.get("session") or "")
+        seen = load_seen()
+        events, new = fresh_events(active, seen)
+        if unknown:
+            for key, value in carried(seen, unknown).items():
+                new.setdefault(key, value)
         save_seen(new)
         if events:
+            if len(events) > MAX_LINES:
+                events = events[:MAX_LINES] + ["+%d more events (recorded as seen, not listed)" % (len(events) - MAX_LINES)]
             print("\n".join(events))
             print("NEXT: handle these, then run again with Bash run_in_background: %s" % run_line())
             return 0
