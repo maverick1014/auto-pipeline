@@ -1025,9 +1025,9 @@ class Engine:
             pass
         title = "%s Task Manager" % t.name
         return ("  relaunch %s: orca terminal create %s--worktree path:%s --title \"%s\" --command "
-                "\"AGENT_ROLE=task-manager claude --resume '%s' --model '%s' --effort %s --permission-mode %s\" --json; "
+                "\"AGENT_ROLE=task-manager claude --resume '%s' --name '%s' --model '%s' --effort %s --permission-mode %s\" --json; "
                 "then agent-file.sh tell: continue from agent_state.txt"
-                % (t.name, "--environment %s " % t.env if t.env else "", t.path, title, title, model, effort, mode))
+                % (t.name, "--environment %s " % t.env if t.env else "", t.path, title, title, title, model, effort, mode))
 
     def lost(self, t, events):
         """R3: LOST once per pane handle."""
@@ -1950,7 +1950,19 @@ def tell_resolve(ctx, task):
     return path, env, pane, shell, ""
 
 
-def tell_write_local(path, block):
+def tm_record_line(task, when=None):
+    """The tm-pane LAUNCH record of the task, the line agent-roots.sh tm_record_write writes: a pane reopened with no
+    AGENT_ROLE reads it in its own worktree (resume-keeps-name)."""
+    return ("LAUNCH tm_%s: tm-pane | task %s | %s Task Manager | since %s | pid %d | by tell\n"
+            % (task, task, task, (when or now_text())[:16], os.getpid()))
+
+
+def tm_record_present(text, task):
+    return ("LAUNCH " in text) and any(l.startswith("LAUNCH ") and (": tm-pane | task %s | " % task) in l
+                                       for l in text.split("\n"))
+
+
+def tell_write_local(path, block, record=None):
     """D5, D6: one append under the state lock, then the end of the file read back. True when it matches."""
     import agent_state
     data = block.encode("utf-8")
@@ -1962,6 +1974,8 @@ def tell_write_local(path, block):
         except OSError:
             old = b""
         prefix = b"\n" if old and not old.endswith(b"\n") else b""
+        if record and not tm_record_present(old.decode("utf-8", "replace"), record[0]):
+            prefix += record[1].encode("utf-8")
         with open(f, "ab") as fh:
             fh.write(prefix + data)
         try:
@@ -1975,11 +1989,11 @@ def shell_send(env, shell, cmd):
     return orca(["terminal", "send"] + env_args(env) + ["--terminal", shell, "--text", cmd, "--enter", "--json"])
 
 
-def tell_write_remote(env, shell, path, block, sha, gitdir=None):
+def tell_write_remote(env, shell, path, block, sha, gitdir=None, record=None):
     """D5, D6: base64 chunks into a temp file, one command decodes and appends, one command prints the
     sha256 of the block's length at the end of the file. All under the shell pane's lock (R16). (ok, why)."""
     with ShellLock(gitdir or ".", shell):
-        return tell_write_remote_locked(env, shell, path, block, sha)
+        return tell_write_remote_locked(env, shell, path, block, sha, record)
 
 
 def tell_readback_reads():
@@ -1996,7 +2010,7 @@ def tell_readback_reads():
     return max(1, int(secs / 0.5))
 
 
-def tell_write_remote_locked(env, shell, path, block, sha):
+def tell_write_remote_locked(env, shell, path, block, sha, record=None):
     """The write itself (see tell_write_remote). The wait for the hash line is AGENT_TELL_READBACK_S seconds
     (default 10 = 20 reads 0.5 s apart; tell_readback_reads); the other waits stay."""
     import base64
@@ -2007,6 +2021,12 @@ def tell_write_remote_locked(env, shell, path, block, sha):
     f = shlex.quote(path + "/agent_state.txt")
     for i in range(0, len(b64), TELL_CHUNK):
         r = shell_send(env, shell, "printf %%s %s %s %s" % (b64[i:i + TELL_CHUNK], ">" if i == 0 else ">>", tmp))
+        if not r.ok:
+            return False, "shell pane: " + r.err
+    if record:    # once: the tm-pane record of the task, in the worktree's own file on that machine (its own short send)
+        r = shell_send(env, shell, 'F=%s; if [ -d "$(dirname "$F")" ]; then grep -qF %s "$F" 2>/dev/null || '
+                       '{ [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; printf \'%%s\\n\' %s >> "$F"; }; fi'
+                       % (f, shlex.quote("LAUNCH tm_%s: tm-pane" % record[0]), shlex.quote(record[1].rstrip("\n"))))
         if not r.ok:
             return False, "shell pane: " + r.err
     cmd = ('F=%s; if [ -d "$(dirname "$F")" ]; then [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; '
@@ -2199,11 +2219,12 @@ def tell_run(root, when, task, parts, sha):
         out("TELL FAIL %s %s: no pane (%s)" % (task, sha, why.split("; open one")[0]))
         return 1
     block = tell_block(sha, sig, (when or now_text())[:16], body)
+    record = (task, tm_record_line(task, when))
     for _ in range(2):
         if env:
-            ok, _why = tell_write_remote(env, shell, path, block, sha, ctx.gitdir)
+            ok, _why = tell_write_remote(env, shell, path, block, sha, ctx.gitdir, record)
         else:
-            ok = tell_write_local(path, block)
+            ok = tell_write_local(path, block, record)
         if ok:
             break
     else:

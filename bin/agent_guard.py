@@ -483,8 +483,14 @@ def prune(lines, ctx):
     a live deputy's line never goes while its task is open, whatever its kind or pid)."""
     out = []
     opens = None
+    own = os.path.basename(ctx["folder"].rstrip("/"))
     for line in lines:
         d = parse_launch(line)
+        # resume-keeps-name: the worktree's own task manager record (tm_<folder>, written by agent-init.sh, tell and
+        # resume) stays while the worktree exists, whatever this machine's todo says (a pc2 clone lacks the task)
+        if d is not None and d.get("kind") == "tm-pane" and d.get("key") == "tm_" + own and d.get("task") == own:
+            out.append(line)
+            continue
         if d is not None and should_prune(d, ctx["now"], ctx["keep"]):
             if opens is None:
                 opens = read_todo(ctx["main"])[0] or set()

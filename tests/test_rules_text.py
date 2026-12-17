@@ -1841,10 +1841,10 @@ class TestDispatchSkill(unittest.TestCase):
         text = self.text()
         self.assertIn("default", text)
         self.assertIn("never open a second", text)
-        self.assertIn("agent-init.sh --memory-dir <worktree path>", text)
+        self.assertIn("agent-init.sh --memory-dir --task-manager <worktree path>", text)
         # a worktree on another machine: the file is written there, by a shell pane, before its Claude pane
-        self.assertIn("orca terminal create --environment <machine> --worktree path:<path> --title \"<name> memory shell\" --command '<plugin bin there>/agent-init.sh --memory-dir <path>'", text)
-        self.assertLess(text.index("--memory-dir <worktree path>"), text.index("close it (`orca terminal list"))
+        self.assertIn("orca terminal create --environment <machine> --worktree path:<path> --title \"<name> memory shell\" --command '<plugin bin there>/agent-init.sh --memory-dir --task-manager <path>'", text)
+        self.assertLess(text.index("--memory-dir --task-manager <worktree path>"), text.index("close it (`orca terminal list"))
 
     def test_requirement_defaults_from_the_released_template(self):
         # rules-say-once: the rule lives in rules/checks.md; the dispatch skill points at it

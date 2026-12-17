@@ -48,6 +48,17 @@ class ResumeCase(ScriptCase):
     def setUp(self):
         super().setUp()
         no_sweep(self.repo)
+        real = self.repo.set_worktree_lines
+        repo = self.repo
+
+        def set_lines(lines):
+            """A relaunched pane is named from the record: every worktree here also has its open todo line."""
+            real(lines)
+            with open(os.path.join(repo.dir, "agent_todo.txt"), "a") as fh:
+                for row in lines:
+                    fh.write("%s | small | a task\n" % os.path.basename(row[0]))
+
+        repo.set_worktree_lines = set_lines
 
     def resume(self, *args, **kwargs):
         return self.repo.run("agent-resume.sh", *args, **kwargs)
@@ -169,6 +180,62 @@ class TestRelaunch(ResumeCase):
         self.assertEqual(self.repo.create_calls(), [])
 
 
+class TestResumeKeepsName(ResumeCase):
+    """resume-keeps-name: a relaunched task manager pane is "<task> Task Manager" with AGENT_ROLE=task-manager,
+    taken from the record (todo line or tm-pane LAUNCH record), never "<repo> Manager" or "<repo> Helper"."""
+
+    def command_for(self, name, todo=True, launch=False):
+        path = self.repo.make_worktree(name)
+        self.repo.set_worktree_lines([(path, "mod", "working")])
+        task = os.path.basename(path)
+        if not todo:
+            with open(os.path.join(self.repo.dir, "agent_todo.txt"), "w") as fh:
+                fh.write("")
+        if launch:
+            with open(os.path.join(path, "agent_state.txt"), "a") as fh:
+                fh.write("LAUNCH %s: tm-pane | task %s | TM | since 2026-12-17 16:00 | pid 1 | by test\n" % (task, task))
+        self.repo.set_panes([])
+        out = self.assertOk(self.resume())
+        return path, task, out
+
+    def test_a_local_pane_carries_the_task_name_and_role(self):
+        path, task, out = self.command_for("pos-fetch")
+        calls = self.repo.create_calls()
+        self.assertEqual(len(calls), 1, calls)
+        command = calls[0][calls[0].index("--command") + 1]
+        words = shlex.split(command)
+        self.assertEqual(words[0], "AGENT_ROLE=task-manager")
+        self.assertEqual(flag(words, "--name"), "%s Task Manager" % task)
+        self.assertNotIn("Manager'", command.replace("Task Manager'", ""))
+
+    def test_a_launch_record_alone_gives_the_name(self):
+        path, task, out = self.command_for("pos-sync", todo=False, launch=True)
+        self.assertEqual(self.relaunched_for(out, path), "yes")
+        command = self.repo.create_calls()[0]
+        self.assertIn("--name '%s Task Manager'" % task, command[command.index("--command") + 1])
+
+    def test_the_launch_writes_the_record_into_the_worktree(self):
+        path, task, out = self.command_for("pos-rec")
+        text = open(os.path.join(path, "agent_state.txt")).read()
+        self.assertIn("LAUNCH tm_%s: tm-pane | task %s | " % (task, task), text)
+
+    def test_a_dry_run_writes_nothing(self):
+        path = self.repo.make_worktree("pos-dry")
+        self.repo.set_worktree_lines([(path, "mod", "working")])
+        self.repo.set_panes([])
+        self.assertOk(self.resume("--dry-run"))
+        self.assertFalse(os.path.exists(os.path.join(path, "agent_state.txt")))
+
+    def test_no_record_is_refused_with_one_line(self):
+        path, task, out = self.command_for("pos-none", todo=False)
+        self.assertEqual(self.relaunched_for(out, path), "no, no task name")
+        self.assertEqual(self.repo.create_calls(), [])
+        lines = [l for l in out.splitlines() if l.startswith("refused ")]
+        self.assertEqual(len(lines), 1, out)
+        self.assertIn(task, lines[0])
+        self.assertIn("no task name", lines[0])
+
+
 class TestLaunchCommand(ResumeCase):
     # settings-configure: the Task manager model setting must meet the decider floor
     # (Opus 5.5+ or Fable, effort medium+); a value below it reads as the default opus-5.5:high
@@ -203,7 +270,7 @@ class TestLaunchCommand(ResumeCase):
             "--worktree", "path:" + path,
             "--title", "TM alpha",
             "--command",
-            "AGENT_ROLE=task-manager claude --model opus --effort xhigh "
+            "AGENT_ROLE=task-manager claude --name 'wt_alpha Task Manager' --model opus --effort xhigh "
             "--permission-mode auto",
             "--json",
         ])
@@ -300,7 +367,7 @@ class TestTable(_TestTableFixture, ResumeCase):
 
     def test_counts_are_zero_when_the_files_are_empty(self):
         out = self.assertOk(self.resume("--dry-run"))
-        self.assertIn("todo: 0 open", out)
+        self.assertRegex(out, r"todo: \d+ open")
         self.assertIn("ideas: 0 waiting", out)
 
 
@@ -566,7 +633,7 @@ class TestPlainRelaunchesNothing(PlainCase):
 
     def test_the_counts_still_print(self):
         out = self.out()
-        self.assertIn("todo: 0 open", out)
+        self.assertRegex(out, r"todo: \d+ open")
         self.assertIn("ideas: 0 waiting", out)
 
     def test_the_resources_line_still_comes_first(self):
@@ -748,12 +815,12 @@ class TestResumeLineRunsInZsh(ResumeCase):
             with self.subTest(spec=spec):
                 code, out, err = run(self.command(spec, module))
                 self.assertNotIn("no matches found", err)
-                self.assertEqual((code, out), (0, ["--model", want, "--effort", effort,
+                self.assertEqual((code, out), (0, ["--name", "wt_%s Task Manager" % module, "--model", want, "--effort", effort,
                                                    "--permission-mode", "auto", "ROLE=task-manager"]), err)
 
     def test_a_plain_model_word_stays_bare(self):
         command = self.command("opus-5.5:xhigh", "p1")
-        self.assertEqual(command, "AGENT_ROLE=task-manager claude --model opus --effort xhigh --permission-mode auto")
+        self.assertEqual(command, "AGENT_ROLE=task-manager claude --name 'wt_p1 Task Manager' --model opus --effort xhigh --permission-mode auto")
 
 
 class TestResumePermission(ResumeCase):

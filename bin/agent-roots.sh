@@ -170,6 +170,63 @@ setting() {
 
 repo_set_up() { [ -n "${PROJECT_ROOT:-}" ] && [ -f "$PROJECT_ROOT/agent_todo.txt" ]; }
 
+# tm_record_known <task> <dir>: true when <dir>/agent_state.txt holds a tm-pane LAUNCH record for <task>. This is the
+# only thing that makes an env-less session a task manager: the todo line alone proves nothing (a Helper can sit in a
+# task worktree). The record lives IN the worktree, so a pane on another machine (pc2) finds it too.
+tm_record_known() {
+  local _task=$1 _l
+  [ -n "$_task" ] && [ -f "$2/agent_state.txt" ] || return 1
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    case "$_l" in "LAUNCH "*": tm-pane | task ${_task} | "*) return 0;; esac
+  done 2>/dev/null <"$2/agent_state.txt"
+  return 1
+}
+
+# tm_task_known <task> <root> <dir>: a launcher's check (agent-resume): an open todo line of <root>, or a tm-pane record
+# of <dir>. Never used to pick a role.
+tm_task_known() {
+  local _task=$1 _l
+  [ -n "$_task" ] || return 1
+  if [ -f "$2/agent_todo.txt" ]; then
+    while IFS= read -r _l || [ -n "$_l" ]; do
+      [ "${_l%% | *}" = "$_task" ] && return 0
+    done 2>/dev/null <"$2/agent_todo.txt"
+  fi
+  tm_record_known "$_task" "$3"
+}
+
+# tm_record_write <dir> <task> [by]: add the tm-pane record of <task> to <dir>/agent_state.txt (once). Written at the
+# worktree itself, on the machine that holds it, so a pane reopened without AGENT_ROLE (the default tab of
+# `orca worktree create`, an orca restore) is still known as the task manager. Prints nothing; 1 when it cannot write.
+tm_record_write() {
+  local _dir=$1 _task=$2 _by=${3:-launcher} _f _last
+  [ -n "$_task" ] && [ -d "$_dir" ] || return 1
+  tm_record_known "$_task" "$_dir" && return 0
+  _f="$_dir/agent_state.txt"
+  if [ -s "$_f" ]; then _last=$(tail -c 1 "$_f" 2>/dev/null); [ -z "$_last" ] || printf '\n' >> "$_f" || return 1; fi
+  printf 'LAUNCH tm_%s: tm-pane | task %s | %s Task Manager | since %s | pid %s | by %s\n' \
+    "$_task" "$_task" "$_task" "$(date '+%Y-%m-%d %H:%M')" "$$" "$_by" >> "$_f" 2>/dev/null
+}
+
+# human_direct_here <dir> <sid>: true when this session is a Helper (human-direct) of <dir>: its helper-task file, or
+# its human-direct line (own session id; no id known: the line with this process's pid).
+human_direct_here() {
+  local _dir=$1 _sid=$2 _l
+  [ -z "$_sid" ] || [ ! -f "${PROJECT_GITDIR:-/nonexistent}/agent_helper_task_$_sid" ] || return 0
+  [ -f "${PROJECT_ROOT:-}/agent_worktree.txt" ] || return 1
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    case "$_l" in
+      "$_dir | task manager, human-direct | "*)
+        if [ -z "$_sid" ]; then   # no session id: only the line of this very process (its pid) is this session's
+          [ -n "${ME:-}" ] && case "$_l" in *" | pid $ME | "*) return 0;; esac
+        else
+          case "$_l" in *" | session $_sid") return 0;; esac
+        fi;;
+    esac
+  done 2>/dev/null <"$PROJECT_ROOT/agent_worktree.txt"
+  return 1
+}
+
 role_read() {
   local _d _t _p _row _l _f _n
   LOCK="$PROJECT_GITDIR/agent_main.lock"; CLOSED="$PROJECT_GITDIR/agent_main.closed"
@@ -180,6 +237,15 @@ role_read() {
     lsince="${_d:-}${_t:+ $_t}"
     case "$lsid" in -) lsid="";; esac
     case "$lterm" in -) lterm="";; esac
+  fi
+  # a task manager pane that comes back without AGENT_ROLE (the default tab of `orca worktree create`, an orca restore, a
+  # reload; also on another machine): the tm-pane record in its own worktree says it is one, so it is never a "<repo>
+  # Manager" or "<repo> Helper" and never takes the lock. A Helper of that folder keeps its role.
+  if [ -z "${AGENT_ROLE:-}" ] && [ -n "${STATE_DIR:-}" ] && [ "$STATE_DIR" != "${PROJECT_ROOT:-}" ]; then
+    _n=${STATE_DIR##*/}
+    if tm_record_known "$_n" "$STATE_DIR" && ! human_direct_here "$PROJECT_CWD" "${SID:-${CLAUDE_CODE_SESSION_ID:-}}"; then
+      AGENT_ROLE=task-manager; export AGENT_ROLE
+    fi
   fi
   if [ -n "${AGENT_ROLE:-}" ]; then role=spawned
   elif [ -f "$LOCK" ] && [ "$lpid" = "$ME" ]; then role=main

@@ -1998,8 +1998,11 @@ class TestTellBlock(TellCase):
         r = self.tell("alpha", msg)
         self.assertOk(r)
         self.assertEqual(r.stdout.strip().splitlines()[-1], "TELL OK alpha 564b1788")
+        # resume-keeps-name: the first tell also leaves the tm-pane record in the worktree's file, once, before the block
+        rec = ("LAUNCH tm_alpha: tm-pane | task alpha | alpha Task Manager | since 2026-11-24 09:30 | pid %d | by tell\n"
+               % int(re.search(r"tm_alpha: .*? \| pid (\d+) ", self.state_text("alpha")).group(1)))
         self.assertEqual(self.state_text("alpha"),
-                         before + "TELL 564b1788 [Opus 5.5 xhigh] | 2026-11-24 09:30\n"
+                         before + rec + "TELL 564b1788 [Opus 5.5 xhigh] | 2026-11-24 09:30\n"
                                   "  ANSWER: rules yes\nEND TELL 564b1788\n\n")
 
     def test_d3_every_message_line_is_indented(self):
@@ -2866,7 +2869,7 @@ class TestRelaunchLine(AllCase):
                      "--permission-mode acceptEdits"):
             self.assertIn(part, hit[0])
         self.assertNotIn("--environment", hit[0])
-        self.assertNotIn("--name", hit[0])
+        self.assertIn("--name 'alpha Task Manager'", hit[0])
 
     def test_a_capped_note_after_the_mode_is_not_taken_for_the_mode(self):
         stub = os.path.join(self.repo.plugin_bin, "agent-settings.sh")

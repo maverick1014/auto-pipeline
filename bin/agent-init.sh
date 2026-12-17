@@ -50,6 +50,10 @@
 #                                  autoMemoryDirectory (the real path of the MAIN repo's memory dir) into <dir>'s
 #                                  .claude/settings.local.json (git-ignored, said out loud); a worktree <dir> gets
 #                                  the main repo's. Plain terminal: nothing. Plain init does this for the repo too.
+#   bin/agent-init.sh --memory-dir --task-manager <worktree>
+#                                  dispatch only: also the tm-pane record of the task (a LAUNCH tm_<task> line) in the
+#                                  worktree's own agent_state.txt, once, so a Claude tab reopened with no AGENT_ROLE
+#                                  there (also on pc2) is still "<task> Task Manager". A plain --memory-dir never does.
 #   bin/agent-init.sh --user-settings-show [<dir>]
 #                                  show the production DB setting (only when the repo has that access)
 #   bin/agent-init.sh --upgrade [--no-measure] [--no-branch] [<dir>]
@@ -164,6 +168,7 @@ UPGRADE=0
 US_MODE=""
 US_SHOW=0
 MEMDIR=0
+TMREC=0
 US_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -183,6 +188,7 @@ while [ $# -gt 0 ]; do
       shift 2;;
     --user-settings-show) US_SHOW=1; shift;;
     --memory-dir) MEMDIR=1; shift;;
+    --task-manager) TMREC=1; shift;;
     --repo|--prod-db|--machines|--cleanup-days)
       [ $# -ge 2 ] || { echo "agent-init.sh: $1 needs a value" >&2; exit 2; }
       US_ARGS+=("$1" "$2"); shift 2;;
@@ -229,7 +235,20 @@ user_settings() {
 }
 if [ "$MEMDIR" = 1 ]; then
   python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "${TARGET:-$PWD}"
-  exit $?
+  _mrc=$?
+  # --task-manager (only dispatch passes it, right after `orca worktree create`, on the machine that holds the worktree,
+  # a shell pane for a remote one; a human's plain --memory-dir never writes it): in a linked worktree also the tm-pane record in the worktree's own agent_state.txt. The default tab that
+  # `worktree create` opens, and any pane an orca restore or a reload reopens, start with no AGENT_ROLE; the record
+  # is how they still know they are "<task> Task Manager" (resume-keeps-name).
+  _wd=$(cd "${TARGET:-$PWD}" 2>/dev/null && pwd -P) || _wd=""
+  if [ -n "$_wd" ]; then
+    _gd=$(git -C "$_wd" rev-parse --absolute-git-dir 2>/dev/null) || _gd=""
+    _gc=$(git -C "$_wd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _gc=""
+    if [ "$TMREC" = 1 ] && [ -n "$_gd" ] && [ -n "$_gc" ] && [ "$_gd" != "$_gc" ]; then
+      tm_record_write "$_wd" "${_wd##*/}" init || echo "agent-init.sh: could not write the task manager record in $_wd/agent_state.txt" >&2
+    fi
+  fi
+  exit $_mrc
 fi
 if [ "$US_SHOW" = 1 ]; then
   python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" prod-db --repo "$ROOT"

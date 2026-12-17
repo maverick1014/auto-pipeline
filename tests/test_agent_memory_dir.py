@@ -211,6 +211,25 @@ class TestWorktree(MemDirCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(self.load(os.path.join(wt, ".claude", "settings.local.json"))["autoMemoryDirectory"], self.want())
 
+    def test_init_memory_dir_writes_the_tm_record_only_when_dispatch_says_so(self):
+        # resume-keeps-name: dispatch passes --task-manager; a human's plain --memory-dir in a linked worktree writes none
+        self.link()
+        env = {"CLAUDE_CONFIG_DIR": self.cfg}
+        plain = self.worktree("plain-wt")
+        res = self.repo.run("agent-init.sh", "--memory-dir", plain, env=env, cwd=self.project)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse(os.path.exists(os.path.join(plain, "agent_state.txt")))
+        wt = self.worktree("tm-rec")
+        res = self.repo.run("agent-init.sh", "--memory-dir", "--task-manager", wt, env=env, cwd=self.project)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        text = open(os.path.join(wt, "agent_state.txt")).read()
+        self.assertIn("LAUNCH tm_tm-rec: tm-pane | task tm-rec | tm-rec Task Manager | since ", text)
+        self.repo.run("agent-init.sh", "--memory-dir", "--task-manager", wt, env=env, cwd=self.project)
+        self.assertEqual(open(os.path.join(wt, "agent_state.txt")).read(), text)          # once
+        res = self.repo.run("agent-init.sh", "--memory-dir", "--task-manager", self.project, env=env, cwd=self.project)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.project, "agent_state.txt")))   # the main repo: none
+
     def test_the_two_places_that_start_worktrees_call_it(self):
         text = open(os.path.join(BIN, "agent-start.sh")).read()
         self.assertIn('agent_memory_dir.py" apply --repo "$STATE_DIR" --main "$PROJECT_ROOT" --common "$PROJECT_GITDIR"', text)
