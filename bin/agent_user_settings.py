@@ -618,12 +618,6 @@ def prod_db(args):
         return 0
     try:
         data = load(path)
-    except OSError as exc:   # a write that fails: one line, never a traceback
-        if argv[0] == "reapply":
-            print("auto-pipeline: init on upgrade: user settings not written: %s" % exc)
-            return 0
-        sys.stderr.write("agent-init.sh: not changed. cannot write the user settings: %s\n" % exc)
-        return 1
     except Refused as exc:
         print("Production DB actions: cannot read the user settings: %s" % exc)
         return 1
@@ -665,6 +659,12 @@ def main(argv):
         if args.get("prod_db") is not None:
             parse_verbs(args["prod_db"])
         return {"apply": apply, "prod-db": prod_db, "reapply": reapply, "asked": mark_asked}[argv[0]](args)
+    except OSError as exc:   # a write that fails: one line, never a traceback
+        if argv[0] == "reapply":
+            print("auto-pipeline: init on upgrade: user settings not written: %s" % exc)
+            return 0
+        sys.stderr.write("agent-init.sh: not changed. cannot write the user settings: %s\n" % exc)
+        return 1
     except Refused as exc:
         text = str(exc)
         sys.stderr.write("agent-init.sh: %s\n" % text)
