@@ -3,7 +3,7 @@
 
   agent_context.py hook <setting-free args below>   the decision of the Stop hook (bin/agent-context.sh)
       args: <transcript> <session id> <state file> <ask store> <git dir> <stop_hook_active 0|1> <role> <root>
-  agent_context.py hold <git dir> <state dir> <session id> <session pid> <root>
+  agent_context.py hold <git dir> <state dir> <session id> <session pid> <root> <transcript> <queued epoch> <text>
       prints "ok" or why a /clear or /compact must wait: question open (own store, a CEO: every repo of ceo_repos) or
       agent running (an agent LAUNCH record of this session whose pid is alive, task not finished)
       prints ONE line: NONE | BLOCK<TAB>reason | QUEUE<TAB>clear|compact<TAB>tokens<TAB>limit
@@ -95,43 +95,78 @@ def is_code_change(rec):
     return False
 
 
-STATE_CALL = re.compile(r"agent-file\.sh\S*\s+state\s+(add|block)\b")
+# the command word sits at a command position (the start, or after ; & | or a line break), so echo, grep and quoted
+# text do not count; a path with spaces is quoted
+STATE_CALL = re.compile(
+    r"(?:^|[;&|\n])\s*(?:\w+=\S*\s+)*"
+    r"(?:\"[^\"]*agent-file\.sh\"|'[^']*agent-file\.sh'|[^\s;&|\"']*agent-file\.sh)\s+state\s+(?:add|block)\b")
 
 
-def is_state_call(rec):
-    """True when an assistant record runs `agent-file.sh state add|block` (this session's own state write)."""
+def state_call_ids(rec):
+    """The tool_use ids of the `agent-file.sh state add|block` Bash calls of an assistant record."""
     msg = rec.get("message") if isinstance(rec, dict) else None
     content = msg.get("content") if isinstance(msg, dict) else None
+    ids = []
     for block in content if isinstance(content, list) else []:
         if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Bash":
             cmd = (block.get("input") or {}).get("command")
             if isinstance(cmd, str) and STATE_CALL.search(cmd):
-                return True
-    return False
+                ids.append(block.get("id"))
+    return ids
+
+
+def error_ids(rec):
+    """The tool_use ids whose tool_result in this user record is an error."""
+    msg = rec.get("message") if isinstance(rec, dict) else None
+    content = msg.get("content") if isinstance(msg, dict) else None
+    return [b.get("tool_use_id") for b in content if isinstance(b, dict) and b.get("type") == "tool_result"
+            and b.get("is_error")] if isinstance(content, list) else []
+
+
+def is_human_prompt(rec):
+    """A user record that is text (not a tool result, not meta, not a sidechain)."""
+    if not isinstance(rec, dict) or rec.get("type") != "user" or rec.get("isSidechain") or rec.get("isMeta"):
+        return False
+    msg = rec.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if isinstance(content, str):
+        return bool(content.strip())
+    return isinstance(content, list) and bool(content) and all(
+        isinstance(b, dict) and b.get("type") == "text" for b in content)
+
+
+class Measure(object):
+    def __init__(self):
+        self.tokens = self.change = self.state = self.prompt = None
 
 
 def measure(path):
-    """(tokens of the last assistant record or None, epoch of the last code change or None,
-    epoch of the last own state add or None)."""
-    tokens, change, state = None, None, None
+    """tokens of the last assistant record, epoch of the last code change, of the last own state add (its tool_result
+    not an error), of the last human prompt: each None when not seen in the transcript tail."""
+    m = Measure()
+    errors = set()
     for line in reversed(tail_lines(path)):
-        if '"assistant"' not in line:
-            continue
         try:
             rec = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(rec, dict) or rec.get("type") != "assistant" or rec.get("isSidechain"):
+        if not isinstance(rec, dict) or rec.get("isSidechain"):
             continue
-        if tokens is None:
-            tokens = usage_tokens(rec)
-        if change is None and is_code_change(rec):
-            change = parse_ts(rec.get("timestamp"))
-        if state is None and is_state_call(rec):
-            state = parse_ts(rec.get("timestamp"))
-        if tokens is not None and change is not None and state is not None:
-            break
-    return tokens, change, state
+        kind = rec.get("type")
+        if kind == "user":
+            errors.update(error_ids(rec))
+            if m.prompt is None and is_human_prompt(rec):
+                m.prompt = parse_ts(rec.get("timestamp"))
+            continue
+        if kind != "assistant":
+            continue
+        if m.tokens is None:
+            m.tokens = usage_tokens(rec)
+        if m.change is None and is_code_change(rec):
+            m.change = parse_ts(rec.get("timestamp"))
+        if m.state is None and any(i not in errors for i in state_call_ids(rec)):
+            m.state = parse_ts(rec.get("timestamp"))
+    return m
 
 
 def mtime(path):
@@ -202,7 +237,7 @@ def ceo_open_question(root):
         import agent_ceo
         return agent_ceo.questions_data(root, time.strftime("%Y-%m-%d %H:%M"), "en")["count"] > 0
     except Exception:
-        return False
+        return True      # unreadable: fail closed, hold
 
 
 def question_open(store, sid, root):
@@ -223,17 +258,48 @@ def running_agent(state_dir, me):
             if b.agent_visible(r, now) and r["task"] not in finished:
                 return True
     except Exception:
-        return False
+        return True      # unreadable: fail closed, hold
     return False
 
 
-def hold(gitdir, state_dir, sid, me, root):
-    """"ok", or the reason a typed /clear or /compact must wait."""
+def hold(gitdir, state_dir, sid, me, root, transcript="", queued="", text=""):
+    """"ok", or why a typed /clear or /compact must wait. "stale: ..." = give up for good (the work moved on since the
+    state was saved: /clear only). Anything unreadable holds (fail closed)."""
+    if text == "/clear" and transcript:
+        ms = measure(transcript)
+        try:
+            ref = max([float(queued or 0)] + ([ms.state] if ms.state else []))
+        except ValueError:
+            ref = float(ms.state or 0)
+        if ms.change is not None and ms.change > ref:
+            return "stale: a code change since the state was saved"
+        if ms.prompt is not None and ms.prompt > ref:
+            return "stale: a new human prompt since the state was saved"
     if question_open(os.path.join(gitdir, "agent_ask.txt"), sid, root):
         return "an owner question is open"
     if me and running_agent(state_dir, me):
         return "an agent this session launched is still running"
     return "ok"
+
+
+def release(gitdir, sid, kind):
+    """A /clear that was given up as stale: restore the closed mark and the anti-loop room, so the next Stop decides again."""
+    seen = read_json(os.path.join(gitdir, "agent_context_%s.json" % sid))
+    seen.pop("last", None)
+    write_json(os.path.join(gitdir, "agent_context_%s.json" % sid), seen)
+    if kind == "clear":
+        try:
+            open(os.path.join(gitdir, "agent_context_closed_%s" % sid), "a").close()
+        except OSError:
+            pass
+
+
+def fail(gitdir, sid, why):
+    """The waiter ended without a send: say it once (the next Stop hook tells the human; never the reload marker)."""
+    path = os.path.join(gitdir, "agent_context_%s.json" % sid)
+    seen = read_json(path)
+    seen["failed"] = why
+    write_json(path, seen)
 
 
 def decide(transcript, sid, state_file, store, gitdir, active, role="main", root="", now=None):
@@ -244,7 +310,13 @@ def decide(transcript, sid, state_file, store, gitdir, active, role="main", root
         return "NONE"
     if role not in ("main", "takeover", "spawned") and not is_ceo(sid):
         return "NONE"
-    tokens, change, state_at = measure(transcript)
+    seen0 = read_json(os.path.join(gitdir, "agent_context_%s.json" % sid))
+    if seen0.get("failed"):
+        why = seen0.pop("failed")
+        write_json(os.path.join(gitdir, "agent_context_%s.json" % sid), seen0)
+        return "NOTE\t" + why
+    ms = measure(transcript)
+    tokens, change, state_at = ms.tokens, ms.change, ms.state
     if tokens is None:
         return "NONE"
     marker = os.path.join(gitdir, "agent_context_closed_%s" % sid)
@@ -368,13 +440,19 @@ def main(argv):
         except Exception:
             print("NONE")
         return 0
-    if len(argv) == 6 and argv[0] == "hold":
+    if len(argv) == 9 and argv[0] == "hold":
         try:
-            print(hold(argv[1], argv[2], argv[3], argv[4], argv[5]))
+            print(hold(*argv[1:9]))
         except Exception:
-            print("ok")
+            print("the hold check failed")
         return 0
-    sys.stderr.write("usage: agent_context.py hook <transcript> <sid> <state> <ask store> <git dir> <active> <role> <root> | hold <git dir> <state dir> <sid> <pid> <root> | stats [--last N] [--dir D]\n")
+    if len(argv) == 4 and argv[0] == "release":
+        release(argv[1], argv[2], argv[3])
+        return 0
+    if len(argv) == 4 and argv[0] == "fail":
+        fail(argv[1], argv[2], argv[3])
+        return 0
+    sys.stderr.write("usage: agent_context.py hook <transcript> <sid> <state> <ask store> <git dir> <active> <role> <root> | hold <git dir> <state dir> <sid> <pid> <root> <transcript> <queued> <text> | release <git dir> <sid> <kind> | fail <git dir> <sid> <why> | stats [--last N] [--dir D]\n")
     return 2
 
 

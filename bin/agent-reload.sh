@@ -184,6 +184,10 @@ fail_mark() {
   [ "$SENT" = 0 ] || return 0   # once the send went out, a later end never overwrites the sent marker
   local sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
   case "$sid" in ''|*[!A-Za-z0-9._-]*) return 0;; esac
+  if [ "$TEXT" != /reload-plugins ]; then   # the context guard: its own marker, the next Stop hook says it once; never the reload marker
+    python3 "$SELF_DIR/agent_context.py" fail "$GITDIR" "$sid" "CONTEXT: $TEXT not sent ($1): type $TEXT (or /compact) at a quiet point" >/dev/null 2>&1 </dev/null
+    return 0
+  fi
   printf 'fail\n%s\n' "$1" > "$GITDIR/agent_stale_$sid.reload" 2>/dev/null
   return 0
 }
@@ -194,8 +198,10 @@ fail_mark() {
 # except a task manager).
 ctx_hold() {
   local why qm rc sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
-  why=$(python3 "$SELF_DIR/agent_context.py" hold "$GITDIR" "${AGENT_CONTEXT_STATE_DIR:-$PWD}" "$sid" "${AGENT_CONTEXT_ME:-}" "${AGENT_CONTEXT_ROOT:-$PWD}" 2>/dev/null </dev/null) || why=ok
-  [ -z "$why" ] || [ "$why" = ok ] || { printf '%s' "$why"; return 0; }
+  # fail closed: a failed or empty answer holds
+  why=$(python3 "$SELF_DIR/agent_context.py" hold "$GITDIR" "${AGENT_CONTEXT_STATE_DIR:-$PWD}" "$sid" "${AGENT_CONTEXT_ME:-}" "${AGENT_CONTEXT_ROOT:-$PWD}" "${AGENT_CONTEXT_TRANSCRIPT:-}" "${AGENT_CONTEXT_QUEUED:-}" "$TEXT" 2>/dev/null </dev/null) || why="the hold check failed"
+  [ -n "$why" ] || why="the hold check failed"
+  [ "$why" = ok ] || { printf '%s' "$why"; return 0; }
   qm=$(python3 "$SELF_DIR/agent_conf.py" get clear_quiet_min 2>/dev/null </dev/null) || qm=""
   qm=$(printf '%s' "${qm%% (from *}" | tr -d '[:space:]')
   case "$qm" in ''|*[!0-9]*) qm=30;; esac
@@ -260,6 +266,12 @@ cmd_run() {
     if [ "$st" = "empty" ] && [ "$TEXT" != /reload-plugins ]; then
       HOLD=$(ctx_hold)
       if [ -n "$HOLD" ]; then st="hold"; fi
+      case "$HOLD" in
+        stale:*)   # the work moved on after the state was saved: no /clear; the next Stop decides again (mark and room restored)
+          log "not sent: ${HOLD#stale: }"
+          python3 "$SELF_DIR/agent_context.py" release "$GITDIR" "${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-x}}" "${TEXT#/}" >/dev/null 2>&1 </dev/null
+          exit 0;;
+      esac
     fi
     if [ "$st" = "empty" ]; then
       SENT=1   # before the send, so a stop while the send is in flight never writes a fail mark over a send that went out

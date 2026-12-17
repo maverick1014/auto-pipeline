@@ -32,12 +32,15 @@ SELF_DIR=$(cd "$_d" 2>/dev/null && pwd -P) || exit 0
     BLOCK*)
       reason=${OUT#BLOCK$'\t'}; reason=${reason//\\/\\\\}; reason=${reason//\"/\\\"}
       printf '{"decision":"block","reason":"%s"}\n' "$reason";;
+    NOTE*)
+      why=${OUT#NOTE$'\t'}; why=${why//\\/}; why=${why//\"/}
+      printf '{"systemMessage":"%s"}\n' "$why";;
     QUEUE*)
       IFS=$'\t' read -r _ kind tokens at <<<"$OUT"
-      ( cd "$PROJECT_ROOT" && "$SELF_DIR/agent-file.sh" state add "CONTEXT /$kind queued: $tokens tokens (limit $at)" ) >/dev/null 2>&1
+      ( cd "$STATE_DIR" && "$SELF_DIR/agent-file.sh" state add "CONTEXT /$kind queued: $tokens tokens (limit $at)" ) >/dev/null 2>&1
       rk=$( . "$SELF_DIR/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null ) || rk=""
       if [ "$rk" = orca ] && [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && command -v orca >/dev/null 2>&1; then
-        AGENT_RELOAD_GITDIR=$PROJECT_GITDIR AGENT_RELOAD_SID=$SID AGENT_CONTEXT_STATE_DIR=$STATE_DIR AGENT_CONTEXT_ROOT=$PROJECT_ROOT AGENT_CONTEXT_ME=$ME "$SELF_DIR/agent-reload.sh" self --text "/$kind" >/dev/null 2>&1 </dev/null
+        AGENT_RELOAD_GITDIR=$PROJECT_GITDIR AGENT_RELOAD_SID=$SID AGENT_CONTEXT_STATE_DIR=$STATE_DIR AGENT_CONTEXT_ROOT=$PROJECT_ROOT AGENT_CONTEXT_ME=$ME AGENT_CONTEXT_TRANSCRIPT=$TP AGENT_CONTEXT_QUEUED=$(date +%s) "$SELF_DIR/agent-reload.sh" self --text "/$kind" >/dev/null 2>&1 </dev/null
         printf '{"systemMessage":"CONTEXT: %s tokens. State saved, /%s queued for the next idle point (S8)."}\n' "$tokens" "$kind"
       elif [ "$kind" = clear ]; then
         printf '{"systemMessage":"CONTEXT: task closed, state saved. Type /clear (the start hook prints the state again) (S8)."}\n'

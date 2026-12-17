@@ -324,6 +324,94 @@ class TestProofAndGates(ContextCase):
             self.assertIn("still running", fh.read())
 
 
+class TestRound3(ContextCase):
+    def append(self, rec):
+        with open(self.tp, "a") as fh:
+            fh.write(json.dumps(rec) + "\n")
+
+    def queued_clear(self):
+        self.transcript(assistant(40000), sa(40000))
+        self.close_mark()
+        self.stop("orca", AGENT_RELOAD_SETTLE="3")      # queued; the waiter settles 3 s before its first check
+
+    def log(self):
+        with open(os.path.join(self.git, "agent_reload.log")) as fh:
+            return fh.read()
+
+    def test_a_code_change_between_queue_and_send_stops_the_clear(self):
+        self.queued_clear()
+        self.append(assistant(41000, ts=FUTURE, tools=[("Edit", {"file_path": "x"})]))
+        time.sleep(6)
+        self.assertEqual(self.sends(), [])
+        self.assertIn("not sent: a code change", self.log())
+        # the mark is back and the room is free: the next Stop decides again
+        self.assertTrue(os.path.exists(os.path.join(self.git, "agent_context_closed_" + SID)))
+        self.assertNotIn("last", json.load(open(os.path.join(self.git, "agent_context_%s.json" % SID))))
+
+    def test_a_human_prompt_between_queue_and_send_stops_the_clear(self):
+        self.queued_clear()
+        self.append({"type": "user", "timestamp": FUTURE, "message": {"role": "user", "content": "one more thing"}})
+        time.sleep(6)
+        self.assertEqual(self.sends(), [])
+        self.assertIn("not sent: a new human prompt", self.log())
+
+    def test_a_compact_is_not_stopped_by_new_work(self):
+        self.transcript(assistant(200000), sa(200000))
+        self.stop("orca", AGENT_RELOAD_SETTLE="2")
+        self.append(assistant(201000, ts=FUTURE, tools=[("Edit", {"file_path": "x"})]))
+        self.assertEqual(len(self.wait_sends(1, secs=15)), 1)
+
+    def test_a_give_up_is_told_once_and_the_reload_marker_is_untouched(self):
+        self.repo.write_bin_script("agent-owner-order.sh", QUIET_NO)
+        self.transcript(assistant(200000), sa(200000))
+        self.stop("orca")
+        time.sleep(5)                                       # 2 tries, then the waiter gives up
+        self.assertEqual(self.sends(), [])
+        r = self.stop("orca")
+        msg = json.loads(r.stdout)["systemMessage"]
+        self.assertIn("CONTEXT: /compact not sent (held: a human typed", msg)
+        self.assertIn("type /compact", msg)
+        self.assertEqual(self.stop("orca").stdout.strip(), "")            # once
+        self.assertEqual(glob.glob(os.path.join(self.git, "agent_stale_*")), [])
+
+    def test_the_state_line_goes_to_the_sessions_own_folder(self):
+        wt = os.path.join(self.repo.base, "wt-tm")
+        import subprocess
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "wt-tm", wt], check=True, capture_output=True)
+        self.transcript(assistant(200000), sa(200000))
+        self.stop("plain", payload={"cwd": wt}, AGENT_ROLE="task-manager")
+        with open(os.path.join(wt, "agent_state.txt")) as fh:
+            self.assertIn("CONTEXT /compact queued", fh.read())
+        self.assertNotIn("CONTEXT /compact queued", self.state_text())
+
+    def test_an_errored_or_quoted_state_add_is_no_proof(self):
+        for cmd, err in (("echo agent-file.sh state add x", False), ("grep 'agent-file.sh state add' notes", False),
+                         ("/p/bin/agent-file.sh state add \"x\"", True)):
+            with self.subTest(cmd=cmd):
+                rec = assistant(200000, ts=STATE_TS, tools=[("Bash", {"command": cmd})])
+                rec["message"]["content"][1]["id"] = "tu1"
+                recs = [assistant(200000), rec]
+                if err:
+                    recs.append({"type": "user", "timestamp": STATE_TS, "message": {"role": "user", "content": [
+                        {"type": "tool_result", "tool_use_id": "tu1", "is_error": True, "content": "refused"}]}})
+                self.transcript(*recs)
+                self.assertEqual(json.loads(self.stop("plain", AGENT_CONTEXT_GAP_MIN="0").stdout)["decision"], "block")
+
+    def test_a_state_add_after_a_command_separator_counts(self):
+        rec = assistant(200000, ts=STATE_TS, tools=[("Bash", {"command": "cd /x && \"/a b/bin/agent-file.sh\" state add \"p\""})])
+        self.transcript(assistant(200000), rec)
+        self.assertIn("Type /compact", json.loads(self.stop("plain").stdout)["systemMessage"])
+
+    def test_unreadable_checks_fail_closed(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_context as ac
+        with mock.patch.dict(sys.modules, {"agent_board": None}):
+            self.assertTrue(ac.running_agent(self.repo.dir, "123"))
+        with mock.patch.dict(sys.modules, {"agent_ceo": None}):
+            self.assertTrue(ac.ceo_open_question("/r"))
+        self.assertEqual(self.repo.run("agent_context.py", "hold", env=self.env()).returncode, 2)
+
+
 class TestReloadText(ContextCase):
     script = "agent-reload.sh"
 
