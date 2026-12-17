@@ -445,8 +445,8 @@ EOF_STEPS
     if [ "$changed" = 1 ]; then
       echo "auto-pipeline: init on upgrade: backup of the touched files: $bk"
     else
-      rm -rf "$bk" 2>/dev/null
-      rmdir "$gd/agent_init_backup" 2>/dev/null || true
+      rm -rf "${bk:?}" 2>/dev/null
+      rmdir "${gd:?}/agent_init_backup" 2>/dev/null || true
     fi
   fi
   kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
@@ -482,7 +482,7 @@ if [ "$UPGRADE" = 1 ]; then
   exit $?
 fi
 
-repo_steps || true
+repo_steps || exit 1   # a failing step stops a plain init (the cloud pack relies on it); only --upgrade is soft
 
 skip_warning_line
 
