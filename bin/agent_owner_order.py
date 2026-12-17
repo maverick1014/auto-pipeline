@@ -763,7 +763,7 @@ def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stam
     if lone is not None and lone in where:     # decide-reset: "1." answers the one question of the message, whatever its number
         return "ok", items[lone][0], None, items[lone][1].translate(SHOW)
     if where:
-        return "fail", n, "the question is item %d, but the answer starts with %d (it must answer the item it names)" % (items[where[0]][0], n), None
+        return "fail", n, "the question is item %d, not %d (the answer names item %d)" % (items[where[0]][0], n, n), None
     return "fail", n, 'the question is not a "%d." line of the assistant message before it' % n, None
 
 
