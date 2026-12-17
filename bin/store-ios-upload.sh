@@ -172,7 +172,7 @@ fi
 
 # ---- 2. Transporter, signed in ---------------------------------------------
 APP="Transporter"
-TMP="$(mktemp -d)"; trap '_rc=$?; rm -rf "$TMP"; hist_line "$_rc" "$_ver" "$_bld"' EXIT
+TMP="$(mktemp -d)"; trap '_rc=$?; [ -z "$TMP" ] || rm -rf "${TMP:?}"; hist_line "$_rc" "$_ver" "$_bld"' EXIT
 
 ax () {   # ax <subcommand> [args...] -> "True ..." on success
   orca computer "$@" --app "$APP" --restore-window --no-screenshot --json 2>&1 \

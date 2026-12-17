@@ -6,13 +6,14 @@
 #   ./agent-settings.sh branches [<dir>]   the repo's prerelease_branch and deploy_branch (agent_repo.conf, else origin/HEAD)
 #   ./agent-settings.sh pane-mode   the --permission-mode for a new pane: the Permission mode setting as is
 #   ./agent-settings.sh allow-block [<dir>]   print the allow lines for a CEO-ordered publish and merge (never writes a file)
+#   ./agent-settings.sh prod-db [<dir>]   the production DB setting (Create/Read/Update/Delete ticks); shown only when the repo has production DB access
 #   ./agent-settings.sh statusline on|off|refresh   progress status line in Claude Code settings.json, sets refreshInterval; refresh: only to a plugin cache root
 set -eu
 PLUGIN_ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 PYBIN="$PLUGIN_ROOT/bin"
 CHANGE="settings change only in /plugin -> Installed -> auto-pipeline -> Configure"
 
-usage() { sed -n '2,10p' "$0"; }
+usage() { sed -n '2,11p' "$0"; }
 py() { PYTHONPATH="$PYBIN${PYTHONPATH:+:$PYTHONPATH}" python3 "$@"; }
 
 getv() {
@@ -44,11 +45,7 @@ allow_block() {
   [ -n "$prod" ] || prod="<your production branch>"
   # every config dir that holds a plugin cache: CLAUDE_CONFIG_DIR, $HOME/.claude, Orca profile homes
   local rules='      "Bash(bin/agent-promote.sh *)",
-      "Bash(bin/agent-release.sh *)",
-      "Write(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
-      "Edit(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
-      "Write(~/.claude/projects/*/memory/**)",
-      "Edit(~/.claude/projects/*/memory/**)",' d seen="" cand
+      "Bash(bin/agent-release.sh *)",' d seen="" cand
   for cand in "${CLAUDE_CONFIG_DIR:-}" "${HOME:-}/.claude" "${HOME:-}"/Library/Application\ Support/orca/claude-profiles/*/home; do
     d="$cand"
     [ -n "$d" ] && [ "$d" != "/.claude" ] || continue
@@ -74,7 +71,7 @@ $rules
   }
 }
 BLOCK
-  echo "The Write and Edit lines on the memory dirs stop an agent's auto-memory write from waiting on a permission prompt nobody answers (prompt-trap)."
+  echo "A memory-dir permission prompt under Orca is fixed by autoMemoryDirectory, not by allow lines: run agent-init.sh --memory-dir <repo or worktree>."
   echo "Optional, a production push: \"Bash(git push origin $prod)\"."
   echo "Warning: \"gh pr merge *\" is not enough alone in auto mode (tested: the classifier still refused a merge). It also allows any PR in that repo, including --admin (skips branch protection) and -R <other repo>; put it in that repo's .claude/settings.local.json only, never in user settings."
   echo "Tested 2026-12-16: a rule matching the script path the agent really calls lets agent-promote.sh and agent-release.sh run in auto mode on a relayed yes, when the script is the whole command (cd <dir> && and 2>&1 are fine; | tail, ; echo and a trailing && were refused). The plugin may be installed in several caches, so every install path found here is printed."
@@ -86,6 +83,7 @@ BLOCK
 
 case "${1:-}" in
   allow-block) [ $# -le 2 ] || { usage >&2; exit 2; }; allow_block "${2:-.}"; exit 0;;
+  prod-db) [ $# -le 2 ] || { usage >&2; exit 2; }; py "$PYBIN/agent_user_settings.py" prod-db --repo "$(cd "${2:-.}" && pwd -P)"; exit $?;;
   statusline)
     case "${2:-}" in
       on|off|refresh) [ $# -eq 2 ] || { usage >&2; exit 2; }; statusline "$2" || exit 1; exit 0;;

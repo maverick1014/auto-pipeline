@@ -4,6 +4,9 @@
 #
 #   bin/agent-init.sh              set up the current project
 #   bin/agent-init.sh <dir>        set up that project
+#   bin/agent-init.sh --permission-audit [--days N]
+#                                  read only: denied tool calls of the last N days (21)
+#                                  from the transcripts, grouped, with a fix hint each
 #   bin/agent-init.sh --mode ... / --auto-update ...
 #                                  gone: exit 2, one line naming where settings live
 #                                  (/plugin -> Installed -> auto-pipeline -> Configure)
@@ -31,6 +34,30 @@
 #                                  set up, but no working-branch step (the start makes the branch itself)
 #   bin/agent-init.sh --here <dir>
 #                                  write inside the git toplevel of <dir>, not the main worktree (the cloud pack uses it)
+#   bin/agent-init.sh --user-settings yes|no|ask [--repo <path>]... [--prod-db create,read,update,delete|none] [<dir>]
+#                                  set up the user settings file (~/.claude/settings.json, or
+#                                  $CLAUDE_CONFIG_DIR/settings.json) once the user said yes (init-user-settings):
+#                                  timestamped backup, then a merge only (every other key kept, no line twice),
+#                                  then a diff of what changed; invalid JSON: exit 1, nothing written. It writes
+#                                  skipDangerousModePermissionPrompt true, permissions.defaultMode auto, the
+#                                  autoMode environment (from the git remotes of the --repo repos), the standard
+#                                  autoMode.allow pipeline lines and the DDL/dump soft_deny lines. --prod-db (default none) ticks the production DB
+#                                  verbs, used only when the repo has production DB access (agent_repo.conf
+#                                  real_data, else a read-only file in .secrets/). no: writes nothing, prints
+#                                  the block. ask: asks once on a terminal (no terminal = no).
+#   bin/agent-init.sh --memory-dir [<dir>]
+#                                  (memory-symlink-dir) when <config dir>/projects is a symlink (Orca), merge-write
+#                                  autoMemoryDirectory (the real path of the MAIN repo's memory dir) into <dir>'s
+#                                  .claude/settings.local.json (git-ignored, said out loud); a worktree <dir> gets
+#                                  the main repo's. Plain terminal: nothing. Plain init does this for the repo too.
+#   bin/agent-init.sh --user-settings-show [<dir>]
+#                                  show the production DB setting (only when the repo has that access)
+#   bin/agent-init.sh --upgrade [--no-measure] [--no-branch] [<dir>]
+#                                  init-on-upgrade (agent-start.sh runs it after a plugin update): the repo-level steps
+#                                  again, through the same one entry point (repo_steps, so a new step joins by itself),
+#                                  then the user-level re-apply when a yes is remembered. Merge only, a backup of the
+#                                  touched files first (<git dir>/agent_init_backup/<time>/), one line per change, nothing
+#                                  printed when nothing changed. A new user-level choice is filed once with agent-file.sh ask.
 #   bin/agent-init.sh -h           print this block, create nothing, exit 0
 #
 # Creates, only when missing, in the project root: the four agent_*.txt task
@@ -46,14 +73,15 @@
 # and .auto-pipeline/ to .gitignore, creating it when missing. Never
 # overwrites a file already there.
 #
-# Asks nothing about settings and writes no settings file: they live only in
+# Asks nothing about the plugin's Configure settings: they live only in
 # /plugin -> Installed -> auto-pipeline -> Configure. After the setup it prints
 # the lines of an old agent file moved into Configure (agent_conf.py migrate),
 # the lines of plugin scopes of this folder brought up to date (agent_update.py
 # sync), then one line "settings: /plugin -> Installed -> auto-pipeline -> Configure".
 # When the Permission mode setting is bypassPermissions and ~/.claude/settings.json
 # lacks "skipDangerousModePermissionPrompt": true, one line says new panes stop on
-# the bypass warning screen. The file is only read, never written.
+# the bypass warning screen. A plain run only reads that file; --user-settings yes (init-user-settings,
+# asked once on a terminal) is the one way init writes it, backup first.
 #
 # Ends by printing two blocks a human pastes himself, since a plugin cannot
 # reach either place:
@@ -68,6 +96,7 @@ set -eu
 
 case "${1:-}" in
   -h|--help) awk 'NR > 1 { if (/^#/) print; else exit }' "$0"; exit 0;;
+  --permission-audit) shift; exec nice python3 "$(dirname "$0")/agent_permission_audit.py" "$@";;
 esac
 
 # Plugin on/off per repo or per user. Python does the JSON. Args: all|selected,
@@ -129,6 +158,11 @@ ADD_PERMS=0
 NO_MEASURE=""
 NO_BRANCH=""
 HERE=0
+UPGRADE=0
+US_MODE=""
+US_SHOW=0
+MEMDIR=0
+US_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --mode|--auto-update)
@@ -138,6 +172,18 @@ while [ $# -gt 0 ]; do
     --no-measure) NO_MEASURE="--no-measure"; shift;;
     --no-branch) NO_BRANCH="--no-branch"; shift;;
     --here) HERE=1; shift;;
+    --upgrade) UPGRADE=1; shift;;
+    --user-settings)
+      case "${2:-}" in
+        yes|no|ask) US_MODE="$2";;
+        *) echo "agent-init.sh: --user-settings must be yes, no or ask, got: ${2:-}" >&2; exit 2;;
+      esac
+      shift 2;;
+    --user-settings-show) US_SHOW=1; shift;;
+    --memory-dir) MEMDIR=1; shift;;
+    --repo|--prod-db|--machines)
+      [ $# -ge 2 ] || { echo "agent-init.sh: $1 needs a value" >&2; exit 2; }
+      US_ARGS+=("$1" "$2"); shift 2;;
     --scope)
       case "${2:-}" in
         all|selected) SCOPE="$2";;
@@ -170,6 +216,28 @@ fi
 
 roots_read "$TARGET"
 ROOT="$PROJECT_ROOT"
+
+# init-user-settings: the user-level settings file, only after a yes (logic in agent_user_settings.py)
+user_settings() {
+  local mode="$1"; shift
+  local kind
+  kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
+  [ -n "$kind" ] || kind=plain
+  python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" apply --mode "$mode" --runtime "$kind" "$@"
+}
+if [ "$MEMDIR" = 1 ]; then
+  python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "${TARGET:-$PWD}"
+  exit $?
+fi
+if [ "$US_SHOW" = 1 ]; then
+  python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" prod-db --repo "$ROOT"
+  exit $?
+fi
+if [ -n "$US_MODE" ]; then
+  case " ${US_ARGS[*]:-} " in *" --repo "*) ;; *) US_ARGS+=(--repo "$ROOT");; esac
+  user_settings "$US_MODE" "${US_ARGS[@]}"
+  exit $?
+fi
 # --here: write inside the given tree (its git toplevel), never the main worktree
 if [ "$HERE" = 1 ] && [ -n "$TARGET" ]; then
   ROOT=$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null || true)
@@ -189,11 +257,7 @@ RULES = [
     "Bash(git worktree remove *)",
     "Bash(git worktree prune)",
     "Bash(orca worktree rm *)",
-    "Bash(orca terminal close *)",
-    "Write(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
-    "Edit(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
-    "Write(~/.claude/projects/*/memory/**)",
-    "Edit(~/.claude/projects/*/memory/**)",
+    "Bash(orca terminal close *)"
 ]
 path = sys.argv[1]
 data = {}
@@ -248,7 +312,7 @@ file_empty() {
   if [ -e "$path" ]; then
     echo "kept: $name"
   else
-    : > "$path"
+    : > "$path" || return 1
     echo "created: $name"
   fi
 }
@@ -278,7 +342,7 @@ dir_secrets() {
   if [ -d "$path" ]; then
     echo "kept: .secrets/"
   else
-    mkdir -p "$path"
+    mkdir -p "$path" || return 1
     echo "created: .secrets/"
   fi
 }
@@ -290,15 +354,18 @@ file_agents_md() {
     *) plugin_ref="$PLUGIN_ROOT";;
   esac
   line="Run $plugin_ref/bin/agent-start.sh first. No work until the quiz says PASS."
+  # init-on-upgrade never touches an AGENTS.md that is there (a symlink to CLAUDE.md included): the plugin path in the
+  # line changes with every version, so a re-run would append one more line each time
+  if [ "$UPGRADE" = 1 ] && { [ -e "$path" ] || [ -L "$path" ]; }; then return 0; fi
   if [ -e "$path" ]; then
     if grep -qF "$line" "$path" 2>/dev/null; then
       echo "kept: AGENTS.md"
     else
-      printf '%s\n' "$line" >> "$path"
+      printf '%s\n' "$line" >> "$path" || return 1
       echo "appended: AGENTS.md"
     fi
   else
-    printf '%s\n' "$line" > "$path"
+    printf '%s\n' "$line" > "$path" || return 1
     echo "created: AGENTS.md"
   fi
 }
@@ -308,27 +375,14 @@ file_gitignore() {
   if [ -e "$path" ]; then
     status="kept"
   else
-    : > "$path"
+    : > "$path" || return 1
     status="created"
   fi
   for pat in ".secrets/" "agent_state.txt" "agent_monitor.txt" "agent_monitor.txt.tmp.*" ".auto-pipeline/"; do
-    grep -qxF "$pat" "$path" 2>/dev/null || printf '%s\n' "$pat" >> "$path"
+    grep -qxF "$pat" "$path" 2>/dev/null || printf '%s\n' "$pat" >> "$path" || return 1
   done
   echo "$status: .gitignore"
 }
-
-if [ "$ADD_PERMS" = 1 ]; then
-  add_permissions
-  exit $?
-fi
-
-file_empty agent_todo.txt
-file_empty agent_completed.txt
-file_empty agent_ideas.txt
-file_empty agent_worktree.txt
-dir_secrets
-file_agents_md
-file_gitignore
 
 repo_conf() {
   local cap
@@ -336,11 +390,99 @@ repo_conf() {
   case "$cap" in ''|*[!0-9]*) cap=80;; esac
   python3 "$(dirname "$0")/agent_repo_init.py" "$ROOT" $NO_MEASURE $NO_BRANCH --cap "$cap" \
     --resources "$(dirname "$0")/agent-resources.sh" </dev/null \
-    || echo "agent_repo.conf: scan failed, nothing written"
+    || { echo "agent_repo.conf: scan failed, nothing written"; return 1; }
 }
-repo_conf
-# the agent files are git-ignored by the place of agent_repo.conf (data: all five lines; tree, the cloud: none)
-python3 "$(dirname "$0")/agent_share.py" "$ROOT" ignore </dev/null 2>/dev/null || true
+
+# repo_steps: the ONE entry point of the repo-level init steps (idempotent, merge only). A plain init and
+# the init-on-upgrade run (--upgrade) both call it: a step added here joins both by itself.
+repo_steps() {
+  local rc=0
+  file_empty agent_todo.txt || rc=1   # not under set -e here (callers use ||)
+  file_empty agent_completed.txt || rc=1   # not under set -e here (callers use ||)
+  file_empty agent_ideas.txt || rc=1   # not under set -e here (callers use ||)
+  file_empty agent_worktree.txt || rc=1   # not under set -e here (callers use ||)
+  dir_secrets || rc=1   # not under set -e here (callers use ||)
+  file_agents_md || rc=1   # not under set -e here (callers use ||)
+  file_gitignore || rc=1   # not under set -e here (callers use ||)
+  repo_conf || rc=1
+  # the agent files are git-ignored by the place of agent_repo.conf (data: all five lines; tree, the cloud: none)
+  python3 "$(dirname "$0")/agent_share.py" "$ROOT" ignore </dev/null 2>/dev/null || true
+  # memory-symlink-dir: under Orca the memory dir goes through a symlink and every memory write asks; the repo's
+  # git-ignored .claude/settings.local.json gets autoMemoryDirectory (a plain terminal: nothing). A refusal is said.
+  python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$ROOT" </dev/null || { echo "memory dir: not written (see the line above)."; rc=1; }
+  return $rc
+}
+
+# init-on-upgrade: repo_steps again after a plugin update, then the user level. Prints one line per change only.
+upgrade_run() {
+  local gd="$PROJECT_GITDIR" bk f out line changed=0 kind uo rc=0 q rec key printed=""
+  bk="$gd/agent_init_backup/$(date +%Y%m%d-%H%M%S)-$$"
+  mkdir -p "$bk" 2>/dev/null || bk=""
+  if [ -n "$bk" ]; then
+    for f in agent_repo.conf .gitignore AGENTS.md; do
+      [ -f "$ROOT/$f" ] && cp -p "$ROOT/$f" "$bk/$f"
+    done
+  fi
+  out=$(repo_steps 2>&1) || rc=$?
+  local keys=""
+  while IFS= read -r line; do
+    case "$line" in
+      ""|kept:*|"agent_repo.conf: kept"|"memory dir: unchanged"*|"memory dir: "*"nothing written"*|"memory dir: "*"nothing to fix"*) ;;
+      "agent_repo.conf: added "*) keys="${keys:+$keys, }${line#agent_repo.conf: added }"; changed=1;;   # the new conf keys on one line
+      *) echo "auto-pipeline: init on upgrade: $line"; printed="$printed|$line"; changed=1;;
+    esac
+  done <<EOF_STEPS
+$out
+EOF_STEPS
+  [ -z "$keys" ] || echo "auto-pipeline: init on upgrade: agent_repo.conf: added $keys"
+  if [ -n "$bk" ]; then
+    for f in agent_repo.conf .gitignore AGENTS.md; do
+      if [ -f "$bk/$f" ] && ! cmp -s "$bk/$f" "$ROOT/$f"; then
+        case "$printed" in *"$f"*) ;; *) echo "auto-pipeline: init on upgrade: updated: $f";; esac
+        changed=1
+      fi
+    done
+    if [ "$changed" = 1 ]; then
+      echo "auto-pipeline: init on upgrade: backup of the touched files: $bk"
+    else
+      rm -rf "${bk:?}" 2>/dev/null
+      rmdir "${gd:?}/agent_init_backup" 2>/dev/null || true
+    fi
+  fi
+  kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
+  [ -n "$kind" ] || kind=plain
+  uo=$(python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" reapply --runtime "$kind" --repo "$ROOT" 2>&1 </dev/null) || {
+    echo "auto-pipeline: init on upgrade: user settings not re-applied: $uo"; uo=""; }
+  while IFS= read -r line; do
+    case "$line" in
+      "") ;;
+      ASK"$(printf '\t')"*)
+        IFS=$'\t' read -r _ q rec key <<<"$line"
+        # marked as asked only after the question is really filed: a failure is said and tried again next update
+        if (cd "$ROOT" && "$PLUGIN_ROOT/bin/agent-file.sh" ask "$q" --rec "$rec" >/dev/null 2>&1); then
+          python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" asked --key "$key" </dev/null >/dev/null 2>&1 || true
+        else
+          echo "auto-pipeline: init on upgrade: user settings: the production DB question could not be filed (agent-file.sh ask failed), it is tried again at the next update"
+        fi;;
+      *) echo "$line";;
+    esac
+  done <<EOF_USER
+$uo
+EOF_USER
+  return $rc
+}
+
+if [ "$ADD_PERMS" = 1 ]; then
+  add_permissions
+  exit $?
+fi
+
+if [ "$UPGRADE" = 1 ]; then
+  upgrade_run
+  exit $?
+fi
+
+repo_steps || exit 1   # a failing step stops a plain init (the cloud pack relies on it); only --upgrade is soft
 
 skip_warning_line
 
@@ -353,11 +495,7 @@ cat <<'BLOCK'
       "Bash(git worktree remove *)",
       "Bash(git worktree prune)",
       "Bash(orca worktree rm *)",
-      "Bash(orca terminal close *)",
-      "Write(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
-      "Edit(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
-      "Write(~/.claude/projects/*/memory/**)",
-      "Edit(~/.claude/projects/*/memory/**)"
+      "Bash(orca terminal close *)"
     ]
   }
 }
@@ -366,6 +504,12 @@ BLOCK
 echo "Those permission rules go into .claude/settings.json in this project."
 echo "A plugin cannot add permission rules by itself: either paste the block, or run $PLUGIN_ROOT/bin/agent-init.sh --add-permissions and it merges them for you."
 ask_add_permissions
+# one question on a terminal; no terminal = no (prints the block, writes nothing)
+if [ -t 0 ]; then
+  user_settings ask --repo "$ROOT" ${US_ARGS[@]+"${US_ARGS[@]}"} || true
+else
+  echo "User settings (auto mode, pipeline allow lines): not written. Run $PLUGIN_ROOT/bin/agent-init.sh --user-settings yes to merge them (backup first), or --user-settings no to see the block."
+fi
 if [ -n "$NO_BRANCH" ]; then wb_cmd=stored-working-branch; else wb_cmd=working-branch; fi
 wb_allow=$(python3 "$PLUGIN_ROOT/bin/agent_conf.py" "$wb_cmd" "$ROOT" 2>/dev/null </dev/null) || wb_allow=""
 [ -n "$wb_allow" ] || wb_allow="<your working branch>"

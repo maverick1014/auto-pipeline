@@ -20,7 +20,7 @@ pid=$(agent_pid 2>/dev/null)
 for m in "$@"; do
   p=${m##*agent_plugin_live_}
   case "$p" in ''|*[!0-9]*) continue;; esac
-  pid_alive "$p" || rm -f "$m"
+  pid_alive "$p" || rm -f "${m:?}"
 done
 case "$pid" in ''|*[!0-9]*) exit 1;; esac
 [ -e "$gd/agent_plugin_live_$pid" ] && pid_alive "$pid" && exit 0

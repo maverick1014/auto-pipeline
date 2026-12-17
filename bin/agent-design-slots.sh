@@ -86,7 +86,7 @@ keys() {
     printf 'agent-design-slots: cannot read design slot settings (agent_conf.py design-keys exit %s): %s; using defaults\n' "$rc" "${first:-no message}" >&2
     out=""
   fi
-  [ "$err" = /dev/null ] || rm -f "$err"
+  [ "$err" = /dev/null ] || rm -f "${err:?}"
   [ -z "$out" ] || printf '%s\n' "$out"
   return 0
 }
@@ -161,7 +161,7 @@ cmd_set() {
     done < "$CONF"
   fi
   if [ -n "$agent" ] && [ "$wrote" = 0 ]; then printf 'design.%s=%s\n' "$slot" "$agent" >> "$tmp"; fi
-  if [ ! -s "$tmp" ] && [ ! -f "$CONF" ]; then rm -f "$tmp"; return 0; fi
+  if [ ! -s "$tmp" ] && [ ! -f "$CONF" ]; then rm -f "${tmp:?}"; return 0; fi
   mv "$tmp" "$CONF"
 }
 

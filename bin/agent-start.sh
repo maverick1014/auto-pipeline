@@ -79,11 +79,11 @@ closed_update() {
     fi
     [ "$1" = - ] || printf '%s %s %s\n' "$1" "$3" "$NOW"
   } > "$tmp"
-  if [ -s "$tmp" ]; then mv "$tmp" "$CLOSED"; else rm -f "$tmp" "$CLOSED"; fi
+  if [ -s "$tmp" ]; then mv "$tmp" "$CLOSED"; else rm -f "${tmp:?}" "${CLOSED:?}"; fi
   for t in "$PROJECT_GITDIR"/agent_main.told_*; do
     [ -e "$t" ] || continue
     p=${t##*_}
-    if [ "$p" = "$1" ] || [ "$p" = "$2" ] || ! kill -0 "$p" 2>/dev/null; then rm -f "$t"; fi
+    if [ "$p" = "$1" ] || [ "$p" = "$2" ] || ! kill -0 "$p" 2>/dev/null; then rm -f "${t:?}"; fi
   done
   return 0
 }
@@ -166,7 +166,7 @@ clean_session() {
   # the newest 5 of each kind stay (names sort by date): the copies and the trim day files
   for pat in "${pats[@]}"; do
     n=0; for a in "$STATE_DIR"/$pat; do [ -e "$a" ] && n=$((n+1)); done
-    k=$((n-5)); for a in "$STATE_DIR"/$pat; do [ "$k" -gt 0 ] || break; rm -f "$a"; k=$((k-1)); done
+    k=$((n-5)); for a in "$STATE_DIR"/$pat; do [ "$k" -gt 0 ] || break; rm -f "${a:?}"; k=$((k-1)); done
   done
   # the fresh state
   tmp="$STATE_DIR/agent_state.txt.tmp.$$"
@@ -177,7 +177,7 @@ clean_session() {
     printf 'TODO open (%s): %s\n' "$todo_n" "${todo:-none}"
     if [ $# -eq 0 ]; then echo "CARRY: none"; else for a in "$@"; do printf 'CARRY: %s\n' "${a//$'\n'/ }"; done; fi
     echo
-  } > "$tmp" && mv "$tmp" "$STATE_DIR/agent_state.txt" || { rm -f "$tmp"; echo "REFUSED: could not write agent_state.txt ($STATE_DIR)."; return 1; }
+  } > "$tmp" && mv "$tmp" "$STATE_DIR/agent_state.txt" || { rm -f "${tmp:?}"; echo "REFUSED: could not write agent_state.txt ($STATE_DIR)."; return 1; }
   # how this session clears itself: orca with a terminal handle -> the exact line, else the human
   kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind)
   handle="${ORCA_TERMINAL_HANDLE:-$lterm}"; handle=${handle//[[:space:]]/_}
@@ -217,7 +217,7 @@ if [ "${1:-}" = "--take-over" ] || [ "${1:-}" = "--release" ] || [ "${1:-}" = "-
           echo "Already the main manager (lock: pid $ME). Lock line updated: session id ${nsid:--}, terminal ${nterm:--}."
           exit 0
         fi
-        rm -f "$tmp"; echo "REFUSED: could not rewrite the lock line ($LOCK)."; exit 1
+        rm -f "${tmp:?}"; echo "REFUSED: could not rewrite the lock line ($LOCK)."; exit 1
       fi
       echo "Already the main manager (lock: pid $ME). Nothing changed."; exit 0
     fi
@@ -242,7 +242,7 @@ if [ "${1:-}" = "--take-over" ] || [ "${1:-}" = "--release" ] || [ "${1:-}" = "-
     fi
     exit 1
   fi
-  rm -f "$LOCK"
+  rm -f "${LOCK:?}"
   closed_update "$ME" - released
   echo "RELEASED: the main manager seat of \"$REPO\" is free. The next session the human opens becomes the main manager."
   echo "This session is closed: start nothing new. Take over again only when the human asks; the human types this line in this session, never run it yourself:"
@@ -740,7 +740,7 @@ if [ -d "$PLUGIN_ROOT/.claude-plugin" ] && [ -d "$PROJECT_GITDIR" ]; then
     [ -e "$_lm" ] || continue
     _lq=${_lm##*agent_plugin_live_}
     case "$_lq" in ''|*[!0-9]*) continue;; esac
-    pid_alive "$_lq" || rm -f "$_lm" 2>/dev/null
+    pid_alive "$_lq" || rm -f "${_lm:?}" 2>/dev/null
   done
   case "$_lp" in ''|*[!0-9]*) ;; *) : > "$PROJECT_GITDIR/agent_plugin_live_$_lp" 2>/dev/null || true;; esac
 fi
@@ -854,7 +854,7 @@ if [ -n "$SID" ]; then
     lock_now=$(date +%s)
     lock_mtime=$(lock_mtime_of "$LOCKDIR" "$lock_now")
     if [ $(( lock_now - lock_mtime )) -ge 10 ]; then
-      rmdir "$LOCKDIR" 2>/dev/null || true
+      rmdir "${LOCKDIR:?}" 2>/dev/null || true
     fi
     # Always counted, whichever branch ran above: a lock dir that cannot be
     # removed (not empty, no permission) must never spin here forever.
@@ -872,7 +872,7 @@ if [ -n "$SID" ]; then
   fi
   [ "$skip" = no ] && printf '%s %s\n' "$SRC" "$NOWS" > "$MARKER"
 
-  [ "$got_lock" = yes ] && rmdir "$LOCKDIR" 2>/dev/null
+  [ "$got_lock" = yes ] && rmdir "${LOCKDIR:?}" 2>/dev/null
 
   [ "$skip" = yes ] && exit 0
 fi
@@ -886,6 +886,62 @@ if [ "$RULES_MODE" = yes ]; then
   print_rules_block
   exit 0
 fi
+
+# ---- init-on-upgrade: a repo set up by an older plugin gets the new init settings once. The version this repo was
+# last set up with is one line in <git dir>/agent_init_version. Same or newer: one file read and a compare in bash
+# builtins, no process start. Older or no record: agent-init.sh --upgrade (the one entry point of the repo-level
+# steps; merge only, backup first, one line per change; the user level only after a remembered yes), then the
+# version is recorded. A plugin with no version (a bare copy) does nothing. Managers only (a task manager's
+# start never writes the main checkout). ----
+init_upgrade_check() {
+  [ -z "${AGENT_ROLE:-}" ] || return 0
+  [ -d "$PROJECT_GITDIR" ] || return 0
+  # the main checkout only (never a linked worktree: init writes the main checkout's files), and only the session
+  # that is the main manager now or takes over: a second session or a closed one writes nothing
+  [ "$STATE_DIR" = "$PROJECT_ROOT" ] || return 0
+  case "${role:-}" in main|takeover) ;; *) return 0;; esac
+  local ver="" rec="" line vf="$PROJECT_GITDIR/agent_init_version" re='"version"[[:space:]]*:[[:space:]]*"([^"]+)"'
+  if [ -f "$PLUGIN_ROOT/.claude-plugin/plugin.json" ]; then
+    while IFS= read -r line || [ -n "$line" ]; do
+      if [[ $line =~ $re ]]; then ver=${BASH_REMATCH[1]}; break; fi
+    done < "$PLUGIN_ROOT/.claude-plugin/plugin.json"
+  fi
+  [ -n "$ver" ] || return 0
+  [ -f "$vf" ] && { IFS= read -r rec < "$vf" || true; }
+  [ "$rec" != "$ver" ] || return 0
+  if [ -n "$rec" ]; then   # the record is newer (a downgrade): nothing to apply
+    local -a a b; local i x y
+    IFS=. read -r -a a <<< "$ver"; IFS=. read -r -a b <<< "$rec"
+    for i in 0 1 2 3; do
+      x=${a[i]:-0}; y=${b[i]:-0}; x=${x//[!0-9]/}; y=${y//[!0-9]/}
+      [ "${x:-0}" -eq "${y:-0}" ] && continue
+      [ "${x:-0}" -gt "${y:-0}" ] && break
+      return 0
+    done
+  fi
+  local out="" n=0 text="" rc=0
+  if [ -z "$SETUP_TEXT" ]; then   # a first run has just done all of this
+    out=$("$PLUGIN_ROOT/bin/agent-init.sh" --upgrade --no-measure --no-branch "$PROJECT_ROOT" 2>&1 </dev/null) || rc=$?
+    while IFS= read -r line; do
+      [ -n "$line" ] || continue
+      n=$((n+1))
+      if [ "$n" -le 8 ]; then text="$text$line
+"; fi
+    done <<EOF_UP
+$out
+EOF_UP
+    [ "$n" -le 8 ] || text="${text}auto-pipeline: init on upgrade: $((n-8)) more lines, run $PLUGIN_ROOT/bin/agent-init.sh --upgrade to see the rest
+"
+    if [ "$rc" -ne 0 ]; then
+      text="${text}auto-pipeline: init on upgrade failed, run /auto-pipeline:init by hand
+"
+    fi
+  fi
+  [ "$rc" -ne 0 ] || printf '%s\n' "$ver" > "$vf" 2>/dev/null || true
+  if [ -n "$text" ]; then SETUP_TEXT="$SETUP_TEXT$text"; printf '%s' "$text"; fi
+  return 0
+}
+init_upgrade_check
 
 # ---- CAP: the whole output, always, at or under this many bytes. The state
 # block (the unbounded one) gets whatever the fixed parts below leave. ----
@@ -1366,7 +1422,7 @@ fi
 if [ "$SRC" = clear ] && [ -n "$SID" ]; then
   CLEARED_LINE="CLEARED. Continue from agent_state.txt, not from memory (S8)."
   RULES_LINE="RULES: the core (PRINCIPLES.md) and your reading list come in the rules block; no rules block: run $PLUGIN_ROOT/bin/agent-start.sh --rules (S8)."
-  rm -f "$PROJECT_GITDIR/agent_compact_$SID"
+  rm -f "${PROJECT_GITDIR:?}/agent_compact_${SID:?}"
   WARN_TEXT=$(state_warn_text; printf 'X'); WARN_TEXT=${WARN_TEXT%X}
   bytes_sum "$SETUP_TEXT" "$ROLE_TEXT" "$CLEARED_LINE" "$WARN_TEXT" "$RULES_LINE"; fixed=$(( SUMB + 2 ))
   budget=$(( CAP - fixed )); [ "$budget" -lt 0 ] && budget=0
@@ -1379,6 +1435,20 @@ if [ "$SRC" = clear ] && [ -n "$SID" ]; then
 fi
 
 # ---- normal start ----
+# ---- memory-symlink-dir: a LINKED worktree (an Orca one, a .claude/worktrees one) gets the main repo's autoMemoryDirectory
+# in its git-ignored .claude/settings.local.json (read at the next session start; the dispatch skill already wrote it for
+# a task worktree). Decided in bash, no process: only here (the default start, never --rules/--quiz/--answer/...), only
+# when projects is a symlink, only in a linked worktree (STATE_DIR is not the main checkout PROJECT_ROOT), and not when the
+# file already holds this main repo's memory dir. Python gets main and common, so it runs no git to find them. ----
+if [ "$STATE_DIR" != "$PROJECT_ROOT" ] && [ -L "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" ]; then
+  _md_slug=${PROJECT_ROOT//[!A-Za-z0-9]/-}; _md_txt=""
+  [ -f "$STATE_DIR/.claude/settings.local.json" ] && read -r -d '' _md_txt < "$STATE_DIR/.claude/settings.local.json"
+  case "$_md_txt" in
+    *"/$_md_slug/memory\""*) ;;
+    *) python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$STATE_DIR" --main "$PROJECT_ROOT" --common "$PROJECT_GITDIR" \
+         </dev/null >/dev/null 2>&1 || true;;
+  esac
+fi
 
 # ---- drop stale session markers. Only on a real startup run (never
 # compact, handled above by the earlier `exit 0`). agent_started_*/

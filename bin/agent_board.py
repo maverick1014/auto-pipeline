@@ -1395,12 +1395,30 @@ def board_warnings(root, plugin, now):
             out.append("WARN not confirmed %s%s -> read its pane or its newest state line, then fix the record or "
                        "the agent" % (name, "" if n is None else " (%dm)" % n))
     for name, n in sorted(board.blocked.items(), key=lambda kv: (-kv[1], kv[0])):
-        out.append("WARN blocked on prompt %s (%d min) -> tell the human: only a human answers a permission "
-                   "prompt (then add the missing allow rule or change the command)" % (name, n))
+        out.append("WARN blocked on prompt %s (%d min) -> %s" % (name, n, prompt_advice(board, name)))
     out += idle
     for path in board.w_orphans:
         out.append("WARN pane without a task line %s -> add the todo line or close the pane" % path)
     return out
+
+
+PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the command is within the task, log it "
+              "(agent-file.sh state add), then send the choice by its option number (orca terminal send)")
+PROMPT_HUMAN = ("tell the human: only a human answers a permission prompt (then add the missing allow rule or "
+                "change the command)")
+
+
+def prompt_advice(board, name):
+    """manager-answers-prompts: a pane the main manager launched is answered by the manager itself; a pane a human
+    opened (a human-direct Helper's task) still goes to the human. Unreadable files: the human."""
+    try:
+        wf = load_watchfile()
+        lines = read_lines(os.path.join(board.root, "agent_worktree.txt"))
+        if wf is not None and wf.manager_launched(lines, name):
+            return PROMPT_OWN
+    except Exception:
+        pass
+    return PROMPT_HUMAN
 
 
 def idle_warnings(board):

@@ -4,14 +4,14 @@ description: List every question that waits on the owner (chat list, or an Artif
 ---
 # /question — list the questions, read the answers (rules/questions.md W18)
 
-Words to the human: the Language setting. Headings: `## To decide` (zh: `## 要你决定`), recommended mark `(recommended)` (zh: `(建议)`), done word `done` (zh: `答完了`). A spawned worker, deputy or reviewer never runs this: do nothing.
+Words to the human: the Language setting. Headings: `## You need to do` (zh: `## 需要你做`), `## To decide` (zh: `## 要你决定`), recommended mark `(recommended)` (zh: `(建议)`), done word `done` (zh: `答完了`). A spawned worker, deputy or reviewer never runs this: do nothing.
 
 Your role, from the `YOU:` line of your start text: main manager (`<repo> Manager`) → `Q=""`, every question of the whole repo. Task manager, human-direct Helper, or no live main manager → `Q=" --self"`, the questions of your own task only. `AF=${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh`.
 
 ## A. List the questions
 
 1. Run this one command from the project folder, nothing else: `$AF questions$Q`
-2. Its first line is the count. 10 or fewer: show all as a numbered list in chat, each a decide item (title, sub line, facts, lettered options, the recommended one marked), nothing dropped. The owner answers like `1A 2B — note`. Then the decide section: run `$AF decide` and paste its output (H3). The list above already shows the open `ask` questions (plain numbers) at its end; a listed question is never filed again with `ask`.
+2. Its first line is the count. 10 or fewer: show all as a numbered list in chat, each a decide item (title, sub line, facts, lettered options, the recommended one marked), nothing dropped. The owner answers like `1A 2B — note`. Then the you-need-to-do section: run `$AF youdo ["<action>" ...]` and paste its output (H3). Then the decide section: run `$AF decide` and paste its output (H3). The list above already shows the open `ask` questions (plain numbers) at its end; a listed question is never filed again with `ask`.
 3. More than 10: the same command with `--page <file>` (a file in your scratchpad); publish that file with the Artifact tool (capabilities db and user). The `QUESTIONS PAGE:` line of `agent_state.txt` holds the url: publish with that url (redeploy). A first publish: record the new url with `$AF questions --url <url>`. Then one chat line: the count, the link, answer all, then tell me (`done`).
 4. No Artifact tool: the chat list (rules/questions.md).
 

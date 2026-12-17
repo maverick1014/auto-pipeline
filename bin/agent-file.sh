@@ -80,6 +80,7 @@
 #   agent-file.sh owner-todo done <n|text> ["<result>"]       -> close one: OWNER TODO DONE <date time>: .. | result: <result>
 #   agent-file.sh ask "<question>" --rec "<short reply>"      -> files an owner question with a plain number n (never reused or renumbered while any question is open; none open: a new set starts at 1); prints n (requirements/decide-list.md)
 #   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own number with its recommendation, 无 / none when nothing is open
+#   agent-file.sh youdo ["<action>" ...]                      -> prints the you-need-to-do section (actions only the human can do): heading in the Language setting (zh 需要你做, en You need to do), each action numbered, 无 / none when no action is given; goes before the decide section (rules/human.md H3)
 #   agent-file.sh answer <n> "<his words>" [--via-ceo]        -> with a live CEO the answer comes back through it: --via-ceo stores "answer (via CEO): ..."
 #   (with a live CEO and a caller that is not the CEO: ask also prints "ASK VIA CEO: send to <CEO name>: [<repo>] Q<n> <q> (Recommended: <r>)" for the session to SendMessage; decide prints "(asked via CEO: Q1, Q3)")
 #                                                             -> closes question n on his answer; drop <n> "<his words>" only on his word to drop it. No agent removes, merges or renumbers an open question
@@ -328,7 +329,7 @@ gi_has() {
   return 1
 }
 kept_readonly() {   # a command that never writes one of the five agent files
-  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
+  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
   return 1
 }
 kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
@@ -341,7 +342,7 @@ kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<tim
     while IFS= read -r old; do
       i=$((i+1))
       [ "$i" -gt 5 ] || continue
-      [ -n "$(find "$old" -mtime +7 2>/dev/null)" ] && rm -f "$old"
+      [ -n "$(find "$old" -mtime +7 2>/dev/null)" ] && rm -f "${old:?}"
     done < <(cd "$KEPT_DIR" && ls -t -- "$f".before-* 2>/dev/null | sed "s|^|$KEPT_DIR/|")
   else
     echo "WARNING: $ROOT/$f differs from its kept copy $k (changed outside the scripts); the old kept copy could not be saved" >&2
@@ -386,7 +387,7 @@ kept_end() {     # a run that ended 0 copies each of the five files it changed t
   return 0
 }
 kept_start "$@"
-case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
+case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
 
 # the files in git (agent_share.py): a snapshot before and after, one commit on the data branch when a run changed them.
 # Bash only (no python start when nothing changed): the facts are read from agent_repo.conf with grep and sed.
@@ -766,7 +767,7 @@ backfill_text() {
     fi
     [ -n "$dry" ] || printf '%s\n' "$ln" >> "$tmp"
   done < "$DONE"
-  [ -n "$dry" ] || { [ "$took" -eq 0 ] && rm -f "$tmp" || mv "$tmp" "$DONE"; }
+  [ -n "$dry" ] || { [ "$took" -eq 0 ] && rm -f "${tmp:?}" || mv "$tmp" "$DONE"; }
   echo "backfill: took $took, skipped $skipped"
 }
 # backfill <name> [--dry-run] [--force] <todo done options>: the facts of one finished line
@@ -1099,7 +1100,7 @@ helper_task() {
   [ -n "$task" ] || refuse "helper-task: no English word left in that name; name the work, not the role; use 2-4 English words, Title Case"
   mkdir -p "$PROJECT_GITDIR" 2>/dev/null || refuse "helper-task: cannot write in $PROJECT_GITDIR"
   f="$PROJECT_GITDIR/agent_helper_task_$sid"; tmp="$f.tmp.$$"
-  { printf '%s\n' "$task" > "$tmp" && mv "$tmp" "$f"; } 2>/dev/null || { rm -f "$tmp"; refuse "helper-task: cannot write $f"; }
+  { printf '%s\n' "$task" > "$tmp" && mv "$tmp" "$f"; } 2>/dev/null || { rm -f "${tmp:?}"; refuse "helper-task: cannot write $f"; }
   find "$PROJECT_GITDIR" -maxdepth 1 -type f \( -name 'agent_helper_task_*' -o -name 'agent_helper_title_*' \) -mtime +30 -exec rm -f {} + 2>/dev/null || true
   touch "$WT"
   hpid=$(agent_pid 2>/dev/null); case "$hpid" in ''|*[!0-9]*) hpid=-;; esac
@@ -1124,9 +1125,9 @@ session_end_files() {
            "$PROJECT_GITDIR/agent_quiz_$sid" "$PROJECT_GITDIR/agent_stale_$sid" "$PROJECT_GITDIR/agent_autoclear_$sid" \
            "$PROJECT_GITDIR/agent_mode_$sid" "$PROJECT_GITDIR/agent_helper_task_$sid" "$PROJECT_GITDIR/agent_helper_title_$sid" "$PROJECT_GITDIR/agent_point_${sid}_"*; do
     case "$f" in "$PROJECT_GITDIR/agent_point_${sid}_"*) case "${f#"$PROJECT_GITDIR/agent_point_${sid}_"}" in *_*) continue;; esac;; esac   # the moment has no "_": agent_point_abc_def_watch is session abc_def's
-    if [ -f "$f" ] || [ -L "$f" ]; then rm -f "$f" 2>/dev/null && n=$((n + 1)); fi
+    if [ -f "$f" ] || [ -L "$f" ]; then rm -f "${f:?}" 2>/dev/null && n=$((n + 1)); fi
   done
-  rmdir "$PROJECT_GITDIR/agent_started_$sid.lock" "$PROJECT_GITDIR/agent_rules_$sid.lock" 2>/dev/null || true
+  rmdir "${PROJECT_GITDIR:?}/agent_started_${sid:?}.lock" "${PROJECT_GITDIR:?}/agent_rules_${sid:?}.lock" 2>/dev/null || true
   echo "$n"
 }
 # session_end_valid <sid>: letters, digits, _ and - only, starting with a letter or digit
@@ -1137,9 +1138,9 @@ session_end_lines() {
   [ -f "$WT" ] || { echo 0; return; }
   before=$(awk 'END { print NR }' "$WT")
   awk -F' \\| ' -v s="session $sid" '{ if ($2 == "task manager, human-direct") for (i = 3; i <= NF; i++) if ($i == s) next; print }' "$WT" > "$WT.tmp.$$" \
-    || { rm -f "$WT.tmp.$$"; echo 0; return; }
+    || { rm -f "${WT:?}.tmp.$$"; echo 0; return; }
   after=$(awk 'END { print NR }' "$WT.tmp.$$")
-  if [ "$after" -lt "$before" ]; then mv "$WT.tmp.$$" "$WT"; else rm -f "$WT.tmp.$$"; fi
+  if [ "$after" -lt "$before" ]; then mv "$WT.tmp.$$" "$WT"; else rm -f "${WT:?}.tmp.$$"; fi
   echo $((before - after))
 }
 # session_end <sid> | --dead [--dry-run]
@@ -1648,11 +1649,11 @@ design_run() {
     if ! git -C "$top" diff --cached --quiet -- "design/$name" "mock/$name-*" 2>/dev/null; then
       plist=$(mktemp "${TMPDIR:-/tmp}/design-cancel.XXXXXX") || refuse "design cancel: no temp file"
       if ! git -C "$top" diff --cached --name-only -z -- "design/$name" "mock/$name-*" > "$plist" 2>/dev/null || [ ! -s "$plist" ]; then
-        rm -f "$plist"; refuse "design cancel: could not list the staged drafts; nothing was committed"
+        rm -f "${plist:?}"; refuse "design cancel: could not list the staged drafts; nothing was committed"
       fi
       git -C "$top" commit -q -m "design cancelled: $name" --pathspec-from-file="$plist" --pathspec-file-nul >/dev/null 2>&1 \
-        || { rm -f "$plist"; refuse "design cancel: the commit failed"; }
-      rm -f "$plist"
+        || { rm -f "${plist:?}"; refuse "design cancel: the commit failed"; }
+      rm -f "${plist:?}"
     fi
     sha=$(git -C "$top" rev-parse --short=12 HEAD 2>/dev/null) || refuse "design cancel: no commit to name"
     branch=$(git -C "$top" rev-parse --abbrev-ref HEAD 2>/dev/null)
@@ -1692,6 +1693,8 @@ decide_run() {
       done
       [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" --rec \"<short reply>\""
       AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" || exit 1;;
+    youdo)
+      python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" youdo "$@" || exit 1;;
     decide)
       [ $# -eq 0 ] || refuse "decide: takes nothing after it"
       AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" decide || exit 1;;
@@ -2162,7 +2165,7 @@ case "${1:-}:${2:-}" in
     shift; worker_run "$@";;
   board:*)
     shift; board_run "$@";;
-  ask:*|decide:*|answer:*|drop:*)
+  ask:*|decide:*|youdo:*|answer:*|drop:*)
     decide_run "$@";;
   questions:*)
     shift; questions_run "$@";;
