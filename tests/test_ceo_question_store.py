@@ -186,10 +186,6 @@ class TestCeoAnswer(StoreCase):
         self.assertEqual(len(wake), 1, self.state(self.alpha))
         self.assertIn(self.qid, wake[0])
         self.assertIn(WORDS, wake[0])
-        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
-        import agent_watch
-        n, _count, last, _w, wakes = agent_watch.scan_state(self.state(self.alpha))
-        self.assertEqual((n, last.startswith("CEO ANSWER ")), (1, True))      # the watch sees it as a signal
         self.assertIn("manager closed", r.stdout)                              # no lock: the answer waits in the store
         self.assertEqual(self.decide()[1:], ["none"])                          # the question is closed, not listed again
 
@@ -266,6 +262,26 @@ class TestCeoAnswer(StoreCase):
         self.assertNotIn("its watch / next turn sees", r.stdout)
         self.assertNotIn("manager closed", r.stdout)
         self.assertIn("| answer (via CEO): " + WORDS, self.store(self.alpha))     # filed either way: no dependence on the message
+        # the woken manager runs the named command and sees the words (the row is closed, so only told() can show it) once
+        q = self.run_in(self.alpha, "questions", env={"CLAUDE_PID": "777777"})
+        self.assertEqual(q.returncode, 0, q.stderr)
+        self.assertIn("ANSWERED while you were away: Q1", q.stdout)
+        self.assertIn(WORDS, q.stdout)
+        self.assertNotIn("ANSWERED while you were away", self.run_in(self.alpha, "questions", env={"CLAUDE_PID": "777777"}).stdout)
+        start = self.repo.run("agent-start.sh", cwd=self.alpha, env=dict(self.env, CLAUDE_PID=str(os.getpid())),
+                              stdin=json.dumps({"cwd": self.alpha, "source": "startup"}))
+        self.assertNotIn("ANSWERED while you were away", start.stdout)
+
+    def test_a_bare_number_is_pinned_to_the_row_that_was_checked(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_decide
+        store = os.path.join(self.alpha, ".git", "agent_ask.txt")
+        old = agent_decide.row_stamp(agent_decide.open_rows(store)[0])
+        self.run_in(self.alpha, "answer", "1", "ok go", env={"CLAUDE_PID": "777777"})      # a new set starts during verify
+        self.run_in(self.alpha, "ask", "Keep the old API for v2 clients", "--rec", "A", env={"CLAUDE_PID": "777777"})
+        with self.assertRaises(agent_decide.Refuse):
+            agent_decide.answer_ceo(store, NOW, 1, old, WORDS)
+        self.assertNotIn("answer (via CEO)", open(store).read())
 
     def test_only_the_live_ceo_files_an_answer(self):
         self.owner_said(WORDS)

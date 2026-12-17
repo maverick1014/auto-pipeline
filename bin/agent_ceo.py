@@ -366,7 +366,7 @@ def cmd_answer(root, now, args):
     if not good:
         return 1, ["ceo answer refused: these are not the owner's words (%s); nothing filed" % why[:200]]
     try:
-        agent_decide.answer_ceo(store, now, num, stamp, words)
+        agent_decide.answer_ceo(store, now, num, stamp or agent_decide.row_stamp(row), words)   # a bare number is pinned to the row checked above
     except agent_decide.Refuse as exc:
         return 1, ["ceo answer refused: %s" % exc]
     qid = agent_decide.qid(rname, row)

@@ -1783,6 +1783,10 @@ questions_run() {
       esac;;
     --url) shift; questions_py url "$@";;
     *)
+      # ceo-question-store: the answers the CEO filed that no manager read yet come first (and are marked read); plain text list only
+      case " $* " in *" --json "*|*" --page "*) ;; *)
+        python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" told 2>/dev/null </dev/null || true;;
+      esac
       questions_py list "$@"
       # the owner questions filed with `ask` (plain numbers) are listed too, in the plain text list only
       case " $* " in *" --json "*|*" --page "*) ;; *)
