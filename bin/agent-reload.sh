@@ -187,8 +187,8 @@ fail_mark() {
   [ "$SENT" = 0 ] || return 0   # once the send went out, a later end never overwrites the sent marker
   local sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
   case "$sid" in ''|*[!A-Za-z0-9._-]*) return 0;; esac
-  if [ "$TEXT" = /exit ]; then   # the idle close: nothing to type by hand, the CEO or the next start reopens the manager
-    python3 "$SELF_DIR/agent_context.py" fail "$GITDIR" "$sid" "IDLE CLOSE: /exit not sent ($1); the manager stays open, nothing to do" >/dev/null 2>&1 </dev/null
+  if [ "$TEXT" = /exit ]; then   # the idle close: nothing was released before the send, nothing to undo; the next Stop decides again
+    python3 "$SELF_DIR/agent_context.py" fail "$GITDIR" "$sid" "IDLE CLOSE: /exit not sent ($1); the manager stays open, nothing is released" >/dev/null 2>&1 </dev/null
     return 0
   fi
   if [ "$TEXT" != /reload-plugins ]; then   # the context guard: its own marker, the next Stop hook says it once; never the reload marker
@@ -212,6 +212,7 @@ ctx_hold() {
   qm=$(python3 "$SELF_DIR/agent_conf.py" get clear_quiet_min 2>/dev/null </dev/null) || qm=""
   qm=$(printf '%s' "${qm%% (from *}" | tr -d '[:space:]')
   case "$qm" in ''|*[!0-9]*) qm=30;; esac
+  if [ "$TEXT" = /exit ] && [ "$qm" -lt 10 ]; then qm=10; fi   # the idle close never closes on a quiet shorter than 10 minutes
   [ "$qm" -gt 0 ] || return 0
   "$SELF_DIR/agent-owner-order.sh" human-quiet --session "$sid" --minutes "$qm" --repo "${AGENT_CONTEXT_ROOT:-$PWD}" >/dev/null 2>&1 </dev/null; rc=$?
   case $rc in
@@ -280,15 +281,6 @@ cmd_run() {
           exit 0;;
       esac
     fi
-    if [ "$st" = "empty" ] && [ "$TEXT" = /exit ]; then
-      # the close itself, once the box is empty and every hold passed: the state line, the lock released; a failure = no /exit
-      if ! CLOSE=$("$SELF_DIR/agent-idle-close.sh" "${AGENT_CONTEXT_STATE_DIR:-$PWD}" "${AGENT_CONTEXT_ROOT:-$PWD}" "${AGENT_CONTEXT_ME:-}" 2>&1 </dev/null); then
-        log "not sent: $CLOSE"
-        fail_mark "${CLOSE#IDLE CLOSE: }"
-        exit 1
-      fi
-      log "$CLOSE"
-    fi
     if [ "$st" = "empty" ]; then
       SENT=1   # before the send, so a stop while the send is in flight never writes a fail mark over a send that went out
       if ! bg orca terminal send --terminal "$H" --text "$TEXT" --enter --json; then
@@ -296,6 +288,13 @@ cmd_run() {
         log "send failed: $(printf '%s' "$OUT" | errcode)"
         fail_mark "orca send failed"
         exit 1
+      fi
+      if [ "$TEXT" = /exit ]; then
+        log "sent /exit"
+        # the session ends by itself; then the seat is released and the state line written (after the release), or the close is cancelled
+        CLOSE=$("$SELF_DIR/agent-idle-close.sh" "${AGENT_CONTEXT_STATE_DIR:-$PWD}" "${AGENT_CONTEXT_ROOT:-$PWD}" "${AGENT_CONTEXT_ME:-}" 2>&1 </dev/null) || true
+        log "$CLOSE"
+        exit 0
       fi
       if [ "$TEXT" != /reload-plugins ]; then log "sent $TEXT"; exit 0; fi
       bg sleep "$CONFIRM_SLEEP"

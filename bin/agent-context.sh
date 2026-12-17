@@ -8,7 +8,7 @@
 #   open, no human typed for clear_quiet_min minutes, no agent of this session still running)
 #   plain or cloud: one line to the human, "type /clear" or "type /compact"
 # An idle main manager (nothing open, live CEO lists the repo, setting manager_idle_close) closes itself the same way:
-# /exit typed by the waiter after agent-idle-close.sh (state line, lock released); plain: the same close, "type /exit".
+# /exit typed by the waiter, then agent-idle-close.sh (waits for the pid to end, releases the seat, state line); plain: only a hint, "type /exit".
 # Never for a subagent (agent_id), a worker or a deputy (AGENT_ROLE other than task-manager). Always exit 0.
 # Stop hook output: {"decision":"block","reason":...} once, to make the session save its state; {"systemMessage":...}.
 set -u
@@ -39,8 +39,14 @@ SELF_DIR=$(cd "$_d" 2>/dev/null && pwd -P) || exit 0
       if [ "$rk" = orca ] && [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && command -v orca >/dev/null 2>&1; then
         AGENT_RELOAD_GITDIR=$PROJECT_GITDIR AGENT_RELOAD_SID=$SID AGENT_CONTEXT_STATE_DIR=$STATE_DIR AGENT_CONTEXT_ROOT=$PROJECT_ROOT AGENT_CONTEXT_ME=$ME AGENT_CONTEXT_TRANSCRIPT=$TP AGENT_CONTEXT_QUEUED=$(date +%s) "$SELF_DIR/agent-reload.sh" self --text /exit >/dev/null 2>&1 </dev/null
         printf '{"systemMessage":"IDLE: nothing open, state saved. This manager closes itself at the next quiet point; the CEO reopens it on demand (S8)."}\n'
-      elif "$SELF_DIR/agent-idle-close.sh" "$STATE_DIR" "$PROJECT_ROOT" "${ME:-}" >/dev/null 2>&1 </dev/null; then
-        printf '{"systemMessage":"IDLE: nothing open, state saved, seat released. Type /exit; the CEO reopens this manager on demand (S8)."}\n'
+      else   # plain or cloud: a hint only, after the same holds and the quiet floor as the waiter; no state line, no release (a dead pid frees the seat)
+        qm=$(python3 "$SELF_DIR/agent_conf.py" get clear_quiet_min 2>/dev/null </dev/null) || qm=""
+        qm=$(printf '%s' "${qm%% (from *}" | tr -d '[:space:]'); case "$qm" in ''|*[!0-9]*) qm=30;; esac
+        [ "$qm" -ge 10 ] || qm=10
+        if [ "$(python3 "$SELF_DIR/agent_context.py" hold "$PROJECT_GITDIR" "$STATE_DIR" "$SID" "${ME:-}" "$PROJECT_ROOT" "$TP" "$(date +%s)" /exit 2>/dev/null </dev/null)" = ok ] \
+           && "$SELF_DIR/agent-owner-order.sh" human-quiet --session "$SID" --minutes "$qm" --repo "$PROJECT_ROOT" >/dev/null 2>&1 </dev/null; then
+          printf '{"systemMessage":"IDLE: nothing open; type /exit when done. The CEO reopens this manager on demand (S8)."}\n'
+        fi
       fi;;
     BLOCK*)
       reason=${OUT#BLOCK$'\t'}; reason=${reason//\\/\\\\}; reason=${reason//\"/\\\"}

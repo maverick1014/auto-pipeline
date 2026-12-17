@@ -7,6 +7,8 @@ Stub orca, temp repos, a temp $HOME with a live CEO registry; no real pane.
 
 import json
 import os
+import signal
+import subprocess
 import sys
 import time
 import unittest
@@ -25,10 +27,26 @@ CREATE_STUB = RELOAD_STUB.replace('''  *) echo '{"ok":true,"result":{}}';;''', '
   *) echo '{"ok":true,"result":{}}';;''')
 
 
+# the stub orca of a session that ends on /exit: a send of any text kills the pid named in $ORCA_STUB_DIR/killpid
+EXIT_STUB = RELOAD_STUB.replace('    touch "$d/sent"', '    touch "$d/sent"\n    [ -f "$d/killpid" ] && kill "$(cat "$d/killpid")" 2>/dev/null')
+
+QUIET_LOG = "#!/usr/bin/env bash\necho \"$@\" >> \"$0.log\"\nexit 0\n"
+
+
+def orphan_sleeper():
+    """A `sleep` that no one waits for (reparented to init, so a kill leaves no zombie): the pid of a fake session."""
+    out = subprocess.run(["bash", "-c", "sleep 600 >/dev/null 2>&1 </dev/null & echo $!"], capture_output=True, text=True)
+    return int(out.stdout.strip())
+
+
 class IdleCase(ContextCase):
     def setUp(self):
         super().setUp()
-        self.me = os.getpid()
+        self.repo.stub_tool("orca", EXIT_STUB)
+        self.me = orphan_sleeper()      # the session pid: the lock holder, CLAUDE_PID
+        self.addCleanup(self.kill_session)
+        with open(os.path.join(self.repo.orca_dir, "killpid"), "w") as fh:
+            fh.write(str(self.me))
         self.home = self.repo.fake_home()
         self.lock = os.path.join(self.git, "agent_main.lock")
         self.with_lock()
@@ -37,6 +55,12 @@ class IdleCase(ContextCase):
         self.transcript(assistant(40000), sa(40000))       # far under the limit: only the idle rule can act
         self.write_state()
         with open(os.path.join(self.repo.dir, "agent_todo.txt"), "w"):
+            pass
+
+    def kill_session(self):
+        try:
+            os.kill(self.me, signal.SIGKILL)
+        except OSError:
             pass
 
     def with_lock(self):
@@ -52,13 +76,19 @@ class IdleCase(ContextCase):
             return
         os.makedirs(folder, exist_ok=True)
         with open(path, "w") as fh:
-            json.dump({"repo": self.repo.dir, "session": "ceo-sid", "pid": self.me,
-                       "pid_start": ceo_reg.lstart(self.me)}, fh)
+            json.dump({"repo": self.repo.dir, "session": "ceo-sid", "pid": os.getpid(),
+                       "pid_start": ceo_reg.lstart(os.getpid())}, fh)
 
     def idle_stop(self, runtime="orca", **extra):
         extra.setdefault("HOME", self.home)
         extra.setdefault("CLAUDE_PID", str(self.me))
+        extra.setdefault("AGENT_IDLE_EXIT_WAIT", "3")
         return self.stop(runtime, **extra)
+
+    def wait_closed(self, secs=15):
+        end = time.time() + secs
+        while time.time() < end and "MANAGER CLOSE" not in self.state_text():
+            time.sleep(0.2)
 
     def write_todo(self):
         with open(os.path.join(self.repo.dir, "agent_todo.txt"), "w") as fh:
@@ -85,8 +115,10 @@ class TestIdleClose(IdleCase):
         sent = self.wait_sends(1)
         self.assertEqual(len(sent), 1)
         self.assertIn("/exit", sent[0])
+        self.wait_closed()
         self.assertIn("MANAGER CLOSED idle: resume with", self.state_text())
         self.assertFalse(os.path.exists(self.lock), "the lock is released")
+        self.assertNotIn("CLOSE cancelled", self.state_text())
         self.idle_stop()                                    # a second Stop at once: queued once only
         self.assertEqual(len(self.wait_sends(1)), 1)
 
@@ -143,12 +175,47 @@ class TestIdleClose(IdleCase):
         self.assertEqual(r.stdout.strip(), "")
         self.assertEqual(self.wait_sends(0), [])
 
-    def test_12_plain_one_line_state_written_lock_released(self):
+    def test_12_plain_a_hint_only_no_state_line_no_release(self):
         r = self.idle_stop("plain")
-        self.assertIn("Type /exit", json.loads(r.stdout)["systemMessage"])
-        self.assertIn("MANAGER CLOSED idle", self.state_text())
-        self.assertFalse(os.path.exists(self.lock))
+        msg = json.loads(r.stdout)["systemMessage"]
+        self.assertIn("type /exit when done", msg)
+        self.assertNotIn("MANAGER CLOSED", self.state_text())
+        self.assertTrue(os.path.exists(self.lock), "plain releases nothing: the dead pid frees the seat")
         self.assertEqual(self.sends(), [])
+
+    def test_12b_plain_no_hint_while_a_human_typed_lately(self):
+        self.repo.write_bin_script("agent-owner-order.sh", QUIET_NO)
+        r = self.idle_stop("plain")
+        self.assertEqual(r.stdout.strip(), "")
+        self.assertTrue(os.path.exists(self.lock))
+
+    def test_16_the_quiet_floor_is_ten_minutes_even_when_the_setting_is_zero(self):
+        self.repo.write_bin_script("agent-owner-order.sh", QUIET_LOG)
+        self.repo.set_conf("clear_quiet_min", "0")
+        self.idle_stop()
+        self.wait_sends(1)
+        self.wait_closed()
+        with open(os.path.join(self.repo.bin, "agent-owner-order.sh.log")) as fh:
+            self.assertIn("--minutes 10", fh.read())
+
+    def test_17_a_session_just_started_is_not_quiet(self):
+        young = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 60))
+        self.transcript(assistant(40000, ts=young), sa(40000))
+        self.idle_stop()
+        time.sleep(4)
+        self.assertEqual(self.sends(), [])
+        self.assertTrue(os.path.exists(self.lock))
+        with open(os.path.join(self.git, "agent_reload.log")) as fh:
+            self.assertIn("started less than 10 minutes ago", fh.read())
+
+    def test_18_a_session_that_does_not_end_after_exit_cancels_the_close(self):
+        os.remove(os.path.join(self.repo.orca_dir, "killpid"))
+        self.idle_stop()
+        self.wait_sends(1)
+        self.wait_closed()
+        self.assertIn("MANAGER CLOSE cancelled", self.state_text())
+        self.assertNotIn("MANAGER CLOSED", self.state_text())
+        self.assertTrue(os.path.exists(self.lock), "a live session keeps its seat")
 
     def test_13_work_that_opens_between_queue_and_send_stops_the_close(self):
         self.idle_stop(AGENT_RELOAD_SETTLE="3")
@@ -226,6 +293,34 @@ class TestOpenManager(IdleCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("NOT OPENED", r.stdout)
         self.assertEqual(self.creates(), [])
+
+    def test_7_two_calls_in_a_row_one_launch_then_refused(self):
+        os.remove(self.lock)
+        self.assertEqual(self.open_manager().returncode, 0)
+        r = self.open_manager()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("already opening", r.stdout)
+        self.assertEqual(len(self.creates()), 1)
+
+    def test_8_the_start_that_takes_the_lock_ends_the_claim(self):
+        os.remove(self.lock)
+        self.open_manager()
+        self.assertTrue(os.path.isdir(os.path.join(self.git, "agent_main.opening")))
+        r = self.repo.run("agent-start.sh", env={"CLAUDE_PID": str(os.getppid()), "HOME": self.home}, timeout=90)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.git, "agent_main.opening")))
+
+    def test_9_a_stale_claim_is_taken_over_and_a_failed_launch_frees_it(self):
+        os.remove(self.lock)
+        self.assertEqual(self.open_manager().returncode, 0)
+        os.makedirs(os.path.join(self.repo.orca_dir), exist_ok=True)
+        r = self.repo.run("agent-ceo.sh", "open-manager", self.repo.dir,
+                          env={"AGENT_RUNTIME": "orca", "HOME": self.home, "CLAUDE_PID": str(self.me), "AGENT_OPEN_TTL": "0"}, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(len(self.creates()), 2)
+        plain = self.open_manager(runtime="plain")        # nothing launched: no claim is left behind
+        self.assertEqual(plain.returncode, 1)
+        self.assertIn("NOT OPENED", plain.stdout)
 
     def test_5_a_folder_that_is_not_a_repo_is_refused(self):
         r = self.repo.run("agent-ceo.sh", "open-manager", "/nonexistent/x", env={"HOME": self.home})

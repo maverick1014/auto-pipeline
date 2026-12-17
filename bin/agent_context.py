@@ -312,6 +312,26 @@ def running_agent(state_dir, me):
     return False
 
 
+EXIT_FLOOR_MIN = 10
+
+
+def session_young(transcript, minutes, now=None):
+    """Why the idle close waits when the session started less than `minutes` ago (the first record of the transcript is its
+    start: a manager the owner just opened is not quiet), "" when old enough. Unreadable: fail closed."""
+    now = time.time() if now is None else now
+    try:
+        with open(transcript, "rb") as fh:
+            first = fh.readline(65536)
+        start = parse_ts(json.loads(first.decode("utf-8", "replace")).get("timestamp"))
+    except (OSError, ValueError, AttributeError):
+        start = None
+    if start is None:
+        return "the session start cannot be read"
+    if now - start < minutes * 60:
+        return "the session started less than %d minutes ago" % minutes
+    return ""
+
+
 def hold(gitdir, state_dir, sid, me, root, transcript="", queued="", text=""):
     """"ok", or why a typed /clear or /compact must wait. "stale: ..." = give up for good (the work moved on since the
     state was saved: /clear only). Anything unreadable holds (fail closed)."""
@@ -319,6 +339,10 @@ def hold(gitdir, state_dir, sid, me, root, transcript="", queued="", text=""):
         why = idle_stale(root)
         if why:
             return "stale: " + why
+    if text == "/exit":
+        why = session_young(transcript, EXIT_FLOOR_MIN) if transcript else "the transcript cannot be read"
+        if why:
+            return why
     if text in ("/clear", "/exit"):
         if not transcript or not tail_lines(transcript):
             return "the transcript cannot be read"

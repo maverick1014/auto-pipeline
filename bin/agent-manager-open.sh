@@ -33,6 +33,21 @@ if [ -f "$LOCK" ]; then
     refuse "a live main manager (pid $lpid) holds the lock of $PROJECT_ROOT; tell it with agent-file.sh tell instead"
   fi
 fi
+# the opening claim: one launch per seat. mkdir is atomic; a claim younger than AGENT_OPEN_TTL s (180) with no live lock = a pane is
+# still starting (its start removes the claim when it takes the lock); an older one is stale and taken over
+CLAIM="$PROJECT_GITDIR/agent_main.opening"; TTL=${AGENT_OPEN_TTL:-180}; case "$TTL" in ''|*[!0-9]*) TTL=180;; esac
+if ! mkdir "$CLAIM" 2>/dev/null; then
+  at=$(head -n 1 "$CLAIM/stamp" 2>/dev/null) || at=""
+  case "$at" in ''|*[!0-9]*) # no stamp yet: the other call is between mkdir and its stamp; old only by the folder's own age
+    if [ -n "$(find "$CLAIM" -maxdepth 0 -mmin +3 2>/dev/null)" ]; then at=0; else at=$(date +%s); fi;; esac
+  if [ $(( $(date +%s) - at )) -lt "$TTL" ]; then
+    refuse "already opening: a main manager pane for $PROJECT_ROOT was launched $(( $(date +%s) - at )) s ago ($(sed -n 2p "$CLAIM/handle" 2>/dev/null)); wait for its start"
+  fi
+  rm -f "$CLAIM/stamp" "$CLAIM/handle"; rmdir "$CLAIM" 2>/dev/null
+  mkdir "$CLAIM" 2>/dev/null || refuse "already opening: another call took the claim"
+fi
+date +%s > "$CLAIM/stamp"
+unclaim() { rm -f "$CLAIM/stamp" "$CLAIM/handle"; rmdir "$CLAIM" 2>/dev/null; }
 _ap_base "$PROJECT_ROOT" 2>/dev/null; TITLE="${_AP_BASE:-$(basename "$PROJECT_ROOT")} Manager"
 spec=$(setting main_manager 2>/dev/null) || spec=""
 spec=${spec%% (from *}; [ -n "$spec" ] || spec="opus-5.5:high"
@@ -47,10 +62,11 @@ PROMPT="You are reopened as the main manager of this repo. Read agent_state.txt 
 CMD="claude --name '$TITLE' --model '$model' --effort $effort --permission-mode $mode '$PROMPT'"
 rk=$( . "$SELF_DIR/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null ) || rk=""
 if [ "$rk" != orca ]; then
+  unclaim
   echo "NOT OPENED: no Orca here. In $PROJECT_ROOT run: $CMD"
   exit 1
 fi
-out=$("$SELF_DIR/agent-runtime.sh" launch "$PROJECT_ROOT" "$TITLE" "$CMD" 2>&1 </dev/null) || { echo "NOT OPENED: the pane could not be created: ${out%%$'\n'*}"; exit 1; }
+out=$("$SELF_DIR/agent-runtime.sh" launch "$PROJECT_ROOT" "$TITLE" "$CMD" 2>&1 </dev/null) || { unclaim; echo "NOT OPENED: the pane could not be created: ${out%%$'\n'*}"; exit 1; }
 handle=$(printf '%s' "$out" | python3 -I -c '
 import json, re, sys
 raw = sys.stdin.read()
@@ -74,6 +90,7 @@ for chunk in [raw] + raw.splitlines():
         print(h); break
 ' 2>/dev/null) || handle=""
 case "$handle" in ''|*[!A-Za-z0-9._-]*) handle="";; esac
+[ -z "$handle" ] || printf '%s\n' "$handle" > "$CLAIM/handle"
 if [ -n "$handle" ]; then
   python3 "$SELF_DIR/agent_manager_open.py" record "$PROJECT_ROOT" "$PROJECT_GITDIR" "$handle" "${CALLER:-0}" "$TITLE" >/dev/null 2>&1 </dev/null \
     || echo "WARN: the LAUNCH record could not be written"
