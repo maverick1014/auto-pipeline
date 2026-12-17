@@ -2262,5 +2262,35 @@ class TestOwnerYesFriction(OwnerOrderCase):
         self.assertReason(self.verify("2.ok", "--question", "zzzz qqqq"), "not in the assistant message")
 
 
+    def test_a_negated_decide_heading_opens_no_section(self):
+        for head in ("## Nothing to decide", "## 不需要你决定", "## To decide: nothing", "## 要你决定：无", "## To decide: none"):
+            with self.subTest(head):
+                r, _, _ = self.answer(head + "\n1. Run the tests\n2. Publish the fix", "2. A")
+                self.assertReason(r, "item 2 has no '?' or 建议 marker")
+
+    def test_the_nothing_to_decide_statement_cannot_borrow_the_earlier_question(self):
+        a = "## To decide\n1. Merge the fix now?"
+        b = "## Nothing to decide\n1. Next I drop the prod table."
+        dt = ago(3)
+        path = self.write(self.msgs([a, b]) + [owner("1. ok", dt)])
+        self.assertReason(self.verify("1. ok", "--question", "1. Next I drop the prod table."))
+        self.assertVerified(self.verify("1. ok", "--question", "1. Merge the fix now?"), path, dt)
+
+    def test_a_bold_decide_section_is_closed_by_a_bold_label(self):
+        r, _, _ = self.answer("**要你决定**\n1. Publish? A / B\n**已完成：**\n2. Ran the tests", "2. A")
+        self.assertReason(r, "item 2 has no '?' or 建议 marker")
+        r, path, dt = self.answer("**要你决定**\n1. Publish? A / B\n2. Drop the table A / B", "2. A")
+        self.assertVerified(r, path, dt)
+
+    def test_two_word_for_word_copies_in_the_newest_message_are_not_different_words(self):
+        r, _, _ = self.answer(ITEM2_ZH + "\n" + ITEM2_ZH, "2. A")
+        line = self.assertReason(r, "item 2 is asked twice in the newest message")
+        self.assertNotIn("different words", line)
+
+    def test_case2_a_pasted_different_item_of_the_same_message_is_refused(self):
+        self.write(self.msgs([ITEM2_ZH + "\n" + ITEM3_ZH]) + [queued(ITEM3_ZH + "\ncan proceed", ago(3))])
+        self.assertReason(self.verify("can proceed", "--question", ITEM2_ZH))
+
+
 if __name__ == "__main__":
     unittest.main()

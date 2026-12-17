@@ -460,6 +460,8 @@ DECIDE_MARK = "\x06"     # message_layout puts it before an item that stands und
 ASK_MARK = re.compile(r"[?\uff1f\x06]|\u5efa\u8bae\s*[:\uff1a]|recommend(?:ed|ation)\s*[:\uff1a]"
                       r"|[\uff08(][^\uff08()\uff09]*(?:\u5efa\u8bae|recommend(?:ed|ation))[^\uff08()\uff09]*[\uff09)]", re.I)
 DECIDE_HEAD = re.compile(r"\u8981\u4f60\u51b3\u5b9a|\u9700\u8981\u4f60\u51b3\u5b9a|to decide", re.I)
+NEGATED_HEAD = re.compile(r"\u4e0d|\u65e0|\u6ca1\u6709|\bno\b|\bnot\b|nothing|\bnone\b|n/a", re.I)
+ITEM_LIKE = re.compile(r"\s*(?:Q(?=[0-9]))?[0-9]+[.)\uff0e\uff09:\uff1a\u3001]|.*(?:\u5efa\u8bae|recommend)", re.I)
 HEAD_LINE = re.compile(r"^[ \t]*(?:#+[ \t]*(.*)|\*\*([^*]+)\*\*[ \t]*[:\uff1a]?)[ \t]*$")
 ITEM_FULL = re.compile(r"(?:Q(?=[0-9]))?([0-9]+)[.)\uff0e\uff09:\uff1a\u3001](?=\s|$)")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
@@ -490,9 +492,10 @@ def message_layout(before):
         if fence:
             continue
         head = HEAD_LINE.match(raw)
-        if head:     # a "#" heading sets the section; a bold line only opens a decide section, never closes one
-            named = bool(DECIDE_HEAD.search(head.group(1) or head.group(2) or ""))
-            if head.group(1) is not None or named:
+        if head:     # a "#" heading or a bold label sets the section; only a heading that asks for a decision opens one
+            title = head.group(1) if head.group(1) is not None else head.group(2)
+            named = bool(DECIDE_HEAD.search(title)) and not NEGATED_HEAD.search(title)
+            if head.group(1) is not None or named or not ITEM_LIKE.match(title):
                 decide = named
         hid = plain(BULLET.sub("", INLINE_CODE.sub(lambda m: m.group().translate(HIDE), raw)))
         if not hid:
@@ -636,6 +639,8 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
             return "ok", items[lone][0], None, items[lone][1].translate(SHOW)
         if every and not mine:
             why = "item %d is in an older message: give --question" % n
+        elif len(mine) > 1 and len(set(every)) == 1:
+            why = "item %d is asked twice in the newest message: give --question" % n
         elif every:
             why = "item %d is asked with different words: give --question" % n
         elif any(it[0] == n for it in items):
@@ -949,8 +954,7 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
         return '"%s" is numbered line %d of the owner prompt at %s, but %s' % (
             newest[7], newest[6][0], minute_of(newest[1]), newest[6][1])
     if longer:
-        return ("the quote is only part of a longer owner prompt; a short answer must be a whole prompt "
-                "(or follow a copy of its question)")
+        return "the quote is only part of a longer owner prompt; a short answer must be a whole prompt"
     if others:
         kinds = [k for k in KIND_ORDER if any(o[0] == k for o in others)]
         newest = max(others, key=lambda o: (o[1], o[2]))
