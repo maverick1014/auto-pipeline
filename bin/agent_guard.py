@@ -1455,6 +1455,7 @@ def _collapse_assigned_quotes(text):
     """Scan the quotes left to right; a quoted string that opens right after an unquoted X= becomes v (FOO="a b" has
     a space in the value); every other quoted string is kept as it is, so a closed "...X=" never opens one."""
     out, i, n = [], 0, len(text)
+    last = {'"': text.rfind('"'), "'": text.rfind("'")}
     while i < n:
         c = text[i]
         if c not in "\"'":
@@ -1464,10 +1465,11 @@ def _collapse_assigned_quotes(text):
             out.append(text[i:k])
             i = k
             continue
-        j = text.find(c, i + 1)
+        j = text.find(c, i + 1) if last[c] > i else -1   # last[c]: no scan to the end for every lone quote
         if j < 0:
-            out.append(text[i:])
-            break
+            out.append(c)  # a lone quote is a literal: go on after it
+            i += 1
+            continue
         out.append("v" if _RE_ASSIGN_END.search(text, max(0, i - 200), i) else text[i:j + 1])
         i = j + 1
     return "".join(out)

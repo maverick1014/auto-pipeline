@@ -239,7 +239,7 @@ class TestGuardKnownLimits(unittest.TestCase):
 
     def test_one_long_token_is_fast(self):
         import time
-        for cmd in ("do/" * 33000, "if/" * 33000, "a/" * 50000, "x" * 100000 + " AGENT_TESTING:", "(" * 50000, "/usr" * 25000):
+        for cmd in ("'" * 100000, "\"'" * 50000, "do/" * 33000, "if/" * 33000, "a/" * 50000, "x" * 100000 + " AGENT_TESTING:", "(" * 50000, "/usr" * 25000):
             t = time.time()
             self.block(cmd)
             self.assertLess(time.time() - t, 1.0)
