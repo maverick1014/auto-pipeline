@@ -443,7 +443,7 @@ def sync_scopes(folders, env=None):
         cdir = claude_dir(env)
         off = _conf().get("auto_update", env) is False
         lines = []
-        if not off:
+        if not off and _installed_entries(cdir):     # nothing installed from the marketplace (a --plugin-dir run): nothing to fetch for
             now = time.time()
             due, err = _read_stamp(cdir, now)
             if err:
