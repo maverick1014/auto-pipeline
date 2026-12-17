@@ -62,7 +62,9 @@ def read_store(path):
         f = line.split(" | ")
         via = [x[4:] for x in f[5:] if x.startswith("via ")]
         sets = [x[4:] for x in f[5:] if x.startswith("set ")]
+        ans = [x for x in f[5:] if re.match(r"answer( \(via CEO\))?: ", x)]
         rows.append({"n": int(m.group(1)), "state": f[1], "q": f[3] if len(f) > 3 else "", "set": sets[0] if sets else "",
+                     "ans": ans[0].split(": ", 1)[1] if ans else "",
                      "rec": f[4][4:] if len(f) > 4 and f[4].startswith("rec ") else "",
                      "via": via[0] if via else ""})
     return rows
@@ -371,6 +373,32 @@ def flags(rows, lang, reply, via_sid=None):
     return out
 
 
+SEND_REASON = ("send it to the CEO: agent-file.sh ask, then SendMessage the ASK VIA CEO line; "
+               "the repo window shows (asked via CEO: Qn)")
+
+
+def ceo_route(all_rows, reply, via_sid):
+    """With a live CEO (via_sid = its session) every numbered item of the decide section must be a question sent to it
+    (a store row with that number, open, "via <session>"); an item whose text equals an answered question is flagged
+    with the owner's answer instead. Returns flag texts; a "none" section or the "(asked via CEO: ...)" form adds none."""
+    sec = decide_section(reply) if via_sid else None
+    if sec is None:
+        return []
+    out = []
+    answered = [r for r in all_rows if r["state"] == "answered" and norm(r["q"])]
+    sent = set(r["n"] for r in all_rows if r["state"] == "open" and r["via"] == via_sid)
+    for line in sec[1]:
+        m = ITEM.match(line)
+        if not m:
+            continue
+        hit = [r for r in answered if norm(r["q"]) in norm(line[m.end():])]
+        if hit:
+            out.append("item %s is already answered: %s" % (m.group(1), hit[-1]["ans"]))
+        elif int(m.group(1)) not in sent:
+            out.append("item %s was not sent to the CEO: %s" % (m.group(1), SEND_REASON))
+    return out
+
+
 def hook(path, lang, role, seen_path, payload):
     """The block JSON (once per reply) when the decide section of the last reply is wrong, else ''."""
     if payload.get("stop_hook_active") in (True, 1, "1", "true", "True") or payload.get("agent_id"):
@@ -393,7 +421,7 @@ def hook(path, lang, role, seen_path, payload):
     reply = last_reply(payload)
     if not reply:
         return ""
-    found = flags(rows, lang, reply, via_sid)
+    found = flags(rows, lang, reply, via_sid) + ceo_route(read_store(path), reply, via_sid)
     if not found:
         return ""
     mark = hashlib.sha1(reply.encode("utf-8", "replace")).hexdigest()[:16]
