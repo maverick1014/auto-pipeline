@@ -43,11 +43,19 @@ if ! mkdir "$CLAIM" 2>/dev/null; then
   if [ $(( $(date +%s) - at )) -lt "$TTL" ]; then
     refuse "already opening: a main manager pane for $PROJECT_ROOT was launched $(( $(date +%s) - at )) s ago ($(sed -n 2p "$CLAIM/handle" 2>/dev/null)); wait for its start"
   fi
-  rm -f "$CLAIM/stamp" "$CLAIM/handle"; rmdir "$CLAIM" 2>/dev/null
+  # stale: take it over by an atomic rename; the one whose rename works owns the old folder, a slower taker finds nothing to move and refuses
+  OLD="$CLAIM.stale.$$"
+  mv "$CLAIM" "$OLD" 2>/dev/null || refuse "already opening: another call took the stale claim"
+  rm -f "$OLD/stamp" "$OLD/handle"; rmdir "$OLD" 2>/dev/null
   mkdir "$CLAIM" 2>/dev/null || refuse "already opening: another call took the claim"
 fi
-date +%s > "$CLAIM/stamp"
 unclaim() { rm -f "$CLAIM/stamp" "$CLAIM/handle"; rmdir "$CLAIM" 2>/dev/null; }
+# re-check the lock now that the claim is ours: a start may have taken the seat between the first check and the mkdir
+if [ -f "$LOCK" ]; then
+  read -r lpid _ < "$LOCK" 2>/dev/null || lpid=""
+  if [ -n "$lpid" ] && pid_alive "$lpid"; then unclaim; refuse "a live main manager (pid $lpid) holds the lock of $PROJECT_ROOT; tell it with agent-file.sh tell instead"; fi
+fi
+date +%s > "$CLAIM/stamp"
 _ap_base "$PROJECT_ROOT" 2>/dev/null; TITLE="${_AP_BASE:-$(basename "$PROJECT_ROOT")} Manager"
 spec=$(setting main_manager 2>/dev/null) || spec=""
 spec=${spec%% (from *}; [ -n "$spec" ] || spec="opus-5.5:high"

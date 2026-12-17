@@ -18,8 +18,17 @@ while kill -0 "$PID" 2>/dev/null && [ "$i" -lt $((W * 5)) ]; do sleep 0.2; i=$((
 if kill -0 "$PID" 2>/dev/null; then cancel "the session (pid $PID) did not end after /exit"; fi
 GD=$( cd "$ROOT" 2>/dev/null && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null ) || GD=""
 holder=""; [ -f "$GD/agent_main.lock" ] && read -r holder _ < "$GD/agent_main.lock" 2>/dev/null
+taken=""
 if [ "$holder" = "$PID" ]; then   # the seat is still ours: release it; another holder or none = nothing to release
-  out=$( cd "$ROOT" 2>/dev/null && CLAUDE_PID=$PID "$SELF_DIR/agent-start.sh" --release 2>&1 </dev/null ) || cancel "the seat was not released: ${out%%$'\n'*}"
+  out=$( cd "$ROOT" 2>/dev/null && CLAUDE_PID=$PID "$SELF_DIR/agent-start.sh" --release 2>&1 </dev/null ) || {
+    now=""; [ -f "$GD/agent_main.lock" ] && read -r now _ < "$GD/agent_main.lock" 2>/dev/null
+    if [ -n "$now" ] && [ "$now" != "$PID" ]; then taken=$now; else cancel "the seat was not released: ${out%%$'\n'*}"; fi
+  }
+elif [ -n "$holder" ]; then taken=$holder
+fi
+if [ -n "$taken" ]; then
+  note "MANAGER CLOSED (seat already taken by $taken): resume with agent-ceo.sh open-manager $ROOT or the next start; it reads this file and continues"
+  echo "IDLE CLOSE: closed, seat already taken by $taken"; exit 0
 fi
 note "MANAGER CLOSED idle: resume with agent-ceo.sh open-manager $ROOT (the CEO, a dispatch) or the next start; it reads this file and continues"
 echo "IDLE CLOSE: closed, seat released"

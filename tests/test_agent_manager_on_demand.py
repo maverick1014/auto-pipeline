@@ -208,6 +208,25 @@ class TestIdleClose(IdleCase):
         with open(os.path.join(self.git, "agent_reload.log")) as fh:
             self.assertIn("started less than 10 minutes ago", fh.read())
 
+    def test_19_a_real_shaped_transcript_closes_and_one_without_any_timestamp_fails_closed(self):
+        with open(self.tp) as fh:
+            first = [json.loads(l)["type"] for l in fh.readlines()[:5]]
+        self.assertEqual(first, ["custom-title", "agent-name", "mode", "session-owner", "file-history-snapshot"])
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_context as ac
+        self.assertEqual(ac.session_young(self.tp, 10), "")
+        with open(self.tp, "w") as fh:
+            fh.write(json.dumps({"type": "mode", "mode": "auto"}) + "\n")
+        self.assertEqual(ac.session_young(self.tp, 10), "the session start cannot be read")
+
+    def test_20_a_seat_taken_by_a_new_holder_is_closed_not_cancelled(self):
+        self.idle_stop(AGENT_RELOAD_SETTLE="3")
+        with open(self.lock, "w") as fh:
+            fh.write("%d 2026-12-17 10:05 other-sid -\n" % os.getpid())     # a new live holder took the seat meanwhile
+        self.wait_closed(20)
+        self.assertIn("MANAGER CLOSED (seat already taken by %d)" % os.getpid(), self.state_text())
+        self.assertNotIn("cancelled", self.state_text())
+
     def test_18_a_session_that_does_not_end_after_exit_cancels_the_close(self):
         os.remove(os.path.join(self.repo.orca_dir, "killpid"))
         self.idle_stop()

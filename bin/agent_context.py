@@ -313,17 +313,27 @@ def running_agent(state_dir, me):
 
 
 EXIT_FLOOR_MIN = 10
+START_SCAN_LINES = 400
+START_SCAN_BYTES = 512 * 1024
 
 
 def session_young(transcript, minutes, now=None):
-    """Why the idle close waits when the session started less than `minutes` ago (the first record of the transcript is its
+    """Why the idle close waits when the session started less than `minutes` ago (the first timestamped record of the transcript, found by a bounded scan, is its
     start: a manager the owner just opened is not quiet), "" when old enough. Unreadable: fail closed."""
     now = time.time() if now is None else now
+    start = None
     try:
-        with open(transcript, "rb") as fh:
-            first = fh.readline(65536)
-        start = parse_ts(json.loads(first.decode("utf-8", "replace")).get("timestamp"))
-    except (OSError, ValueError, AttributeError):
+        with open(transcript, "rb") as fh:      # real transcripts open with metadata records that carry no timestamp
+            head = fh.read(START_SCAN_BYTES)
+        for line in head.decode("utf-8", "replace").split("\n")[:START_SCAN_LINES]:
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            start = parse_ts(rec.get("timestamp")) if isinstance(rec, dict) else None
+            if start is not None:
+                break
+    except OSError:
         start = None
     if start is None:
         return "the session start cannot be read"
