@@ -35,7 +35,7 @@ class TestWaitSplit(SplitCase):
         self.assertIn(" | wsplit owner=10,queue=5", self.read("agent_todo.txt"))
         self.assertOk(self.af("todo", "done", "x", "--lane", "fast", "--type", "docs", now="2026-11-20 10:40"))
         line = self.done_line()
-        self.assertIn(" | split wait=owner:10,queue:5 bounces=- | data ", line)
+        self.assertIn(" wsplit=owner:10,queue:5 bsplit=- by=", line)
         out = self.assertOk(self.af("time"))
         self.assertRegex(out, r"wait owner\s+tasks\s+1\s+median\s+10\s+total\s+10")
         self.assertRegex(out, r"wait queue\s+tasks\s+1\s+median\s+5\s+total\s+5")
@@ -49,7 +49,7 @@ class TestWaitSplit(SplitCase):
     def test_a_wait_still_open_at_done_counts_and_the_rest_of_the_wait_is_other(self):
         self.wait("on", "hold", now="2026-11-20 10:10")
         self.assertOk(self.af("todo", "done", "x", "--wait", "30", "--lane", "fast", "--type", "docs", now="2026-11-20 10:20"))
-        self.assertIn(" | split wait=hold:10,other:20 ", self.done_line())
+        self.assertIn(" wsplit=hold:10,other:20 ", self.done_line())
 
     def test_room_is_a_wait_kind(self):
         self.wait("on", "room", now="2026-11-20 10:10")
@@ -58,7 +58,7 @@ class TestWaitSplit(SplitCase):
 
     def test_no_wait_is_a_known_zero(self):
         self.assertOk(self.af("todo", "done", "x", "--lane", "fast", "--type", "docs", now="2026-11-20 10:20"))
-        self.assertIn(" | split wait=none bounces=- | data ", self.done_line())
+        self.assertIn(" wsplit=none bsplit=- by=", self.done_line())
 
 
 class TestBounceSplit(SplitCase):
@@ -70,7 +70,7 @@ class TestBounceSplit(SplitCase):
         self.bounce("gate")
         self.assertIn(" | bsplit reviewer=1,gate=1", self.read("agent_todo.txt"))
         self.assertOk(self.af("todo", "done", "x", "--lane", "fast", "--type", "docs", now="2026-11-20 10:40"))
-        self.assertIn(" bounces=reviewer:1,gate:1 | data ", self.done_line())
+        self.assertIn(" bsplit=reviewer:1,gate:1 by=", self.done_line())
         self.assertIn(" bounces=2 ", self.done_line())
         out = self.assertOk(self.af("time"))
         self.assertIn("bounces 2: reviewer 1 (50%), gate 1 (50%)", out)
@@ -87,7 +87,7 @@ class TestBounceSplit(SplitCase):
     def test_a_typed_total_above_the_record_leaves_unknown(self):
         self.bounce("fullrun")
         self.assertOk(self.af("todo", "done", "x", "--bounces", "3", "--lane", "fast", "--type", "docs", now="2026-11-20 10:40"))
-        self.assertIn(" bounces=fullrun:1,unknown:2 | data ", self.done_line())
+        self.assertIn(" bsplit=fullrun:1,unknown:2 by=", self.done_line())
         self.assertIn(" bounces=3 ", self.done_line())
 
     def test_a_bad_source_or_task_is_refused(self):
@@ -102,9 +102,9 @@ class TestTimeSplitOutput(taf.DataCase):
         self.completed(
             "2026-09-30 | old-one | a legacy line | est 180m actual 1240m",
             "2026-10-01 | no-split | an older data line | " + taf.block(lane="fast", est=10, work=5, wait=7, clock=12, bounces=2),
-            "2026-10-01 | has-split | a new line | split wait=owner:10,queue:5 bounces=reviewer:1,gate:1 | "
-            + taf.block(lane="fast", est=10, work=5, wait=15, clock=20, bounces=2),
-            "2026-10-01 | big | a full line | split wait=hold:30 bounces=none | " + taf.block(lane="full", est=60, work=50, wait=30, clock=90, bounces=0))
+            "2026-10-01 | has-split | a new line | "
+            + taf.block(lane="fast", est=10, work=5, wait=15, clock=20, bounces=2, wsplit="owner:10,queue:5", bsplit="reviewer:1,gate:1"),
+            "2026-10-01 | big | a full line | " + taf.block(lane="full", est=60, work=50, wait=30, clock=90, bounces=0, wsplit="hold:30", bsplit="none"))
         out = self.assertOk(self.af("time"))
         self.assertIn("lane fast: 2 tasks, wait split known for 1, unknown for 1", out)
         self.assertRegex(out, r"wait unknown\s+tasks\s+1\s+median\s+7\s+total\s+7")

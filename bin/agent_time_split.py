@@ -3,10 +3,9 @@
 
     agent_time_split.py <agent_completed.txt>...      one summary over the files given
 
-A completed line written by `todo done` carries " | split wait=owner:10,queue:5 bounces=reviewer:1,gate:1 | data ...".
-"none" is a known zero, "-" or no segment is "unknown" (an old line). Stdlib only.
+A completed line written by `todo done` carries "wsplit=owner:10,queue:5 bsplit=reviewer:1,gate:1" in its data block.
+"none" is a known zero, "-" or no key is "unknown" (an old line). Stdlib only.
 """
-import re
 import statistics
 import sys
 
@@ -40,12 +39,9 @@ def read_records(paths):
         for ln in lines:
             if not ln.strip() or "| dropped: " in ln or " | data " not in ln:
                 continue
-            head, data = ln.rsplit(" | data ", 1)
+            _, data = ln.rsplit(" | data ", 1)
             keys = dict(w.split("=", 1) for w in data.split(" by=")[0].split() if "=" in w)
-            wsplit = bsplit = None
-            m = re.search(r" \| split wait=(\S*) bounces=(\S*)", head)
-            if m:
-                wsplit, bsplit = parse_pairs(m.group(1)), parse_pairs(m.group(2))
+            wsplit, bsplit = parse_pairs(keys.get("wsplit")), parse_pairs(keys.get("bsplit"))
             num = lambda k: int(keys[k]) if keys.get(k, "-").isdigit() else None  # noqa: E731
             recs.append({"lane": keys.get("lane", "-") if keys.get("lane", "-") in ("fast", "full") else "unknown",
                          "wait": num("wait"), "bounces": num("bounces"), "wsplit": wsplit, "bsplit": bsplit})

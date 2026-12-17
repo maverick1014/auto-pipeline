@@ -364,6 +364,7 @@ KEYS = ["repo", "type", "lane", "mock", "est", "work", "wait", "clock",
         # estimate-improve (2026-11-26): typed work, the first estimate, added minutes, builder done, stage and
         # slice minutes (tests/test_agent_estimate_inputs.py holds the contract)
         "typed", "est0", "added", "built", "stages", "slices",
+        "wsplit", "bsplit",   # time-split: wait minutes per reason, bounces per source ("-" = unknown)
         "by"]   # scope add (owner 2026-11-26): the name of the clone that ran todo done; backfill writes "-"
 
 
@@ -779,7 +780,7 @@ class _TestTimeTableFixture:
             "2026-10-01 | gone | a dropped line | est 60m actual - | dropped: not needed")
 
     def rows(self):
-        out = self.assertOk(self.af("time"))
+        out = self.assertOk(self.af("time")).split("\n\n")[0]   # the table; the split summary follows a blank line (time-split)
         return [l.split() for l in out.splitlines() if l.strip()]
 
 

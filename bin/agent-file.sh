@@ -58,7 +58,7 @@
 #   agent-file.sh time [--repo-all]                           -> then the split per lane (time-split): wait minutes per reason (owner queue room hold other: median, total), bounces per source
 #                                                                (manager reviewer check gate fullrun), an old line "unknown"; --repo-all: only the split, over the ceo_repos repos
 #   agent-file.sh todo bounce "<name>" --by <manager|reviewer|check|gate|fullrun>  -> one more bounce in the todo line's " | bsplit"; check fail lines and GATE REFUSED add one by themselves
-#                                                                (todo wait on ... closes its minutes into " | wsplit"; todo done writes " | split wait=r:m,.. bounces=s:n,.." before the data block)
+#                                                                (todo wait on ... closes its minutes into " | wsplit"; todo done writes wsplit=r:m,.. bsplit=s:n,.. into the data block; "-" or no key = unknown)
 #   agent-file.sh backfill [--dry-run]                        -> old lines: take work and wait from the text of each line
 #   agent-file.sh backfill <name> [--dry-run] [--force] <todo done options>   -> set the data of one finished line
 #   agent-file.sh data [--what] [<repo path>...]              -> table: one row per finished task, every repo on this machine
@@ -279,7 +279,7 @@
 set -eu
 TIME_DATA_GOAL=30
 DATA_TYPES="page server script docs cloud app data mixed"
-DATA_KEYS="repo type lane mock est work wait clock bounces workers files lines tests adds guess level typed est0 added built stages slices by"
+DATA_KEYS="repo type lane mock est work wait clock bounces workers files lines tests adds guess level typed est0 added built stages slices wsplit bsplit by"
 OPT_CMD="todo done"   # the prefix of a refusal from done_opts; backfill sets it to "backfill"
 case "$0" in */*) AF_DIR=${0%/*}; [ -n "$AF_DIR" ] || AF_DIR=/;; *) AF_DIR=.;; esac   # dirname "$0" without a start
 . "$AF_DIR/agent-roots.sh"
@@ -534,13 +534,13 @@ minutes_between() {
 dreset() {
   d_repo=-; d_type=-; d_lane=-; d_mock=-; d_est=-; d_work=-; d_wait=-; d_clock=-
   d_bounces=-; d_workers=-; d_files=-; d_lines=-; d_tests=-; d_adds=-; d_guess=-; d_level=-
-  d_typed=-; d_est0=-; d_added=-; d_built=-; d_stages=-; d_slices=-; d_by=-
+  d_typed=-; d_est0=-; d_added=-; d_built=-; d_stages=-; d_slices=-; d_wsplit=-; d_bsplit=-; d_by=-
 }
 dblock() {
-  printf 'data repo=%s type=%s lane=%s mock=%s est=%s work=%s wait=%s clock=%s bounces=%s workers=%s files=%s lines=%s tests=%s adds=%s guess=%s level=%s typed=%s est0=%s added=%s built=%s stages=%s slices=%s by=%s' \
+  printf 'data repo=%s type=%s lane=%s mock=%s est=%s work=%s wait=%s clock=%s bounces=%s workers=%s files=%s lines=%s tests=%s adds=%s guess=%s level=%s typed=%s est0=%s added=%s built=%s stages=%s slices=%s wsplit=%s bsplit=%s by=%s' \
     "$d_repo" "$d_type" "$d_lane" "$d_mock" "$d_est" "$d_work" "$d_wait" "$d_clock" \
     "$d_bounces" "$d_workers" "$d_files" "$d_lines" "$d_tests" "$d_adds" "$d_guess" "$d_level" \
-    "$d_typed" "$d_est0" "$d_added" "$d_built" "$d_stages" "$d_slices" "$d_by"
+    "$d_typed" "$d_est0" "$d_added" "$d_built" "$d_stages" "$d_slices" "$d_wsplit" "$d_bsplit" "$d_by"
 }
 # split_line "<line>": LF[0..], LFN: the fields of a line as awk -F' \\| ' sees them (0-based: awk's $3 is LF[2])
 split_line() {
@@ -607,7 +607,7 @@ todo_times() {
     m=$((t_clock - t_wait)); t_work=$((m > 0 ? m : 0))
   fi
 }
-# split_facts "<todo line>": d_split ("split wait=<r:m,..|none|-> bounces=<s:n,..|none|->") and d_bounces (time-split).
+# split_facts "<todo line>": d_wsplit (r:m,.. | none | -), d_bsplit (s:n,.. | none | -) and d_bounces (time-split).
 # wait: the " | wsplit" minutes plus the open wait up to now; what is left of d_wait is "other"; no d_wait: "-".
 # bounces: the " | bsplit" counts; a typed total above them leaves "unknown"; the total is the larger of typed and recorded.
 split_facts() {
@@ -638,9 +638,9 @@ split_facts() {
       } else if (bsum > 0) {
         r = join(bv, "manager reviewer check gate fullrun unknown"); bout = r; tot = bsum
       } else { bout = "-"; tot = "-" }
-      print "wait=" wout " bounces=" bout; print tot
+      print wout; print bout; print tot
     }')
-  d_split=${res%%$'\n'*}; d_bounces=${res#*$'\n'}
+  d_wsplit=${res%%$'\n'*}; res=${res#*$'\n'}; d_bsplit=${res%%$'\n'*}; d_bounces=${res#*$'\n'}
 }
 # stage_facts "<todo line>" <work>: d_stages d_slices d_built from the " | stage log" field ("-" when there is none)
 stage_facts() {
@@ -2143,7 +2143,7 @@ case "${1:-}:${2:-}" in
     d_by=${d_by:-user}
     date="${NOW%% *}"
     split_facts "$line"                           # time-split: wait minutes per reason, bounces per source
-    drop "$TODO" "$name"; append "$DONE" "$date | $name | $what | split $d_split | $(dblock)"
+    drop "$TODO" "$name"; append "$DONE" "$date | $name | $what | $(dblock)"
     # task-end (its removals, stored owner words and planned blocks end: G2, G4), the list of the lines queued after this
     # one, and the state trim: ONE python3 start (the trim only when no line was queued after this one)
     tail_out=""; tail_te=""; tail_names=""; tail_trim=""; tail_ran=""; tail_mark=""
