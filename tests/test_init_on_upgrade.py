@@ -401,10 +401,10 @@ class TestTrackedFilesAfterUpgrade(UpgradeCase):
         self.git("config", "--local", "auto-pipeline.workingbranch", self.git("symbolic-ref", "--short", "HEAD"))
         self.assertEqual(self.git("status", "--porcelain"), "")
 
-    def lines_of(self, self.short(out)):
+    def lines_of(self, out):
         return [l for l in out.splitlines() if "init on upgrade" in l and "commit" in l]
 
-    def short(self, self.short(out)):
+    def short(self, out):
         return "\n".join(l for l in out.splitlines() if "init on upgrade" in l)
 
     def test_clean_tree_on_the_working_branch_gets_one_init_commit(self):
