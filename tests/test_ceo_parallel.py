@@ -147,15 +147,15 @@ class TestSeamGate(Base):
 
     def test_a_tmpdir_set_to_home_does_not_open_the_seam(self):
         # the real registry under $HOME passes when TMPDIR=$HOME is trusted; the fixed roots refuse it
-        home = os.path.expanduser("~")
-        real = os.path.join(home, ".auto-pipeline", "ceo.json")
+        home = ROOT  # outside the temp roots (the runner may put HOME under /tmp)
+        real = os.path.join(home, "ceo.json")
         with self.as_pid(self.holder.pid), mock.patch.dict(os.environ, {"TMPDIR": home, "TEMP": home, "TMP": home}):
             with mock.patch.object(reg, "registry_path", return_value=real):
                 self.assertFalse(reg.seam_ok())
             self.assertTrue(reg.seam_ok())
 
     def test_the_fake_clock_ignores_tmpdir_too(self):
-        home = os.path.expanduser("~")
+        home = ROOT  # outside the temp roots (the runner may put HOME under /tmp)
         with open(os.path.join(BIN, "agent-file.sh")) as fh:
             src = fh.read()
         a = src.index("fake_clock_ok() {")
