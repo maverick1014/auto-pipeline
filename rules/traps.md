@@ -1,5 +1,5 @@
 # Known traps
-Read when: a push is denied, a pane launch is refused, a cross-session message is held, a pane send is cut or lost, you look for another agent's pane, read a terminal, work on Linux outside Orca, the screen is locked, or the start text shows MODE MISMATCH or STALE PLUGIN.
+Read when: a push is denied, a pane launch is refused, a cross-session message is held, a pane send is cut or lost, you look for another agent's pane, read a terminal, work on Linux outside Orca, the screen is locked, the start text shows MODE MISMATCH or STALE PLUGIN, or you need a value from a .env or .secrets file.
 
 W16. Known traps
 - A push to the working branch denied by the auto-mode classifier → never retry or work around
@@ -17,3 +17,4 @@ W16. Known traps
 - STALE PLUGIN line → call the newest bin path, in every brief too; no restart; an older version never retrains agent_estimate.txt
 - `/reload-plugins`: in Orca the session types it itself at its next idle point (agent-reload.sh); elsewhere, or on a "did not run" line, the human types it; restart only on "did not take"
 - An rm / rmdir on a variable path always uses `${VAR:?}` (`rm -rf "${S:?}/x"`): Claude Code stops on `"$S/x"`, and an empty `$S` would delete a parent; a var that may be empty gets `[ -z "$V" ] || rm ...`; a reviewed exception carries `# rm-guard: ok <why>` (tests/test_rm_var_guard.py)
+- The secret guard reads the command text (and the Read and Grep tools): it cannot see a script file that prints a secret, a path built at run time, `docker compose config` or `node -p "require('dotenv')..."` → never print a secret file by any route (R2)

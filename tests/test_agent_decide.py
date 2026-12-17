@@ -118,7 +118,7 @@ class TestAskDecide(DecideCase):
         lines = open(path).read().splitlines()
         open(path, "w").write("\n".join([lines[2], lines[0], lines[1]]) + "\n")
         out = self.decide()
-        self.assertEqual([l.split(".")[0] for l in out[1:]], ["1", "2", "3"], out)
+        self.assertEqual([l.split(".")[0].strip("*") for l in out[1:] if l.startswith("**")], ["1", "2", "3"], out)
 
     def test_nothing_open(self):
         self.assertEqual(self.decide(), [HEAD[self.lang], NONE[self.lang]])
@@ -768,6 +768,38 @@ class TestDecideFormat(HookCase):
         self.af("ask", QA, "--opt", "Merge now", "--opt", "Wait", "--rec", "A", "--why", "ok")
         out = [l.rstrip() for l in self.decide()]
         self.assertEqual(out[2:4], ["   A. Merge now", "   B. Wait"])
+
+    def test_the_recommendation_has_a_hard_break_before_the_next_question(self):
+        self.ask_opts()
+        self.ask_opts(QB)
+        out = self.decide()
+        self.assertEqual(out[4], self.rec_line() + "  ")     # question 1's recommendation: two-space hard break
+        self.assertEqual(out[5][:6], "**2.**")
+        self.assertNotIn("", out)                            # no blank line: it would end an owner_order item span
+        self.assertEqual(out[-1], self.rec_line())           # the last line needs none
+
+    def test_the_hard_break_keeps_the_owner_order_item_spans(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_owner_order
+        self.ask_opts()
+        self.ask_opts(QB)
+        _lines, items, _owners = agent_owner_order.message_layout("\n".join(self.decide()[1:]))
+        self.assertEqual([int(n) for n, _t in items], [1, 2])
+
+    def test_a_numbered_option_never_makes_a_second_item_one(self):
+        self.af("ask", QA, "--opt", "1. Merge", "--opt", "2) Wait", "--rec", "A", "--why", "ok")
+        out = [l.rstrip() for l in self.decide()]
+        self.assertEqual(out[2:4], ["   A. Merge", "   B. Wait"])
+
+    def test_i_think_and_a_full_rewrite_are_no_labels(self):
+        self.af("ask", QA, "--opt", "I think we merge", "--opt", "a full rewrite", "--rec", "A", "--why", "ok")
+        out = [l.rstrip() for l in self.decide()]
+        self.assertEqual(out[2:4], ["   A. I think we merge", "   B. a full rewrite"])
+
+    def test_a_real_label_is_kept(self):
+        self.af("ask", QA, "--opt", "A) Merge", "--opt", "B: Wait", "--rec", "A", "--why", "ok")
+        out = [l.rstrip() for l in self.decide()]
+        self.assertEqual(out[2:4], ["   A) Merge", "   B: Wait"])
 
     def test_no_options_keeps_the_short_form_with_the_recommendation_last(self):
         self.af("ask", QA, "--rec", "ok", "--why", "it is safe")

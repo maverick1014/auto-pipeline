@@ -66,4 +66,5 @@ Files:
 | `agent_worktree.txt` | `agent-file.sh worktree set` / `rm` | Main manager before every dispatch |
 | `agent_watch.json` (git dir, git-ignored by being there) | `agent-watch.sh --all` | `agent-watch.sh`, the board, the city (stall) |
 | `agent_state.txt` | Each session: `agent-file.sh state add`; `state trim` moves old lines to `agent_state.trim-<date>.txt` (todo done, housekeep) | The same session, after a start, compaction or clear |
-| `.secrets/` | Human only | Any agent, read only, never printed |
+| `.secrets/`, `.env`, `.env.*` | Human only | Any agent, read only, never printed: the Bash guard refuses cat, head, sed, awk, grep, diff, `cp` then `cat`, `source` then `env` on them. Read a value into a variable (`V=$(grep '^KEY=' .env \| cut -d= -f2-)`, use `"$V"`), list names with `cut -d= -f1`, copy with changed keys: `agent-secret.sh env-copy <src> <dst> --set KEY=VALUE` |
+
