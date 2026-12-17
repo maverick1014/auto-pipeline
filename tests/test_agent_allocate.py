@@ -107,7 +107,7 @@ class AllocateCase(ScriptCase):
         self.repo.set_conf("extra_machines", ",".join(names))
 
     def env(self):
-        return {"AGENT_ALLOCATE_ROOM": self.room, "ALLOC_ROOM_LOG": self.room_log, "AGENT_ALLOCATE_POLL_S": "0.01"}
+        return {"AGENT_ALLOCATE_ROOM": self.room, "ALLOC_ROOM_LOG": self.room_log, "AGENT_ALLOCATE_POLL_S": "0.01", "AGENT_ALLOCATE_PROBE_S": "1"}
 
     def alloc(self, *args):
         res = self.repo.run("agent-allocate.sh", *args, "--repo", self.repo.dir, env=self.env())
@@ -204,11 +204,43 @@ class TestExamples(AllocateCase):
         self.alloc("test", "--mb", "900")
         self.assertIn("check 900", self.room_calls())
 
-    def test_no_repo_given_skips_the_repo_check(self):
-        self.machine("box-one", free=9000, has_repo=False)
+    def test_no_repo_inside_a_never_remote_repo_is_local(self):
+        self.machine("box-one", free=9000)
         self.machines("box-one")
-        res = self.repo.run("agent-allocate.sh", "task", env=self.env(), cwd=os.path.dirname(self.repo.dir))
+        self.repo.set_conf("test_run_never_remote", os.path.basename(self.repo.dir))
+        res = self.repo.run("agent-allocate.sh", "task", env=self.env())      # cwd = the repo
+        self.assertTrue(res.stdout.startswith("local "), res.stdout + res.stderr)
+        self.assertEqual(self.orca_calls(), [])
+
+    def test_no_repo_inside_a_repo_uses_it(self):
+        self.machine("box-one", free=9000)
+        self.machines("box-one")
+        res = self.repo.run("agent-allocate.sh", "task", env=self.env())
         self.assertTrue(res.stdout.startswith("box-one "), res.stdout + res.stderr)
+
+    def test_no_repo_outside_any_repo_is_local(self):
+        self.machine("box-one", free=9000)
+        self.machines("box-one")
+        outside = os.path.join(self.repo.base, "nowhere")
+        os.makedirs(outside)
+        res = self.repo.run("agent-allocate.sh", "task", env=self.env(), cwd=outside)
+        self.assertTrue(res.stdout.startswith("local "), res.stdout + res.stderr)
+        self.assertEqual(self.orca_calls(), [])
+
+    def test_e2e_words_in_the_kind_are_local_in_any_case(self):
+        self.machine("box-one", free=9000)
+        self.machines("box-one")
+        for kind in ("E2E", "playwright", "Cypress-run"):
+            self.assertTrue(self.alloc(kind).startswith("local "), kind)
+        self.assertEqual(self.orca_calls(), [])
+
+    def test_a_probe_that_raises_skips_the_machine(self):
+        self.machine("box-one", free=9000)
+        os.remove(os.path.join(self.pool, "box-one", "room.json"))     # the stub then fails on read
+        self.machines("box-one")
+        line = self.alloc("test")
+        self.assertTrue(line.startswith("local "), line)
+        self.assertIn("box-one", line)
 
 
 class TestList(AllocateCase):

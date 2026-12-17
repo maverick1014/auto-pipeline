@@ -26,7 +26,9 @@ if HERE not in sys.path:
 import agent_conf  # noqa: E402
 import agent_nightly as nightly  # noqa: E402
 
-PINNED_LOCAL = ("e2e", "local")           # job kinds that never go to another machine
+PINNED_LOCAL = ("local",)                 # job kinds that never go to another machine (an E2E word in the kind is too)
+PROBE_TITLE = "ap-allocate-probe"         # fixed title prefix of the probe terminal: a left-over one is found and closed by it
+MACHINE_S = 60                            # total limit per machine (the caller's Bash call times out at 120 s)
 
 
 def env_float(name, default):
@@ -91,19 +93,39 @@ def probe_script(token, mb):
     ) % (mb, token)
 
 
+def close_probe(env, handle):
+    data, why = nightly.orca_call(["terminal", "close", "--terminal", handle, "--environment", env, "--json"], 15)
+    if data is None:
+        sys.stderr.write("agent-allocate.sh: could not close the probe terminal %s on %s (%s)\n" % (handle, env, why))
+
+
+def close_left_over(env):
+    """A create that timed out may still have made a terminal: list once, close any with the probe title."""
+    data, _ = nightly.orca_call(["terminal", "list", "--environment", env, "--json"], 15)
+    rows = nightly.result_of(data).get("terminals") if data else None
+    for row in rows if isinstance(rows, list) else []:
+        if isinstance(row, dict) and str(row.get("title") or "").startswith(PROBE_TITLE) and row.get("handle"):
+            close_probe(env, str(row["handle"]))
+
+
 def probe_remote(env, path, mb):
     """The room and size of machine ENV, through one short Orca terminal on its repo folder PATH (closed after).
-    A dict {ok, free, cores, ram_mb, disk_gb, why}; ok None = the probe itself failed (why says how)."""
+    A dict {ok, free, cores, ram_mb, disk_gb, why}; ok None = the probe itself failed (why says how).
+    At most MACHINE_S seconds in all (AGENT_ALLOCATE_MACHINE_S)."""
+    limit = env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S)
+    start = time.time()
     token = uuid.uuid4().hex[:12]
     b64 = base64.b64encode(probe_script(token, mb).encode("utf-8")).decode("ascii")
     data, why = nightly.orca_call(["terminal", "create", "--environment", env, "--worktree", "path:" + path,
-                                   "--command", "echo %s | base64 -d | sh" % b64, "--json"], 30)
+                                   "--title", "%s-%s" % (PROBE_TITLE, token),
+                                   "--command", "echo %s | base64 -d | sh" % b64, "--json"], max(5, min(30, limit / 2)))
     handle = (nightly.result_of(data).get("terminal") or {}).get("handle") if data else None
     if not handle:
+        close_left_over(env)
         return {"ok": None, "why": "no terminal (%s)" % (why or "no handle")}
     pattern = re.compile(r"^APALLOC %s (\d+) (-?\d+) (\d+) (\d+) (\d+) (\S*)\s*$" % token)
     try:
-        end = time.time() + env_float("AGENT_ALLOCATE_PROBE_S", 20)
+        end = start + limit - 15                 # leave 15 s for the close
         while True:
             tail = nightly.read_terminal(env, handle) or []
             for line in tail:
@@ -112,11 +134,11 @@ def probe_remote(env, path, mb):
                     rc, free, cores, ram, disk, reason = m.groups()
                     return {"ok": rc == "0", "free": int(free), "cores": int(cores), "ram_mb": int(ram),
                             "disk_gb": int(disk), "why": reason.replace("_", " ")}
-            if time.time() >= end:
-                return {"ok": None, "why": "no answer from the probe in %d s" % env_float("AGENT_ALLOCATE_PROBE_S", 20)}
+            if time.time() >= min(end, start + env_float("AGENT_ALLOCATE_PROBE_S", 20)):
+                return {"ok": None, "why": "no answer from the probe in %d s" % (time.time() - start)}
             time.sleep(env_float("AGENT_ALLOCATE_POLL_S", 0.5))
     finally:
-        nightly.orca_call(["terminal", "close", "--terminal", handle, "--environment", env, "--json"], 20)
+        close_probe(env, handle)
 
 
 def phys_ram_mb():
@@ -153,7 +175,14 @@ def gb(mb):
 
 
 def one_machine(env, names, mb):
-    """Check one listed machine: (env, result) with result["skip"] set when it cannot take the job."""
+    """Check one listed machine: (env, result) with result["skip"] set when it cannot take the job (an error too)."""
+    try:
+        return one_machine_try(env, names, mb)
+    except Exception as exc:
+        return env, {"skip": "check failed (%s: %s)" % (exc.__class__.__name__, exc)}
+
+
+def one_machine_try(env, names, mb):
     paths, why = repos_on(env)
     if paths is None:
         return env, {"skip": "unreachable (%s)" % (why or "no answer")}
@@ -173,20 +202,37 @@ def one_machine(env, names, mb):
     return env, res
 
 
+def default_root():
+    """The git top folder of the current folder, "" outside any repo."""
+    return nightly.git(os.getcwd(), "rev-parse", "--show-toplevel")
+
+
 def allocate(kind, root, mb):
     machines = agent_conf.extra_machines()
     if not machines:
         return "local no extra machines"
-    if kind in PINNED_LOCAL:
+    if kind.lower() in PINNED_LOCAL or nightly.E2E_WORDS.search(kind):
         return "local %s jobs never go to another machine" % kind
-    if root and never_remote(root):
+    root = root or default_root()
+    if not root:
+        return "local no repo known (no --repo, not inside a repo): nothing is sent blind"
+    if never_remote(root):
         return "local this repo is in the never-remote list"
-    names = repo_names(root) if root else set()
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(machines) + 1) as pool:
-        mine = pool.submit(probe_local, mb)
-        theirs = [pool.submit(one_machine, m, names, mb) for m in machines]
-        results = dict(f.result() for f in theirs)
-        me = mine.result()
+    names = repo_names(root)
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(machines) + 1)
+    mine = pool.submit(probe_local, mb)
+    theirs = [(m, pool.submit(one_machine, m, names, mb)) for m in machines]
+    results = {}
+    for m, f in theirs:
+        try:
+            results[m] = f.result(timeout=env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) + 20)[1]
+        except Exception as exc:
+            results[m] = {"skip": "no answer in time (%s)" % (exc.__class__.__name__)}
+    try:
+        me = mine.result(timeout=90)
+    except Exception as exc:
+        me = {"ok": None, "why": "the room rule gave no answer (%s)" % exc.__class__.__name__}
+    pool.shutdown(wait=False)
     cands, notes = [], []
     for order, name in enumerate(machines):
         res = results[name]
