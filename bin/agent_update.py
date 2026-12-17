@@ -814,10 +814,13 @@ def _statusline(mode, root):
         want = {"type": "command", "command": cmd}
         if n is not None:
             want["refreshInterval"] = n
+        try:
+            aus.ensure_launcher(d)
+        except OSError as e:
+            stop("not changed. cannot write the launcher in %s: %s" % (d, e))
         if ours and sl == want:
             done()
         data["statusLine"] = want
-        aus.ensure_launcher(d)
     elif mode == "off":
         if not has:
             done()
@@ -825,7 +828,10 @@ def _statusline(mode, root):
     else:
         if not ours:
             raise _SLExit(0)
-        aus.ensure_launcher(d)
+        try:
+            aus.ensure_launcher(d)
+        except OSError as e:
+            stop("not changed. cannot write the launcher in %s: %s" % (d, e))
         if n is not None and sl.get("refreshInterval") == n and sl.get("command") == cmd:
             raise _SLExit(0)
         if n is None and sl.get("command") == cmd:

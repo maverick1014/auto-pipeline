@@ -475,6 +475,76 @@ class TestStatusLinePath(UserSettingsCase):
         self.assertEqual(self.load()["statusLine"]["command"], '"%s"' % self.launcher())
         self.assertTrue(os.access(self.launcher(), os.X_OK))
 
+class TestStatusLinePolish(TestStatusLinePath):
+    """statusline-polish: the review's should-fixes."""
+
+    def on(self, root=None):
+        root = root or os.path.join(self.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline", "0.70.0")
+        return subprocess.run([sys.executable, os.path.join(BIN, "agent_update.py"), "statusline", "on", root],
+                              capture_output=True, text=True,
+                              env=dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.home))
+
+    def test_another_plugins_missing_script_is_never_touched(self):
+        other = '"%s/plugins/cache/other-co/other/1.0.0/bin/agent-statusline.sh"' % self.cfg
+        self.write({"statusLine": {"type": "command", "command": other}})
+        r = self.reapply()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.load()["statusLine"]["command"], other)
+
+    def test_a_foreign_launcher_file_is_skipped_and_reported(self):
+        with open(self.launcher(), "w") as fh:
+            fh.write("#!/bin/sh\necho mine\n")
+        self.install("0.70.0")
+        r = self.on()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("not ours", r.stdout)
+        self.assertEqual(slurp(self.launcher()), "#!/bin/sh\necho mine\n")
+
+    def test_our_old_launcher_is_overwritten_and_no_tmp_is_left(self):
+        with open(self.launcher(), "w") as fh:
+            fh.write("#!/bin/sh\n# auto-pipeline-statusline.sh: written by auto-pipeline (old)\nexit 0\n")
+        self.install("0.70.0")
+        self.assertEqual(self.on().returncode, 0)
+        self.assertIn("exec", slurp(self.launcher()))
+        self.assertEqual([f for f in os.listdir(self.cfg) if f.endswith(".tmp")], [])
+
+    def test_a_fixed_tmp_name_in_the_way_is_not_used(self):
+        os.makedirs(self.launcher() + ".tmp")   # the old fixed name would fail on this
+        self.install("0.70.0")
+        r = self.on()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("exec", slurp(self.launcher()))
+
+    def test_statusline_on_recreates_a_deleted_launcher_when_already_set(self):
+        self.install("0.70.0")
+        self.write({"theme": "dark"})
+        self.assertEqual(self.on().returncode, 0)
+        os.remove(self.launcher())
+        r = self.on()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.access(self.launcher(), os.X_OK))
+
+    def test_an_unwritable_launcher_is_one_line_not_a_traceback(self):
+        self.install("0.70.0")
+        self.write({"theme": "dark"})
+        os.chmod(self.cfg, 0o555)
+        self.addCleanup(os.chmod, self.cfg, 0o755)
+        if os.access(self.cfg, os.W_OK):
+            self.skipTest("running as a user that ignores directory modes")
+        r = self.on()
+        self.assertNotIn("Traceback", r.stderr + r.stdout)
+        self.assertEqual(r.returncode, 1)
+        os.chmod(self.cfg, 0o755)
+        self.write({"statusLine": {"type": "command", "command": '"%s"' % self.launcher()}})
+        self.assertEqual(self.reapply().returncode, 0)   # settings now complete: the next reapply writes none
+        os.remove(self.launcher())
+        os.chmod(self.cfg, 0o555)
+        r = subprocess.run([sys.executable, os.path.join(BIN, "agent_user_settings.py"), "reapply",
+                            "--config-dir", self.cfg, "--repo", self.project],
+                           capture_output=True, text=True, cwd=self.project)
+        self.assertNotIn("Traceback", r.stderr + r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

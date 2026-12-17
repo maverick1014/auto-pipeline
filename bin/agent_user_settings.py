@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shlex
+import tempfile
 import shutil
 import subprocess
 import sys
@@ -267,34 +268,62 @@ def launcher_cmd(cfg):
     return '"%s"' % launcher_path(cfg)
 
 
+LAUNCHER_HEADER = "# auto-pipeline-statusline.sh: written by auto-pipeline"
+
+
 def ensure_launcher(cfg):
-    """Write the launcher when it is missing or differs. True when it wrote."""
+    """Write the launcher when it is absent or ours (carries our header line) and differs. True when it wrote.
+    Any other file at that path is not ours: one line says so and it is left alone. OSError goes to the caller."""
     path = launcher_path(cfg)
     try:
         with open(path, encoding="utf-8") as fh:
-            same = fh.read() == LAUNCHER_TEXT
-    except OSError:
-        same = False
-    if same and os.access(path, os.X_OK):
-        return False
+            text = fh.read()
+    except FileNotFoundError:
+        text = None
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    if text is not None:
+        if not any(ln.startswith(LAUNCHER_HEADER) for ln in text.splitlines()[:3]):
+            print("statusline launcher not written: %s exists and is not ours, left as it is." % path)
+            return False
+        if text == LAUNCHER_TEXT and os.access(path, os.X_OK):
+            return False
     os.makedirs(cfg, exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(LAUNCHER_TEXT)
-    os.chmod(tmp, 0o755)
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=cfg, prefix=".auto-pipeline-statusline.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(LAUNCHER_TEXT)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
     return True
 
 
+def ensure_launcher_safe(cfg):
+    """ensure_launcher that never raises: an OSError becomes one line."""
+    try:
+        return ensure_launcher(cfg)
+    except OSError as e:
+        print("statusline launcher not written: cannot write %s: %s" % (launcher_path(cfg), e))
+        return False
+
+
 def stale_statusline(sl):
-    """True for an auto-pipeline statusLine whose command points at a plugin cache file that is gone. Anything else
-    (not ours, no command, a file that exists, the launcher itself) is False."""
+    """True for an auto-pipeline statusLine whose command points at a plugin cache file that is gone. Ours means the
+    path holds /plugins/cache/auto-pipeline/: another plugin's missing script is never touched."""
     cmd = sl.get("command") if isinstance(sl, dict) else None
-    if not isinstance(cmd, str) or "agent-statusline.sh" not in cmd or "/plugins/cache/" not in cmd:
+    if not isinstance(cmd, str) or "agent-statusline.sh" not in cmd:
         return False
     try:
         target = shlex.split(cmd)[0]
     except ValueError:
+        return False
+    if "/plugins/cache/auto-pipeline/" not in target:
         return False
     return target.endswith("/bin/agent-statusline.sh") and not os.path.isfile(target)
 
@@ -447,7 +476,7 @@ def apply(args):
         print(dump(fresh), end="")
         return 0
     if (after.get("statusLine") or {}).get("command") == launcher_cmd(cfg):
-        ensure_launcher(cfg)
+        ensure_launcher_safe(cfg)
     if before == after:
         print("nothing changed: %s already holds these settings." % path)
         return 0
@@ -510,7 +539,7 @@ def reapply(args):
     before = json.loads(json.dumps(data))
     after = merge(json.loads(json.dumps(data)), repos, machines, orca_on, cfg, None, fill_only=True)
     if isinstance(after.get("statusLine"), dict) and after["statusLine"].get("command") == launcher_cmd(cfg):
-        ensure_launcher(cfg)
+        ensure_launcher_safe(cfg)
     if before != after:
         keys = changed_keys(before, after)
         backup = ""
