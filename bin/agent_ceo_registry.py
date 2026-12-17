@@ -345,14 +345,22 @@ def assign(sid, cwd, typed, pid, out=True):
     if same:
         log("assign-ceo: already assigned: " + tail)
         say("CEO already assigned: " + tail)
+        say(watch_hint())
     elif old.get("repo") and old.get("repo") != repo:
         log("assign-ceo: moved from %s to %s" % (old["repo"], tail))
         say("CEO moved from %s to %s" % (old["repo"], repo))
         say("CEO assigned: " + tail)
+        say(watch_hint())
     else:
         log("assign-ceo: assigned: " + tail)
         say("CEO assigned: " + tail)
+        say(watch_hint())
     return 0
+
+
+def watch_hint():
+    return ("CEO WATCH: run now with Bash run_in_background: %s (no LLM call; it exits on an event with one line each; "
+            "handle them, then run it again; if it says a watch is already running for you, you are covered)" % os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent-ceo-watch.sh"))
 
 
 def unassign(out=True):
