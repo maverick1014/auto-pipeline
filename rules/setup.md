@@ -6,7 +6,7 @@ Read when: you set up a repo, read or change a setting, put a number in code, or
 S1. Settings
 - Settings live only in /plugin -> Installed -> auto-pipeline -> Configure, user level (Claude Code keeps them in `~/.claude/settings.json` `pluginConfigs`)
 - Why: the plugin is a developer workflow, one setup for every repo
-- Configure holds the 24 settings
+- Configure holds the 25 settings
 - Repo facts (core paths, guard tests, test commands, edges, real-data access) live in the committed `agent_repo.conf` at the main repo root, not in Configure (R8)
 - Two more repo facts, globs: `api_paths` (a diff touching one plans SECURITY) and `ui_paths` (with `api_paths` in one diff, plans CONTRACT CHECK); empty, neither
 - Optional repo fact `doc_folders` (comma-separated folders or globs of the repo's own docs, e.g. `changelog,qa,docs`): clean-up never lists a file under them; empty = the docs rule alone

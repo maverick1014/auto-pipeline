@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# agent-context.sh — Stop hook, the context guard (requirements/context-auto-clear.md).
+# agent-context.sh — Stop hook, the context guard (rules/context.md, tests/test_agent_context.py).
 # A main manager, a task manager or the CEO whose context reaches the setting context_clear_at (tokens, 0 = off), or
 # whose task just closed (`todo done` leaves agent_context_closed_<session id> in the git dir), saves its state, then
 # clears (task closed) or compacts (over the limit, mid-work) itself at its next idle point. The decision is

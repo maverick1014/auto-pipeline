@@ -22,7 +22,7 @@ S8 (cont.). Context guard (forgetting)
 - After a close case the main manager clears itself the same way: it types `/clear` into its own pane (its handle is in the lock line). Plain or cloud → the human types it
 - No pane to type into (plain, cloud) or the send is refused → tell the human to type `/clear`; else end the session, restart from the file (S2)
 - One worker = one slice, then it ends. A second slice gets a fresh worker
-- Context guard (Stop hook `agent-context.sh`, setting `context_clear_at`): a main manager, task manager or CEO at the limit or with a task just closed (`todo done`) gets state saved (once asked; never over unwritten state, an open owner question, or a subagent), then `/clear` (task closed) or `/compact` (over the limit mid-work) typed into its Orca pane at idle (`agent-reload.sh self --text`), else one line for the human; at most once per 20 minutes; `agent-file.sh context-stats` shows the average context per call
+- Context guard (`agent-context.sh`, `context_clear_at`): at the limit or a closed task, save state first (never with an open owner question), then `/compact` (limit) or `/clear` (closed) at idle, else tell the human
 
 S9. Token guard (cost)
 - Cheapest model that can do the job (the Models settings). Managers judge, they do not read whole repos

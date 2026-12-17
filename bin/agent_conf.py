@@ -1,4 +1,4 @@
-"""The one reader of the 24 auto-pipeline settings.
+"""The one reader of the 25 auto-pipeline settings.
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
@@ -91,7 +91,7 @@ SETTINGS = [
        "The auto clear waits until no human has typed in that pane for this many minutes. 0 = no wait. Whole number, 0 to 1440.",
        min=0, max=1440),
     _s("context_clear_at", "Context: Clear or compact at (tokens)", "number", 150000,
-       "A main manager, task manager or CEO whose context reaches this many tokens (or whose task just closed) saves its state, then clears or compacts itself at the next idle point. 0 = off. Whole number, 0 to 1000000.",
+       "A manager or CEO session saves its state, then clears or compacts itself at this many tokens of context, or when its task closes. 0 = off. Whole number, 0 to 1000000.",
        min=0, max=1000000),
     _s("city_port", "City: City port", "number", 4777,
        "Port the agent city listens on, on 127.0.0.1 only. Whole number, 1024 to 65535.",

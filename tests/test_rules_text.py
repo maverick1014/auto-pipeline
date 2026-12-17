@@ -457,7 +457,7 @@ class TestSettingsTexts(unittest.TestCase):
         self.assertRegex(text, r"(?i)settings live only in")
         # owner 1A 2026-11-25: core paths are repo facts in agent_repo.conf, not a setting
         self.assertIn("agent_repo.conf", text)
-        self.assertRegex(text, r"(?i)24 settings|twenty-four settings")   # + Approval: Leader transcript folder (leader-relay, TELL 2d1f9c06)
+        self.assertRegex(text, r"(?i)25 settings|twenty-five settings")   # + Approval: Leader transcript folder (leader-relay, TELL 2d1f9c06)
 
     # test_r8_is_main_s_text (R8 frozen as on main 85b99de) is gone: the owner approved check-blocks on
     # 2026-11-25, R8 is "Check blocks" now (TestPrinciplesR8 pins it)
@@ -2057,7 +2057,7 @@ class TestMemoryGate(unittest.TestCase):
             conf = json.load(fh)["userConfig"]
         self.assertNotIn("heavy_test_slots", conf)
         self.assertNotIn("max_agents", conf)
-        self.assertEqual(len(conf), 24)   # + Never-send-repos list (deputy test runs), + Reviewer model (owner 2A), Working branch, Auto clear after quiet, + 3 Team (agent-files), + Leader transcript folder (leader-relay), + Full run machine (nightly-on-machine)
+        self.assertEqual(len(conf), 25)   # + Never-send-repos list (deputy test runs), + Reviewer model (owner 2A), Working branch, Auto clear after quiet, + 3 Team (agent-files), + Leader transcript folder (leader-relay), + Full run machine (nightly-on-machine)
 
 
 class TestKeepTheResultLines(unittest.TestCase):
@@ -2518,7 +2518,9 @@ class TestCityHooks(unittest.TestCase):
                         # relay-verify: the CEO assign prompt hook, tests/test_ceo_registry.py
                         and "agent-ceo.sh" not in json.dumps(e)
                         # decide-list: the Stop hook of the owner's question list, tests/test_agent_decide.py
-                        and "agent-decide-hook.sh" not in json.dumps(e)]
+                        and "agent-decide-hook.sh" not in json.dumps(e)
+                        # context-auto-clear: the Stop hook of the context guard, tests/test_agent_context.py
+                        and "agent-context.sh" not in json.dumps(e)]
                 for event, entries in hooks.items()}
 
     # Interaction (tests/test_agent_city_interact.py): PermissionRequest also
@@ -2858,6 +2860,7 @@ class TestUserConfig(unittest.TestCase):
             "max_usage_percent": "number", "max_sessions": "number",   # swap-relief 2026-12-16
             "permission_mode": "string", "auto_resume": "boolean", "todo_before_agent": "boolean", "working_branch": "string",
             "watch_quiet_min": "number", "housekeep_interval_min": "number", "clear_quiet_min": "number",
+            "context_clear_at": "number",   # context-auto-clear 2026-12-17
             "city_port": "number", "city_idle_min": "number",   # owner 1A: no Danger paths
             "task_files": "string", "task_take": "string", "data_branch": "string",   # agent-files 2026-11-26
             "full_run_machine": "string",   # nightly-on-machine 2026-11-26
