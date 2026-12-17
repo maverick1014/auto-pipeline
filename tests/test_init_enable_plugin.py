@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from scripthelp import ScriptCase, ScriptRepo  # noqa: E402
 
 KEY = "auto-pipeline@auto-pipeline"
-SECRET_VALUE = "postgres://app-user:" + "hunter2" + "secret@prod-db.example.com/app"   # a fake value, never printed
+SECRET_VALUE = "NEVERPRINT-marker.prod-host.invalid"   # a fake value, never printed
 LINE_START = "Owner authorized (auto-pipeline init): the main manager, or the registered CEO"
 ASK = "production DB? (y/N)"
 
@@ -172,8 +172,8 @@ class TestProdDbByKeyName(Case):
         out = self.assertOk(self.init())
         self.assertEqual(self.conf_real_data(), "apps/plus-api/.env:DATABASE_URL_PROD")
         for text in (out, self.conf_text()):
-            self.assertNotIn("hunter2secret", text)
-            self.assertNotIn("prod-db.example.com", text)
+            self.assertNotIn("NEVERPRINT", text)
+            self.assertNotIn("prod-host.invalid", text)
 
     def test_root_env_db_prod_host(self):
         self.put(".env", "DB_HOST_PROD=10.0.0.5\n")
@@ -202,7 +202,7 @@ class TestProdDbByKeyName(Case):
         out = self.assertOk(self.repo.run("agent-init.sh", "--user-settings", "yes", "--repo", self.p,
                                           "--prod-db", "read", env={"AGENT_RUNTIME": "plain"}, cwd=self.p))
         self.assertIn("production DB access: yes", out)
-        self.assertNotIn("hunter2secret", out)
+        self.assertNotIn("NEVERPRINT", out)
         with open(self.user) as fh:
             self.assertTrue([l for l in json.load(fh)["autoMode"]["allow"] if "SELECT" in l])
 
