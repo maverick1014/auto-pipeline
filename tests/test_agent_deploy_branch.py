@@ -46,6 +46,24 @@ class TestConfNames(unittest.TestCase):
     def test_none_set_origin_head_master(self):
         self.assertEqual(self.names(self.repo("master")), ("master", "master"))
 
+    def test_default_branch_hits_git_once_per_repo(self):
+        """Speed: production_branch and deploy_branch together resolve the default branch with one set of git calls."""
+        d = self.repo("main")
+        calls = []
+        real = subprocess.run
+
+        def counting(cmd, *a, **k):
+            calls.append(list(cmd))
+            return real(cmd, *a, **k)
+        agent_conf.subprocess.run = counting
+        try:
+            self.assertEqual(self.names(d), ("main", "main"))
+            self.assertEqual(self.names(d), ("main", "main"))
+        finally:
+            agent_conf.subprocess.run = real
+        heads = [c for c in calls if "refs/remotes/origin/HEAD" in c]
+        self.assertEqual(len(heads), 1, calls)
+
     def test_both_set(self):
         d = self.repo("main", "prerelease_branch=main\ndeploy_branch=production\n")
         self.assertEqual(self.names(d), ("main", "production"))
