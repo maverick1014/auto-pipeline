@@ -25,6 +25,22 @@ class Examples(unittest.TestCase):
                   'trap \'rm -f "$T"\' EXIT', 'if a; then rm -rf $T; fi', 'rm -f "$A" "${B:?}"'):
             self.assertEqual(len(self.hits(l)), 1, l)
 
+    def test_flags_prefix_forms(self):
+        for l in ('if rm -f "$a"; then :; fi', 'while rm -f "$a"; do :; done', 'until rm -f "$a"; do :; done',
+                  'elif rm -f "$a"; then :', '! rm -f "$a"', 'command rm -f "$a"', 'sudo rm -rf "$a"',
+                  'time rm -rf "$a"', 'ls | xargs rm -f "$a"', 'ls | xargs -0 rm -f "$a"', 'X=1 rm -f "$a"',
+                  '/bin/rm -rf "$a"', '\\rm -rf "$a"'):
+            self.assertEqual(len(self.hits(l)), 1, l)
+
+    def test_flags_continued_line(self):
+        self.assertEqual(len(self.hits('rm -rf \\\n  "$S/x"')), 1)
+        self.assertEqual(self.hits('rm -rf \\\n  "${S:?}/x"'), [])
+
+    def test_marker_needs_a_reason(self):
+        self.assertEqual(len(self.hits('rm -rf "$S/x"  # rm-guard: ok')), 1)
+        self.assertEqual(len(self.hits('rm -rf "$S/x"  # rm-guard: ok   ')), 1)
+        self.assertEqual(self.hits('rm -rf "$S/x"  # rm-guard: ok because S is mktemp'), [])
+
     def test_passes_guarded_literal_marker(self):
         for l in ('rm -rf "${S:?}/x"', 'rm -rf /tmp/literal', 'rm -f "${A:?}" "${B:?}.tmp.$$"',
                   'rm -rf "$S/x"  # rm-guard: ok S is a mktemp path set two lines up',

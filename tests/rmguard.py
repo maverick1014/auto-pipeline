@@ -3,9 +3,13 @@ import glob
 import os
 import re
 
-MARK = re.compile(r"#\s*rm-guard:\s*ok\b")
-# rm / rmdir as a command word: line start, after ; & | ( { ` ' " or then/do/else
-CMD = re.compile(r"""(?:^|[;&|(){`'"]|\b(?:then|do|else)\b)\s*(rm|rmdir)\s+([^;&|)`\n]*)""")
+MARK = re.compile(r"#\s*rm-guard:\s*ok\s+\S")  # a reason is required
+# rm / rmdir as a command word: line start, after ; & | ( { ! ` ' ", after a keyword or wrapper
+# (then do else if while until elif command sudo time xargs, with its flags), after an x=1 env
+# prefix; also /bin/rm and \rm
+CMD = re.compile(
+    r"""(?:^|[;&|(){!`'"]|\b(?:then|do|else|if|while|until|elif|command|sudo|time|xargs)\s+(?:-\S+\s+)*"""
+    r"""|\b\w+=\S*\s+)\s*(?:\\|/\S*/)?(rm|rmdir)\s+([^;&|)`\n]*)""")
 GOOD = re.compile(r"\$\{[A-Za-z_][A-Za-z_0-9]*:\?[^}]*\}")
 
 
@@ -17,7 +21,16 @@ def _bad_arg(args):
 def scan_text(text):
     """Return [(lineno, line)] of unguarded rm on a variable path."""
     out = []
-    for n, line in enumerate(text.splitlines(), 1):
+    raw = text.splitlines()
+    joined, i = [], 0
+    while i < len(raw):  # a line ending in a backslash continues on the next one
+        start, line = i + 1, raw[i]
+        while line.endswith("\\") and i + 1 < len(raw):
+            i += 1
+            line = line[:-1] + " " + raw[i].strip()
+        joined.append((start, line))
+        i += 1
+    for n, line in joined:
         if MARK.search(line):
             continue
         for m in CMD.finditer(line):
