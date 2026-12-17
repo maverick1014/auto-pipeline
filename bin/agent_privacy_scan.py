@@ -6,8 +6,8 @@ On a public origin the added lines of a diff are scanned for four kinds of priva
                the other git remotes, the private_names fact (read from the untracked agent.conf or the user file, never
                published; a private_names in the tracked agent_repo.conf is still used, with one warning)
   memory file  the *.md names under any .../memory/ folder of the Claude config dirs
-  home path    a path under the owner's home (/Users/<name>/..., ~/..., $HOME/...) that lies outside this repo; ~/.claude
-               paths and paths inside a permission rule like Bash(...) are the plugin's own and pass
+  home path    a path under the owner's home (/Users/<name>/..., ~/..., $HOME/...) that lies outside this repo, a permission
+               rule like Bash(...) too; only ~/ and $HOME/ paths into OWN_FOLDERS (the plugin's own dot-folders) pass
   settings     a line that looks like a copied allow rule or a statusLine command of a settings.json
 One finding per hit: "privacy: <file>:<line> <category> <word cut to 3 chars>...". The report never prints a whole name
 (a name of 3 characters shows 1). A new file's path is scanned too (line 0; the name is cut inside the printed path).
@@ -185,8 +185,18 @@ def repo_names(top, main_root, conf, env=None):
     return {n for n in names if len(n) >= 3 and n.lower() not in own}
 
 
+# The plugin's own dot-folders under home (from what the tracked files use): ~/ and $HOME/ paths into them pass.
+OWN_FOLDERS = (".claude", ".auto-pipeline", ".cache/agent-city", ".local/bin", ".gradle", ".config/google-chrome",
+               ".config/microsoft-edge", ".zshrc")
+
+
+def own_folder(rest):
+    """True when REST (the part after ~ or $HOME) lies in one of OWN_FOLDERS."""
+    return any(rest == "/" + f or rest.startswith("/" + f + "/") for f in OWN_FOLDERS)
+
+
 def needle(text):
-    return re.compile(r"(?<![A-Za-z0-9_-])" + re.escape(text) + r"(?![A-Za-z0-9_-])", re.I)
+    return re.compile(r"(?<![A-Za-z0-9_])" + re.escape(text) + r"(?![A-Za-z0-9_-])", re.I)
 
 
 def cut(word):
@@ -211,27 +221,26 @@ def scan(top, main_root, conf, added, env=None):
     inside = [os.path.realpath(p).rstrip("/") + "/" for p in (top, main_root)]
     tail = r"(/[^\s\"'`)>\]]*)"
     home_rx = re.compile(r"(?:" + (re.escape(home) + "|" if home and home != "/" else "") + r"(?<![\w$~])~|\$\{?HOME\}?)" + tail)
-    rule_rx = re.compile(r"\b(?:Bash|Read|Edit|Write|MultiEdit|WebFetch|Glob|Grep|NotebookEdit)\(([^)]*)\)")
     findings = []
     for path in sorted(added):
         if not added[path]:
             continue
-        for cat, word, rx in probes:     # a new file's path: the name is cut inside the printed path too
+        shown = path
+        for cat, word, rx in probes:     # every private name inside a printed path is cut, not only the first
+            shown = rx.sub(cut(word), shown)
+        for cat, word, rx in probes:     # a new file's path is scanned too
             if rx.search(path) and word.lower() not in allow:
-                findings.append("privacy: %s:0 %s %s" % (rx.sub(cut(word), path), cat, cut(word)))
+                findings.append("privacy: %s:0 %s %s" % (shown, cat, cut(word)))
         for no, text in added[path]:
             hits = []
             for cat, word, rx in probes:
                 if rx.search(text):
                     hits.append((cat, word))
-            rules = [m.span(1) for m in rule_rx.finditer(text)]
             for m in home_rx.finditer(text):
                 rest = m.group(1)
-                if rest == "/.claude" or rest.startswith("/.claude/"):
-                    continue                  # the plugin's own folder
-                if any(a <= m.start() < b for a, b in rules):
-                    continue                  # a permission rule in docs: the plugin's own paths
                 lead = m.group(0)[:len(m.group(0)) - len(rest)]
+                if lead.startswith(("~", "$")) and own_folder(rest):
+                    continue                  # the plugin's own dot-folder (tilde forms only); names are still probed
                 full = (home + rest) if lead.startswith(("~", "$")) else m.group(0)
                 real = os.path.realpath(full).rstrip("/") + "/"
                 if any(real.startswith(i) for i in inside):
@@ -243,7 +252,7 @@ def scan(top, main_root, conf, added, env=None):
             for cat, word in hits:
                 if word.lower() in allow:
                     continue
-                findings.append("privacy: %s:%d %s %s" % (path, no, cat, cut(word)))
+                findings.append("privacy: %s:%d %s %s" % (shown, no, cat, cut(word)))
     return findings
 
 

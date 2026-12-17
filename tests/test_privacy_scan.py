@@ -115,16 +115,43 @@ class TestExamples(PrivacyCase):
 
 
 class TestReviewItems(PrivacyCase):
-    def test_1_a_permission_rule_with_a_home_path_in_docs_passes(self):
+    def test_1_a_permission_rule_with_a_home_path_is_flagged_unless_claude(self):
+        self.assertEqual(len(self.find("allow `Bash(~/elsewhere/x)` first")), 1)
+        self.assertEqual(len(self.find("allow `Read(%s/elsewhere/**)` first" % self.home)), 1)
         self.assertEqual(self.find("allow `Bash(~/.claude/plugins/cache/x/bin/tool.sh:*)` first"), [])
-        self.assertEqual(self.find("allow `Read(%s/elsewhere/**)` first" % self.home), [])
-        self.assertEqual(len(self.find("run %s/elsewhere/tool.sh" % self.home)), 1)
+
+    def test_3_only_tilde_forms_of_claude_are_exempt(self):
+        self.assertEqual(len(self.find("see %s/.claude/plugins/x" % self.home)), 1)
+        self.assertEqual(self.find("see ~/.claude/plugins/x and $HOME/.claude/y"), [])
+
+    def test_3_a_name_under_an_exempt_path_is_still_found(self):
+        got = self.find("see ~/.claude/projects/-Users-fakeowner-%s/x" % SIBLING)
+        self.assertEqual(len(got), 1, got)
+        self.assertIn("repo name", got[0])
+
+    def test_4_the_plugin_own_folders_pass_and_are_one_constant(self):
+        for p in ("$HOME/.auto-pipeline/ceo.log", "~/.cache/agent-city/x", "$HOME/.cache/agent-city", "~/.local/bin/y"):
+            self.assertEqual(self.find("see " + p), [], p)
+        self.assertIn(".auto-pipeline", ps.OWN_FOLDERS)
+        self.assertEqual(len(self.find("see ~/.cache/other-thing/x")), 1)
+        self.assertEqual(len(self.find("see %s/.auto-pipeline/ceo.log" % self.home)), 1)
+        self.assertEqual(len(self.find("see ~/.auto-pipelinex/y")), 1)
+        self.assertEqual(len(self.find("see ~/.auto-pipeline/%s/y" % SIBLING)), 1)
+
+    def test_2_every_name_in_a_printed_path_is_cut(self):
+        os.makedirs(os.path.join(self.home, "work", "zork-second-app", ".git"))
+        added = {"docs/%s/%s/n.md" % (SIBLING, "zork-second-app"): [(1, "see %s" % SIBLING)]}
+        got = ps.diff_findings(self.repo, self.repo, {}, added, self.env)
+        self.assertTrue(got)
+        for line in got:
+            self.assertNotIn("zork-sibling-app", line)
+            self.assertNotIn("zork-second-app", line)
+        self.assertTrue(any(":1 repo name" in l for l in got), got)
 
     def test_2_tilde_and_home_var_paths_outside_claude_are_flagged(self):
         self.assertEqual(self.find("run ~/elsewhere/tool.sh now"), ["privacy: doc.md:1 home path els…"])
         self.assertEqual(self.find("run $HOME/elsewhere/tool.sh now"), ["privacy: doc.md:1 home path els…"])
         self.assertEqual(self.find("run ${HOME}/elsewhere/tool.sh now"), ["privacy: doc.md:1 home path els…"])
-        self.assertEqual(self.find("see ~/.claude/plugins/x and $HOME/.claude/y"), [])
         self.assertEqual(self.find("edit ~/work/thisrepo/bin/x.py"), [])
 
     def test_3_private_names_come_from_untracked_places(self):
