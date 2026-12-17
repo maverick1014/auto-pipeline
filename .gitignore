@@ -9,3 +9,5 @@ agent_ideas.txt
 agent_worktree.txt
 agent_completed.txt
 agent_estimate.txt
+.auto-pipeline/
+.claude/settings.local.json.bak-*
