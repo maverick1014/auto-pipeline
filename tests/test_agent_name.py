@@ -145,36 +145,71 @@ class TestRoles(NameCase):
 
 
 class TestResumedTaskManager(NameCase):
-    """resume-keeps-name: a task manager pane resumed or reloaded WITHOUT AGENT_ROLE in its environment is still
-    "<task> Task Manager" (the record says so), never "<repo> Manager" or "<repo> Helper"."""
+    """resume-keeps-name: a task manager pane resumed or reloaded WITHOUT AGENT_ROLE in its environment (the default tab
+    of `orca worktree create`, an orca restore, a pane on pc2) is still "<task> Task Manager" when its own worktree holds
+    the tm-pane record; never "<repo> Manager" or "<repo> Helper". The todo line alone proves nothing."""
 
     def todo(self, name):
         with open(self.repo.path("agent_todo.txt"), "a") as fh:
             fh.write("%s | small | a task\n" % name)
 
+    def record(self, wt, name):
+        with open(os.path.join(wt, "agent_state.txt"), "a") as fh:
+            fh.write("LAUNCH tm_%s: tm-pane | task %s | %s Task Manager | since 2026-12-17 16:00 | pid 1 | by test\n"
+                     % (name, name, name))
+
     def test_dead_lock_does_not_make_it_a_manager(self):
         wt = self.worktree("pos-fetch-v1-fixes")
-        self.todo("pos-fetch-v1-fixes")
+        self.record(wt, "pos-fetch-v1-fixes")
         self.set_lock(dead_pid())
         self.assertEqual(self.name("resume", cwd=wt), "pos-fetch-v1-fixes Task Manager")
 
     def test_live_lock_does_not_make_it_a_helper(self):
         wt = self.worktree("pos-sync-proof-matrix")
-        self.todo("pos-sync-proof-matrix")
+        self.record(wt, "pos-sync-proof-matrix")
         self.set_lock(os.getpid())
         self.assertEqual(self.name("resume", cwd=wt), "pos-sync-proof-matrix Task Manager")
 
-    def test_a_tm_pane_launch_record_is_enough(self):
-        wt = self.worktree("by-launch")
-        with open(self.repo.path("agent_state.txt"), "a") as fh:
-            fh.write("LAUNCH by-launch: tm-pane | task by-launch | TM | since 2026-12-17 16:00 | pid 1 | by test\n")
-        self.set_lock(os.getpid())
-        self.assertEqual(self.name("resume", cwd=wt), "by-launch Task Manager")
+    def test_only_the_worktrees_own_record_counts(self):
+        wt = self.worktree("by-own-record")
+        self.record(wt, "by-own-record")
+        self.assertEqual(self.name("resume", cwd=wt), "by-own-record Task Manager")
 
-    def test_no_record_keeps_the_old_name(self):
-        wt = self.worktree("no-record")
+    def test_a_todo_line_alone_is_not_a_task_manager(self):
+        wt = self.worktree("todo-only")
+        self.todo("todo-only")
         self.set_lock(os.getpid())
         self.assertEqual(self.name("resume", cwd=wt), "project Helper")
+
+    def test_a_record_of_another_task_does_not_count(self):
+        wt = self.worktree("mine")
+        self.record(wt, "other")
+        self.set_lock(os.getpid())
+        self.assertEqual(self.name("resume", cwd=wt), "project Helper")
+
+    def test_a_helper_marker_keeps_the_helper(self):
+        wt = self.worktree("helper-in-task")
+        self.record(wt, "helper-in-task")
+        self.set_lock(os.getpid())
+        with open(self.repo.path(".git", "agent_helper_task_s-name"), "w") as fh:
+            fh.write("Fix Login\n")
+        self.assertEqual(self.name("resume", cwd=wt), "project Helper - Fix Login")
+
+    def test_a_human_direct_line_keeps_the_helper(self):
+        wt = self.worktree("helper-line")
+        self.record(wt, "helper-line")
+        self.set_lock(os.getpid())
+        with open(self.repo.path("agent_worktree.txt"), "w") as fh:
+            fh.write("%s | task manager, human-direct | task: (ask the human) | since 2026-12-17 10:00 | pid 1 | host h | session s-name\n" % wt)
+        self.assertEqual(self.name("resume", cwd=wt), "project Helper")
+
+    def test_another_sessions_human_direct_line_does_not_demote_the_task_manager(self):
+        wt = self.worktree("two-in-one")
+        self.record(wt, "two-in-one")
+        self.set_lock(os.getpid())
+        with open(self.repo.path("agent_worktree.txt"), "w") as fh:
+            fh.write("%s | task manager, human-direct | task: (ask the human) | since 2026-12-17 10:00 | pid 1 | host h | session other\n" % wt)
+        self.assertEqual(self.name("resume", cwd=wt), "two-in-one Task Manager")
 
     def test_the_main_manager_in_the_repo_folder_stays_manager(self):
         self.todo("project")
@@ -187,7 +222,7 @@ class TestResumedTaskManager(NameCase):
 
     def test_the_start_hook_never_takes_the_lock_for_it(self):
         wt = self.worktree("lockless")
-        self.todo("lockless")
+        self.record(wt, "lockless")
         self.set_lock(dead_pid())
         before = open(self.repo.path(".git", "agent_main.lock")).read()
         result = self.repo.run("agent-start.sh", env={"CLAUDE_PID": NOBODY}, stdin=self.payload("resume", wt), cwd=wt)

@@ -264,6 +264,17 @@ class TestTellFreshRemote(TellSendCase):
         self.assertFalse(os.path.exists(os.path.join(real, "agent_state.txt")))
         self.check_remote(real, sha8(SIG + " hello"))
 
+    def test_2b_the_remote_worktree_gets_the_tm_record_once(self):
+        # resume-keeps-name: the record is written ON the machine that holds the worktree (a pane there reopened
+        # with no AGENT_ROLE reads it), once, before the block
+        rpath, real = self.moved()
+        self.check_remote(real, sha8(SIG + " hello"))
+        self.assertOk(self.tell("des", SIG + " second"))
+        with open(os.path.join(real, "agent_state.txt")) as fh:
+            text = fh.read()
+        self.assertEqual(text.count("LAUNCH tm_des: tm-pane | task des | des Task Manager | since "), 1, text)
+        self.assertLess(text.index("LAUNCH tm_des:"), text.index("TELL %s" % sha8(SIG + " hello")))
+
     def test_3_a_write_that_cannot_be_verified_is_a_file_check_fail(self):
         rpath, real = self.moved()
         os.rmdir(real)                      # the path is not there: nothing can be written
@@ -278,6 +289,13 @@ class TestTellFreshRemote(TellSendCase):
         self.assertOk(r)
         self.assertIn("TELL OK alpha %s" % sha8(SIG + " hello"), r.stdout)
         self.assertIn("TELL %s" % sha8(SIG + " hello"), self.state_text("alpha"))
+
+    def test_5_a_local_task_gets_the_tm_record_once(self):
+        self.task("alpha", echo=True, git=True)
+        self.assertOk(self.tell("alpha", SIG + " hello"))
+        self.assertOk(self.tell("alpha", SIG + " again"))
+        text = self.state_text("alpha")
+        self.assertEqual(text.count("LAUNCH tm_alpha: tm-pane | task alpha | alpha Task Manager | since "), 1, text)
 
 
 if __name__ == "__main__":

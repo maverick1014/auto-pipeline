@@ -192,7 +192,7 @@ class TestResumeKeepsName(ResumeCase):
             with open(os.path.join(self.repo.dir, "agent_todo.txt"), "w") as fh:
                 fh.write("")
         if launch:
-            with open(os.path.join(self.repo.dir, "agent_state.txt"), "a") as fh:
+            with open(os.path.join(path, "agent_state.txt"), "a") as fh:
                 fh.write("LAUNCH %s: tm-pane | task %s | TM | since 2026-12-17 16:00 | pid 1 | by test\n" % (task, task))
         self.repo.set_panes([])
         out = self.assertOk(self.resume())
@@ -213,6 +213,18 @@ class TestResumeKeepsName(ResumeCase):
         self.assertEqual(self.relaunched_for(out, path), "yes")
         command = self.repo.create_calls()[0]
         self.assertIn("--name '%s Task Manager'" % task, command[command.index("--command") + 1])
+
+    def test_the_launch_writes_the_record_into_the_worktree(self):
+        path, task, out = self.command_for("pos-rec")
+        text = open(os.path.join(path, "agent_state.txt")).read()
+        self.assertIn("LAUNCH tm_%s: tm-pane | task %s | " % (task, task), text)
+
+    def test_a_dry_run_writes_nothing(self):
+        path = self.repo.make_worktree("pos-dry")
+        self.repo.set_worktree_lines([(path, "mod", "working")])
+        self.repo.set_panes([])
+        self.assertOk(self.resume("--dry-run"))
+        self.assertFalse(os.path.exists(os.path.join(path, "agent_state.txt")))
 
     def test_no_record_is_refused_with_one_line(self):
         path, task, out = self.command_for("pos-none", todo=False)

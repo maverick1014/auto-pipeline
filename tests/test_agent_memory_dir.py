@@ -211,6 +211,20 @@ class TestWorktree(MemDirCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(self.load(os.path.join(wt, ".claude", "settings.local.json"))["autoMemoryDirectory"], self.want())
 
+    def test_init_memory_dir_writes_the_tm_record_in_a_task_worktree_only(self):
+        # resume-keeps-name: a tab reopened with no AGENT_ROLE reads the record in its own worktree
+        self.link()
+        wt = self.worktree("tm-rec")
+        res = self.repo.run("agent-init.sh", "--memory-dir", wt, env={"CLAUDE_CONFIG_DIR": self.cfg}, cwd=self.project)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        text = open(os.path.join(wt, "agent_state.txt")).read()
+        self.assertIn("LAUNCH tm_tm-rec: tm-pane | task tm-rec | tm-rec Task Manager | since ", text)
+        res = self.repo.run("agent-init.sh", "--memory-dir", wt, env={"CLAUDE_CONFIG_DIR": self.cfg}, cwd=self.project)
+        self.assertEqual(open(os.path.join(wt, "agent_state.txt")).read(), text)          # once
+        res = self.repo.run("agent-init.sh", "--memory-dir", self.project, env={"CLAUDE_CONFIG_DIR": self.cfg}, cwd=self.project)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.project, "agent_state.txt")))   # the main repo: none
+
     def test_the_two_places_that_start_worktrees_call_it(self):
         text = open(os.path.join(BIN, "agent-start.sh")).read()
         self.assertIn('agent_memory_dir.py" apply --repo "$STATE_DIR" --main "$PROJECT_ROOT" --common "$PROJECT_GITDIR"', text)

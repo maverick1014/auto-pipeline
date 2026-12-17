@@ -229,7 +229,20 @@ user_settings() {
 }
 if [ "$MEMDIR" = 1 ]; then
   python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "${TARGET:-$PWD}"
-  exit $?
+  _mrc=$?
+  # a task worktree (dispatch runs this right after `orca worktree create`, on the machine that holds it, a shell pane
+  # for a remote one): also the tm-pane record in the worktree's own agent_state.txt. The default tab that
+  # `worktree create` opens, and any pane an orca restore or a reload reopens, start with no AGENT_ROLE; the record
+  # is how they still know they are "<task> Task Manager" (resume-keeps-name).
+  _wd=$(cd "${TARGET:-$PWD}" 2>/dev/null && pwd -P) || _wd=""
+  if [ -n "$_wd" ]; then
+    _gd=$(git -C "$_wd" rev-parse --absolute-git-dir 2>/dev/null) || _gd=""
+    _gc=$(git -C "$_wd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _gc=""
+    if [ -n "$_gd" ] && [ -n "$_gc" ] && [ "$_gd" != "$_gc" ]; then
+      tm_record_write "$_wd" "${_wd##*/}" init || echo "agent-init.sh: could not write the task manager record in $_wd/agent_state.txt" >&2
+    fi
+  fi
+  exit $_mrc
 fi
 if [ "$US_SHOW" = 1 ]; then
   python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" prod-db --repo "$ROOT"
