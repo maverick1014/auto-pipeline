@@ -355,6 +355,37 @@ class TestRound3(ContextCase):
         self.assertEqual(self.sends(), [])
         self.assertIn("not sent: a new human prompt", self.log())
 
+    def test_a_finished_background_task_does_not_stop_the_clear(self):
+        self.queued_clear()
+        self.append({"type": "user", "timestamp": FUTURE, "origin": {"kind": "task-notification"},
+                     "message": {"role": "user", "content": "<task-notification>done</task-notification>"}})
+        self.assertEqual(len(self.wait_sends(1, secs=15)), 1)
+
+    def test_machine_records_are_not_a_human_prompt(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_context as ac
+
+        def user(content, **extra):
+            rec = {"type": "user", "timestamp": FUTURE, "message": {"role": "user", "content": content}}
+            rec.update(extra)
+            return rec
+        machine = [
+            user("x", origin={"kind": "task-notification"}),
+            user("<task-notification>x</task-notification>"),
+            user("<command-name>/foo</command-name>"),
+            user([{"type": "text", "text": "<local-command-stdout>ok</local-command-stdout>"}]),
+            user("[Orca: pane note]"),
+            user([{"type": "tool_result", "tool_use_id": "t9", "content": "done"}]),
+            user("meta", isMeta=True)]
+        for rec in machine:
+            with self.subTest(rec=rec):
+                self.assertFalse(ac.is_human_prompt(rec))
+                self.transcript(assistant(40000), sa(40000), rec)
+                self.assertEqual(ac.hold(self.git, self.repo.dir, SID, "", "/r", self.tp, "0", "/clear"), "ok")
+        self.assertTrue(ac.is_human_prompt(user("hello")))
+        self.assertTrue(ac.is_human_prompt(user("hello", origin={"kind": "human"})))
+        self.assertTrue(ac.is_human_prompt(user("<task-notification>x", origin={"kind": "human"})))
+
     def test_a_compact_is_not_stopped_by_new_work(self):
         self.transcript(assistant(200000), sa(200000))
         self.stop("orca", AGENT_RELOAD_SETTLE="2")
@@ -401,6 +432,21 @@ class TestRound3(ContextCase):
         rec = assistant(200000, ts=STATE_TS, tools=[("Bash", {"command": "cd /x && \"/a b/bin/agent-file.sh\" state add \"p\""})])
         self.transcript(assistant(200000), rec)
         self.assertIn("Type /compact", json.loads(self.stop("plain").stdout)["systemMessage"])
+
+    def test_a_separator_inside_quotes_is_no_command_position(self):
+        for cmd in ('echo "x; agent-file.sh state add y"', "echo 'a && agent-file.sh state add y'",
+                    'echo "a\nb | agent-file.sh state add y"'):
+            with self.subTest(cmd=cmd):
+                self.transcript(assistant(200000), assistant(200000, ts=STATE_TS, tools=[("Bash", {"command": cmd})]))
+                self.assertEqual(json.loads(self.stop("plain", AGENT_CONTEXT_GAP_MIN="0").stdout)["decision"], "block")
+
+    def test_a_note_with_newlines_and_control_characters_stays_valid_json(self):
+        with open(os.path.join(self.git, "agent_context_%s.json" % SID), "w") as fh:
+            json.dump({"failed": "held: a\nb\tc\x01 \"q\" \\ end"}, fh)
+        self.transcript(assistant(40000))
+        out = self.stop("plain").stdout
+        self.assertEqual(len(out.strip().splitlines()), 1)
+        self.assertIn("held: a", json.loads(out)["systemMessage"])
 
     def test_unreadable_checks_fail_closed(self):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
