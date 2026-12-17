@@ -202,7 +202,7 @@
     "extra_machines": {
       "type": "string",
       "title": "Load: Extra machines",
-      "description": "Names of the connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none: everything stays here. Personal: never written into a repo file.",
+      "description": "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file.",
       "default": ""
     },
     "full_run_machine": {

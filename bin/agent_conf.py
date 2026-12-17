@@ -115,7 +115,7 @@ SETTINGS = [
     _s("data_branch", "Team: Data branch", "string", "ap-data",
        "Branch for the shared agent files; the repo value wins. Any branch works, production too: then they live under .ap-data/ there, it needs an origin, and a commit can start a deploy."),
     _s("extra_machines", "Load: Extra machines", "string", "",
-       "Names of the connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none: everything stays here. Personal: never written into a repo file."),
+       "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file."),
     _s("full_run_machine", "Load: Full run machine (old)", "string", "",
        "Old single machine; read as a one-item Extra machines list when that is empty. Use Extra machines. Personal: never written into a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
