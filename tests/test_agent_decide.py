@@ -616,5 +616,123 @@ class TestViaCeoHookZh(TestViaCeoHook):
     lang = "zh"
 
 
+class TestDecideViaCeoHook(ViaCeoMixin, HookCase):
+    """decide-via-ceo-hook: with a live CEO an owner question shown in the window must have been sent to the CEO."""
+
+    def unsent(self):
+        self.ask(QA)
+        self.ask(QB)
+        self.register_ceo()
+        self.as_repo()
+        return self.reply("1. %s" % QA, "2. %s" % QB)
+
+    def test_an_item_not_sent_to_the_live_ceo_is_blocked_once(self):
+        text = self.unsent()
+        out = self.stop(text)
+        self.assertBlocked(out, "item 1 was not sent to the CEO", "agent-file.sh ask", "SendMessage",
+                           "ASK VIA CEO", "(asked via CEO: Qn)")
+        self.assertEqual(self.stop(text), "")
+
+    def test_an_item_sent_to_the_ceo_passes(self):
+        self.register_ceo()
+        self.as_repo()
+        self.ask(QA)
+        self.ask(QB)
+        self.assertEqual(self.stop(self.reply("1. %s" % QA, "2. %s" % QB)), "")
+        self.assertEqual(self.stop(self.reply("(asked via CEO: Q1, Q2)")), "")
+
+    def test_no_ceo_is_as_before(self):
+        self.ask(QA)
+        self.as_repo()
+        self.assertEqual(self.stop(self.reply("1. %s" % QA)), "")
+
+    def test_a_dead_ceo_is_as_before(self):
+        text = self.unsent()
+        path = os.path.join(self.repo.fake_home(), ".auto-pipeline", "ceo.json")
+        data = json.load(open(path))
+        data["pid_start"] = "Mon Jan  1 00:00:00 2001"
+        json.dump(data, open(path, "w"))
+        self.assertEqual(self.stop(text), "")
+
+    def test_the_ceo_s_own_session_passes(self):
+        text = self.unsent()
+        self.assertEqual(self.stop(text, sid="ceo1"), "")
+
+    def test_a_none_section_adds_nothing(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_decide
+        text = self.reply(NONE[self.lang])
+        self.assertEqual(agent_decide.ceo_route([], text, "ceo1"), [])
+        self.assertEqual(agent_decide.ceo_route([], "x\n" + self.reply("1. %s" % QA), None), [])
+
+    def test_an_item_matching_an_answered_question_is_flagged(self):
+        self.ask(QA)
+        self.af("answer", "1", "yes merge")
+        self.register_ceo()
+        self.as_repo()
+        self.ask(QB)
+        self.assertBlocked(self.stop(self.reply("1. %s" % QB, "2. %s?" % QA.upper())), "already answered: yes merge")
+
+    def test_a_claude_md_edit_item_goes_to_the_ceo_as_ceo_edit(self):
+        t = {"zh": "把 dogfood 规则添加到 CLAUDE.md", "en": "add the dogfood rule to CLAUDE.md"}[self.lang]
+        self.ask(t)
+        self.register_ceo()
+        self.as_repo()
+        self.assertBlocked(self.stop(self.reply("1. %s" % t)), "send it to the CEO as CEO-EDIT")
+
+    def test_a_sent_item_that_only_names_settings_json_passes(self):
+        self.register_ceo()
+        self.as_repo()
+        t = {"zh": "合并 PR #12 (修复 settings.json 解析)?", "en": "Merge PR #12 (fixes settings.json parsing)?"}[self.lang]
+        self.ask(t)
+        self.assertEqual(self.stop(self.reply("1. %s" % t)), "")
+
+    def test_an_unsent_item_that_only_names_claude_md_gets_the_not_sent_reason(self):
+        t = {"zh": "合并 PR #13 (CLAUDE.md 排版修复)?", "en": "Merge PR #13 (CLAUDE.md typo fix)?"}[self.lang]
+        self.ask(t)
+        self.register_ceo()
+        self.as_repo()
+        out = self.stop(self.reply("1. %s" % t))
+        self.assertBlocked(out, "item 1 was not sent to the CEO")
+        self.assertNotIn("CEO-EDIT", out)
+
+    def test_a_short_answered_question_never_matches(self):
+        self.ask("ok?")
+        self.af("answer", "1", "yes")
+        self.ask(QB)
+        self.register_ceo()
+        self.as_repo()
+        out = self.stop(self.reply("1. %s is ok? fine" % QB))
+        self.assertBlocked(out, "item 1 was not sent to the CEO")
+        self.assertNotIn("already answered", out)
+
+    def test_an_unsent_item_in_a_repo_outside_the_ceo_scope_passes(self):
+        text = self.unsent()
+        self.register_ceo(repo=self.ceo_repo("ceo_repos=/nowhere/else\n"))
+        self.assertEqual(self.stop(text), "")
+
+    def test_a_settings_edit_item_with_no_ceo_is_unchanged(self):
+        self.ask("Allow Bash in settings.json")
+        self.as_repo()
+        self.assertEqual(self.stop(self.reply("1. Allow Bash in settings.json")), "")
+
+
+    def test_an_empty_store_with_a_live_ceo_still_checks_the_window_item(self):
+        self.register_ceo()
+        self.as_repo()
+        rec = {"zh": "建议", "en": "recommended"}[self.lang]
+        text = self.reply("1. X? (%s: ok)" % rec)
+        self.assertBlocked(self.stop(text), "item 1 was not sent to the CEO", "agent-file.sh ask")
+        self.assertEqual(self.stop(text), "")
+
+    def test_an_empty_store_with_no_ceo_passes(self):
+        self.as_repo()
+        self.assertEqual(self.stop(self.reply("1. X? (recommended: ok)")), "")
+
+
+class TestDecideViaCeoHookZh(TestDecideViaCeoHook):
+    lang = "zh"
+
+
 if __name__ == "__main__":
     unittest.main()

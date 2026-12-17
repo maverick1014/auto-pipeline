@@ -18,11 +18,11 @@ IN=$(cat 2>/dev/null) || IN=""
   HCWD=$(printf '%s' "$IN" | sed -n 's/.*"cwd" *: *"\([^"\\]*\)".*/\1/p' | head -n 1)
   roots_read "$HCWD"
   STORE="$PROJECT_GITDIR/agent_ask.txt"
-  # nothing open and no reply in the payload: nothing to check, no python; else the reply is checked (you-need-to-do section too)
-  grep -q '^Q[0-9]* | open | ' "$STORE" 2>/dev/null || printf '%s' "$IN" | grep -q '"last_assistant_message"\|"transcript_path"' || exit 0
   role_read
-  # a task manager or any non-main session is checked only as the registered CEO: no registry file, no python
+  # THE GATE (one place): python starts only when a question is open or the payload carries a reply (nothing to check
+  # otherwise), and, for any session but the main manager, only while a CEO is registered (no registry file, no python)
   [ "$role" = main ] || [ -f "${HOME:-/nonexistent}/.auto-pipeline/ceo.json" ] || exit 0
+  grep -q '^Q[0-9]* | open | ' "$STORE" 2>/dev/null || printf '%s' "$IN" | grep -q '"last_assistant_message"\|"transcript_path"' || exit 0
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
   AGENT_ASK_ROOT=$PROJECT_ROOT python3 "$PLUGIN_ROOT/bin/agent_decide.py" "$STORE" "$lang" "" hook "$role" "$PROJECT_GITDIR/agent_decide.seen" <<<"$IN"

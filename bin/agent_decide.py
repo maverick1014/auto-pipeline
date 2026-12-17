@@ -38,7 +38,7 @@ DO_SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(需要你做|你需要做|你要做|
 ASK = re.compile(r"^\s*!\s+\S"
                  r"|\bplease\s+(?:click|paste|type|tick|sign in)\b"
                  r"|\byou\s+(?:need|have)\s+to\s+(?:click|paste|type|tick|sign in)\b"
-                 r"|(?:请你?|你(?:需要|要|得)|您(?:需要|要))\s*(?:点击?|输入|粘贴|勾选|登录)", re.I)
+                 r"|(?:(?<![申邀])请你?|你(?:需要|要|得)|您(?:需要|要))\s*(?:点击?|输入|粘贴|勾选|登录)", re.I)
 REC = {"zh": "建议", "en": "recommended"}
 LINE = re.compile(r"^Q(\d+) \| (open|answered|dropped) \| ")
 SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(要你决定|需要你决定|待你决定|to decide)\s*[:：]?\s*$", re.I)
@@ -70,7 +70,9 @@ def read_store(path):
         f = line.split(" | ")
         via = [x[4:] for x in f[5:] if x.startswith("via ")]
         sets = [x[4:] for x in f[5:] if x.startswith("set ")]
+        ans = [x for x in f[5:] if re.match(r"answer( \(via CEO\))?: ", x)]
         rows.append({"n": int(m.group(1)), "state": f[1], "q": f[3] if len(f) > 3 else "", "set": sets[0] if sets else "",
+                     "ans": ans[0].split(": ", 1)[1] if ans else "",
                      "rec": f[4][4:] if len(f) > 4 and f[4].startswith("rec ") else "",
                      "via": via[0] if via else ""})
     return rows
@@ -379,6 +381,42 @@ def flags(rows, lang, reply, via_sid=None):
     return out
 
 
+SEND_REASON = ("send it to the CEO: agent-file.sh ask, then SendMessage the ASK VIA CEO line; "
+               "the repo window shows (asked via CEO: Qn)")
+
+
+CEO_FILE = re.compile(r"CLAUDE\.md|settings(?:\.local)?\.json", re.I)
+CEO_VERB = re.compile(r"\b(?:edit|add|change|allow|remove|put|write)\b|修改|添加|加入|改|删除|写入|加", re.I)
+ANSWERED_MIN = 12      # normalised chars: a short old "ok?" never matches
+
+
+def ceo_route(all_rows, reply, via_sid):
+    """With a live CEO (via_sid = its session) every numbered item of the decide section must be a question sent to it
+    (a store row with that number, open, "via <session>"); an item whose text equals an answered question is flagged
+    with the owner's answer instead. Returns flag texts; a "none" section or the "(asked via CEO: ...)" form adds none."""
+    sec = decide_section(reply) if via_sid else None
+    if sec is None:
+        return []
+    out = []
+    answered = [r for r in all_rows if r["state"] == "answered" and len(norm(r["q"])) >= ANSWERED_MIN]
+    sent = set(r["n"] for r in all_rows if r["state"] == "open" and r["via"] == via_sid)
+    for line in sec[1]:
+        m = ITEM.match(line)
+        if not m:
+            continue
+        if int(m.group(1)) in sent:
+            continue                    # sent to the live CEO: never flagged
+        hit = [r for r in answered if norm(r["q"]) in norm(line[m.end():])]
+        if hit:
+            out.append("item %s is already answered: %s" % (m.group(1), hit[-1]["ans"]))
+        elif CEO_FILE.search(line) and CEO_VERB.search(line):   # an edit Claude Code forbids on a peer's word: the CEO makes it
+            out.append("item %s asks to edit CLAUDE.md or settings: send it to the CEO as CEO-EDIT: <file> <exact change>, "
+                       "not asked in the window" % m.group(1))
+        else:
+            out.append("item %s was not sent to the CEO: %s" % (m.group(1), SEND_REASON))
+    return out
+
+
 def section_range(lines, rx):
     """(start, end) line indexes of the last section whose heading matches rx (end = the next heading or the end), or None."""
     start = None
@@ -452,7 +490,7 @@ def hook(path, lang, role, seen_path, payload):
     reply = last_reply(payload)
     if not reply:
         return ""
-    found = flags(rows, lang, reply, via_sid) if rows else []
+    found = (flags(rows, lang, reply, via_sid) if rows else []) + ceo_route(read_store(path), reply, via_sid)
     do_found = youdo_flags(lang, reply)
     if not found and not do_found:
         return ""

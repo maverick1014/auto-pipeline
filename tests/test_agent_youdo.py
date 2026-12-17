@@ -61,7 +61,7 @@ class TestYouDo(HookCase):
 
     def test_report_text_that_is_not_an_ask_is_not_flagged(self):
         for line in ("1. Click Save", "- Type check passes", "> ! agent-ceo.sh register", "```\ntype Props = { a: string }\n```",
-                     "~~~\n! rm -rf build\n~~~", "登录页面已修好, 您的输入已保存.", "1. 点击保存", "- 输入框已加校验", "you can click Save to test"):
+                     "~~~\n! rm -rf build\n~~~", "登录页面已修好, 您的输入已保存.", "1. 点击保存", "- 输入框已加校验", "you can click Save to test", "用户申请登录后可见", "受邀请登录的用户可见"):
             self.assertEqual(self.stop(self.clean_report(line)), "", line)
 
     def test_a_to_do_heading_is_not_the_section_heading(self):
