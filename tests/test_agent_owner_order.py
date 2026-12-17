@@ -2277,7 +2277,7 @@ class TestOwnerYesFriction(OwnerOrderCase):
         self.assertVerified(self.verify("1. ok", "--question", "1. Merge the fix now?"), path, dt)
 
     def test_a_bold_decide_section_is_closed_by_a_bold_label(self):
-        r, _, _ = self.answer("**要你决定**\n1. Publish? A / B\n**已完成：**\n2. Ran the tests", "2. A")
+        r, _, _ = self.answer("**要你决定**\n1. Publish? A / B\n**已完成：**\n- Ran the tests\n\n2. Ran the tests", "2. A")
         self.assertReason(r, "item 2 has no '?' or 建议 marker")
         r, path, dt = self.answer("**要你决定**\n1. Publish? A / B\n2. Drop the table A / B", "2. A")
         self.assertVerified(r, path, dt)
@@ -2290,6 +2290,25 @@ class TestOwnerYesFriction(OwnerOrderCase):
     def test_case2_a_pasted_different_item_of_the_same_message_is_refused(self):
         self.write(self.msgs([ITEM2_ZH + "\n" + ITEM3_ZH]) + [queued(ITEM3_ZH + "\ncan proceed", ago(3))])
         self.assertReason(self.verify("can proceed", "--question", ITEM2_ZH))
+
+
+    def test_real_decide_headings_with_a_negation_word_still_open_a_section(self):
+        for head in ("## 要你决定（不急）", "## 要你决定：发布还是不发布", "## 要你决定：不同仓库", "## 要你决定（我无法判断）",
+                     "## To decide: publish or not", "## To decide (no rush)", "**To decide (not urgent):**"):
+            with self.subTest(head):
+                r, path, dt = self.answer(head + "\n1. Publish the fix A / B\n2. Drop the table A / B", "2. A")
+                self.assertVerified(r, path, dt)
+
+    def test_headings_that_say_nothing_to_decide_open_no_section(self):
+        for head in ("## Nothing to decide", "## 不需要你决定", "## To decide: nothing", "## You don't need to decide anything",
+                     "## You don\u2019t need to decide", "## 要你决定：无", "## 没有要你决定的", "## To decide: n/a"):
+            with self.subTest(head):
+                r, _, _ = self.answer(head + "\n1. Run the tests\n2. Publish the fix", "2. A")
+                self.assertReason(r, "item 2 has no '?' or 建议 marker")
+
+    def test_a_bold_repo_group_inside_a_decide_section_keeps_its_items_counted(self):
+        r, path, dt = self.answer("## 要你决定\n**v4-plus**\n1. Rename A / B\n2. Drop the table A / B", "2. A")
+        self.assertVerified(r, path, dt)
 
 
 if __name__ == "__main__":
