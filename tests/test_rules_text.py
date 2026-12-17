@@ -4440,3 +4440,26 @@ class TestHandbackIsTheReport(unittest.TestCase):
                 continue
             with self.subTest(agent=name):
                 self.assertIn(self.LINE, read("agents", name))
+
+
+class TestDispatchPlacementNamesAllocator(unittest.TestCase):
+    """dogfood-agents-pc2-first: owner rule, other machines first, the laptop last."""
+
+    def steps(self):
+        text = read("skills", "dispatch", "SKILL.md")
+        return {n: next(l for l in text.splitlines() if l.startswith(n + ". ")) for n in ("6", "7")}
+
+    def test_dispatch_steps_6_and_7_name_the_allocator_for_a_pane(self):
+        for n, line in self.steps().items():
+            with self.subTest(step=n):
+                self.assertIn("agent-allocate.sh pane --repo", line)
+                self.assertIn("--mb", line)
+                self.assertIn("local", line)
+                self.assertIn("queue", line)
+
+    def test_resources_w7_names_the_allocator_for_pane_and_remote_job(self):
+        w7 = part(read("rules", "resources.md"), "W7", "S3.")
+        self.assertIn("agent-allocate.sh pane --repo <repo> --mb <pane MB>", w7)
+        self.assertIn("other machines first, the laptop last", w7)
+        self.assertIn("ONE session", w7)
+        self.assertIn("subagents", w7)
