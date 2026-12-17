@@ -188,8 +188,29 @@ fail_mark() {
   return 0
 }
 
+# ctx_hold: for /clear and /compact only; empty = may send, else why not (printed). Checked right before the send:
+# an owner question open (own store, a CEO: every repo), an agent this session launched still running, a human who typed
+# inside clear_quiet_min minutes (agent-owner-order.sh human-quiet, the way agent-autoclear.sh waits; unknown = wait,
+# except a task manager).
+ctx_hold() {
+  local why qm rc sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
+  why=$(python3 "$SELF_DIR/agent_context.py" hold "$GITDIR" "${AGENT_CONTEXT_STATE_DIR:-$PWD}" "$sid" "${AGENT_CONTEXT_ME:-}" "${AGENT_CONTEXT_ROOT:-$PWD}" 2>/dev/null </dev/null) || why=ok
+  [ -z "$why" ] || [ "$why" = ok ] || { printf '%s' "$why"; return 0; }
+  qm=$(python3 "$SELF_DIR/agent_conf.py" get clear_quiet_min 2>/dev/null </dev/null) || qm=""
+  qm=$(printf '%s' "${qm%% (from *}" | tr -d '[:space:]')
+  case "$qm" in ''|*[!0-9]*) qm=30;; esac
+  [ "$qm" -gt 0 ] || return 0
+  "$SELF_DIR/agent-owner-order.sh" human-quiet --session "$sid" --minutes "$qm" --repo "${AGENT_CONTEXT_ROOT:-$PWD}" >/dev/null 2>&1 </dev/null; rc=$?
+  case $rc in
+    0) ;;
+    1) printf 'a human typed within %s minutes' "$qm";;
+    *) [ -n "${AGENT_ROLE:-}" ] || printf 'the transcript cannot be read';;
+  esac
+  return 0
+}
+
 cmd_run() {
-  local H=${1:-} tries=0 st="" code newest sid i why
+  local H=${1:-} tries=0 st="" code newest sid i why HOLD=""
   [ -n "$H" ] || usage
   shift
   text_arg "$@"
@@ -235,6 +256,11 @@ cmd_run() {
       fi
       st=$(printf '%s' "$OUT" | box_state)
     fi
+    HOLD=""
+    if [ "$st" = "empty" ] && [ "$TEXT" != /reload-plugins ]; then
+      HOLD=$(ctx_hold)
+      if [ -n "$HOLD" ]; then st="hold"; fi
+    fi
     if [ "$st" = "empty" ]; then
       SENT=1   # before the send, so a stop while the send is in flight never writes a fail mark over a send that went out
       if ! bg orca terminal send --terminal "$H" --text "$TEXT" --enter --json; then
@@ -264,6 +290,7 @@ cmd_run() {
     ERR) why="pane unreadable";;
     none) why="no input box";;
     notidle) why="pane not idle";;
+    hold) why="held: $HOLD";;
     *) why="input box not empty";;
   esac
   log "gave up after $tries tries: $why, no send"

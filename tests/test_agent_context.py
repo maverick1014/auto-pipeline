@@ -11,6 +11,7 @@ import signal
 import sys
 import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -22,6 +23,7 @@ from test_agent_reload import RELOAD_STUB, KNOBS, EMPTY_BOX, tail_json, HANDLE  
 SID = "sess-ctx-1"
 OLD = "2026-01-01T10:00:00.000Z"
 FUTURE = "2099-01-01T10:00:00.000Z"
+STATE_TS = "2098-01-01T10:00:00.000Z"   # after every mark written now, before FUTURE
 
 
 def assistant(total, ts=OLD, tools=(), sidechain=False):
@@ -32,6 +34,15 @@ def assistant(total, ts=OLD, tools=(), sidechain=False):
             "message": {"role": "assistant", "content": content,
                         "usage": {"input_tokens": 10, "cache_read_input_tokens": total - 110,
                                   "cache_creation_input_tokens": 100, "output_tokens": 50}}}
+
+
+def sa(total, ts=STATE_TS):
+    """An assistant record that runs `agent-file.sh state add` (this session's own state write)."""
+    return assistant(total, ts=ts, tools=[("Bash", {"command": "/p/bin/agent-file.sh state add \"progress\""})])
+
+
+QUIET_YES = "#!/usr/bin/env bash\nexit 0\n"
+QUIET_NO = "#!/usr/bin/env bash\necho 'typed 10:00'\nexit 1\n"
 
 
 class ContextCase(ScriptCase):
@@ -48,6 +59,7 @@ class ContextCase(ScriptCase):
         self.state = os.path.join(self.repo.dir, "agent_state.txt")
         self.git = os.path.join(self.repo.dir, ".git")
         self.addCleanup(self.kill_waiters)
+        self.repo.write_bin_script("agent-owner-order.sh", QUIET_YES)   # no human typed lately
 
     def transcript(self, *recs):
         with open(self.tp, "w") as fh:
@@ -109,7 +121,7 @@ class ContextCase(ScriptCase):
 
 class TestExamples(ContextCase):
     def test_1_over_the_limit_state_written_compact_queued_once(self):
-        self.transcript(assistant(200000))
+        self.transcript(assistant(200000), sa(200000))
         self.write_state()
         r = self.stop("orca")
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -122,7 +134,7 @@ class TestExamples(ContextCase):
         self.assertEqual(len(self.wait_sends(1)), 1)
 
     def test_2_task_closed_clear_queued(self):
-        self.transcript(assistant(40000))        # far under the limit
+        self.transcript(assistant(40000), sa(40000))        # far under the limit
         self.write_state()
         self.close_mark()
         self.stop("orca")
@@ -134,14 +146,14 @@ class TestExamples(ContextCase):
         self.assertFalse(os.path.exists(os.path.join(self.git, "agent_context_closed_" + SID)))
 
     def test_3_closed_and_over_is_clear(self):
-        self.transcript(assistant(300000))
+        self.transcript(assistant(300000), sa(300000))
         self.write_state()
         self.close_mark()
         self.stop("orca")
         self.assertIn("/clear", self.wait_sends(1)[0])
 
     def test_4_under_the_limit_nothing(self):
-        self.transcript(assistant(149999))
+        self.transcript(assistant(149999), sa(149999))
         self.write_state()
         r = self.stop("orca")
         self.assertEqual(r.stdout.strip(), "")
@@ -149,7 +161,7 @@ class TestExamples(ContextCase):
         self.assertNotIn("CONTEXT", self.state_text())
 
     def test_5_open_unrecorded_question_nothing(self):
-        self.transcript(assistant(300000))
+        self.transcript(assistant(300000), sa(300000))
         self.write_state()
         self.close_mark()
         self.ask_open()
@@ -158,14 +170,14 @@ class TestExamples(ContextCase):
         self.assertEqual(self.wait_sends(0), [])
 
     def test_6_subagent_nothing(self):
-        self.transcript(assistant(300000))
+        self.transcript(assistant(300000), sa(300000))
         self.write_state()
         r = self.stop("orca", payload={"agent_id": "sub-1"})
         self.assertEqual(r.stdout.strip(), "")
         self.assertEqual(self.wait_sends(0), [])
 
     def test_7_worker_and_deputy_nothing_task_manager_acts(self):
-        self.transcript(assistant(300000))
+        self.transcript(assistant(300000), sa(300000))
         self.write_state()
         for role in ("worker", "fast-lane-deputy", "merge-deputy"):
             r = self.stop("orca", AGENT_ROLE=role)
@@ -175,7 +187,7 @@ class TestExamples(ContextCase):
         self.assertEqual(len(self.wait_sends(1)), 1)
 
     def test_8_anti_loop_then_again_after_the_gap(self):
-        self.transcript(assistant(200000))
+        self.transcript(assistant(200000), sa(200000))
         self.write_state()
         self.stop("plain")
         r = self.stop("plain")
@@ -184,7 +196,7 @@ class TestExamples(ContextCase):
         self.assertIn("/compact", r.stdout)
 
     def test_9_plain_one_instruction_line(self):
-        self.transcript(assistant(200000))
+        self.transcript(assistant(200000), sa(200000))
         self.write_state()
         r = self.stop("plain")
         self.assertEqual(len(r.stdout.strip().splitlines()), 1)
@@ -221,7 +233,7 @@ class TestExamples(ContextCase):
 
     def test_13_limit_zero_is_off(self):
         self.repo.set_conf("context_clear_at", "0")
-        self.transcript(assistant(900000))
+        self.transcript(assistant(900000), sa(900000))
         self.write_state()
         self.close_mark()
         r = self.stop("orca")
@@ -237,6 +249,79 @@ class TestExamples(ContextCase):
     def test_15_no_transcript_no_repo_no_noise(self):
         r = self.stop("orca", payload={"transcript_path": "/nonexistent/x.jsonl"})
         self.assertEqual((r.returncode, r.stdout.strip(), r.stderr.strip()), (0, "", ""))
+
+
+class TestProofAndGates(ContextCase):
+    def test_state_touched_by_another_writer_is_no_proof(self):
+        # a merge, then the closed mark, then the shared state file touched by another writer, no state add
+        self.transcript(assistant(40000, ts=OLD, tools=[("Bash", {"command": "git merge t1"})]))
+        self.close_mark()
+        self.write_state("LAUNCH k: reviewer | other writer | 2026-12-17 10:00")
+        r = self.stop("orca")
+        self.assertEqual(json.loads(r.stdout)["decision"], "block")
+        self.assertEqual(self.wait_sends(0), [])
+        self.assertTrue(os.path.exists(os.path.join(self.git, "agent_context_closed_" + SID)))   # not consumed
+
+    def test_state_add_before_the_closed_mark_is_no_proof(self):
+        self.transcript(assistant(40000), sa(40000, ts="2000-01-01T00:00:00Z"))
+        self.close_mark()
+        self.assertEqual(json.loads(self.stop("orca").stdout)["decision"], "block")
+
+    def test_state_add_after_the_change_is_proof(self):
+        self.transcript(assistant(200000, ts=OLD, tools=[("Edit", {"file_path": "x"})]), sa(200000))
+        r = self.stop("orca")
+        self.assertEqual(len(self.wait_sends(1)), 1)
+
+    def test_second_session_nothing(self):
+        self.transcript(assistant(300000), sa(300000))
+        with open(os.path.join(self.git, "agent_main.lock"), "w") as fh:
+            fh.write("%d 2026-12-17 10:00 other-sid -\n" % os.getpid())
+        r = self.stop("orca", CLAUDE_PID="999999")
+        self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(self.wait_sends(0), [])
+
+    def test_ceo_sees_the_questions_of_every_repo(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_context as ac
+        import agent_ceo
+        self.transcript(assistant(300000), sa(300000))
+        with mock.patch.object(ac, "is_ceo", return_value=True), \
+                mock.patch.object(ac, "limit", return_value=150000), \
+                mock.patch.object(agent_ceo, "questions_data", return_value={"count": 1}):
+            self.assertEqual(ac.decide(self.tp, SID, self.state, os.path.join(self.git, "none.txt"), self.git, False, "second", "/r"), "NONE")
+            self.assertEqual(ac.hold(self.git, self.repo.dir, SID, "", "/r"), "an owner question is open")
+        with mock.patch.object(ac, "is_ceo", return_value=True), \
+                mock.patch.object(ac, "limit", return_value=150000), \
+                mock.patch.object(agent_ceo, "questions_data", return_value={"count": 0}):
+            self.assertTrue(ac.decide(self.tp, SID, self.state, os.path.join(self.git, "none.txt"), self.git, False, "second", "/r").startswith("QUEUE"))
+
+    def test_waiter_gives_up_when_a_question_opens_before_the_send(self):
+        self.transcript(assistant(200000), sa(200000))
+        self.stop("orca", AGENT_RELOAD_SETTLE="3")          # queued, the waiter settles 3 s first
+        self.ask_open()                                     # opened meanwhile, before its send
+        time.sleep(6)
+        self.assertEqual(self.sends(), [])
+        with open(os.path.join(self.git, "agent_reload.log")) as fh:
+            self.assertIn("an owner question is open", fh.read())
+
+    def test_waiter_waits_for_the_human_quiet_rule(self):
+        self.repo.write_bin_script("agent-owner-order.sh", QUIET_NO)
+        self.transcript(assistant(200000), sa(200000))
+        self.stop("orca")
+        time.sleep(4)
+        self.assertEqual(self.sends(), [])
+        with open(os.path.join(self.git, "agent_reload.log")) as fh:
+            self.assertIn("held: a human typed within 30 minutes", fh.read())
+
+    def test_waiter_waits_while_an_agent_of_this_session_runs(self):
+        line = ("LAUNCH k1: deputy | task t1 | a deputy | since 2099-01-01 10:00 | pid %d | by main | agent a1\n" % os.getpid())
+        self.write_state(line.strip())
+        self.transcript(assistant(200000), sa(200000))
+        self.stop("orca", CLAUDE_PID=str(os.getpid()))
+        time.sleep(4)
+        self.assertEqual(self.sends(), [])
+        with open(os.path.join(self.git, "agent_reload.log")) as fh:
+            self.assertIn("still running", fh.read())
 
 
 class TestReloadText(ContextCase):
@@ -281,6 +366,29 @@ class TestStats(ContextCase):
         r = self.repo.run("agent-file.sh", "context-stats", "--dir", d, "--last", "5", env=self.env())
         self.assertIn("average context per call: 300000 tokens", r.stdout)
         self.assertIn("calls at or over the limit (150000): 5 (100%)", r.stdout)
+
+    def test_a_message_id_counts_once_and_folders_filter(self):
+        d = os.path.join(self.repo.base, "projects2")
+        os.makedirs(os.path.join(d, "mgr"))
+        os.makedirs(os.path.join(d, "x-worktrees-y"))
+        a = assistant(100000, ts="2026-12-01T10:00:01Z")
+        a["message"]["id"] = "msg-1"
+        b = assistant(100000, ts="2026-12-01T10:00:02Z")      # a second content block of the same message
+        b["message"]["id"] = "msg-1"
+        c = assistant(300000, ts="2026-12-01T10:00:03Z")
+        c["message"]["id"] = "msg-2"
+        with open(os.path.join(d, "mgr", "a.jsonl"), "w") as fh:
+            for r in (a, b, c):
+                fh.write(json.dumps(r) + "\n")
+        w = assistant(900000, ts="2026-12-01T10:00:04Z")
+        w["message"]["id"] = "msg-3"
+        with open(os.path.join(d, "x-worktrees-y", "b.jsonl"), "w") as fh:
+            fh.write(json.dumps(w) + "\n")
+        r = self.repo.run("agent-file.sh", "context-stats", "--dir", d, "--skip", "worktrees", env=self.env())
+        self.assertIn("2 calls", r.stdout)
+        self.assertIn("average context per call: 200000 tokens", r.stdout)
+        r = self.repo.run("agent-file.sh", "context-stats", "--dir", d, "--match", "worktrees", env=self.env())
+        self.assertIn("average context per call: 900000 tokens", r.stdout)
 
     def test_no_transcripts(self):
         r = self.repo.run("agent-file.sh", "context-stats", "--dir", os.path.join(self.repo.base, "none"), env=self.env())

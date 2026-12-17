@@ -2,11 +2,17 @@
 """agent_context.py - the context guard (context-auto-clear): measure, decide, report. python3 stdlib only.
 
   agent_context.py hook <setting-free args below>   the decision of the Stop hook (bin/agent-context.sh)
-      args: <transcript> <session id> <state file> <ask store> <git dir> <stop_hook_active 0|1>
+      args: <transcript> <session id> <state file> <ask store> <git dir> <stop_hook_active 0|1> <role> <root>
+  agent_context.py hold <git dir> <state dir> <session id> <session pid> <root>
+      prints "ok" or why a /clear or /compact must wait: question open (own store, a CEO: every repo of ceo_repos) or
+      agent running (an agent LAUNCH record of this session whose pid is alive, task not finished)
       prints ONE line: NONE | BLOCK<TAB>reason | QUEUE<TAB>clear|compact<TAB>tokens<TAB>limit
   agent_context.py stats [--last N] [--dir D]       average context per call from the transcripts (read only)
 
 The context of a session = the last assistant record's usage: input + cache_read + cache_creation tokens.
+State is "written" only when THIS session's transcript holds an `agent-file.sh state add|block` Bash call newer than
+the trigger (the closed mark, else the last code change); the shared agent_state.txt mtime proves nothing, other
+writers touch it. Roles: main, takeover, task manager, and the registered CEO session; second and closed never.
 Rule (decided): a task just closed and the state is written -> clear (the work unit is over, the file carries
 the memory, the start hook prints it again); over the limit mid-work -> compact (the thread of work goes on).
 Both at once -> clear. Never: no limit (0), a subagent, state older than the last code change, an open question
@@ -64,11 +70,11 @@ def parse_ts(text):
     """Epoch seconds of an ISO stamp like 2026-12-17T10:00:00.000Z, else None."""
     if not isinstance(text, str):
         return None
-    m = re.match(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)", text)
+    m = re.match(r"(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d+)?", text)
     if not m:
         return None
     import calendar
-    return calendar.timegm(tuple(int(x) for x in m.groups()) + (0, 0, 0))
+    return calendar.timegm(tuple(int(x) for x in m.groups()[:6]) + (0, 0, 0)) + float(m.group(7) or 0)
 
 
 def is_code_change(rec):
@@ -89,9 +95,25 @@ def is_code_change(rec):
     return False
 
 
+STATE_CALL = re.compile(r"agent-file\.sh\S*\s+state\s+(add|block)\b")
+
+
+def is_state_call(rec):
+    """True when an assistant record runs `agent-file.sh state add|block` (this session's own state write)."""
+    msg = rec.get("message") if isinstance(rec, dict) else None
+    content = msg.get("content") if isinstance(msg, dict) else None
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Bash":
+            cmd = (block.get("input") or {}).get("command")
+            if isinstance(cmd, str) and STATE_CALL.search(cmd):
+                return True
+    return False
+
+
 def measure(path):
-    """(tokens of the last assistant record or None, epoch of the last code change or None)."""
-    tokens, change = None, None
+    """(tokens of the last assistant record or None, epoch of the last code change or None,
+    epoch of the last own state add or None)."""
+    tokens, change, state = None, None, None
     for line in reversed(tail_lines(path)):
         if '"assistant"' not in line:
             continue
@@ -105,9 +127,11 @@ def measure(path):
             tokens = usage_tokens(rec)
         if change is None and is_code_change(rec):
             change = parse_ts(rec.get("timestamp"))
-        if tokens is not None and change is not None:
+        if state is None and is_state_call(rec):
+            state = parse_ts(rec.get("timestamp"))
+        if tokens is not None and change is not None and state is not None:
             break
-    return tokens, change
+    return tokens, change, state
 
 
 def mtime(path):
@@ -160,13 +184,67 @@ def open_question(store):
         return False
 
 
-def decide(transcript, sid, state_file, store, gitdir, active, now=None):
+def is_ceo(sid):
+    """True when this session is the registered live CEO."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import agent_ceo_registry as reg
+        data = reg.live_ceo()
+        return bool(data) and bool(sid) and data.get("session") == sid
+    except Exception:
+        return False
+
+
+def ceo_open_question(root):
+    """True when any repo of ceo_repos has an open owner question (the reader of `agent-file.sh ceo questions`)."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import agent_ceo
+        return agent_ceo.questions_data(root, time.strftime("%Y-%m-%d %H:%M"), "en")["count"] > 0
+    except Exception:
+        return False
+
+
+def question_open(store, sid, root):
+    return open_question(store) or (is_ceo(sid) and bool(root) and ceo_open_question(root))
+
+
+def running_agent(state_dir, me):
+    """True when an agent LAUNCH record of this session (pid = the session pid) is still alive and its task is open."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    try:
+        import agent_board as b
+        root = state_dir
+        finished = b.finished_tasks(root)
+        now = b.parse_time(time.strftime("%Y-%m-%d %H:%M"))
+        for r in b.launch_records(root):
+            if r["is_pane"] or str(r["pid"]) != str(me):
+                continue
+            if b.agent_visible(r, now) and r["task"] not in finished:
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def hold(gitdir, state_dir, sid, me, root):
+    """"ok", or the reason a typed /clear or /compact must wait."""
+    if question_open(os.path.join(gitdir, "agent_ask.txt"), sid, root):
+        return "an owner question is open"
+    if me and running_agent(state_dir, me):
+        return "an agent this session launched is still running"
+    return "ok"
+
+
+def decide(transcript, sid, state_file, store, gitdir, active, role="main", root="", now=None):
     """The one line of the hook (see the module text)."""
     now = time.time() if now is None else now
     at = limit()
     if at <= 0:
         return "NONE"
-    tokens, change = measure(transcript)
+    if role not in ("main", "takeover", "spawned") and not is_ceo(sid):
+        return "NONE"
+    tokens, change, state_at = measure(transcript)
     if tokens is None:
         return "NONE"
     marker = os.path.join(gitdir, "agent_context_closed_%s" % sid)
@@ -174,15 +252,16 @@ def decide(transcript, sid, state_file, store, gitdir, active, now=None):
     closed = closed_at is not None and now - closed_at <= CLOSED_MAX_AGE_S
     if tokens < at and not closed:
         return "NONE"
-    if open_question(store):
+    if question_open(store, sid, root):
         return "NONE"
     stamp = os.path.join(gitdir, "agent_context_%s.json" % sid)
     seen = read_json(stamp)
     gap = gap_s()
     if gap and now - float(seen.get("last", 0) or 0) < gap:
         return "NONE"
-    st = mtime(state_file)
-    if st is None or (change is not None and st < change):
+    cands = [t for t in (change, closed_at if closed else None) if t is not None]
+    trigger = max(cands) if cands else None
+    if state_at is None or (trigger is not None and state_at <= trigger):
         # state not written: ask once per gap (never inside a stop already blocked by a hook)
         if active or (gap and now - float(seen.get("asked", 0) or 0) < gap):
             return "NONE"
@@ -212,13 +291,17 @@ def stats_dirs(arg):
     return [os.path.join(cfg, "projects")]
 
 
-def collect(dirs, last):
+def collect(dirs, last, match="", skip=""):
     """(list of (timestamp, tokens) of the newest `last` calls, number of files read)."""
     files = []
     for d in dirs:
         files += glob.glob(os.path.join(d, "**", "*.jsonl"), recursive=True)
+    if match:
+        files = [f for f in files if match in f]
+    if skip:
+        files = [f for f in files if skip not in f]
     files.sort(key=lambda p: mtime(p) or 0, reverse=True)
-    calls, used = [], 0
+    calls, used, seen = [], 0, set()
     for path in files[:60]:
         got = 0
         for line in tail_lines(path, 2 * 1024 * 1024):
@@ -229,6 +312,11 @@ def collect(dirs, last):
             except ValueError:
                 continue
             n = usage_tokens(rec)
+            mid = (rec.get("message") or {}).get("id")
+            if n is not None and mid:
+                if mid in seen:      # one API call is written once per content block: count its message.id once
+                    continue
+                seen.add(mid)
             if n is not None:
                 calls.append((str(rec.get("timestamp") or ""), n))
                 got += 1
@@ -240,7 +328,7 @@ def collect(dirs, last):
 
 
 def stats(argv):
-    last, folder = 200, ""
+    last, folder, match, skip = 200, "", "", ""
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -248,10 +336,14 @@ def stats(argv):
             last = int(argv[i + 1]); i += 2
         elif a == "--dir" and i + 1 < len(argv):
             folder = argv[i + 1]; i += 2
+        elif a == "--match" and i + 1 < len(argv):
+            match = argv[i + 1]; i += 2
+        elif a == "--skip" and i + 1 < len(argv):
+            skip = argv[i + 1]; i += 2
         else:
-            sys.stderr.write("usage: agent-file.sh context-stats [--last N] [--dir <transcript folder>]\n")
+            sys.stderr.write("usage: agent-file.sh context-stats [--last N] [--dir <transcript folder>] [--match <text>] [--skip <text>]\n")
             return 2
-    calls, used = collect(stats_dirs(folder), last)
+    calls, used = collect(stats_dirs(folder), last, match, skip)
     if not calls:
         print("context-stats: no calls found")
         return 0
@@ -270,13 +362,19 @@ def stats(argv):
 def main(argv):
     if argv and argv[0] == "stats":
         return stats(argv[1:])
-    if len(argv) == 7 and argv[0] == "hook":
+    if len(argv) == 9 and argv[0] == "hook":
         try:
-            print(decide(argv[1], argv[2], argv[3], argv[4], argv[5], argv[6] == "1"))
+            print(decide(argv[1], argv[2], argv[3], argv[4], argv[5], argv[6] == "1", argv[7], argv[8]))
         except Exception:
             print("NONE")
         return 0
-    sys.stderr.write("usage: agent_context.py hook <transcript> <sid> <state> <ask store> <git dir> <active> | stats [--last N] [--dir D]\n")
+    if len(argv) == 6 and argv[0] == "hold":
+        try:
+            print(hold(argv[1], argv[2], argv[3], argv[4], argv[5]))
+        except Exception:
+            print("ok")
+        return 0
+    sys.stderr.write("usage: agent_context.py hook <transcript> <sid> <state> <ask store> <git dir> <active> <role> <root> | hold <git dir> <state dir> <sid> <pid> <root> | stats [--last N] [--dir D]\n")
     return 2
 
 

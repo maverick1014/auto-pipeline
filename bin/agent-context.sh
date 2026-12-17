@@ -4,7 +4,8 @@
 # whose task just closed (`todo done` leaves agent_context_closed_<session id> in the git dir), saves its state, then
 # clears (task closed) or compacts (over the limit, mid-work) itself at its next idle point. The decision is
 # agent_context.py (transcript's last assistant usage); this script gates, queues and prints.
-#   Orca pane: agent-reload.sh self --text /clear|/compact (types only into an empty input box after tui-idle)
+#   Orca pane: agent-reload.sh self --text /clear|/compact (types only into an empty input box after tui-idle, no owner question
+#   open, no human typed for clear_quiet_min minutes, no agent of this session still running)
 #   plain or cloud: one line to the human, "type /clear" or "type /compact"
 # Never for a subagent (agent_id), a worker or a deputy (AGENT_ROLE other than task-manager). Always exit 0.
 # Stop hook output: {"decision":"block","reason":...} once, to make the session save its state; {"systemMessage":...}.
@@ -25,7 +26,8 @@ SELF_DIR=$(cd "$_d" 2>/dev/null && pwd -P) || exit 0
   printf '%s' "$IN" | grep -q '"stop_hook_active" *: *true' && ACTIVE=1
   roots_read "$HCWD"
   repo_set_up || exit 0
-  OUT=$(python3 "$SELF_DIR/agent_context.py" hook "$TP" "$SID" "$STATE_DIR/agent_state.txt" "$PROJECT_GITDIR/agent_ask.txt" "$PROJECT_GITDIR" "$ACTIVE" </dev/null)
+  role_read    # main, takeover, spawned (task manager) act; second and closed only as the registered CEO (decided in python)
+  OUT=$(python3 "$SELF_DIR/agent_context.py" hook "$TP" "$SID" "$STATE_DIR/agent_state.txt" "$PROJECT_GITDIR/agent_ask.txt" "$PROJECT_GITDIR" "$ACTIVE" "$role" "$PROJECT_ROOT" </dev/null)
   case "$OUT" in
     BLOCK*)
       reason=${OUT#BLOCK$'\t'}; reason=${reason//\\/\\\\}; reason=${reason//\"/\\\"}
@@ -35,7 +37,7 @@ SELF_DIR=$(cd "$_d" 2>/dev/null && pwd -P) || exit 0
       ( cd "$PROJECT_ROOT" && "$SELF_DIR/agent-file.sh" state add "CONTEXT /$kind queued: $tokens tokens (limit $at)" ) >/dev/null 2>&1
       rk=$( . "$SELF_DIR/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null ) || rk=""
       if [ "$rk" = orca ] && [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && command -v orca >/dev/null 2>&1; then
-        AGENT_RELOAD_GITDIR=$PROJECT_GITDIR "$SELF_DIR/agent-reload.sh" self --text "/$kind" >/dev/null 2>&1 </dev/null
+        AGENT_RELOAD_GITDIR=$PROJECT_GITDIR AGENT_RELOAD_SID=$SID AGENT_CONTEXT_STATE_DIR=$STATE_DIR AGENT_CONTEXT_ROOT=$PROJECT_ROOT AGENT_CONTEXT_ME=$ME "$SELF_DIR/agent-reload.sh" self --text "/$kind" >/dev/null 2>&1 </dev/null
         printf '{"systemMessage":"CONTEXT: %s tokens. State saved, /%s queued for the next idle point (S8)."}\n' "$tokens" "$kind"
       elif [ "$kind" = clear ]; then
         printf '{"systemMessage":"CONTEXT: task closed, state saved. Type /clear (the start hook prints the state again) (S8)."}\n'
