@@ -1513,14 +1513,23 @@ _SECRET_WARN = {"line": ""}
 
 def secret_warn(e):
     """Never silent: the secret check broke; the call is allowed and one WARN line says so (the error type only)."""
-    _SECRET_WARN["line"] = "secret guard: could not check (%s); allowed" % type(e).__name__
+    secret_warn_add("secret guard: could not check (%s); allowed" % type(e).__name__)
+
+
+def secret_warn_add(text):
+    """Keep every secret WARN line (joined by ' | ')."""
+    if text not in _SECRET_WARN["line"]:
+        _SECRET_WARN["line"] = (_SECRET_WARN["line"] + " | " + text) if _SECRET_WARN["line"] else text
 
 
 def secret_print_block(command, cwd=None):
     """secret-print-guard: a refusal line when the command would print the content of .env, .env.* or .secrets/*."""
     try:
         import agent_secret_guard
-        return agent_secret_guard.secret_block(command, cwd)
+        got = agent_secret_guard.secret_block(command, cwd)
+        for line in agent_secret_guard.LAST_WARNS:
+            secret_warn_add(line)
+        return got
     except Exception as e:
         secret_warn(e)
         return None
@@ -1920,6 +1929,8 @@ def run(raw):
         return res
     if _SECRET_WARN["line"] and res[0] == "OK":
         res = ("WARN", _SECRET_WARN["line"])
+    elif _SECRET_WARN["line"] and res[0] == "WARN":
+        res = ("WARN", _SECRET_WARN["line"] + " | " + res[1])      # never drop the secret WARN
     line = point_line(_POINT["ctx"])
     return res + (line,) if line else res
 
