@@ -22,3 +22,4 @@ W11. Time
 - The model trains once a day on each machine in the 00:00-06:00 window, at nice 19, skipped with no room; `todo add` and `todo done` only append the record
 - A worse model is never kept
 - Each `todo done` adds a measures entry
+- Wait and bounces are split by source: `todo wait` kinds (question, mock = owner; queue; room; hold; review and the rest = other), a fail check line (its `--by` role), GATE REFUSED, `todo bounce <task> --by <manager|reviewer|check|gate|fullrun>`; `todo done` stores both splits, `agent-file.sh time [--repo-all]` shows them per lane, an old line is "unknown"

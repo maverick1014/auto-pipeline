@@ -882,6 +882,53 @@ def commit_of(folder, given=None):
     return out[:12]
 
 
+BOUNCE_SOURCES = ("manager", "reviewer", "check", "gate", "fullrun")
+
+
+def bounce_source(by):
+    """time-split: who sent the task back, from the --by role of a fail check line."""
+    low = by.lower()
+    if "manager" in low:
+        return "manager"
+    if "review" in low:
+        return "reviewer"
+    return "check"
+
+
+def record_bounce(root, task, source):
+    """time-split: add 1 to the source in the todo line's " | bsplit" field; False when the task has no todo line."""
+    todo = Todo(root)
+    f = todo.fields(task)
+    if f is None:
+        return False
+    at = field_index(f, "bsplit")
+    counts = {}
+    if at >= 0:
+        for pair in f[at][len("bsplit "):].split(","):
+            k, _, v = pair.partition("=")
+            if k and v.isdigit():
+                counts[k] = counts.get(k, 0) + int(v)
+    counts[source] = counts.get(source, 0) + 1
+    text = "bsplit " + ",".join("%s=%d" % (k, counts[k]) for k in BOUNCE_SOURCES if counts.get(k))
+    if at >= 0:
+        f[at] = text
+    else:
+        f.append(text)
+    todo.set(task, f)
+    return True
+
+
+def cmd_todo_bounce(ctx, a):
+    if len(a) != 3 or a[1] != "--by":
+        raise Refuse("todo bounce: usage: todo bounce \"<task>\" --by <%s>" % "|".join(BOUNCE_SOURCES))
+    task, source = a[0], a[2]
+    if source not in BOUNCE_SOURCES:
+        raise Refuse("todo bounce: --by is one of: %s (got: %s)" % (" ".join(BOUNCE_SOURCES), source))
+    need_line(Todo(ctx["root"]), task)
+    record_bounce(ctx["root"], task, source)
+    print("todo bounce: %s (by %s)" % (task, source))
+
+
 def cmd_check(ctx, a):
     if len(a) < 3:
         raise Refuse("check: usage: check \"<task>\" \"<BLOCK>\" pass|fail --by <who> --evidence \"<text>\"")
@@ -947,6 +994,11 @@ def cmd_check(ctx, a):
         raise Refuse("check: %s" % e)
     finally:
         sys.stdout = saved
+    if verdict == "fail":        # time-split: a fail line is a bounce, by the role it names
+        try:
+            record_bounce(ctx["root"], task, bounce_source(opts["--by"]))
+        except Exception:
+            pass
     print("check: %s %s %s (by %s)" % (task, block, verdict, opts["--by"].strip()))
 
 
@@ -1725,6 +1777,18 @@ def announce_gate_diff(task, d, base):
 
 
 def cmd_gate(ctx, a):
+    try:
+        _cmd_gate(ctx, a)
+    except SystemExit as e:
+        if e.code == 1 and a:        # time-split: GATE REFUSED sends the task back, by the gate
+            try:
+                record_bounce(ctx["root"], a[0], "gate")
+            except Exception:
+                pass
+        raise
+
+
+def _cmd_gate(ctx, a):
     if not a:
         raise Refuse("checks gate: usage: checks gate \"<task>\" --dir <path> [--base <ref>] [--branch <b>] [--results <file>] [--checks \"<list>\"]", 2)
     task, rest = a[0], a[1:]
@@ -2113,6 +2177,8 @@ def main(argv):
             cmd_todo_builder(ctx, a)
         elif cmd == "todo-est":
             cmd_todo_est(ctx, a)
+        elif cmd == "todo-bounce":
+            cmd_todo_bounce(ctx, a)
         elif cmd == "check":
             cmd_check(ctx, a)
         elif cmd == "gather":
