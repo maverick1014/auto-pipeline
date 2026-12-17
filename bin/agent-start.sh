@@ -942,6 +942,25 @@ EOF_UP
   return 0
 }
 init_upgrade_check
+# install scope selected and the plugin off in this repo (a hand start; a hook never runs there): one line, the fix command.
+# Pure bash, no process start.
+plugin_off_line() {
+  local u="" r="" f key='"auto-pipeline@auto-pipeline"[[:space:]]*:[[:space:]]*'
+  local cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  [ -f "$cfg/settings.json" ] || return 0
+  u=$(<"$cfg/settings.json") || return 0
+  [[ $u =~ ${key}false ]] || return 0
+  for f in "$PROJECT_ROOT/.claude/settings.json" "$PROJECT_ROOT/.claude/settings.local.json"; do
+    [ -f "$f" ] || continue
+    r=$(<"$f") || continue
+    [[ $r =~ ${key}true ]] && return 0
+    [[ $f == *settings.local.json && $r =~ ${key}false ]] && return 0   # the local file overrides: init says so, no fix line here
+  done
+  local text="auto-pipeline: the plugin is off in this repo (install scope is selected): run $PLUGIN_ROOT/bin/agent-init.sh --scope selected $PROJECT_ROOT
+"
+  SETUP_TEXT="$SETUP_TEXT$text"; printf '%s' "$text"
+}
+plugin_off_line
 
 # ---- CAP: the whole output, always, at or under this many bytes. The state
 # block (the unbounded one) gets whatever the fixed parts below leave. ----
