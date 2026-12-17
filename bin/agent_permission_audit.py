@@ -345,7 +345,10 @@ def covered_line(days):
 def render(groups, days, nfiles):
     text = _render(groups, days, nfiles)
     extra = covered_line(days)
-    return text + (extra + "\n" if extra else "")
+    if not extra:
+        return text
+    first, _, rest = text.partition("\n")
+    return first + "\n" + extra + "\n" + rest
 
 
 def _render(groups, days, nfiles):
@@ -373,6 +376,7 @@ def _render(groups, days, nfiles):
 
 
 def default_days():
+    sys.dont_write_bytecode = True          # read only: no .pyc, not even under a temp HOME
     import agent_retention
     return max(1, min(DEFAULT_DAYS, agent_retention.days()))
 
