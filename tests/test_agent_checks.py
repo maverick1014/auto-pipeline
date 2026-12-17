@@ -339,7 +339,7 @@ REAL_SHELL = {
 }
 
 
-class TestGate(Case):
+class GateBase(Case):
     """The task's branch is committed and pushed (core review defect 4: the gate plans what merges)."""
 
     def git(self, *args, cwd=None):
@@ -478,6 +478,8 @@ class TestGate(Case):
         for b in blocks:
             self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", "ok", cwd=cwd)
 
+
+class TestGate(GateBase):
     def test_refused_while_a_planned_block_has_no_pass_line(self):
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
         r = self.gate()
@@ -791,8 +793,7 @@ class TestGate(Case):
         self.assertIn("builder u Deputy", self.fields("u"))
 
 
-@only_own
-class TestBounceRecord(TestGate):
+class TestBounceRecord(GateBase):
     """time-split: one bounce per source and head commit; the builder's own fail is none; a write error is one note."""
 
     def bsplit(self):
@@ -818,14 +819,30 @@ class TestBounceRecord(TestGate):
         self.fail("BUILD", "t Worker 1")
         self.assertIsNone(self.bsplit())
 
-    def test_the_real_gate_refusal_records_one_gate_bounce_per_head(self):
+    def test_a_refusal_that_only_repeats_a_failed_check_is_not_counted_again(self):
         self.passes("DIFF SCAN", "RELATED TESTS", "PR REVIEW")
         self.fail("BUILD", "check deputy")
         for _ in range(2):
             r = self.gate()
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
             self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: BUILD fail")
-        self.assertEqual(self.bsplit(), "bsplit check=1,gate=1")
+        self.assertEqual(self.bsplit(), "bsplit check=1")
+
+    def test_a_problem_the_gate_finds_itself_is_one_gate_bounce_per_head(self):
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", "ok")    # the builder's own pass
+        for _ in range(2):
+            r = self.gate()
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: PR REVIEW by the builder")
+        self.assertEqual(self.bsplit(), "bsplit gate=1")
+
+    def test_bheads_keeps_the_last_head_per_source(self):
+        self.fail("PR REVIEW")
+        self.fail("PR REVIEW", "PR reviewer", "--commit", "base")
+        heads = [x for x in self.fields("t") if x.startswith("bheads ")]
+        self.assertEqual(len(heads), 1)
+        self.assertEqual(heads[0].count("reviewer@"), 1)
 
     def test_a_refusal_for_a_missing_line_is_no_bounce(self):
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")

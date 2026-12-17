@@ -898,8 +898,8 @@ def bounce_source(by):
 def builders_own(task, by, f):
     """time-split: a fail line of the builder itself (its Deputy, Task Manager, Worker, or the --builder name) is no bounce."""
     w, t = by.strip().lower(), task.lower()
-    b = (field_of(f, "builder") or "").strip().lower()
-    return bool(b and w == b) or any(w.startswith(t + x) for x in (" task manager", " deputy", " worker"))
+    bs = set(x.strip().lower() for x in (field_of(f, "builder") or "").split(",") if x.strip())
+    return w in bs or any(w.startswith(t + x) for x in (" task manager", " deputy", " worker"))
 
 
 def record_bounce(root, task, source, head="", by=None):
@@ -917,7 +917,7 @@ def record_bounce(root, task, source, head="", by=None):
     if head and key in seen:
         return False
     if head:
-        seen.append(key)
+        seen = [x for x in seen if not x.startswith(source + "@")] + [key]
         if hi >= 0:
             f[hi] = "bheads " + ",".join(seen)
         else:
@@ -1999,7 +1999,8 @@ def _cmd_gate(ctx, a):
         print(l)
     if refused:
         print("GATE REFUSED %s: %s" % (task, ", ".join(refused)))
-        if any(r.endswith(" fail") for r in refused):    # time-split: rework = a check line that failed
+        # time-split: a bounce only for what the gate finds itself; a failed check line is counted at its source
+        if any(r.endswith((" not at the head", " merge changed code", " by the builder", " not verified")) for r in refused):
             GATE_REWORK.append(1)
         sys.exit(1)
     print("GATE PASS %s" % task)
