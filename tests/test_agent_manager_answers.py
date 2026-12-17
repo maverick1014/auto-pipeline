@@ -164,22 +164,35 @@ class TestGuardPromptAnswers(tg.GuardCase):
                 self.assertAllowed(r)
                 self.assertEqual(r.stderr.strip(), "")
 
-    def test_the_default_worktree_create_pane_counts_as_launched(self):
-        # dispatch step 7 uses the default pane: no LAUNCH pane record, but the reserve-pane list holds its handle
+    def test_the_default_worktree_create_pane_stays_own_after_its_reservation_is_gone(self):
+        # dispatch step 7 uses the default pane: reserve-pane --name writes a durable LAUNCH record (PostToolUse);
+        # the reservation itself is dropped at the pane's first measure, the pane stays the manager's own
         res = os.path.join(self.cfg, "reserve.json")
         with open(res, "w") as fh:
             json.dump({"jobs": [{"kind": "pane", "handle": "term_dflt", "what": "pane term_dflt"}]}, fh)
-        r = self.pre_bash("orca terminal send --terminal term_dflt --text 1 --enter",
-                          extra_env={"AGENT_RESERVE_FILE": res})
+        cmd = "agent-room.sh reserve-pane --name alpha term_dflt"
+        self.assertAllowed(self.pre_bash(cmd, tid="toolu_res"))
+        self.assertAllowed(self.post_bash(cmd, "toolu_res", ""))
+        rec = [l for l in self.launches() if "term_dflt" in l]
+        self.assertEqual(len(rec), 1, self.launches())
+        f = self.fields(rec[0])
+        self.assertEqual((f["kind"], f["task"], f["by"], f["pane"]), ("tm-pane", "alpha", "main", "term_dflt"))
+        os.remove(res)          # the reservation is gone
+        r = self.pre_bash("orca terminal send --terminal term_dflt --text 1 --enter")
         self.assertAllowed(r)
         self.assertEqual(r.stderr.strip(), "")
 
-    def test_the_pane_field_of_a_manager_task_line_counts_as_launched(self):
+    def test_no_record_from_a_reserve_by_another_role(self):
+        cmd = "agent-room.sh reserve-pane --name alpha term_dflt"
+        self.assertAllowed(self.post_bash(cmd, "toolu_res2", "", role="task-manager"))
+        self.assertEqual([l for l in self.launches() if "term_dflt" in l], [])
+
+    def test_the_pane_field_of_a_task_line_is_not_proof_of_launch(self):
         with open(self.repo.path("agent_worktree.txt"), "w") as fh:
             fh.write("/w/alpha | alpha | working | since 2026-11-20 16:00 | pane term_wt\n")
         r = self.pre_bash("orca terminal send --terminal term_wt --text 2 --enter")
         self.assertAllowed(r)
-        self.assertEqual(r.stderr.strip(), "")
+        self.assertIn("not launched by you", r.stderr)
 
     def test_a_helper_pane_is_refused_for_the_main_manager_too(self):
         with open(self.repo.path("agent_worktree.txt"), "w") as fh:

@@ -319,6 +319,9 @@ def bash_launches(command):
         if len(w) >= 3 and os.path.basename(w[0]) == "agent-runtime.sh" and w[1] == "close":
             found.append(("close", {"terminal": w[2]}))   # the runtime script's close is a pane close
             continue
+        if len(w) >= 5 and os.path.basename(w[0]) == "agent-room.sh" and w[1] == "reserve-pane" and w[2] == "--name":
+            found.append(("reserve", {"name": w[3], "terminal": w[4]}))   # dispatch: the pane of a task manager
+            continue
         if len(w) < 3 or os.path.basename(w[0]) != "orca":
             continue
         pair = (w[1], w[2])
@@ -1451,23 +1454,10 @@ def prompt_answers(ops):
     return [o for op, o in ops if op == "send" and is_prompt_answer(o)]
 
 
-def reserved_handles():
-    """Handles in the reserve-pane list of this machine (panes the dispatch reserved when it launched them)."""
-    path = os.environ.get("AGENT_RESERVE_FILE") or os.path.join(os.path.expanduser("~"), ".claude",
-                                                                "auto-pipeline-reservations.json")
-    try:
-        with open(path, encoding="utf-8") as fh:
-            data = json.load(fh)
-        return {j["handle"] for j in data.get("jobs", []) if isinstance(j, dict) and j.get("kind") == "pane"
-                and isinstance(j.get("handle"), str)}
-    except (OSError, ValueError, AttributeError):
-        return set()
-
-
 def pane_class(ctx, handle):
-    """"own" (the main manager launched it: a LAUNCH pane record by main, a handle in the reserve-pane list, the pane
-    of a worktree line whose task the board counts as manager launched), "human" (a Helper or human-direct pane: a
-    helper-pane record, the pane field of a Helper-joined line), else "unknown"."""
+    """"own" (a LAUNCH pane record by main: written by the guard for `orca terminal create` and for dispatch's
+    `agent-room.sh reserve-pane --name <task> <handle>`), "human" (a helper-pane record, or the pane field of a
+    Helper-joined or human-direct worktree line: helper-join owns that field), else "unknown". A human mark wins."""
     if not handle:
         return "unknown"
     own = False
@@ -1479,23 +1469,12 @@ def pane_class(ctx, handle):
             if d.get("kind") == "helper-pane":
                 return "human"
             own = own or d.get("by") == "main"
-    wt = read_lines(os.path.join(ctx["main"], "agent_worktree.txt"))
-    mine = None
-    try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        import agent_watchfile
-        mine = agent_watchfile.manager_launched
-    except Exception:
-        pass
-    for line in wt:
+    for line in read_lines(os.path.join(ctx["main"], "agent_worktree.txt")):
         f = [x.strip() for x in line.split(" | ")]
-        if len(f) >= 2 and ("pane " + handle) in f[2:]:
-            if f[1].startswith("task manager, human-direct") or mine is None or not mine(wt, f[1]):
-                return "human"
-            own = True
-    if own or handle in reserved_handles():
-        return "own"
-    return "unknown"
+        if ("pane " + handle) in f[2:] and (f[1].startswith("task manager, human-direct")
+                                           or any(x.startswith("session ") for x in f[2:])):
+            return "human"
+    return "own" if own else "unknown"
 
 
 def prompt_answer_verdict(ctx, payload, ops):
@@ -1661,6 +1640,18 @@ def handle(payload):
                     f["worktree"] = path_value(paths[n - 1])
                 if f:
                     run_edit(ctx, mut_set(lambda d, k=key_of(tid, n): d["key"] == k, **f))
+            elif op == "reserve" and ctx["role"] == "main" and not payload.get("agent_id"):
+                # manager-answers-prompts: the pane the main manager reserved for a task manager is its own for good
+                # (the reservation is dropped at the pane's first measure); a durable LAUNCH record says so
+                h, task = opts.get("terminal", ""), opts.get("name", "")
+                if h and task and re.match(r"[A-Za-z0-9_.-]+$", h) and re.match(r"[A-Za-z0-9_.-]+$", task):
+                    fields = {"key": "reserve_%s" % h, "kind": "tm-pane", "task": task,
+                              "title": clean_title("%s Task Manager" % task), "since": ctx["now"],
+                              "pid": str(ctx["pid"]), "by": "main", "pane": h}
+                    try:
+                        add_record(ctx, build_launch(fields))
+                    except Busy:
+                        pass
             elif op == "close":
                 h = opts.get("terminal", "")
                 if h:
