@@ -180,7 +180,7 @@ class TestStatusLineEnglish(LineCase):
 # ---------------------------------------------------------------- install
 
 
-OURS_OLD = '"/old/plugin/0.29.0/bin/agent-statusline.sh"'
+OURS_OLD = '"/old/plugins/cache/auto-pipeline/auto-pipeline/0.29.0/bin/agent-statusline.sh"'
 FOREIGN = {"type": "command", "command": "~/.claude/buddy/statusline.sh"}
 
 
