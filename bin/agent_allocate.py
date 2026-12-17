@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""agent-allocate.sh: the queue waiter (requirements/machine-pool.md). Where does a job go?
+
+    agent-allocate.sh <job kind> [--repo <path>] [--mb N]     one line: <machine|local|queue> <reason>
+    agent-allocate.sh --list                                  read only: this machine and each Extra machine: repos, size
+
+Rules: no Extra machines = `local` at once, no remote call and no room call. Never remote: kind e2e or local, a repo in
+the Configure list "Tests: never send these repos to another machine". Else the room of every listed machine and of this
+one is read in parallel (the room rule `agent-room.sh check`, on a machine through ONE short Orca terminal), a machine
+without the repo or not reachable is skipped, the machine with the most free MB wins, no room anywhere = `queue`.
+Orca only, never ssh. The repo is looked up with `orca repo list --environment <name>` (no terminal needed).
+"""
+
+import base64
+import concurrent.futures
+import os
+import re
+import subprocess
+import sys
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import agent_conf  # noqa: E402
+import agent_nightly as nightly  # noqa: E402
+
+PINNED_LOCAL = ("e2e", "local")           # job kinds that never go to another machine
+
+
+def env_float(name, default):
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return float(default)
+
+
+def room_cmd():
+    return os.environ.get("AGENT_ALLOCATE_ROOM") or os.path.join(HERE, "agent-room.sh")
+
+
+def never_remote(root):
+    """True when this repo is in the Configure list 'Tests: never send these repos to another machine'."""
+    if not root:
+        return False
+    try:
+        raw = str(agent_conf.get("test_run_never_remote") or "")
+    except Exception:
+        return False
+    never = [os.path.basename(os.path.expanduser(i.strip()).rstrip("/")).lower() for i in raw.split(",") if i.strip()]
+    return bool(never) and (os.path.basename(nightly.main_root(root)).lower() in never
+                            or nightly.repo_label(root).lower() in never)
+
+
+def repo_names(root):
+    return {os.path.basename(nightly.main_root(root)).lower(), nightly.repo_label(root).lower()}
+
+
+def repos_on(env):
+    """(paths, why): the repo folders Orca knows on the machine, or None and the reason when it does not answer."""
+    data, why = nightly.orca_call(["repo", "list", "--environment", env, "--json"], 20)
+    if data is None:
+        return None, why
+    rows = nightly.result_of(data).get("repos") or []
+    return [str(r.get("path")) for r in rows if isinstance(r, dict) and r.get("path")], ""
+
+
+def find_repo(paths, names):
+    for path in paths:
+        if os.path.basename(path.rstrip("/")).lower() in names:
+            return path
+    return ""
+
+
+def probe_script(token, mb):
+    """The shell text that runs on the machine: the room rule and the size, one line APALLOC <token> <rc> <free MB> <cores> <RAM MB> <disk GB> <reason>."""
+    return (
+        'D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"\n'
+        'R=$(ls -d "$D"/plugins/cache/*/auto-pipeline/*/bin/agent-room.sh "$HOME"/.claude/plugins/cache/*/auto-pipeline/*/bin/agent-room.sh 2>/dev/null | sort -V | tail -n 1)\n'
+        'if [ -z "$R" ]; then C=9; F=0; W=no_agent-room.sh_on_the_machine; else\n'
+        '  W=$("$R" check %s 2>&1); C=$?\n'
+        '  W=$(printf %%s "$W" | tail -n 1 | tr -c "A-Za-z0-9:.%%-" _)\n'
+        '  F=$("$R" numbers 2>/dev/null | awk \'{print $3-$1-$2}\'); fi\n'
+        '[ -n "$F" ] || F=0\n'
+        'N=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 0)\n'
+        'M=$(sysctl -n hw.memsize 2>/dev/null | awk \'{print int($1/1048576)}\')\n'
+        '[ -n "$M" ] || M=$(awk \'/MemTotal/{print int($2/1024)}\' /proc/meminfo 2>/dev/null)\n'
+        'G=$(df -k . 2>/dev/null | awk \'NR==2{print int($4/1048576)}\')\n'
+        'echo "APALLOC %s $C $F $N ${M:-0} ${G:-0} $W"\n'
+    ) % (mb, token)
+
+
+def probe_remote(env, path, mb):
+    """The room and size of machine ENV, through one short Orca terminal on its repo folder PATH (closed after).
+    A dict {ok, free, cores, ram_mb, disk_gb, why}; ok None = the probe itself failed (why says how)."""
+    token = uuid.uuid4().hex[:12]
+    b64 = base64.b64encode(probe_script(token, mb).encode("utf-8")).decode("ascii")
+    data, why = nightly.orca_call(["terminal", "create", "--environment", env, "--worktree", "path:" + path,
+                                   "--command", "echo %s | base64 -d | sh" % b64, "--json"], 30)
+    handle = (nightly.result_of(data).get("terminal") or {}).get("handle") if data else None
+    if not handle:
+        return {"ok": None, "why": "no terminal (%s)" % (why or "no handle")}
+    pattern = re.compile(r"^APALLOC %s (\d+) (-?\d+) (\d+) (\d+) (\d+) (\S*)\s*$" % token)
+    try:
+        end = time.time() + env_float("AGENT_ALLOCATE_PROBE_S", 20)
+        while True:
+            tail = nightly.read_terminal(env, handle) or []
+            for line in tail:
+                m = pattern.match(str(line).strip())
+                if m:
+                    rc, free, cores, ram, disk, reason = m.groups()
+                    return {"ok": rc == "0", "free": int(free), "cores": int(cores), "ram_mb": int(ram),
+                            "disk_gb": int(disk), "why": reason.replace("_", " ")}
+            if time.time() >= end:
+                return {"ok": None, "why": "no answer from the probe in %d s" % env_float("AGENT_ALLOCATE_PROBE_S", 20)}
+            time.sleep(env_float("AGENT_ALLOCATE_POLL_S", 0.5))
+    finally:
+        nightly.orca_call(["terminal", "close", "--terminal", handle, "--environment", env, "--json"], 20)
+
+
+def phys_ram_mb():
+    try:
+        return int(os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 1048576)
+    except (ValueError, OSError, AttributeError):
+        return 0
+
+
+def probe_local(mb):
+    """The room of this machine by the room rule (its `check` and `numbers`)."""
+    cmd = room_cmd()
+    try:
+        chk = subprocess.run([cmd, "check", str(mb)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, universal_newlines=True, timeout=60)
+        num = subprocess.run([cmd, "numbers"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=60)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"ok": None, "why": "the room rule failed (%s)" % exc}
+    free = 0
+    parts = num.stdout.split()
+    if num.returncode == 0 and len(parts) >= 3:
+        try:
+            free = int(parts[2]) - int(parts[0]) - int(parts[1])
+        except ValueError:
+            free = 0
+    lines = chk.stdout.strip().splitlines()
+    return {"ok": chk.returncode == 0, "free": free, "cores": os.cpu_count() or 0, "ram_mb": phys_ram_mb(),
+            "disk_gb": 0, "why": lines[-1] if lines else "no answer"}
+
+
+def gb(mb):
+    return "%g GB" % round(mb / 1024.0, 1)
+
+
+def one_machine(env, names, mb):
+    """Check one listed machine: (env, result) with result["skip"] set when it cannot take the job."""
+    paths, why = repos_on(env)
+    if paths is None:
+        return env, {"skip": "unreachable (%s)" % (why or "no answer")}
+    path = ""
+    if names:
+        path = find_repo(paths, names)
+        if not path:
+            return env, {"skip": "no repo %s there" % sorted(names)[0]}
+    path = path or (paths[0] if paths else "")
+    if not path:
+        return env, {"skip": "no repo known there"}
+    res = probe_remote(env, path, mb)
+    if res["ok"] is None:
+        res["skip"] = "probe failed: " + res["why"]
+    elif not res["ok"]:
+        res["skip"] = "no room: " + res["why"]
+    return env, res
+
+
+def allocate(kind, root, mb):
+    machines = agent_conf.extra_machines()
+    if not machines:
+        return "local no extra machines"
+    if kind in PINNED_LOCAL:
+        return "local %s jobs never go to another machine" % kind
+    if root and never_remote(root):
+        return "local this repo is in the never-remote list"
+    names = repo_names(root) if root else set()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(machines) + 1) as pool:
+        mine = pool.submit(probe_local, mb)
+        theirs = [pool.submit(one_machine, m, names, mb) for m in machines]
+        results = dict(f.result() for f in theirs)
+        me = mine.result()
+    cands, notes = [], []
+    for order, name in enumerate(machines):
+        res = results[name]
+        if res.get("skip"):
+            notes.append("%s skipped: %s" % (name, res["skip"]))
+        else:
+            cands.append((-res["free"], order, name, res))
+    if me.get("ok"):
+        cands.append((-me["free"], len(machines), "local", me))
+    elif me.get("ok") is False:
+        notes.append("local no room: %s" % me["why"])
+    else:
+        notes.append("local skipped: %s" % me["why"])
+    if not cands:
+        return "queue no machine has room (%s)" % "; ".join(notes)
+    cands.sort(key=lambda c: c[:2])
+    _, _, name, res = cands[0]
+    others = ["%s %d MB" % (c[2], c[3]["free"]) for c in cands[1:]]
+    why = "most room, %d MB free" % res["free"]
+    return "%s %s" % (name, "; ".join([why] + (["next: " + ", ".join(others)] if others else []) + notes))
+
+
+def list_machines(root):
+    names = repo_names(root) if root else set()
+    lines = ["local this machine, %d cores, %s RAM" % (os.cpu_count() or 0, gb(phys_ram_mb()))]
+    machines = agent_conf.extra_machines()
+
+    def view(env):
+        paths, why = repos_on(env)
+        if paths is None:
+            return "%s unreachable (%s)" % (env, why or "no answer")
+        shown = ", ".join("%s (%s)" % (os.path.basename(p.rstrip("/")), p) for p in paths) or "none"
+        size = "size unknown"
+        if paths:
+            res = probe_remote(env, paths[0], "unknown")
+            if res["ok"] is not None:
+                size = "%d cores, %s RAM, %d GB disk free" % (res["cores"], gb(res["ram_mb"]), res["disk_gb"])
+            else:
+                size = "size unknown (%s)" % res["why"]
+        return "%s %s; repos: %s" % (env, size, shown)
+
+    if machines:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(machines)) as pool:
+            lines += list(pool.map(view, machines))
+    return lines
+
+
+def main(argv):
+    kind, root, mb, listing = "", "", "unknown", False
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--list":
+            listing = True
+        elif a == "--repo" and i + 1 < len(argv):
+            root = argv[i + 1]
+            i += 1
+        elif a == "--mb" and i + 1 < len(argv):
+            mb = argv[i + 1]
+            if mb != "unknown" and not re.fullmatch(r"\d+", mb):
+                sys.stderr.write("agent-allocate.sh: --mb is a whole number of MB or unknown\n")
+                return 2
+            i += 1
+        elif not a.startswith("-") and not kind:
+            kind = a
+        else:
+            sys.stderr.write("usage: agent-allocate.sh <job kind> [--repo <path>] [--mb N] | --list\n")
+            return 2
+        i += 1
+    if listing:
+        print("\n".join(list_machines(root)))
+        return 0
+    if not kind:
+        sys.stderr.write("usage: agent-allocate.sh <job kind> [--repo <path>] [--mb N] | --list\n")
+        return 2
+    print(allocate(kind, root, mb))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

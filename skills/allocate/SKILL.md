@@ -1,0 +1,14 @@
+---
+name: allocate
+description: Ask where a job goes (this machine, an Extra machine, or the queue). Use before every dispatch, task manager launch, test batch or merge.
+---
+# /allocate: the queue waiter (rules/resources.md W7, requirements/machine-pool.md)
+
+Run `${CLAUDE_PLUGIN_ROOT}/bin/agent-allocate.sh <job kind> --repo <repo path> [--mb <MB the job needs>]`. It prints one line: `<machine|local|queue> <reason>`. Job kinds: test, fullrun, task, merge, e2e, local.
+
+- `local`: run it here. With no Extra machines it answers at once and calls nothing remote.
+- `<machine>`: an Extra machine (Orca environment) that holds the repo and has the most room. Send ONE session there; it runs its deputies as subagents (each in its own worktree). A batch of small tasks for that machine goes in that one session. A separate pane per small task only for a stated reason.
+- `queue`: no machine has room. The job waits on the board; ask again when room appears.
+- Browser E2E, repos in "Tests: never send these repos to another machine", and anything pinned to local always answer `local`.
+
+`${CLAUDE_PLUGIN_ROOT}/bin/agent-allocate.sh --list` shows this machine and each Extra machine: repos found there and size (cores, RAM, disk). Read only. The machines are set in /plugin -> Installed -> auto-pipeline -> Configure -> Load: Extra machines (comma separated Orca environment names). Never ssh.
