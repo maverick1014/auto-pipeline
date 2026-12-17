@@ -2866,7 +2866,7 @@ class TestRelaunchLine(AllCase):
                      "--permission-mode acceptEdits"):
             self.assertIn(part, hit[0])
         self.assertNotIn("--environment", hit[0])
-        self.assertNotIn("--name", hit[0])
+        self.assertIn("--name 'alpha Task Manager'", hit[0])
 
     def test_a_capped_note_after_the_mode_is_not_taken_for_the_mode(self):
         stub = os.path.join(self.repo.plugin_bin, "agent-settings.sh")

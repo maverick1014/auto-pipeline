@@ -1023,9 +1023,9 @@ class Engine:
             pass
         title = "%s Task Manager" % t.name
         return ("  relaunch %s: orca terminal create %s--worktree path:%s --title \"%s\" --command "
-                "\"AGENT_ROLE=task-manager claude --resume '%s' --model '%s' --effort %s --permission-mode %s\" --json; "
+                "\"AGENT_ROLE=task-manager claude --resume '%s' --name '%s' --model '%s' --effort %s --permission-mode %s\" --json; "
                 "then agent-file.sh tell: continue from agent_state.txt"
-                % (t.name, "--environment %s " % t.env if t.env else "", t.path, title, title, model, effort, mode))
+                % (t.name, "--environment %s " % t.env if t.env else "", t.path, title, title, title, model, effort, mode))
 
     def lost(self, t, events):
         """R3: LOST once per pane handle."""

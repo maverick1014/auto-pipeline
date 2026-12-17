@@ -170,6 +170,27 @@ setting() {
 
 repo_set_up() { [ -n "${PROJECT_ROOT:-}" ] && [ -f "$PROJECT_ROOT/agent_todo.txt" ]; }
 
+# tm_task_known <task> <state dir>...: true when <task> is a task of this repo: an open todo line named <task>, or a
+# tm-pane LAUNCH record for it in a state file (agent_state.txt of the root or of the worktree). Never guesses a name.
+tm_task_known() {
+  local _task=$1 _l _f _d
+  [ -n "$_task" ] || return 1
+  if [ -f "${PROJECT_ROOT:-}/agent_todo.txt" ]; then
+    while IFS= read -r _l || [ -n "$_l" ]; do
+      [ "${_l%% | *}" = "$_task" ] && return 0
+    done 2>/dev/null <"$PROJECT_ROOT/agent_todo.txt"
+  fi
+  shift
+  for _d in "${PROJECT_ROOT:-}" "$@"; do
+    _f="$_d/agent_state.txt"
+    [ -f "$_f" ] || continue
+    while IFS= read -r _l || [ -n "$_l" ]; do
+      case "$_l" in "LAUNCH "*": tm-pane | task $_task | "*) return 0;; esac
+    done 2>/dev/null <"$_f"
+  done
+  return 1
+}
+
 role_read() {
   local _d _t _p _row _l _f _n
   LOCK="$PROJECT_GITDIR/agent_main.lock"; CLOSED="$PROJECT_GITDIR/agent_main.closed"
@@ -180,6 +201,12 @@ role_read() {
     lsince="${_d:-}${_t:+ $_t}"
     case "$lsid" in -) lsid="";; esac
     case "$lterm" in -) lterm="";; esac
+  fi
+  # a task manager pane resumed or reloaded without AGENT_ROLE in its environment: the record says it is one (its
+  # worktree is a task of this repo), so it is never a "<repo> Manager" or "<repo> Helper" and never takes the lock
+  if [ -z "${AGENT_ROLE:-}" ] && [ -n "${STATE_DIR:-}" ] && [ "$STATE_DIR" != "${PROJECT_ROOT:-}" ]; then
+    _n=${STATE_DIR##*/}
+    if tm_task_known "$_n" "$STATE_DIR"; then AGENT_ROLE=task-manager; export AGENT_ROLE; fi
   fi
   if [ -n "${AGENT_ROLE:-}" ]; then role=spawned
   elif [ -f "$LOCK" ] && [ "$lpid" = "$ME" ]; then role=main

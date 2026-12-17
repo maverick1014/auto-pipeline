@@ -144,6 +144,57 @@ class TestRoles(NameCase):
                          odd + " Task Manager")
 
 
+class TestResumedTaskManager(NameCase):
+    """resume-keeps-name: a task manager pane resumed or reloaded WITHOUT AGENT_ROLE in its environment is still
+    "<task> Task Manager" (the record says so), never "<repo> Manager" or "<repo> Helper"."""
+
+    def todo(self, name):
+        with open(self.repo.path("agent_todo.txt"), "a") as fh:
+            fh.write("%s | small | a task\n" % name)
+
+    def test_dead_lock_does_not_make_it_a_manager(self):
+        wt = self.worktree("pos-fetch-v1-fixes")
+        self.todo("pos-fetch-v1-fixes")
+        self.set_lock(dead_pid())
+        self.assertEqual(self.name("resume", cwd=wt), "pos-fetch-v1-fixes Task Manager")
+
+    def test_live_lock_does_not_make_it_a_helper(self):
+        wt = self.worktree("pos-sync-proof-matrix")
+        self.todo("pos-sync-proof-matrix")
+        self.set_lock(os.getpid())
+        self.assertEqual(self.name("resume", cwd=wt), "pos-sync-proof-matrix Task Manager")
+
+    def test_a_tm_pane_launch_record_is_enough(self):
+        wt = self.worktree("by-launch")
+        with open(self.repo.path("agent_state.txt"), "a") as fh:
+            fh.write("LAUNCH by-launch: tm-pane | task by-launch | TM | since 2026-12-17 16:00 | pid 1 | by test\n")
+        self.set_lock(os.getpid())
+        self.assertEqual(self.name("resume", cwd=wt), "by-launch Task Manager")
+
+    def test_no_record_keeps_the_old_name(self):
+        wt = self.worktree("no-record")
+        self.set_lock(os.getpid())
+        self.assertEqual(self.name("resume", cwd=wt), "project Helper")
+
+    def test_the_main_manager_in_the_repo_folder_stays_manager(self):
+        self.todo("project")
+        self.set_lock(dead_pid())
+        self.assertEqual(self.name("resume"), "project Manager")
+
+    def test_a_live_lock_never_gives_a_second_manager_name(self):
+        self.set_lock(os.getpid())
+        self.assertEqual(self.name("resume"), "project Helper")
+
+    def test_the_start_hook_never_takes_the_lock_for_it(self):
+        wt = self.worktree("lockless")
+        self.todo("lockless")
+        self.set_lock(dead_pid())
+        before = open(self.repo.path(".git", "agent_main.lock")).read()
+        result = self.repo.run("agent-start.sh", env={"CLAUDE_PID": NOBODY}, stdin=self.payload("resume", wt), cwd=wt)
+        self.assertIn("ROLE: task-manager", result.stdout)
+        self.assertEqual(open(self.repo.path(".git", "agent_main.lock")).read(), before)
+
+
 @shared_fixture(guard=REPO_BASE, remember_repo=True)   # one repo per class, each run once; the tests only read
 class TestSources(NameCase):
     """Name on a new, resumed or forked session; never on clear or compact."""
