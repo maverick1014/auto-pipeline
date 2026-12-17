@@ -1437,18 +1437,28 @@ _SEAM = r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)"
 # (grep NAME=, [ "$NAME" = 1 ], environ.get("NAME", ""), a commit message). The block message tells the agent how to
 # phrase a read: the name with no = or , right after it. Reads like ${NAME:-}, env | grep NAME, printenv pass.
 RE_FAKE_BASE = re.compile(r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,]", re.I)
-_VAL = r"[^\s;&|(]*"
-RE_FAKE_SEAM = re.compile(
+# NEW is a tuple of small independent regexes, each linear: a value part excludes every start character, the flag
+# choice is unambiguous (-u/-C/-S/-P always take the next word, any other -x does not), every chain is capped, the
+# update( window is capped.
+_VAL = r"[^\s;&|(`{!]*"
+_OPT = r"(?:-[uCSP]\s+" + _VAL[:-1] + r"+\s+|-(?![uCSP]\s)" + _VAL + r"\s+)"
+_ENVSET = r"[A-Za-z_]\w*=" + _VAL + r"\s+"
+RE_FAKE_SEAM = tuple(re.compile(x, re.I) for x in (
+    # shell: NAME=v in command position, behind earlier X=v words and export/env/... prefixes
     r"(?:^|[;&|(`{!\n]|(?<![^\s;&|(`{!])(?:then|do|else|if|elif|while|until)\b)\s*"
     r"(?:(?:[^\s;&|(`{!]*/)?(?:export|env|declare|typeset|readonly|local|command|sudo|nohup|time|exec|eval|(?:ba|z|da)?sh)\s+"
-    r"(?:-[uCSP]\s+" + _VAL + r"\s+|-" + _VAL + r"\s+){0,4}|[A-Za-z_]\w*=" + _VAL + r"\s+){0,8}"
-    + _SEAM + r"\+?=(?!=)"
-    r"|(?:^|[/\s])env\s+(?:-[uCSP]\s+" + _VAL + r"\s+|-" + _VAL + r"\s+|[A-Za-z_]\w*=" + _VAL + r"\s+){0,8}" + _SEAM + r"\+?=(?!=)"
-    r"|\b\w+\s*\[\s*" + _SEAM + r"\s*\]\s*\+?=(?!=)"
-    r"|\b(?:setdefault|putenv)\s*\(\s*" + _SEAM +
-    r"|\bupdate\s*\([^)]*?\b" + _SEAM +
-    r"|(?<!\$)[{,]\s*" + _SEAM + r"\s*:"
-    r"|[(,]\s*" + _SEAM + r"\s*=(?!=)", re.I)
+    + _OPT + r"{0,4}|" + _ENVSET + r"){0,8}" + _SEAM + r"\+?=(?!=)",
+    # env behind any wrapper (timeout 60 env, nice -n 5 env, xargs env, caffeinate env)
+    r"(?:^|[/\s])env\s+(?:" + _OPT + r"|" + _ENVSET + r"){0,8}" + _SEAM + r"\+?=(?!=)",
+    r"\b\w+\s*\[\s*" + _SEAM + r"\s*\]\s*\+?=(?!=)",
+    r"\b(?:setdefault|putenv)\s*\(\s*" + _SEAM,
+    r"\bupdate\s*\([^)]{0,200}?\b" + _SEAM,
+    r"(?<!\$)[{,]\s*" + _SEAM + r"\s*:",
+    r"[(,]\s*" + _SEAM + r"\s*=(?!=)"))
+
+
+def _seam_hit(text):
+    return any(r.search(text) for r in RE_FAKE_SEAM)
 
 
 _RE_ASSIGN_END = re.compile(r"(?<!\w)[A-Za-z_]\w*=$")
@@ -1489,7 +1499,7 @@ def fake_seam_block(payload):
     # BASE on the plain text (quotes cut, no pairing) or NEW on the plain or the collapsed text (see RE_FAKE_BASE)
     plain = re.sub(r"[\\'\"]", "", text)
     collapsed = re.sub(r"[\\'\"]", "", _collapse_assigned_quotes(text))
-    if RE_FAKE_BASE.search(plain) or RE_FAKE_SEAM.search(plain) or RE_FAKE_SEAM.search(collapsed):
+    if RE_FAKE_BASE.search(plain) or _seam_hit(plain) or _seam_hit(collapsed):
         return ("AGENT_FAKE_CLAUDE_PID and AGENT_TESTING are the plugin's test seam; an agent never sets them in a "
                 "command (run tests with agent-test-run.sh). A read that only names them is blocked too when "
                 "= or , follows the name: grep for the name without =, and write the names in a commit message "
