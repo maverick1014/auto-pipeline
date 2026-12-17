@@ -1443,7 +1443,7 @@ RE_FAKE_SEAM = re.compile(
     r"|\benviron\s*\[\s*" + _SEAM + r"\s*\]\s*\+?=(?!=)"
     r"|\b(?:setdefault|putenv)\s*\(\s*" + _SEAM +
     r"|\bupdate\s*\([^)]*?\b" + _SEAM +
-    r"|[{,]\s*" + _SEAM + r"\s*:"
+    r"|(?<!\$)[{,]\s*" + _SEAM + r"\s*:"
     r"|[(,]\s*" + _SEAM + r"\s*=(?!=)", re.I)
 
 
