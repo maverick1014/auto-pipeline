@@ -1504,7 +1504,7 @@ class Engine:
             if not lines:
                 return
             os.remove(path)
-            out("WATCH UNHEARD %d: no watch was listening when these came (the follower only logged them):" % len(lines))
+            out("UNHEARD %d: no watch was listening when these came (the follower only logged them):" % len(lines))
             for l in lines:
                 out("  " + l)
         except Exception:

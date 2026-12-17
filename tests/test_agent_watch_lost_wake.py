@@ -188,7 +188,7 @@ class LostWake(AllCase):
             sys.modules.pop("agent_ceo", None)
         nxt = self.text(self.run_all(real=True, env={"AGENT_WATCH_FOLLOW_MAX": "0"}))
         lines = self.lines(nxt)
-        head = [i for i, l in enumerate(lines) if l.startswith("WATCH UNHEARD 1")]
+        head = [i for i, l in enumerate(lines) if l.startswith("UNHEARD 1")]
         self.assertTrue(head, nxt)
         self.assertIn("WATCH SIGNAL alpha: DONE PASS alpha", lines[head[0] + 1])
         self.assertFalse(os.path.exists(self.unheard))
