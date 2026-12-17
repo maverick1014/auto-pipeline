@@ -82,7 +82,7 @@
 #   agent-file.sh park rm --id <id>                           -> remove the PARKED line with that id (the id `questions` gives)
 #   agent-file.sh owner-todo list                             -> the open OWNER TODO lines, numbered
 #   agent-file.sh owner-todo done <n|text> ["<result>"]       -> close one: OWNER TODO DONE <date time>: .. | result: <result>
-#   agent-file.sh ask "<question>" [--opt "<option>"]... --rec "<choice>" [--why "<reason>"]      -> files an owner question with a plain number n (never reused or renumbered while any question is open; none open: a new set starts at 1); prints n (requirements/decide-list.md)
+#   agent-file.sh ask "<question>" [--opt "<option>"]... --rec "<choice>" [--why "<reason>"] [--ev "<file + commit>"]      -> files an owner question with a plain number n (never reused or renumbered while any question is open; none open: a new set starts at 1); prints n (requirements/decide-list.md)
 #   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own bold number (**7.**, so Markdown cannot renumber) on its own line, each option on its own indented line, the recommendation with its reason as the last line (zh 建议：<choice>，因为 <reason>, en Recommendation: <choice>, because <reason>), 无 / none when nothing is open
 #   agent-file.sh youdo ["<action>" ...]                      -> prints the you-need-to-do section (actions only the human can do): heading in the Language setting (zh 需要你做, en You need to do), each action numbered **A1.** **A2.** (never a plain number: the decide section owns 1, 2 ...), 无 / none when no action is given; goes before the decide section (rules/human.md H3)
 #   agent-file.sh answer <n> "<his words>" [--via-ceo]        -> with a live CEO the answer comes back through it: --via-ceo stores "answer (via CEO): ..."
@@ -92,7 +92,8 @@
 #   agent-file.sh questions [--self] --page <file>            -> write the answer page, its map, and the "QUESTIONS PAGE:" line
 #   agent-file.sh questions --url <url>                       -> set the published url on the "QUESTIONS PAGE:" line
 #   agent-file.sh ceo board [--json]                          -> read only, every repo of ceo_repos= (agent_repo.conf, comma list of absolute paths; else the `repos` list) in one table: manager, watch, last full run, open tasks, owner questions; a missing folder is a "missing" row, a repo that cannot be read an "error:" row
-#   agent-file.sh ceo questions [--json]                      -> read only, the questions waiting on the owner in all those repos; ids are <repo>:<id>, each has a repo field
+#   agent-file.sh ceo questions [--json]                      -> read only, the questions waiting on the owner in all those repos (parked, todo wait, QUESTION: lines and the open `ask` rows, id <repo>:<n>@<created>); each has a repo field
+#   agent-file.sh ceo answer <repo> <n|id> "<his words>"      -> CEO only: files the owner's words (verified from the CEO's own transcript, agent-owner-order.sh verify) as the answer of that repo's open question, writes a CEO ANSWER wake line into the repo's agent_state.txt; a closed, changed or unverified one is refused; a closed manager finds it at its next start (ANSWERED while you were away)
 #   agent-file.sh questions answer <id> "<answer>"            -> close one question (parked: line goes; todo: wait closes; QUESTION: gets "ANSWER:")
 #   agent-file.sh worker on <n> "<slice>"                     -> agent_state.txt: WORKER <n>: <slice> | since <date> (replaces worker n)
 #   agent-file.sh worker off <n>                              -> remove WORKER <n>
@@ -1736,7 +1737,7 @@ state_run() {
 }
 # ask|decide|answer|drop: the owner's question list; agent_decide.py keeps $PROJECT_GITDIR/agent_ask.txt (lines are never removed)
 decide_run() {
-  local sub=$1 lang rec="" q="" why="" opts=(); shift
+  local sub=$1 lang rec="" q="" why="" ev="" opts=(); shift
   command -v python3 >/dev/null 2>&1 || refuse "$sub: python3 is needed and was not found"
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
@@ -1747,11 +1748,12 @@ decide_run() {
           --rec) [ $# -ge 2 ] || refuse "ask: --rec needs a reply"; rec=$2; shift 2;;
           --why) [ $# -ge 2 ] || refuse "ask: --why needs a reason"; why=$2; shift 2;;
           --opt) [ $# -ge 2 ] || refuse "ask: --opt needs an option"; opts+=("$2"); shift 2;;
+          --ev) [ $# -ge 2 ] || refuse "ask: --ev needs the evidence (a file and commit)"; ev=$2; shift 2;;
           *) [ -z "$q" ] || refuse "ask: one question only (quote it)"; q=$1; shift;;
         esac
       done
-      [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" [--opt \"<option>\"]... --rec \"<choice>\" [--why \"<reason>\"]"
-      AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
+      [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" [--opt \"<option>\"]... --rec \"<choice>\" [--why \"<reason>\"] [--ev \"<file and commit>\"]"
+      AGENT_ASK_EV=$ev AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
     youdo)
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" youdo "$@" || exit 1;;
     decide)
@@ -1781,6 +1783,10 @@ questions_run() {
       esac;;
     --url) shift; questions_py url "$@";;
     *)
+      # ceo-question-store: the answers the CEO filed that no manager read yet come first (and are marked read); plain text list only
+      case " $* " in *" --json "*|*" --page "*) ;; *)
+        python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" told 2>/dev/null </dev/null || true;;
+      esac
       questions_py list "$@"
       # the owner questions filed with `ask` (plain numbers) are listed too, in the plain text list only
       case " $* " in *" --json "*|*" --page "*) ;; *)
@@ -1847,7 +1853,7 @@ worker_run() {
 ceo_run() {
   local lang
   command -v python3 >/dev/null 2>&1 || refuse "ceo: python3 is needed and was not found"
-  case "${1:-}" in board|questions) ;; *) refuse "ceo: usage: ceo board|questions [--json]";; esac
+  case "${1:-}" in board|questions|answer) ;; *) refuse "ceo: usage: ceo board|questions [--json] | answer <repo> <n|id> \"<his words>\"";; esac
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
   python3 "$AF_DIR/agent_ceo.py" "$PROJECT_ROOT" "$NOW" "$lang" "$@"

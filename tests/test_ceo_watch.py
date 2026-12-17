@@ -121,6 +121,9 @@ class WatchCase(unittest.TestCase):
             pass
 
 
+FRESH = time.strftime("%Y-%m-%d %H:%M")      # an open row is "new" only for 30 min: UNSHOWN fires after that
+
+
 PROMPT_TAIL = ["Bash command", "  rm -rf build", "Do you want to proceed?", "❯ 1. Yes", "  2. No"]
 
 
@@ -153,14 +156,14 @@ class Examples(WatchCase):
     def test_new_question_row_in_the_store(self):
         store = os.path.join(self.repo, ".git", "agent_ask.txt")
         with open(store, "w") as fh:
-            fh.write("Q1 | open | 2026-12-17 10:00 | Which colour? | rec blue | set 2026-12-17-1000\n")
+            fh.write("Q1 | open | " + FRESH + " | Which colour? | rec blue | set 2026-12-17-1000\n")
         ev = self.events(self.sweep())
         self.assertEqual(len(ev), 1, ev)
         self.assertIn("alpha - QUESTION", ev[0])
         self.assertIn("Which colour?", ev[0])
         self.assertEqual(self.events(self.sweep()), [])
         with open(store, "a") as fh:
-            fh.write("Q2 | open | 2026-12-17 10:05 | Ship it? | rec yes | set 2026-12-17-1000\n")
+            fh.write("Q2 | open | " + FRESH + " | Ship it? | rec yes | set 2026-12-17-1000\n")
         ev = self.events(self.sweep())
         self.assertEqual(len(ev), 1, ev)
         self.assertIn("Ship it?", ev[0])
@@ -290,7 +293,7 @@ class FixOrder(WatchCase):
         self.pane("term_1", "alpha Manager", PROMPT_TAIL)
         self.assertEqual(len(self.events(self.sweep())), 1)
         os.remove(os.path.join(self.stub, "list.json"))
-        self.store("Q1 | open | 2026-12-17 10:00 | Which colour? | rec blue | set a\n")
+        self.store("Q1 | open | " + FRESH + " | Which colour? | rec blue | set a\n")
         kinds = sorted(l.split()[3].rstrip(":") for l in self.events(self.sweep()))
         self.assertEqual(kinds, ["ORCA", "QUESTION"])
         self.write_panes()
@@ -365,15 +368,15 @@ class FixOrder(WatchCase):
         self.assertEqual(len(a_out.strip().splitlines()), 1, a_out)
 
     def test_question_sent_to_the_live_ceo_is_skipped(self):
-        self.store("Q1 | open | 2026-12-17 10:00 | sent | rec a | via s1 | set a\n",
-                   "Q2 | open | 2026-12-17 10:00 | old ceo | rec a | via older | set a\n",
-                   "Q3 | open | 2026-12-17 10:00 | no via | rec a | set a\n")
+        self.store("Q1 | open | " + FRESH + " | sent | rec a | via s1 | set a\n",
+                   "Q2 | open | " + FRESH + " | old ceo | rec a | via older | set a\n",
+                   "Q3 | open | " + FRESH + " | no via | rec a | set a\n")
         ev = self.events(self.sweep())
         self.assertEqual(len(ev), 2, ev)
         self.assertFalse([e for e in ev if "sent" in e.split(": ", 1)[1]])
 
     def test_first_run_cap(self):
-        self.store(*["Q%d | open | 2026-12-17 10:00 | question %d | rec a | set a\n" % (i, i) for i in range(1, 26)])
+        self.store(*["Q%d | open | " % i + FRESH + " | question %d | rec a | set a\n" % i for i in range(1, 26)])
         out = self.sweep()
         self.assertEqual(len(self.events(out)), 20, out)
         self.assertIn("+5 more", out)
@@ -444,6 +447,63 @@ class FixOrder(WatchCase):
             text = fh.read()
         self.assertIn("one watch per CEO", text)
         self.assertIn("a watch is already running for you", text)
+
+
+class Unshown(WatchCase):
+    """ceo-question-store: an open question older than ceo_question_unshown_min (30) that no CEO decide ever printed."""
+
+    def row(self, minutes_ago, n=1, text="Keep the old API?"):
+        made = time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() - minutes_ago * 60))
+        with open(os.path.join(self.repo, ".git", "agent_ask.txt"), "a") as fh:
+            fh.write("Q%d | open | %s | %s | rec A | set a\n" % (n, made, text))
+        return "alpha:%d@%s" % (n, "".join(c for c in made if c.isdigit()))
+
+    def unshown(self, out):
+        return [e for e in self.events(out) if " UNSHOWN" in e]
+
+    def test_unshown_over_the_limit_is_one_event_once(self):
+        self.row(45)
+        out = self.sweep()
+        ev = self.unshown(out)
+        self.assertEqual(len(ev), 1, out)
+        self.assertIn("alpha - UNSHOWN", ev[0])
+        self.assertIn("Keep the old API?", ev[0])
+        self.assertEqual(self.unshown(self.sweep()), [])                  # once
+
+    def test_unshown_comes_back_after_60_min_while_still_not_shown(self):
+        qid = self.row(45)
+        self.assertEqual(len(self.unshown(self.sweep())), 1)
+        seen_path = os.path.join(self.home, ".auto-pipeline", "ceo_watch_seen.json")
+        with open(seen_path) as fh:
+            seen = json.load(fh)
+        key = [k for k in seen if k.startswith("UNSHOWN|")][0]
+        self.assertTrue(seen[key].startswith(qid + "#"), seen)
+        self.assertEqual(self.unshown(self.sweep()), [])                       # inside 60 min: quiet
+        seen[key] = "%s#%d" % (qid, int(time.time()) - 59 * 60)
+        with open(seen_path, "w") as fh:
+            json.dump(seen, fh)
+        self.assertEqual(self.unshown(self.sweep()), [])                       # 59 min: still quiet
+        seen[key] = "%s#%d" % (qid, int(time.time()) - 61 * 60)
+        with open(seen_path, "w") as fh:
+            json.dump(seen, fh)
+        self.assertEqual(len(self.unshown(self.sweep())), 1)                   # 61 min: once more
+        self.assertEqual(self.unshown(self.sweep()), [])
+
+    def test_a_young_question_is_not_unshown(self):
+        self.row(10)
+        self.assertEqual(self.unshown(self.sweep()), [])
+
+    def test_a_question_a_ceo_decide_printed_is_not_unshown(self):
+        qid = self.row(45)
+        os.makedirs(os.path.join(self.home, ".auto-pipeline"), exist_ok=True)
+        with open(os.path.join(self.home, ".auto-pipeline", "ceo_shown.json"), "w") as fh:
+            json.dump({qid: int(time.time())}, fh)
+        self.assertEqual(self.unshown(self.sweep()), [])
+
+    def test_an_answered_question_is_not_unshown(self):
+        with open(os.path.join(self.repo, ".git", "agent_ask.txt"), "w") as fh:
+            fh.write("Q1 | answered | 2026-12-17 08:00 | Keep it? | rec A | answer: yes\n")
+        self.assertEqual(self.unshown(self.sweep()), [])
 
 
 class Printed(unittest.TestCase):

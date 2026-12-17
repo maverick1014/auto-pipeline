@@ -13,6 +13,9 @@ $HOME/.auto-pipeline/ceo_watch_seen.json.
 Events (EVENT <repo> <pane handle> <kind>: <what was seen>)
     PROMPT      a permission prompt or a question is waiting in a pane
     QUESTION    the repo's open question store (<git dir>/agent_ask.txt) has an open row not seen before
+    UNSHOWN     an open question older than ceo_question_unshown_min (30) minutes that no CEO reply ever carried as its
+                `[repo] n.` item (ceo_shown.json, written by the CEO Stop hook): the owner has not been shown it; run
+                agent-file.sh decide and paste it. Fires again, at most once per 60 min, while it is still not shown
     MANAGER     the main manager's lock names a dead pid, or its pane dropped to the shell
     NO-REPORT   a helper pane dropped to the shell (or exited) and its agent_state.txt has no DONE / report line
     SILENT      a pane with open work printed nothing for more than ceo_watch_silent_min minutes
@@ -48,6 +51,7 @@ TUI = ("❯", "⏵", "? for shortcuts", "esc to interrupt", "ctrl+o", "bypass pe
 WAKE = re.compile(r"^(\[[^\]]*\] )?(DONE (PASS|FAIL)|DESIGN DONE|DESIGN CANCELLED|CLOSE CASE)")
 OPEN_Q = re.compile(r"^Q(\d+) \| open \| ")
 PARALLEL = 8
+UNSHOWN_AGAIN_MIN = 60
 KEEP_LINES = 25
 NEAR_BOTTOM = 12
 MAX_LINES = 20
@@ -238,6 +242,35 @@ def question_events(repo, name, active, ceo_session):
         active[key] = (sig(text), "-", name, "QUESTION", "%s asked the owner: %s" % (f[0], one_line(text, 140)))
 
 
+def unshown_events(repo, name, active, now_s):
+    """ceo-question-store: an open `ask` row older than ceo_question_unshown_min that a CEO decide never printed."""
+    limit = agent_conf.get("ceo_question_unshown_min")
+    try:
+        rows = agent_ceo.ask_of(name, repo)
+    except Exception:
+        return
+    shown = agent_ceo.shown_ids()
+    seen = load_seen()
+    for q in rows:
+        try:
+            made = time.mktime(time.strptime(q["created"], "%Y-%m-%d %H:%M"))
+        except (ValueError, OverflowError):
+            continue
+        age = (now_s - made) / 60.0
+        if age > limit and q["id"] not in shown:
+            key = "UNSHOWN|%s|%s" % (repo, q["id"])
+            before = str(seen.get(key) or "")
+            head, _sep, fired = before.partition("#")
+            # the signature carries the time it last fired: the same signature = no event; it changes only after 60 min,
+            # so a question that is still not shown comes back at most once per 60 min
+            if head == q["id"] and fired.isdigit() and now_s - int(fired) < UNSHOWN_AGAIN_MIN * 60:
+                signature = before
+            else:
+                signature = "%s#%d" % (q["id"], int(now_s))
+            active[key] = (signature, "-", name, "UNSHOWN",
+                "Q%d open %d min and never shown to the owner (run agent-file.sh decide): %s" % (q["num"], age, one_line(q["title"], 120)))
+
+
 def manager_dead_event(repo, name, active):
     gd = gitdir_of(repo)
     lock = os.path.join(gd, "agent_main.lock") if gd else ""
@@ -304,6 +337,7 @@ def sweep(root, own_handle, silent_min, now_ms, ceo_session=""):
             pane_events(t, repo, repo, tail, status, now_ms, silent_min, active)
     for name, repo in repos:
         question_events(repo, name, active, ceo_session)
+        unshown_events(repo, name, active, now_ms / 1000.0)
         manager_dead_event(repo, name, active)
     return active, unknown
 
