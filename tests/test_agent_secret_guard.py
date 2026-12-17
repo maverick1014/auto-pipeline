@@ -418,13 +418,18 @@ class TestSecretGuard3(unittest.TestCase):
         got = sg.secret_block(cmd, cwd)
         return got, list(sg.LAST_WARNS)
 
+    def clean(self):
+        d = tempfile.mkdtemp(prefix="secret_guard3_clean_")
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
     # 1. a cd that cannot be resolved
-    def test_1_unresolved_cd_before_a_relative_recursive_grep_warns(self):
-        d = self.tree()
-        for cmd in ('cd "$DIR" && grep -r KEY .', "cd $DIR; grep -rn KEY", "cd %s/missing && grep -r KEY ." % d,
-                    "cd - && grep -r KEY .", "cd $(pwd)/x && grep -r KEY src"):
+    def test_1_unresolved_cd_with_a_plain_pattern_warns(self):
+        d, c = self.tree(), self.clean()
+        for cmd in ('cd "$DIR" && grep -r foo .', "cd $DIR; grep -rn foo", "cd %s/missing && grep -r foo ." % d,
+                    "cd - && grep -r foo .", "cd $(pwd)/x && grep -r foo src"):
             with self.subTest(cmd=cmd):
-                got, w = self.warns(cmd, d)
+                got, w = self.warns(cmd, c)
                 self.assertIsNone(got, cmd)
                 self.assertEqual(len(w), 1, w)
                 self.assertIn("cd", w[0])
@@ -432,18 +437,48 @@ class TestSecretGuard3(unittest.TestCase):
                 self.assertNotIn("\n", w[0])
                 self.assertNotIn(FAKE, w[0])
 
-    def test_1_resolved_cd_and_quiet_or_absolute_greps_do_not_warn(self):
+    def test_1_unresolved_cd_with_a_secret_pattern_is_refused(self):
+        c = self.clean()
+        for cmd in ('cd "$X" && grep -rn PASSWORD .', 'cd "$(git rev-parse --show-toplevel)" && grep -rn PASSWORD .',
+                    'cd "$X" && grep -rn -e foo -e api_token .', 'cd "$X" && grep -ri Secret',
+                    'cd "$X" && grep -r DATABASE_URL .', 'cd "$X" && grep -r --exclude=.env KEY .',
+                    'cd "$X" && grep -r --exclude-dir=.secrets KEY .'):
+            with self.subTest(cmd=cmd):
+                got, w = self.warns(cmd, c)
+                self.assertIsNotNone(got, cmd)
+                self.assertNotIn("\n", got)
+                for way in ("-l", "--exclude='.env*'", "--exclude-dir=.secrets", "narrower root"):
+                    self.assertIn(way, got)
+
+    def test_1_both_ways_out_pass(self):
+        c = self.clean()
+        for cmd in ('cd "$X" && grep -rl PASSWORD .', 'cd "$X" && grep -rc PASSWORD .',
+                    'cd "$X" && grep -rLq PASSWORD .',
+                    "cd \"$X\" && grep -rn --exclude='.env*' --exclude-dir=.secrets PASSWORD ."):
+            with self.subTest(cmd=cmd):
+                got, w = self.warns(cmd, c)
+                self.assertEqual((got, w), (None, []), cmd)      # silenced: the excludes are read, no WARN
+
+    def test_1_session_cwd_with_an_env_file_is_checked_as_before(self):
         d = self.tree()
-        got, w = self.warns("cd %s && grep -r KEY ." % d, "/")
+        for cmd in ('cd "$X" && grep -rn foo .', 'cd "$(git rev-parse --show-toplevel)" && grep -rn PASSWORD .'):
+            self.assertIsNotNone(sg.secret_block(cmd, d), cmd)
+        self.assertIsNone(sg.secret_block('cd "$X" && grep -rl foo .', d))
+
+    def test_1_resolved_cd_and_quiet_or_absolute_greps_do_not_warn(self):
+        d, c = self.tree(), self.clean()
+        got, w = self.warns("cd %s && grep -r KEY ." % d, c)
         self.assertIsNotNone(got)                       # resolved: checked against the right folder, refused
-        got, w = self.warns('cd "$DIR" && grep -rl KEY .', d)
+        got, w = self.warns('cd "$DIR" && grep -rl foo .', c)
         self.assertEqual((got, w), (None, []))
-        got, w = self.warns('cd "$DIR" && grep -r KEY %s/src' % d, d)
+        got, w = self.warns('cd "$DIR" && grep -r KEY %s/src' % d, c)
         self.assertEqual((got, w), (None, []))          # an absolute root is still checked
-        got, w = self.warns('cd "$DIR" && grep -r KEY %s' % d, d)
+        got, w = self.warns('cd "$DIR" && grep -r KEY %s' % d, c)
         self.assertIsNotNone(got)
-        got, w = self.warns('cd "$DIR"; cd %s/src && grep -r KEY .' % d, d)
-        self.assertEqual((got, w), (None, []))          # a later resolved cd clears the doubt
+        got, w = self.warns('cd "$DIR"; cd %s/src && grep -r foo .' % d, c)
+        self.assertEqual((got, w), (None, []))          # a later absolute cd clears the doubt
+        got, w = self.warns('cd "$DIR"; cd src; grep -r foo .', c)
+        self.assertEqual(len(w), 1, w)                  # a relative cd keeps the doubt
         got, w = self.warns("cd ~ && ls", d)
         self.assertEqual((got, w), (None, []))
 
@@ -455,18 +490,36 @@ class TestSecretGuard3(unittest.TestCase):
         self.assertIsNotNone(got)
         self.assertEqual(w, [])
 
-    # 2. a remote recursive grep: rule = allowed with a WARN (the remote root is not on this disk)
-    def test_2_remote_recursive_grep_is_allowed_with_a_warn(self):
-        d = self.tree()
-        for cmd in ("ssh host grep -r KEY .", "ssh host 'cd /srv/app && grep -rn KEY .'",
-                    "docker exec web grep -r KEY /app", "kubectl exec pod -- grep -r KEY .",
-                    "docker compose exec web grep -R KEY ."):
+    def test_1_warn_list_is_cleared_for_a_command_that_needs_no_check(self):
+        c = self.clean()
+        self.warns('cd "$X" && grep -r foo .', c)
+        self.assertEqual(self.warns("ls")[1], [])
+
+    # 2. a remote recursive grep: rule = a secret-looking pattern is refused, any other is allowed with a WARN
+    def test_2_remote_recursive_grep_plain_pattern_warns(self):
+        c = self.clean()
+        for cmd in ("ssh host grep -r foo .", "ssh host 'cd /srv/app && grep -rn foo .'",
+                    "docker exec web grep -r foo /app", "kubectl exec pod -- grep -r foo .",
+                    "docker compose exec web grep -R foo ."):
             with self.subTest(cmd=cmd):
-                got, w = self.warns(cmd, d)
-                self.assertIsNone(got, cmd)                  # the local .env in cwd is not the remote root
+                got, w = self.warns(cmd, c)
+                self.assertIsNone(got, cmd)
                 self.assertEqual(len(w), 1, w)
                 self.assertIn("remote", w[0])
                 self.assertIn("not checked", w[0])
+
+    def test_2_remote_recursive_grep_secret_pattern_is_refused_unless_a_way_out(self):
+        c = self.clean()
+        for cmd in ("ssh host 'cd /srv && grep -rn DB_PASSWORD .'", "docker exec web grep -r token /app",
+                    "kubectl exec pod -- grep -R api_key ."):
+            with self.subTest(cmd=cmd):
+                got = sg.secret_block(cmd, c)
+                self.assertIsNotNone(got, cmd)
+                self.assertIn("--exclude='.env*'", got)
+        for cmd in ("ssh host 'cd /srv && grep -rln DB_PASSWORD .'", "ssh host grep -rc PASSWORD .",
+                    "ssh host \"grep -rn --exclude='.env*' --exclude-dir=.secrets PASSWORD .\""):
+            with self.subTest(cmd=cmd):
+                self.assertEqual(self.warns(cmd, c), (None, []), cmd)
 
     def test_2_remote_quiet_grep_no_warn_and_remote_cd_keeps_local_cwd(self):
         d = self.tree()
@@ -496,9 +549,9 @@ class TestSecretGuard3(unittest.TestCase):
         import json as _json
         import unittest.mock as mock
         import agent_guard
-        d = self.tree()
+        d = self.clean()
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1", "cwd": d,
-                   "tool_input": {"command": 'cd "$DIR" && grep -r KEY .'}, "tool_use_id": "toolu_g3"}
+                   "tool_input": {"command": 'cd "$DIR" && grep -r foo .'}, "tool_use_id": "toolu_g3"}
         got = agent_guard.run(_json.dumps(payload))
         self.assertEqual(got[0], "WARN", got)
         self.assertIn("secret guard", got[1])

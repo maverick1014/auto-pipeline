@@ -65,6 +65,7 @@ GIT_PRINT = {"show", "cat-file", "diff", "log", "blame", "annotate", "diff-tree"
              "whatchanged", "difftool"}
 GIT_QUIET = {"--name-only", "--name-status", "--stat", "--numstat", "--shortstat", "--summary", "--quiet", "-q",
              "--check", "-t", "-s", "--batch-check"}          # -e is quiet only for cat-file (git grep -e is a pattern)
+RE_SECRET_PAT = re.compile(r"pass|secret|token|key|database_url|dsn|credential|private", re.I)
 LAST_WARNS = []         # the WARN lines of the last secret_block call (the caller prints them, never silent)
 WAY_OUT = ("a recursive grep prints the .env/.secrets values it finds: add -l (names only), or "
            "--exclude='.env*' --exclude-dir=.secrets, or use a narrower root (src, app)")
@@ -761,7 +762,10 @@ class Check:
             if not (any(c in target for c in "$`") or "__SUB" in target or target == "-"):
                 d = os.path.normpath(os.path.join(self.cwd, os.path.expanduser(target)))
             if d and os.path.isdir(d):
-                self.cwd, self.cwd_note = d, None
+                if self.cwd_note and not (os.path.isabs(target) or target.startswith("~")):
+                    pass                    # a relative cd from an unknown folder stays unknown
+                else:
+                    self.cwd, self.cwd_note = d, None
             else:
                 self.cwd_note = "cd %s" % target[:40].replace("\n", " ")
             return False
@@ -851,11 +855,17 @@ class Check:
             srcs = self.file_words(cmd, args)
             if cmd in GREPS and grep_recursive(args, cmd) and grep_taint(cmd, args):
                 if self.remote:
-                    self.warn("secret guard: remote recursive grep (-r) root not checked (not on this disk): it may "
-                              "print a remote .env or .secrets; use -l or --exclude='.env*' --exclude-dir=.secrets")
+                    if self.root_unknown(args, ex, exd, inc, "a remote recursive grep",
+                                         "remote recursive grep (-r) root not checked (not on this disk)"):
+                        return True
                 elif self.recursive_root(args, ex, exd, inc):
                     self.rec = True
                     return True
+                elif self.cwd_note and any(not os.path.isabs(r) for r in self.grep_roots(args)):
+                    if self.root_unknown(args, ex, exd, inc, "a recursive grep after `%s`" % self.cwd_note,
+                                         "`%s` could not be resolved, so the relative recursive grep root was not "
+                                         "checked" % self.cwd_note):
+                        return True
             if not srcs and not stdin_t and not any(self.word_taint(a) for a in args if a.startswith("__SUB")):
                 return False
             out = reader_taint(cmd, args)
@@ -876,20 +886,37 @@ class Check:
             srcs = [a for a in srcs if not self.is_script_word(cmd, args, a)]
         return srcs
 
-    def recursive_root(self, args, ex, exd, inc):
-        """A recursive grep whose root holds a .env file or a .secrets folder that no --exclude covers."""
+    def grep_roots(self, args):
         pat = pattern_indexes(args)
         pos = positionals(args, "efmABCdD")[1]
         if pat:
             pos = [a for k, a in enumerate(args) if k not in pat and not a.startswith("-")]
         elif pos:
             pos = pos[1:]
-        for r in pos or ["."]:
-            if not os.path.isabs(r) and self.cwd_note:
-                self.warn("secret guard: `%s` could not be resolved, so the recursive grep root `%s` was not checked "
-                          "for .env or .secrets; use -l, --exclude='.env*' --exclude-dir=.secrets, or an absolute root"
-                          % (self.cwd_note, r[:40].replace("\n", " ")))
-                continue
+        return pos or ["."]
+
+    def root_unknown(self, args, ex, exd, inc, what, why):
+        """A recursive grep whose root cannot be checked (unresolved cd, remote): refused when the pattern looks like a
+        secret key name and the excludes do not cover both .env* and .secrets; else a WARN naming the limit."""
+        env_covered = any(fnmatch.fnmatchcase(".env", g) and fnmatch.fnmatchcase(".env.local", g) for g in ex) or \
+            bool(inc and not any(fnmatch.fnmatchcase(".env", g) for g in inc))
+        if env_covered and any(fnmatch.fnmatchcase(".secrets", g) for g in exd):
+            return False
+        pats = [args[k].split("=", 1)[1] if args[k].startswith("--regexp=") else args[k]
+                for k in sorted(pattern_indexes(args)) if k < len(args)]
+        if not pats:
+            pos = positionals(args, "efmABCdD")[1]
+            pats = pos[:1]
+        if any(RE_SECRET_PAT.search(x) for x in pats):
+            self.src, self.rec = what, True
+            return True
+        self.warn("secret guard: %s; it may print a .env or .secrets value; use -l, --exclude='.env*' "
+                  "--exclude-dir=.secrets, or an absolute local root" % why)
+        return False
+
+    def recursive_root(self, args, ex, exd, inc):
+        """A recursive grep whose root holds a .env file or a .secrets folder that no --exclude covers."""
+        for r in self.grep_roots(args):
             top = r if os.path.isabs(r) else os.path.join(self.cwd, r)
             if not os.path.isdir(top):
                 continue
@@ -966,11 +993,11 @@ class Check:
 
 def secret_block(command, cwd=None):
     """A one-line refusal text, or None. An unexpected error is raised: the caller prints the WARN line."""
+    del LAST_WARNS[:]
     flat = re.sub(r"[\"'\\]", "", command).lower()
     if ".env" not in flat and ".secrets" not in flat and not RE_GREP_REC.search(flat):
         return None
     ck = Check()
-    del LAST_WARNS[:]
     if cwd and os.path.isabs(str(cwd)):
         ck.cwd = str(cwd)
     try:
