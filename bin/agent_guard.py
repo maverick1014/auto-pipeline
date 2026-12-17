@@ -1437,7 +1437,7 @@ _SEAM = r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)"
 # a read passes: grep NAME=, [ "$NAME" = 1 ], environ.get(NAME, ""), ) == "1", a commit message naming them.
 RE_FAKE_SEAM = re.compile(
     r"(?:^|[;&|(`{!\n]|\b(?:then|do|else|if|elif|while|until)\b)\s*"
-    r"(?:(?:\S*/)?(?:export|env|declare|typeset|readonly|local|command|sudo|nohup|time|exec|eval|(?:ba|z|da)?sh)\s+"
+    r"(?:(?:[^\s;&|(`{!]*/)?(?:export|env|declare|typeset|readonly|local|command|sudo|nohup|time|exec|eval|(?:ba|z|da)?sh)\s+"
     r"(?:-[uCSP]\s+\S+\s+|-\S+\s+)*|[A-Za-z_]\w*=\S*\s+)*"
     + _SEAM + r"\+?=(?!=)"
     r"|(?:^|[/\s])env\s+(?:-[uCSP]\s+\S+\s+|-\S+\s+|[A-Za-z_]\w*=\S*\s+)*" + _SEAM + r"\+?=(?!=)"
@@ -1448,6 +1448,31 @@ RE_FAKE_SEAM = re.compile(
     r"|[(,]\s*" + _SEAM + r"\s*=(?!=)", re.I)
 
 
+_RE_ASSIGN_END = re.compile(r"(?<!\w)[A-Za-z_]\w*=$")
+
+
+def _collapse_assigned_quotes(text):
+    """Scan the quotes left to right; a quoted string that opens right after an unquoted X= becomes v (FOO="a b" has
+    a space in the value); every other quoted string is kept as it is, so a closed "...X=" never opens one."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c not in "\"'":
+            k = i
+            while k < n and text[k] not in "\"'":
+                k += 1
+            out.append(text[i:k])
+            i = k
+            continue
+        j = text.find(c, i + 1)
+        if j < 0:
+            out.append(text[i:])
+            break
+        out.append("v" if _RE_ASSIGN_END.search(text, max(0, i - 200), i) else text[i:j + 1])
+        i = j + 1
+    return "".join(out)
+
+
 def fake_seam_block(payload):
     """BLOCK line when a Bash command sets AGENT_FAKE_CLAUDE_PID or AGENT_TESTING (the test seam of the CEO identity:
     only the plugin's own test runner sets them, in its process env, never in an agent's command). Quotes and
@@ -1456,12 +1481,12 @@ def fake_seam_block(payload):
         return None
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     text = _dollar_quotes(str(tin.get("command") or "").replace("\\\n", ""))
-    # a quoted value after X= has its spaces: FOO="a b" AGENT_TESTING=1 x
-    text = re.sub(r"(\b[A-Za-z_]\w*=)(?:\"[^\"]*\"|'[^']*')", r"\1v", text)
+    text = _collapse_assigned_quotes(text)
     text = re.sub(r"[\\'\"]", "", text)
     if RE_FAKE_SEAM.search(text):
         return ("AGENT_FAKE_CLAUDE_PID and AGENT_TESTING are the plugin's test seam; an agent never sets them in a "
-                "command (run tests with agent-test-run.sh)")
+                "command (run tests with agent-test-run.sh). A read that only names them is blocked too when it looks like "
+                "an assignment: write the name without = right after it")
     return None
 
 

@@ -200,7 +200,10 @@ class TestGuardBlocksTheSeam(unittest.TestCase):
                     "if AGENT_TESTING=1 x; then y; fi", "while AGENT_TESTING=1 x; do y; done",
                     "until AGENT_TESTING=1 x; do y; done", "if a; then b; elif AGENT_TESTING=1 x; then y; fi",
                     "! AGENT_TESTING=1 x", 'FOO="a b" AGENT_TESTING=1 x', "FOO='a b' BAR=1 AGENT_FAKE_CLAUDE_PID=2 x",
-                    "/bin/bash -c 'AGENT_TESTING=1 x'"):
+                    "/bin/bash -c 'AGENT_TESTING=1 x'",
+                    'grep -rn "PATH=" bin; AGENT_TESTING=1 python3 -m unittest "tests.x"',
+                    'AGENT_FAKE_CLAUDE_PID=1 agent-file.sh ceo answer a 1 "x"',
+                    'echo "a=" "b"; AGENT_TESTING=1 x "y"'):
             with self.subTest(cmd=cmd):
                 self.assertIsNotNone(self.block(cmd))
 
@@ -216,6 +219,27 @@ class TestGuardBlocksTheSeam(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.block(cmd))
         self.assertIsNone(self.block("AGENT_TESTING=1", tool="Read"))
+
+
+class TestGuardKnownLimits(unittest.TestCase):
+    def block(self, cmd):
+        return agent_guard.fake_seam_block({"tool_name": "Bash", "tool_input": {"command": cmd}})
+
+    def test_reads_that_look_like_an_assignment_are_over_blocked_on_purpose(self):
+        # accepted (owner decision): the env-anywhere branch keeps `sh -c '... env X=1'` blocked
+        for cmd in ('grep -n "env AGENT_TESTING=" f', 'git commit -m "env AGENT_TESTING=1"',
+                    'git commit -m "if AGENT_TESTING=1"', 'grep -n "if AGENT_TESTING=" f'):
+            with self.subTest(cmd=cmd):
+                msg = self.block(cmd)
+                self.assertIsNotNone(msg)
+                self.assertIn("without =", msg)
+
+    def test_one_long_token_is_fast(self):
+        import time
+        for cmd in ("a/" * 50000, "x" * 100000 + " AGENT_TESTING:", "(" * 50000, "/usr" * 25000):
+            t = time.time()
+            self.block(cmd)
+            self.assertLess(time.time() - t, 1.0)
 
 
 class TestRelayVerification(Base):
