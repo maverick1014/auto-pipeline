@@ -1260,6 +1260,9 @@ def protected_block(payload):
         if not why and tool == "Bash" and named and re.search(r"\$[A-Za-z_{(]|`|\$\(",
                                                              os.path.expandvars(os.path.expanduser(path))):
             why = "variable write target"
+        if (not why and tool == "Bash" and re.search(r"agent_owner_|agent_task_blocks", path)
+                and re.search(r"[*?\[{]", path)):
+            why = "glob write target"                    # .git/agent_owner_*.json names an owner record by pattern
         if why:
             if why == "pack-dual live marker":
                 return ("board guard: protected %s %s: agents never write the agent_plugin_live_* marker"
