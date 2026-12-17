@@ -120,8 +120,27 @@ class UpdateCase(unittest.TestCase):
             e["ORCA_TERMINAL_HANDLE"] = "term_me"
             self.write(os.path.join(self.stub, "orca"), "#!/usr/bin/env bash\nexit 0\n")
         e.update(env or {})
+        sid = e.get("CLAUDE_CODE_SESSION_ID", "")
+        if "all" in args and sid and sid not in self.no_own_file and not self.has_file(sid):
+            self.session(9500 + len(os.listdir(os.path.join(self.cfg, "sessions"))) if os.path.isdir(os.path.join(self.cfg, "sessions")) else 9500,
+                         sid, child=False)
         return subprocess.run(["bash", os.path.join(self.old, "bin", "agent-update.sh")] + list(args),
                               cwd=self.repo, env=e, capture_output=True, text=True, timeout=60)
+
+    no_own_file = ()
+
+    def has_file(self, sid):
+        d = os.path.join(self.cfg, "sessions")
+        if not os.path.isdir(d):
+            return False
+        for n in os.listdir(d):
+            try:
+                with open(os.path.join(d, n)) as fh:
+                    if json.load(fh).get("sessionId") == sid:
+                        return True
+            except Exception:
+                pass
+        return False
 
     def log(self, name):
         p = os.path.join(self.stub, name)
@@ -240,6 +259,20 @@ class TestUpdateAll(UpdateCase):
         self.assertNotIn("sess-gone", r.stdout)
         self.assertNotIn("sess-orphan", r.stdout)
         self.assertIn("no other live session of this repo is on an old version", r.stdout)
+
+    def test_no_session_file_for_this_session_is_named_and_nothing_left_is_not_said(self):
+        self.no_own_file = ("sess-lone",)
+        self.session(4096, "sess-other")
+        r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-lone"})
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("all: not fully checked: no session file found for this session (sessions dir?)", r.stdout)
+        self.assertNotIn("no other live session", r.stdout)
+
+    def test_no_session_file_at_all_is_named(self):
+        r = self.run_update("all")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no session file found for this session (sessions dir?)", r.stdout)
+        self.assertNotIn("no other live session", r.stdout)
 
     def test_a_ps_that_prints_local_time_still_matches_a_utc_procstart(self):
         self.session(4090, "sess-utc")                       # the stub prints +08 unless ps runs with TZ=UTC

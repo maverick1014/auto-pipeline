@@ -445,7 +445,8 @@ def live_sessions(env=None):
               os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude", "sessions")):
         if os.path.realpath(d) not in [os.path.realpath(x) for x in dirs]:
             dirs.append(d)
-    problems, found, seen, nfiles = [], [], set(), 0
+    problems, found, seen, nfiles, sids = [], [], set(), 0, set()
+    me = env.get("CLAUDE_CODE_SESSION_ID", "")
     for d in dirs:
         try:
             names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
@@ -470,6 +471,7 @@ def live_sessions(env=None):
                 continue
             seen.add(pid)
             nfiles += 1
+            sids.add(sid)
             out, cause = _ps(["-o", "lstart=", "-p", str(pid)], env, gone_ok=True)
             if cause:
                 problems.append("session %s (pid %d): not checked, %s" % (sid, pid, cause))
@@ -478,6 +480,8 @@ def live_sessions(env=None):
             if not real_start or (isinstance(start, str) and _norm(start) != real_start):
                 continue    # the process is gone (an orphan file) or the pid was reused
             found.append({"pid": pid, "sid": sid, "cwd": cwd, "handle": "", "version": ""})
+    if not nfiles or (me and me not in sids):
+        problems.append("no session file found for this session (sessions dir?)")
     if not found:
         if nfiles:
             problems.append("no session file matched a live pid (time compare?)")
