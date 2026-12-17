@@ -39,6 +39,14 @@ ASK = re.compile(r"^\s*!\s+\S"
                  r"|\bplease\s+(?:click|paste|type|tick|sign in)\b"
                  r"|\byou\s+(?:need|have)\s+to\s+(?:click|paste|type|tick|sign in)\b"
                  r"|(?:请你?|你(?:需要|要|得)|您(?:需要|要))\s*(?:点击?|输入|粘贴|勾选|登录)", re.I)
+REC = {"zh": "建议", "en": "recommended"}
+LINE = re.compile(r"^Q(\d+) \| (open|answered|dropped) \| ")
+SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(要你决定|需要你决定|待你决定|to decide)\s*[:：]?\s*$", re.I)
+MD_HEAD = re.compile(r"^\s{0,3}#{1,6}\s")
+ITEM = re.compile(r"^(?:[-*]\s+)?\**Q?(\d+)\s*[.、):：]")
+VIA = re.compile(r"\(asked via CEO:\s*([^)]*)\)", re.I)
+TAIL = 262144
+SEEN_KEEP = 40
 
 
 class Refuse(Exception):
