@@ -397,13 +397,13 @@ repo_conf() {
 # the init-on-upgrade run (--upgrade) both call it: a step added here joins both by itself.
 repo_steps() {
   local rc=0
-  file_empty agent_todo.txt
-  file_empty agent_completed.txt
-  file_empty agent_ideas.txt
-  file_empty agent_worktree.txt
-  dir_secrets
-  file_agents_md
-  file_gitignore
+  file_empty agent_todo.txt || rc=1   # not under set -e here (callers use ||)
+  file_empty agent_completed.txt || rc=1   # not under set -e here (callers use ||)
+  file_empty agent_ideas.txt || rc=1   # not under set -e here (callers use ||)
+  file_empty agent_worktree.txt || rc=1   # not under set -e here (callers use ||)
+  dir_secrets || rc=1   # not under set -e here (callers use ||)
+  file_agents_md || rc=1   # not under set -e here (callers use ||)
+  file_gitignore || rc=1   # not under set -e here (callers use ||)
   repo_conf || rc=1
   # the agent files are git-ignored by the place of agent_repo.conf (data: all five lines; tree, the cloud: none)
   python3 "$(dirname "$0")/agent_share.py" "$ROOT" ignore </dev/null 2>/dev/null || true
