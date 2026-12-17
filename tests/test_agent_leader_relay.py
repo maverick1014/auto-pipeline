@@ -1485,7 +1485,7 @@ class TestSettingAndTexts(unittest.TestCase):
 
     def test_the_count_is_23(self):
         self.assertIn("23 auto-pipeline settings", self.read("bin", "agent_conf.py"))
-        self.assertIn("23 settings", self.read("rules", "setup.md"))
+        self.assertIn("24 settings", self.read("rules", "setup.md"))
 
     def test_the_usage_texts_name_the_option(self):
         head = self.read("bin", "agent-owner-order.sh")

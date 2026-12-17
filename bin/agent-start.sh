@@ -988,6 +988,7 @@ lock_first_field() {
 
 print_ceo_line() {
   case $(ceo_state) in
+    live) echo "CEO WATCH: run now with Bash run_in_background: $PLUGIN_ROOT/bin/agent-ceo-watch.sh (no LLM call; it exits on an event with one line each; handle them, then run it again)";;
     migrate) echo "CEO: this repo still has the old role=ceo fact; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here";;
     gone) echo "CEO: this chat was the CEO and its process is gone; the owner types /auto-pipeline:assign-ceo here to take it up again";;
   esac

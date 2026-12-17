@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""agent_ceo_watch.py - the CEO watch: a plain background loop, no LLM call per check. Python 3.9, standard library.
+
+    agent-ceo-watch.sh [--once]
+
+The CEO runs it with Bash run_in_background; it wakes the CEO only by EXITING on the first new event, with one line
+per event. After handling the event the CEO runs it again. Every sweep (setting ceo_watch_min, default 5, 0 = off):
+one `orca terminal list` plus one `orca terminal read --screen` per pane of the ceo_repos repos (read in parallel,
+all inside this one process), the agent files (agent_state.txt, agent_todo.txt, <git dir>/agent_ask.txt) and the
+manager locks. READ ONLY: it never sends to a pane and never writes into a repo. Its only file is the seen-file
+$HOME/.auto-pipeline/ceo_watch_seen.json.
+
+Events (EVENT <repo> <pane handle> <kind>: <what was seen>)
+    PROMPT      a permission prompt or a question is waiting in a pane
+    QUESTION    the repo's open question store (<git dir>/agent_ask.txt) has an open row not seen before
+    MANAGER     the main manager's lock names a dead pid, or its pane dropped to the shell
+    NO-REPORT   a helper pane dropped to the shell (or exited) and its agent_state.txt has no DONE / report line
+    SILENT      a pane with open work printed nothing for more than ceo_watch_silent_min minutes
+    ORCA        orca terminal list failed
+
+Dedupe: the seen-file holds one entry per event kind and pane (QUESTION: per row), with a signature of what was
+seen; an event fires again only when the signature changes, or after it cleared and came back.
+Exit 0 always. No live CEO, or ceo_watch_min = 0: one line and exit at once. --once: one sweep (tests), no sleep.
+"""
+
+import concurrent.futures
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import agent_conf                    # noqa: E402
+import agent_ceo                     # noqa: E402
+import agent_ceo_registry as reg     # noqa: E402
+
+PROMPT = re.compile(r"Do you want|^\s*[❯>]?\s*1\. Yes|\(y/n\)|\[y/N\]|\[Y/n\]|Esc to cancel|Enter to confirm")
+SHELL_END = re.compile(r"[%$#]\s*$")
+TUI = ("❯", "⏵", "? for shortcuts", "esc to interrupt", "ctrl+o", "bypass permissions", "auto mode")
+WAKE = re.compile(r"^(\[[^\]]*\] )?(DONE (PASS|FAIL)|DESIGN DONE|DESIGN CANCELLED|CLOSE CASE)")
+OPEN_Q = re.compile(r"^Q(\d+) \| open \| ")
+PARALLEL = 8
+KEEP_LINES = 25
+
+
+def seen_path():
+    return os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo_watch_seen.json")
+
+
+def load_seen():
+    try:
+        with open(seen_path(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_seen(data):
+    path = seen_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp%d" % os.getpid()
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, sort_keys=True)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def sig(*parts):
+    return hashlib.md5("\x1f".join(parts).encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def one_line(text, cap=160):
+    return " ".join(str(text).split())[:cap]
+
+
+def lines_of(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read().splitlines()
+    except OSError:
+        return []
+
+
+def orca_json(*args):
+    """The parsed JSON of one orca call, or (None, why)."""
+    try:
+        run = subprocess.run(["orca"] + list(args) + ["--json"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             universal_newlines=True, timeout=30)
+        data = json.loads(run.stdout)
+        if isinstance(data, dict) and data.get("ok") is not False and isinstance(data.get("result"), dict):
+            return data["result"], ""
+        err = data.get("error") if isinstance(data, dict) else None
+        return None, one_line((err or {}).get("message") if isinstance(err, dict) else err or run.stderr or "no result", 120)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return None, one_line(exc.__class__.__name__ + " " + str(exc), 120)
+
+
+def worktrees_of(repo):
+    """The repo's worktree paths (real), the repo first. One git call; a failure leaves the repo alone."""
+    out = [repo]
+    try:
+        run = subprocess.run(["git", "-C", repo, "worktree", "list", "--porcelain"], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return out
+    for line in run.stdout.splitlines() if run.returncode == 0 else []:
+        if line.startswith("worktree "):
+            p = os.path.realpath(line[9:].strip())
+            if p not in out:
+                out.append(p)
+    return out
+
+
+def gitdir_of(repo):
+    dot = os.path.join(repo, ".git")
+    if os.path.isdir(dot):
+        return dot
+    import agent_watchfile as wf
+    return wf.git_common_dir(repo)
+
+
+def tail_of(res):
+    t = ((res or {}).get("terminal") or {})
+    tail = t.get("tail") if isinstance(t.get("tail"), list) else []
+    return [str(x) for x in tail if str(x).strip()][-KEEP_LINES:], t.get("status") or ""
+
+
+def at_shell(tail, status):
+    """The pane's program is gone: exited, or the last line is a shell prompt and no claude screen above it."""
+    if status == "exited":
+        return True
+    if not tail or not SHELL_END.search(tail[-1].rstrip()):
+        return False
+    return not any(m in l for l in tail[-8:] for m in TUI)
+
+
+def prompt_seen(tail):
+    for i in range(len(tail) - 1, -1, -1):
+        if PROMPT.search(tail[i]):
+            ctx = tail[max(0, i - 3):]
+            return one_line(" / ".join(x.strip() for x in ctx if x.strip()), 160), sig(*ctx)
+    return None
+
+
+def helper_open(path):
+    """A helper's worktree has an agent_state.txt with no DONE / report line (no file: nothing to report)."""
+    lines = lines_of(os.path.join(path, "agent_state.txt"))
+    return bool(lines) and not any(WAKE.match(l) for l in lines)
+
+
+def manager_open(repo):
+    return any(l.strip() and not l.lstrip().startswith("#") and " | waiting " not in l
+               for l in lines_of(os.path.join(repo, "agent_todo.txt")))
+
+
+def question_events(repo, name, active):
+    gd = gitdir_of(repo)
+    for line in lines_of(os.path.join(gd, "agent_ask.txt")) if gd else []:
+        if not OPEN_Q.match(line):
+            continue
+        f = line.split(" | ")
+        text = f[3] if len(f) > 3 else ""
+        sets = [x[4:] for x in f[5:] if x.startswith("set ")]
+        key = "QUESTION|%s|%s|%s" % (repo, sets[0] if sets else "", sig(f[0], text))
+        active[key] = (sig(text), "-", name, "QUESTION", "%s asked the owner: %s" % (f[0], one_line(text, 140)))
+
+
+def manager_dead_event(repo, name, active):
+    gd = gitdir_of(repo)
+    lock = os.path.join(gd, "agent_main.lock") if gd else ""
+    if lock and agent_ceo.manager_of(gd) == "dead":
+        word = (lines_of(lock) or [""])[0].split()
+        pid = word[0] if word else "?"
+        active["MANAGER|%s|lock" % repo] = (pid, "-", name, "MANAGER", "main manager is dead (lock pid %s)" % pid)
+
+
+def pane_events(t, repo, main_path, tail, status, now_ms, silent_min, active):
+    handle, title = t.get("handle") or "?", t.get("title") or "?"
+    name = os.path.basename(repo)
+    wt = os.path.realpath(t.get("worktreePath") or "")
+    is_manager = wt == main_path and "Manager" in title
+    hit = prompt_seen(tail)
+    if hit:
+        active["PROMPT|%s|%s" % (repo, handle)] = (hit[1], handle, name, "PROMPT", "%s: %s" % (title, hit[0]))
+    if at_shell(tail, status):
+        shown = one_line(tail[-1] if tail else "exited", 80)
+        if is_manager:
+            active["MANAGER|%s|%s" % (repo, handle)] = (sig(shown), handle, name, "MANAGER",
+                                                       "%s dropped to the shell: %s" % (title, shown))
+        elif wt != main_path and helper_open(wt):
+            active["NO-REPORT|%s|%s" % (repo, handle)] = (sig(shown), handle, name, "NO-REPORT",
+                                                         "%s finished with no report in agent_state.txt: %s" % (title, shown))
+        return
+    last = t.get("lastOutputAt")
+    if isinstance(last, (int, float)) and not hit and (now_ms - last) / 60000.0 > silent_min:
+        work = manager_open(repo) if is_manager else (wt != main_path and helper_open(wt))
+        if work:
+            active["SILENT|%s|%s" % (repo, handle)] = (str(int(last)), handle, name, "SILENT",
+                                                      "%s silent %d min with open work" % (title, (now_ms - last) / 60000))
+
+
+def sweep(root, own_handle, silent_min, now_ms):
+    """{key: (signature, handle, repo name, kind, what)} of what is wrong right now; one orca list, parallel reads."""
+    active = {}
+    repos = [(n, p) for n, p, ok in agent_ceo.repo_paths(root) if ok]
+    listing, why = orca_json("terminal", "list")
+    if listing is None:
+        active["ORCA|list"] = (why, "-", "-", "ORCA", "orca terminal list failed: " + why)
+        return active
+    owner = {}                                   # real worktree path -> (repo path, repo real main path)
+    for _name, repo in repos:
+        for w in worktrees_of(repo):
+            owner.setdefault(w, repo)
+    panes = []
+    for t in listing.get("terminals") or []:
+        if not isinstance(t, dict) or not t.get("handle") or t.get("handle") == own_handle:
+            continue
+        repo = owner.get(os.path.realpath(t.get("worktreePath") or ""))
+        if repo:
+            panes.append((t, repo))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=PARALLEL) as pool:
+        reads = list(pool.map(lambda tr: orca_json("terminal", "read", "--terminal", tr[0]["handle"], "--screen"), panes))
+    for (t, repo), (res, _why) in zip(panes, reads):
+        tail, status = tail_of(res)
+        pane_events(t, repo, repo, tail, status, now_ms, silent_min, active)
+    for name, repo in repos:
+        question_events(repo, name, active)
+        manager_dead_event(repo, name, active)
+    return active
+
+
+def fresh_events(active, seen):
+    """(lines for the events that are new or changed, the new seen dict: only what is active now)."""
+    out, new = [], {}
+    for key in sorted(active):
+        signature, handle, name, kind, what = active[key]
+        new[key] = signature
+        if seen.get(key) != signature:
+            out.append("EVENT %s %s %s: %s" % (name, handle, kind, one_line(what, 200)))
+    return out, new
+
+
+def run_line():
+    return os.path.join(HERE, "agent-ceo-watch.sh")
+
+
+def main(argv):
+    once = "--once" in argv
+    if not reg.live_ceo():
+        print("ceo-watch: no live CEO registered, not watching")
+        return 0
+    own = os.environ.get("ORCA_TERMINAL_HANDLE", "")
+    while True:
+        minutes = agent_conf.get("ceo_watch_min")
+        if not minutes:
+            print("ceo-watch: off (setting ceo_watch_min = 0)")
+            return 0
+        info = reg.live_ceo()
+        if not info:
+            print("ceo-watch: the CEO is gone, stopped")
+            return 0
+        root = info.get("repo") or os.getcwd()
+        active = sweep(root, own, agent_conf.get("ceo_watch_silent_min"), time.time() * 1000)
+        events, new = fresh_events(active, load_seen())
+        save_seen(new)
+        if events:
+            print("\n".join(events))
+            print("NEXT: handle these, then run again with Bash run_in_background: %s" % run_line())
+            return 0
+        if once:
+            print("ceo-watch: no new event")
+            return 0
+        time.sleep(float(minutes) * 60)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

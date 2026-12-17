@@ -202,6 +202,14 @@
       "title": "Approval: Leader transcript folder",
       "description": "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused.",
       "default": ""
+    },
+    "ceo_watch_min": {
+      "type": "number",
+      "title": "CEO: Watch every (min)",
+      "description": "Minutes between the CEO watch sweeps (a plain background script, no LLM call). 0 = off. Whole number, 0 to 240.",
+      "min": 0,
+      "max": 240,
+      "default": 5
     }
   }
 }
