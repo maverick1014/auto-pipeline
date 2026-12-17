@@ -600,7 +600,9 @@ def _statusline(mode, root):
         if target is None:
             raise _SLExit(0)
         root = target
-    cmd = '"%s/bin/agent-statusline.sh"' % root
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import agent_user_settings as aus
+    cmd = aus.launcher_cmd(d)   # the stable launcher: no plugin version in it, so an update never leaves it stale
 
     def done():
         raise _SLExit(0, "" if refresh else "statusline %s: %s\n" % (mode, path))
@@ -623,7 +625,7 @@ def _statusline(mode, root):
         stop("not changed. %s is not valid JSON, left as it is" % path)
     sl = data.get("statusLine")
     has = "statusLine" in data
-    ours = isinstance(sl, dict) and isinstance(sl.get("command"), str) and "/bin/agent-statusline.sh" in sl["command"]
+    ours = isinstance(sl, dict) and isinstance(sl.get("command"), str) and ("/bin/agent-statusline.sh" in sl["command"] or aus.LAUNCHER_NAME in sl["command"])
     if has and not ours:
         stop("not changed. the statusLine in %s is not ours, left as it is" % path)
     if mode == "on":
@@ -633,6 +635,7 @@ def _statusline(mode, root):
         if ours and sl == want:
             done()
         data["statusLine"] = want
+        aus.ensure_launcher(d)
     elif mode == "off":
         if not has:
             done()
@@ -640,6 +643,7 @@ def _statusline(mode, root):
     else:
         if not ours:
             raise _SLExit(0)
+        aus.ensure_launcher(d)
         if n is not None and sl.get("refreshInterval") == n and sl.get("command") == cmd:
             raise _SLExit(0)
         if n is None and sl.get("command") == cmd:
