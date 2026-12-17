@@ -46,7 +46,7 @@ _SECRET_PATS = [
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://***@"),
     (re.compile(r"\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[bpas]|AKIA|AIza)[-_A-Za-z0-9]{12,}"), "***"),
     (re.compile(r"\b[A-Fa-f0-9]{32,}\b"), "***"),
-    (re.compile(r"\b[A-Za-z0-9+/_-]{40,}={0,2}"), "***"),
+    (re.compile(r"(?<![\w/.-])(?=[A-Za-z0-9+]*\d)(?=[A-Za-z0-9+]*[A-Za-z])[A-Za-z0-9+]{40,}={0,2}"), "***"),
 ]
 
 
@@ -151,9 +151,12 @@ def classify(rec, text, tool):
         if pd.get("source") == "user_reject" or pd.get("source") is None:
             return "human rejection"
         return "approval needed (nobody to ask)"
+    rm_text = "built-in Claude Code safety check" in text or "could not be checked" in text
     if kind == "permission-rule" and pd.get("reasonType") == "safetyCheck":
-        return "rm safety check"
-    if "built-in Claude Code safety check" in text or ("could not be checked" in text and "rm" in text):
+        if pd.get("circuitBreaker") == "dangerousRemoval" or rm_text:
+            return "rm safety check"
+        return "built-in safety check"
+    if rm_text and tool in ("Bash", "?"):
         return "rm safety check"
     if "chrome" in tool.lower() and re.search(r"timed out|timeout", text, re.I) and \
             re.search(r"permission|prompt|approv|extension", text, re.I):
@@ -179,13 +182,15 @@ def hint(reason, tool, example_cmd):
         return "needs approval and nobody could answer: add a permissions.allow rule or run in a mode that can decide"
     if reason == "chrome prompt timeout":
         return "Chrome extension prompt not answered in time: allow the site in the extension, or answer the prompt sooner"
+    if reason == "built-in safety check":
+        return "built-in safety check (not a setting): change the call, for example a page URL instead of a local file or browser-internal URL"
     return "check the permission settings for this tool"
 
 
 def _example(name, inp):
     if not isinstance(inp, dict):
         return ""
-    for k in ("command", "file_path", "path", "url", "pattern"):
+    for k in ("command", "file_path", "path", "url", "pattern", "description", "action"):
         if inp.get(k):
             return str(inp[k])
     return ""

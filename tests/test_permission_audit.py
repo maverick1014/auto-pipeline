@@ -164,6 +164,18 @@ class TestAudit(AuditCase):
         self.assertIn("no denied tool calls", out)
 
 
+class TestChromeSafety(AuditCase):
+    def test_browser_url_safety_check_is_not_the_rm_check(self):
+        p = os.path.join(self.tmp, "real-projects", "-w-repoA", "c.jsonl")
+        write(p, [use("n1", "mcp__claude-in-chrome__navigate", url="file:///a.html"),
+                  result("n1", "Can't interact with browser-internal or unparseable URLs.", "permission-rule",
+                         {"decision": "reject", "reasonType": "safetyCheck", "reasonCode": "safetyCheck"})])
+        _, out, _ = self.run_audit()
+        self.assertIn("8 denied tool calls", out)
+        self.assertIn("built-in safety check", out)
+        self.assertEqual(len([l for l in out.splitlines() if "rm safety check" in l]), 1)
+
+
 class TestRedactUnit(unittest.TestCase):
     def test_truncates_and_squeezes(self):
         sys.path.insert(0, BIN)
@@ -171,7 +183,10 @@ class TestRedactUnit(unittest.TestCase):
         s = a.redact("echo   hi\n" + "x " * 100)
         self.assertLessEqual(len(s), 80)
         self.assertTrue(s.endswith("..."))
-        self.assertEqual(a.redact("PASSWORD=abc ls"), "PASSWORD=*** ls")
+        self.assertEqual(a.redact("PASSWORD=abc ls"), "PASSWORD=***  ls".replace("  ", " "))
+        long_path = "/Users/maverick/.claude/plugins/cache/auto-pipeline/0.68.12/bin"
+        self.assertEqual(a.redact(long_path, 200), long_path)
+        self.assertIn("***", a.redact("x aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6kL9"))
 
 
 if __name__ == "__main__":
