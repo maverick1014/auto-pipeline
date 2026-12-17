@@ -25,6 +25,7 @@ S1. Settings
 - Setup: init offers to merge the permission rules into `.claude/settings.json` (`agent-init.sh --add-permissions`); agents never hand-edit JSON. Manager default `opus-5.5:high`; `xhigh` is an install choice
 - Setup: the allow lines for a CEO-ordered publish, merge and production push are printed by `agent-settings.sh allow-block [<dir>]` (init points to it) (rules/ceo.md); never written
 - Setup: init asks all vs selected repos; `agent-init.sh --scope` writes the files; agents never hand-edit JSON
+- Setup: after a plugin update the start re-runs the repo-level init once (`agent-init.sh --upgrade`: merge only, backup first, one line per change, version in `<git dir>/agent_init_version`); user-level settings only after a remembered yes, a new choice is asked once
 
 W17 (settings)
 - A Main or Task manager model below the floor is refused; the default is used (`agent_conf.py`)
