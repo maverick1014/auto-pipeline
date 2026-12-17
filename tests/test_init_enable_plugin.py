@@ -217,7 +217,7 @@ class TestProdDbByKeyName(Case):
             self.assertTrue([l for l in json.load(fh)["autoMode"]["allow"] if "SELECT" in l])
 
     def test_whole_word_matching_only(self):
-        self.put(".env", "PRODUCT_API_URL=x\nREPRODUCE_URL=y\nprod_api_url=z\n")
+        self.put(".env", "PRODUCT_API_URL=x\nREPRODUCE_URL=y\nPRODUCTS_DB=z\n")
         self.assertOk(self.init())
         self.assertEqual(self.conf_real_data(), "none")
         self.put(".env", "DB_PROD_HOST=x\n")
