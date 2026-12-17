@@ -792,6 +792,57 @@ class TestGate(Case):
 
 
 @only_own
+class TestBounceRecord(TestGate):
+    """time-split: one bounce per source and head commit; the builder's own fail is none; a write error is one note."""
+
+    def bsplit(self):
+        f = [x for x in self.fields("t") if x.startswith("bsplit ")]
+        return f[0] if f else None
+
+    def fail(self, block, by="PR reviewer", *extra):
+        return self.ok("check", "t", block, "fail", "--by", by, "--evidence", "red", *extra)
+
+    def test_two_fail_blocks_at_one_head_count_once(self):
+        self.fail("PR REVIEW")
+        self.fail("CORE REVIEW")
+        self.assertEqual(self.bsplit(), "bsplit reviewer=1")
+
+    def test_the_same_block_failing_at_a_new_head_counts_again(self):
+        self.fail("PR REVIEW")
+        self.fail("PR REVIEW", "PR reviewer", "--commit", "base")
+        self.assertEqual(self.bsplit(), "bsplit reviewer=2")
+
+    def test_a_builders_own_fail_counts_nothing(self):
+        self.fail("BUILD", "t Deputy")
+        self.fail("BUILD", "t Task Manager")
+        self.fail("BUILD", "t Worker 1")
+        self.assertIsNone(self.bsplit())
+
+    def test_the_real_gate_refusal_records_one_gate_bounce_per_head(self):
+        self.passes("DIFF SCAN", "RELATED TESTS", "PR REVIEW")
+        self.fail("BUILD", "check deputy")
+        for _ in range(2):
+            r = self.gate()
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: BUILD fail")
+        self.assertEqual(self.bsplit(), "bsplit check=1,gate=1")
+
+    def test_a_refusal_for_a_missing_line_is_no_bounce(self):
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        r = self.gate()
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: PR REVIEW missing")
+        self.assertIsNone(self.bsplit())
+
+    def test_a_write_error_leaves_the_check_and_says_one_line(self):
+        os.makedirs(os.path.join(self.repo.dir, ".git", "agent_todo.lock"))    # the todo lock cannot open
+        r = self.fail("BUILD", "check deputy")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("check: t BUILD fail", r.stdout)
+        notes = [l for l in r.stderr.splitlines() if l.startswith("note: bounce not recorded for t: ")]
+        self.assertEqual(len(notes), 1, r.stderr)
+
+
+@only_own
 class TestGateBaseUnswitched(TestGate):
     """The default base when the main checkout is not switched to the working branch yet (section 33 F1, S6)."""
 

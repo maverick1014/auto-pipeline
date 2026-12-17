@@ -609,7 +609,7 @@ todo_times() {
 }
 # split_facts "<todo line>": d_wsplit (r:m,.. | none | -), d_bsplit (s:n,.. | none | -) and d_bounces (time-split).
 # wait: the " | wsplit" minutes plus the open wait up to now; what is left of d_wait is "other"; no d_wait: "-".
-# bounces: the " | bsplit" counts; a typed total above them leaves "unknown"; the total is the larger of typed and recorded.
+# bounces: the " | bsplit" counts; a typed total above them leaves "unknown"; the typed total is kept as typed, never raised.
 split_facts() {
   local wsp="" bsp="" ok="" om=0 since m res
   split_line "$1"
@@ -633,10 +633,10 @@ split_facts() {
       } else wout = "-"
       m = split(bs, p, ","); for (i = 1; i <= m; i++) { split(p[i], kv, "="); bv[kv[1]] += kv[2] + 0; bsum += kv[2] + 0 }
       if (B ~ /^[0-9]+$/) {
-        if (B + 0 > bsum) bv["unknown"] += B - bsum; else B = bsum + 0
-        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = (r == "" ? "none" : r); tot = B + 0
+        if (B + 0 > bsum) bv["unknown"] += B - bsum
+        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = (r == "" ? "none" : r); tot = B + 0   # the typed total stays as typed (rounds sent back)
       } else if (bsum > 0) {
-        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = r; tot = bsum
+        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = r; tot = "-"
       } else { bout = "-"; tot = "-" }
       print wout; print bout; print tot
     }')

@@ -895,12 +895,33 @@ def bounce_source(by):
     return "check"
 
 
-def record_bounce(root, task, source):
-    """time-split: add 1 to the source in the todo line's " | bsplit" field; False when the task has no todo line."""
+def builders_own(task, by, f):
+    """time-split: a fail line of the builder itself (its Deputy, Task Manager, Worker, or the --builder name) is no bounce."""
+    w, t = by.strip().lower(), task.lower()
+    b = (field_of(f, "builder") or "").strip().lower()
+    return bool(b and w == b) or any(w.startswith(t + x) for x in (" task manager", " deputy", " worker"))
+
+
+def record_bounce(root, task, source, head="", by=None):
+    """time-split: add 1 to the source in the todo line's " | bsplit" field, at most once per source and head commit
+    (" | bheads <source>@<sha>,..."); False when nothing was added (no todo line, a repeat at the head, the builder's own line)."""
     todo = Todo(root)
     f = todo.fields(task)
     if f is None:
         return False
+    if by is not None and builders_own(task, by, f):
+        return False
+    hi = field_index(f, "bheads")
+    seen = f[hi][len("bheads "):].split(",") if hi >= 0 else []
+    key = "%s@%s" % (source, head)
+    if head and key in seen:
+        return False
+    if head:
+        seen.append(key)
+        if hi >= 0:
+            f[hi] = "bheads " + ",".join(seen)
+        else:
+            f.append("bheads " + ",".join(seen))
     at = field_index(f, "bsplit")
     counts = {}
     if at >= 0:
@@ -916,6 +937,14 @@ def record_bounce(root, task, source):
         f.append(text)
     todo.set(task, f)
     return True
+
+
+def try_bounce(root, task, source, head="", by=None):
+    """The hooks (check fail, gate refusal): a write error never changes the result; one stderr line says it."""
+    try:
+        record_bounce(root, task, source, head, by)
+    except Exception as e:
+        sys.stderr.write("note: bounce not recorded for %s: %s\n" % (task, " ".join(str(e).split())))
 
 
 def cmd_todo_bounce(ctx, a):
@@ -994,11 +1023,8 @@ def cmd_check(ctx, a):
         raise Refuse("check: %s" % e)
     finally:
         sys.stdout = saved
-    if verdict == "fail":        # time-split: a fail line is a bounce, by the role it names
-        try:
-            record_bounce(ctx["root"], task, bounce_source(opts["--by"]))
-        except Exception:
-            pass
+    if verdict == "fail":        # time-split: a fail line is a bounce by the role it names, once per source and head
+        try_bounce(ctx["root"], task, bounce_source(opts["--by"]), sha, opts["--by"])
     print("check: %s %s %s (by %s)" % (task, block, verdict, opts["--by"].strip()))
 
 
@@ -1776,15 +1802,17 @@ def announce_gate_diff(task, d, base):
               % (task, base, n, big))
 
 
+GATE_REWORK = []
+
+
 def cmd_gate(ctx, a):
+    del GATE_REWORK[:]
     try:
         _cmd_gate(ctx, a)
     except SystemExit as e:
-        if e.code == 1 and a:        # time-split: GATE REFUSED sends the task back, by the gate
-            try:
-                record_bounce(ctx["root"], a[0], "gate")
-            except Exception:
-                pass
+        if e.code == 1 and a and GATE_REWORK:   # time-split: a refusal for a failed check sends the task back
+            d = a[a.index("--dir") + 1] if "--dir" in a[:-1] else ctx["root"]
+            try_bounce(ctx["root"], a[0], "gate", git_line(d, "rev-parse", "HEAD")[:12])
         raise
 
 
@@ -1971,6 +1999,8 @@ def _cmd_gate(ctx, a):
         print(l)
     if refused:
         print("GATE REFUSED %s: %s" % (task, ", ".join(refused)))
+        if any(r.endswith(" fail") for r in refused):    # time-split: rework = a check line that failed
+            GATE_REWORK.append(1)
         sys.exit(1)
     print("GATE PASS %s" % task)
 

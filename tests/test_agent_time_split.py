@@ -71,14 +71,19 @@ class TestBounceSplit(SplitCase):
         self.assertIn(" | bsplit reviewer=1,gate=1", self.read("agent_todo.txt"))
         self.assertOk(self.af("todo", "done", "x", "--lane", "fast", "--type", "docs", now="2026-11-20 10:40"))
         self.assertIn(" bsplit=reviewer:1,gate:1 by=", self.done_line())
-        self.assertIn(" bounces=2 ", self.done_line())
+        self.assertIn(" bounces=- ", self.done_line())   # the typed total is the owner's; never raised from the lines
         out = self.assertOk(self.af("time"))
         self.assertIn("bounces 2: reviewer 1 (50%), gate 1 (50%)", out)
 
     def test_a_fail_by_the_main_manager_or_a_deputy_goes_to_its_source(self):
         self.assertOk(self.af("check", "x", "BUILD", "fail", "--by", "main manager", "--evidence", "red", now=T0))
-        self.assertOk(self.af("check", "x", "BUILD", "fail", "--by", "x Deputy", "--evidence", "red", now=T0))
+        self.assertOk(self.af("check", "x", "BUILD", "fail", "--by", "check deputy", "--evidence", "red", now=T0))
         self.assertIn(" | bsplit manager=1,check=1", self.read("agent_todo.txt"))
+
+    def test_a_builders_own_fail_is_no_bounce(self):
+        for by in ("x Deputy", "x Task Manager", "x Worker 2"):
+            self.assertOk(self.af("check", "x", "BUILD", "fail", "--by", by, "--evidence", "red", now=T0))
+        self.assertNotIn("bsplit", self.read("agent_todo.txt"))
 
     def test_a_pass_is_no_bounce(self):
         self.assertOk(self.af("check", "x", "BUILD", "pass", "--by", "x Deputy", "--evidence", "ok", now=T0))
