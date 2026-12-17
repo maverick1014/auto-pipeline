@@ -1387,9 +1387,6 @@ class Repo(object):
             self._manifests = out
         return self._manifests
 
-    def pkg_roots(self):
-        return set(self.manifests())
-
     def package_of(self, path):
         d, roots = os.path.dirname(path), self.manifests()
         while d:
