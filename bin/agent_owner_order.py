@@ -10,6 +10,7 @@ folder"; --time is this machine's local minute; only the quote is printed.
 
 import calendar
 import datetime
+import difflib
 import glob
 import json
 import os
@@ -455,19 +456,24 @@ def numbered_start(quote):
 LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９])")
 
 
-ASK_MARK = re.compile(r"[?\uff1f]|\u5efa\u8bae[:\uff1a]|recommendation[:\uff1a]", re.I)
+DECIDE_MARK = "\x06"     # message_layout puts it before an item that stands under a decide heading
+ASK_MARK = re.compile(r"[?\uff1f\x06]|\u5efa\u8bae\s*[:\uff1a]|recommend(?:ed|ation)\s*[:\uff1a]"
+                      r"|[\uff08(][^\uff08()\uff09]*(?:\u5efa\u8bae|recommend(?:ed|ation))[^\uff08()\uff09]*[\uff09)]", re.I)
+DECIDE_HEAD = re.compile(r"\u8981\u4f60\u51b3\u5b9a|\u9700\u8981\u4f60\u51b3\u5b9a|to decide", re.I)
+HEAD_LINE = re.compile(r"^[ \t]*(?:#+[ \t]*(.*)|\*\*([^*]+)\*\*[ \t]*[:\uff1a]?)[ \t]*$")
 ITEM_FULL = re.compile(r"(?:Q(?=[0-9]))?([0-9]+)[.)\uff0e\uff09:\uff1a\u3001](?=\s|$)")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")
 INLINE_CODE = re.compile(r"`[^`]*`")
 
 
 def is_asked(text):
-    """A question: it holds "?" or "\uff1f", or a recommendation marker with its colon ("\u5efa\u8bae:", "Recommendation:")."""
+    """A question (owner-yes-friction): it holds "?" or "\uff1f", or a recommendation marker ("\u5efa\u8bae:" with either
+    colon, "\u5efa\u8bae" inside brackets, "Recommended:" / "Recommendation:" or either inside brackets), or it stands under a decide heading."""
     return bool(ASK_MARK.search(text))
 
 
 HIDE = str.maketrans("?\uff1f:\uff1a", "\x02\x03\x04\x05")
-SHOW = str.maketrans("\x02\x03\x04\x05", "?\uff1f:\uff1a")
+SHOW = str.maketrans({2: "?", 3: "\uff1f", 4: ":", 5: "\uff1a", 6: None})
 
 
 def message_layout(before):
@@ -476,13 +482,18 @@ def message_layout(before):
     hidden in HIDDEN, same length). items: [(N, hidden own text)]: an item "N." starts at a line start (after list or
     bold marks) or after a finished sentence, with . ) \uff0e \uff09 : \uff1a \u3001 then a space or the line end;
     its span runs to the next item or a blank line. owners: per line [(from, to, item index or None)]."""
-    lines, owners, items, cur, fence = [], [], [], None, False
+    lines, owners, items, cur, fence, decide = [], [], [], None, False, False
     for raw in before.splitlines():
         if FENCE.match(raw):
             fence = not fence
             continue
         if fence:
             continue
+        head = HEAD_LINE.match(raw)
+        if head:     # a "#" heading sets the section; a bold line only opens a decide section, never closes one
+            named = bool(DECIDE_HEAD.search(head.group(1) or head.group(2) or ""))
+            if head.group(1) is not None or named:
+                decide = named
         hid = plain(BULLET.sub("", INLINE_CODE.sub(lambda m: m.group().translate(HIDE), raw)))
         if not hid:
             cur = None
@@ -493,7 +504,7 @@ def message_layout(before):
             segs.append((0, starts[0][0] if starts else len(hid), cur))
         for k, (pos, n) in enumerate(starts):
             end = starts[k + 1][0] if k + 1 < len(starts) else len(hid)
-            items.append([int(n), []])
+            items.append([int(n), [], decide])
             cur = len(items) - 1
             segs.append((pos, end, cur))
         for x, y, k in segs:
@@ -501,7 +512,7 @@ def message_layout(before):
                 items[k][1].append(hid[x:y])
         lines.append((hid.translate(SHOW), hid))
         owners.append(segs)
-    return lines, [(n, " ".join(t).strip()) for n, t in items], owners
+    return lines, [(n, (DECIDE_MARK if d else "") + " ".join(t).strip()) for n, t, d in items], owners
 
 
 def question_units(lines, q):
@@ -614,14 +625,24 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
             return "fail", n, "another line of the prompt also starts with %d" % n, None
     if question is AUTO:     # owner-order-multi: exactly one asked item N since the owner's last prompt, in the decide message
         items = message_layout(texts[decide])[1]
-        total = sum(1 for t in texts for it in message_layout(t)[1] if it[0] == n and is_asked(it[1]))
+        every = [normalise(it[1].translate(SHOW)) for t in texts for it in message_layout(t)[1]
+                 if it[0] == n and is_asked(it[1])]
         mine = [k for k, it in enumerate(items) if it[0] == n and is_asked(it[1])]
-        if total == 1 and len(mine) == 1:
+        # the same asked item N repeated word for word in later messages is one question (owner-yes-friction)
+        if len(mine) == 1 and len(set(every)) == 1:
             return "ok", n, None, items[mine[0]][1].translate(SHOW)
         lone = lone_item(texts, decide, n, prompt, snip, quote)
         if lone is not None:
             return "ok", items[lone][0], None, items[lone][1].translate(SHOW)
-        return "fail", n, "item %d not found / ambiguous: give --question" % n, None
+        if every and not mine:
+            why = "item %d is in an older message: give --question" % n
+        elif every:
+            why = "item %d is asked with different words: give --question" % n
+        elif any(it[0] == n for it in items):
+            why = "item %d has no '?' or \u5efa\u8bae marker (no question): give --question" % n
+        else:
+            why = "item %d not found in the newest question message: give --question" % n
+        return "fail", n, why, None
     q = plain(question)
     lines, items, owners = message_layout(texts[decide])
     where = []
@@ -655,13 +676,38 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
         for k in mine:
             if k in asked:
                 return "ok", n, None, items[k][1].translate(SHOW)
-        return "fail", n, 'the "%d." item of the assistant message before it is no question (no "?" or recommendation)' % n, None
+        return "fail", n, "item %d has no '?' or \u5efa\u8bae marker (no question)" % n, None
     lone = lone_item(texts, decide, n, prompt, snip, quote)
     if lone is not None and lone in where:     # decide-reset: "1." answers the one question of the message, whatever its number
         return "ok", items[lone][0], None, items[lone][1].translate(SHOW)
     if where:
         return "fail", n, "the question is item %d, not %d" % (items[where[0]][0], n), None
     return "fail", n, 'the question is not a "%d." line of the assistant message before it' % n, None
+
+
+def closest_item(question, before):
+    """The asked item of the assistant text BEFORE that looks most like QUESTION (a fragment of it, a typo), or None."""
+    q = plain(question or "")
+    items = [it[1].translate(SHOW) for it in message_layout(before)[1] if is_asked(it[1])]
+    best, score = None, 0.0
+    for text in items:
+        cut = plain(text)
+        match = difflib.SequenceMatcher(None, q, cut).find_longest_match(0, len(q), 0, len(cut)).size
+        ratio = max(match / max(1, len(q)), difflib.SequenceMatcher(None, q, cut).ratio())
+        if ratio > score:
+            best, score = text, ratio
+    return best if score >= 0.3 else None
+
+
+def echoes_question(text, quote, question, before):
+    """owner-yes-friction: a short answer that is the end of a prompt whose other words are only a copy of the question
+    (the owner pastes the question line, then types "can proceed"). The copy must be, whole, the unit of BEFORE that
+    the question names; any other word before the answer keeps the prompt "longer" ("ok but wait" never passes)."""
+    if question is None or not text.endswith(quote):
+        return False
+    head = text[:len(text) - len(quote)].strip()
+    got, asked = canonical_match(head, before) if head else None, canonical_match(question, before)
+    return bool(got and asked and got == asked)
 
 
 def numbered_line_answer(prompt, quote, question, before):
@@ -849,14 +895,14 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                 if kind == "owner" and whole:
                     if question is not None and numbered_start(quote):
                         kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
-                    elif snip_text != quote:
+                    elif snip_text != quote and not echoes_question(snip_text, quote, question, before):
                         kind = "longer"
                 if kind == "longer" and cause:
                     hit = hit[:5] + (cause, quote)
                 if kind == "owner" and question is not None:
                     got = None if claim == "unasked" else (claim or canonical_match(question, before))
                     if got is None:
-                        unasked.append(hit)
+                        unasked.append(hit[:5] + (None, None, closest_item(question, before)))
                         continue
                     hit = hit[:5] + got
                 if kind == "ceo":
@@ -889,6 +935,10 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
         homes = ", ".join(shown(h) for h in config_homes())
         return "no transcript for %s on this machine (looked in: %s)" % (repo, homes)
     if unasked:
+        near = unasked[-1][7] if len(unasked[-1]) > 7 else None
+        if near:
+            return ("the question is not in the assistant message before that prompt: "
+                    "--question matches no whole item; the closest is: " + near)
         return "the question is not in the assistant message before that prompt"
     if owner_old:
         newest = max(owner_old, key=lambda h: h[0])
@@ -898,8 +948,9 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
         newest = max(failed, key=lambda o: o[1])
         return '"%s" is numbered line %d of the owner prompt at %s, but %s' % (
             newest[7], newest[6][0], minute_of(newest[1]), newest[6][1])
-    if longer and not others:
-        return "the quote is only part of a longer owner prompt; a short answer must be a whole prompt"
+    if longer:
+        return ("the quote is only part of a longer owner prompt; a short answer must be a whole prompt "
+                "(or follow a copy of its question)")
     if others:
         kinds = [k for k in KIND_ORDER if any(o[0] == k for o in others)]
         newest = max(others, key=lambda o: (o[1], o[2]))
@@ -1148,7 +1199,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
         if kind == "owner" and question is not None:
             got = None if claim == "unasked" else (claim or canonical_match(question, before))
             if got is None:
-                unasked.append(hit)
+                unasked.append(hit[:5] + (None, None, closest_item(question, before)))
                 continue
             hit = hit[:5] + got
         if kind == "owner":
