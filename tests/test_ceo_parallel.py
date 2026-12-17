@@ -201,6 +201,10 @@ class TestGuardBlocksTheSeam(unittest.TestCase):
                     "until AGENT_TESTING=1 x; do y; done", "if a; then b; elif AGENT_TESTING=1 x; then y; fi",
                     "! AGENT_TESTING=1 x", 'FOO="a b" AGENT_TESTING=1 x', "FOO='a b' BAR=1 AGENT_FAKE_CLAUDE_PID=2 x",
                     "/bin/bash -c 'AGENT_TESTING=1 x'",
+                    "HOME=$(mktemp -d) AGENT_TESTING=1 AGENT_FAKE_CLAUDE_PID=1 x",
+                    "case x in *) AGENT_TESTING=1 y;; esac", "2>/dev/null AGENT_TESTING=1 x",
+                    "export FOO AGENT_TESTING=1", "builtin export AGENT_TESTING=1",
+                    'monkeypatch.setenv("AGENT_TESTING","1")', "node -e 'process.env.AGENT_TESTING=\"1\"'",
                     'grep -rn "PATH=" bin; AGENT_TESTING=1 python3 -m unittest "tests.x"',
                     'AGENT_FAKE_CLAUDE_PID=1 agent-file.sh ceo answer a 1 "x"',
                     'echo "a=" "b"; AGENT_TESTING=1 x "y"',
@@ -211,14 +215,10 @@ class TestGuardBlocksTheSeam(unittest.TestCase):
                 self.assertIsNotNone(self.block(cmd))
 
     def test_other_commands_pass(self):
+        # reads the old rule (0.71.0) did not block still pass
         for cmd in ("git grep AGENT_TESTING tests", "agent-test-run.sh --key k -- python3 -m unittest x", "ls",
-                    "echo AGENT_FAKE_NOW=1", 'grep -n "AGENT_TESTING=" bin/',
-                    '[ "$AGENT_TESTING" = 1 ] && echo yes', 'echo "${AGENT_TESTING:-}"',
-                    "python3 -c 'import os; print(os.environ.get(\"AGENT_TESTING\", \"\"))'",
-                    "python3 -c 'import os; print(os.environ[\"AGENT_TESTING\"] == \"1\")'",
-                    "python3 -c 'import os; assert (os.environ.get(\"AGENT_TESTING\")) == \"1\"'",
-                    'git commit -m "guard AGENT_TESTING, AGENT_FAKE_CLAUDE_PID and AGENT_FAKE_NOW=x seams"',
-                    "grep -rn AGENT_FAKE_CLAUDE_PID= bin tests", "env | grep AGENT_TESTING"):
+                    "echo AGENT_FAKE_NOW=1", 'echo "${AGENT_TESTING:-}"', "env | grep AGENT_TESTING", "printenv",
+                    "printenv AGENT_TESTING"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.block(cmd))
         self.assertIsNone(self.block("AGENT_TESTING=1", tool="Read"))
@@ -230,16 +230,23 @@ class TestGuardKnownLimits(unittest.TestCase):
 
     def test_reads_that_look_like_an_assignment_are_over_blocked_on_purpose(self):
         # accepted (owner decision): the env-anywhere branch keeps `sh -c '... env X=1'` blocked
-        for cmd in ('grep -n "env AGENT_TESTING=" f', 'git commit -m "env AGENT_TESTING=1"',
+        for cmd in ('grep -n "AGENT_TESTING=" bin/', '[ "$AGENT_TESTING" = 1 ] && echo yes',
+                    "python3 -c 'import os; print(os.environ.get(\"AGENT_TESTING\", \"\"))'",
+                    "python3 -c 'import os; print(os.environ[\"AGENT_TESTING\"] == \"1\")'",
+                    "python3 -c 'import os; assert (os.environ.get(\"AGENT_TESTING\")) == \"1\"'",
+                    'git commit -m "guard AGENT_TESTING, AGENT_FAKE_CLAUDE_PID and AGENT_FAKE_NOW=x seams"',
+                    "grep -rn AGENT_FAKE_CLAUDE_PID= bin tests",
+                    'grep -n "env AGENT_TESTING=" f', 'git commit -m "env AGENT_TESTING=1"',
                     'git commit -m "if AGENT_TESTING=1"', 'grep -n "if AGENT_TESTING=" f'):
             with self.subTest(cmd=cmd):
                 msg = self.block(cmd)
                 self.assertIsNotNone(msg)
                 self.assertIn("without =", msg)
+                self.assertIn("without = or ,", msg)
 
     def test_one_long_token_is_fast(self):
         import time
-        for cmd in ("'" * 100000, "\"'" * 50000, "do/" * 33000, "if/" * 33000, "a/" * 50000, "x" * 100000 + " AGENT_TESTING:", "(" * 50000, "/usr" * 25000):
+        for cmd in ("a=;" * 50000, "(a=" * 50000, "/env a=b" * 20000, "'" * 100000, "\"'" * 50000, "do/" * 33000, "if/" * 33000, "a/" * 50000, "x" * 100000 + " AGENT_TESTING:", "(" * 50000, "/usr" * 25000):
             t = time.time()
             self.block(cmd)
             self.assertLess(time.time() - t, 1.0)

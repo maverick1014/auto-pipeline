@@ -1429,18 +1429,21 @@ def ceo_command_block(payload):
 
 
 _SEAM = r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)"
-# assignment forms only (quotes and backslashes are already cut):
-#  1 shell: NAME=v in command position (after ; & | ( ` { newline, then/do/else), behind any earlier X=v words and
-#    export/env/declare/command/sudo/eval/sh -c prefixes
-#  2 python: environ[NAME] = v (not ==), setdefault(NAME, putenv(NAME, update(...NAME, a dict literal {NAME: v}, a
-#    keyword NAME=v after ( or ,
-# a read passes: grep NAME=, [ "$NAME" = 1 ], environ.get(NAME, ""), ) == "1", a commit message naming them.
+# Block when EITHER holds: BASE (the rule of 0.71.0, AGENT_(FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,] on the plain text, quotes
+# and backslashes cut) matches, so the blocked set is a superset of the old one; or NEW (this regex) matches the plain
+# or the collapsed text. NEW adds the assignment forms BASE misses: a dict-literal colon, setdefault/putenv/update,
+# environ[NAME] = v with spaces, a quoted X="a b" value before NAME=v, env behind a wrapper, NAME=v after if/while.
+# Accepted over-block, owner decision: BASE also blocks reads that write the name with = or , right after it
+# (grep NAME=, [ "$NAME" = 1 ], environ.get("NAME", ""), a commit message). The block message tells the agent how to
+# phrase a read: the name with no = or , right after it. Reads like ${NAME:-}, env | grep NAME, printenv pass.
+RE_FAKE_BASE = re.compile(r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,]", re.I)
+_VAL = r"[^\s;&|(]*"
 RE_FAKE_SEAM = re.compile(
     r"(?:^|[;&|(`{!\n]|(?<![^\s;&|(`{!])(?:then|do|else|if|elif|while|until)\b)\s*"
     r"(?:(?:[^\s;&|(`{!]*/)?(?:export|env|declare|typeset|readonly|local|command|sudo|nohup|time|exec|eval|(?:ba|z|da)?sh)\s+"
-    r"(?:-[uCSP]\s+\S+\s+|-\S+\s+)*|[A-Za-z_]\w*=\S*\s+)*"
+    r"(?:-[uCSP]\s+" + _VAL + r"\s+|-" + _VAL + r"\s+)*|[A-Za-z_]\w*=" + _VAL + r"\s+)*"
     + _SEAM + r"\+?=(?!=)"
-    r"|(?:^|[/\s])env\s+(?:-[uCSP]\s+\S+\s+|-\S+\s+|[A-Za-z_]\w*=\S*\s+)*" + _SEAM + r"\+?=(?!=)"
+    r"|(?:^|[/\s])env\s+(?:-[uCSP]\s+" + _VAL + r"\s+|-" + _VAL + r"\s+|[A-Za-z_]\w*=" + _VAL + r"\s+)*" + _SEAM + r"\+?=(?!=)"
     r"|\b\w+\s*\[\s*" + _SEAM + r"\s*\]\s*\+?=(?!=)"
     r"|\b(?:setdefault|putenv)\s*\(\s*" + _SEAM +
     r"|\bupdate\s*\([^)]*?\b" + _SEAM +
@@ -1483,14 +1486,14 @@ def fake_seam_block(payload):
         return None
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     text = _dollar_quotes(str(tin.get("command") or "").replace("\\\n", ""))
-    # two texts, block when either matches: (a) quotes cut with no pairing (keeps $(...) and backticks inside double
-    # quotes visible, a lone quote hides nothing); (b) quoted X= values collapsed (FOO="a b" AGENT_TESTING=1 x)
+    # BASE on the plain text (quotes cut, no pairing) or NEW on the plain or the collapsed text (see RE_FAKE_BASE)
     plain = re.sub(r"[\\'\"]", "", text)
     collapsed = re.sub(r"[\\'\"]", "", _collapse_assigned_quotes(text))
-    if RE_FAKE_SEAM.search(plain) or RE_FAKE_SEAM.search(collapsed):
+    if RE_FAKE_BASE.search(plain) or RE_FAKE_SEAM.search(plain) or RE_FAKE_SEAM.search(collapsed):
         return ("AGENT_FAKE_CLAUDE_PID and AGENT_TESTING are the plugin's test seam; an agent never sets them in a "
-                "command (run tests with agent-test-run.sh). A read that only names them is blocked too when it looks like "
-                "an assignment: write the name without = right after it")
+                "command (run tests with agent-test-run.sh). A read that only names them is blocked too when "
+                "= or , follows the name: grep for the name without =, and write the names in a commit message "
+                "without = or , right after them")
     return None
 
 
