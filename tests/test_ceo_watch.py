@@ -470,6 +470,25 @@ class Unshown(WatchCase):
         self.assertIn("Keep the old API?", ev[0])
         self.assertEqual(self.unshown(self.sweep()), [])                  # once
 
+    def test_unshown_comes_back_after_60_min_while_still_not_shown(self):
+        qid = self.row(45)
+        self.assertEqual(len(self.unshown(self.sweep())), 1)
+        seen_path = os.path.join(self.home, ".auto-pipeline", "ceo_watch_seen.json")
+        with open(seen_path) as fh:
+            seen = json.load(fh)
+        key = [k for k in seen if k.startswith("UNSHOWN|")][0]
+        self.assertTrue(seen[key].startswith(qid + "#"), seen)
+        self.assertEqual(self.unshown(self.sweep()), [])                       # inside 60 min: quiet
+        seen[key] = "%s#%d" % (qid, int(time.time()) - 59 * 60)
+        with open(seen_path, "w") as fh:
+            json.dump(seen, fh)
+        self.assertEqual(self.unshown(self.sweep()), [])                       # 59 min: still quiet
+        seen[key] = "%s#%d" % (qid, int(time.time()) - 61 * 60)
+        with open(seen_path, "w") as fh:
+            json.dump(seen, fh)
+        self.assertEqual(len(self.unshown(self.sweep())), 1)                   # 61 min: once more
+        self.assertEqual(self.unshown(self.sweep()), [])
+
     def test_a_young_question_is_not_unshown(self):
         self.row(10)
         self.assertEqual(self.unshown(self.sweep()), [])

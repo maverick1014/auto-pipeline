@@ -337,9 +337,16 @@ def stamp_of(at):
     return re.sub(r"[^0-9]", "", at or "")[:12]
 
 
+def row_stamp(row):
+    """The stamp part of a row's id: its created minute, plus "-k" when its set id carries a counter (two sets started in one
+    minute: set_id() adds -2, -3), so a question re-asked in the same minute still gets a different id."""
+    k = re.fullmatch(r"\d{4}-\d\d-\d\d-\d{4}-(\d+)", row.get("set") or "")
+    return stamp_of(row["at"]) + ("-" + k.group(1) if k else "")
+
+
 def qid(repo, row):
-    """A stable id: repo + question number + created stamp, so a renumbered or re-asked question never collides."""
-    return "%s:%d@%s" % (repo, row["n"], stamp_of(row["at"]))
+    """A stable id: repo + question number + created stamp (+ set counter), so a renumbered or re-asked question never collides."""
+    return "%s:%d@%s" % (repo, row["n"], row_stamp(row))
 
 
 def is_ceo():
@@ -361,7 +368,8 @@ def is_ceo():
 
 def ceo_lines(ceo, lang, own_root):
     """The decide lines of every ceo_repos repo's open owner questions, each tagged [repo] with its id, in the decide
-    shape (bold number, indented options, recommendation last); the ids shown are recorded (ceo_shown.json)."""
+    shape (bold number, indented options, recommendation last). Nothing is recorded as shown here: a question is shown
+    only when a CEO reply carries its `[repo] n.` item (the Stop hook, ceo_hook)."""
     import agent_ceo
     root = main_root(ceo.get("repo")) if ceo.get("repo") else own_root
     out, shown = [], []
@@ -376,8 +384,6 @@ def ceo_lines(ceo, lang, own_root):
         shown.append(q["id"])
     if out:
         out[-1] = out[-1].rstrip(" ")
-    if shown:
-        agent_ceo.mark_shown(shown)
     return out
 
 
@@ -397,9 +403,9 @@ def answer_ceo(path, now, num, stamp, words, ceo_note=True):
                 closed = mm.group(2)
                 continue
             row = parse_rows([line])[0]
-            if stamp and stamp_of(row["at"]) != stamp:
+            if stamp and row_stamp(row) != stamp:
                 raise Refuse("answer: Q%d was asked again or changed (now created %s, your id says %s): list the questions again"
-                             % (num, stamp_of(row["at"]), stamp))
+                             % (num, row_stamp(row), stamp))
             f = line.split(" | ")
             f[1] = "answered"
             f.append("answer (via CEO): " + words)
@@ -571,6 +577,44 @@ def ceo_route(all_rows, reply, via_sid):
     return out
 
 
+CEO_ITEM = re.compile(r"^\s*(?:[-*]\s+)?\**\[([^\]\s]+)\]\s*(\d+)\s*\.")
+
+
+def ceo_hook(ceo, reply, own_store):
+    """The registered CEO's own Stop check: every open repo question (the `[repo] n.` items its decide prints) must stand in the
+    decide section of a reply. Items that do stand are recorded as shown (ceo_shown.json: the owner was shown them); items
+    that do not are flagged. Returns flag texts."""
+    try:
+        import agent_ceo
+        root = main_root(ceo.get("repo"))
+        qs = agent_ceo.ask_questions(root, skip=[root])
+    except Exception:
+        return []
+    if not qs:
+        return []
+    sec = decide_section(reply)
+    if sec is None:
+        lines = reply.split("\n")
+        if any(MD_HEAD.match(l) for l in lines) or len([l for l in lines if l.strip()]) >= 10:
+            return ["open repo question%s %s missing: end the reply with the agent-file.sh decide output (its `[repo] n.` items)"
+                    % ("s" if len(qs) > 1 else "", ", ".join("[%s] %d" % (q["repo"]["name"], q["num"]) for q in qs))]
+        return []
+    have = set()
+    for line in sec[1]:
+        m = CEO_ITEM.match(line)
+        if m:
+            have.add((m.group(1), int(m.group(2))))
+    hit = [q["id"] for q in qs if (q["repo"]["name"], q["num"]) in have]
+    if hit:
+        agent_ceo.mark_shown(hit)
+    miss = [q for q in qs if (q["repo"]["name"], q["num"]) not in have]
+    if not miss:
+        return []
+    return ["open repo question%s %s missing from the decide section (`**[repo] n.**` items of agent-file.sh decide): the owner has not been shown %s"
+            % ("s" if len(miss) > 1 else "", ", ".join("[%s] %d" % (q["repo"]["name"], q["num"]) for q in miss),
+               "them" if len(miss) > 1 else "it")]
+
+
 def section_range(lines, rx):
     """(start, end) line indexes of the last section whose heading matches rx (end = the next heading or the end), or None."""
     start = None
@@ -645,6 +689,8 @@ def hook(path, lang, role, seen_path, payload):
     if not reply:
         return ""
     found = (flags(rows, lang, reply, via_sid) if rows else []) + ceo_route(read_store(path), reply, via_sid)
+    if reg and session and reg.get("session") == session:
+        found += ceo_hook(reg, reply, path)
     do_found = youdo_flags(lang, reply)
     if not found and not do_found:
         return ""

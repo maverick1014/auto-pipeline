@@ -1852,7 +1852,7 @@ ceo_run() {
   case "${1:-}" in board|questions|answer) ;; *) refuse "ceo: usage: ceo board|questions [--json] | answer <repo> <n|id> \"<his words>\"";; esac
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
-  AGENT_CEO_CWD=${PROJECT_CWD:-$PROJECT_ROOT} python3 "$AF_DIR/agent_ceo.py" "$PROJECT_ROOT" "$NOW" "$lang" "$@"
+  python3 "$AF_DIR/agent_ceo.py" "$PROJECT_ROOT" "$NOW" "$lang" "$@"
 }
 # --- board
 # board [--self] [--full] [--watch [<sec>]]: agent_board.py draws it (python3 only); nothing is written

@@ -300,10 +300,10 @@ def questions_text(data):
 
 # ---------------------------------------------------------------- answer
 
-REF = re.compile(r"^(?:([^:@\s]+):)?Q?(\d+)(?:@(\d{1,12}))?$")
+REF = re.compile(r"^(?:([^:@\s]+):)?Q?(\d+)(?:@(\d{1,12}(?:-\d+)?))?$")
 
 
-def verify_words(cwd, root, words, question):
+def verify_words(ceo_repo, words, question):
     """(True, "") when the words are the owner's own, typed in the CEO's session (agent-owner-order.sh verify, the same check as
     a relayed owner order); else (False, one line why). A short answer needs the question it answered (--question)."""
     import contextlib
@@ -311,9 +311,7 @@ def verify_words(cwd, root, words, question):
     import agent_owner_order as oo
     short = oo.width(words) < oo.conf_number("owner_order_min_chars", oo.DEFAULT_MIN_CHARS)
     why = "not found"
-    for repo in dict.fromkeys([cwd, root]):
-        if not repo:
-            continue
+    for repo in [ceo_repo]:     # the registered CEO's own session folder, never the caller's cwd
         args = ["--repo", repo, "--quote", words] + (["--question", question] if short else [])
         buf = io.StringIO()
         try:
@@ -358,10 +356,13 @@ def cmd_answer(root, now, args):
         what = ("already %s" % rows[-1]["state"]) if rows else "not a question of that repo"
         return 1, ["ceo answer refused: %s Q%d is %s, nothing filed (list the questions again)" % (rname, num, what)]
     row = live[-1]
-    if stamp and stamp != agent_decide.stamp_of(row["at"]):
+    if stamp and stamp != agent_decide.row_stamp(row):
         return 1, ["ceo answer refused: %s Q%d was asked again or changed (now %s, your id says %s); nothing filed"
-                   % (rname, num, agent_decide.stamp_of(row["at"]), stamp)]
-    good, why = verify_words(os.environ.get("AGENT_CEO_CWD", "") or root, root, words, row["q"])
+                   % (rname, num, agent_decide.row_stamp(row), stamp)]
+    if not stamp and agent_decide.qid(rname, row) not in shown_ids():
+        return 1, ["ceo answer refused: %s Q%d was never shown to the owner in a CEO reply (a bare number cannot be checked): "
+                   "use its full id %s from agent-file.sh decide; nothing filed" % (rname, num, agent_decide.qid(rname, row))]
+    good, why = verify_words(ceo.get("repo") or root, words, row["q"])
     if not good:
         return 1, ["ceo answer refused: these are not the owner's words (%s); nothing filed" % why[:200]]
     try:
@@ -380,8 +381,10 @@ def cmd_answer(root, now, args):
         out.append("WAKE FAILED: %s (the answer is filed; the manager reads it at its next start)" % one_line(exc))
     state = manager_of(gitdir_of(path))
     if state == "alive":
-        out.append("manager alive: its watch / next turn sees the wake line; optional pointer: SendMessage to \"%s Manager\": "
-                   "\"CEO answered Q%d in your question store (agent_state.txt CEO ANSWER line)\"" % (rname, num))
+        out.append("SEND NOW: SendMessage to \"%s Manager\": CEO answered Q%d (%s): read agent-file.sh questions"
+                   % (rname, num, qid))
+        out.append("(the manager is alive and its watch does not read the main agent_state.txt: this message is what wakes it; "
+                   "the answer itself is filed in its store either way)")
     else:
         out.append("manager closed: the answer waits in the store; its next start prints ANSWERED while you were away: Q%d" % num)
     return 0, out

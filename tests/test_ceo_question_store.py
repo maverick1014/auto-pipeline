@@ -25,6 +25,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from scripthelp import ScriptCase  # noqa: E402
+from test_ceo_subagent import CeoSubagentCase, CEO_SID  # noqa: E402
 
 NOW = "2026-12-17 10:05"
 STAMP = "202612171005"
@@ -95,6 +96,11 @@ class StoreCase(ScriptCase):
         with open(os.path.join(d, "s1.jsonl"), "a") as fh:
             fh.write(json.dumps(rec) + "\n")
 
+    def mark_shown(self, *ids):
+        os.makedirs(os.path.join(self.home, ".auto-pipeline"), exist_ok=True)
+        with open(os.path.join(self.home, ".auto-pipeline", "ceo_shown.json"), "w") as fh:
+            json.dump(dict((i, 1) for i in ids), fh)
+
     def store(self, path):
         with open(os.path.join(path, ".git", "agent_ask.txt")) as fh:
             return fh.read()
@@ -127,8 +133,8 @@ class TestDecideListsEveryRepo(StoreCase):
         i = out.index("**[alpha] 1.** Keep the old API for v1 clients  ")
         self.assertEqual(out[i + 2:i + 4], ["   A. keep it  ", "   B. drop it  "])   # options on indented lines
         self.assertEqual(out[i + 4], "Recommendation: A, because clients still use it  ")   # recommendation last
-        shown = json.load(open(os.path.join(self.home, ".auto-pipeline", "ceo_shown.json")))
-        self.assertEqual(sorted(shown), ["alpha:1@" + STAMP, "beta:1@" + STAMP])
+        # printing is not showing: only a CEO reply that carries the `[repo] n.` items records them (TestShownMeansShown)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".auto-pipeline", "ceo_shown.json")))
 
     def ask_in_ceo(self, text):
         r = self.repo.run("agent-file.sh", "ask", text, "--rec", "A", env=self.env)
@@ -187,9 +193,16 @@ class TestCeoAnswer(StoreCase):
         self.assertIn("manager closed", r.stdout)                              # no lock: the answer waits in the store
         self.assertEqual(self.decide()[1:], ["none"])                          # the question is closed, not listed again
 
-    def test_the_bare_number_works_for_an_open_question(self):
+    def test_the_bare_number_works_only_for_a_question_that_was_shown(self):
         self.owner_said(WORDS)
+        r = self.answer(ref="1")                                  # never carried by a CEO reply: refused
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("never shown to the owner", r.stderr)
+        self.assertIn(self.qid, r.stderr)                          # the refusal names the id to use
+        self.assertNotIn("answered", self.store(self.alpha))
+        self.mark_shown(self.qid)
         self.assertEqual(self.answer(ref="1").returncode, 0)
+
 
     def test_unverified_words_are_refused_and_nothing_is_written(self):
         before = self.store(self.alpha)
@@ -229,6 +242,31 @@ class TestCeoAnswer(StoreCase):
         self.assertEqual(self.state(self.alpha), "")
         self.assertEqual(self.answer(ref="alpha:1@202612171130").returncode, 0)          # the fresh id works
 
+    def test_a_question_asked_again_in_the_same_minute_gets_another_id(self):
+        self.owner_said(WORDS)
+        self.run_in(self.alpha, "answer", "1", "ok go", env={"CLAUDE_PID": "777777"})
+        self.ask_in(self.alpha, "Keep the old API for v1 clients")           # same text, same minute, a new set
+        ids = [q["id"] for q in json.loads(self.ceo("questions", "--json").stdout)["questions"] if q.get("kind") == "ask"]
+        self.assertEqual(len(ids), 1, ids)
+        self.assertNotEqual(ids[0], self.qid)
+        self.assertEqual(ids[0], "alpha:1@%s-2" % STAMP)
+        r = self.answer()                                                     # the old id: refused, nothing filed
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("asked again or changed", r.stderr)
+        self.assertEqual(self.answer(ref=ids[0]).returncode, 0)
+
+    def test_the_alive_manager_gets_a_required_pointer(self):
+        self.owner_said(WORDS)
+        with open(os.path.join(self.alpha, ".git", "agent_main.lock"), "w") as fh:
+            fh.write("%d 2026-12-17 09:00 - -\n" % os.getpid())              # a live pid: the manager is alive
+        r = self.answer()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('SEND NOW: SendMessage to "alpha Manager": CEO answered Q1 (%s): read agent-file.sh questions' % self.qid,
+                      r.stdout)
+        self.assertNotIn("its watch / next turn sees", r.stdout)
+        self.assertNotIn("manager closed", r.stdout)
+        self.assertIn("| answer (via CEO): " + WORDS, self.store(self.alpha))     # filed either way: no dependence on the message
+
     def test_only_the_live_ceo_files_an_answer(self):
         self.owner_said(WORDS)
         self.env = dict(self.env, CLAUDE_PID="777777")
@@ -242,6 +280,41 @@ class TestCeoAnswer(StoreCase):
         r = self.answer(repo="gamma", ref="1")
         self.assertEqual(r.returncode, 1)
         self.assertIn("no repo gamma", r.stderr)
+
+
+class TestShownMeansShown(StoreCase):
+    """A question is shown only when a CEO reply carries its `[repo] n.` item (the CEO Stop hook), not when a command printed it."""
+
+    def setUp(self):
+        super().setUp()
+        self.ask_in(self.alpha, "Keep the old API for v1 clients")
+        self.as_ceo()
+        self.qid = "alpha:1@" + STAMP
+
+    def stop(self, reply):
+        payload = {"session_id": "ceo1", "cwd": self.repo.dir, "last_assistant_message": reply}
+        r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=dict(self.env, CLAUDE_PID="777777"))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def shown(self):
+        try:
+            with open(os.path.join(self.home, ".auto-pipeline", "ceo_shown.json")) as fh:
+                return json.load(fh)
+        except OSError:
+            return {}
+
+    def test_a_reply_without_the_repo_item_is_blocked_and_shows_nothing(self):
+        out = self.stop("## Result\nAll passed.\n")
+        self.assertIn('"decision": "block"', out)
+        self.assertIn("[alpha] 1", out)
+        self.assertEqual(self.shown(), {})
+
+    def test_a_reply_that_carries_the_item_passes_and_marks_it_shown(self):
+        text = "## Result\nAll passed.\n\n" + "\n".join(self.decide())
+        self.assertEqual(self.stop(text), "")
+        self.assertEqual(sorted(self.shown()), [self.qid])
+        self.assertEqual(self.decide()[0], "## To decide")
 
 
 class TestAnswerWaitsForTheNextStart(StoreCase):
@@ -266,6 +339,46 @@ class TestAnswerWaitsForTheNextStart(StoreCase):
         self.assertIn("Q2 Drop the legacy flag -> " + WORDS, lines[0])
         self.assertIn("ceo-seen", self.store(self.alpha))
         self.assertNotIn("ANSWERED while you were away", self.start_alpha())              # told once
+
+
+class TestGuardOnCeoAnswer(CeoSubagentCase):
+    """Only the live CEO chat's main thread may run `agent-file.sh ceo answer`: the guard reads the harness payload's session,
+    never the process env (a repo agent can set CLAUDE_PID or CLAUDE_CODE_SESSION_ID itself)."""
+
+    CMD = '/x/bin/agent-file.sh ceo answer alpha alpha:1@202612171005 "Use the blue option for the login page please"'
+
+    def call(self, session, sub=False, command=None, env=None):
+        payload = {"hook_event_name": "PreToolUse", "session_id": session, "tool_name": "Bash",
+                   "tool_input": {"command": command or self.CMD}, "tool_use_id": "toolu_a1"}
+        if sub:
+            payload.update({"agent_id": "a1", "agent_type": "general-purpose"})
+        extra = {"HOME": self.fakehome}
+        extra.update(env or {})
+        return self.hook(payload, extra_env=extra)
+
+    def test_a_repo_agent_with_a_spoofed_env_is_refused(self):
+        self.register()
+        r = self.call("s-repo-agent", env={"CLAUDE_CODE_SESSION_ID": CEO_SID, "CLAUDE_PID": str(self.ceo.pid)})
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("live registered CEO", r.stderr)
+
+    def test_no_registry_is_refused(self):
+        r = self.call(CEO_SID)
+        self.assertEqual(r.returncode, 2, r.stderr)
+
+    def test_a_subagent_of_the_ceo_session_is_refused(self):
+        self.register()
+        self.assertEqual(self.call(CEO_SID, sub=True).returncode, 2)
+
+    def test_the_ceo_main_thread_is_let_through(self):
+        self.register()
+        r = self.call(CEO_SID)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_other_ceo_commands_are_not_touched(self):
+        self.register()
+        r = self.call("s-repo-agent", command="/x/bin/agent-file.sh ceo questions --json")
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == "__main__":

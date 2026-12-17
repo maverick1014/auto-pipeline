@@ -1404,6 +1404,25 @@ def ceo_subagent_block(payload):
     return None
 
 
+RE_CEO_ANSWER = re.compile(r"agent-file\.sh\b[^|;&\n]*?\bceo\s+answer\b|agent_ceo\.py\b[^|;&\n]*?\banswer\b", re.I)
+
+
+def ceo_answer_block(payload):
+    """BLOCK line when a Bash call runs `agent-file.sh ceo answer` and the harness payload's session is not the live registered
+    CEO's main thread (ceo-question-store: only the CEO files the owner's answer in a repo; the env of the process is not
+    trusted, the payload's session_id is)."""
+    if payload.get("tool_name") != "Bash":
+        return None
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    text = str(tin.get("command") or "").replace("\\\n", "")
+    if not RE_CEO_ANSWER.search(text):
+        return None
+    if live_ceo_session(payload) and not payload.get("agent_id"):
+        return None
+    return ("only the live registered CEO chat (its main thread) runs agent-file.sh ceo answer: it files the owner's "
+            "answer in a repo's question store; a repo agent or a subagent asks the CEO instead")
+
+
 ESC_SPELLINGS = re.compile(r"\\x1[bB]|\\e|\\E|\\u001[bB]|\\033|\\x1b")
 KEY_SPELLINGS = ((re.compile(r"\\x0[dD]|\\r|\\015|\\u000[dD]"), "\r"), (re.compile(r"\\x0[aA]|\\n|\\012|\\u000[aA]"), "\n"))
 
@@ -1525,7 +1544,7 @@ def secret_print_block(command, cwd=None):
 
 def handle(payload):
     if payload.get("hook_event_name") == "PreToolUse":
-        blocked = ceo_command_block(payload) or ceo_subagent_block(payload)
+        blocked = ceo_command_block(payload) or ceo_subagent_block(payload) or ceo_answer_block(payload)
         if blocked:
             return ("BLOCK", blocked)
     ev = payload.get("hook_event_name")
