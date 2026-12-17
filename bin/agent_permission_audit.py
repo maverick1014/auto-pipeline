@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""agent_permission_audit.py: `agent-init.sh --permission-audit [--days N]`.
+
+Read only. Scans the Claude Code transcripts (CLAUDE_CONFIG_DIR/projects, default
+~/.claude/projects, plus the Orca profile dirs <orca>/claude-profiles/*/home/projects)
+for denied tool calls of the last N days (default 21), groups them by reason, tool
+and repo, and prints a table with one fix hint per group. Writes nothing.
+
+Record shapes (found in real transcripts, 2026-12):
+  A user record whose message.content has a tool_result block (is_error true) and the
+  top-level field `toolDenialKind`:
+    automode-blocked    the auto-mode classifier said no; text "...denied by the Claude
+                        Code auto mode classifier. Reason: [Category]." Also top-level
+                        permissionDecision {reasonType: classifier, classifierCategory}.
+    user-rejected       a human rejection; toolUseResult "User rejected tool use" or text
+                        "The user doesn't want to proceed with this tool use".
+    permission-rule     with permissionDecision.reasonType safetyCheck (circuitBreaker
+                        dangerousRemoval) = the built-in rm check: "denied by a built-in
+                        Claude Code safety check" / "could not be checked". Hook and
+                        other permission-rule denials are not audited.
+  The tool call is the earlier assistant record's tool_use block with the same id
+  (name, input.command / file_path).
+  Chrome / extension prompt timeout: an is_error tool_result of a chrome tool whose text
+  says it timed out. No real record was found; this one is a text match.
+
+Env: CLAUDE_CONFIG_DIR, AGENT_AUDIT_NOW (ISO time, for tests), AGENT_AUDIT_ROOTS
+(extra projects dirs, colon separated).
+"""
+import datetime
+import glob
+import json
+import os
+import re
+import sys
+
+DEFAULT_DAYS = 21
+CMD_MAX = 80
+MARKERS = ("toolDenialKind", "built-in Claude Code safety check", "could not be checked",
+           "imed out", "doesn't want to proceed")
+
+_SECRET_PATS = [
+    (re.compile(r"(?i)\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|AUTH|CRED)[A-Za-z0-9_]*)=(\"[^\"]*\"|'[^']*'|\S+)"), r"\1=***"),
+    (re.compile(r"(?i)(authorization:\s*)(bearer|basic)?\s*\S+"), r"\1***"),
+    (re.compile(r"(?i)\bbearer\s+\S+"), "Bearer ***"),
+    (re.compile(r"(?i)(--?(?:password|passwd|token|secret|api-?key|auth)[= ])\S+"), r"\1***"),
+    (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://***@"),
+    (re.compile(r"\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[bpas]|AKIA|AIza)[-_A-Za-z0-9]{12,}"), "***"),
+    (re.compile(r"\b[A-Fa-f0-9]{32,}\b"), "***"),
+    (re.compile(r"\b[A-Za-z0-9+/_-]{40,}={0,2}"), "***"),
+]
+
+
+def redact(text, limit=CMD_MAX):
+    text = " ".join(str(text).split())
+    for pat, rep in _SECRET_PATS:
+        text = pat.sub(rep, text)
+    if len(text) > limit:
+        text = text[: limit - 3] + "..."
+    return text
+
+
+def _now():
+    raw = os.environ.get("AGENT_AUDIT_NOW")
+    if raw:
+        return _parse_ts(raw)
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _parse_ts(s):
+    try:
+        d = datetime.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=datetime.timezone.utc)
+    return d
+
+
+def roots():
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    found = [os.path.join(cfg, "projects")]
+    found.append(os.path.join(os.path.expanduser("~"), ".claude", "projects"))
+    orca = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "orca", "claude-profiles")
+    found += sorted(glob.glob(os.path.join(orca, "*", "home", "projects")))
+    for extra in (os.environ.get("AGENT_AUDIT_ROOTS") or "").split(":"):
+        if extra:
+            found.append(extra)
+    out, seen = [], set()
+    for r in found:
+        if os.path.isdir(r):
+            real = os.path.realpath(r)
+            if real not in seen:
+                seen.add(real)
+                out.append(r)
+    return out
+
+
+def transcript_files(root_list, cutoff_epoch):
+    """Yield each .jsonl once (by realpath), following symlinks, newer than the cutoff."""
+    seen_files, seen_dirs = set(), set()
+    for root in root_list:
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+            real = os.path.realpath(dirpath)
+            if real in seen_dirs:
+                dirnames[:] = []
+                continue
+            seen_dirs.add(real)
+            for name in filenames:
+                if not name.endswith(".jsonl"):
+                    continue
+                path = os.path.realpath(os.path.join(dirpath, name))
+                if path in seen_files:
+                    continue
+                seen_files.add(path)
+                try:
+                    if os.stat(path).st_mtime < cutoff_epoch:
+                        continue
+                except OSError:
+                    continue
+                yield path
+
+
+def _text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in content)
+    return ""
+
+
+def _repo(cwd, fallback):
+    if cwd:
+        cwd = cwd.replace("\\", "/")
+        cwd = cwd.split("/.claude/worktrees/")[0].split("/.orca/")[0]
+        base = os.path.basename(cwd.rstrip("/"))
+        if base:
+            return base
+    return fallback or "?"
+
+
+def classify(rec, text, tool):
+    """Return the reason label of a denial, or None."""
+    kind = rec.get("toolDenialKind")
+    pd = rec.get("permissionDecision")
+    pd = pd if isinstance(pd, dict) else {}
+    if kind == "automode-blocked":
+        m = re.search(r"Reason: \[([^\]]+)\]", text) or re.search(r"Reason: ([^.\n]{1,60})", text)
+        cat = m.group(1).strip() if m else str(pd.get("classifierCategory") or "unspecified").replace("_", " ")
+        return "classifier: " + cat
+    if kind == "user-rejected":
+        if pd.get("source") == "user_reject" or pd.get("source") is None:
+            return "human rejection"
+        return "approval needed (nobody to ask)"
+    if kind == "permission-rule" and pd.get("reasonType") == "safetyCheck":
+        return "rm safety check"
+    if "built-in Claude Code safety check" in text or ("could not be checked" in text and "rm" in text):
+        return "rm safety check"
+    if "chrome" in tool.lower() and re.search(r"timed out|timeout", text, re.I) and \
+            re.search(r"permission|prompt|approv|extension", text, re.I):
+        return "chrome prompt timeout"
+    return None
+
+
+def hint(reason, tool, example_cmd):
+    low = (example_cmd or "").lower()
+    if reason == "rm safety check":
+        if "$" in (example_cmd or ""):
+            return "rm on a variable path: write rm -rf \"${VAR:?}/x\" so an empty VAR fails instead of widening"
+        return "rm target is a system, home or workspace dir or cannot be resolved: use an explicit, narrower path"
+    if "/memory" in low or "memory/" in low or "claude/projects" in low:
+        return "memory dir: apply the Orca symlink rule (link the profile's projects/<repo>/memory to the one shared memory dir)"
+    if reason.startswith("classifier"):
+        if "git push" in low or "push" in low:
+            return "push denied by the classifier: add an autoMode.allow line for it, or fix autoMode.environment (name the repo and remote as trusted)"
+        return "classifier denial: add an autoMode.allow line for this action, or describe the context in autoMode.environment"
+    if reason == "human rejection":
+        return "a human said no: if it was wrong, add a permissions.allow rule; otherwise nothing to fix"
+    if reason.startswith("approval needed"):
+        return "needs approval and nobody could answer: add a permissions.allow rule or run in a mode that can decide"
+    if reason == "chrome prompt timeout":
+        return "Chrome extension prompt not answered in time: allow the site in the extension, or answer the prompt sooner"
+    return "check the permission settings for this tool"
+
+
+def _example(name, inp):
+    if not isinstance(inp, dict):
+        return ""
+    for k in ("command", "file_path", "path", "url", "pattern"):
+        if inp.get(k):
+            return str(inp[k])
+    return ""
+
+
+def scan_file(path, cutoff, now, groups):
+    """Stream one transcript; add its denials to groups."""
+    cands = []
+    try:
+        with open(path, "r", errors="replace") as fh:
+            for line in fh:
+                if any(m in line for m in MARKERS) and '"tool_result"' in line:
+                    cands.append(line)
+    except OSError:
+        return
+    if not cands:
+        return
+    recs = []
+    need = set()
+    for line in cands:
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        msg = rec.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, list):
+            continue
+        for b in content:
+            if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error"):
+                recs.append((rec, b))
+                need.add(b.get("tool_use_id"))
+    if not recs:
+        return
+    uses = {}
+    with open(path, "r", errors="replace") as fh:
+        for line in fh:
+            if '"tool_use"' not in line:
+                continue
+            if not any(i and i in line for i in need):
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            msg = rec.get("message")
+            content = msg.get("content") if isinstance(msg, dict) else None
+            for b in content if isinstance(content, list) else []:
+                if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") in need:
+                    uses[b["id"]] = (b.get("name") or "?", _example(b.get("name"), b.get("input")))
+    fallback = os.path.basename(os.path.dirname(path))
+    for rec, b in recs:
+        ts = _parse_ts(rec.get("timestamp"))
+        if ts is None or ts < cutoff or ts > now + datetime.timedelta(days=1):
+            continue
+        tool, cmd = uses.get(b.get("tool_use_id"), (rec.get("toolName") or "?", ""))
+        text = _text(b.get("content"))
+        reason = classify(rec, text, tool)
+        if reason is None:
+            continue
+        repo = _repo(rec.get("cwd"), fallback)
+        g = groups.setdefault((reason, tool, repo), {"n": 0, "first": ts, "last": ts, "cmd": cmd})
+        g["n"] += 1
+        if ts < g["first"]:
+            g["first"] = ts
+        if ts >= g["last"]:
+            g["last"] = ts
+            if cmd:
+                g["cmd"] = cmd
+
+
+def audit(days=DEFAULT_DAYS, root_list=None):
+    now = _now()
+    cutoff = now - datetime.timedelta(days=days)
+    groups = {}
+    nfiles = 0
+    for path in transcript_files(root_list if root_list is not None else roots(), cutoff.timestamp()):
+        nfiles += 1
+        scan_file(path, cutoff, now, groups)
+    return groups, nfiles
+
+
+def render(groups, days, nfiles):
+    lines = []
+    rows = sorted(groups.items(), key=lambda kv: (-kv[1]["n"], kv[0]))
+    if not rows:
+        lines.append("permission-audit: no denied tool calls in the last %d days (%d transcript files read)." % (days, nfiles))
+        return "\n".join(lines) + "\n"
+    lines.append("permission-audit: %d denied tool calls in %d groups, last %d days (%d transcript files read)."
+                 % (sum(g["n"] for _, g in rows), len(rows), days, nfiles))
+    head = ["#", "count", "reason", "tool", "repo", "first", "last", "example"]
+    table = []
+    for i, ((reason, tool, repo), g) in enumerate(rows, 1):
+        table.append([str(i), str(g["n"]), reason, tool, repo, g["first"].strftime("%Y-%m-%d"),
+                      g["last"].strftime("%Y-%m-%d"), redact(g["cmd"]) or "-"])
+    widths = [max(len(head[c]), *(len(r[c]) for r in table)) for c in range(len(head) - 1)]
+    fmt = lambda r: "  ".join(r[c].ljust(widths[c]) for c in range(len(head) - 1)) + "  " + r[-1]
+    lines.append(fmt(head))
+    lines += [fmt(r) for r in table]
+    lines.append("")
+    lines.append("Fix hints:")
+    for i, ((reason, tool, repo), g) in enumerate(rows, 1):
+        lines.append("  %d. %s" % (i, hint(reason, tool, g["cmd"])))
+    return "\n".join(lines) + "\n"
+
+
+def main(argv):
+    days = DEFAULT_DAYS
+    args = list(argv)
+    while args:
+        a = args.pop(0)
+        if a == "--days" and args:
+            val = args.pop(0)
+        elif a.startswith("--days="):
+            val = a.split("=", 1)[1]
+        elif a in ("-h", "--help"):
+            print(__doc__)
+            return 0
+        else:
+            sys.stderr.write("agent-init.sh --permission-audit: unknown argument %s\n" % a)
+            return 2
+        try:
+            days = int(val)
+            if days < 1:
+                raise ValueError
+        except ValueError:
+            sys.stderr.write("agent-init.sh --permission-audit: --days needs a whole number of 1 or more\n")
+            return 2
+    try:
+        os.nice(10)
+    except (OSError, AttributeError):
+        pass
+    groups, nfiles = audit(days)
+    sys.stdout.write(render(groups, days, nfiles))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

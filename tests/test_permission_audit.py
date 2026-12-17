@@ -1,0 +1,175 @@
+"""Examples for `agent-init.sh --permission-audit [--days N]` (requirements/init-user-settings.md part C).
+
+Fixture transcripts carry each denial shape (classifier, human rejection, rm safety check,
+chrome timeout) plus a non-denial, a symlinked projects dir, an old file and a secret.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
+INIT = os.path.join(BIN, "agent-init.sh")
+NOW = "2026-12-17T12:00:00Z"
+
+
+def use(i, name, **inp):
+    return {"type": "assistant", "timestamp": "2026-12-10T01:00:00Z", "cwd": "/w/repoA",
+            "message": {"content": [{"type": "tool_use", "id": i, "name": name, "input": inp}]}}
+
+
+def result(i, text, kind=None, pd=None, ts="2026-12-10T01:00:01Z", cwd="/w/repoA", err=True):
+    r = {"type": "user", "timestamp": ts, "cwd": cwd,
+         "message": {"content": [{"type": "tool_result", "tool_use_id": i, "content": text, "is_error": err}]}}
+    if kind:
+        r["toolDenialKind"] = kind
+    if pd:
+        r["permissionDecision"] = pd
+    return r
+
+
+CLS = "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [%s]. If you have other tasks"
+RM = "Permission for this command was denied by a built-in Claude Code safety check, not by the user."
+HUMAN = "The user doesn't want to proceed with this tool use. The tool use was rejected"
+
+
+def write(path, recs):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        for r in recs:
+            fh.write(json.dumps(r) + "\n")
+
+
+class AuditCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="permaudit-")
+        self.home = os.path.join(self.tmp, "home")
+        self.cfg = os.path.join(self.tmp, "cfg")
+        os.makedirs(self.home)
+        real = os.path.join(self.tmp, "real-projects")
+        os.makedirs(os.path.join(self.cfg))
+        os.symlink(real, os.path.join(self.cfg, "projects"))     # the symlinked projects dir
+        os.symlink(real, os.path.join(self.tmp, "second-link"))
+        recs = [
+            use("p1", "Bash", command="git push origin main"),
+            result("p1", CLS % "Unauthorized Access", "automode-blocked",
+                   {"decision": "reject", "reasonType": "classifier", "classifierCategory": "unauthorized_access"}),
+            use("p2", "Bash", command="git push origin dev"),
+            result("p2", CLS % "Unauthorized Access", "automode-blocked", {"decision": "reject"}, ts="2026-12-12T01:00:00Z"),
+            use("h1", "Edit", file_path="/w/repoA/x.py"),
+            result("h1", HUMAN, "user-rejected", {"decision": "reject", "source": "user_reject"}),
+            use("r1", "Bash", command='rm -rf "$BUILD/out"'),
+            result("r1", RM, "permission-rule", {"decision": "reject", "reasonType": "safetyCheck", "circuitBreaker": "dangerousRemoval"}),
+            use("c1", "mcp__claude-in-chrome__navigate", url="https://x.test"),
+            result("c1", "The extension permission prompt timed out waiting for the user"),
+            use("ok1", "Bash", command="ls"),
+            result("ok1", "file list", err=False),
+            use("ok2", "Bash", command="cat docs"),
+            result("ok2", "text says: Permission for this action was denied (in a doc)", err=False),
+            use("s1", "Bash", command="curl -H 'Authorization: Bearer abc123SECRETxyz' https://u:pw123@h.test --token=hunter2 API_KEY=sk-live0123456789abcdef run"),
+            result("s1", CLS % "Data Exfiltration", "automode-blocked", {"decision": "reject"}, cwd="/w/repoB/.claude/worktrees/agent-1"),
+            use("m1", "Write", file_path="/Users/x/.claude/projects/-w-repoA/memory/MEMORY.md"),
+            result("m1", CLS % "Destructive or Unwanted Actions", "automode-blocked", {"decision": "reject"}),
+        ]
+        write(os.path.join(real, "-w-repoA", "s1.jsonl"), recs)
+        old = [use("o1", "Bash", command="git push old"),
+               result("o1", CLS % "Unauthorized Access", "automode-blocked", {"decision": "reject"}, ts="2026-10-01T01:00:00Z")]
+        write(os.path.join(real, "-w-repoA", "old.jsonl"), old)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def run_audit(self, *args, extra_roots=""):
+        env = dict(os.environ, HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg, AGENT_AUDIT_NOW=NOW,
+                   AGENT_AUDIT_ROOTS=extra_roots)
+        p = subprocess.run(["bash", INIT, "--permission-audit", *args], capture_output=True, text=True, env=env)
+        return p.returncode, p.stdout, p.stderr
+
+
+class TestAudit(AuditCase):
+    def test_groups_and_counts(self):
+        rc, out, err = self.run_audit()
+        self.assertEqual(rc, 0, err)
+        # 7 denials: 2 push (same group), human, rm, chrome, exfil, memory
+        self.assertIn("7 denied tool calls in 6 groups", out)
+        push = [l for l in out.splitlines() if "classifier: Unauthorized Access" in l][0]
+        self.assertRegex(push, r"\b2\b.*Bash.*repoA.*2026-12-10.*2026-12-12")
+        self.assertIn("human rejection", out)
+        self.assertIn("rm safety check", out)
+        self.assertIn("chrome prompt timeout", out)
+        self.assertNotIn("file list", out)
+        self.assertNotIn("in a doc", out)
+
+    def test_repo_from_worktree_cwd(self):
+        _, out, _ = self.run_audit()
+        line = [l for l in out.splitlines() if "Data Exfiltration" in l][0]
+        self.assertIn("repoB", line)
+        self.assertNotIn("agent-1", line)
+
+    def test_hints(self):
+        _, out, _ = self.run_audit()
+        self.assertIn("${VAR:?}", out)
+        self.assertIn("autoMode.allow", out)
+        self.assertIn("autoMode.environment", out)
+        self.assertIn("Orca symlink rule", out)
+        self.assertIn("a human said no", out)
+        hints = out.split("Fix hints:")[1].strip().splitlines()
+        self.assertEqual(len(hints), 6)
+
+    def test_day_cutoff(self):
+        _, out, _ = self.run_audit()
+        self.assertNotIn("git push old", out)
+        self.assertNotIn("2026-10-01", out)
+        rc, out2, _ = self.run_audit("--days", "400")
+        self.assertIn("2026-10-01", out2)
+        self.assertIn("8 denied tool calls", out2)
+        rc, out3, _ = self.run_audit("--days", "2")
+        self.assertIn("no denied tool calls", out3)
+
+    def test_dedupe_through_symlinks(self):
+        # the same real files reached by cfg/projects, a second link, and again as a root
+        _, out, _ = self.run_audit(extra_roots=os.path.join(self.tmp, "second-link") + ":" + os.path.join(self.cfg, "projects"))
+        self.assertIn("7 denied tool calls", out)
+        self.assertIn("2 transcript files read", out)
+
+    def test_redaction(self):
+        _, out, _ = self.run_audit()
+        for secret in ("abc123SECRETxyz", "hunter2", "pw123", "sk-live0123456789abcdef"):
+            self.assertNotIn(secret, out)
+        self.assertIn("***", out)
+        for line in out.splitlines():
+            self.assertLessEqual(len(line.split("  ")[-1]), 80)
+
+    def test_read_only(self):
+        before = sorted((dp, f) for dp, _, fs in os.walk(self.tmp, followlinks=True) for f in fs)
+        self.run_audit()
+        after = sorted((dp, f) for dp, _, fs in os.walk(self.tmp, followlinks=True) for f in fs)
+        self.assertEqual(before, after)
+
+    def test_bad_days(self):
+        rc, _, err = self.run_audit("--days", "x")
+        self.assertEqual(rc, 2)
+        self.assertIn("--days", err)
+
+    def test_empty_config(self):
+        shutil.rmtree(os.path.join(self.tmp, "real-projects"))
+        rc, out, _ = self.run_audit()
+        self.assertEqual(rc, 0)
+        self.assertIn("no denied tool calls", out)
+
+
+class TestRedactUnit(unittest.TestCase):
+    def test_truncates_and_squeezes(self):
+        sys.path.insert(0, BIN)
+        import agent_permission_audit as a
+        s = a.redact("echo   hi\n" + "x " * 100)
+        self.assertLessEqual(len(s), 80)
+        self.assertTrue(s.endswith("..."))
+        self.assertEqual(a.redact("PASSWORD=abc ls"), "PASSWORD=*** ls")
+
+
+if __name__ == "__main__":
+    unittest.main()
