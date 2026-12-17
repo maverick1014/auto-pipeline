@@ -529,6 +529,8 @@ class TestStatusLinePolish(StatusLineBase):
 
     def test_a_read_only_config_dir_is_one_line_for_init_and_reapply(self):
         self.write({"statusLine": {"type": "command", "command": self.stale()}})
+        with open(os.path.join(self.cfg, "auto-pipeline-user-settings.json"), "w") as fh:
+            fh.write('{"yes": true, "asked": []}\n')
         os.chmod(self.cfg, 0o555)
         self.addCleanup(os.chmod, self.cfg, 0o755)
         if os.access(self.cfg, os.W_OK):
@@ -537,8 +539,11 @@ class TestStatusLinePolish(StatusLineBase):
         self.assertNotIn("Traceback", r.stderr + r.stdout, r.stderr + r.stdout)
         self.assertEqual(r.returncode, 1)
         self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.strip()]), 1, r.stderr)
-        r = self.reapply()
+        r = subprocess.run([sys.executable, os.path.join(BIN, "agent_user_settings.py"), "reapply",
+                            "--config-dir", self.cfg, "--repo", self.project],
+                           capture_output=True, text=True, cwd=self.project)
         self.assertNotIn("Traceback", r.stderr + r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_start_prints_one_notice_line_when_the_refresh_fails(self):
         self.install("0.70.0")
