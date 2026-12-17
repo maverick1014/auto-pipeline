@@ -27,7 +27,10 @@ import time
 MARK_HEAD = "### auto-pipeline init"
 LABELS = ("Source control", "Local repos", "Machines", "Multi-agent setup", "Sensitive remote targets")
 DB_PREFIX = "Owner authorized (auto-pipeline init, production database): "
+OWN_PREFIX = "Owner authorized (auto-pipeline init"   # the marker of every allow line init owns (also DB_PREFIX)
+OWN_DENY_PREFIX = "Owner rule (auto-pipeline init): "   # the marker of every soft_deny line init owns
 VERBS = ("create", "read", "update", "delete")
+DB_WORD = {"read": "SELECT", "create": "INSERT", "update": "UPDATE", "delete": "DELETE"}
 DB_LINES = {
     "read": DB_PREFIX + "read-only SELECT, SHOW and EXPLAIN queries against production databases, including reading the "
             "connection values from the repo's .env or .secrets to run them. Never print the credentials into chat or files.",
@@ -46,8 +49,8 @@ ALLOW_LINES = [
     "check-deputy subagents, and their merge, push, branch delete and cleanup steps.",
 ]
 SOFT_DENY_LINES = [
-    "Any ALTER, DROP or TRUNCATE (DDL) on a production database, without the owner's direct yes in this session",
-    "Any dump or export (mysqldump, pg_dump, COPY ... TO) of a production database, without the owner's direct yes in this session",
+    OWN_DENY_PREFIX + "Any ALTER, DROP or TRUNCATE (DDL) on a production database, without the owner's direct yes in this session",
+    OWN_DENY_PREFIX + "Any dump or export (mysqldump, pg_dump, COPY ... TO) of a production database, without the owner's direct yes in this session",
 ]
 GITHUB_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
@@ -190,12 +193,12 @@ def memory_rules(cfg):
     rules = []
     for base in (real, proj):
         for verb in ("Edit", "Write"):
-            rules.append("%s(%s/*/memory/**)" % (verb, base))
+            rules.append("%s(/%s/*/memory/**)" % (verb, base))   # //abs: an absolute path in a rule
     return [real], rules
 
 
 def current_ticks(allow):
-    return [v for v in VERBS if DB_LINES[v] in allow]
+    return [v for v in VERBS if any(l.startswith(DB_PREFIX) and DB_WORD[v] in l for l in allow)]
 
 
 def add_unique(lst, items, front=None):
@@ -228,13 +231,14 @@ def merge(data, repos, machines, orca_on, cfg, ticks):
     if allow is None:
         allow = ["$defaults"]
     keep = current_ticks(allow) if ticks is None else ticks
-    allow = [l for l in allow if not l.startswith(DB_PREFIX)]
+    allow = [l for l in allow if not l.startswith(OWN_PREFIX)]   # every owned line, whatever its older wording
     add_unique(allow, ALLOW_LINES)
     add_unique(allow, [DB_LINES[v] for v in VERBS if v in keep])
     auto["allow"] = allow
     soft = auto.get("soft_deny")
     if soft is None:
         soft = ["$defaults"]
+    soft = [l for l in soft if not l.startswith(OWN_DENY_PREFIX)]
     add_unique(soft, SOFT_DENY_LINES)
     auto["soft_deny"] = soft
     if orca_on:
@@ -318,7 +322,8 @@ def apply(args):
     ticks_arg = args.get("prod_db")
     print("production DB access: %s (fact used: %s)" % ("yes" if has_db else "no", fact))
     if ticks_arg is not None and not has_db:
-        print("production DB setting ignored: no production DB access in the chosen repos, so no production DB action is allowed.")
+        kept = len(current_ticks(data.get("autoMode", {}).get("allow", []) if isinstance(data.get("autoMode"), dict) and isinstance(data["autoMode"].get("allow"), list) else []))
+        print("production DB setting ignored: no production DB access in this repo: DB lines left as they are (%d)." % kept)
     if mode == "ask":
         ans = ask("Write the user settings in %s (one backup first, merge only, every other key kept)? (yes/no) [no]: " % path, "no").lower()
         mode = "yes" if ans in ("y", "yes") else "no"
@@ -353,6 +358,10 @@ def apply(args):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write(dump(after))
+        fh.flush()
+        os.fsync(fh.fileno())
+    if os.path.exists(path):
+        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
     os.replace(tmp, path)
     print("updated: %s" % path)
     print(diff_text(before, after, path))

@@ -166,6 +166,32 @@ class TestIdempotent(UserSettingsCase):
         self.assertIn("my env line", env)
 
 
+class TestOwnedLines(UserSettingsCase):
+    def test_an_older_wording_is_replaced_not_duplicated(self):
+        self.write({"autoMode": {"allow": ["$defaults", "mine", "Owner authorized (auto-pipeline init): an OLD wording of a pipeline line",
+                                           "Owner authorized (auto-pipeline init, production database): old UPDATE wording"],
+                                 "soft_deny": ["Owner rule (auto-pipeline init): old deny wording", "mine too"]}})
+        self.assertOk(self.init("yes"))
+        data = self.load()["autoMode"]
+        for lst in (data["allow"], data["soft_deny"]):
+            self.assertFalse([l for l in lst if "old" in l.lower() and "wording" in l], lst)
+        self.assertIn("mine", data["allow"])
+        self.assertIn("mine too", data["soft_deny"])
+        self.assertEqual(len([l for l in data["allow"] if l.startswith("Owner authorized (auto-pipeline init)")]), 4)
+        self.assertEqual(len([l for l in data["soft_deny"] if l.startswith("Owner rule (auto-pipeline init)")]), 2)
+
+    def test_the_file_mode_is_kept(self):
+        self.write({})
+        os.chmod(self.path, 0o600)
+        self.assertOk(self.init("yes"))
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+
+    def test_no_access_says_the_db_lines_stay(self):
+        self.write({"autoMode": {"allow": ["Owner authorized (auto-pipeline init, production database): SELECT old"]}})
+        out = self.assertOk(self.init("yes", "--prod-db", "read"))
+        self.assertIn("DB lines left as they are (1)", out)
+
+
 class TestOrca(UserSettingsCase):
     def real_projects(self):
         real = os.path.join(self.repo.base, "real-claude", "projects")
@@ -180,8 +206,9 @@ class TestOrca(UserSettingsCase):
         self.assertIn(real, data["permissions"]["additionalDirectories"])
         allow = data["permissions"]["allow"]
         for verb in ("Edit", "Write"):
-            self.assertIn("%s(%s/*/memory/**)" % (verb, real), allow)
-            self.assertIn("%s(%s/*/memory/**)" % (verb, os.path.join(self.cfg, "projects")), allow)
+            self.assertIn("%s(/%s/*/memory/**)" % (verb, real), allow)
+            self.assertIn("%s(/%s/*/memory/**)" % (verb, os.path.join(self.cfg, "projects")), allow)
+            self.assertTrue(all("%s(//" % verb in a for a in allow if a.startswith(verb + "(") and "memory" in a))
         env = "\n".join(data["autoMode"]["environment"])
         self.assertIn("pc2", env)
 
