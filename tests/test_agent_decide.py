@@ -110,6 +110,16 @@ class TestAskDecide(DecideCase):
         line = self.store()[0]
         self.assertEqual(line.split(" | ")[:5], ["Q1", "open", NOW, QA, "rec ok"])
 
+    def test_open_questions_print_in_ascending_number_order(self):
+        # auto-update-stalled: decide lists by number even when the store file holds them out of order
+        for q in (QA, QB, QC):
+            self.ask(q)
+        path = self.repo.path(".git", "agent_ask.txt")
+        lines = open(path).read().splitlines()
+        open(path, "w").write("\n".join([lines[2], lines[0], lines[1]]) + "\n")
+        out = self.decide()
+        self.assertEqual([l.split(".")[0] for l in out[1:]], ["1", "2", "3"], out)
+
     def test_nothing_open(self):
         self.assertEqual(self.decide(), [HEAD[self.lang], NONE[self.lang]])
 
