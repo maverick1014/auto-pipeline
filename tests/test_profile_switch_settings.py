@@ -128,6 +128,21 @@ class TestProfileSwitch(unittest.TestCase):
         lines = agent_conf.warnings(self.env)
         self.assertEqual(lines, ["SETTINGS: not carried from aaaa1111: set in Configure: leader_transcript_folder"])
 
+    def test_private_names_is_never_carried_and_is_named(self):
+        put(self.old, {"private_names": "fake-name-one"})
+        self.assertEqual(agent_conf.get("private_names", self.env), "")
+        self.assertEqual(agent_conf.source("private_names", self.env), "default")
+        self.assertEqual(agent_conf.warnings(self.env),
+                         ["SETTINGS: not carried from aaaa1111: set in Configure: private_names"])
+        self.assertNotIn("fake-name-one", "".join(agent_conf.warnings(self.env)))
+
+    def test_private_names_is_named_as_dropped_when_this_profile_has_settings(self):
+        put(self.old, {"private_names": "fake-name-one"})
+        put(self.new, {"language": "zh"})
+        lines = agent_conf.warnings(self.env)
+        self.assertEqual(lines, ["SETTINGS: not carried from aaaa1111 (this profile has its own settings): "
+                                 "set in Configure: private_names"])
+
     def test_keys_the_current_profile_lacks_are_named_as_dropped(self):
         put(self.old, {"language": "zh", "test_run_never_remote": "repo-a", "todo_before_agent": False})
         put(self.new, {"language": "ms"})

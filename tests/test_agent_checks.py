@@ -1178,13 +1178,21 @@ class TestG5Commit(Gate):
 
 @only_own
 class TestG6Clock(Gate):
-    def test_the_fake_clock_needs_a_temp_repo(self):
-        other_tmp = tempfile.mkdtemp(prefix="g6tmp_")
-        self.addCleanup(subprocess.run, ["rm", "-rf", other_tmp])
-        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok",
-                env={"AGENT_FAKE_NOW": "2030-01-01 00:00", "TMPDIR": other_tmp})   # the repo is not under it
-        last = [l for l in self.state().splitlines() if l.startswith("CHECK t BUILD")][-1]
-        self.assertNotIn("2030-01-01", last)
+    def test_the_fake_clock_needs_a_repo_under_a_fixed_temp_root(self):
+        # seam-guard-hardening (merge 96c6971): fake_clock_ok trusts fixed temp roots and ignores $TMPDIR.
+        with open(os.path.join(BIN, "agent-file.sh")) as fh:
+            src = fh.read()
+        a = src.index("fake_clock_ok() {")
+        fn = src[a:src.index("\n}\n", a) + 3]
+
+        def ok(root, **env):
+            e = dict(os.environ, AGENT_TESTING="1", AGENT_FAKE_NOW="2030-01-01 00:00", **env)
+            return subprocess.run(["bash", "-c", "ROOT='%s'\n%s\nfake_clock_ok" % (root, fn)], env=e).returncode == 0
+        outside = "/usr"   # outside the fixed temp roots wherever the checkout or HOME is
+        self.assertTrue(ok(self.repo.dir))
+        self.assertTrue(ok(self.repo.dir, TMPDIR=outside))        # TMPDIR does not matter
+        self.assertFalse(ok(outside))
+        self.assertFalse(ok(outside, TMPDIR=outside, TEMP=outside, TMP=outside))   # nor does it open another root
 
     def test_a_line_from_the_future_is_ignored(self):
         self.all_pass_but("PR REVIEW")

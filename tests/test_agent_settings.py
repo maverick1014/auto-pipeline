@@ -1044,6 +1044,7 @@ ORDER = [
     ("ceo_watch_min", "CEO: Watch every (min)", "number", 5),
     # owner 2026-11-26 (leader-relay, TELL 2d1f9c06): empty = an approval relayed by Leader is refused
     ("leader_transcript_folder", "Approval: Leader transcript folder", "string", ""),
+    ("private_names", "Privacy: Private names", "string", ""),   # fullrun-fix-1217c: was the retired agent.conf fact
 ]
 
 

@@ -76,7 +76,7 @@
 # Writes no sharing fact into agent_repo.conf. The five agent_*.txt lines of .gitignore come from
 # agent_share.py ignore (the place decides: data = present, tree = absent).
 # Adds .secrets/, agent_state.txt, agent_monitor.txt, agent_monitor.txt.tmp.*,
-# .auto-pipeline/ and agent.conf (the untracked private_names file) to .gitignore, creating it when missing. Never
+# and .auto-pipeline/ to .gitignore, creating it when missing. Never
 # overwrites a file already there.
 #
 # Asks nothing about the plugin's Configure settings: they live only in
@@ -399,7 +399,7 @@ file_gitignore() {
     : > "$path" || return 1
     status="created"
   fi
-  for pat in ".secrets/" "agent_state.txt" "agent_monitor.txt" "agent_monitor.txt.tmp.*" ".auto-pipeline/" "agent.conf"; do
+  for pat in ".secrets/" "agent_state.txt" "agent_monitor.txt" "agent_monitor.txt.tmp.*" ".auto-pipeline/"; do
     grep -qxF "$pat" "$path" 2>/dev/null || printf '%s\n' "$pat" >> "$path" || return 1
   done
   echo "$status: .gitignore"
