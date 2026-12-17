@@ -5,9 +5,11 @@ cache is a fake one under $CLAUDE_CONFIG_DIR, agent-reload.sh is a stub and `ps`
 `claude plugin` command, the real orca or a real pane.
 """
 
+import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -15,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 CLAUDE_STUB = r"""#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$STUB_DIR/claude.log"
+printf '%s | %s\n' "$*" "$(pwd -P)" >> "$STUB_DIR/claude.log"
 case "$1 $2" in
   "plugin marketplace")
     if [ -f "$STUB_DIR/market_fail" ]; then echo "network down: could not fetch" >&2; exit 1; fi
@@ -24,8 +26,17 @@ case "$1 $2" in
     if [ -f "$STUB_DIR/update_fail" ]; then echo "no such plugin" >&2; exit 1; fi
     if [ -f "$STUB_DIR/new_version" ]; then
       v=$(cat "$STUB_DIR/new_version")
-      mkdir -p "$CLAUDE_CONFIG_DIR/plugins/cache/auto-pipeline/auto-pipeline/$v/bin"
-      : > "$CLAUDE_CONFIG_DIR/plugins/cache/auto-pipeline/auto-pipeline/$v/bin/agent-start.sh"
+      c="$CLAUDE_CONFIG_DIR/plugins/cache/auto-pipeline/auto-pipeline/$v"
+      mkdir -p "$c/bin"; : > "$c/bin/agent-start.sh"
+      python3 - "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" "$v" "$5" "$(pwd -P)" <<'PY'
+import json, os, sys
+f, v, scope, cwd = sys.argv[1:5]
+d = json.load(open(f))
+for e in d["plugins"]["auto-pipeline@auto-pipeline"]:
+    if e["scope"] == scope and (scope == "user" or os.path.realpath(e["projectPath"]) == cwd):
+        e["version"] = v
+json.dump(d, open(f, "w"))
+PY
     fi
     exit 0;;
 esac
@@ -33,13 +44,20 @@ exit 0
 """
 
 RELOAD_STUB = r"""#!/usr/bin/env bash
-printf 'reload %s handle=%s\n' "$*" "${ORCA_TERMINAL_HANDLE:-}" >> "$STUB_DIR/reload.log"
+printf 'reload %s handle=%s sid=%s\n' "$*" "${ORCA_TERMINAL_HANDLE:-}" "${AGENT_RELOAD_SID:-}" >> "$STUB_DIR/reload.log"
 if [ -z "${ORCA_TERMINAL_HANDLE:-}" ]; then echo "RELOAD: not in an Orca pane: type /reload-plugins"; exit 1; fi
 echo "RELOAD: waiting for the next idle point"; exit 0
 """
 
 PS_STUB = r"""#!/usr/bin/env bash
+# BSD ps: -u <uid> together with eww is refused; the CEO registry's own lstart question goes to the real ps
+case "$*" in *lstart=*) exec /bin/ps "$@";; esac
+for a in "$@"; do
+  if [ "$a" = "-u" ]; then echo "ps: illegal option combination: -u with eww" >&2; exit 1; fi
+done
+[ -f "$STUB_DIR/ps_fail" ] && { echo "ps: boom" >&2; exit 1; }
 [ -f "$STUB_DIR/ps.out" ] && cat "$STUB_DIR/ps.out"
+echo "999 /bin/ps eww -x -o pid=,args= CLAUDE_CODE_SESSION_ID=sess-psself ORCA_TERMINAL_HANDLE=term_psself"
 exit 0
 """
 
@@ -51,12 +69,13 @@ class UpdateCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.cfg = os.path.join(self.tmp, "cfg")
         self.stub = os.path.join(self.tmp, "stub")
-        self.repo = os.path.join(self.tmp, "repo")
+        self.repo = os.path.realpath(os.path.join(self.tmp, "repo"))
         os.makedirs(self.stub)
         cache = os.path.join(self.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline")
         self.old = os.path.join(cache, "0.1.0")
         os.makedirs(os.path.join(self.old, "bin"))
-        for name in ("agent-update.sh", "agent-version.sh", "agent-roots.sh"):
+        for name in ("agent-update.sh", "agent-version.sh", "agent-roots.sh", "agent_update.py", "agent_conf.py", "agent_ceo_registry.py",
+                     "agent_owner_order.py"):
             shutil.copy(os.path.join(ROOT, "bin", name), os.path.join(self.old, "bin", name))
         self.write(os.path.join(self.old, "bin", "agent-start.sh"), "")
         self.write(os.path.join(self.old, "bin", "agent-reload.sh"), RELOAD_STUB)
@@ -64,10 +83,16 @@ class UpdateCase(unittest.TestCase):
         self.write(os.path.join(self.stub, "ps"), PS_STUB)
         self.write(os.path.join(self.stub, "new_version"), "0.2.0")
         os.makedirs(self.repo)
+        self.installed([{"scope": "user", "version": "0.1.0"}])
         git = ["git", "-C", self.repo]
         subprocess.run(git + ["init", "-q"], check=True)
         self.write(os.path.join(self.repo, "agent_todo.txt"), "")
         self.gitdir = os.path.join(self.repo, ".git")
+
+    def installed(self, entries):
+        os.makedirs(os.path.join(self.cfg, "plugins"), exist_ok=True)
+        with open(os.path.join(self.cfg, "plugins", "installed_plugins.json"), "w") as fh:
+            json.dump({"version": 2, "plugins": {"auto-pipeline@auto-pipeline": entries}}, fh)
 
     def write(self, path, text):
         with open(path, "w") as fh:
@@ -91,7 +116,10 @@ class UpdateCase(unittest.TestCase):
 
     def log(self, name):
         p = os.path.join(self.stub, name)
-        return open(p).read() if os.path.exists(p) else ""
+        if not os.path.exists(p):
+            return ""
+        with open(p) as fh:
+            return fh.read()
 
 
 class TestUpdate(UpdateCase):
@@ -101,7 +129,8 @@ class TestUpdate(UpdateCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("auto-pipeline 0.1.0 -> 0.2.0", r.stdout)
         self.assertEqual(self.log("claude.log").splitlines(),
-                         ["plugin marketplace update auto-pipeline", "plugin update auto-pipeline@auto-pipeline"])
+                         ["plugin marketplace update auto-pipeline | " + os.path.realpath(self.repo),
+                          "plugin update auto-pipeline@auto-pipeline --scope user | " + os.path.realpath(self.repo)])
         self.assertIn("reload self handle=term_me", self.log("reload.log"))
         self.assertIn("init-on-upgrade", r.stdout)
 
@@ -118,14 +147,14 @@ class TestUpdate(UpdateCase):
         r = self.run_update(orca=True)
         self.assertEqual(r.returncode, 1)
         self.assertIn("marketplace update failed: network down: could not fetch", r.stdout)
-        self.assertNotIn("plugin update auto-pipeline@", self.log("claude.log"))
+        self.assertNotIn("plugin update", self.log("claude.log"))
         self.assertNotIn("->", r.stdout)
 
     def test_a_failing_plugin_update_prints_its_cause(self):
         self.write(os.path.join(self.stub, "update_fail"), "x")
         r = self.run_update(orca=True)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("plugin update failed: no such plugin", r.stdout)
+        self.assertIn("plugin update failed: scope user: failed: no such plugin", r.stdout)
 
     def test_outside_orca_prints_the_reload_step(self):
         r = self.run_update()
@@ -146,39 +175,97 @@ class TestUpdate(UpdateCase):
 
 class TestUpdateAll(UpdateCase):
 
-    def stale(self, sid, reload_text=None):
-        self.write(os.path.join(self.gitdir, "agent_stale_%s" % sid), "0.1.5\n")
-        if reload_text is not None:
-            self.write(os.path.join(self.gitdir, "agent_stale_%s.reload" % sid), reload_text)
+    def ps_row(self, sid, handle="", cwd=None, version="0.1.0"):
+        row = "%d claude CLAUDE_CODE_SESSION_ID=%s PWD=%s" % (4000 + len(sid), sid, cwd or self.repo)
+        if handle:
+            row += " ORCA_TERMINAL_HANDLE=" + handle
+        if version:
+            row += " CLAUDE_PLUGIN_ROOT=%s/plugins/cache/auto-pipeline/auto-pipeline/%s" % (self.cfg, version)
+        return row
 
-    def test_all_lists_a_stale_session_outside_orca(self):
-        self.stale("sess-aaa")
+    def ps(self, *rows):
+        self.write(os.path.join(self.stub, "ps.out"), "\n".join(rows) + "\n")
+
+    def be_ceo(self, sid):
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import agent_ceo_registry as reg
+        os.makedirs(os.path.join(self.tmp, ".auto-pipeline"), exist_ok=True)
+        with open(os.path.join(self.tmp, ".auto-pipeline", "ceo.json"), "w") as fh:
+            json.dump({"repo": "x", "session": sid, "pid": os.getpid(), "pid_start": reg.lstart(os.getpid())}, fh)
+
+    def test_all_lists_a_live_old_session_outside_orca(self):
+        self.ps(self.ps_row("sess-aaa"))
         r = self.run_update("all")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("session sess-aaa", r.stdout)
-        self.assertIn("type /reload-plugins", r.stdout)
+        self.assertIn("session sess-aaa (running 0.1.0): no Orca pane found for it: in that session type /reload-plugins", r.stdout)
 
-    def test_all_reloads_an_orca_session_through_the_reload_script(self):
-        self.stale("sess-bbb")
-        self.write(os.path.join(self.stub, "ps.out"),
-                   "claude CLAUDE_CODE_SESSION_ID=sess-bbb ORCA_TERMINAL_HANDLE=term_other HOME=/x\n")
+    def test_all_reloads_an_orca_session_with_its_own_handle_and_sid(self):
+        self.ps(self.ps_row("sess-bbb", "term_other"))
+        r = self.run_update("all", orca=True, env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("session sess-bbb (running 0.1.0), Orca term_other: reload queued", r.stdout)
+        self.assertIn("handle=term_other sid=sess-bbb", self.log("reload.log"))
+
+    def test_the_ps_call_is_accepted_by_bsd_ps_and_its_own_rows_are_skipped(self):
+        self.ps(self.ps_row("sess-bbb"))
+        r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
+        self.assertNotIn("psself", r.stdout)
+        self.assertNotIn("ps failed", r.stdout)
+        self.assertIn("sess-bbb", r.stdout)
+
+    def test_a_failing_ps_prints_its_cause_and_never_says_nothing_left(self):
+        self.write(os.path.join(self.stub, "ps_fail"), "x")
+        r = self.run_update("all")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("all failed: ps failed: ps: boom", r.stdout)
+        self.assertNotIn("no other live session", r.stdout)
+
+    def test_all_skips_a_live_session_on_the_new_version_and_a_dead_mark(self):
+        self.write(os.path.join(self.gitdir, "agent_stale_sess-dead"), "0.1.5\n")
+        self.ps(self.ps_row("sess-new", version="0.2.0"))
+        r = self.run_update("all")
+        self.assertNotIn("sess-new", r.stdout)
+        self.assertNotIn("sess-dead", r.stdout)
+        self.assertIn("no other live session of this repo is on an old version", r.stdout)
+
+    def test_all_skips_the_own_handle(self):
+        self.ps(self.ps_row("sess-twin", "term_me"))
         r = self.run_update("all", orca=True)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("session sess-bbb (Orca term_other): reload queued", r.stdout)
-        self.assertIn("handle=term_other", self.log("reload.log"))
+        self.assertNotIn("sess-twin", r.stdout)
 
-    def test_all_skips_a_session_whose_reload_was_sent(self):
-        self.stale("sess-ccc", "0.2.0\n")
-        r = self.run_update("all")
-        self.assertNotIn("sess-ccc", r.stdout)
-        self.assertIn("no other live session", r.stdout)
+    def test_a_manager_sees_only_its_repo_and_the_ceo_sees_the_machine(self):
+        self.ps(self.ps_row("sess-in"), self.ps_row("sess-out", cwd=os.path.join(self.tmp, "elsewhere")))
+        r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
+        self.assertIn("sess-in", r.stdout)
+        self.assertNotIn("sess-out", r.stdout)
+        self.be_ceo("sess-me")
+        r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
+        self.assertIn("sess-in", r.stdout)
+        self.assertIn("sess-out", r.stdout)
 
-    def test_all_is_refused_for_a_spawned_agent(self):
-        self.stale("sess-ddd")
-        r = self.run_update("all", env={"AGENT_ROLE": "spawned"})
+    def test_the_ceo_updates_every_scope_a_manager_only_its_own(self):
+        other = os.path.join(self.tmp, "other-repo")
+        os.makedirs(other)
+        self.installed([{"scope": "user", "version": "0.1.0"},
+                        {"scope": "project", "version": "0.1.0", "projectPath": self.repo},
+                        {"scope": "project", "version": "0.1.0", "projectPath": os.path.realpath(other)}])
+        r = self.run_update()
+        self.assertIn("scope user: 0.1.0 -> 0.2.0", r.stdout)
+        self.assertIn("scope project %s: 0.1.0 -> 0.2.0" % self.repo, r.stdout)
+        self.assertNotIn("other-repo", r.stdout)
+        self.installed([{"scope": "user", "version": "0.1.0"},
+                        {"scope": "project", "version": "0.1.0", "projectPath": os.path.realpath(other)}])
+        self.be_ceo("sess-me")
+        r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
+        self.assertIn("scope project %s: 0.1.0 -> 0.2.0" % os.path.realpath(other), r.stdout)
+
+    def test_a_role_refusal_comes_before_any_update_or_reload(self):
+        self.ps(self.ps_row("sess-ddd", "term_x"))
+        r = self.run_update("all", orca=True, env={"AGENT_ROLE": "spawned"})
         self.assertEqual(r.returncode, 1)
         self.assertIn("only the CEO or a main manager", r.stdout)
-        self.assertNotIn("sess-ddd", r.stdout)
+        self.assertEqual(self.log("claude.log"), "")
+        self.assertEqual(self.log("reload.log"), "")
 
 
 class TestUpdateText(unittest.TestCase):

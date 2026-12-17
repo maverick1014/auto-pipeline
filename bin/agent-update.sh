@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # agent-update.sh — one command: pull the new plugin version, reload this session, confirm the version.
 #
-#   agent-update.sh         claude plugin marketplace update, claude plugin update; prints
-#                           "auto-pipeline <old> -> <new>" or "already newest <v>"; then the reload of this session
-#                           (Orca pane: agent-reload.sh self; else the exact step "type /reload-plugins")
-#   agent-update.sh all     the same, then the other live sessions of this repo that still run the old version
-#                           (CEO or main manager only): Orca ones reload through agent-reload.sh, the others are named
-#                           with the step to type
+#   agent-update.sh         claude plugin marketplace update, then claude plugin update for every installed scope this
+#                           repo uses (agent_update.py pull, under the update lock); prints "auto-pipeline <old> -> <new>"
+#                           (one line more per scope that changed) or "already newest <v>"; then the reload of this
+#                           session (Orca pane: agent-reload.sh self; else the exact step "type /reload-plugins")
+#   agent-update.sh all     the same for CEO or main manager only (the role is checked first, before anything runs),
+#                           then the other live sessions still on an old version (agent_update.py others): found by ps
+#                           (CLAUDE_CODE_SESSION_ID, ORCA_TERMINAL_HANDLE, the plugin version of its process); the CEO
+#                           sees every session on the machine and updates every scope, a main manager only the sessions
+#                           under its repo and its worktrees; Orca ones reload through agent-reload.sh, the others are
+#                           named with the step to type
 #
 # Exit 0: updated or already newest, the reload started or its step printed. Exit 1: a step failed (its cause and a
-# fix on one line). Exit 2: usage. Versions are read with agent-version.sh (running, newest). The other sessions come
-# from the STALE PLUGIN marks of agent-version.sh hook (agent_stale_<sid> and its .reload file in the project git dir);
-# an Orca handle is found from the session's process environment. bash 3.2 safe.
+# fix on one line). Exit 2: usage. Versions are read with agent-version.sh (running, newest). bash 3.2 safe.
 # Spec: skills/update/SKILL.md, tests/test_agent_update_skill.py.
 set -u
 
@@ -30,7 +32,29 @@ fail() { echo "UPDATE FAILED: $1"; exit 1; }
 
 one_line() { printf '%s' "$1" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-300; }
 
+# the repo and its worktrees: the scopes and sessions of this repo
+FOLDERS=()
+. "$SELF_DIR/agent-roots.sh" 2>/dev/null
+if roots_read "$PWD" 2>/dev/null; then
+  FOLDERS=("$PROJECT_ROOT")
+  while IFS= read -r _l; do
+    case "$_l" in "worktree "*) FOLDERS+=("${_l#worktree }") ;; esac
+  done < <(git -C "$PROJECT_ROOT" worktree list --porcelain 2>/dev/null)
+else
+  FOLDERS=("$PWD")
+fi
+
+# the role first: all with any role but main stops before an update or a reload
+if [ "$ALL" = 1 ]; then
+  role_read 2>/dev/null
+  if [ "${role:-}" != main ]; then
+    echo "UPDATE FAILED: all refused: only the CEO or a main manager updates the other sessions (this one is: ${role:-unknown}): run /auto-pipeline:update without all"
+    exit 1
+  fi
+fi
+
 command -v claude >/dev/null 2>&1 || fail "claude CLI not found: install Claude Code or put claude on PATH, then run /auto-pipeline:update again"
+command -v python3 >/dev/null 2>&1 || fail "python3 not found: install python3, then run /auto-pipeline:update again"
 
 ver_newest() { "$SELF_DIR/agent-version.sh" newest 2>/dev/null | cut -f1; }
 
@@ -39,8 +63,19 @@ OLD=$("$SELF_DIR/agent-version.sh" running 2>/dev/null)
 
 err=$(claude plugin marketplace update "$PLUGIN" 2>&1 </dev/null) \
   || fail "marketplace update failed: $(one_line "$err"). Check the network, then run claude plugin marketplace update $PLUGIN by hand"
-err=$(claude plugin update "$PLUGIN@$PLUGIN" 2>&1 </dev/null) \
-  || fail "plugin update failed: $(one_line "$err"). Run claude plugin update $PLUGIN@$PLUGIN by hand"
+
+# the CEO updates every scope on the machine, anyone else the scopes of this repo
+EVERY=""
+if [ "$ALL" = 1 ] && python3 -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import agent_ceo_registry as r
+d = r.live_ceo()
+sys.exit(0 if d and d.get("session") and d.get("session") == sys.argv[2] else 1)' "$SELF_DIR" "${CLAUDE_CODE_SESSION_ID:-}" 2>/dev/null; then
+  EVERY="--every"
+fi
+SCOPES=$(python3 "$SELF_DIR/agent_update.py" pull $EVERY "${FOLDERS[@]}" 2>&1 </dev/null); rc=$?
+[ "$rc" = 0 ] || fail "plugin update failed: $(one_line "$SCOPES")"
 
 NEW=$(ver_newest)
 [ -n "$NEW" ] || fail "no installed version found after the update: run claude plugin list and check that $PLUGIN is installed"
@@ -50,6 +85,7 @@ if [ -n "$OLD" ] && [ "$OLD" = "$NEW" ]; then
   echo "already newest $NEW"
 else
   echo "$PLUGIN ${OLD:-unknown} -> $NEW"
+  [ -n "$SCOPES" ] && echo "$SCOPES"
   out=$("$SELF_DIR/agent-reload.sh" self 2>&1 </dev/null); rc=$?
   if [ "$rc" = 0 ]; then
     echo "$(one_line "$out")"
@@ -60,43 +96,9 @@ else
   echo "After the reload the repo's init-on-upgrade change lines show on the next start."
 fi
 
-# ---------------------------------------------------------------- all: the other sessions
-
-all_sessions() {
-  local sid f rf handle out rc n=0 me=${CLAUDE_CODE_SESSION_ID:-}
-  . "$SELF_DIR/agent-roots.sh" 2>/dev/null || { echo "all failed: agent-roots.sh not found: reinstall the plugin"; RC=1; return; }
-  roots_read "$PWD" || { echo "all failed: not inside a git repo: cd into the repo and run it again"; RC=1; return; }
-  role_read 2>/dev/null
-  if [ "${role:-}" != main ]; then
-    echo "all refused: only the CEO or a main manager updates the other sessions (this one is: ${role:-unknown})"; RC=1; return
-  fi
-  for f in "$PROJECT_GITDIR"/agent_stale_*; do
-    [ -f "$f" ] || continue
-    case "$f" in *.reload) continue ;; esac
-    sid=${f##*/agent_stale_}
-    { [ -n "$sid" ] && [ "$sid" != "$me" ]; } || continue
-    rf="$f.reload"
-    # a reload was sent for the newest version and not reported as failed or not taking: that session is done
-    if [ -f "$rf" ] && [ "$(sed -n 1p "$rf")" = "$NEW" ] && [ -z "$(sed -n 2p "$rf")" ]; then continue; fi
-    n=$((n + 1))
-    handle=""
-    if command -v orca >/dev/null 2>&1; then
-      handle=$(ps eww -u "$(id -u)" -o args= 2>/dev/null | grep "CLAUDE_CODE_SESSION_ID=$sid" | head -1 \
-               | sed -n 's/.*ORCA_TERMINAL_HANDLE=\([^ ]*\).*/\1/p')
-    fi
-    if [ -n "$handle" ]; then
-      out=$(ORCA_TERMINAL_HANDLE=$handle "$SELF_DIR/agent-reload.sh" self 2>&1 </dev/null); rc=$?
-      if [ "$rc" = 0 ]; then
-        echo "session $sid (Orca $handle): reload queued ($(one_line "$out"))"
-      else
-        echo "session $sid (Orca $handle): reload failed ($(one_line "$out")): in that pane type /reload-plugins"
-      fi
-    else
-      echo "session $sid: not reachable as an Orca pane from here: in that session type /reload-plugins"
-    fi
-  done
-  [ "$n" -gt 0 ] || echo "no other live session of this repo is on an old version"
-}
-
-[ "$ALL" = 1 ] && all_sessions
+if [ "$ALL" = 1 ]; then
+  others=$(python3 "$SELF_DIR/agent_update.py" others "$NEW" "$SELF_DIR" "${FOLDERS[@]}" 2>&1 </dev/null); rc=$?
+  echo "$others"
+  [ "$rc" = 0 ] || RC=1
+fi
 exit "$RC"

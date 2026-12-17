@@ -5,6 +5,8 @@
   agent_update.py notice <root>     print an UPDATE line when a newer version is known
   agent_update.py refresh           fetch the latest version into the cache
   agent_update.py sync <folder>...  update the stale plugin scopes this repo uses
+  agent_update.py pull [--every] <folder>...   /auto-pipeline:update: update the scopes (every = all), print old -> new per scope
+  agent_update.py others <newest> <bin> <folder>...   /auto-pipeline:update all: reload the other live sessions on an old version
   agent_update.py statusline on|off|refresh <plugin root>   the status line entry in Claude Code settings.json
   agent_update.py start ...         the start's python work in one process (agent-start.sh), see start_batch()
 """
@@ -356,6 +358,148 @@ def sync_scopes(folders, env=None):
         return []
 
 
+# ------------------------------------------------------------------ pull: /auto-pipeline:update (agent-update.sh)
+
+def pull_scopes(folders, every=False, env=None):
+    """Update every installed scope this repo uses (every=True: all scopes on the machine), one at a time under the
+    update lock, like sync. Returns (lines, ok): one "scope ...: old -> new" line per scope that changed, one
+    "scope ...: failed: <cause>" line per scope that failed. Never raises."""
+    try:
+        env = dict(os.environ if env is None else env)
+        cdir = claude_dir(env)
+        entries = _installed_entries(cdir)
+        real = [os.path.realpath(f) for f in folders if isinstance(f, str)]
+        targets = []
+        for e in entries:
+            scope, path = e.get("scope"), e.get("projectPath")
+            if scope == "user":
+                t = ("user", None)
+            elif scope in ("project", "local") and isinstance(path, str) and os.path.isdir(path) \
+                    and (every or os.path.realpath(path) in real):
+                t = (scope, path)
+            else:
+                continue
+            if t not in targets:
+                targets.append(t)
+        if not targets:
+            targets = [("user", None)]
+        before = {(e.get("scope"), e.get("projectPath") if e.get("scope") != "user" else None): e.get("version")
+                  for e in entries}
+        lock = os.path.join(cdir, "plugins", LOCK_NAME)
+        if not _take_lock(lock):
+            return ["another session is updating (%s): wait a minute and run it again" % lock], False
+        lines, ok = [], True
+        try:
+            for scope, path in targets:
+                where = "%s %s" % (scope, path) if path else scope
+                why = _run_update(scope, path or os.getcwd(), env)
+                if why:
+                    ok = False
+                    lines.append("scope %s: failed: %s (run: %s)" % (where, why, _command(scope, path)))
+        finally:
+            shutil.rmtree(lock, ignore_errors=True)
+        after = {(e.get("scope"), e.get("projectPath") if e.get("scope") != "user" else None): e.get("version")
+                 for e in _installed_entries(cdir)}
+        for t in targets:
+            old, new = before.get(t), after.get(t)
+            if old != new and new:
+                where = "%s %s" % (t[0], t[1]) if t[1] else t[0]
+                lines.append("scope %s: %s -> %s" % (where, old or "unknown", new))
+        return lines, ok
+    except Exception as e:
+        return ["pull failed: %s" % e.__class__.__name__], False
+
+
+_VER_IN_PATH = re.compile(r"plugins/cache/%s/%s/(\d+(?:\.\d+)*)(?:/|\s|$)" % (MARKETPLACE, MARKETPLACE))
+
+
+def live_sessions(env=None):
+    """[{pid, sid, handle, cwd, version}] of the Claude sessions found by ps. Raises RuntimeError with the cause when
+    ps fails. `ps eww -x` shows the environment of the user's own processes on macOS and Linux (BSD ps has no -u <uid>
+    together with eww)."""
+    env = dict(os.environ if env is None else env)
+    try:
+        r = subprocess.run(["ps", "eww", "-x", "-o", "pid=,args="], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, env=env, timeout=30)
+    except Exception as e:
+        raise RuntimeError("ps could not run: %s" % e.__class__.__name__)
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout or "").strip().splitlines()
+        raise RuntimeError("ps failed: %s" % (detail[0] if detail else "exit %d" % r.returncode))
+    out = []
+    for row in r.stdout.splitlines():
+        m = re.search(r"CLAUDE_CODE_SESSION_ID=(\S+)", row)
+        if not m or re.match(r"\s*\d+\s+(?:\S*/)?(?:ps|grep)\s", row):
+            continue
+        h = re.search(r"ORCA_TERMINAL_HANDLE=(\S+)", row)
+        c = re.search(r"(?:^|\s)PWD=(\S+)", row)
+        v = re.search(r"CLAUDE_PLUGIN_ROOT=(\S+)", row)
+        ver = _VER_IN_PATH.search(v.group(1) + " " if v else "") or _VER_IN_PATH.search(row)
+        pid = re.match(r"\s*(\d+)", row)
+        out.append({"pid": pid.group(1) if pid else "", "sid": m.group(1), "handle": h.group(1) if h else "",
+                    "cwd": c.group(1) if c else "", "version": ver.group(1) if ver else ""})
+    return out
+
+
+def _is_ceo(sid, env):
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_ceo_registry
+        os.environ["HOME"] = env.get("HOME") or os.environ.get("HOME", "")
+        d = agent_ceo_registry.live_ceo()
+        return bool(d) and bool(sid) and d.get("session") == sid
+    except Exception:
+        return False
+
+
+def reload_others(newest, folders, bin_dir, env=None):
+    """Other live sessions still on a version below NEWEST. The CEO sees the whole machine; anyone else only the
+    sessions whose cwd lies under FOLDERS (the repo and its worktrees). Orca ones reload through agent-reload.sh
+    (their own handle and session id), the others get the step to type. Returns (lines, ok)."""
+    env = dict(os.environ if env is None else env)
+    me, my_handle = env.get("CLAUDE_CODE_SESSION_ID", ""), env.get("ORCA_TERMINAL_HANDLE", "")
+    try:
+        found = live_sessions(env)
+    except RuntimeError as e:
+        return ["all failed: %s: the other sessions could not be listed; in each type /reload-plugins" % e], False
+    ceo = _is_ceo(me, env)
+    real = [os.path.realpath(f) for f in folders if isinstance(f, str)]
+    want = parse_version(newest)
+    lines, n = [], 0
+    for s in found:
+        if s["sid"] == me or (my_handle and s["handle"] == my_handle):
+            continue
+        if not ceo:
+            cwd = os.path.realpath(s["cwd"]) if s["cwd"] else ""
+            if not cwd or not any(cwd == f or cwd.startswith(f + os.sep) for f in real):
+                continue
+        have = parse_version(s["version"]) if s["version"] else None
+        if have is not None and want is not None and have >= want:
+            continue
+        n += 1
+        label = "session %s (%s)" % (s["sid"], "running %s" % s["version"] if s["version"] else "version unknown")
+        if s["handle"] and shutil.which("orca", path=env.get("PATH")):
+            e2 = dict(env, ORCA_TERMINAL_HANDLE=s["handle"], AGENT_RELOAD_SID=s["sid"])
+            e2.pop("AGENT_RELOAD_GITDIR", None)
+            cwd = s["cwd"] if s["cwd"] and os.path.isdir(s["cwd"]) else None
+            try:
+                r = subprocess.run([os.path.join(bin_dir, "agent-reload.sh"), "self"], capture_output=True, text=True,
+                                   stdin=subprocess.DEVNULL, env=e2, cwd=cwd, timeout=60)
+                said = " ".join((r.stdout or r.stderr or "").split())[:200]
+                rc = r.returncode
+            except Exception as ex:
+                said, rc = ex.__class__.__name__, 1
+            if rc == 0:
+                lines.append("%s, Orca %s: reload queued (%s)" % (label, s["handle"], said))
+            else:
+                lines.append("%s, Orca %s: reload failed (%s): in that pane type /reload-plugins" % (label, s["handle"], said))
+        else:
+            lines.append("%s: no Orca pane found for it: in that session type /reload-plugins" % label)
+    if n == 0:
+        lines.append("no other live session %s is on an old version" % ("on this machine" if ceo else "of this repo"))
+    return lines, True
+
+
 # ------------------------------------------------------------------ statusline (agent-settings.sh statusline)
 
 class _SLExit(BaseException):
@@ -670,7 +814,19 @@ def main(argv):
             for line in sync_scopes(argv[1:]):
                 print(line)
             return 0
-        sys.stderr.write("usage: agent_update.py apply on|off | notice <plugin_root> | refresh | sync <folder>...\n")
+        if cmd == "pull":      # pull [--every] <folder>...: exit 1 when a scope failed
+            args = argv[1:]
+            every = "--every" in args
+            lines, ok = pull_scopes([a for a in args if a != "--every"], every)
+            for line in lines:
+                print(line)
+            return 0 if ok else 1
+        if cmd == "others":    # others <newest> <bin dir> <folder>...
+            lines, ok = reload_others(argv[1], argv[3:], argv[2])
+            for line in lines:
+                print(line)
+            return 0 if ok else 1
+        sys.stderr.write("usage: agent_update.py apply on|off | notice <plugin_root> | refresh | sync <folder>... | pull [--every] <folder>... | others <newest> <bin> <folder>...\n")
         return 2
     except Exception:
         return 0
