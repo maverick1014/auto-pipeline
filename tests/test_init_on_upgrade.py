@@ -390,6 +390,7 @@ class TestTrackedFilesAfterUpgrade(UpgradeCase):
         return r.stdout.rstrip("\n")
 
     def track_all_without_autopipeline_line(self):
+        self.start()                       # the conf is up to date: only the .gitignore line is left to add
         gi = self.repo.path(".gitignore")
         with open(gi) as fh:
             keep = [l for l in fh.read().splitlines() if l != ".auto-pipeline/"]
@@ -398,7 +399,8 @@ class TestTrackedFilesAfterUpgrade(UpgradeCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "tracked state")
         self.record("0.0.1")
-        self.git("config", "--local", "auto-pipeline.workingbranch", self.git("symbolic-ref", "--short", "HEAD"))
+        self.git("switch", "-q", "-c", "work-x")
+        self.git("config", "--local", "auto-pipeline.workingbranch", "work-x")
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def lines_of(self, out):
@@ -432,12 +434,12 @@ class TestTrackedFilesAfterUpgrade(UpgradeCase):
         self.assertEqual(len(line), 1, self.short(out))
         self.assertIn(".gitignore", line[0])
         self.assertNotIn("seed.txt", line[0])
-        self.assertIn("git add -- .gitignore", line[0])
+        self.assertIn("git add -- '.gitignore'", line[0])
         self.assertIn("git commit -m", line[0])
 
     def test_not_the_working_branch_only_the_line(self):
         self.track_all_without_autopipeline_line()
-        self.git("switch", "-q", "-c", "feature-x")
+        self.git("switch", "-q", "-c", "feature-x")  # not the stored working branch
         head = self.git("rev-parse", "HEAD")
         out = self.start()
         self.assertEqual(self.git("rev-parse", "HEAD"), head)
@@ -445,6 +447,7 @@ class TestTrackedFilesAfterUpgrade(UpgradeCase):
         self.assertIn(" M .gitignore", self.git("status", "--porcelain"))
 
     def test_no_change_to_a_tracked_file_prints_no_commit_line(self):
+        self.start()
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "tracked state")
         self.record("0.0.1")
