@@ -358,12 +358,14 @@ def claude_entries(ctx):
             while token.startswith("./"):
                 token = token[2:]
             token = token.strip(".,;:)")
-            if not token or any(c in token for c in "*?[{<>$"):
+            if not token:
                 continue
             first = token.split("/", 1)[0]
             if "/" in token:
-                if first and not first.startswith("."):
+                if first and not first.startswith(".") and not any(c in first for c in "*?[{<>$"):
                     entries.append(first + "/")
+            elif any(c in token for c in "*?[{<>$"):
+                continue
             elif is_doc(token) or (m.group(1) and re.fullmatch(r"[A-Za-z0-9_-]+", token)):
                 entries.append(token)
                 if not is_doc(token):
