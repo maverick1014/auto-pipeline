@@ -360,7 +360,7 @@ def assign(sid, cwd, typed, pid, out=True):
 
 def watch_hint():
     return ("CEO WATCH: run now with Bash run_in_background: %s (no LLM call; it exits on an event with one line each; "
-            "handle them, then run it again)" % os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent-ceo-watch.sh"))
+            "handle them, then run it again; if it says a watch is already running for you, you are covered)" % os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent-ceo-watch.sh"))
 
 
 def unassign(out=True):

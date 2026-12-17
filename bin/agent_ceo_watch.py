@@ -20,6 +20,7 @@ Events (EVENT <repo> <pane handle> <kind>: <what was seen>)
 
 Dedupe: the seen-file holds one entry per event kind and pane (QUESTION: per row), with a signature of what was
 seen; an event fires again only when the signature changes, or after it cleared and came back.
+The lock file ~/.auto-pipeline/ceo_watch.lock holds the CEO identity of the running watch (session, pid, pid start): one watch per CEO; it stops within a slice (10 s) when the CEO changes, and a run for a new CEO waits for that and takes the lock.
 Exit 0 always. No live CEO, or ceo_watch_min = 0: one line and exit at once. --once: one sweep (tests), no sleep.
 """
 
@@ -82,18 +83,54 @@ def lock_path():
     return os.path.join(os.path.expanduser("~"), ".auto-pipeline", "ceo_watch.lock")
 
 
-def single_instance():
-    """The open lock file (keep it referenced while running), or None when another watch holds the lock."""
+def ident(info):
+    """Who a watch belongs to: the registered CEO's session, pid and pid start."""
+    return {"session": info.get("session"), "pid": info.get("pid"), "pid_start": info.get("pid_start")}
+
+
+def lock_owner():
+    try:
+        with open(lock_path(), encoding="utf-8") as fh:
+            data = json.loads(fh.read())
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def take_lock(mine, wait_s):
+    """(lock file, "") when this run holds the lock (its CEO identity written into it);
+    (None, "same") when a watch of this same CEO holds it; (None, "other") when another one still holds it after WAIT_S.
+    A watch of another or dead CEO exits within one slice, so this run waits for it and then takes over."""
     import fcntl
     try:
         os.makedirs(os.path.dirname(lock_path()), exist_ok=True)
-        fh = open(lock_path(), "a")
-        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return fh
-    except BlockingIOError:
-        return None
+        fh = open(lock_path(), "a+")
     except OSError:
-        return open(os.devnull)         # cannot lock: run anyway, never block the watch
+        return open(os.devnull, "w"), ""         # cannot lock: run anyway, never block the watch
+    end = time.time() + wait_s
+    while True:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fh.seek(0)
+            fh.truncate()
+            fh.write(json.dumps(mine))
+            fh.flush()
+            return fh, ""
+        except BlockingIOError:
+            if lock_owner() == mine:
+                fh.close()
+                return None, "same"
+            if time.time() >= end:
+                fh.close()
+                return None, "other"
+            time.sleep(0.2)
+
+
+def slice_s():
+    try:
+        return float(os.environ.get("AGENT_CEO_WATCH_SLICE_S", "10"))
+    except ValueError:
+        return 10.0
 
 
 def sig(*parts):
@@ -298,12 +335,21 @@ def run_line():
 
 def main(argv):
     once = "--once" in argv
-    if not reg.live_ceo():
+    first = reg.live_ceo()
+    if not first:
         print("ceo-watch: no live CEO registered, not watching")
         return 0
-    lock = single_instance()
+    mine = ident(first)
+    try:
+        wait_s = float(os.environ.get("AGENT_CEO_WATCH_TAKEOVER_S", "30"))
+    except ValueError:
+        wait_s = 30.0
+    lock, why = take_lock(mine, wait_s)
     if lock is None:
-        print("ceo-watch: already running (lock %s), this run exits" % lock_path())
+        if why == "same":
+            print("ceo-watch: a watch is already running for you (this CEO), nothing to start")
+        else:
+            print("ceo-watch: another watch holds the lock (%s) and did not stop, this run exits" % lock_path())
         return 0
     own = os.environ.get("ORCA_TERMINAL_HANDLE", "")
     while True:
@@ -312,8 +358,8 @@ def main(argv):
             print("ceo-watch: off (setting ceo_watch_min = 0)")
             return 0
         info = reg.live_ceo()
-        if not info:
-            print("ceo-watch: the CEO is gone, stopped")
+        if not info or ident(info) != mine:
+            print("ceo-watch: the CEO is gone or changed, this watch stops")
             return 0
         root = info.get("repo") or os.getcwd()
         active, unknown = sweep(root, own, agent_conf.get("ceo_watch_silent_min"), time.time() * 1000,
@@ -333,7 +379,12 @@ def main(argv):
         if once:
             print("ceo-watch: no new event")
             return 0
-        time.sleep(float(minutes) * 60)
+        end = time.time() + float(minutes) * 60
+        while time.time() < end:                 # sleep in slices: a changed CEO stops this watch within one slice
+            time.sleep(min(slice_s(), max(0.0, end - time.time())))
+            now = reg.live_ceo()
+            if not now or ident(now) != mine:
+                break
 
 
 if __name__ == "__main__":

@@ -309,10 +309,55 @@ class FixOrder(WatchCase):
         os.makedirs(os.path.join(self.home, ".auto-pipeline"), exist_ok=True)
         with open(os.path.join(self.home, ".auto-pipeline", "ceo_watch.lock"), "w") as fh:
             fcntl.flock(fh, fcntl.LOCK_EX)
-            out = self.sweep()
+            out = self.sweep(AGENT_CEO_WATCH_TAKEOVER_S="1")
         self.assertEqual(len(out.strip().splitlines()), 1, out)
-        self.assertIn("already running", out)
+        self.assertIn("holds the lock", out)
         self.assertEqual(self.calls(), [])
+
+    def test_same_ceo_second_run_says_covered(self):
+        env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, AGENT_CEO_WATCH_SLICE_S="0.2",
+                   PATH=self.bin + os.pathsep + os.environ["PATH"])
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        a = subprocess.Popen(["bash", SCRIPT], stdout=subprocess.PIPE, text=True, env=env)
+        self.addCleanup(a.wait)
+        self.addCleanup(a.kill)
+        self.wait_lock("s1")
+        out = self.sweep()
+        self.assertEqual(len(out.strip().splitlines()), 1, out)
+        self.assertIn("already running for you", out)
+
+    def wait_lock(self, session):
+        lock = os.path.join(self.home, ".auto-pipeline", "ceo_watch.lock")
+        for _ in range(100):
+            try:
+                with open(lock) as fh:
+                    if json.loads(fh.read()).get("session") == session:
+                        return
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.1)
+        self.fail("the watch never took the lock")
+
+    def test_registry_moves_old_watch_stops_new_run_takes_over(self):
+        env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, AGENT_CEO_WATCH_SLICE_S="0.2",
+                   PATH=self.bin + os.pathsep + os.environ["PATH"])
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        a = subprocess.Popen(["bash", SCRIPT], stdout=subprocess.PIPE, text=True, env=env)
+        self.addCleanup(a.wait)
+        self.addCleanup(a.kill)
+        self.wait_lock("s1")
+        holder_b = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(holder_b.wait)
+        self.addCleanup(holder_b.kill)
+        with open(os.path.join(self.home, ".auto-pipeline", "ceo.json"), "w") as fh:
+            json.dump({"repo": self.ceo_repo, "session": "s2", "pid": holder_b.pid,
+                       "pid_start": lstart(holder_b.pid), "machine": "h", "assigned": "x"}, fh)
+        self.pane("term_1", "alpha Manager", PROMPT_TAIL)
+        out = self.sweep(AGENT_CEO_WATCH_SLICE_S="0.2")
+        self.assertEqual(len(self.events(out)), 1, out)                   # the B run got the lock and swept
+        a_out = a.communicate(timeout=20)[0]
+        self.assertIn("stops", a_out)                                     # the A watch stopped on the mismatch
+        self.assertEqual(len(a_out.strip().splitlines()), 1, a_out)
 
     def test_question_sent_to_the_live_ceo_is_skipped(self):
         self.store("Q1 | open | 2026-12-17 10:00 | sent | rec a | via s1 | set a\n",
