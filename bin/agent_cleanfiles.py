@@ -317,6 +317,74 @@ def in_use_map(ctx, rels):
     return found
 
 
+def kept_entries(ctx):
+    """(entries for keep_doc, whether kept_docs is set) from the repo fact kept_docs."""
+    try:
+        value = str(agent_conf.repo_conf(ctx.root)[0].get("kept_docs") or "")
+    except Exception:
+        value = ""
+    entries = []
+    for item in value.split(","):
+        item = item.strip()
+        while item.startswith("./"):
+            item = item[2:]
+        if not item:
+            continue
+        base = item.rstrip("/")
+        if not any(c in item for c in "*?["):
+            entries += [base + "/", base]
+        else:
+            entries += [item, base + "/*"]
+    return entries, bool(value.strip())
+
+
+REF_TOKEN = re.compile(r"`([^`\n]+)`|\]\(([^)\s]+)\)|([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]*)+|[A-Za-z0-9_-]+\.(?:md|markdown|mdx|rst|txt))")
+
+
+def claude_entries(ctx):
+    """Keep entries from the paths CLAUDE.md and AGENTS.md name (backticked, a markdown link, or a plain
+    path with a slash or a doc file name). A path with a folder keeps its whole top folder (in doubt, keep);
+    a bare file name keeps that file at the top."""
+    entries = []
+    for name in ("CLAUDE.md", "AGENTS.md"):
+        text = read_text(ctx.path(name))
+        if not text:
+            continue
+        for m in REF_TOKEN.finditer(text):
+            token = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+            token = token.split("#", 1)[0].split()[0] if token.split("#", 1)[0].split() else ""
+            if "://" in token or token.startswith(("/", "~", "..", "$")):
+                continue
+            while token.startswith("./"):
+                token = token[2:]
+            token = token.strip(".,;:)")
+            if not token or any(c in token for c in "*?[{<>$"):
+                continue
+            first = token.split("/", 1)[0]
+            if "/" in token:
+                if first and not first.startswith("."):
+                    entries.append(first + "/")
+            elif is_doc(token) or (m.group(1) and re.fullmatch(r"[A-Za-z0-9_-]+", token)):
+                entries.append(token)
+                if not is_doc(token):
+                    entries.append(token + "/")
+    out = []
+    for e in entries:
+        if e not in out:
+            out.append(e)
+    return out
+
+
+def repo_kept(rel, entries):
+    for entry in entries:
+        if entry.endswith("/"):
+            if rel.startswith(entry):
+                return True
+        elif fnmatch.fnmatchcase(rel, entry):
+            return True
+    return False
+
+
 # ---------------------------------------------------------------- doc rules
 
 
@@ -470,11 +538,23 @@ def compute(ctx):
     """(rows with ids, kept [(what, why)], notes)."""
     days, docs_keep, keep_problem, keep_set = read_conf(ctx)
     tracked, seen = seen_files(ctx)
-    candidates = (doc_rows(seen, tracked, docs_keep + folder_entries(ctx))
+    kept_ent, kept_set = kept_entries(ctx)
+    ref_ent = claude_entries(ctx)
+    repo_ent = kept_ent + ref_ent
+    docs = doc_rows(seen, tracked, docs_keep + folder_entries(ctx))
+    repo_kept_docs = [r for r in docs if repo_kept(r["path"], repo_ent)]
+    docs = [r for r in docs if not repo_kept(r["path"], repo_ent)]
+    candidates = (docs
                   + state_rows(ctx, tracked, days)
                   + mock_rows(ctx, seen, tracked))
     dirty = dirty_paths(ctx)
     rows, kept = [], []
+    count = {}
+    for r in repo_kept_docs:
+        top = r["path"].split("/", 1)[0] + ("/" if "/" in r["path"] else "")
+        count[top] = count.get(top, 0) + 1
+    for top in sorted(count):
+        kept.append(("%s (%d docs)" % (top, count[top]), "kept (repo rule)"))
     used = in_use_map(ctx, [r["path"] for r in candidates if r["kind"] != "S"])
     for row in candidates:
         if row["kind"] != "S":
@@ -487,6 +567,14 @@ def compute(ctx):
             continue
         rows.append(row)
     notes = []
+    if not kept_set:
+        found = sorted(count)
+        if not found:
+            found = sorted(set(r["path"].split("/", 1)[0] + ("/" if "/" in r["path"] else "")
+                               for r in rows if r["kind"] == "D"))
+        if found:
+            notes.append("these look like the repo's own docs, not rubbish: add to agent_repo.conf the line "
+                         "kept_docs=%s" % ",".join(f.rstrip("/") if f.endswith("/") else f for f in found))
     lines, line_notes = line_rows(ctx, days)
     rows += lines
     notes += [n for n in line_notes if n not in notes]
