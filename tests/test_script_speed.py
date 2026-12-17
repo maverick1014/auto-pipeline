@@ -36,6 +36,7 @@ it only with AGENT_TELL_READBACK_S (seconds, default 10); real use never sets it
 
 import json
 import os
+import time
 import subprocess
 import sys
 import unittest
@@ -158,6 +159,28 @@ class TestStartCounts(CountCase):
         self.assertOk(r)
         self.assertStarts(starts, 13, python3=1)                  # the main checkout: nothing added
         self.assertFalse(os.path.exists(self.repo.path(".claude", "settings.local.json")))
+
+    def test_installed_entries_and_a_fresh_stamp_keep_the_start_at_its_caps(self):
+        # auto-update-stalled: with installed entries on disk the start only reads them and the stamp; no extra process
+        cfg = self.symlinked()
+        os.makedirs(os.path.join(cfg, "plugins"))
+        with open(os.path.join(cfg, "plugins", "installed_plugins.json"), "w") as fh:
+            json.dump({"version": 2, "plugins": {"auto-pipeline@auto-pipeline": [
+                {"scope": "user", "version": "0.35.0"},
+                {"scope": "project", "projectPath": self.repo.dir, "version": "0.35.0"}]}}, fh)
+        with open(os.path.join(cfg, "plugins", ".auto-pipeline-update.stamp"), "w") as fh:
+            json.dump({"at": time.time(), "error": None, "tried": True}, fh)
+        env = dict(TASK, CLAUDE_CONFIG_DIR=cfg)
+        r, starts = self.counted("agent-start.sh", "--quiz", env=env)
+        self.assertOk(r)
+        self.assertStarts(starts, 8, python3=0)
+        r, starts = self.counted("agent-start.sh", "--rules", env=env)
+        self.assertOk(r)
+        self.assertStarts(starts, 8, python3=0)
+        r, starts = self.counted("agent-start.sh", env=dict(env, AGENT_ROLE="task-manager"))
+        self.assertOk(r)
+        self.assertStarts(starts, 13, python3=1)
+        self.assertEqual([c for c in self.repo.claude_calls() if c["args"][:2] in (["plugin", "update"], ["plugin", "marketplace"])], [])
 
     def test_a_worktree_start_writes_once_then_adds_no_process(self):
         env = dict(TASK, CLAUDE_CONFIG_DIR=self.symlinked())

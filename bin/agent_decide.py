@@ -195,7 +195,8 @@ def mark_via(path, nums, sid):
 
 
 def open_rows(path):
-    return [r for r in read_store(path) if r["state"] == "open"]
+    # ascending by number (the store is append-only, but a hand edit or a merge may leave it out of order); equal numbers keep file order
+    return sorted((r for r in read_store(path) if r["state"] == "open"), key=lambda r: r["n"])
 
 
 def set_id(now, rows):

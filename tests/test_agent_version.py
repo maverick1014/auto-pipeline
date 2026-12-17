@@ -487,13 +487,22 @@ class TestStartText(Versions, ScriptCase):
         self.assertEqual(self.sync_lines(self.start(cwd=wt)),
                          ["updated project %s: 0.29.0 -> 0.35.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % os.path.realpath(wt)])
 
-    def test_other_repos_and_current_entries_say_nothing(self):
-        other = self.repo.make_project("other")
-        self.installed([self.entry("project", "0.32.0", other),
+    def test_current_entries_and_a_gone_folder_say_nothing(self):
+        gone = os.path.join(self.repo.base, "gone-folder")
+        self.installed([self.entry("project", "0.32.0", gone),
                         self.entry("project", "0.35.0", self.repo.dir),
                         self.entry("user", "0.35.0")])
         self.assertEqual(self.sync_lines(self.start()), [])
         self.assertEqual(self.updates(), [])
+
+    def test_the_scope_of_another_repo_is_updated_too(self):
+        # auto-update-stalled: a release reaches EVERY installed scope, not only the repo whose session starts
+        other = self.repo.make_project("other")
+        self.installed([self.entry("project", "0.32.0", other),
+                        self.entry("user", "0.35.0")])
+        self.assertEqual(self.sync_lines(self.start()),
+                         ["updated project %s: 0.32.0 -> 0.35.0, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % os.path.realpath(other)])
+        self.assertEqual(os.path.realpath(self.updates()[0]["cwd"]), os.path.realpath(other))
 
     def test_a_broken_or_missing_file_says_nothing(self):
         self.assertEqual(self.sync_lines(self.start()), [])
