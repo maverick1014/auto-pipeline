@@ -371,7 +371,12 @@ class TestSafetyNet(unittest.TestCase):
         import agent_allocate as aa
         from unittest import mock
         left = []
-        with mock.patch.object(aa, "main", side_effect=SystemExit(2)):
+        stop = SystemExit
+
+        def bail(argv):
+            raise stop(2)
+
+        with mock.patch.object(aa, "main", side_effect=bail):
             aa.run(["test"], leave=left.append)
         self.assertEqual(left, [2])
 
