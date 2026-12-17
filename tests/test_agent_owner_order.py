@@ -2391,10 +2391,10 @@ class TestActionAnswerForms(OwnerOrderCase):
     def test_forms(self):
         import agent_owner_order as oo
         q = "1. Rename the report column? A. yes B. no"
-        for t in ("A 1 done", "a 1 ok", "\uff21\uff11", "A1 done, I clicked Yes in the window as asked",
+        for t in ("A 1 done", "\uff21\uff11", "a1 done", "A1 done, I clicked Yes in the window as asked",
                   "A12 done and then I pasted the token into the field"):
             self.assertTrue(oo.action_answer(t, q), t)
-        for t in ("A100 ok", "A100 ok and the rest is fine to publish now", "A1x ok", "1. ok"):
+        for t in ("a 1 ok", "a 2 week delay is fine, go ahead", "A100 ok", "A100 ok and the rest is fine to publish now", "A1x ok", "1. ok"):
             self.assertFalse(oo.action_answer(t, q), t)
         self.assertFalse(oo.action_answer("A1 done", None))
 
@@ -2417,6 +2417,37 @@ class TestCeoRepoItems(OwnerOrderCase):
                 r = self.verify(prompt, "--with-id", "1", *(("--question", q) if q else ()))
                 self.assertEqual(r.returncode, 0, r.stdout)
                 self.assertIn("item: " + item, self.out_lines(r))
+
+
+
+
+class TestCeoSameNumberAcrossRepos(OwnerOrderCase):
+    """ceo-question-store-2 core review: two `[repo] 1.` items in one message; a number-and-letter answer checks the number."""
+
+    Q_A = "Keep the old API for v1 clients?"
+    Q_B = "Rename the export column?"
+    MSG = ("## To decide\n**[alpha] 1.** " + Q_A + "  \n   A. keep it  \n   B. drop it  \nRecommendation: A  \n\n"
+           "**[beta] 1.** " + Q_B + "  \n   A. yes  \n   B. no  \nRecommendation: A  ")
+    MSG2 = MSG.replace("**[beta] 1.**", "**[beta] 2.**")
+
+    def go(self, msg, prompt, q):
+        self.write([assistant(msg, ago(6)), owner(prompt, ago(5))])
+        return self.verify(prompt, "--with-id", "1", *(("--question", q) if q else ()))
+
+    def test_the_same_number_in_two_repos_is_refused(self):
+        for prompt, q in (("1A", self.Q_A), ("1 A", self.Q_A), ("\uff11\uff21", self.Q_B), ("1. ok", None)):
+            with self.subTest(prompt):
+                self.assertEqual(self.go(self.MSG, prompt, q).returncode, 1, prompt)
+
+    def test_a_wrong_number_is_refused(self):
+        self.assertEqual(self.go(self.MSG2, "1A", self.Q_B).returncode, 1)     # Q_B is item 2
+        self.assertEqual(self.go(self.MSG, "2A", self.Q_A).returncode, 1)
+
+    def test_distinct_numbers_bind(self):
+        for prompt, q, item in (("1A", self.Q_A, "1"), ("2B", self.Q_B, "2"), ("\uff11\uff21", self.Q_A, "1")):
+            r = self.go(self.MSG2, prompt, q)
+            self.assertEqual(r.returncode, 0, (prompt, r.stdout))
+            self.assertIn("item: " + item, self.out_lines(r))
 
 
 if __name__ == "__main__":

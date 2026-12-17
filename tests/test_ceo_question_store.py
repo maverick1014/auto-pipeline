@@ -398,6 +398,15 @@ class TestCeoQuestionStore2(StoreCase):
         r = self.run_in(self.alpha, "questions", env={"CLAUDE_PID": "777777"})
         self.assertIn("ANSWERED while", r.stdout)
 
+    def test_a_helper_beside_a_live_main_manager_does_not_take_the_answers(self):
+        self.answered_rows(1)
+        with open(os.path.join(self.alpha, ".git", "agent_main.lock"), "w") as fh:
+            fh.write("%d 2026-12-17 10:00 - -\n" % os.getpid())          # another live session holds the main lock
+        for args in (("questions",), ("questions", "told")):
+            r = self.run_in(self.alpha, *args, env={"CLAUDE_PID": "777777"})
+            self.assertNotIn("ANSWERED while", r.stdout, args)
+        self.assertNotIn("ceo-seen", self.store(self.alpha))
+
 
 class TestGuardOnCeoAnswer(CeoSubagentCase):
     """Only the live CEO chat's main thread may run `agent-file.sh ceo answer`: the guard reads the harness payload's session,

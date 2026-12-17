@@ -452,10 +452,14 @@ LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：](?![0-9])")
 NODOT_NUMBER = re.compile(r"([0-9]+) (?=[^\s0-9])")     # "2 ok": digits, one space, a non-digit (owner-order-nodot)
 
 
+LETTER_NUMBER = re.compile(r"([0-9]+)\s?[A-Za-z](?![0-9A-Za-z])")     # "1A", "1 A", fullwidth "\uff11\uff21" (after NFKC)
+
+
 def numbered_start(quote):
     """True when QUOTE may be a numbered answer: it starts with N and a separator, or with "N word" (the no-dot
     form still has to find a counting item N: numbered_verdict returns None when it does not)."""
-    return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote))
+    return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote)
+                or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
 LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９])")
 
 
@@ -625,6 +629,8 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
     nodot = False
     if question is not None and not m:
         m, nodot = NODOT_NUMBER.match(quote), True
+    if question is not None and not m:
+        m, nodot = LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)), False   # "1A": the number counts, as in "1. A"
     if not m:
         return None
     n = int(m.group(1))
@@ -1056,7 +1062,7 @@ def get_question(opts):
     return question
 
 
-ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*[Aa]\s?[0-9]{1,2}(?![0-9A-Za-z])")
+ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*(?:A\s?|a)[0-9]{1,2}(?![0-9A-Za-z])")
 ACTION_WHY = ("the quote starts with A<n>: it answers an item of the you-need-to-do section, never a decide question "
               "(decide items are numbered 1, 2 ...)")
 
