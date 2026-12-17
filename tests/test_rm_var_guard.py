@@ -32,6 +32,18 @@ class Examples(unittest.TestCase):
                   '/bin/rm -rf "$a"', '\\rm -rf "$a"'):
             self.assertEqual(len(self.hits(l)), 1, l)
 
+    def test_flags_wrapper_tail_forms(self):
+        for l in ('env rm "$X"', 'sudo -u root rm "$X"', 'nice rm "$X"', 'nice -n 10 rm "$X"', 'exec rm "$X"',
+                  'env -u FOO rm "$X"', 'env A=1 rm "$X"', 'sudo -u root -g wheel rm -rf "$X"',
+                  'exec -a name rm "$X"', 'nice -n 10 rm -rf "$X"', 'x && nice -n 5 rmdir "$X"'):
+            self.assertEqual(len(self.hits(l)), 1, l)
+
+    def test_wrapper_tail_guarded_forms_pass(self):
+        for l in ('env rm "${X:?}"', 'sudo -u root rm "${X:?}"', 'nice -n 10 rm "${X:?}"', 'exec rm "${X:?}"',
+                  'nice -n 10 rm /tmp/literal', 'env rm -f /tmp/a', 'exec rm "$X"  # rm-guard: ok X is mktemp',
+                  'nice -n 10 echo "$X"', 'sudo -u root ls "$X"'):
+            self.assertEqual(self.hits(l), [], l)
+
     def test_flags_continued_line(self):
         self.assertEqual(len(self.hits('rm -rf \\\n  "$S/x"')), 1)
         self.assertEqual(self.hits('rm -rf \\\n  "${S:?}/x"'), [])
