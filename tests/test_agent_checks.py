@@ -2913,7 +2913,8 @@ class TestRelayedFrom(ApprovalCase):
                       'leave out UI CHECK for t | relayed from %s' % self.sender, r.stdout.splitlines())
         self.assertIn('OWNER WORDS OWNER SIGN: "yes, the new roles are fine" (typed 2026-11-26 08:40) read as: '
                       'sign the new roles of t | relayed from %s' % self.sender, r.stdout.splitlines())
-        self.assertTrue(any(self.repo_arg(c) == self.sender for c in self.calls()[n:]), "the sign is verified again there")
+        # transcript-retention: the gate reads the stored sign, it does not read the sender's transcript days later
+        self.assertEqual(self.calls()[n:], [], "the sign is not verified again: the stored claim is believed")
 
     def test_r3_todo_target_takes_it_too(self):
         self.ok("todo", "target", "t", "production", "--owner-quote", "the footer one can go live", "--means",
