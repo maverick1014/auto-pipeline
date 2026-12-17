@@ -435,16 +435,6 @@ def canonical_match(question, before):
     return message_units(before).get(q)
 
 
-def canonical_line(question, before):
-    got = canonical_match(question, before)
-    return got[0] if got else None
-
-
-def question_stands(question, before):
-    """True when the whole question is a whole line or sentence of the assistant text before the prompt."""
-    return canonical_match(question, before) is not None
-
-
 LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：](?![0-9])")
 NODOT_NUMBER = re.compile(r"([0-9]+) (?=[^\s0-9])")     # "2 ok": digits, one space, a non-digit (owner-order-nodot)
 
