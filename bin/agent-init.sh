@@ -41,12 +41,15 @@
 #                                  then a diff of what changed; invalid JSON: exit 1, nothing written. It writes
 #                                  skipDangerousModePermissionPrompt true, permissions.defaultMode auto, the
 #                                  autoMode environment (from the git remotes of the --repo repos), the standard
-#                                  autoMode.allow pipeline lines and the DDL/dump soft_deny lines; on Orca only,
-#                                  when the profile projects dir is a symlink, additionalDirectories and the
-#                                  memory Edit/Write rules. --prod-db (default none) ticks the production DB
+#                                  autoMode.allow pipeline lines and the DDL/dump soft_deny lines. --prod-db (default none) ticks the production DB
 #                                  verbs, used only when the repo has production DB access (agent_repo.conf
 #                                  real_data, else a read-only file in .secrets/). no: writes nothing, prints
 #                                  the block. ask: asks once on a terminal (no terminal = no).
+#   bin/agent-init.sh --memory-dir [<dir>]
+#                                  (memory-symlink-dir) when <config dir>/projects is a symlink (Orca), merge-write
+#                                  autoMemoryDirectory (the real path of the MAIN repo's memory dir) into <dir>'s
+#                                  .claude/settings.local.json (git-ignored, said out loud); a worktree <dir> gets
+#                                  the main repo's. Plain terminal: nothing. Plain init does this for the repo too.
 #   bin/agent-init.sh --user-settings-show [<dir>]
 #                                  show the production DB setting (only when the repo has that access)
 #   bin/agent-init.sh -h           print this block, create nothing, exit 0
@@ -151,6 +154,7 @@ NO_BRANCH=""
 HERE=0
 US_MODE=""
 US_SHOW=0
+MEMDIR=0
 US_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -168,6 +172,7 @@ while [ $# -gt 0 ]; do
       esac
       shift 2;;
     --user-settings-show) US_SHOW=1; shift;;
+    --memory-dir) MEMDIR=1; shift;;
     --repo|--prod-db|--machines)
       [ $# -ge 2 ] || { echo "agent-init.sh: $1 needs a value" >&2; exit 2; }
       US_ARGS+=("$1" "$2"); shift 2;;
@@ -212,6 +217,10 @@ user_settings() {
   [ -n "$kind" ] || kind=plain
   python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" apply --mode "$mode" --runtime "$kind" "$@"
 }
+if [ "$MEMDIR" = 1 ]; then
+  python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "${TARGET:-$PWD}"
+  exit $?
+fi
 if [ "$US_SHOW" = 1 ]; then
   python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" prod-db --repo "$ROOT"
   exit $?
@@ -417,6 +426,9 @@ BLOCK
 echo "Those permission rules go into .claude/settings.json in this project."
 echo "A plugin cannot add permission rules by itself: either paste the block, or run $PLUGIN_ROOT/bin/agent-init.sh --add-permissions and it merges them for you."
 ask_add_permissions
+# memory-symlink-dir: under Orca the memory dir goes through a symlink and every memory write asks; the repo's
+# git-ignored .claude/settings.local.json gets autoMemoryDirectory (a plain terminal: nothing). A refusal is said.
+python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$ROOT" </dev/null || echo "memory dir: not written (see the line above)."
 # one question on a terminal; no terminal = no (prints the block, writes nothing)
 if [ -t 0 ]; then
   user_settings ask --repo "$ROOT" ${US_ARGS[@]+"${US_ARGS[@]}"} || true

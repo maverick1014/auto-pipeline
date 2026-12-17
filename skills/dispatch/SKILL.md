@@ -54,6 +54,7 @@ Touches another repo? → W12: keep your part, send the peer main manager the cr
    orca terminal wait --terminal <handle> --for tui-idle --timeout-ms 90000 --json
    ```
    The branch is named by the task (`--branch <name>`); never a prefix from the machine or the account.
+   Right after `worktree create`, on this machine: `${CLAUDE_PLUGIN_ROOT}/bin/agent-init.sh --memory-dir <worktree path>` (under Orca it writes the main repo's memory dir into the worktree's git-ignored `.claude/settings.local.json`, so memory writes do not ask; the session start does the same as a safety net).
    Then `${CLAUDE_PLUGIN_ROOT}/bin/agent-room.sh reserve-pane --name <task name> <the new handle>` gives the reservation its handle (it is dropped when the pane measures itself). A failed create: `${CLAUDE_PLUGIN_ROOT}/bin/agent-room.sh release-pane <task name>`. Note: a pane on another machine is not reserved in the local list (its room is that machine's; it reserves itself there at its start).
    `worktree create` opens default tabs (a shell "Terminal 1" and a Claude "<name> Task Manager" session). Use that default agent pane for the brief (`orca terminal list --worktree path:<worktree path> --json` gives its handle, skip the `terminal create` line), or close it first; never open a second one beside it.
    A new pane stops at a menu (trust prompt)? `orca terminal send` has no key flag: send the raw key as text, then Enter, e.g. Down: `orca terminal send --terminal <handle> --text $'\x1b[B' --enter`.

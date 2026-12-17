@@ -42,6 +42,13 @@ if [ "${AGENT_ROLE:-}" = interior-designer ]; then
   exit 0
 fi
 
+# ---- memory-symlink-dir: a linked worktree (an Orca one, a .claude/worktrees one) gets the main repo's autoMemoryDirectory
+# in its git-ignored .claude/settings.local.json (read at the next session start). Does nothing in a main checkout, on a
+# plain terminal (projects is no symlink) or outside git; never prints, never fails the start. ----
+if [ -L "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" ] && [ -f "$PLUGIN_ROOT/bin/agent_memory_dir.py" ]; then
+  python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$PWD" --worktrees-only </dev/null >/dev/null 2>&1 || true
+fi
+
 # ---- quiz answer key (salted hashes, one per question) ----
 SALT="auto-pipeline-quiz-v1"
 KEY=( _ ff689d761d10c13d 38ebe4aa1afa125b 5b09070227aba9ed 8fad5dd001704a23 526a99cc5399c609 b75587e9915ec885 b10039ac08596652 6e172188c9c4bc39 5e1a8ca54c3fbadd 13127809c0aa4e07 2de03a63345b0488 d019670ac24fe392 1a6951e83e3e46bb 52fcf5e8a49617f0 d7dd4d5626dfebb7 14d3ea7536a00bbf d956db8d1ed42790 72241f6e3363d877 c20dbe1e5d7e0c3a f4c5ea8cff8e3805 1abb73a3e6683277 ed3aa1e779d86517 7fb8bf29915b93ba 53f2f80016081d7b 452e097c150557a7 86748978724ff86c 8ceef70be9e82efe 0a9317bb53ca4942 5beab162ea6db1e0 f9d86ca36f2238ad 6ef895678e4d73f6 60a1877ffe0c9ecf fc755642e7b2d547 81b9e6e9fb8fe2c5 a06bbc5adaee446e 23168b3ea65a8215 2ec8ada5beb1f8cd 30cdb903ad852072 )
