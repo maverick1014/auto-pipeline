@@ -2634,10 +2634,15 @@ class TestEntryFiles(unittest.TestCase):
     def test_agents_md_points_at_bin(self):
         self.assertIn("./bin/agent-start.sh", read("AGENTS.md"))
 
-    def test_they_are_still_one_line(self):
+    def test_they_stay_short_and_end_on_the_start_line(self):
+        last = "Run ./bin/agent-start.sh first. Follow its output. No work until the quiz says PASS."
         for name in ("CLAUDE.md", "AGENTS.md"):
             with self.subTest(name=name):
-                self.assertLessEqual(len(read(name).strip().splitlines()), 2)
+                lines = [l for l in read(name).splitlines() if l.strip()]
+                self.assertLessEqual(len(lines), 6)
+                self.assertEqual(lines[-1].strip(), last)
+                if len(lines) > 1:
+                    self.assertTrue(lines[0].startswith("HIGHEST RULE (owner"))
 
 
 class TestNoOldPathsLeft(unittest.TestCase):
