@@ -54,6 +54,8 @@ ALLOW_LINES = [
     "merged task branches, orca worktree rm, orca terminal close of its own task panes, removing files in its own scratchpad.",
     "Owner authorized (auto-pipeline init): launching the auto-pipeline merge-deputy, fast-lane-deputy, worker, reviewer and "
     "check-deputy subagents, and their merge, push, branch delete and cleanup steps.",
+    "Owner authorized (auto-pipeline init): reading the auto-pipeline plugin's own installed files under "
+    "<config dir>/plugins/cache/auto-pipeline/ (its scripts, rules and skills) to check how a step works. Read only.",
     "Owner authorized (auto-pipeline init): the main manager, or the registered CEO, answering a permission prompt or question "
     "in a pane it launched itself (orca terminal send 1, 2 or arrow keys), only after reading the pane and checking that the "
     "command is within its task, and launching claude panes with --permission-mode auto or bypassPermissions. Never for a "

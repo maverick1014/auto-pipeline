@@ -166,6 +166,33 @@ class TestIdempotent(UserSettingsCase):
         self.assertIn("my env line", env)
 
 
+class TestSeatLines(UserSettingsCase):
+    """dogfood-seat-allow-lines: the plugin-cache read is an owned line; no seat line (rules/roles.md W10)."""
+
+    def test_init_writes_the_cache_line_once_and_no_seat_line(self):
+        self.write({"theme": "dark"})
+        self.assertOk(self.init("yes"))
+        self.assertOk(self.init("yes"))
+        lines = self.allow_lines()
+        self.assertFalse([l for l in lines if "--take-over" in l or "--release" in l], "W10: no seat allow line")
+        cache = [l for l in lines if "<config dir>/plugins/cache/auto-pipeline/" in l and "reading" in l]
+        self.assertEqual(len(cache), 1)
+        self.assertTrue(cache[0].startswith("Owner authorized (auto-pipeline init"))
+        self.assertNotIn("~/.claude", cache[0])
+        self.assertEqual(len(lines), len(set(lines)))
+
+    def test_the_merge_line_already_covers_gh_pr_merge(self):
+        self.assertOk(self.init("yes"))
+        merge = [l for l in self.allow_lines() if "gh pr merge" in l]
+        self.assertEqual(len(merge), 1, "no second gh pr merge line")
+
+    def test_an_older_seat_line_of_ours_is_replaced(self):
+        self.write({"autoMode": {"allow": ["Owner authorized (auto-pipeline init): old seat words agent-start.sh --take-over"]}})
+        self.assertOk(self.init("yes"))
+        self.assertEqual(len([l for l in self.allow_lines() if "agent-start.sh --take-over" in l]), 0)
+        self.assertFalse([l for l in self.allow_lines() if "old seat words" in l])
+
+
 class TestOwnedLines(UserSettingsCase):
     def test_an_older_wording_is_replaced_not_duplicated(self):
         self.write({"autoMode": {"allow": ["$defaults", "mine", "Owner authorized (auto-pipeline init): an OLD wording of a pipeline line",
@@ -177,7 +204,7 @@ class TestOwnedLines(UserSettingsCase):
             self.assertFalse([l for l in lst if "old" in l.lower() and "wording" in l], lst)
         self.assertIn("mine", data["allow"])
         self.assertIn("mine too", data["soft_deny"])
-        self.assertEqual(len([l for l in data["allow"] if l.startswith("Owner authorized (auto-pipeline init)")]), 5)
+        self.assertEqual(len([l for l in data["allow"] if l.startswith("Owner authorized (auto-pipeline init)")]), 6)
         self.assertEqual(len([l for l in data["soft_deny"] if l.startswith("Owner rule (auto-pipeline init)")]), 2)
 
     def test_the_file_mode_is_kept(self):

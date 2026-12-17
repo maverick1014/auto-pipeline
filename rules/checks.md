@@ -47,7 +47,7 @@ R8. Check blocks
 - It does not stop an agent that forges files by hand; a forgery is a breach the main manager reports to the owner
 - The merge gate `agent-file.sh checks gate <task>` refuses while a planned block has no pass line
 - PR REVIEW, CORE REVIEW, SECURITY, CONTRACT CHECK, FLOW CHECK and UI CHECK pass only by someone who did not build the task: not the builder (the todo line's builder or its LAUNCH records)
-- No task runs the full suite (owner 1A 2026-11-25): MODULE TESTS is the largest per-task check
+- No task runs the full suite: one full run at batch end (owner 2026-12-17, rules/tests.md W4); deputies run only their changed tests; MODULE TESTS is the largest per-task check
 - OWNER SIGN is planned when a sign fires: MODULE TESTS on a dependency, lockfile, CI or test-config change, DATA CHECK, DB CHECK on a data change, CORE REVIEW on a permission change
 - The owner's OWNER SIGN at an older commit stays valid (2026-12-10) only when later commits touch no file of a sign kind; a sign the brief planned, and every other block, need the head
 - OWNER SIGN carries to a new head (2026-12-16) when only base commits were merged in and `git diff <base>...old` and `...new` share one `git patch-id --verbatim`; reviewer lines never carry
