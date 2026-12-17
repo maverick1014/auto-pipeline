@@ -312,7 +312,7 @@ file_empty() {
   if [ -e "$path" ]; then
     echo "kept: $name"
   else
-    : > "$path"
+    : > "$path" || return 1
     echo "created: $name"
   fi
 }
@@ -342,7 +342,7 @@ dir_secrets() {
   if [ -d "$path" ]; then
     echo "kept: .secrets/"
   else
-    mkdir -p "$path"
+    mkdir -p "$path" || return 1
     echo "created: .secrets/"
   fi
 }
@@ -361,11 +361,11 @@ file_agents_md() {
     if grep -qF "$line" "$path" 2>/dev/null; then
       echo "kept: AGENTS.md"
     else
-      printf '%s\n' "$line" >> "$path"
+      printf '%s\n' "$line" >> "$path" || return 1
       echo "appended: AGENTS.md"
     fi
   else
-    printf '%s\n' "$line" > "$path"
+    printf '%s\n' "$line" > "$path" || return 1
     echo "created: AGENTS.md"
   fi
 }
@@ -375,11 +375,11 @@ file_gitignore() {
   if [ -e "$path" ]; then
     status="kept"
   else
-    : > "$path"
+    : > "$path" || return 1
     status="created"
   fi
   for pat in ".secrets/" "agent_state.txt" "agent_monitor.txt" "agent_monitor.txt.tmp.*" ".auto-pipeline/"; do
-    grep -qxF "$pat" "$path" 2>/dev/null || printf '%s\n' "$pat" >> "$path"
+    grep -qxF "$pat" "$path" 2>/dev/null || printf '%s\n' "$pat" >> "$path" || return 1
   done
   echo "$status: .gitignore"
 }
