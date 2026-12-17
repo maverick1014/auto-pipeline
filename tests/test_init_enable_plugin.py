@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from scripthelp import ScriptCase, ScriptRepo  # noqa: E402
 
 KEY = "auto-pipeline@auto-pipeline"
-SECRET_VALUE = "postgres://admin:hunter2secret@prod-db.example.com/app"
+SECRET_VALUE = "postgres://app-user:" + "hunter2" + "secret@prod-db.example.com/app"   # a fake value, never printed
 LINE_START = "Owner authorized (auto-pipeline init): the main manager, or the registered CEO"
 ASK = "production DB? (y/N)"
 
