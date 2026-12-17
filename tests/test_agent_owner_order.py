@@ -407,7 +407,7 @@ class TestWhere(OwnerOrderCase):
     def test_a4_no_project_folder(self):
         r = self.verify()
         line = self.assertReason(r, "no transcript for %s on this machine (looked in: " % self.sender)
-        self.assertTrue(line.endswith(")"), line)
+        self.assertIn("(cleanupPeriodDays 30)", line)      # transcript-retention: the line names the retention
 
     def test_h26_subagent_files_are_not_read(self):
         self.write([owner("an earlier prompt here", ago(40))])

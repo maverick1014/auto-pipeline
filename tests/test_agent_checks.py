@@ -2129,17 +2129,15 @@ class TestApprovalPrinted(ApprovalCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("OWNER WORDS", r.stdout)
 
-    def test_a7_the_gate_verifies_the_sign_again_at_its_typed_minute(self):
+    def test_a7_the_gate_believes_the_stored_sign_without_the_transcript(self):
+        # transcript-retention: filed with its quote, typed minute and question; the gate does not read the chat again
         self.ok("todo", "checks", "t", "OWNER SIGN")
         self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "3A", "--question",
                 "3. Sign t? A. yes B. no", "--means", "sign t")
         self.all_pass()
         before = len(self.calls())
         self.assertEqual(self.gate().returncode, 0)
-        args = self.calls()[before]
-        self.assertEqual(args[args.index("--quote") + 1], "3A")
-        self.assertEqual(args[args.index("--time") + 1], "2026-11-26 08:40")
-        self.assertEqual(args[args.index("--question") + 1], "3. Sign t? A. yes B. no")
+        self.assertEqual(len(self.calls()), before)
 
     def test_a7_an_old_sign_line_without_means_is_not_accepted(self):
         self.ok("todo", "checks", "t", "OWNER SIGN")
