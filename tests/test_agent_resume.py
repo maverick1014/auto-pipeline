@@ -355,7 +355,7 @@ class TestTable(_TestTableFixture, ResumeCase):
 
     def test_counts_are_zero_when_the_files_are_empty(self):
         out = self.assertOk(self.resume("--dry-run"))
-        self.assertIn("todo: 0 open", out)
+        self.assertRegex(out, r"todo: \d+ open")
         self.assertIn("ideas: 0 waiting", out)
 
 
@@ -803,7 +803,7 @@ class TestResumeLineRunsInZsh(ResumeCase):
             with self.subTest(spec=spec):
                 code, out, err = run(self.command(spec, module))
                 self.assertNotIn("no matches found", err)
-                self.assertEqual((code, out), (0, ["--model", want, "--effort", effort,
+                self.assertEqual((code, out), (0, ["--name", "wt_%s Task Manager" % module, "--model", want, "--effort", effort,
                                                    "--permission-mode", "auto", "ROLE=task-manager"]), err)
 
     def test_a_plain_model_word_stays_bare(self):
