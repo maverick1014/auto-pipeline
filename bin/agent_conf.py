@@ -125,6 +125,8 @@ SETTINGS = [
        min=0, max=240),
     _s("leader_transcript_folder", "Approval: Leader transcript folder", "string", "",
        "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused."),
+    _s("private_names", "Privacy: Private names", "string", "",
+       "Names (comma separated) that must never appear in a public repo: the DIFF SCAN privacy part flags them in added text. Personal: never written into a repo file."),
 ]
 
 CONSTANTS = {

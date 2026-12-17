@@ -86,7 +86,7 @@ MADE_FILES = ["agent_todo.txt", "agent_completed.txt",
               "agent_repo.conf"]   # check-blocks: the repo facts, tests/test_agent_init.py
 
 GITIGNORE_LINES = [".secrets/", "agent_state.txt", "agent_monitor.txt",
-                   "agent_monitor.txt.tmp.*", ".auto-pipeline/", "agent.conf"]
+                   "agent_monitor.txt.tmp.*", ".auto-pipeline/"]
 
 ALLOW_RULES = [
     "Bash(git push origin --delete *)",

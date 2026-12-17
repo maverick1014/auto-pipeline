@@ -1,5 +1,6 @@
 """DIFF SCAN privacy part (public-repo-privacy-scan): private names never go into a public repo. Fake names only."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -155,14 +156,23 @@ class TestReviewItems(PrivacyCase):
         self.assertEqual(self.find("edit ~/work/thisrepo/bin/x.py"), [])
 
     def test_3_private_names_come_from_untracked_places(self):
+        self.assertEqual(self.find("about fake-setting-one"), [])
+        path = os.path.join(self.home, ".claude", "settings.json")   # the temp HOME, never the real settings
+        with open(path, "w") as fh:
+            json.dump({"pluginConfigs": {"auto-pipeline@auto-pipeline": {"options":
+                       {"private_names": "fake-setting-one, fake-setting-two"}}}}, fh)
+        self.assertEqual(len(self.find("about fake-setting-one")), 1)
+        self.assertEqual(len(self.find("about fake-setting-two")), 1)
+
+    def test_3_the_retired_files_are_not_read(self):
         with open(os.path.join(self.repo, "agent.conf"), "w") as fh:
-            fh.write("private_names=fake-untracked-one\n")
-        self.assertEqual(len(self.find("about fake-untracked-one")), 1)
+            fh.write("private_names=fake-retired-one\n")
         user = os.path.join(self.tmp, "user.conf")
         with open(user, "w") as fh:
-            fh.write("private_names=fake-user-two\n")
+            fh.write("private_names=fake-retired-two\n")
         env = dict(self.env, AUTO_PIPELINE_USER_CONF=user)
-        self.assertEqual(len(self.find("about fake-user-two", env=env)), 1)
+        self.assertEqual(self.find("about fake-retired-one", env=env), [])
+        self.assertEqual(self.find("about fake-retired-two", env=env), [])
 
     def test_3_names_in_the_tracked_repo_conf_still_work_and_warn_once(self):
         import contextlib
@@ -173,6 +183,7 @@ class TestReviewItems(PrivacyCase):
             self.assertEqual(len(self.find("about fake-old-name", {"private_names": "fake-old-name"})), 1)
             self.assertEqual(len(self.find("about fake-old-name", {"private_names": "fake-old-name"})), 1)
         self.assertEqual(err.getvalue().count("private_names is in the tracked"), 1, err.getvalue())
+        self.assertIn("plugin setting Private names", err.getvalue())
 
     def test_4_second_level_siblings_and_other_remotes_are_flagged(self):
         os.makedirs(os.path.join(self.home, "work", "group", "zork-deep-app", ".git"))

@@ -3,7 +3,7 @@
 
 On a public origin the added lines of a diff are scanned for four kinds of private text:
   repo name    the folder names of the ceo_repos entries, the git folders next to this repo (two levels), the names of
-               the other git remotes, the private_names fact (read from the untracked agent.conf or the user file, never
+               the other git remotes, the private_names fact (the plugin setting Private names, never
                published; a private_names in the tracked agent_repo.conf is still used, with one warning)
   memory file  the *.md names under any .../memory/ folder of the Claude config dirs
   home path    a path under the owner's home (/Users/<name>/..., ~/..., $HOME/...) that lies outside this repo, a permission
@@ -115,33 +115,16 @@ def _split(value):
 _WARNED = []
 
 
-def _conf_values(path, key):
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            for line in fh:
-                if "=" in line and not line.lstrip().startswith("#"):
-                    k, v = line.split("=", 1)
-                    if k.strip() == key:
-                        return _split(v)
-    except OSError:
-        pass
-    return []
-
-
 def private_names(top, main_root, conf, env):
-    """The private_names fact from untracked places: agent.conf next to the repo, the user file. A value in the
-    tracked agent_repo.conf (conf) is still used, with one warning per run."""
-    names = []
-    for root in {top, main_root}:
-        names += _conf_values(os.path.join(root, "agent.conf"), "private_names")
-    home = env.get("HOME") or os.path.expanduser("~")
-    user = env.get("AUTO_PIPELINE_USER_CONF") or os.path.join(home, ".claude", "auto-pipeline.conf")
-    names += _conf_values(user, "private_names")
+    """The private_names fact: the plugin setting (Configure), read through agent_conf.get. A value in the tracked
+    agent_repo.conf (conf) is still used, with one warning per run."""
+    import agent_conf
+    names = _split(str(agent_conf.get("private_names", env) or "").replace("\n", ","))
     old = _split(conf.get("private_names", ""))
     if old and not _WARNED:
         _WARNED.append(1)
         sys.stderr.write("privacy: private_names is in the tracked agent_repo.conf, which publishes the names; move it "
-                         "to agent.conf (git-ignored) or the user file\n")
+                         "into the plugin setting Private names (/plugin -> Installed -> auto-pipeline -> Configure)\n")
     return names + old
 
 

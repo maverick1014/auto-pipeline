@@ -230,6 +230,12 @@
       "title": "Approval: Leader transcript folder",
       "description": "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused.",
       "default": ""
+    },
+    "private_names": {
+      "type": "string",
+      "title": "Privacy: Private names",
+      "description": "Names (comma separated) that must never appear in a public repo: the DIFF SCAN privacy part flags them in added text. Personal: never written into a repo file.",
+      "default": ""
     }
   }
 }
