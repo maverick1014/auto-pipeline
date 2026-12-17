@@ -1428,7 +1428,23 @@ def ceo_command_block(payload):
     return None
 
 
-RE_FAKE_SEAM = re.compile(r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,]", re.I)
+_SEAM = r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)"
+# assignment forms only (quotes and backslashes are already cut):
+#  1 shell: NAME=v in command position (after ; & | ( ` { newline, then/do/else), behind any earlier X=v words and
+#    export/env/declare/command/sudo/eval/sh -c prefixes
+#  2 python: environ[NAME] = v (not ==), setdefault(NAME, putenv(NAME, update(...NAME, a dict literal {NAME: v}, a
+#    keyword NAME=v after ( or ,
+# a read passes: grep NAME=, [ "$NAME" = 1 ], environ.get(NAME, ""), ) == "1", a commit message naming them.
+RE_FAKE_SEAM = re.compile(
+    r"(?:^|[;&|(`{\n]|\b(?:then|do|else)\b)\s*"
+    r"(?:(?:export|env|declare|typeset|readonly|local|command|sudo|nohup|time|exec|eval|(?:ba|z|da)?sh)\s+"
+    r"(?:-[uCSP]\s+\S+\s+|-\S+\s+)*|[A-Za-z_]\w*=\S*\s+)*"
+    + _SEAM + r"\+?=(?!=)"
+    r"|\benviron\s*\[\s*" + _SEAM + r"\s*\]\s*\+?=(?!=)"
+    r"|\b(?:setdefault|putenv)\s*\(\s*" + _SEAM +
+    r"|\bupdate\s*\([^)]*?\b" + _SEAM +
+    r"|[{,]\s*" + _SEAM + r"\s*:"
+    r"|[(,]\s*" + _SEAM + r"\s*=(?!=)", re.I)
 
 
 def fake_seam_block(payload):

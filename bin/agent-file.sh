@@ -288,27 +288,22 @@ case "$0" in */*) AF_DIR=${0%/*}; [ -n "$AF_DIR" ] || AF_DIR=/;; *) AF_DIR=.;; e
 roots_read
 ROOT="$PROJECT_ROOT"
 TODO="$ROOT/agent_todo.txt"; DONE="$ROOT/agent_completed.txt"; IDEAS="$ROOT/agent_ideas.txt"; WT="$ROOT/agent_worktree.txt"
-# the fake clock only with AGENT_TESTING=1 and a repo root under the system temp folder (section 47 G6)
+# the fake clock only with AGENT_TESTING=1 and a repo root under a fixed system temp root: /tmp, /var/tmp, the macOS
+# per-user temp folder (getconf), real paths; never $TMPDIR/$TEMP/$TMP, an agent can set them (same list as
+# agent_ceo_registry.temp_roots)
 fake_clock_ok() {
-  local c t r
-  [ "${AGENT_TESTING:-}" = 1 ] && [ -n "${AGENT_FAKE_NOW:-}" ] && command -v python3 >/dev/null 2>&1 || return 1
-  # python's tempfile.gettempdir() without a start: the first of $TMPDIR $TEMP $TMP /tmp /var/tmp /usr/tmp that is a writable
-  # folder; the cwd and every case this cannot decide go to python3 as before
-  t=""
-  for c in "${TMPDIR:-}" "${TEMP:-}" "${TMP:-}" /tmp /var/tmp /usr/tmp; do
-    [ -n "$c" ] || continue
-    case "$c" in /*) ;; *) t=""; break;; esac
-    if [ -d "$c" ] && [ -w "$c" ] && [ -x "$c" ]; then t=$(cd "$c" 2>/dev/null && pwd -P) || t=""; break; fi
+  local c r t
+  [ "${AGENT_TESTING:-}" = 1 ] && [ -n "${AGENT_FAKE_NOW:-}" ] || return 1
+  r=$(cd "$ROOT" 2>/dev/null && pwd -P) || return 1
+  [ -n "$r" ] || return 1
+  for c in /tmp /var/tmp "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)"; do
+    case "$c" in /*) ;; *) continue;; esac
+    [ -d "$c" ] || continue
+    t=$(cd "$c" 2>/dev/null && pwd -P) || continue
+    t=${t%/}
+    case "$r" in "$t"/*) return 0;; esac
   done
-  r=$(cd "$ROOT" 2>/dev/null && pwd -P) || r=""
-  if [ -n "$t" ] && [ -n "$r" ]; then
-    [ "$r" = "$t" ] && return 0
-    case "$r" in "${t%/}/"*) return 0;; esac
-    return 1
-  fi
-  python3 -c 'import os, sys, tempfile
-t = os.path.realpath(tempfile.gettempdir()); r = os.path.realpath(sys.argv[1])
-sys.exit(0 if r == t or r.startswith(t.rstrip("/") + "/") else 1)' "$ROOT" 2>/dev/null
+  return 1
 }
 if fake_clock_ok; then NOW=$AGENT_FAKE_NOW; else NOW=$(date '+%Y-%m-%d %H:%M'); fi; WHO=${AGENT_ROLE:-main}
 # a moved repo (no agent file tracked, the ignore line agent_completed.txt): the kept copies in <git common dir>/agent-files-kept.

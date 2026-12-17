@@ -145,6 +145,28 @@ class TestSeamGate(Base):
                 self.assertFalse(reg.seam_ok())
                 self.assertIsNone(reg.caller_ceo(SID))
 
+    def test_a_tmpdir_set_to_home_does_not_open_the_seam(self):
+        # the real registry under $HOME passes when TMPDIR=$HOME is trusted; the fixed roots refuse it
+        home = os.path.expanduser("~")
+        real = os.path.join(home, ".auto-pipeline", "ceo.json")
+        with self.as_pid(self.holder.pid), mock.patch.dict(os.environ, {"TMPDIR": home, "TEMP": home, "TMP": home}):
+            with mock.patch.object(reg, "registry_path", return_value=real):
+                self.assertFalse(reg.seam_ok())
+            self.assertTrue(reg.seam_ok())
+
+    def test_the_fake_clock_ignores_tmpdir_too(self):
+        home = os.path.expanduser("~")
+        with open(os.path.join(BIN, "agent-file.sh")) as fh:
+            src = fh.read()
+        a = src.index("fake_clock_ok() {")
+        fn = src[a:src.index("\n}\n", a) + 3]
+
+        def ok(root, **env):
+            e = dict(os.environ, AGENT_TESTING="1", AGENT_FAKE_NOW="2000-01-01 00:00", **env)
+            return subprocess.run(["bash", "-c", "ROOT='%s'\n%s\nfake_clock_ok" % (root, fn)], env=e).returncode == 0
+        self.assertTrue(ok(self.home))
+        self.assertFalse(ok(home, TMPDIR=home, TEMP=home, TMP=home))
+
     def test_registration_uses_the_same_pid(self):
         with open(os.path.join(BIN, "agent_ceo_registry.py")) as fh:
             self.assertNotIn("session_pid", fh.read())
@@ -161,13 +183,29 @@ class TestGuardBlocksTheSeam(unittest.TestCase):
                     "env 'AGENT_FAKE_CLAUDE_PID=5' agent-file.sh decide",
                     "AGENT_FAKE_CLAUDE_PID\\=5 x",
                     "python3 -c 'import os; os.environ[\"AGENT_TESTING\"] = \"1\"'",
-                    "export \"AGENT_TESTING\"=1"):
+                    "export \"AGENT_TESTING\"=1",
+                    "python3 -c 'import os; os.environ.update({\"AGENT_TESTING\": \"1\"})'",
+                    "python3 -c 'import subprocess; subprocess.run([\"x\"], env={\"AGENT_FAKE_CLAUDE_PID\": \"5\"})'",
+                    "python3 -c 'import os; os.environ.setdefault(\"AGENT_TESTING\", \"1\")'",
+                    "python3 -c 'import os; os.putenv(\"AGENT_TESTING\", \"1\")'",
+                    "python3 -c 'import os; os.environ[\"AGENT_TESTING\"]=\"1\"'",
+                    "python3 -c 'import os; os.environ.update(AGENT_TESTING=\"1\")'",
+                    "python3 -c 'import subprocess; subprocess.run([\"x\"], env=dict(os.environ, AGENT_TESTING=\"1\"))'",
+                    "FOO=1 AGENT_TESTING=1 x", "env -i AGENT_TESTING=1 x", "env -u A AGENT_TESTING=1 x",
+                    "cd x && AGENT_TESTING=1 y", "bash -c 'AGENT_TESTING=1 x'", "true; export AGENT_FAKE_CLAUDE_PID=3",
+                    "if true; then AGENT_TESTING=1 x; fi", "echo $(AGENT_TESTING=1 x)", "declare -x AGENT_TESTING=1"):
             with self.subTest(cmd=cmd):
                 self.assertIsNotNone(self.block(cmd))
 
     def test_other_commands_pass(self):
         for cmd in ("git grep AGENT_TESTING tests", "agent-test-run.sh --key k -- python3 -m unittest x", "ls",
-                    "echo AGENT_FAKE_NOW=1"):
+                    "echo AGENT_FAKE_NOW=1", 'grep -n "AGENT_TESTING=" bin/',
+                    '[ "$AGENT_TESTING" = 1 ] && echo yes', 'echo "${AGENT_TESTING:-}"',
+                    "python3 -c 'import os; print(os.environ.get(\"AGENT_TESTING\", \"\"))'",
+                    "python3 -c 'import os; print(os.environ[\"AGENT_TESTING\"] == \"1\")'",
+                    "python3 -c 'import os; assert (os.environ.get(\"AGENT_TESTING\")) == \"1\"'",
+                    'git commit -m "guard AGENT_TESTING, AGENT_FAKE_CLAUDE_PID and AGENT_FAKE_NOW=x seams"',
+                    "grep -rn AGENT_FAKE_CLAUDE_PID= bin tests", "env | grep AGENT_TESTING"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.block(cmd))
         self.assertIsNone(self.block("AGENT_TESTING=1", tool="Read"))
