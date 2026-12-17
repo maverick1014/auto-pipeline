@@ -117,7 +117,7 @@ cmd_hook() {
       fi
       return 0
     fi
-    rm -f "$rf" 2>/dev/null
+    rm -f "${rf:?}" 2>/dev/null
     tail="(no restart; only if this line comes back: claude --resume $sid)."
   else
     tail="(no restart; only if this line comes back: claude --resume)."

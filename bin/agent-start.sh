@@ -79,11 +79,11 @@ closed_update() {
     fi
     [ "$1" = - ] || printf '%s %s %s\n' "$1" "$3" "$NOW"
   } > "$tmp"
-  if [ -s "$tmp" ]; then mv "$tmp" "$CLOSED"; else rm -f "$tmp" "$CLOSED"; fi
+  if [ -s "$tmp" ]; then mv "$tmp" "$CLOSED"; else rm -f "${tmp:?}" "${CLOSED:?}"; fi
   for t in "$PROJECT_GITDIR"/agent_main.told_*; do
     [ -e "$t" ] || continue
     p=${t##*_}
-    if [ "$p" = "$1" ] || [ "$p" = "$2" ] || ! kill -0 "$p" 2>/dev/null; then rm -f "$t"; fi
+    if [ "$p" = "$1" ] || [ "$p" = "$2" ] || ! kill -0 "$p" 2>/dev/null; then rm -f "${t:?}"; fi
   done
   return 0
 }
@@ -166,7 +166,7 @@ clean_session() {
   # the newest 5 of each kind stay (names sort by date): the copies and the trim day files
   for pat in "${pats[@]}"; do
     n=0; for a in "$STATE_DIR"/$pat; do [ -e "$a" ] && n=$((n+1)); done
-    k=$((n-5)); for a in "$STATE_DIR"/$pat; do [ "$k" -gt 0 ] || break; rm -f "$a"; k=$((k-1)); done
+    k=$((n-5)); for a in "$STATE_DIR"/$pat; do [ "$k" -gt 0 ] || break; rm -f "${a:?}"; k=$((k-1)); done
   done
   # the fresh state
   tmp="$STATE_DIR/agent_state.txt.tmp.$$"
@@ -177,7 +177,7 @@ clean_session() {
     printf 'TODO open (%s): %s\n' "$todo_n" "${todo:-none}"
     if [ $# -eq 0 ]; then echo "CARRY: none"; else for a in "$@"; do printf 'CARRY: %s\n' "${a//$'\n'/ }"; done; fi
     echo
-  } > "$tmp" && mv "$tmp" "$STATE_DIR/agent_state.txt" || { rm -f "$tmp"; echo "REFUSED: could not write agent_state.txt ($STATE_DIR)."; return 1; }
+  } > "$tmp" && mv "$tmp" "$STATE_DIR/agent_state.txt" || { rm -f "${tmp:?}"; echo "REFUSED: could not write agent_state.txt ($STATE_DIR)."; return 1; }
   # how this session clears itself: orca with a terminal handle -> the exact line, else the human
   kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind)
   handle="${ORCA_TERMINAL_HANDLE:-$lterm}"; handle=${handle//[[:space:]]/_}
@@ -217,7 +217,7 @@ if [ "${1:-}" = "--take-over" ] || [ "${1:-}" = "--release" ] || [ "${1:-}" = "-
           echo "Already the main manager (lock: pid $ME). Lock line updated: session id ${nsid:--}, terminal ${nterm:--}."
           exit 0
         fi
-        rm -f "$tmp"; echo "REFUSED: could not rewrite the lock line ($LOCK)."; exit 1
+        rm -f "${tmp:?}"; echo "REFUSED: could not rewrite the lock line ($LOCK)."; exit 1
       fi
       echo "Already the main manager (lock: pid $ME). Nothing changed."; exit 0
     fi
@@ -242,7 +242,7 @@ if [ "${1:-}" = "--take-over" ] || [ "${1:-}" = "--release" ] || [ "${1:-}" = "-
     fi
     exit 1
   fi
-  rm -f "$LOCK"
+  rm -f "${LOCK:?}"
   closed_update "$ME" - released
   echo "RELEASED: the main manager seat of \"$REPO\" is free. The next session the human opens becomes the main manager."
   echo "This session is closed: start nothing new. Take over again only when the human asks; the human types this line in this session, never run it yourself:"
@@ -740,7 +740,7 @@ if [ -d "$PLUGIN_ROOT/.claude-plugin" ] && [ -d "$PROJECT_GITDIR" ]; then
     [ -e "$_lm" ] || continue
     _lq=${_lm##*agent_plugin_live_}
     case "$_lq" in ''|*[!0-9]*) continue;; esac
-    pid_alive "$_lq" || rm -f "$_lm" 2>/dev/null
+    pid_alive "$_lq" || rm -f "${_lm:?}" 2>/dev/null
   done
   case "$_lp" in ''|*[!0-9]*) ;; *) : > "$PROJECT_GITDIR/agent_plugin_live_$_lp" 2>/dev/null || true;; esac
 fi
@@ -854,7 +854,7 @@ if [ -n "$SID" ]; then
     lock_now=$(date +%s)
     lock_mtime=$(lock_mtime_of "$LOCKDIR" "$lock_now")
     if [ $(( lock_now - lock_mtime )) -ge 10 ]; then
-      rmdir "$LOCKDIR" 2>/dev/null || true
+      rmdir "${LOCKDIR:?}" 2>/dev/null || true
     fi
     # Always counted, whichever branch ran above: a lock dir that cannot be
     # removed (not empty, no permission) must never spin here forever.
@@ -872,7 +872,7 @@ if [ -n "$SID" ]; then
   fi
   [ "$skip" = no ] && printf '%s %s\n' "$SRC" "$NOWS" > "$MARKER"
 
-  [ "$got_lock" = yes ] && rmdir "$LOCKDIR" 2>/dev/null
+  [ "$got_lock" = yes ] && rmdir "${LOCKDIR:?}" 2>/dev/null
 
   [ "$skip" = yes ] && exit 0
 fi
@@ -1366,7 +1366,7 @@ fi
 if [ "$SRC" = clear ] && [ -n "$SID" ]; then
   CLEARED_LINE="CLEARED. Continue from agent_state.txt, not from memory (S8)."
   RULES_LINE="RULES: the core (PRINCIPLES.md) and your reading list come in the rules block; no rules block: run $PLUGIN_ROOT/bin/agent-start.sh --rules (S8)."
-  rm -f "$PROJECT_GITDIR/agent_compact_$SID"
+  rm -f "${PROJECT_GITDIR:?}/agent_compact_${SID:?}"
   WARN_TEXT=$(state_warn_text; printf 'X'); WARN_TEXT=${WARN_TEXT%X}
   bytes_sum "$SETUP_TEXT" "$ROLE_TEXT" "$CLEARED_LINE" "$WARN_TEXT" "$RULES_LINE"; fixed=$(( SUMB + 2 ))
   budget=$(( CAP - fixed )); [ "$budget" -lt 0 ] && budget=0

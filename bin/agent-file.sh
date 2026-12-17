@@ -341,7 +341,7 @@ kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<tim
     while IFS= read -r old; do
       i=$((i+1))
       [ "$i" -gt 5 ] || continue
-      [ -n "$(find "$old" -mtime +7 2>/dev/null)" ] && rm -f "$old"
+      [ -n "$(find "$old" -mtime +7 2>/dev/null)" ] && rm -f "${old:?}"
     done < <(cd "$KEPT_DIR" && ls -t -- "$f".before-* 2>/dev/null | sed "s|^|$KEPT_DIR/|")
   else
     echo "WARNING: $ROOT/$f differs from its kept copy $k (changed outside the scripts); the old kept copy could not be saved" >&2
@@ -766,7 +766,7 @@ backfill_text() {
     fi
     [ -n "$dry" ] || printf '%s\n' "$ln" >> "$tmp"
   done < "$DONE"
-  [ -n "$dry" ] || { [ "$took" -eq 0 ] && rm -f "$tmp" || mv "$tmp" "$DONE"; }
+  [ -n "$dry" ] || { [ "$took" -eq 0 ] && rm -f "${tmp:?}" || mv "$tmp" "$DONE"; }
   echo "backfill: took $took, skipped $skipped"
 }
 # backfill <name> [--dry-run] [--force] <todo done options>: the facts of one finished line
@@ -1099,7 +1099,7 @@ helper_task() {
   [ -n "$task" ] || refuse "helper-task: no English word left in that name; name the work, not the role; use 2-4 English words, Title Case"
   mkdir -p "$PROJECT_GITDIR" 2>/dev/null || refuse "helper-task: cannot write in $PROJECT_GITDIR"
   f="$PROJECT_GITDIR/agent_helper_task_$sid"; tmp="$f.tmp.$$"
-  { printf '%s\n' "$task" > "$tmp" && mv "$tmp" "$f"; } 2>/dev/null || { rm -f "$tmp"; refuse "helper-task: cannot write $f"; }
+  { printf '%s\n' "$task" > "$tmp" && mv "$tmp" "$f"; } 2>/dev/null || { rm -f "${tmp:?}"; refuse "helper-task: cannot write $f"; }
   find "$PROJECT_GITDIR" -maxdepth 1 -type f \( -name 'agent_helper_task_*' -o -name 'agent_helper_title_*' \) -mtime +30 -exec rm -f {} + 2>/dev/null || true
   touch "$WT"
   hpid=$(agent_pid 2>/dev/null); case "$hpid" in ''|*[!0-9]*) hpid=-;; esac
@@ -1124,9 +1124,9 @@ session_end_files() {
            "$PROJECT_GITDIR/agent_quiz_$sid" "$PROJECT_GITDIR/agent_stale_$sid" "$PROJECT_GITDIR/agent_autoclear_$sid" \
            "$PROJECT_GITDIR/agent_mode_$sid" "$PROJECT_GITDIR/agent_helper_task_$sid" "$PROJECT_GITDIR/agent_helper_title_$sid" "$PROJECT_GITDIR/agent_point_${sid}_"*; do
     case "$f" in "$PROJECT_GITDIR/agent_point_${sid}_"*) case "${f#"$PROJECT_GITDIR/agent_point_${sid}_"}" in *_*) continue;; esac;; esac   # the moment has no "_": agent_point_abc_def_watch is session abc_def's
-    if [ -f "$f" ] || [ -L "$f" ]; then rm -f "$f" 2>/dev/null && n=$((n + 1)); fi
+    if [ -f "$f" ] || [ -L "$f" ]; then rm -f "${f:?}" 2>/dev/null && n=$((n + 1)); fi
   done
-  rmdir "$PROJECT_GITDIR/agent_started_$sid.lock" "$PROJECT_GITDIR/agent_rules_$sid.lock" 2>/dev/null || true
+  rmdir "${PROJECT_GITDIR:?}/agent_started_${sid:?}.lock" "${PROJECT_GITDIR:?}/agent_rules_${sid:?}.lock" 2>/dev/null || true
   echo "$n"
 }
 # session_end_valid <sid>: letters, digits, _ and - only, starting with a letter or digit
@@ -1137,9 +1137,9 @@ session_end_lines() {
   [ -f "$WT" ] || { echo 0; return; }
   before=$(awk 'END { print NR }' "$WT")
   awk -F' \\| ' -v s="session $sid" '{ if ($2 == "task manager, human-direct") for (i = 3; i <= NF; i++) if ($i == s) next; print }' "$WT" > "$WT.tmp.$$" \
-    || { rm -f "$WT.tmp.$$"; echo 0; return; }
+    || { rm -f "${WT:?}.tmp.$$"; echo 0; return; }
   after=$(awk 'END { print NR }' "$WT.tmp.$$")
-  if [ "$after" -lt "$before" ]; then mv "$WT.tmp.$$" "$WT"; else rm -f "$WT.tmp.$$"; fi
+  if [ "$after" -lt "$before" ]; then mv "$WT.tmp.$$" "$WT"; else rm -f "${WT:?}.tmp.$$"; fi
   echo $((before - after))
 }
 # session_end <sid> | --dead [--dry-run]
@@ -1648,11 +1648,11 @@ design_run() {
     if ! git -C "$top" diff --cached --quiet -- "design/$name" "mock/$name-*" 2>/dev/null; then
       plist=$(mktemp "${TMPDIR:-/tmp}/design-cancel.XXXXXX") || refuse "design cancel: no temp file"
       if ! git -C "$top" diff --cached --name-only -z -- "design/$name" "mock/$name-*" > "$plist" 2>/dev/null || [ ! -s "$plist" ]; then
-        rm -f "$plist"; refuse "design cancel: could not list the staged drafts; nothing was committed"
+        rm -f "${plist:?}"; refuse "design cancel: could not list the staged drafts; nothing was committed"
       fi
       git -C "$top" commit -q -m "design cancelled: $name" --pathspec-from-file="$plist" --pathspec-file-nul >/dev/null 2>&1 \
-        || { rm -f "$plist"; refuse "design cancel: the commit failed"; }
-      rm -f "$plist"
+        || { rm -f "${plist:?}"; refuse "design cancel: the commit failed"; }
+      rm -f "${plist:?}"
     fi
     sha=$(git -C "$top" rev-parse --short=12 HEAD 2>/dev/null) || refuse "design cancel: no commit to name"
     branch=$(git -C "$top" rev-parse --abbrev-ref HEAD 2>/dev/null)

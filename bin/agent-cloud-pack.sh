@@ -373,7 +373,7 @@ printf '%s\n' "$FILTERED_OUT"
 PERM_JSON=$(printf '%s\n' "$INIT_OUT" | awk '/^\{$/{p=1} p{print} /^\}$/{if(p){exit}}')
 [ -n "$PERM_JSON" ] || die "permission block parse"
 PERM_FILE=$(mktemp)
-trap 'rm -f "$PERM_FILE"' EXIT
+trap '[ -z "$PERM_FILE" ] || rm -f "${PERM_FILE:?}"' EXIT
 printf '%s\n' "$PERM_JSON" > "$PERM_FILE"
 python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$PERM_FILE" >/dev/null 2>&1 \
   || die "permission block parse"
