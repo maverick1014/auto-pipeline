@@ -49,6 +49,7 @@ Cloud sessions (claude.ai/code): the agent handles them with cloud-pack. Nothing
 | `/auto-pipeline:slim-testcase` | Measure the tests of a repo, merge duplicates and make the slow ones cheaper, with an audit that no check is lost. |
 | `/auto-pipeline:slim-markdown` | Keep the files agents read short and exact: one term per concept, the technical term instead of a long description, a proof that no rule is lost. |
 | `/auto-pipeline:teach-me` | Ask anything about this repo. It is explained in plain, simple words right in this chat, and you can keep asking follow-up questions. |
+| `/auto-pipeline:update` | Typed by you only. Pulls the new plugin version, reloads this session and confirms the version (`all`: the other stale sessions too, CEO or main manager only). |
 | `/auto-pipeline:city` | Start the agent city visualiser and print its URL. |
 | `/auto-pipeline:design-plan` | Plan or rethink a design from the real flow: numbered questions, each with options and a recommendation, never framed on your own idea. |
 | `/auto-pipeline:flow-diagram` | Draw a flow diagram of the agents in the approved style (role tags on top, one diagram, nothing below). |

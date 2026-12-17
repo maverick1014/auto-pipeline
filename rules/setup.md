@@ -27,6 +27,7 @@ S1. Settings
 - Setup: under Orca `projects` is a symlink and every memory write asks; init (and `agent-init.sh --memory-dir <dir>`, and a worktree's session start) writes `autoMemoryDirectory` (the real path of the main repo's memory dir) into the git-ignored `.claude/settings.local.json`; a plain terminal gets nothing; known limit: a repo path over 200 characters gets a truncated slug in Claude Code and is not handled
 - Setup: init asks all vs selected repos; `agent-init.sh --scope` writes the files; agents never hand-edit JSON
 - Setup: after a plugin update the start re-runs the repo-level init once (`agent-init.sh --upgrade`: merge only, backup first, one line per change, version in `<git dir>/agent_init_version`); user-level settings only after a remembered yes, a new choice is asked once
+- Update: `/auto-pipeline:update` (`bin/agent-update.sh`) pulls the new plugin version, reloads this session and prints `auto-pipeline <old> -> <new>`; after the reload the init-on-upgrade change lines show on the next start
 
 W17 (settings)
 - A Main or Task manager model below the floor is refused; the default is used (`agent_conf.py`)
