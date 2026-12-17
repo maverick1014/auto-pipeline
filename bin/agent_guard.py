@@ -1235,6 +1235,33 @@ def bash_write_targets(command, hits=None):
     return out
 
 
+RE_CLAUDE_RESUME = re.compile(r"(?:^|[\s;&|(`'\"/])claude\b[^|;&\n]*?(?:--resume\b|\s-r\b)", re.I)
+RE_CLAUDE_WORD = re.compile(r"(?:^|[\s;&|(`'\"/])claude(?:\s|$)", re.I)
+RE_ORCA_CREATE = re.compile(r"\borca\s+terminal\s+create\b", re.I)
+
+
+def ceo_resume_block(command):
+    """A BLOCK line when this Bash command could start a claude resume of the registered CEO session (an agent making
+    a live CEO without the owner): it names the registered session id or ceo.json together with a claude launch
+    (`claude --resume` / `-r`, any claude word, or `orca terminal create`). A resume never re-binds by itself (the
+    owner types the assign), so this only keeps an agent from reading the id to start the owner's session."""
+    low = command.lower()
+    sid = ""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_ceo_registry as reg
+        if os.path.isfile(reg.registry_path()):
+            sid = str((reg.read_registry() or {}).get("session") or "")
+    except Exception:
+        sid = ""
+    if not ("ceo.json" in low or (len(sid) >= 8 and sid.lower() in low)):
+        return None
+    if RE_CLAUDE_RESUME.search(command) or RE_CLAUDE_WORD.search(command) or RE_ORCA_CREATE.search(command):
+        return ("board guard: protected CEO registry: a command that names the CEO session or ceo.json never also "
+                "launches claude or an orca terminal (an agent never starts the owner's CEO session)")
+    return None
+
+
 def protected_block(payload):
     """A BLOCK line when this PreToolUse call writes into a protected path, else None."""
     tool = payload.get("tool_name")
@@ -1244,6 +1271,9 @@ def protected_block(payload):
         paths = [str(tin.get(WRITE_TOOLS[tool]) or "")]
     elif tool == "Bash":
         command = str(tin.get("command") or "")
+        why_resume = ceo_resume_block(command)
+        if why_resume:
+            return why_resume
         hits = []
         paths = bash_write_targets(command, hits)
         if hits or RE_REG_IMPORT.search(command):

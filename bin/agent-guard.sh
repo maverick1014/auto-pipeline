@@ -59,7 +59,7 @@ re_point='agent-file\.sh.*(todo.{1,8}add|checks.{1,8}gate)|agent-promote\.sh|git
 # relay-verify hardening: python also runs for a write that may touch a protected path (transcripts, plugin dirs,
 # a pack's bin): Bash only when the command text holds one of the words, Write/Edit/NotebookEdit only when the
 # path does. Everything else stays a fast exit 0.
-re_words='projects|plugins|agent_plugin_live_|agent_owner_|agent_task_blocks|\.claude/auto-pipeline/bin|\.auto-pipeline|ceo|agent_ceo_registry'
+re_words='projects|plugins|agent_plugin_live_|agent_owner_|agent_task_blocks|\.claude/auto-pipeline/bin|\.auto-pipeline|ceo|agent_ceo_registry|resume|claude[^|;&]*[[:space:]]-r'   # resume: `claude --resume <the CEO session id>` is checked in python
 re_secret='\.env|\.secrets|grep[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*[rR]|--recursive|--dereference-recursive|-d[[:space:]]*recurse)'   # secret-print-guard: a command naming a secret file, or a recursive grep, goes to python
 re_cmd='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 re_wt='"tool_name"[[:space:]]*:[[:space:]]*"(Write|Edit|NotebookEdit)"'
