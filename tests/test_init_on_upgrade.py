@@ -387,7 +387,7 @@ class TestTrackedFilesAfterUpgrade(UpgradeCase):
 
     def git(self, *args):
         r = subprocess.run(["git", "-C", self.repo.dir] + list(args), capture_output=True, text=True)
-        return r.stdout.strip()
+        return r.stdout.rstrip("\n")
 
     def track_all_without_autopipeline_line(self):
         gi = self.repo.path(".gitignore")
@@ -398,6 +398,7 @@ class TestTrackedFilesAfterUpgrade(UpgradeCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "tracked state")
         self.record("0.0.1")
+        self.git("config", "--local", "auto-pipeline.workingbranch", self.git("symbolic-ref", "--short", "HEAD"))
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def lines_of(self, out):
@@ -448,6 +449,14 @@ class TestTrackedFilesAfterUpgrade(UpgradeCase):
         out = self.start()
         self.assertEqual(self.git("rev-parse", "HEAD"), head)
         self.assertEqual(self.lines_of(out), [], out)
+
+    def test_no_stored_working_branch_only_the_line(self):
+        self.track_all_without_autopipeline_line()
+        self.git("config", "--local", "--unset", "auto-pipeline.workingbranch")
+        head = self.git("rev-parse", "HEAD")
+        out = self.start()
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(len(self.lines_of(out)), 1, out)
 
     def test_untracked_changes_need_no_line(self):
         out = self.start()          # nothing committed: every init file is untracked or ignored

@@ -480,7 +480,7 @@ EOF_AFTER
   msg="auto-pipeline init on upgrade: $files"
   if [ "$state" = clean ]; then
     cur=$(git -C "$ROOT" symbolic-ref --short -q HEAD 2>/dev/null) || cur=""
-    wb=$(python3 "$PLUGIN_ROOT/bin/agent_conf.py" working-branch "$ROOT" 2>/dev/null </dev/null) || wb=""
+    wb=$(python3 "$PLUGIN_ROOT/bin/agent_conf.py" stored-working-branch "$ROOT" 2>/dev/null </dev/null) || wb=""
     if [ -n "$cur" ] && [ "$cur" = "$wb" ] \
        && eval "git -C \"\$ROOT\" add -- $quoted" >/dev/null 2>&1 \
        && eval "git -C \"\$ROOT\" commit -q -m \"\$msg\" -- $quoted" >/dev/null 2>&1; then
