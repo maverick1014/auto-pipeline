@@ -1433,6 +1433,20 @@ if [ "$SRC" = clear ] && [ -n "$SID" ]; then
 fi
 
 # ---- normal start ----
+# ---- memory-symlink-dir: a LINKED worktree (an Orca one, a .claude/worktrees one) gets the main repo's autoMemoryDirectory
+# in its git-ignored .claude/settings.local.json (read at the next session start; the dispatch skill already wrote it for
+# a task worktree). Decided in bash, no process: only here (the default start, never --rules/--quiz/--answer/...), only
+# when projects is a symlink, only in a linked worktree (STATE_DIR is not the main checkout PROJECT_ROOT), and not when the
+# file already holds this main repo's memory dir. Python gets main and common, so it runs no git to find them. ----
+if [ "$STATE_DIR" != "$PROJECT_ROOT" ] && [ -L "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" ]; then
+  _md_slug=${PROJECT_ROOT//[!A-Za-z0-9]/-}; _md_txt=""
+  [ -f "$STATE_DIR/.claude/settings.local.json" ] && read -r -d '' _md_txt < "$STATE_DIR/.claude/settings.local.json"
+  case "$_md_txt" in
+    *"/$_md_slug/memory\""*) ;;
+    *) python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$STATE_DIR" --main "$PROJECT_ROOT" --common "$PROJECT_GITDIR" \
+         </dev/null >/dev/null 2>&1 || true;;
+  esac
+fi
 
 # ---- drop stale session markers. Only on a real startup run (never
 # compact, handled above by the earlier `exit 0`). agent_started_*/

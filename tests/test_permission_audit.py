@@ -115,7 +115,7 @@ class TestAudit(AuditCase):
         self.assertIn("${VAR:?}", out)
         self.assertIn("autoMode.allow", out)
         self.assertIn("autoMode.environment", out)
-        self.assertIn("additionalDirectories", out)
+        self.assertIn("agent-init.sh --memory-dir", out)
         self.assertIn("a human said no", out)
         hints = out.split("Fix hints:")[1].strip().splitlines()
         self.assertEqual(len(hints), 6)
@@ -183,7 +183,7 @@ class TestMore(AuditCase):
               [use("q1", "Edit", file_path="/a/memory/x.md"),
                result("q1", HUMAN, "user-rejected", {"decision": "reject", "source": "user_reject"})])
         _, out, _ = self.run_audit()
-        self.assertEqual(out.count("additionalDirectories"), 1)
+        self.assertEqual(out.count("agent-init.sh --memory-dir"), 1)
 
     def test_stash_push_is_not_a_push_hint(self):
         import agent_permission_audit as a
