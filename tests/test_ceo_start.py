@@ -64,6 +64,13 @@ class CeoStartCase(RulesCase):
         with open(path, "w") as fh:
             json.dump(d, fh)
 
+    def rules(self, source="startup", sid="s-rules", env=None):
+        # the registered CEO process is the caller's claude pid unless a test says another (the env CLAUDE_PID is never trusted)
+        return super().rules(source, sid, dict({"AGENT_FAKE_CLAUDE_PID": str(self.holder.pid)}, **(env or {})))
+
+    def start_hook(self, source="startup", sid="s-rules", env=None):
+        return super().start_hook(source, sid, dict({"AGENT_FAKE_CLAUDE_PID": str(self.holder.pid)}, **(env or {})))
+
     def conf(self, text):
         with open(self.repo.path("agent_repo.conf"), "w") as fh:
             fh.write(text)
@@ -124,6 +131,18 @@ class TestCeoStartLines(CeoStartCase):
         dead.wait()
         self.register("s-ceo", pid=dead.pid)
         self.assertIn(GONE, self.start_hook(sid="s-ceo").splitlines())
+
+    def test_a_parallel_process_of_the_ceo_session_is_told_it_is_not_the_ceo(self):
+        self.register("s-ceo")
+        other = subprocess.Popen(["sleep", "120"])
+        self.addCleanup(other.kill)
+        env = {"AGENT_FAKE_CLAUDE_PID": str(other.pid)}
+        out = self.start_hook(sid="s-ceo", env=env).splitlines()
+        shared = "this session shares the CEO session id but is not the registered CEO process"
+        self.assertEqual(out.count(shared), 1, out)
+        self.assertFalse([l for l in out if l.startswith("CEO WATCH")], out)
+        self.assertEqual(self.last(self.rules(sid="s-ceo", env=env)), READ_MAIN)
+        self.assertNotIn(shared, self.start_hook(sid="s-ceo").splitlines())      # the real CEO is not told
 
     def test_no_ceo_no_word_of_it(self):
         out = self.start_hook(sid="s-plain") + self.rules(sid="s-plain2")

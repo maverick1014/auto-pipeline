@@ -1428,6 +1428,24 @@ def ceo_command_block(payload):
     return None
 
 
+RE_FAKE_SEAM = re.compile(r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,]", re.I)
+
+
+def fake_seam_block(payload):
+    """BLOCK line when a Bash command sets AGENT_FAKE_CLAUDE_PID or AGENT_TESTING (the test seam of the CEO identity:
+    only the plugin's own test runner sets them, in its process env, never in an agent's command). Quotes and
+    backslashes are cut first. Known limit: a name built at run time."""
+    if payload.get("tool_name") != "Bash":
+        return None
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    text = _dollar_quotes(str(tin.get("command") or "").replace("\\\n", ""))
+    text = re.sub(r"[\\'\"]", "", text)
+    if RE_FAKE_SEAM.search(text):
+        return ("AGENT_FAKE_CLAUDE_PID and AGENT_TESTING are the plugin's test seam; an agent never sets them in a "
+                "command (run tests with agent-test-run.sh)")
+    return None
+
+
 def ceo_subagent_block(payload):
     """BLOCK line when a subagent of the live CEO chat calls SendMessage (it would carry the CEO's words)."""
     if payload.get("tool_name") != "SendMessage" or not payload.get("agent_id"):
@@ -1502,8 +1520,7 @@ def live_ceo_session(payload):
         import agent_ceo_registry as reg
         if not os.path.isfile(reg.registry_path()):
             return False
-        live = reg.live_ceo()
-        return bool(live and payload.get("session_id") and live.get("session") == payload.get("session_id"))
+        return bool(payload.get("session_id") and reg.caller_ceo(payload.get("session_id")))
     except Exception:
         return False
 
@@ -1596,7 +1613,8 @@ def secret_print_block(command, cwd=None):
 
 def handle(payload):
     if payload.get("hook_event_name") == "PreToolUse":
-        blocked = ceo_command_block(payload) or ceo_subagent_block(payload) or ceo_answer_block(payload)
+        blocked = (ceo_command_block(payload) or ceo_subagent_block(payload) or ceo_answer_block(payload)
+                   or fake_seam_block(payload))
         if blocked:
             return ("BLOCK", blocked)
     ev = payload.get("hook_event_name")

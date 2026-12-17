@@ -274,8 +274,7 @@ def is_ceo(sid):
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
         import agent_ceo_registry as reg
-        data = reg.live_ceo()
-        return bool(data) and bool(sid) and data.get("session") == sid
+        return bool(sid) and bool(reg.caller_ceo(sid))
     except Exception:
         return False
 
