@@ -703,10 +703,6 @@ def _parse_old(body):
     return values
 
 
-def _split_items(value):
-    return [i.strip() for i in value.split(",") if i.strip()]
-
-
 def _helper_candidate(values):
     for old in ("worker", "fast_lane_deputy", "merge_deputy"):
         if old in values:

@@ -1074,10 +1074,6 @@ count_lines() {
   fi
 }
 
-# byte length of $1, plus a trailing newline (what `printf '%s\n' "$1"` costs): ${#1} in the C locale counts bytes
-line_bytes() { local LC_ALL=C; printf '%s' $(( ${#1} + 1 )); }
-# byte length of $1 exactly as given (no newline added)
-text_bytes() { local LC_ALL=C; printf '%s' "${#1}"; }
 # bytes_sum <text>...: SUMB = the total byte length of the arguments, as given (no start, no fork)
 bytes_sum() { local LC_ALL=C _x; SUMB=0; for _x in "$@"; do SUMB=$((SUMB + ${#_x})); done; }
 
