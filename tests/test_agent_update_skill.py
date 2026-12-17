@@ -58,7 +58,10 @@ for a in "$@"; do
 done
 pid=""; prev=""; for a in "$@"; do [ "$prev" = "-p" ] && pid=$a; prev=$a; done
 case "$*" in
-  *lstart=*) if [ -f "$STUB_DIR/lstart_$pid" ]; then cat "$STUB_DIR/lstart_$pid"; exit 0; fi; exec /bin/ps "$@";;
+  *lstart=*) if [ -f "$STUB_DIR/lstart_$pid" ]; then
+               # the file holds the UTC time; without TZ=UTC the stub answers in local time (+08), like a real ps
+               if [ "${TZ:-}" = UTC ]; then cat "$STUB_DIR/lstart_$pid"; else echo "Thu Dec 17 13:59:52 2026"; fi; exit 0; fi
+             exec /bin/ps "$@";;
   *"-p "*) [ -f "$STUB_DIR/env_$pid" ] && cat "$STUB_DIR/env_$pid"; exit 0;;
 esac
 [ -f "$STUB_DIR/ps_fail" ] && { echo "ps: boom" >&2; exit 1; }
@@ -232,14 +235,29 @@ class TestUpdateAll(UpdateCase):
     def test_an_orphan_row_whose_claude_pid_is_gone_is_ignored(self):
         self.session(4007, "sess-gone", live=False)          # file and child row remain, the pid is gone
         self.child_row(4010, "sess-orphan")                  # a daemon row with no file at all
-        r = self.run_update("all")
+        self.session(4095, "sess-me", child=False)
+        r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
         self.assertNotIn("sess-gone", r.stdout)
         self.assertNotIn("sess-orphan", r.stdout)
         self.assertIn("no other live session of this repo is on an old version", r.stdout)
 
-    def test_a_reused_pid_is_ignored(self):
-        self.session(4011, "sess-old", proc_start="Wed Dec 16 01:00:00 2026")
+    def test_a_ps_that_prints_local_time_still_matches_a_utc_procstart(self):
+        self.session(4090, "sess-utc")                       # the stub prints +08 unless ps runs with TZ=UTC
         r = self.run_update("all")
+        self.assertIn("session sess-utc (running 0.1.0)", r.stdout)
+
+    def test_files_but_no_live_match_is_named_and_nothing_left_is_not_said(self):
+        self.session(4091, "sess-x", proc_start="Wed Dec 16 01:00:00 2026")
+        self.session(4093, "sess-y", live=False)
+        r = self.run_update("all")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("all: not fully checked: no session file matched a live pid (time compare?)", r.stdout)
+        self.assertNotIn("no other live session", r.stdout)
+
+    def test_a_reused_pid_is_ignored(self):
+        self.session(4095, "sess-me", child=False)
+        self.session(4011, "sess-old", proc_start="Wed Dec 16 01:00:00 2026")
+        r = self.run_update("all", env={"CLAUDE_CODE_SESSION_ID": "sess-me"})
         self.assertNotIn("sess-old", r.stdout)
         self.assertIn("no other live session", r.stdout)
 

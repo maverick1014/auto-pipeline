@@ -422,7 +422,7 @@ def _ps(args, env, timeout=30, gone_ok=False):
     not exist) is an empty answer, not a failure."""
     try:
         r = subprocess.run(["ps"] + args, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           env=dict(env, LC_ALL="C", LC_TIME="C"), timeout=timeout)
+                           env=dict(env, LC_ALL="C", LC_TIME="C", TZ="UTC"), timeout=timeout)   # procStart is UTC; lstart follows TZ
     except Exception as e:
         return "", "ps could not run: %s" % e.__class__.__name__
     if r.returncode != 0:
@@ -445,7 +445,7 @@ def live_sessions(env=None):
               os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude", "sessions")):
         if os.path.realpath(d) not in [os.path.realpath(x) for x in dirs]:
             dirs.append(d)
-    problems, found, seen = [], [], set()
+    problems, found, seen, nfiles = [], [], set(), 0
     for d in dirs:
         try:
             names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
@@ -469,6 +469,7 @@ def live_sessions(env=None):
             if pid in seen:
                 continue
             seen.add(pid)
+            nfiles += 1
             out, cause = _ps(["-o", "lstart=", "-p", str(pid)], env, gone_ok=True)
             if cause:
                 problems.append("session %s (pid %d): not checked, %s" % (sid, pid, cause))
@@ -478,6 +479,8 @@ def live_sessions(env=None):
                 continue    # the process is gone (an orphan file) or the pid was reused
             found.append({"pid": pid, "sid": sid, "cwd": cwd, "handle": "", "version": ""})
     if not found:
+        if nfiles:
+            problems.append("no session file matched a live pid (time compare?)")
         return [], problems
     scan, cause = _ps(["eww", "-x", "-o", "pid=,args="], env)
     if cause:
