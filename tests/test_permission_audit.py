@@ -85,7 +85,7 @@ class AuditCase(unittest.TestCase):
 
     def run_audit(self, *args, extra_roots=""):
         env = dict(os.environ, HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg, AGENT_AUDIT_NOW=NOW,
-                   AGENT_AUDIT_ROOTS=extra_roots)
+                   AGENT_AUDIT_ROOTS=extra_roots, TZ="UTC")
         p = subprocess.run(["bash", INIT, "--permission-audit", *args], capture_output=True, text=True, env=env)
         return p.returncode, p.stdout, p.stderr
 
@@ -115,7 +115,7 @@ class TestAudit(AuditCase):
         self.assertIn("${VAR:?}", out)
         self.assertIn("autoMode.allow", out)
         self.assertIn("autoMode.environment", out)
-        self.assertIn("Orca symlink rule", out)
+        self.assertIn("additionalDirectories", out)
         self.assertIn("a human said no", out)
         hints = out.split("Fix hints:")[1].strip().splitlines()
         self.assertEqual(len(hints), 6)
@@ -145,7 +145,7 @@ class TestAudit(AuditCase):
         rows = [re.split(r"\d{4}-\d\d-\d\d  ", l)[-1] for l in out.splitlines() if re.search(r"\d{4}-\d\d-\d\d  ", l)]
         self.assertEqual(len(rows), 6)
         for ex in rows:
-            self.assertLessEqual(len(ex), 80)
+            self.assertLessEqual(len(ex), 60)
 
     def test_read_only(self):
         before = sorted((dp, f) for dp, _, fs in os.walk(self.tmp, followlinks=True) for f in fs)
@@ -177,12 +177,71 @@ class TestChromeSafety(AuditCase):
         self.assertEqual(len([l for l in out.splitlines() if "rm safety check" in l]), 1)
 
 
+class TestMore(AuditCase):
+    def test_memory_rejection_gets_human_hint(self):
+        write(os.path.join(self.tmp, "real-projects", "-w-repoA", "m.jsonl"),
+              [use("q1", "Edit", file_path="/a/memory/x.md"),
+               result("q1", HUMAN, "user-rejected", {"decision": "reject", "source": "user_reject"})])
+        _, out, _ = self.run_audit()
+        self.assertEqual(out.count("additionalDirectories"), 1)
+
+    def test_stash_push_is_not_a_push_hint(self):
+        import agent_permission_audit as a
+        self.assertIn("classifier denial", a.hint("classifier: X", "Bash", "git stash push -m x"))
+        self.assertIn("push denied", a.hint("classifier: X", "Bash", "git -C /r push origin"))
+
+    def test_days_overflow(self):
+        rc, _, err = self.run_audit("--days", "99999999999999")
+        self.assertEqual(rc, 2)
+
+    def test_walk_stays_inside_roots(self):
+        outside = os.path.join(self.tmp, "outside")
+        write(os.path.join(outside, "z.jsonl"), [use("z1", "Bash", command="x"), result("z1", CLS % "Other", "automode-blocked", {"decision": "reject"})])
+        os.symlink(outside, os.path.join(self.tmp, "real-projects", "escape"))
+        _, out, _ = self.run_audit()
+        self.assertNotIn("classifier: Other", out)
+
+
+sys.path.insert(0, BIN)
+
+
 class TestRedactUnit(unittest.TestCase):
+    def check(self, text, secret, keep=""):
+        import agent_permission_audit as a
+        out = a.redact(text, 300)
+        self.assertNotIn(secret, out, text)
+        if keep:
+            self.assertIn(keep, out)
+
+    def test_each_form(self):
+        self.check("mysql -uroot -pHunter2pw db", "Hunter2pw", "-uroot")
+        self.check("mysql -u root -p'Hun ter2' db", "ter2")
+        self.check("curl -u admin:pw9x https://h", "pw9x", "admin")
+        self.check("curl --user admin:pw9x https://h", "pw9x", "admin")
+        self.check("curl -H 'X-Api-Key: k9k9k9' https://h", "k9k9k9")
+        self.check("curl -H 'Authorization: Token tk8tk8' https://h", "tk8tk8")
+        self.check("curl -H 'Cookie: session=cs7cs7; a=b' https://h", "cs7cs7")
+        self.check('echo \'{"password":"pw 6x6"}\'', "6x6")
+        self.check("redis-cli -a rd5rd5 ping", "rd5rd5")
+        self.check("sshpass -p ss4ss4 ssh h", "ss4ss4")
+        self.check("docker login -u me -p dk3dk3", "dk3dk3", "-u me")
+        self.check("echo aB3dE6gH9jK2mN5pQ8sT1vW4yZ7b/C0eF3hJ6k", "C0eF3hJ6k")
+        self.check("secret: ym2ym2", "ym2ym2")
+
+    def test_fallback_reason_is_redacted(self):
+        import agent_permission_audit as a
+        r = a.classify({"toolDenialKind": "automode-blocked"}, "Reason: token=abc123def456", "Bash")
+        self.assertNotIn("abc123def456", r)
+
+    def test_cap_60(self):
+        import agent_permission_audit as a
+        self.assertLessEqual(len(a.redact("x" * 200)), 60)
+
     def test_truncates_and_squeezes(self):
         sys.path.insert(0, BIN)
         import agent_permission_audit as a
         s = a.redact("echo   hi\n" + "x " * 100)
-        self.assertLessEqual(len(s), 80)
+        self.assertLessEqual(len(s), 60)
         self.assertTrue(s.endswith("..."))
         self.assertEqual(a.redact("PASSWORD=abc ls"), "PASSWORD=***  ls".replace("  ", " "))
         long_path = "/Users/maverick/.claude/plugins/cache/auto-pipeline/0.68.12/bin"

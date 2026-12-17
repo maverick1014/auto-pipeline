@@ -34,19 +34,32 @@ import re
 import sys
 
 DEFAULT_DAYS = 21
-CMD_MAX = 80
+CMD_MAX = 60
 MARKERS = ("toolDenialKind", "built-in Claude Code safety check", "could not be checked",
            "imed out", "doesn't want to proceed")
 
+_Q = r"""(?:"[^"]*"|'[^']*'|\S+)"""
 _SECRET_PATS = [
-    (re.compile(r"(?i)\b([A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|AUTH|CRED)[A-Za-z0-9_]*)=(\"[^\"]*\"|'[^']*'|\S+)"), r"\1=***"),
-    (re.compile(r"(?i)(authorization:\s*)(bearer|basic)?\s*\S+"), r"\1***"),
+    # Authorization: whatever the scheme, to the closing quote or the end
+    (re.compile(r"(?i)(authorization['\"]?\s*[:=]\s*)[^'\"]+"), r"\1***"),
+    # any header whose name says key/token/secret/auth/cookie/session; Cookie: always
+    (re.compile(r"(?i)((?:-H|--header)[ =]*['\"]?\s*[\w-]*(?:key|token|secret|auth|cookie|session)[\w-]*\s*:\s*)[^'\"]+"), r"\1***"),
+    (re.compile(r"(?i)((?:set-)?cookie\s*:\s*)[^'\"]+"), r"\1***"),
     (re.compile(r"(?i)\bbearer\s+\S+"), "Bearer ***"),
+    # mysql family: -pSECRET (attached) ; sshpass / docker / podman login: -p SECRET ; redis-cli -a SECRET
+    (re.compile(r"(?i)(\b(?:mysql|mysqldump|mysqladmin|mariadb|mariadb-dump)\b[^|;&\n]*?\s)-p(?=\S)(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1-p***"),
+    (re.compile(r"(?i)(\b(?:sshpass|(?:docker|podman)\s+login)\b[^|;&\n]*?\s)-p\s*(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1-p ***"),
+    (re.compile(r"(?i)(\bredis-cli\b[^|;&\n]*?\s)-a\s+(?:\"[^\"]*\"|'[^']*'|\S+)"), r"\1-a ***"),
+    # curl -u / --user user:pass keeps the user
+    (re.compile(r"(?<!\S)((?:-u|--user)(?:\s+|=)['\"]?[^\s:'\"]+):[^\s'\"]*"), r"\1:***"),
     (re.compile(r"(?i)(--?(?:password|passwd|token|secret|api-?key|auth)[= ])\S+"), r"\1***"),
+    # KEY=value, JSON "password":"x", YAML token: x
+    (re.compile(r"""(?i)(["']?[\w-]*(?:password|passwd|pass|token|secret|key|auth|cred)[\w-]*["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,}'"]+)"""), r"\1***"),
     (re.compile(r"://[^/\s:@]+:[^/\s@]+@"), "://***@"),
     (re.compile(r"\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[bpas]|AKIA|AIza)[-_A-Za-z0-9]{12,}"), "***"),
     (re.compile(r"\b[A-Fa-f0-9]{32,}\b"), "***"),
-    (re.compile(r"(?<![\w/.-])(?=[A-Za-z0-9+]*\d)(?=[A-Za-z0-9+]*[A-Za-z])[A-Za-z0-9+]{40,}={0,2}"), "***"),
+    # base64-ish, / and + included; a path (starts after a /, or has a . _ - break) stays
+    (re.compile(r"(?<![\w/.+-])(?=[A-Za-z0-9+/]*\d)(?=[A-Za-z0-9+/]*[A-Za-z])[A-Za-z0-9][A-Za-z0-9+/]{31,}={0,2}"), "***"),
 ]
 
 
@@ -98,10 +111,15 @@ def roots():
 def transcript_files(root_list, cutoff_epoch):
     """Yield each .jsonl once (by realpath), following symlinks, newer than the cutoff."""
     seen_files, seen_dirs = set(), set()
+    real_roots = [os.path.realpath(r) for r in root_list]
+
+    def inside(real):
+        return any(real == r or real.startswith(r.rstrip(os.sep) + os.sep) for r in real_roots)
+
     for root in root_list:
         for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
             real = os.path.realpath(dirpath)
-            if real in seen_dirs:
+            if real in seen_dirs or not inside(real):
                 dirnames[:] = []
                 continue
             seen_dirs.add(real)
@@ -109,7 +127,7 @@ def transcript_files(root_list, cutoff_epoch):
                 if not name.endswith(".jsonl"):
                     continue
                 path = os.path.realpath(os.path.join(dirpath, name))
-                if path in seen_files:
+                if path in seen_files or not inside(path):
                     continue
                 seen_files.add(path)
                 try:
@@ -145,7 +163,7 @@ def classify(rec, text, tool):
     pd = pd if isinstance(pd, dict) else {}
     if kind == "automode-blocked":
         m = re.search(r"Reason: \[([^\]]+)\]", text) or re.search(r"Reason: ([^.\n]{1,60})", text)
-        cat = m.group(1).strip() if m else str(pd.get("classifierCategory") or "unspecified").replace("_", " ")
+        cat = redact(m.group(1).strip(), 60) if m else str(pd.get("classifierCategory") or "unspecified").replace("_", " ")
         return "classifier: " + cat
     if kind == "user-rejected":
         if pd.get("source") == "user_reject" or pd.get("source") is None:
@@ -165,21 +183,22 @@ def classify(rec, text, tool):
 
 
 def hint(reason, tool, example_cmd):
-    low = (example_cmd or "").lower()
+    cmd = example_cmd or ""
+    low = cmd.lower()
     if reason == "rm safety check":
-        if "$" in (example_cmd or ""):
+        if "$" in cmd:
             return "rm on a variable path: write rm -rf \"${VAR:?}/x\" so an empty VAR fails instead of widening"
         return "rm target is a system, home or workspace dir or cannot be resolved: use an explicit, narrower path"
-    if "/memory" in low or "memory/" in low or "claude/projects" in low:
-        return "memory dir: apply the Orca symlink rule (link the profile's projects/<repo>/memory to the one shared memory dir)"
-    if reason.startswith("classifier"):
-        if "git push" in low or "push" in low:
-            return "push denied by the classifier: add an autoMode.allow line for it, or fix autoMode.environment (name the repo and remote as trusted)"
-        return "classifier denial: add an autoMode.allow line for this action, or describe the context in autoMode.environment"
     if reason == "human rejection":
         return "a human said no: if it was wrong, add a permissions.allow rule; otherwise nothing to fix"
     if reason.startswith("approval needed"):
         return "needs approval and nobody could answer: add a permissions.allow rule or run in a mode that can decide"
+    if "/memory/" in low or "claude/projects" in low:
+        return "memory dir: run init with the user-settings step (Orca: additionalDirectories + Edit/Write on */memory/**)"
+    if reason.startswith("classifier"):
+        if re.search(r"\bgit\s+(?:-\S+\s+(?:\S+\s+)?)*push\b", low):
+            return "push denied by the classifier: add an autoMode.allow line for it, or fix autoMode.environment (name the repo and remote as trusted)"
+        return "classifier denial: add an autoMode.allow line for this action, or describe the context in autoMode.environment"
     if reason == "chrome prompt timeout":
         return "Chrome extension prompt not answered in time: allow the site in the extension, or answer the prompt sooner"
     if reason == "built-in safety check":
@@ -284,8 +303,8 @@ def render(groups, days, nfiles):
     head = ["#", "count", "reason", "tool", "repo", "first", "last", "example"]
     table = []
     for i, ((reason, tool, repo), g) in enumerate(rows, 1):
-        table.append([str(i), str(g["n"]), reason, tool, repo, g["first"].strftime("%Y-%m-%d"),
-                      g["last"].strftime("%Y-%m-%d"), redact(g["cmd"]) or "-"])
+        table.append([str(i), str(g["n"]), reason, tool, repo, g["first"].astimezone().strftime("%Y-%m-%d"),
+                      g["last"].astimezone().strftime("%Y-%m-%d"), redact(g["cmd"]) or "-"])
     widths = [max(len(head[c]), *(len(r[c]) for r in table)) for c in range(len(head) - 1)]
     fmt = lambda r: "  ".join(r[c].ljust(widths[c]) for c in range(len(head) - 1)) + "  " + r[-1]
     lines.append(fmt(head))
@@ -314,16 +333,20 @@ def main(argv):
             return 2
         try:
             days = int(val)
-            if days < 1:
+            if days < 1 or days > 36500:
                 raise ValueError
         except ValueError:
-            sys.stderr.write("agent-init.sh --permission-audit: --days needs a whole number of 1 or more\n")
+            sys.stderr.write("agent-init.sh --permission-audit: --days needs a whole number from 1 to 36500\n")
             return 2
     try:
         os.nice(10)
     except (OSError, AttributeError):
         pass
-    groups, nfiles = audit(days)
+    try:
+        groups, nfiles = audit(days)
+    except OverflowError:
+        sys.stderr.write("agent-init.sh --permission-audit: --days is too large\n")
+        return 2
     sys.stdout.write(render(groups, days, nfiles))
     return 0
 
