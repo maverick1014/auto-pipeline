@@ -20,6 +20,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 from unittest import mock
 import agent_city as ac  # noqa: E402
 from scripthelp import ScriptCase  # noqa: E402
@@ -1085,8 +1086,48 @@ data = sys.stdin.read() if "--values-stdin" in sys.argv else ""
 with open(os.path.join(here, "calls.jsonl"), "a") as fh:
     fh.write(json.dumps({"args": sys.argv[1:], "cwd": os.getcwd(), "stdin": data}) + "\n")
 mode = open(os.path.join(here, "mode")).read().strip()
+if mode == "noop":      # the real cause of auto-update-stalled: exit 0, nothing moved
+    print("already at the latest version"); sys.exit(0)
 if mode != "ok":
     sys.stderr.write("boom\n"); sys.exit(1)
+cfg0 = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.environ["HOME"], ".claude")
+def vkey(v):
+    return tuple(int(x) for x in v.split("."))
+def clone_json():
+    return os.path.join(cfg0, "plugins", "marketplaces", "auto-pipeline", ".claude-plugin", "plugin.json")
+if sys.argv[1:4] == ["plugin", "marketplace", "update"]:
+    # a file "offer" in the stub folder = the version the remote has now: the clone gets it
+    try:
+        offer = open(os.path.join(here, "offer")).read().strip()
+    except Exception:
+        offer = ""
+    if offer:
+        os.makedirs(os.path.dirname(clone_json()), exist_ok=True)
+        json.dump({"version": offer}, open(clone_json(), "w"))
+if sys.argv[1:3] == ["plugin", "update"] and "--scope" in sys.argv:
+    # like the real one: install what the clone offers into the cache, move this scope's entry
+    try:
+        have = json.load(open(clone_json()))["version"]
+    except Exception:
+        have = None
+    ipath = os.path.join(cfg0, "plugins", "installed_plugins.json")
+    try:
+        inst = json.load(open(ipath))
+    except Exception:
+        inst = None
+    if not have and inst:     # no clone file in the test: the newest version any scope runs or the cache holds
+        seen = [e.get("version") for e in inst.get("plugins", {}).get("auto-pipeline@auto-pipeline", []) if e.get("version")]
+        cache = os.path.join(cfg0, "plugins", "cache", "auto-pipeline", "auto-pipeline")
+        if os.path.isdir(cache):
+            seen += [n for n in os.listdir(cache) if os.path.isfile(os.path.join(cache, n, ".claude-plugin", "plugin.json"))]
+        have = max(seen, key=vkey) if seen else None
+    if have and inst:
+        scope = sys.argv[sys.argv.index("--scope") + 1]
+        for e in inst.get("plugins", {}).get("auto-pipeline@auto-pipeline", []):
+            same = e.get("scope") == scope and (scope == "user" or os.path.realpath(e.get("projectPath", "")) == os.path.realpath(os.getcwd()))
+            if same and vkey(e.get("version", "0")) < vkey(have):
+                e["version"] = have
+        json.dump(inst, open(ipath, "w"))
 if sys.argv[1:3] == ["plugin", "configure"] and "--values-stdin" in sys.argv:
     cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.environ["HOME"], ".claude")
     path = os.path.join(cfg, "settings.json")
@@ -1139,6 +1180,7 @@ class Home:
                and k not in ("CLAUDE_CONFIG_DIR", "AUTO_PIPELINE_USER_CONF")}
         env["HOME"] = self.home
         env["PATH"] = self.stub + os.pathsep + env.get("PATH", "/usr/bin:/bin")
+        env["AUTO_PIPELINE_UPDATE_INLINE"] = "1"      # the start's background worker runs inline in a test
         env.update(extra)
         return env
 
@@ -1162,6 +1204,16 @@ class Home:
         with open(path, "w") as fh:
             fh.write(text)
         return path
+
+    def offer(self, version):
+        """The remote now has VERSION: `claude plugin marketplace update` puts it in the clone."""
+        with open(os.path.join(self.stub, "offer"), "w") as fh:
+            fh.write(version)
+
+    def stamp(self, age=0, error=None, tried=False):
+        """A fetch stamp AGE seconds old (negative: in the future): the throttle holds the fetch back."""
+        with open(os.path.join(self.cfg, "plugins", ".auto-pipeline-update.stamp"), "w") as fh:
+            json.dump({"at": time.time() - age, "error": error, "tried": tried}, fh)
 
     def installed(self, entries):
         with open(os.path.join(self.cfg, "plugins", "installed_plugins.json"), "w") as fh:

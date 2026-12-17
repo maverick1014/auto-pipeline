@@ -24,6 +24,11 @@ MARKETPLACE = "auto-pipeline"
 PLUGIN_ID = "auto-pipeline@auto-pipeline"
 LOCK_NAME = ".auto-pipeline-update.lock"
 LOCK_FRESH_SECONDS = 600
+STAMP_NAME = ".auto-pipeline-update.stamp"
+LOG_NAME = ".auto-pipeline-update.log"
+OUT_NAME = ".auto-pipeline-update.out"
+FETCH_EVERY_SECONDS = 600     # a release reaches every installed scope within this long of a session start
+CLOCK_SKEW_SECONDS = 60
 STALE_SECONDS = 86400
 BAK = ".bak-auto-pipeline"
 
@@ -248,15 +253,23 @@ def _cache_versions(cdir):
             and os.path.isfile(os.path.join(base, n, ".claude-plugin", "plugin.json"))]
 
 
+def _clone_plugin_version(cdir):
+    """The version the marketplace clone offers (no git call), or None."""
+    try:
+        return _plugin_version(os.path.join(cdir, "plugins", "marketplaces", MARKETPLACE, ".claude-plugin", "plugin.json"))
+    except Exception:
+        return None
+
+
 def _newest(entries, cdir):
-    found = [e.get("version") for e in entries] + _cache_versions(cdir)
+    found = [e.get("version") for e in entries] + _cache_versions(cdir) + [_clone_plugin_version(cdir)]
     found = [v for v in found if parse_version(v)]
     return max(found, key=parse_version) if found else None
 
 
-def _stale_scopes(entries, folders, newest):
-    """[(scope, path or None, old version)] this repo uses that run older than NEWEST."""
-    real = [os.path.realpath(f) for f in folders]
+def _stale_scopes(entries, newest):
+    """[(scope, path or None, old version)]: EVERY installed scope that runs older than NEWEST (the user scope, and each
+    project or local scope whose folder still exists). Not only this session's folders: a release must reach all of them."""
     out = []
     for e in entries:
         old, scope = e.get("version"), e.get("scope")
@@ -265,13 +278,21 @@ def _stale_scopes(entries, folders, newest):
         path = e.get("projectPath")
         if scope == "user":
             item = ("user", None, old)
-        elif scope in ("project", "local") and isinstance(path, str) and os.path.realpath(path) in real:
+        elif scope in ("project", "local") and isinstance(path, str) and os.path.isdir(path):
             item = (scope, os.path.realpath(path), old)
         else:
             continue
         if item not in out:
             out.append(item)
     return out
+
+
+def _scope_version(cdir, scope, path):
+    for e in _installed_entries(cdir):
+        ep = e.get("projectPath")
+        if e.get("scope") == scope and (scope == "user" or (isinstance(ep, str) and os.path.realpath(ep) == path)):
+            return e.get("version")
+    return None
 
 
 def _command(scope, path):
@@ -301,8 +322,9 @@ def _run_update(scope, cwd, env):
     return detail[0] if detail else "claude plugin update exited %d" % r.returncode
 
 
-def _take_lock(lock):
-    """True when this call now holds the lock dir. A fresh one belongs to someone else."""
+def _take_lock(lock, notes=None):
+    """True when this call now holds the lock dir. A fresh one belongs to someone else. A stale one (older than
+    LOCK_FRESH_SECONDS, or stamped in the future: a clock that jumped) is taken over and named in NOTES."""
     try:
         os.mkdir(lock)
         return True
@@ -311,36 +333,173 @@ def _take_lock(lock):
     except Exception:
         return False
     try:
-        if time.time() - os.stat(lock).st_mtime < LOCK_FRESH_SECONDS:
+        age = time.time() - os.stat(lock).st_mtime
+        if -CLOCK_SKEW_SECONDS <= age < LOCK_FRESH_SECONDS:
             return False
         shutil.rmtree(lock, ignore_errors=True)
         os.mkdir(lock)
+        if notes is not None:
+            notes.append("UPDATE LOCK: removed a stale update lock (%s) left by a session that died: %s"
+                         % ("%d min old" % (age // 60) if age >= 0 else "dated in the future", lock))
         return True
     except Exception:
         return False
 
 
-def _update_all(stale, folders, newest, env, cdir):
-    lock = os.path.join(cdir, "plugins", LOCK_NAME)
-    if not _take_lock(lock):
-        return [_stale_line(s, p, o, newest, "another session is updating") for s, p, o in stale]
-    lines = []
+def _stamp_path(cdir):
+    return os.path.join(cdir, "plugins", STAMP_NAME)
+
+
+def _log_path(cdir):
+    return os.path.join(cdir, "plugins", LOG_NAME)
+
+
+def _read_stamp(cdir, now):
+    """(due, tried, at). DUE: the marketplace fetch must run (a missing, unreadable or future stamp is due; only a stamp
+    between now - FETCH_EVERY and now holds it back). TRIED: the scope updates of this window already ran (a scope that keeps
+    failing is retried only after the next fetch)."""
+    d = _load(_stamp_path(cdir))
+    at = d.get("at") if isinstance(d, dict) else None
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return True, False, None
+    age = now - at
+    if age < -CLOCK_SKEW_SECONDS or age >= FETCH_EVERY_SECONDS:
+        return True, False, at
+    return False, bool(d.get("tried")), at
+
+
+def _write_stamp(cdir, at, error, tried):
+    """None when written, else the cause."""
     try:
-        for scope, path, old in stale:
-            why = _run_update(scope, path or folders[0], env)
-            if why:
-                lines.append(_stale_line(scope, path, old, newest, why))
-            elif path:
-                lines.append("updated %s %s: %s -> %s, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % (scope, path, old, newest))
-            else:
-                lines.append("updated user: %s -> %s, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % (old, newest))
-    finally:
-        shutil.rmtree(lock, ignore_errors=True)
+        with open(_stamp_path(cdir), "w", encoding="utf-8") as fh:
+            json.dump({"at": at, "error": error, "tried": bool(tried)}, fh)
+        return None
+    except Exception as e:
+        return "%s: %s" % (e.__class__.__name__, getattr(e, "strerror", None) or e)
+
+
+def _read_log(cdir):
+    d = _load(_log_path(cdir))
+    lines = d.get("lines") if isinstance(d, dict) else None
+    return [l for l in lines if isinstance(l, str)] if isinstance(lines, list) else []
+
+
+def _write_log(cdir, lines):
+    try:
+        with open(_log_path(cdir), "w", encoding="utf-8") as fh:
+            json.dump({"at": time.time(), "lines": lines}, fh)
+    except Exception:
+        pass
+
+
+def _lock_held(lock):
+    """A fresh lock: another session is updating right now."""
+    try:
+        age = time.time() - os.stat(lock).st_mtime
+        return -CLOCK_SKEW_SECONDS <= age < LOCK_FRESH_SECONDS
+    except Exception:
+        return False
+
+
+def _fetch_line(why):
+    return "UPDATE FAILED: could not fetch the newest %s (%s): run claude plugin marketplace update %s" % (MARKETPLACE, why, MARKETPLACE)
+
+
+def _run_fetch(env):
+    """None on success, else the reason text: claude plugin marketplace update (refreshes the marketplace clone, where
+    claude plugin update reads the newest version from)."""
+    claude = shutil.which("claude", path=env.get("PATH"))
+    if not claude:
+        return "claude was not found on PATH"
+    try:
+        r = subprocess.run([claude, "plugin", "marketplace", "update", MARKETPLACE], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, env=dict(env), timeout=60)
+    except Exception as e:
+        return "claude plugin marketplace update failed: %s" % e.__class__.__name__
+    if r.returncode == 0:
+        return None
+    detail = (r.stderr or r.stdout or "").strip().splitlines()
+    return detail[0] if detail else "claude plugin marketplace update exited %d" % r.returncode
+
+
+def _update_scopes(stale, folders, newest, env, cdir):
+    """Runs under the update lock (bg_sync). One line per scope: updated, or why it did not move."""
+    lines = []
+    for scope, path, old in stale:
+        why = _run_update(scope, path or folders[0], env)
+        if why is None:
+            got = _scope_version(cdir, scope, path)
+            if not (parse_version(got) and parse_version(got) >= parse_version(newest)):
+                why = ("claude plugin update exited 0 but the scope still runs %s (the marketplace clone offers %s)"
+                       % (got or "unknown", _clone_plugin_version(cdir) or "unknown"))
+        if why:
+            lines.append(_stale_line(scope, path, old, newest, why))
+        elif path:
+            lines.append("updated %s %s: %s -> %s, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % (scope, path, old, newest))
+        else:
+            lines.append("updated user: %s -> %s, Orca sessions reload themselves at their next idle point; elsewhere type /reload-plugins" % (old, newest))
     return lines
 
 
+def bg_sync(argv, env=None):
+    """The background worker (agent_update.py bgsync <fetch 0|1> <stamp time> <folder>...): under the update lock it refreshes
+    the marketplace clone when asked, runs claude plugin update for every stale scope, stamps the window as tried and leaves
+    its result lines in the log, which the next start prints. Another session holding the lock: it ends, that one does the work."""
+    try:
+        env = dict(os.environ if env is None else env)
+        cdir = claude_dir(env)
+        fetch, at, folders = argv[0] == "1", float(argv[1]), list(argv[2:])
+        lock = os.path.join(cdir, "plugins", LOCK_NAME)
+        lines = []
+        if not _take_lock(lock, lines):
+            return 0
+        try:
+            err = _run_fetch(env) if fetch else None
+            if err:
+                lines.append(_fetch_line(err))
+            entries = _installed_entries(cdir)
+            newest = _newest(entries, cdir)
+            stale = _stale_scopes(entries, newest) if newest else []
+            if stale:
+                lines += _update_scopes(stale, folders or [os.getcwd()], newest, env, cdir)
+            why = _write_stamp(cdir, at, err, True)
+            if why:
+                lines.append("update stamp not written: %s" % why)
+            _write_log(cdir, lines)
+        finally:
+            shutil.rmtree(lock, ignore_errors=True)
+    except Exception as e:
+        try:      # never silent: the next start prints this
+            _write_log(claude_dir(env), ["UPDATE FAILED: update worker crashed: %s: %s" % (e.__class__.__name__, e)])
+        except Exception:
+            pass
+    return 0
+
+
+def _spawn_worker(fetch, at, folders, env):
+    """Start bg_sync detached (output to plugins/.auto-pipeline-update.out). AUTO_PIPELINE_UPDATE_INLINE=1 (tests only) runs it
+    here and waits. Returns None, or the cause when the worker could not be started."""
+    try:
+        args = ["1" if fetch else "0", repr(float(at))] + list(folders)
+        if env.get("AUTO_PIPELINE_UPDATE_INLINE") == "1":
+            bg_sync(args, env)
+            return None
+        cdir = claude_dir(env)
+        out = open(os.path.join(cdir, "plugins", OUT_NAME), "a")
+        try:
+            subprocess.Popen([sys.executable, os.path.abspath(__file__), "bgsync"] + args, stdin=subprocess.DEVNULL,
+                             stdout=out, stderr=out, start_new_session=True, close_fds=True, env=dict(env))
+        finally:
+            out.close()
+        return None
+    except Exception as e:
+        return "%s: %s" % (e.__class__.__name__, getattr(e, "strerror", None) or e)
+
+
 def sync_scopes(folders, env=None):
-    """Update the scopes of this repo that run older than the newest installed version.
+    """The start's part of the auto update. It makes NO claude call: it starts the background worker (bg_sync) when the
+    window is due (fetch, then update every stale scope) or stale scopes are untried, and prints the last result the worker
+    left (an update done, STALE SCOPE, UPDATE FAILED, UPDATE LOCK). A failing scope is retried only after the next fetch.
     Returns the lines to print. Never raises, never writes installed_plugins.json."""
     try:
         env = dict(os.environ if env is None else env)
@@ -348,12 +507,34 @@ def sync_scopes(folders, env=None):
         cdir = claude_dir(env)
         entries = _installed_entries(cdir)
         newest = _newest(entries, cdir)
-        stale = _stale_scopes(entries, folders, newest) if newest and folders else []
-        if not stale:
-            return []
+        stale = _stale_scopes(entries, newest) if newest else []
         if _conf().get("auto_update", env) is False:
             return [_stale_line(s, p, o, newest, "auto update is off") for s, p, o in stale]
-        return _update_all(stale, folders, newest, env, cdir)
+        extra = []
+        if entries:       # nothing installed from the marketplace (a --plugin-dir run): nothing to fetch or update
+            now = time.time()
+            due, tried, at = _read_stamp(cdir, now)
+            lock = os.path.join(cdir, "plugins", LOCK_NAME)
+            if _lock_held(lock):
+                if stale:
+                    extra.append("STALE SCOPE: %d scope%s older than %s (%s); another session is updating them now"
+                                 % (len(stale), "" if len(stale) == 1 else "s", newest,
+                                    ", ".join("%s %s" % (s, p) if p else s for s, p, _o in stale)))
+            elif due or (stale and not tried):
+                why = _write_stamp(cdir, now if due else at, None, not due)
+                if why:
+                    extra.append("update stamp not written: %s" % why)
+                else:
+                    why = _spawn_worker(due, now if due else at, folders, env)
+                    if why:
+                        extra.append("UPDATE FAILED: could not start the update worker: %s" % why)
+        logged = _read_log(cdir)
+        if not stale:      # fixed since (by hand or by another session): a failure line of the last run is out of date
+            logged = [l for l in logged if not l.startswith("STALE SCOPE:")]
+        keep = [l for l in logged if not l.startswith("updated ")]
+        if keep != logged:      # re-read: a worker may have written a newer log since; drop only its "updated" lines
+            _write_log(cdir, [l for l in _read_log(cdir) if not l.startswith("updated ")])
+        return logged + extra
     except Exception:
         return []
 
@@ -386,9 +567,10 @@ def pull_scopes(folders, env=None):
         before = {(e.get("scope"), e.get("projectPath") if e.get("scope") != "user" else None): e.get("version")
                   for e in entries}
         lock = os.path.join(cdir, "plugins", LOCK_NAME)
-        if not _take_lock(lock):
+        notes = []
+        if not _take_lock(lock, notes):
             return ["another session is updating (%s): wait a minute and run it again" % lock], False
-        lines, ok = [], True
+        lines, ok = list(notes), True
         try:
             for scope, path in targets:
                 where = "%s %s" % (scope, path) if path else scope
@@ -911,6 +1093,12 @@ if __name__ == "__main__":
         sys.stdout.write(_out)
         sys.stderr.write(_err)
         sys.exit(_code)
+    if len(sys.argv) >= 5 and sys.argv[1] == "bgsync":
+        try:
+            code = bg_sync(sys.argv[2:])
+        except BaseException:
+            code = 0
+        sys.exit(code)
     if len(sys.argv) >= 2 and sys.argv[1] == "start":
         try:
             code = start_batch(sys.argv[2:])

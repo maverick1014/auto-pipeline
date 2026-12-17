@@ -151,6 +151,30 @@ import json, os, sys
 base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 with open(os.path.join(base, "claude_calls.log"), "a") as fh:
     fh.write(json.dumps({"args": sys.argv[1:], "cwd": os.getcwd()}) + "\n")
+# `plugin update <id> --scope S` moves that scope's entry to the newest version any entry runs or the cache holds (what the
+# real one does from the marketplace clone); a test that needs "exit 0, nothing moved" writes the file <base>/claude_noop
+cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.environ.get("HOME", ""), ".claude")
+ipath = os.path.join(cfg, "plugins", "installed_plugins.json")
+if sys.argv[1:3] == ["plugin", "update"] and "--scope" in sys.argv and os.path.isfile(ipath) \
+        and not os.path.exists(os.path.join(base, "claude_noop")):
+    def vkey(v):
+        return tuple(int(x) for x in v.split("."))
+    try:
+        inst = json.load(open(ipath))
+        entries = inst["plugins"]["auto-pipeline@auto-pipeline"]
+        seen = [e["version"] for e in entries if e.get("version")]
+        cache = os.path.join(cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline")
+        if os.path.isdir(cache):
+            seen += [n for n in os.listdir(cache) if os.path.isfile(os.path.join(cache, n, ".claude-plugin", "plugin.json"))]
+        have = max(seen, key=vkey)
+        scope = sys.argv[sys.argv.index("--scope") + 1]
+        for e in entries:
+            same = e.get("scope") == scope and (scope == "user" or os.path.realpath(e.get("projectPath", "")) == os.path.realpath(os.getcwd()))
+            if same and vkey(e["version"]) < vkey(have):
+                e["version"] = have
+        json.dump(inst, open(ipath, "w"))
+    except Exception:
+        pass
 """
 
 ORCA_STUB = r"""#!/usr/bin/env bash
@@ -745,6 +769,8 @@ class ScriptRepo:
         env.setdefault("AGENT_FAKE_CPU", "10")
         # check-blocks section 44 F2: the scripts honour AGENT_FAKE_NOW only under this switch
         env.setdefault("AGENT_TESTING", "1")
+        # the start only spawns the background update worker; a test runs it inline so its result shows in the same start
+        env.setdefault("AUTO_PIPELINE_UPDATE_INLINE", "1")
         # relief run by a test stops only what lies under this test's own
         # temp tree, never another session's monitors or test runs
         env["AGENT_RELIEF_ONLY_UNDER"] = self.base
