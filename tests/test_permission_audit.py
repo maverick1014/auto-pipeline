@@ -242,11 +242,20 @@ class TestRedactUnit(unittest.TestCase):
         self.check('mysql "-pHunter2pw" db', "Hunter2pw")
         self.check("app PW=abc9 run", "abc9")
 
+    def test_grouped_tokens(self):
+        u = "3f2b8c1e-9d4a-4b7f-8a65-1c2d3e4f5a6b"
+        self.check("curl https://h.test/api/" + u + "/items", u, "https://h.test/api/")
+        self.check("heroku auth:token " + u, u)
+        self.check("curl 'https://h.test/x?token=" + u + "&a=b'", u, "&a=b")
+        for k in ("abcd1234-efgh5678-ijkl9012-mnop3456", "aB3dE6gH-9jK2mN5p-Q8sT1vW4-yZ7bC0eF", "ABCD-1234-EFGH-5678-IJKL-9012"):
+            self.check("run --id " + k + " now", k, "now")
+
     def test_normal_text_stays(self):
         import agent_permission_audit as a
         for t in ["ls /Users/maverick/auto-pipeline/bin/agent-file.sh",
                   "git merge ideas-einvoice-1216 permission-audit",
                   "git show 8ccd315 and 8ccd3151a2bc",
+                  "curl https://h.test/api/items 2026-12-17 ap-fix-login-2024-12-17 rm-guard-lint-tail",
                   "cd /Users/maverick/.claude/plugins/cache/auto-pipeline/0.68.12/bin",
                   "orca terminal close --environment maverick-pc2 --json"]:
             self.assertEqual(a.redact(t, 300), t)

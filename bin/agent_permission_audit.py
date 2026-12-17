@@ -64,7 +64,7 @@ _SECRET_PATS = [
 
 
 _SEG = re.compile(r"[A-Za-z0-9_+=-]+")
-_PIECE = re.compile(r"[A-Za-z0-9+=]+")
+_UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 
 def _entropy_mask(text):
@@ -76,7 +76,16 @@ def _entropy_mask(text):
         t = m.group(0)
         if len(t) >= 24 and re.fullmatch(r"[A-Za-z0-9+=]+", t):
             return "***"
-        for piece in re.split(r"[-_]", t):
+        if _UUID.search(t):
+            return "***"
+        parts = re.split(r"[-_]", t)
+        for i in range(len(parts) - 3):
+            grp = parts[i:i + 4]
+            if len({len(g) for g in grp}) == 1 and 4 <= len(grp[0]) <= 8 and all(g.isalnum() and g.isascii() for g in grp):
+                j = "".join(grp)
+                if re.search(r"[A-Za-z]", j) and re.search(r"\d", j):
+                    return "***"
+        for piece in parts:
             if len(piece) >= 16 and re.search(r"[A-Za-z]", piece) and re.search(r"\d", piece):
                 return "***"
         return t
