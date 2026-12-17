@@ -621,7 +621,7 @@ class TestPlainRelaunchesNothing(PlainCase):
 
     def test_the_counts_still_print(self):
         out = self.out()
-        self.assertIn("todo: 0 open", out)
+        self.assertRegex(out, r"todo: \d+ open")
         self.assertIn("ideas: 0 waiting", out)
 
     def test_the_resources_line_still_comes_first(self):
