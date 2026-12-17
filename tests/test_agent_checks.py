@@ -645,6 +645,18 @@ class TestGate(Case):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("OWNER SIGN: pass not verified, not accepted", r.stdout.splitlines())
 
+    def test_a_stored_owner_sign_needs_no_transcript_at_the_gate(self):
+        # transcript-retention: the sign was verified when filed; days later the chat is deleted, the gate still believes it
+        self.ok("todo", "checks", "t", "OWNER SIGN")
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW")
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\n"
+                                   "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-25 13:40'\nexit 0\n")
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes merge it",
+                "--means", "merge t", "--time", "2026-11-25 13:40")
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho 'not found'\nexit 1\n")
+        r = self.gate()
+        self.assertEqual(r.returncode, 0, r.stdout)
+
     def test_check_owner_sign_passes_its_time(self):
         log = os.path.join(self.repo.base, "order.log")
         self.repo.write_bin_script("agent-owner-order.sh",
