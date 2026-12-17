@@ -140,8 +140,11 @@ class TestAudit(AuditCase):
         for secret in ("abc123SECRETxyz", "hunter2", "pw123", "sk-live0123456789abcdef"):
             self.assertNotIn(secret, out)
         self.assertIn("***", out)
-        for line in out.splitlines():
-            self.assertLessEqual(len(line.split("  ")[-1]), 80)
+        import re
+        rows = [re.split(r"\d{4}-\d\d-\d\d  ", l)[-1] for l in out.splitlines() if re.search(r"\d{4}-\d\d-\d\d  ", l)]
+        self.assertEqual(len(rows), 6)
+        for ex in rows:
+            self.assertLessEqual(len(ex), 80)
 
     def test_read_only(self):
         before = sorted((dp, f) for dp, _, fs in os.walk(self.tmp, followlinks=True) for f in fs)
