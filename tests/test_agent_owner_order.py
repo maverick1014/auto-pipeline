@@ -2277,7 +2277,7 @@ class TestOwnerYesFriction(OwnerOrderCase):
         self.assertVerified(self.verify("1. ok", "--question", "1. Merge the fix now?"), path, dt)
 
     def test_a_bold_decide_section_is_closed_by_a_bold_label(self):
-        r, _, _ = self.answer("**要你决定**\n1. Publish? A / B\n**已完成：**\n- Ran the tests\n\n2. Ran the tests", "2. A")
+        r, _, _ = self.answer("**要你决定**\n1. Publish? A / B\n**已完成：**\n2. Ran the tests", "2. A")
         self.assertReason(r, "item 2 has no '?' or 建议 marker")
         r, path, dt = self.answer("**要你决定**\n1. Publish? A / B\n2. Drop the table A / B", "2. A")
         self.assertVerified(r, path, dt)
@@ -2301,14 +2301,26 @@ class TestOwnerYesFriction(OwnerOrderCase):
 
     def test_headings_that_say_nothing_to_decide_open_no_section(self):
         for head in ("## Nothing to decide", "## 不需要你决定", "## To decide: nothing", "## You don't need to decide anything",
-                     "## You don\u2019t need to decide", "## 要你决定：无", "## 没有要你决定的", "## To decide: n/a"):
+                     "## You don\u2019t need to decide", "## 要你决定：无", "## 没有要你决定的", "## To decide: n/a",
+                     "## 要你决定：暂无", "## 要你决定（无）", "## To decide (none yet)", "## 不要你决定", "## 这次不要你决定",
+                     "## This is not yours to decide", "## Not for you to decide", "## To decide: none for now"):
             with self.subTest(head):
                 r, _, _ = self.answer(head + "\n1. Run the tests\n2. Publish the fix", "2. A")
                 self.assertReason(r, "item 2 has no '?' or 建议 marker")
 
-    def test_a_bold_repo_group_inside_a_decide_section_keeps_its_items_counted(self):
-        r, path, dt = self.answer("## 要你决定\n**v4-plus**\n1. Rename A / B\n2. Drop the table A / B", "2. A")
+    def test_a_bold_repo_group_inside_a_decide_section_needs_a_marker_on_its_item(self):
+        r, _, _ = self.answer("## 要你决定\n**v4-plus**\n1. Rename A / B\n2. Drop the table A / B", "2. A")
+        self.assertReason(r, "item 2 has no '?' or 建议 marker")
+        r, path, dt = self.answer("## 要你决定\n**v4-plus**\n1. Rename? A / B\n2. Drop the table A / B（建议）", "2. A")
         self.assertVerified(r, path, dt)
+
+    def test_a_done_list_after_a_bold_label_is_not_credited(self):
+        a = "## 要你决定\n1. Publish? A / B"
+        b = "## 要你决定\n1. Publish? A / B\n**已完成：**\n2. Dropped the old table"
+        self.write(self.msgs([b]) + [owner("2. ok", ago(3))])
+        self.assertReason(self.verify("2. ok"), "item 2 has no '?' or 建议 marker")
+        self.assertReason(self.verify("2. ok", "--question", "2. Dropped the old table"))
+
 
 
 if __name__ == "__main__":

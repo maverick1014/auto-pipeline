@@ -461,10 +461,13 @@ ASK_MARK = re.compile(r"[?\uff1f\x06]|\u5efa\u8bae\s*[:\uff1a]|recommend(?:ed|at
                       r"|[\uff08(][^\uff08()\uff09]*(?:\u5efa\u8bae|recommend(?:ed|ation))[^\uff08()\uff09]*[\uff09)]", re.I)
 DECIDE_HEAD = re.compile(r"\u8981\u4f60\u51b3\u5b9a|\u9700\u8981\u4f60\u51b3\u5b9a|to decide", re.I)
 NEGATED_HEAD = re.compile(
-    r"(?:\u4e0d\u9700\u8981|\u4e0d\u7528|\u65e0\u9700|\u6ca1\u6709|\u6ca1)(?:\u9700\u8981)?(?:\u8981)?\u4f60?\u51b3\u5b9a"
+    r"(?:\u4e0d\u9700\u8981|\u4e0d\u7528|\u4e0d\u8981|\u65e0\u9700|\u6ca1\u6709|\u6ca1)(?:\u9700\u8981)?(?:\u8981)?\u4f60?\u51b3\u5b9a"
     r"|\b(?:nothing|no|none|nobody)\b[^.:;,()]{0,25}?\bdecide\b"
-    r"|\b(?:do|does)(?:n['\u2019]t|\s+not)\s+(?:need|have)\s+to\s+decide", re.I)
-NOTHING_AFTER = re.compile(r"[\s.\u3002]*(?:\u65e0|\u6ca1\u6709|none|nothing|n/a)[\s.\u3002]*\Z", re.I)
+    r"|\b(?:do|does)(?:n['\u2019]t|\s+not)\s+(?:need|have)\s+to\s+decide"
+    r"|\bnot\s+(?:yours|for\s+you)\s+to\s+decide", re.I)
+_NOTHING = r"(?:\u65e0|\u6682\u65e0|\u6ca1\u6709|none|nothing|n/a)(?:\s+(?:for now|yet|so far))?"
+NOTHING_AFTER = re.compile(r"[\s.\u3002]*" + _NOTHING + r"[\s.\u3002]*\Z", re.I)
+NOTHING_BRACKET = re.compile(r"[\uff08(]\s*" + _NOTHING + r"\s*[\uff09)][\s.\u3002]*\Z", re.I)
 
 
 def negated_head(title):
@@ -473,18 +476,9 @@ def negated_head(title):
     if NEGATED_HEAD.search(title):
         return True
     m = re.search(r"[:\uff1a]", title)
-    return bool(m and NOTHING_AFTER.match(title[m.end():]))
+    return bool((m and NOTHING_AFTER.match(title[m.end():])) or NOTHING_BRACKET.search(title))
 
 
-def bold_closes(rest):
-    """A bold label inside a decide section closes it only when no numbered item follows before the next blank line
-    or heading (REST: the raw lines after the label)."""
-    for raw in rest:
-        if not raw.strip() or HEAD_LINE.match(raw):
-            return True
-        if item_starts(plain(BULLET.sub("", raw)), ITEM_FULL):
-            return False
-    return True
 ITEM_LIKE = re.compile(r"\s*(?:Q(?=[0-9]))?[0-9]+[.)\uff0e\uff09:\uff1a\u3001]|.*(?:\u5efa\u8bae|recommend)", re.I)
 HEAD_LINE = re.compile(r"^[ \t]*(?:#+[ \t]*(.*)|\*\*([^*]+)\*\*[ \t]*[:\uff1a]?)[ \t]*$")
 ITEM_FULL = re.compile(r"(?:Q(?=[0-9]))?([0-9]+)[.)\uff0e\uff09:\uff1a\u3001](?=\s|$)")
@@ -522,7 +516,7 @@ def message_layout(before):
             named = bool(DECIDE_HEAD.search(title)) and not negated_head(title)
             if head.group(1) is not None or named:
                 decide = named
-            elif decide and not ITEM_LIKE.match(title) and bold_closes(all_lines[at + 1:]):
+            elif decide and not ITEM_LIKE.match(title):     # a bold label that is no decide label and no item closes it
                 decide = False
         hid = plain(BULLET.sub("", INLINE_CODE.sub(lambda m: m.group().translate(HIDE), raw)))
         if not hid:
