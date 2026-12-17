@@ -1505,12 +1505,21 @@ def prompt_answer_verdict(ctx, payload, ops):
     return None
 
 
-def secret_print_block(command):
+_SECRET_WARN = {"line": ""}
+
+
+def secret_warn(e):
+    """Never silent: the secret check broke; the call is allowed and one WARN line says so (the error type only)."""
+    _SECRET_WARN["line"] = "secret guard: could not check (%s); allowed" % type(e).__name__
+
+
+def secret_print_block(command, cwd=None):
     """secret-print-guard: a refusal line when the command would print the content of .env, .env.* or .secrets/*."""
     try:
         import agent_secret_guard
-        return agent_secret_guard.secret_block(command)
-    except Exception:
+        return agent_secret_guard.secret_block(command, cwd)
+    except Exception as e:
+        secret_warn(e)
         return None
 
 
@@ -1533,12 +1542,13 @@ def handle(payload):
         try:
             import agent_secret_guard
             blocked = agent_secret_guard.tool_block(tool, tin)
-        except Exception:
+        except Exception as e:
+            secret_warn(e)
             blocked = None
         if blocked:
             return ("BLOCK", blocked)
     if ev == "PreToolUse" and tool == "Bash":
-        blocked = secret_print_block(str(tin.get("command") or ""))
+        blocked = secret_print_block(str(tin.get("command") or ""), payload.get("cwd"))
         if blocked:
             return ("BLOCK", blocked)
     if ev in ("PreToolUse", "PostToolUse"):
@@ -1901,9 +1911,12 @@ def run(raw):
     if not isinstance(payload, dict):
         return ("WARN", "board guard: bad hook JSON; allowed")
     _POINT.update(moment=None, ctx=None, sid="")
+    _SECRET_WARN["line"] = ""
     res = handle(payload)
     if res[0] == "BLOCK":
         return res
+    if _SECRET_WARN["line"] and res[0] == "OK":
+        res = ("WARN", _SECRET_WARN["line"])
     line = point_line(_POINT["ctx"])
     return res + (line,) if line else res
 
