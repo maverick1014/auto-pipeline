@@ -680,6 +680,14 @@ class TestF1DirectPath(PromoteCase):
         self.assertIn('OWNER WORDS publish: "%s can go live straight after done" (typed 2026-11-26 08:40) read as: '
                       'publish %s to production' % (b, b), r.stdout.splitlines())
 
+    def test_promote_with_a_stored_quote_needs_no_transcript(self):
+        # transcript-retention: Claude Code deleted the chat (cleanupPeriodDays); the stored record is enough
+        b = self.branch_from_main("feat-r")
+        self.ready_direct(b, b)
+        self.verified(False)                 # any re-read of the transcript would now refuse
+        r = self.pr("--task", b, "--branch", b)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_an_old_record_without_means_is_refused(self):
         b = self.branch_from_main("feat-o")
         self.ready_direct(b, b)

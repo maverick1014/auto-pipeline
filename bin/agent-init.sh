@@ -5,7 +5,7 @@
 #   bin/agent-init.sh              set up the current project
 #   bin/agent-init.sh <dir>        set up that project
 #   bin/agent-init.sh --permission-audit [--days N]
-#                                  read only: denied tool calls of the last N days (21)
+#                                  read only: denied tool calls of the last N days (default min(21, cleanupPeriodDays))
 #                                  from the transcripts, grouped, with a fix hint each
 #   bin/agent-init.sh --mode ... / --auto-update ...
 #                                  gone: exit 2, one line naming where settings live
@@ -183,7 +183,7 @@ while [ $# -gt 0 ]; do
       shift 2;;
     --user-settings-show) US_SHOW=1; shift;;
     --memory-dir) MEMDIR=1; shift;;
-    --repo|--prod-db|--machines)
+    --repo|--prod-db|--machines|--cleanup-days)
       [ $# -ge 2 ] || { echo "agent-init.sh: $1 needs a value" >&2; exit 2; }
       US_ARGS+=("$1" "$2"); shift 2;;
     --scope)

@@ -283,3 +283,40 @@ class TestRedactUnit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRetentionWindow(AuditCase):
+    """transcript-retention: the default window is min(21, cleanupPeriodDays); the output says the days it covered."""
+
+    def set_retention(self, days):
+        with open(os.path.join(self.cfg, "settings.json"), "w") as fh:
+            json.dump({"cleanupPeriodDays": days}, fh)
+
+    def age(self, name, days):
+        import calendar
+        import time
+        now = calendar.timegm(time.strptime(NOW, "%Y-%m-%dT%H:%M:%SZ"))
+        path = os.path.join(self.tmp, "real-projects", "-w-repoA", name)
+        os.utime(path, (now - days * 86400, now - days * 86400))
+
+    def test_retention_3_gives_window_3_and_prints_the_covered_days(self):
+        self.set_retention(3)
+        self.age("s1.jsonl", 2)
+        self.age("old.jsonl", 40)
+        rc, out, err = self.run_audit()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("last 3 days", out)
+        self.assertIn("Covered: 3.0 days", out)          # the oldest transcript is older than the window: all 3 days covered
+
+    def test_covered_days_stop_at_the_oldest_transcript(self):
+        self.set_retention(30)
+        self.age("s1.jsonl", 2)
+        self.age("old.jsonl", 2)
+        rc, out, err = self.run_audit()
+        self.assertIn("last 21 days", out)               # min(21, 30)
+        self.assertIn("Covered: 2.0 days", out)
+
+    def test_days_flag_still_wins(self):
+        self.set_retention(3)
+        rc, out, err = self.run_audit("--days", "10")
+        self.assertIn("last 10 days", out)

@@ -127,6 +127,7 @@ COPY_BIN = [
     "agent-owner-order.sh",  # owner-relay: verify / line of a relayed owner order
     "agent-ceo.sh", "agent_ceo_registry.py",  # relay-verify C1: the optional CEO registry
     "agent_owner_order.py",  # owner-relay: its logic (requirements/owner-relay.md)
+    "agent_retention.py",  # transcript-retention: the cleanupPeriodDays reader (the refusal line of a verify)
     "agent_model.py",        # model-floor: the header check, the hook, the MODEL OK record
     "agent_share.py",        # agent-files: where the task files live, the commits, the merge drivers, who may work a task
 ]

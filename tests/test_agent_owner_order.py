@@ -28,7 +28,9 @@ QUOTE = "keep it, this features is needed ya"
 LONG = ("Some other notes here. keep it, this features is needed ya. because it can make "
         "the cross communication more reliable")
 LONG_SNIPPET = "…e other notes here. keep it, this features is needed ya. because it can make the…"
-NOT_FOUND = "OWNER ORDER not verified: not found (paraphrased, or typed on another machine?)"
+RETENTION = ("Claude Code deletes chat transcripts idle more than 30 days (cleanupPeriodDays 30), "
+             "so older owner words cannot be verified: ask the owner again")
+NOT_FOUND = "OWNER ORDER not verified: not found (paraphrased, or typed on another machine?); " + RETENTION
 # approval-design (requirements/check-blocks.md section 53 A4): a short quote needs the question it answered
 SHORT_NO_QUESTION = ('OWNER ORDER not verified: quote too short (%d < %d): '
                      'a short answer needs --question "<the question it answered>"')
@@ -405,7 +407,7 @@ class TestWhere(OwnerOrderCase):
     def test_a4_no_project_folder(self):
         r = self.verify()
         line = self.assertReason(r, "no transcript for %s on this machine (looked in: " % self.sender)
-        self.assertTrue(line.endswith(")"), line)
+        self.assertIn("(cleanupPeriodDays 30)", line)      # transcript-retention: the line names the retention
 
     def test_h26_subagent_files_are_not_read(self):
         self.write([owner("an earlier prompt here", ago(40))])
@@ -792,7 +794,7 @@ class TestLine(OwnerOrderCase):
         r = self.line()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertEqual(self.out_lines(r),
-                         ["OWNER ORDER not found: not found (paraphrased, or typed on another machine?)"])
+                         ["OWNER ORDER not found: not found (paraphrased, or typed on another machine?); " + RETENTION])
 
     def test_e5_too_short(self):
         r = self.line("rules yes")

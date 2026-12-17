@@ -647,6 +647,18 @@ class TestGate(GateBase):
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("OWNER SIGN: pass not verified, not accepted", r.stdout.splitlines())
 
+    def test_a_stored_owner_sign_needs_no_transcript_at_the_gate(self):
+        # transcript-retention: the sign was verified when filed; days later the chat is deleted, the gate still believes it
+        self.ok("todo", "checks", "t", "OWNER SIGN")
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW")
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\n"
+                                   "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-25 13:40'\nexit 0\n")
+        self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes merge it",
+                "--means", "merge t", "--time", "2026-11-25 13:40")
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho 'not found'\nexit 1\n")
+        r = self.gate()
+        self.assertEqual(r.returncode, 0, r.stdout)
+
     def test_check_owner_sign_passes_its_time(self):
         log = os.path.join(self.repo.base, "order.log")
         self.repo.write_bin_script("agent-owner-order.sh",
@@ -2185,17 +2197,15 @@ class TestApprovalPrinted(ApprovalCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("OWNER WORDS", r.stdout)
 
-    def test_a7_the_gate_verifies_the_sign_again_at_its_typed_minute(self):
+    def test_a7_the_gate_believes_the_stored_sign_without_the_transcript(self):
+        # transcript-retention: filed with its quote, typed minute and question; the gate does not read the chat again
         self.ok("todo", "checks", "t", "OWNER SIGN")
         self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "3A", "--question",
                 "3. Sign t? A. yes B. no", "--means", "sign t")
         self.all_pass()
         before = len(self.calls())
         self.assertEqual(self.gate().returncode, 0)
-        args = self.calls()[before]
-        self.assertEqual(args[args.index("--quote") + 1], "3A")
-        self.assertEqual(args[args.index("--time") + 1], "2026-11-26 08:40")
-        self.assertEqual(args[args.index("--question") + 1], "3. Sign t? A. yes B. no")
+        self.assertEqual(len(self.calls()), before)
 
     def test_a7_an_old_sign_line_without_means_is_not_accepted(self):
         self.ok("todo", "checks", "t", "OWNER SIGN")
@@ -2969,7 +2979,8 @@ class TestRelayedFrom(ApprovalCase):
                       'leave out UI CHECK for t | relayed from %s' % self.sender, r.stdout.splitlines())
         self.assertIn('OWNER WORDS OWNER SIGN: "yes, the new roles are fine" (typed 2026-11-26 08:40) read as: '
                       'sign the new roles of t | relayed from %s' % self.sender, r.stdout.splitlines())
-        self.assertTrue(any(self.repo_arg(c) == self.sender for c in self.calls()[n:]), "the sign is verified again there")
+        # transcript-retention: the gate reads the stored sign, it does not read the sender's transcript days later
+        self.assertEqual(self.calls()[n:], [], "the sign is not verified again: the stored claim is believed")
 
     def test_r3_todo_target_takes_it_too(self):
         self.ok("todo", "target", "t", "production", "--owner-quote", "the footer one can go live", "--means",

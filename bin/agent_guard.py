@@ -929,7 +929,8 @@ def key_of(tid, n):
 # ------------------------------------------------------------------ protected paths (relay-verify hardening)
 
 WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
-PROTECT_WHY = "agents never write transcripts, the plugin, a pack's bin or the CEO registry"
+PROTECT_WHY = "agents never write transcripts, the plugin, a pack's bin, the CEO registry or the owner-word records"
+OWNER_RECORDS = ("agent_owner_claims.json", "agent_owner_words.json", "agent_task_blocks.json")
 _SKIP_PREFIX = {"sudo", "command", "env", "time", "nohup", "exec", "builtin", "then", "do", "else", "if", "while",
                 "until", "elif", "!", "{", "}"}
 
@@ -964,6 +965,8 @@ def protected_path(path, cwd):
         path = os.path.join(cwd or os.getcwd(), path)
     real = os.path.realpath(path)
     low = real.lower()
+    if os.path.basename(low) in OWNER_RECORDS:
+        return "owner record"   # transcript-retention: the gate trusts these files in place of the chat; only the plugin's scripts write them
     homes = [os.path.realpath(os.path.expandvars(os.path.expanduser(h))) for h in _config_homes()]
     m = re.match(r"^(.*/Library/Application Support/orca/claude-profiles/[^/]+/home)(/|$)", real, re.I)
     if m:   # an Orca profile home that does not exist (yet) is a config home too
