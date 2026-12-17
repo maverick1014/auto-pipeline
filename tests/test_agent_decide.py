@@ -133,7 +133,7 @@ class TestAskDecide(DecideCase):
     def test_the_same_open_question_is_not_filed_twice(self):
         self.ask(QA)
         self.assertEqual(self.ask(QA), "1 (already open)")
-        self.assertEqual(len([l for l in self.decide() if l[:1].isdigit()]), 1)
+        self.assertEqual(len([l for l in self.decide() if l.startswith("**")]), 1)
 
 
 class TestAskLock(DecideCase):
@@ -144,16 +144,16 @@ class TestAskLock(DecideCase):
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for i in range(8)]
         got = sorted(p.communicate()[0].strip() for p in procs)
         self.assertEqual(got, sorted(str(i) for i in range(1, 9)))
-        self.assertEqual(len([l for l in self.decide() if l[:1].isdigit()]), 8)
+        self.assertEqual(len([l for l in self.decide() if l.startswith("**")]), 8)
 
     def test_questions_lists_the_open_asked_rows(self):
         self.ask(QA)
         self.ask(QB)
         self.af("answer", "1", "ok")
         out = self.af("questions").stdout
-        self.assertIn("2. " + QB, out)
+        self.assertIn("**2.** " + QB, out)
         self.assertNotIn(QA, out)
-        self.assertNotIn("2.", self.af("questions", "--json").stdout)
+        self.assertNotIn("**2.**", self.af("questions", "--json").stdout)
 
 
 class TestAskDecideZh(TestAskDecide):
@@ -298,7 +298,7 @@ class TestStopHook(HookCase):
     def test_indented_sub_steps_are_not_foreign_numbers(self):
         self.two_open()
         items = self.decide()[1:]
-        text = self.reply(items[0], "   1. look at the page", "   2. press ok", items[1])
+        text = self.reply(items[0], "   1. look at the page", "   2. press ok", *items[1:])
         self.assertEqual(self.stop(text), "")
 
     def test_nothing_open_never_starts_python(self):
@@ -799,7 +799,7 @@ class TestDecideFormat(HookCase):
     def test_the_forward_line_to_the_ceo_carries_options_and_reason(self):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
         import agent_decide
-        line = agent_decide.fwd_line({"session": "c1", "repo": self.repo.dir}, 3, "Q?", "A", "because it is safe", ["A. x", "B. y"])
+        line = agent_decide.fwd_line({"session": "c1", "repo": self.repo.dir}, 3, "Q?", "A", "it is safe", ["A. x", "B. y"])
         self.assertIn("Q3 Q? Options: A. x; B. y (Recommended: A, because it is safe)", line)
 
 

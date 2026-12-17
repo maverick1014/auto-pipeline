@@ -25,3 +25,9 @@ Seen (CEO session, 2026-12-16): an open question asked once and gone from the ne
 | reply lists Q3 only while Q2, Q3 open | flagged: Q2 missing |
 | reply shows "1." for Q2 | flagged: number not its own |
 | reply with no decide section and nothing open | silent |
+
+## decide-format (owner 2026-12-17, relayed by the registered CEO)
+
+Owner words: "for this part, i want you to arrange abit, if have a b c selection please make it indent line by line, all togehter very hard to read ya. then for the suggestion one put on the last line and with reason".
+
+`ask "<q>" [--opt "A ..."]... --rec "<choice>" [--why "<reason>"]`; `decide` prints, per question: `**<n>.** <question>` (bold, so Markdown cannot renumber a list with gaps), each option on its own 3-space-indented line, the recommendation as the last line (zh `建议：<choice>，因为 <reason>`, en `Recommendation: <choice>, because <reason>`; no reason: the choice only). No options: question line, then the recommendation line. The old `ask "<q>" --rec "<reply>"` still works. The Stop hook and the owner-yes reading accept the shape; "7A", "7. A" and "7 ok" answer question 7.
