@@ -108,11 +108,11 @@ SETTINGS = [
        "Name of the connected Orca environment where the full test run goes, when the repo's full_run_where asks for it. Empty = none. Personal: never written into a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
-    _s("leader_transcript_folder", "Approval: Leader transcript folder", "string", "",
-       "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused."),
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
        "Minutes between the CEO watch sweeps (a plain background script, no LLM call). 0 = off. Whole number, 0 to 240.",
        min=0, max=240),
+    _s("leader_transcript_folder", "Approval: Leader transcript folder", "string", "",
+       "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused."),
 ]
 
 CONSTANTS = {
