@@ -1441,9 +1441,9 @@ _VAL = r"[^\s;&|(]*"
 RE_FAKE_SEAM = re.compile(
     r"(?:^|[;&|(`{!\n]|(?<![^\s;&|(`{!])(?:then|do|else|if|elif|while|until)\b)\s*"
     r"(?:(?:[^\s;&|(`{!]*/)?(?:export|env|declare|typeset|readonly|local|command|sudo|nohup|time|exec|eval|(?:ba|z|da)?sh)\s+"
-    r"(?:-[uCSP]\s+" + _VAL + r"\s+|-" + _VAL + r"\s+)*|[A-Za-z_]\w*=" + _VAL + r"\s+)*"
+    r"(?:-[uCSP]\s+" + _VAL + r"\s+|-" + _VAL + r"\s+){0,4}|[A-Za-z_]\w*=" + _VAL + r"\s+){0,8}"
     + _SEAM + r"\+?=(?!=)"
-    r"|(?:^|[/\s])env\s+(?:-[uCSP]\s+" + _VAL + r"\s+|-" + _VAL + r"\s+|[A-Za-z_]\w*=" + _VAL + r"\s+)*" + _SEAM + r"\+?=(?!=)"
+    r"|(?:^|[/\s])env\s+(?:-[uCSP]\s+" + _VAL + r"\s+|-" + _VAL + r"\s+|[A-Za-z_]\w*=" + _VAL + r"\s+){0,8}" + _SEAM + r"\+?=(?!=)"
     r"|\b\w+\s*\[\s*" + _SEAM + r"\s*\]\s*\+?=(?!=)"
     r"|\b(?:setdefault|putenv)\s*\(\s*" + _SEAM +
     r"|\bupdate\s*\([^)]*?\b" + _SEAM +
