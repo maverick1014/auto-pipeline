@@ -147,7 +147,7 @@ class TestSeamGate(Base):
 
     def test_a_tmpdir_set_to_home_does_not_open_the_seam(self):
         # the real registry under $HOME passes when TMPDIR=$HOME is trusted; the fixed roots refuse it
-        home = ROOT  # outside the temp roots (the runner may put HOME under /tmp)
+        home = "/usr"  # outside the temp roots wherever the checkout or HOME is
         real = os.path.join(home, "ceo.json")
         with self.as_pid(self.holder.pid), mock.patch.dict(os.environ, {"TMPDIR": home, "TEMP": home, "TMP": home}):
             with mock.patch.object(reg, "registry_path", return_value=real):
@@ -155,7 +155,7 @@ class TestSeamGate(Base):
             self.assertTrue(reg.seam_ok())
 
     def test_the_fake_clock_ignores_tmpdir_too(self):
-        home = ROOT  # outside the temp roots (the runner may put HOME under /tmp)
+        home = "/usr"  # outside the temp roots wherever the checkout or HOME is
         with open(os.path.join(BIN, "agent-file.sh")) as fh:
             src = fh.read()
         a = src.index("fake_clock_ok() {")
@@ -193,7 +193,14 @@ class TestGuardBlocksTheSeam(unittest.TestCase):
                     "python3 -c 'import subprocess; subprocess.run([\"x\"], env=dict(os.environ, AGENT_TESTING=\"1\"))'",
                     "FOO=1 AGENT_TESTING=1 x", "env -i AGENT_TESTING=1 x", "env -u A AGENT_TESTING=1 x",
                     "cd x && AGENT_TESTING=1 y", "bash -c 'AGENT_TESTING=1 x'", "true; export AGENT_FAKE_CLAUDE_PID=3",
-                    "if true; then AGENT_TESTING=1 x; fi", "echo $(AGENT_TESTING=1 x)", "declare -x AGENT_TESTING=1"):
+                    "if true; then AGENT_TESTING=1 x; fi", "echo $(AGENT_TESTING=1 x)", "declare -x AGENT_TESTING=1",
+                    "python3 -c 'import os; e = dict(os.environ); e[\"AGENT_TESTING\"] = \"1\"'",
+                    "/usr/bin/env AGENT_TESTING=1 x", "timeout 60 env AGENT_TESTING=1 x", "nice -n 5 env AGENT_TESTING=1 x",
+                    "ls | xargs env AGENT_FAKE_CLAUDE_PID=4 x", "caffeinate env -i AGENT_TESTING=1 x",
+                    "if AGENT_TESTING=1 x; then y; fi", "while AGENT_TESTING=1 x; do y; done",
+                    "until AGENT_TESTING=1 x; do y; done", "if a; then b; elif AGENT_TESTING=1 x; then y; fi",
+                    "! AGENT_TESTING=1 x", 'FOO="a b" AGENT_TESTING=1 x', "FOO='a b' BAR=1 AGENT_FAKE_CLAUDE_PID=2 x",
+                    "/bin/bash -c 'AGENT_TESTING=1 x'"):
             with self.subTest(cmd=cmd):
                 self.assertIsNotNone(self.block(cmd))
 
