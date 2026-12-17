@@ -108,7 +108,7 @@ class TestTodoDoneBy(OwnerCase):
         self.put("x | big | w | est 60m | opened 2026-11-02 14:00 | by main | owner someone-else")
         self.af("todo", "done", "x", now=NOW)
         line = self.completed_lines()[-1]
-        self.assertTrue(line.endswith(" slices=- by=Mei Ling"), line)
+        self.assertTrue(line.endswith(" slices=- wsplit=none bsplit=- by=Mei Ling"), line)
 
     def test_n3_an_old_line_without_owner(self):
         self.put("x | big | w | est 60m | opened 2026-11-02 14:00 | by main")

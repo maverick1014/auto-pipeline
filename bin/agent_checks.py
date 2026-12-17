@@ -254,6 +254,8 @@ def block_record(root):
 def record_blocks(root, task, added=(), removed=()):
     """F11: blocks are only added. agent_task_blocks.json keeps per task the blocks ever planned and the
     verified removals; a block added again is no longer removed. -> (blocks, removed) now."""
+    if not added and not removed:     # a read: no lock file is made or touched
+        return _record_blocks(root, task, added, removed)
     with file_lock(root, "agent_task_blocks"):
         return _record_blocks(root, task, added, removed)
 
