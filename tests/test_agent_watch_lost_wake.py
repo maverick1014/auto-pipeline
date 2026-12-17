@@ -1,6 +1,7 @@
 """watch-lost-wake (CEO 2026-12-17): a detached follower never replaces a session watch, an old-version follower ends,
 a wake nobody heard is itself an event, a delivered wake never fires twice."""
 
+import json
 import os
 import signal
 import subprocess
@@ -106,6 +107,7 @@ class LostWake(AllCase):
 
     def test_a_done_still_unhandled_after_n_is_reminded_once(self):
         self.task("alpha")
+        self.todo("alpha")          # an open todo line, no stage e2e, no CHECK line: still unhandled
         self.on_task_read("alpha", {2: "DONE PASS alpha"})
         env = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_UNHEARD_S": "1.5", "AGENT_WATCH_INTERVAL_S": "0.4"}
         self.run_all(real=True, env=env)                                  # the wake
@@ -113,6 +115,24 @@ class LostWake(AllCase):
         self.assertEqual(len([l for l in self.watch_lines(r) if l.startswith("WATCH REMIND alpha")]), 1, r)
         again = self.text(self.run_all(real=True, env=env, max_sweeps="8"))
         self.assertEqual([l for l in self.watch_lines(again) if "REMIND" in l or "SIGNAL" in l], [], again)
+
+    def test_a_done_pass_whose_todo_line_reached_stage_e2e_is_not_reminded(self):
+        self.task("alpha")
+        self.todo("alpha")
+        self.on_task_read("alpha", {2: "DONE PASS alpha"})
+        env = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_UNHEARD_S": "1.5", "AGENT_WATCH_INTERVAL_S": "0.4"}
+        self.assertIn("WATCH SIGNAL alpha", self.text(self.run_all(real=True, env=env)))
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "stage", "alpha", "e2e"))
+        r = self.text(self.run_all(real=True, env=env, max_sweeps="12"))
+        self.assertEqual([l for l in self.watch_lines(r) if "REMIND" in l], [], r)
+
+    def test_a_done_fail_still_unhandled_is_reminded(self):
+        self.task("alpha")
+        self.on_task_read("alpha", {2: "DONE FAIL: alpha broke"})
+        env = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_UNHEARD_S": "1.5", "AGENT_WATCH_INTERVAL_S": "0.4"}
+        self.run_all(real=True, env=env)
+        r = self.text(self.run_all(real=True, env=env, max_sweeps="12"))
+        self.assertEqual(len([l for l in self.watch_lines(r) if l.startswith("WATCH REMIND alpha")]), 1, r)
 
     # ---- a follower never replaces a session watch
 
@@ -155,18 +175,40 @@ class LostWake(AllCase):
 
     # ---- version
 
-    def test_an_old_version_follower_ends_on_start(self):
-        cache = self.repo.path("cache")
-        os.makedirs(os.path.join(cache, "0.2.0"))
-        os.symlink(self.repo.plugin, os.path.join(cache, "0.1.0"))
+    def old_follower(self, installed):
+        """A follower in plugins/cache/auto-pipeline/auto-pipeline/0.1.0 (a link to the test plugin); installed =
+        the installed_plugins.json entries (None = no such file)."""
+        plugins = self.repo.path("plugins")
+        os.makedirs(os.path.join(plugins, "cache", "auto-pipeline", "auto-pipeline", "0.2.0"))
+        os.symlink(self.repo.plugin, os.path.join(plugins, "cache", "auto-pipeline", "auto-pipeline", "0.1.0"))
+        if installed is not None:
+            base = os.path.join(plugins, "cache", "auto-pipeline", "auto-pipeline")
+            ent = [{"scope": "user", "installPath": os.path.join(base, v), "version": v} for v in installed]
+            self.write(os.path.join(plugins, "installed_plugins.json"),
+                       json.dumps({"version": 2, "plugins": {"auto-pipeline@auto-pipeline": ent}}))
         self.seed()
-        r = subprocess.run([sys.executable, os.path.join(cache, "0.1.0", "bin", "agent_watch.py"), "--all",
-                            "--follow"], cwd=self.repo.dir,
-                           env=self.repo._env({"AGENT_RUNTIME": "orca", "AGENT_WATCH_PARENT": str(os.getpid())}),
-                           capture_output=True, text=True, timeout=60)
+        return subprocess.run([sys.executable, os.path.join(plugins, "cache", "auto-pipeline", "auto-pipeline", "0.1.0",
+                                                            "bin", "agent_watch.py"), "--all", "--follow", "--max", "2"],
+                              cwd=self.repo.dir, env=self.repo._env({"AGENT_RUNTIME": "orca",
+                                                                     "AGENT_WATCH_INTERVAL_S": "0.1",
+                                                                     "AGENT_WATCH_PARENT": str(os.getpid())}),
+                              capture_output=True, text=True, timeout=60)
+
+    def test_an_old_version_follower_ends_on_start(self):
+        r = self.old_follower(["0.2.0"])
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("watch follower ends: plugin updated: this follower is 0.1.0, installed 0.2.0", r.stdout)
         self.assertEqual(len([l for l in r.stdout.splitlines() if "ends" in l]), 1)
+
+    def test_an_orphan_newer_cache_folder_ends_no_follower(self):
+        r = self.old_follower(["0.1.0"])        # installed is this very copy; 0.2.0 is only a folder
+        self.assertNotIn("plugin updated", r.stdout)
+        self.assertIn("WATCH MAX all", r.stdout)
+
+    def test_an_unreadable_installed_file_does_not_end_a_follower(self):
+        r = self.old_follower(None)
+        self.assertNotIn("plugin updated", r.stdout)
+        self.assertIn("WATCH MAX all", r.stdout)
 
     # ---- unheard
 

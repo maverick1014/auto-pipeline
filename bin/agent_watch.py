@@ -1143,20 +1143,42 @@ class Engine:
 
     def track_delivered(self, t, o, fired, events):
         """watch-lost-wake: a wake line this watch prints is delivered: a restarted watch never fires it again. It is
-        reminded ONCE when the newest wake line is still unhandled (no ANSWER:, ACK or TELL after it) after
-        watch_unheard_min minutes. A new wake line starts a new record. The follower never calls this."""
+        reminded ONCE after watch_unheard_min minutes, and only for a line that still needs the manager: QUESTION:,
+        MOCK READY (until ANSWER:, ACK or TELL) and DONE FAIL (until a TELL or a fix). A DONE PASS counts as handled
+        when its todo line is at stage e2e or merge, a CHECK line of the task is filed, or the todo line is gone
+        (a review, gate and merge write no TELL). CLOSE CASE and DESIGN lines never remind. A new wake line starts a
+        new record. The follower never calls this."""
         if fired and WAKE.match(o.last or ""):
             t.pending = {"line": o.last, "at": time.time(), "reminded": False}
             return
         p = t.pending
         if not p:
             return
-        if o.w <= 0 or (o.last or "")[:LAST_CUT] != str(p.get("line"))[:LAST_CUT]:
+        line = str(p.get("line"))
+        if o.w <= 0 or (o.last or "")[:LAST_CUT] != line[:LAST_CUT]:
             t.pending = None
         elif not p.get("reminded") and time.time() - float(p.get("at") or 0) >= unheard_s():
+            kind = re.sub(r"^\[[^\]]*\] ", "", line)
+            if not (OPEN_WAKE.match(line) or kind.startswith("DONE FAIL")
+                    or (kind.startswith("DONE PASS") and not self.pass_handled(t.name))):
+                return
             p["reminded"] = True
             mins = max(1, int((time.time() - float(p.get("at") or 0)) / 60))
-            events.append(("WATCH REMIND %s: still unhandled after %d min: %s" % (t.name, mins, p.get("line")), None))
+            events.append(("WATCH REMIND %s: still unhandled after %d min: %s" % (t.name, mins, line), None))
+
+    def pass_handled(self, name):
+        """A DONE PASS the manager is working on: the todo line is gone, at stage e2e or merge, or a CHECK line is filed."""
+        found = False
+        for line in read_lines(self.ctx.file("agent_todo.txt")):
+            parts = line.split(" | ")
+            if parts[0].strip() == name:
+                found = True
+                if any(re.match(r"stage (e2e|merge)\b", f.strip()) for f in parts[1:]):
+                    return True
+        if not found:
+            return True
+        head = "CHECK %s " % name
+        return any(l.lstrip().startswith(head) for l in read_lines(self.ctx.file("agent_state.txt")))
 
     def shells_lapsed(self, t, o, now, screen):
         """The shells on screen stop excusing an idle prompt when the state file has been quiet for more than
@@ -1620,18 +1642,23 @@ def version_key(text):
 
 
 def version_ends():
-    """watch-lost-wake: "" or why a follower of an older plugin version ends. The plugin cache keeps one folder per
-    version (<cache>/<version>/bin); a newer sibling folder means this copy was updated away."""
+    """watch-lost-wake: "" or why a follower of an older plugin version ends. It compares itself with the installed
+    path in <plugins>/installed_plugins.json (auto-pipeline@auto-pipeline), never with the folders of the cache: an
+    orphan newer folder ends nobody. Unreadable file or no entry: it does not end."""
     try:
-        own = os.path.basename(os.path.dirname(HERE))
-        pat = re.compile(r"^\d+(\.\d+)*$")
-        if not pat.match(own):
+        own = os.path.dirname(HERE)
+        plugins = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(own))))
+        with open(os.path.join(plugins, "installed_plugins.json"), encoding="utf-8") as fh:
+            entries = json.load(fh)["plugins"]["auto-pipeline@auto-pipeline"]
+        paths = [e["installPath"] for e in entries if isinstance(e, dict) and e.get("installPath")]
+        vers = [e["version"] for e in entries if isinstance(e, dict) and e.get("installPath") and e.get("version")]
+        if not paths or any(os.path.normpath(p) == os.path.normpath(own) for p in paths):
             return ""
-        newest = max((d for d in os.listdir(os.path.dirname(os.path.dirname(HERE))) if pat.match(d)),
-                     key=version_key)
-        if version_key(newest) > version_key(own):
-            return "plugin updated: this follower is %s, installed %s" % (own, newest)
-    except (OSError, ValueError):
+        mine = os.path.basename(own)
+        newest = max(vers, key=version_key)
+        if version_key(newest) > version_key(mine):
+            return "plugin updated: this follower is %s, installed %s" % (mine, newest)
+    except (OSError, ValueError, KeyError, TypeError):
         pass
     return ""
 
