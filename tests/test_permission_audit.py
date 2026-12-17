@@ -115,7 +115,7 @@ class TestAudit(AuditCase):
         self.assertIn("${VAR:?}", out)
         self.assertIn("autoMode.allow", out)
         self.assertIn("autoMode.environment", out)
-        self.assertIn("additionalDirectories", out)
+        self.assertIn("agent-init.sh --memory-dir", out)
         self.assertIn("a human said no", out)
         hints = out.split("Fix hints:")[1].strip().splitlines()
         self.assertEqual(len(hints), 6)
