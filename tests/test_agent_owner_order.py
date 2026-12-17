@@ -2345,3 +2345,41 @@ class TestOwnerYesFriction(OwnerOrderCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ================================================================== youdo-prefix (owner 2026-12-17)
+
+class TestActionAnswerIsNoDecideAnswer(OwnerOrderCase):
+    """The you-need-to-do items are A1, A2 ...; the decide items 1, 2 ... "A1 done" answers the action, never decide item 1,
+    and never counts as a yes to question 1. "1. ok" still answers decide item 1."""
+
+    Q1 = "1. Rename the report column? A. yes B. no"
+    MSG = ("## You need to do\n**A1.** Click Yes in the window.\n**A2.** Paste the token.\n\n"
+           "## To decide\n" + Q1 + "\n2. Publish the export fix? A. yes B. wait")
+    MSG_ZH = ("## 需要你做\n**A1.** 点击窗口里的 Yes。\n**A2.** 粘贴令牌。\n\n"
+              "## 要你决定\n1. 重命名报表列？ A. 同意 B. 不做\n2. 发布导出修复？ A. 同意 B. 等")
+
+    def run_it(self, msg, prompt, *extra):
+        self.write([assistant(msg, ago(6)), owner(prompt, ago(5))])
+        return self.verify(prompt, "--with-id", "1", *extra)
+
+    def test_a1_done_is_no_answer_to_item_one(self):
+        for msg, q in ((self.MSG, self.Q1), (self.MSG_ZH, "1. 重命名报表列？ A. 同意 B. 不做")):
+            for prompt in ("A1 done", "A1 ok", "a1 done", "A1. done"):
+                r = self.run_it(msg, prompt, "--question", q)
+                self.assertReason(r, "you-need-to-do")
+                r = self.run_it(msg, prompt)
+                self.assertEqual(r.returncode, 1, prompt)
+
+    def test_a_plain_one_still_answers_item_one(self):
+        for msg in (self.MSG, self.MSG_ZH):
+            self.write([assistant(msg, ago(6)), owner("1. ok", ago(5))])
+            r = self.verify("1. ok", "--with-id", "1")
+            self.assertEqual(r.returncode, 0, r.stdout)
+            self.assertIn("item: 1", self.out_lines(r))
+
+    def test_the_action_items_are_no_decide_items(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))
+        import agent_owner_order as oo
+        for msg in (self.MSG, self.MSG_ZH):
+            self.assertEqual([n for n, _ in oo.message_layout(msg)[1]], [1, 2])
