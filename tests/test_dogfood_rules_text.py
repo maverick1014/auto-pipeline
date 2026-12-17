@@ -31,7 +31,7 @@ class TestRulesText(unittest.TestCase):
         t = read("rules", "ceo.md")
         line = [l for l in t.splitlines() if "same plugin version" in l]
         self.assertEqual(len(line), 1)
-        self.assertIn("before first contact", line[0])
+        self.assertIn("before first contact", line[0].lower())
         self.assertIn("2026-12-15", line[0])
 
 
