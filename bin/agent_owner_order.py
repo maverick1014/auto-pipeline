@@ -615,25 +615,39 @@ def auto_question(question, quote):
     return question
 
 
-RUN_TOKEN = re.compile(r"\s*([0-9]+)\s?[A-Za-z](?![0-9A-Za-z])[\s,;\u3001]*")
+RUN_TOKEN = re.compile(r"\s*([0-9]+)\s?[A-Za-z](?![0-9A-Za-z])(?:[\s,;\u3001/]|-(?=[0-9]))*")
 
 
 def letter_run(quote):
-    """The item numbers of a one-line multi answer "1A 2B", "1A, 2B", "1A\uff0c2B", "1A 2B - note" (NFKC, in order), else []."""
+    """-> (item numbers, rest): the leading run of N-plus-letter tokens ("1A 2B", "1A, 2B", "1A\uff0c2B", "1A-2B", NFKC)
+    and the text after it ("- note", "keep the old API ..."); ([], quote) when it does not start with one."""
     text, at, out = unicodedata.normalize("NFKC", quote).replace("\uff0c", ","), 0, []
     while True:
         m = RUN_TOKEN.match(text, at)
         if not m:
-            return out
+            return out, text[at:]
         out.append(int(m.group(1)))
         at = m.end()
+
+
+def pure_letter_run(quote):
+    """True when the whole quote is a run of N-plus-letter tokens, with at most a note after a dash ("1A", "1A 2B - go")."""
+    ns, rest = letter_run(quote)
+    rest = rest.strip()
+    return bool(ns) and (not rest or rest[0] in "-\u2014\u2013:\uff1a")
+
+
+def long_numbered(quote):
+    """The forms a long (20 characters or more) answer is checked by number: "N." and N-plus-letter. The no-dot "N word"
+    form is not (it reads "24h delay is fine", "2 more days is fine")."""
+    return bool(LINE_NUMBER.match(quote) or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
 
 
 def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps=None):
     """See numbered_verdict_n. A multi answer "1A 2B" is tried token by token: the token whose N equals the question's item
     wins; a question that sits in no token's item is refused (the first token's verdict says why)."""
     if question is not None and question is not AUTO and not LINE_NUMBER.match(quote):
-        run = letter_run(quote)
+        run = letter_run(quote)[0]
         if len(run) >= 2:
             first = None
             for n in run:
@@ -660,7 +674,10 @@ def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stam
     if question is not None and not m:
         m, nodot = NODOT_NUMBER.match(quote), True
     if question is not None and not m:
-        m, nodot = LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)), False   # "1A": the number counts, as in "1. A"
+        # "1A": the number counts, as in "1. A", when the quote is only the tokens ("2A"); with words after it ("4K export ok",
+        # "24h delay is fine") it is numbered only when the list has an asked item N, like the no-dot form
+        m = LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote))
+        nodot = not pure_letter_run(quote)
     if not m:
         return None
     n = int(m.group(1)) if force_n is None else force_n
@@ -746,7 +763,7 @@ def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stam
     if lone is not None and lone in where:     # decide-reset: "1." answers the one question of the message, whatever its number
         return "ok", items[lone][0], None, items[lone][1].translate(SHOW)
     if where:
-        return "fail", n, "the question is item %d, not %d" % (items[where[0]][0], n), None
+        return "fail", n, "the question is item %d, but the answer starts with %d (it must answer the item it names)" % (items[where[0]][0], n), None
     return "fail", n, 'the question is not a "%d." line of the assistant message before it' % n, None
 
 
@@ -962,7 +979,7 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                         kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
                     elif snip_text != quote and not echoes_question(snip_text, quote, question, before):
                         kind = "longer"
-                elif kind == "owner" and question is not None and snip_text == quote and numbered_start(quote):
+                elif kind == "owner" and question is not None and snip_text == quote and long_numbered(quote):
                     kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)   # a long numbered answer too
                 if kind == "longer" and cause:
                     hit = hit[:5] + (cause, quote)
@@ -1288,7 +1305,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
                 kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)
             elif cut_norm != quote:
                 kind = "longer"
-        elif kind == "owner" and question is not None and cut_norm == quote and numbered_start(quote):
+        elif kind == "owner" and question is not None and cut_norm == quote and long_numbered(quote):
             kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)   # a long numbered answer too
         if kind == "longer" and cause:
             hit = hit[:5] + (cause, quote)

@@ -2481,6 +2481,34 @@ class TestMultiAnswerAndLongNumbered(TestCeoSameNumberAcrossRepos):
             self.assertEqual(self.go(self.MSG2, prompt, self.Q_B).returncode, 1, prompt)    # Q_B is item 2
             self.assertEqual(self.go(self.MSG, prompt, self.Q_A).returncode, 1, prompt)     # two items 1
 
+class TestPlainYesesStayPlain(TestMultiAnswerAndLongNumbered):
+    """round 4: "24h delay is fine, publish", "4K export ok", "2 more days is fine, publish" are plain yeses, not numbered."""
+
+    test_one_line_multi_answer_binds_the_token_of_the_item = None
+    test_a_question_whose_number_is_not_in_the_run_is_refused = None
+    test_a_multi_answer_with_two_items_sharing_the_number_is_refused = None
+    test_a_long_numbered_answer_checks_the_number = None
+
+    def test_plain_yeses_verify(self):
+        plain_q = "Publish the export fix today?"
+        for prompt in ("24h delay is fine, publish", "4K export ok", "2x slower is fine, go ahead and publish"):
+            self.write([assistant("Ready.\n" + plain_q, ago(6)), owner(prompt, ago(5))])
+            r = self.verify(prompt, "--with-id", "1", "--question", plain_q)
+            self.assertEqual(r.returncode, 0, (prompt, r.stdout))
+
+    def test_a_nodot_long_answer_with_a_two_item_list_stays_plain(self):
+        r = self.go(self.MSG12, "2 more days is fine, publish", self.Q_A)       # answers item 1; "2" is no item number here
+        self.assertEqual(r.returncode, 0, r.stdout)
+
+    def test_the_letter_form_still_binds_to_its_item_in_a_two_item_list(self):
+        p = "1A keep the old API for v1 clients, they still use it"
+        self.assertEqual(self.go(self.MSG12, p, self.Q_A).returncode, 0)
+        self.assertEqual(self.go(self.MSG12, p, self.Q_B).returncode, 1)
+
+    def test_a_dash_or_slash_run(self):
+        for prompt in ("1A-2B", "1A/2B"):
+            self.assertEqual(self.go(self.MSG12, prompt, self.Q_B).returncode, 0, prompt)
+
 
 if __name__ == "__main__":
     unittest.main()
