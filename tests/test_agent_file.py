@@ -569,25 +569,25 @@ class TestTodoDoneData(DataCase):
         self.assertIn("todo done: t1", out)
         self.assertEqual(self.completed_lines(), [      # estimate-improve A1: the work is measured
             "2026-10-01 | t1 | build the thing | "
-            + block(repo="project", est=90, work=150, wait=0, clock=150, est0=90, by="t")])
+            + block(repo="project", est=90, work=150, wait=0, wsplit="none", clock=150, est0=90, by="t")])
 
     def test_the_old_call_with_a_result_text_still_works(self):
         self.assertOk(self.af("todo", "done", "t1", "merged abc123, 38 tests OK"))
         self.assertEqual(self.completed_lines(), [
             "2026-10-01 | t1 | build the thing | "
-            + block(repo="project", est=90, work=150, wait=0, clock=150, est0=90, by="t")])
+            + block(repo="project", est=90, work=150, wait=0, wsplit="none", clock=150, est0=90, by="t")])
 
     def test_facts_after_a_result_text(self):
         self.assertOk(self.af("todo", "done", "t1", "merged abc123",
                               "--work", "85", "--lane", "full"))
         self.assertEqual(self.completed_lines(), [
             "2026-10-01 | t1 | build the thing | "
-            + block(repo="project", lane="full", est=90, work=150, wait=0, clock=150, typed=85, est0=90, by="t")])
+            + block(repo="project", lane="full", est=90, work=150, wait=0, wsplit="none", clock=150, typed=85, est0=90, by="t")])
 
     def test_zero_is_a_number(self):
         self.assertOk(self.af("todo", "done", "t1", "--work", "12",
                               "--wait", "0", "--bounces", "0", "--adds", "0"))
-        self.assertIn(block(repo="project", est=90, work=150, wait=0,
+        self.assertIn(block(repo="project", est=90, work=150, wait=0, wsplit="none", bsplit="none",
                             clock=150, bounces=0, adds=0, typed=12, est0=90, by="t"),
                       self.completed_lines()[0])
 

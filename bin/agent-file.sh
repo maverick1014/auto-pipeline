@@ -1362,9 +1362,9 @@ todo_wait() {
         out[++n] = $i
       }
       if (!oi && ENVIRON["NEW"] != "") out[++n] = ENVIRON["NEW"]
-      if (wsn && !ws) { delete bv; bv[bk] = add; out[++n] = "wsplit " wsjoin() }
       if (oi && !wi) out[++n] = "waited " add "m"
       if (oi && hasst && !si) out[++n] = "waited in stage " ins "m"
+      if (wsn && !ws) { delete bv; bv[bk] = add; out[++n] = "wsplit " wsjoin() }
       s = out[1]
       for (i = 2; i <= n; i++) s = s OFS out[i]
       print s; next
