@@ -5,11 +5,13 @@ import re
 
 MARK = re.compile(r"#\s*rm-guard:\s*ok\s+\S")  # a reason is required
 # rm / rmdir as a command word: line start, after ; & | ( { ! ` ' ", after a keyword or wrapper
-# (then do else if while until elif command sudo time xargs, with its flags), after an x=1 env
-# prefix; also /bin/rm and \rm
+# (then do else if while until elif command sudo time xargs env nice exec nohup ionice, with its
+# flags; a flag may take a value: sudo -u root, nice -n 10, env -u X, and x=1 words), after an
+# x=1 env prefix; also /bin/rm and \rm
+_WRAP = r"(?:then|do|else|if|while|until|elif|command|sudo|time|xargs|env|nice|exec|nohup|ionice)"
+_OPT = r"(?:(?:-\S+|\w+=\S*)\s+(?:(?!rmdir?\b)[\w./:,+@]+\s+)?)*"  # flags, each maybe with a value
 CMD = re.compile(
-    r"""(?:^|[;&|(){!`'"]|\b(?:then|do|else|if|while|until|elif|command|sudo|time|xargs)\s+(?:-\S+\s+)*"""
-    r"""|\b\w+=\S*\s+)\s*(?:\\|/\S*/)?(rm|rmdir)\s+([^;&|)`\n]*)""")
+    r"""(?:^|[;&|(){!`'"]|\b""" + _WRAP + r"""\s+""" + _OPT + r"""|\b\w+=\S*\s+)\s*(?:\\|/\S*/)?(rm|rmdir)\s+([^;&|)`\n]*)""")
 GOOD = re.compile(r"\$\{[A-Za-z_][A-Za-z_0-9]*:\?[^}]*\}")
 
 
