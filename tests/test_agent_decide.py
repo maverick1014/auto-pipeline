@@ -674,11 +674,42 @@ class TestDecideViaCeoHook(ViaCeoMixin, HookCase):
         self.assertBlocked(self.stop(self.reply("1. %s" % QB, "2. %s?" % QA.upper())), "already answered: yes merge")
 
     def test_a_claude_md_edit_item_goes_to_the_ceo_as_ceo_edit(self):
-        self.ask("Add a rule to CLAUDE.md about merges")
+        t = {"zh": "把 dogfood 规则添加到 CLAUDE.md", "en": "add the dogfood rule to CLAUDE.md"}[self.lang]
+        self.ask(t)
         self.register_ceo()
         self.as_repo()
-        text = self.reply("1. Add a rule to CLAUDE.md about merges")
-        self.assertBlocked(self.stop(text), "send it to the CEO as CEO-EDIT")
+        self.assertBlocked(self.stop(self.reply("1. %s" % t)), "send it to the CEO as CEO-EDIT")
+
+    def test_a_sent_item_that_only_names_settings_json_passes(self):
+        self.register_ceo()
+        self.as_repo()
+        t = {"zh": "合并 PR #12 (修复 settings.json 解析)?", "en": "Merge PR #12 (fixes settings.json parsing)?"}[self.lang]
+        self.ask(t)
+        self.assertEqual(self.stop(self.reply("1. %s" % t)), "")
+
+    def test_an_unsent_item_that_only_names_claude_md_gets_the_not_sent_reason(self):
+        t = {"zh": "合并 PR #13 (CLAUDE.md 排版修复)?", "en": "Merge PR #13 (CLAUDE.md typo fix)?"}[self.lang]
+        self.ask(t)
+        self.register_ceo()
+        self.as_repo()
+        out = self.stop(self.reply("1. %s" % t))
+        self.assertBlocked(out, "item 1 was not sent to the CEO")
+        self.assertNotIn("CEO-EDIT", out)
+
+    def test_a_short_answered_question_never_matches(self):
+        self.ask("ok?")
+        self.af("answer", "1", "yes")
+        self.ask(QB)
+        self.register_ceo()
+        self.as_repo()
+        out = self.stop(self.reply("1. %s is ok? fine" % QB))
+        self.assertBlocked(out, "item 1 was not sent to the CEO")
+        self.assertNotIn("already answered", out)
+
+    def test_an_unsent_item_in_a_repo_outside_the_ceo_scope_passes(self):
+        text = self.unsent()
+        self.register_ceo(repo=self.ceo_repo("ceo_repos=/nowhere/else\n"))
+        self.assertEqual(self.stop(text), "")
 
     def test_a_settings_edit_item_with_no_ceo_is_unchanged(self):
         self.ask("Allow Bash in settings.json")

@@ -385,7 +385,9 @@ SEND_REASON = ("send it to the CEO: agent-file.sh ask, then SendMessage the ASK 
                "the repo window shows (asked via CEO: Qn)")
 
 
-CEO_EDIT = re.compile(r"CLAUDE\.md|settings(?:\.local)?\.json", re.I)
+CEO_FILE = re.compile(r"CLAUDE\.md|settings(?:\.local)?\.json", re.I)
+CEO_VERB = re.compile(r"\b(?:edit|add|change|allow|remove|put|write)\b|修改|添加|加入|改|删除|写入|加", re.I)
+ANSWERED_MIN = 12      # normalised chars: a short old "ok?" never matches
 
 
 def ceo_route(all_rows, reply, via_sid):
@@ -396,19 +398,21 @@ def ceo_route(all_rows, reply, via_sid):
     if sec is None:
         return []
     out = []
-    answered = [r for r in all_rows if r["state"] == "answered" and norm(r["q"])]
+    answered = [r for r in all_rows if r["state"] == "answered" and len(norm(r["q"])) >= ANSWERED_MIN]
     sent = set(r["n"] for r in all_rows if r["state"] == "open" and r["via"] == via_sid)
     for line in sec[1]:
         m = ITEM.match(line)
         if not m:
             continue
+        if int(m.group(1)) in sent:
+            continue                    # sent to the live CEO: never flagged
         hit = [r for r in answered if norm(r["q"]) in norm(line[m.end():])]
-        if CEO_EDIT.search(line):      # an edit Claude Code forbids on a peer's word: the CEO makes it, never the owner's window
+        if hit:
+            out.append("item %s is already answered: %s" % (m.group(1), hit[-1]["ans"]))
+        elif CEO_FILE.search(line) and CEO_VERB.search(line):   # an edit Claude Code forbids on a peer's word: the CEO makes it
             out.append("item %s asks to edit CLAUDE.md or settings: send it to the CEO as CEO-EDIT: <file> <exact change>, "
                        "not asked in the window" % m.group(1))
-        elif hit:
-            out.append("item %s is already answered: %s" % (m.group(1), hit[-1]["ans"]))
-        elif int(m.group(1)) not in sent:
+        else:
             out.append("item %s was not sent to the CEO: %s" % (m.group(1), SEND_REASON))
     return out
 
