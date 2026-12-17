@@ -120,6 +120,7 @@ COPY_BIN = [
     "agent-autoclear.sh",    # state-trim: the auto /clear waiter
     "agent-guard.sh",        # board-trust: the launch hook (bash prefilter)
     "agent_guard.py",        # board-trust: its logic
+    "agent_secret_guard.py", "agent-secret.sh",   # secret-print-guard: the Bash check and the env-copy helper
     "agent-owner-order.sh",  # owner-relay: verify / line of a relayed owner order
     "agent-ceo.sh", "agent_ceo_registry.py",  # relay-verify C1: the optional CEO registry
     "agent_owner_order.py",  # owner-relay: its logic (requirements/owner-relay.md)

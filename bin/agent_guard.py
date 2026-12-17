@@ -1505,6 +1505,15 @@ def prompt_answer_verdict(ctx, payload, ops):
     return None
 
 
+def secret_print_block(command):
+    """secret-print-guard: a refusal line when the command would print the content of .env, .env.* or .secrets/*."""
+    try:
+        import agent_secret_guard
+        return agent_secret_guard.secret_block(command)
+    except Exception:
+        return None
+
+
 def handle(payload):
     if payload.get("hook_event_name") == "PreToolUse":
         blocked = ceo_command_block(payload) or ceo_subagent_block(payload)
@@ -1518,6 +1527,10 @@ def handle(payload):
     kind = None
     if ev == "PreToolUse" and (tool in WRITE_TOOLS or tool == "Bash"):
         blocked = protected_block(payload)
+        if blocked:
+            return ("BLOCK", blocked)
+    if ev == "PreToolUse" and tool == "Bash":
+        blocked = secret_print_block(str(tin.get("command") or ""))
         if blocked:
             return ("BLOCK", blocked)
     if ev in ("PreToolUse", "PostToolUse"):
