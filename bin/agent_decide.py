@@ -41,10 +41,10 @@ ASK = re.compile(r"^\s*!\s+\S"
                  r"|\bplease\s+(?:click|paste|type|tick|sign in)\b"
                  r"|\byou\s+(?:need|have)\s+to\s+(?:click|paste|type|tick|sign in)\b"
                  r"|(?:(?<![申邀])请你?|你(?:需要|要|得)|您(?:需要|要))\s*(?:点击?|输入|粘贴|勾选|登录)", re.I)
-REC = {"zh": "建议", "en": "recommended"}
 REC_LINE = {"zh": "建议：%s，因为 %s", "en": "Recommendation: %s, because %s"}
 REC_BARE = {"zh": "建议：%s", "en": "Recommendation: %s"}
-OPT_LABEL = re.compile(r"^[A-Za-z][.):：、]\s|^[A-Za-z]\s")
+OPT_LABEL = re.compile(r"^[A-Za-z](?:[.):]\s|：)")       # only "A." "A)" "A:" "A："; never "I think ..." or "a full rewrite"
+OPT_NUMBER = re.compile(r"^\d+[.)]\s+")             # "1. Merge" is no label: the number goes, a letter comes (never a second item 1)
 OPT_INDENT = "   "
 HARD_BREAK = "  "      # two trailing spaces: Markdown keeps the line break
 LINE = re.compile(r"^Q(\d+) \| (open|answered|dropped) \| ")
@@ -229,6 +229,9 @@ def lettered(opts):
     out = []
     for i, o in enumerate(opts):
         o = clean("ask --opt", o)
+        num = OPT_NUMBER.match(o)
+        if num and o[num.end():].strip():
+            o = o[num.end():].strip()
         out.append(o if OPT_LABEL.match(o) else "%s. %s" % (chr(ord("A") + i % 26), o))
     return out
 
@@ -274,14 +277,16 @@ def render(path, lang):
         if resend:
             mark_via(path, set(r["n"] for r in resend), sid)
         return "\n".join(out)
-    for r in rows:
+    for k, r in enumerate(rows):
         # the question on its own line, each option on its own indented line, the recommendation last; the bold number
         # cannot be renumbered by Markdown (questions 1, 2, 3, 7 open must not show as 1-4)
         hard = HARD_BREAK if r["opts"] or r["rec"] else ""
         out.append("**%d.** %s%s" % (r["n"], r["q"], hard))
         out.extend("%s%s%s" % (OPT_INDENT, o, HARD_BREAK) for o in r["opts"])
         if r["rec"]:
-            out.append(REC_LINE[lang] % (r["rec"], r["why"]) if r["why"] else REC_BARE[lang] % r["rec"])
+            rec = REC_LINE[lang] % (r["rec"], r["why"]) if r["why"] else REC_BARE[lang] % r["rec"]
+            # a hard break (not a blank line: that ends an owner_order item span) keeps it on its own line before the next question
+            out.append(rec + (HARD_BREAK if k < len(rows) - 1 else ""))
     return "\n".join(out)
 
 
