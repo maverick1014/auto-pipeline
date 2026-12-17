@@ -789,8 +789,8 @@ def _statusline(mode, root):
     def done():
         raise _SLExit(0, "" if refresh else "statusline %s: %s\n" % (mode, path))
 
-    def stop(msg):
-        if refresh:
+    def stop(msg, notice=False):
+        if refresh and not notice:
             raise _SLExit(0)
         raise _SLExit(1, "", msg + "\n")
 
@@ -807,13 +807,15 @@ def _statusline(mode, root):
         stop("not changed. %s is not valid JSON, left as it is" % path)
     sl = data.get("statusLine")
     has = "statusLine" in data
-    ours = isinstance(sl, dict) and isinstance(sl.get("command"), str) and ("/bin/agent-statusline.sh" in sl["command"] or aus.LAUNCHER_NAME in sl["command"])
+    ours = aus.is_ours(sl)
     if has and not ours:
         stop("not changed. the statusLine in %s is not ours, left as it is" % path)
     if mode == "on":
         want = {"type": "command", "command": cmd}
         if n is not None:
             want["refreshInterval"] = n
+        if aus.launcher_foreign(d):
+            stop("not changed: %s exists and is not ours" % aus.launcher_path(d))
         try:
             aus.ensure_launcher(d)
         except OSError as e:
@@ -828,10 +830,12 @@ def _statusline(mode, root):
     else:
         if not ours:
             raise _SLExit(0)
+        if aus.launcher_foreign(d):
+            stop("not changed: %s exists and is not ours" % aus.launcher_path(d), notice=True)
         try:
             aus.ensure_launcher(d)
         except OSError as e:
-            stop("not changed. cannot write the launcher in %s: %s" % (d, e))
+            stop("not changed. cannot write the launcher in %s: %s" % (d, e), notice=True)
         if n is not None and sl.get("refreshInterval") == n and sl.get("command") == cmd:
             raise _SLExit(0)
         if n is None and sl.get("command") == cmd:
@@ -858,7 +862,7 @@ def _statusline(mode, root):
                 pass
             raise
     except Exception as e:
-        stop("not changed. cannot write %s: %s" % (path, e))
+        stop("not changed. cannot write %s: %s" % (path, e), notice=True)
     done()
 
 
@@ -983,7 +987,6 @@ def start_batch(argv):
                 _spawn_refresh()
         except Exception:
             pass
-        _section(out, "notice", body)
         try:
             au = ac.text(ac.get("auto_update"))
         except Exception:
@@ -995,9 +998,12 @@ def start_batch(argv):
         except Exception:
             pass
         try:
-            statusline_run("refresh", plugin_root)
-        except Exception:
-            pass
+            code, _o, err = statusline_run("refresh", plugin_root)
+            if code != 0 or err.strip():
+                body += "status line refresh: %s\n" % (err.strip().splitlines() or ["failed"])[0]
+        except Exception as e:
+            body += "status line refresh: failed: %s\n" % e
+        _section(out, "notice", body)
     else:
         _section(out, "notice", "")
     # 5. the WATCH line and the working branch
