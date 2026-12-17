@@ -317,6 +317,76 @@ def in_use_map(ctx, rels):
     return found
 
 
+def kept_entries(ctx):
+    """(entries for keep_doc, whether kept_docs is set) from the repo fact kept_docs."""
+    try:
+        value = str(agent_conf.repo_conf(ctx.root)[0].get("kept_docs") or "")
+    except Exception:
+        value = ""
+    entries = []
+    for item in value.split(","):
+        item = item.strip()
+        while item.startswith("./"):
+            item = item[2:]
+        if not item:
+            continue
+        base = item.rstrip("/")
+        if not any(c in item for c in "*?["):
+            entries += [base + "/", base]
+        else:
+            entries += [item, base + "/*"]
+    return entries, bool(value.strip())
+
+
+REF_TOKEN = re.compile(r"`([^`\n]+)`|\]\(([^)\s]+)\)|([A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]*)+|[A-Za-z0-9_-]+\.(?:md|markdown|mdx|rst|txt))")
+
+
+def claude_entries(ctx):
+    """Keep entries from the paths CLAUDE.md and AGENTS.md name (backticked, a markdown link, or a plain
+    path with a slash or a doc file name). A path with a folder keeps its whole top folder (in doubt, keep);
+    a bare file name keeps that file at the top."""
+    entries = []
+    for name in ("CLAUDE.md", "AGENTS.md"):
+        text = read_text(ctx.path(name))
+        if not text:
+            continue
+        for m in REF_TOKEN.finditer(text):
+            token = (m.group(1) or m.group(2) or m.group(3) or "").strip()
+            token = token.split("#", 1)[0].split()[0] if token.split("#", 1)[0].split() else ""
+            if "://" in token or token.startswith(("/", "~", "..", "$")):
+                continue
+            while token.startswith("./"):
+                token = token[2:]
+            token = token.strip(".,;:)")
+            if not token:
+                continue
+            first = token.split("/", 1)[0]
+            if "/" in token:
+                if first and not first.startswith(".") and not any(c in first for c in "*?[{<>$"):
+                    entries.append(first + "/")
+            elif any(c in token for c in "*?[{<>$"):
+                continue
+            elif is_doc(token) or (m.group(1) and re.fullmatch(r"[A-Za-z0-9_-]+", token)):
+                entries.append(token)
+                if not is_doc(token):
+                    entries.append(token + "/")
+    out = []
+    for e in entries:
+        if e not in out:
+            out.append(e)
+    return out
+
+
+def repo_kept(rel, entries):
+    for entry in entries:
+        if entry.endswith("/"):
+            if rel.startswith(entry):
+                return True
+        elif fnmatch.fnmatchcase(rel, entry):
+            return True
+    return False
+
+
 # ---------------------------------------------------------------- doc rules
 
 
@@ -350,6 +420,8 @@ def keep_doc(rel, docs_keep):
 
 # ---------------------------------------------------------------- the rows
 
+WHY_DOC = "plugin scratch doc (agent_ name)"
+
 
 def file_row(kind, rel, tracked, why):
     return {"kind": kind, "key": rel, "what": rel, "path": rel,
@@ -358,8 +430,15 @@ def file_row(kind, rel, tracked, why):
             "how": "git rm, one commit" if rel in tracked else "rm"}
 
 
+def is_plugin_doc(rel):
+    """A doc the plugin wrote: its name starts with agent_ (a scratch note). Any other doc, agent-commission.md
+    too, is the repo's own and never a row (owner order 2026-12-17: in doubt, keep)."""
+    name = rel.rsplit("/", 1)[-1].lower()
+    return name.startswith("agent_")
+
+
 def doc_rows(seen, tracked, docs_keep):
-    return [file_row("D", rel, tracked, "doc not allowed by the docs rule")
+    return [file_row("D", rel, tracked, WHY_DOC)
             for rel in seen
             if is_doc(rel) and not keep_doc(rel, docs_keep)]
 
@@ -412,8 +491,10 @@ def task_facts(ctx):
 
 
 def mock_rows(ctx, seen, tracked):
+    """(rows, the repo's own mocks): a mock whose only reason is "no task named X" is the repo's own
+    (owner order 2026-12-17: in doubt, keep), counted not offered; a mock tied to a done task stays a row."""
     opened, finished = task_facts(ctx)
-    rows = []
+    rows, own = [], []
     for rel in seen:
         match = MOCK.match(rel)
         if not match:
@@ -425,9 +506,10 @@ def mock_rows(ctx, seen, tracked):
             word, date = finished[name]
             why = "task %s %s %s" % (name, word, date)
         else:
-            why = "no task named %s" % name
+            own.append(rel)
+            continue
         rows.append(file_row("M", rel, tracked, why))
-    return rows
+    return rows, own
 
 
 def line_rows(ctx, days):
@@ -470,11 +552,26 @@ def compute(ctx):
     """(rows with ids, kept [(what, why)], notes)."""
     days, docs_keep, keep_problem, keep_set = read_conf(ctx)
     tracked, seen = seen_files(ctx)
-    candidates = (doc_rows(seen, tracked, docs_keep + folder_entries(ctx))
-                  + state_rows(ctx, tracked, days)
-                  + mock_rows(ctx, seen, tracked))
+    kept_ent, kept_set = kept_entries(ctx)
+    ref_ent = claude_entries(ctx)
+    repo_ent = kept_ent + ref_ent
+    docs = doc_rows(seen, tracked, docs_keep + folder_entries(ctx))
+    repo_kept_docs = [r for r in docs if repo_kept(r["path"], repo_ent)]
+    # owner order 2026-12-17: a doc the plugin did not write is never a removal row (losing a company doc is
+    # irreversible, a leftover only costs disk); class D is only the plugin's own scratch docs, the rest is counted and kept
+    free = [r for r in docs if not repo_kept(r["path"], repo_ent)]
+    docs = [r for r in free if is_plugin_doc(r["path"])]
+    other_docs = [r for r in free if not is_plugin_doc(r["path"])]
+    mocks, own_mocks = mock_rows(ctx, seen, tracked)
+    candidates = docs + state_rows(ctx, tracked, days) + mocks
     dirty = dirty_paths(ctx)
     rows, kept = [], []
+    count = {}
+    for r in repo_kept_docs:
+        top = r["path"].split("/", 1)[0] + ("/" if "/" in r["path"] else "")
+        count[top] = count.get(top, 0) + 1
+    for top in sorted(count):
+        kept.append(("%s (%d docs)" % (top, count[top]), "kept (repo rule)"))
     used = in_use_map(ctx, [r["path"] for r in candidates if r["kind"] != "S"])
     for row in candidates:
         if row["kind"] != "S":
@@ -487,6 +584,18 @@ def compute(ctx):
             continue
         rows.append(row)
     notes = []
+    if other_docs:
+        kept.append(("%d repo docs not written by the plugin" % len(other_docs), "kept (in doubt, keep)"))
+    if own_mocks:
+        kept.append(("%d repo mocks tied to no task" % len(own_mocks), "kept (in doubt, keep)"))
+    if not kept_set:
+        found = sorted(count)
+        if not found:
+            found = sorted(set(r["path"].split("/", 1)[0] + ("/" if "/" in r["path"] else "")
+                               for r in other_docs))
+        if found:
+            notes.append("these look like the repo's own docs, not rubbish: add to agent_repo.conf the line "
+                         "kept_docs=%s" % ",".join(f.rstrip("/") if f.endswith("/") else f for f in found))
     lines, line_notes = line_rows(ctx, days)
     rows += lines
     notes += [n for n in line_notes if n not in notes]

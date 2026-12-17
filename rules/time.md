@@ -22,3 +22,4 @@ W11. Time
 - The model trains once a day on each machine in the 00:00-06:00 window, at nice 19, skipped with no room; `todo add` and `todo done` only append the record
 - A worse model is never kept
 - Each `todo done` adds a measures entry
+- Wait split by reason (owner queue room hold other), bounces by source (manager reviewer check gate fullrun, one per head, not the builder's own): `time` shows both

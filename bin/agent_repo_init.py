@@ -189,16 +189,117 @@ def detect_edges(root, files):
     return out
 
 
+PROD_KEY_RX = re.compile(r"^\s*(?:export\s+)?([A-Za-z0-9_.\-]+)\s*[=:]")
+
+
+def is_prod_db_key(name):
+    """PROD or PRODUCTION as a whole part of the key name (split at _ . -) together with a DATABASE, DB or URL part.
+    PRODUCT_API_URL and REPRODUCE_URL do not count."""
+    parts = [x.upper() for x in re.split(r"[_.\-]", name) if x]
+    return any(x in ("PROD", "PRODUCTION") for x in parts) and any(x in ("DATABASE", "DB", "URL") for x in parts)
+
+
+ENV_SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "vendor", "dist", "build", ".next", "__pycache__"}
+ENV_SAMPLE_RX = re.compile(r"example|sample|template|dist$", re.I)
+
+
+def env_prod_key(path):
+    """The first KEY NAME in an .env file that holds PROD or PRODUCTION together with DATABASE, DB or URL, else "".
+    Only the text before the = is looked at: a value is never kept, returned or printed."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            for n, line in enumerate(fh):
+                if n > 2000:
+                    break
+                m = PROD_KEY_RX.match(line)
+                if m and is_prod_db_key(m.group(1)):
+                    return m.group(1)
+    except OSError:
+        pass
+    return ""
+
+
 def detect_real_data(root):
     d = os.path.join(root, ".secrets")
     try:
         names = sorted(os.listdir(d))
     except OSError:
-        return "none"
+        names = []
     for n in names:
         if os.path.isfile(os.path.join(d, n)) and re.search(r"readonly|read_only|_ro(?![a-z0-9])", n, re.I):
             return ".secrets/" + n
+    # .env files (root and up to 3 levels down): by KEY NAME only, e.g. DATABASE_URL_PROD, DB_PROD_HOST
+    base = os.path.abspath(root)
+    for cur, dirs, files in os.walk(base):
+        depth = cur[len(base):].count(os.sep)
+        dirs[:] = sorted(x for x in dirs if x not in ENV_SKIP_DIRS and not (x.startswith(".") and x != ".secrets")) if depth < 3 else []
+        for f in sorted(files):
+            if f == ".env" or (f.startswith(".env.") and not ENV_SAMPLE_RX.search(f)):
+                key = env_prod_key(os.path.join(cur, f))
+                if key:
+                    return "%s:%s" % (os.path.relpath(os.path.join(cur, f), base), key)
     return "none"
+
+
+PROD_ASKED = "agent_prod_db_asked"
+
+
+def prod_marker(root):
+    """The ask marker: in the git dir, else (not a git repo) under <root>/.claude/."""
+    gd = git_ok(root, "rev-parse", "--git-common-dir").strip()
+    if gd:
+        gd = gd if os.path.isabs(gd) else os.path.join(root, gd)
+        return os.path.join(gd, PROD_ASKED)
+    return os.path.join(root, ".claude", PROD_ASKED)
+
+
+def prod_state(root):
+    """known | asked | unknown: unknown = nothing detected, no real_data set and the owner not yet asked."""
+    path = os.path.join(root, "agent_repo.conf")
+    try:
+        with open(path) as fh:
+            for line in fh:
+                m = re.match(r"^\s*real_data\s*=\s*(.*?)\s*$", line)
+                if m and m.group(1) not in ("", "none"):
+                    return "known"
+    except OSError:
+        pass
+    if detect_real_data(root) != "none":
+        return "known"
+    if os.path.exists(prod_marker(root)):
+        return "asked"
+    return "unknown"
+
+
+def prod_answer(root, yes):
+    """Record the owner's answer once (a marker in the git dir) and, on yes, set real_data in agent_repo.conf."""
+    marker = prod_marker(root)
+    try:
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
+        with open(marker, "w") as fh:
+            fh.write("yes\n" if yes else "no\n")
+    except OSError:
+        pass
+    if not yes:
+        return
+    path = os.path.join(root, "agent_repo.conf")
+    try:
+        with open(path) as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        lines = []
+    out, done = [], False
+    for line in lines:
+        if re.match(r"^\s*real_data\s*=", line):
+            if not done:
+                out.append("real_data=owner-said-yes")
+                done = True
+            continue
+        out.append(line)
+    if not done:
+        out.append("real_data=owner-said-yes")
+    with open(path, "w") as fh:
+        fh.write("\n".join(out) + "\n")
 
 
 def git_ok(root, *args):
@@ -401,6 +502,12 @@ def main(argv):
         sys.stderr.write("usage: agent_repo_init.py <root> [--no-measure] [--cap <pct>] [--resources <file>]\n")
         return 2
     root = argv[0]
+    if "--prod-state" in argv:
+        print(prod_state(root))
+        return 0
+    if "--prod-answer" in argv:
+        prod_answer(root, argv[argv.index("--prod-answer") + 1:][:1] == ["yes"])
+        return 0
     no_measure = "--no-measure" in argv
     cap, resources = 80, ""
     if "--cap" in argv:

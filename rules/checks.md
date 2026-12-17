@@ -34,6 +34,7 @@ R8. Check blocks
 | REAL DATA COUNT | brief | a rule, limit or validation is added or tightened, or a list, print or export changes | one read-only count on real data: how many existing records would be refused, and the largest real size. No read access: skipped with one printed line, never silently | no |
 
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
+- DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths and settings lines in added text; word cut to 3 characters; facts `private_names`, `privacy_allow`
 - SECURITY and CONTRACT CHECK: planned from the repo facts `api_paths` and `ui_paths` (rules/setup.md); the gate refuses without the line
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff
@@ -47,7 +48,7 @@ R8. Check blocks
 - It does not stop an agent that forges files by hand; a forgery is a breach the main manager reports to the owner
 - The merge gate `agent-file.sh checks gate <task>` refuses while a planned block has no pass line
 - PR REVIEW, CORE REVIEW, SECURITY, CONTRACT CHECK, FLOW CHECK and UI CHECK pass only by someone who did not build the task: not the builder (the todo line's builder or its LAUNCH records)
-- No task runs the full suite (owner 1A 2026-11-25): MODULE TESTS is the largest per-task check
+- No task runs the full suite: one full run at batch end (owner 2026-12-17, rules/tests.md W4); deputies run only their changed tests; MODULE TESTS is the largest per-task check
 - OWNER SIGN is planned when a sign fires: MODULE TESTS on a dependency, lockfile, CI or test-config change, DATA CHECK, DB CHECK on a data change, CORE REVIEW on a permission change
 - The owner's OWNER SIGN at an older commit stays valid (2026-12-10) only when later commits touch no file of a sign kind; a sign the brief planned, and every other block, need the head
 - OWNER SIGN carries to a new head (2026-12-16) when only base commits were merged in and `git diff <base>...old` and `...new` share one `git patch-id --verbatim`; reviewer lines never carry

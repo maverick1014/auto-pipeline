@@ -2,7 +2,7 @@
   "name": "auto-pipeline",
   "author": { "name": "Maverick" },
   "description": "Agent pipeline rules, scripts, agents, skills and a startup quiz gate for any repo",
-  "version": "0.70.0",
+  "version": "0.71.0",
   "userConfig": {
     "language": {
       "type": "string",
@@ -142,6 +142,20 @@
       "max": 1440,
       "default": 30
     },
+    "context_clear_at": {
+      "type": "number",
+      "title": "Context: Clear or compact at (tokens)",
+      "description": "A manager or CEO session saves its state, then clears or compacts itself at this many tokens of context, or when its task closes. 0 = off. Whole number, 0 to 1000000.",
+      "min": 0,
+      "max": 1000000,
+      "default": 150000
+    },
+    "manager_idle_close": {
+      "type": "boolean",
+      "title": "Context: Close an idle main manager",
+      "description": "With a live CEO and this repo in its ceo_repos: an idle main manager (nothing open, state saved, no human typing) closes itself; the CEO reopens it on demand. No CEO: nothing changes.",
+      "default": true
+    },
     "city_port": {
       "type": "number",
       "title": "City: City port",
@@ -185,10 +199,16 @@
       "description": "Branch for the shared agent files; the repo value wins. Any branch works, production too: then they live under .ap-data/ there, it needs an origin, and a commit can start a deploy.",
       "default": "ap-data"
     },
+    "extra_machines": {
+      "type": "string",
+      "title": "Load: Extra machines",
+      "description": "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file.",
+      "default": ""
+    },
     "full_run_machine": {
       "type": "string",
-      "title": "Load: Full run machine",
-      "description": "Name of the connected Orca environment where the full test run goes, when the repo's full_run_where asks for it. Empty = none. Personal: never written into a repo file.",
+      "title": "Load: Full run machine (old)",
+      "description": "Old single machine; read as a one-item Extra machines list when that is empty. Use Extra machines. Personal: never written into a repo file.",
       "default": ""
     },
     "test_run_never_remote": {
@@ -196,6 +216,14 @@
       "title": "Tests: never send these repos to another machine",
       "description": "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file.",
       "default": ""
+    },
+    "ceo_watch_min": {
+      "type": "number",
+      "title": "CEO: Watch every (min)",
+      "description": "Minutes between the CEO watch sweeps (a plain background script, no LLM call). 0 = off. Whole number, 0 to 240.",
+      "min": 0,
+      "max": 240,
+      "default": 5
     },
     "leader_transcript_folder": {
       "type": "string",

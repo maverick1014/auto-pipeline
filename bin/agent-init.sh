@@ -5,7 +5,7 @@
 #   bin/agent-init.sh              set up the current project
 #   bin/agent-init.sh <dir>        set up that project
 #   bin/agent-init.sh --permission-audit [--days N]
-#                                  read only: denied tool calls of the last N days (21)
+#                                  read only: denied tool calls of the last N days (default min(21, cleanupPeriodDays))
 #                                  from the transcripts, grouped, with a fix hint each
 #   bin/agent-init.sh --mode ... / --auto-update ...
 #                                  gone: exit 2, one line naming where settings live
@@ -50,6 +50,10 @@
 #                                  autoMemoryDirectory (the real path of the MAIN repo's memory dir) into <dir>'s
 #                                  .claude/settings.local.json (git-ignored, said out loud); a worktree <dir> gets
 #                                  the main repo's. Plain terminal: nothing. Plain init does this for the repo too.
+#   bin/agent-init.sh --memory-dir --task-manager <worktree>
+#                                  dispatch only: also the tm-pane record of the task (a LAUNCH tm_<task> line) in the
+#                                  worktree's own agent_state.txt, once, so a Claude tab reopened with no AGENT_ROLE
+#                                  there (also on pc2) is still "<task> Task Manager". A plain --memory-dir never does.
 #   bin/agent-init.sh --user-settings-show [<dir>]
 #                                  show the production DB setting (only when the repo has that access)
 #   bin/agent-init.sh --upgrade [--no-measure] [--no-branch] [<dir>]
@@ -58,6 +62,8 @@
 #                                  then the user-level re-apply when a yes is remembered. Merge only, a backup of the
 #                                  touched files first (<git dir>/agent_init_backup/<time>/), one line per change, nothing
 #                                  printed when nothing changed. A new user-level choice is filed once with agent-file.sh ask.
+#   Install scope selected (the user entry enabledPlugins["auto-pipeline@auto-pipeline"] is false): a plain init and
+#   --upgrade also turn the plugin on in the repo's .claude/settings.json (as --scope selected <repo>), one line says so.
 #   bin/agent-init.sh -h           print this block, create nothing, exit 0
 #
 # Creates, only when missing, in the project root: the four agent_*.txt task
@@ -162,6 +168,7 @@ UPGRADE=0
 US_MODE=""
 US_SHOW=0
 MEMDIR=0
+TMREC=0
 US_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -181,7 +188,8 @@ while [ $# -gt 0 ]; do
       shift 2;;
     --user-settings-show) US_SHOW=1; shift;;
     --memory-dir) MEMDIR=1; shift;;
-    --repo|--prod-db|--machines)
+    --task-manager) TMREC=1; shift;;
+    --repo|--prod-db|--machines|--cleanup-days)
       [ $# -ge 2 ] || { echo "agent-init.sh: $1 needs a value" >&2; exit 2; }
       US_ARGS+=("$1" "$2"); shift 2;;
     --scope)
@@ -227,7 +235,20 @@ user_settings() {
 }
 if [ "$MEMDIR" = 1 ]; then
   python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "${TARGET:-$PWD}"
-  exit $?
+  _mrc=$?
+  # --task-manager (only dispatch passes it, right after `orca worktree create`, on the machine that holds the worktree,
+  # a shell pane for a remote one; a human's plain --memory-dir never writes it): in a linked worktree also the tm-pane record in the worktree's own agent_state.txt. The default tab that
+  # `worktree create` opens, and any pane an orca restore or a reload reopens, start with no AGENT_ROLE; the record
+  # is how they still know they are "<task> Task Manager" (resume-keeps-name).
+  _wd=$(cd "${TARGET:-$PWD}" 2>/dev/null && pwd -P) || _wd=""
+  if [ -n "$_wd" ]; then
+    _gd=$(git -C "$_wd" rev-parse --absolute-git-dir 2>/dev/null) || _gd=""
+    _gc=$(git -C "$_wd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _gc=""
+    if [ "$TMREC" = 1 ] && [ -n "$_gd" ] && [ -n "$_gc" ] && [ "$_gd" != "$_gc" ]; then
+      tm_record_write "$_wd" "${_wd##*/}" init || echo "agent-init.sh: could not write the task manager record in $_wd/agent_state.txt" >&2
+    fi
+  fi
+  exit $_mrc
 fi
 if [ "$US_SHOW" = 1 ]; then
   python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" prod-db --repo "$ROOT"
@@ -410,7 +431,92 @@ repo_steps() {
   # memory-symlink-dir: under Orca the memory dir goes through a symlink and every memory write asks; the repo's
   # git-ignored .claude/settings.local.json gets autoMemoryDirectory (a plain terminal: nothing). A refusal is said.
   python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$ROOT" </dev/null || { echo "memory dir: not written (see the line above)."; rc=1; }
+  enable_in_repo || rc=1
   return $rc
+}
+
+# Install scope "selected" (the user entry enabledPlugins["auto-pipeline@auto-pipeline"] is false): a repo that init sets
+# up is turned on for itself, the same as --scope selected <repo>. Scope all, no entry, or already on: nothing.
+enable_in_repo() {
+  local need
+  need=$(python3 - "$ROOT" <<'PY' 2>/dev/null
+import json, os, sys
+KEY = "auto-pipeline@auto-pipeline"
+cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+def entry(path):
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+        return d.get("enabledPlugins", {}).get(KEY)
+    except Exception:
+        return None
+if entry(os.path.join(cfg, "settings.json")) is False:
+    loc = entry(os.path.join(sys.argv[1], ".claude", "settings.local.json"))
+    if loc is False:
+        print("local-off")
+    elif loc is not True and entry(os.path.join(sys.argv[1], ".claude", "settings.json")) is not True:
+        print("enable")
+PY
+) || need=""
+  if [ "$need" = local-off ]; then
+    echo "plugin not enabled for this repo: .claude/settings.local.json turns it off here and overrides .claude/settings.json (remove that entry to turn it on)"
+    return 0
+  fi
+  [ "$need" = enable ] || return 0
+  scope_run selected "$ROOT" || return 1
+  echo "plugin enabled for this repo: install scope is selected, so .claude/settings.json now turns auto-pipeline on here"
+}
+
+# tracked_snap: "<path> <blob hash>" of every tracked file that differs from the index (nothing outside a git repo).
+tracked_snap() {
+  local f h
+  git -C "$ROOT" ls-files -m 2>/dev/null | while IFS= read -r f; do
+    [ -f "$ROOT/$f" ] || continue
+    h=$(git -C "$ROOT" hash-object -- "$ROOT/$f" 2>/dev/null) && printf '%s %s\n' "$f" "$h"
+  done
+}
+
+# The tracked paths repo_steps may write (agent_*.txt, agent_repo.conf, AGENTS.md, .gitignore, .claude/settings.json).
+# Only these are ever auto-committed; any other modified tracked file at report time (a user edit made during the
+# start window) means no commit, only the line.
+INIT_WRITES="agent_repo.conf .gitignore AGENTS.md .claude/settings.json agent_todo.txt agent_completed.txt agent_ideas.txt agent_worktree.txt"
+
+# tracked_report: after the upgrade steps, a tracked file init changed never stays a silent dirty tree. Args: the
+# snapshot from before, "clean" or "dirty" (the whole tree before). Clean before, on the working branch, no signing
+# prompt possible, and every changed tracked file one of INIT_WRITES: commit only those paths (never push). Any other
+# case, or a failed commit: one line with the exact commit command. Untracked and git-ignored files need no line.
+tracked_report() {
+  local before="$1" state="$2" after f files="" quoted="" cur wb msg q ok=1 sig paths=()
+  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  after=$(tracked_snap)
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "
+$before
+" in *"
+$f
+"*) continue;; esac
+    f=${f% *}
+    paths+=("$f"); files="${files:+$files }$f"
+    printf -v q '%q' "$f"; quoted="${quoted:+$quoted }$q"
+    case " $INIT_WRITES " in *" $f "*) ;; *) ok=0;; esac
+  done <<EOF_AFTER
+$after
+EOF_AFTER
+  [ -n "$files" ] || return 0
+  msg="auto-pipeline init on upgrade: $files"
+  if [ "$state" = clean ] && [ "$ok" = 1 ]; then
+    cur=$(git -C "$ROOT" symbolic-ref --short -q HEAD 2>/dev/null) || cur=""
+    wb=$(python3 "$PLUGIN_ROOT/bin/agent_conf.py" stored-working-branch "$ROOT" 2>/dev/null </dev/null) || wb=""
+    sig=$(git -C "$ROOT" config --type=bool --get commit.gpgsign 2>/dev/null) || sig=""
+    if [ -n "$cur" ] && [ "$cur" = "$wb" ] && [ "$sig" != true ] \
+       && GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true git -C "$ROOT" add -- "${paths[@]}" >/dev/null 2>&1 \
+       && GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true git -C "$ROOT" commit -q --no-verify -m "$msg" -- "${paths[@]}" </dev/null >/dev/null 2>&1; then
+      echo "auto-pipeline: init on upgrade: committed (not pushed) the tracked files init changed: $files"
+      return 0
+    fi
+  fi
+  echo "auto-pipeline: init on upgrade: tracked files changed, not committed: $files. Commit them: git add -- $quoted && git commit -m \"$msg\" -- $quoted"
 }
 
 # init-on-upgrade: repo_steps again after a plugin update, then the user level. Prints one line per change only.
@@ -423,6 +529,9 @@ upgrade_run() {
       [ -f "$ROOT/$f" ] && cp -p "$ROOT/$f" "$bk/$f"
     done
   fi
+  local tstate=dirty tbefore
+  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 && [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ] && tstate=clean
+  tbefore=$(tracked_snap)
   out=$(repo_steps 2>&1) || rc=$?
   local keys=""
   while IFS= read -r line; do
@@ -449,6 +558,7 @@ EOF_STEPS
       rmdir "${gd:?}/agent_init_backup" 2>/dev/null || true
     fi
   fi
+  tracked_report "$tbefore" "$tstate"
   kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
   [ -n "$kind" ] || kind=plain
   uo=$(python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" reapply --runtime "$kind" --repo "$ROOT" 2>&1 </dev/null) || {
@@ -483,6 +593,18 @@ if [ "$UPGRADE" = 1 ]; then
 fi
 
 repo_steps || exit 1   # a failing step stops a plain init (the cloud pack relies on it); only --upgrade is soft
+
+# production DB: when nothing says so (no .secrets read-only file, no PROD key name in an .env file, no real_data fact),
+# a terminal init asks once. No terminal = no question. The answer is remembered (git dir marker, and real_data on yes).
+if [ -t 0 ] && [ "$(python3 "$PLUGIN_ROOT/bin/agent_repo_init.py" "$ROOT" --prod-state </dev/null 2>/dev/null)" = unknown ]; then
+  printf 'Does this repo reach a production DB? (y/N) ' >&2
+  pdb=""
+  read -r pdb || pdb=""
+  case "$pdb" in
+    y|Y|yes|YES|Yes) python3 "$PLUGIN_ROOT/bin/agent_repo_init.py" "$ROOT" --prod-answer yes </dev/null; echo "real_data: set (you said this repo reaches a production DB)";;
+    *) python3 "$PLUGIN_ROOT/bin/agent_repo_init.py" "$ROOT" --prod-answer no </dev/null;;
+  esac
+fi
 
 skip_warning_line
 

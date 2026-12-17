@@ -59,12 +59,18 @@ re_point='agent-file\.sh.*(todo.{1,8}add|checks.{1,8}gate)|agent-promote\.sh|git
 # relay-verify hardening: python also runs for a write that may touch a protected path (transcripts, plugin dirs,
 # a pack's bin): Bash only when the command text holds one of the words, Write/Edit/NotebookEdit only when the
 # path does. Everything else stays a fast exit 0.
-re_words='projects|plugins|agent_plugin_live_|\.claude/auto-pipeline/bin|\.auto-pipeline|ceo|agent_ceo_registry'
+re_words='projects|plugins|agent_plugin_live_|agent_owner_|agent_task_blocks|\.claude/auto-pipeline/bin|\.auto-pipeline|ceo|agent_ceo_registry|resume|claude[^|;&]*[[:space:]]-r'   # resume: `claude --resume <the CEO session id>` is checked in python
+re_secret='\.env|\.secrets|grep[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*[rR]|--recursive|--dereference-recursive|-d[[:space:]]*recurse)'   # secret-print-guard: a command naming a secret file, or a recursive grep, goes to python
 re_cmd='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 re_wt='"tool_name"[[:space:]]*:[[:space:]]*"(Write|Edit|NotebookEdit)"'
 re_path='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 shopt -s nocasematch   # file names ignore case on macOS: no spelling of a protected word skips python
-if [[ $p =~ $re_wt ]]; then
+re_rg='"tool_name"[[:space:]]*:[[:space:]]*"(Read|Grep)"'
+if [[ $p =~ $re_rg ]]; then
+  # secret-print-guard: Read and Grep go to python only when the payload names a secret file (.env, .secrets)
+  m=${p//[\"\'\\]/}
+  [[ $m =~ $re_secret ]] || exit 0
+elif [[ $p =~ $re_wt ]]; then
   if [[ $p =~ $re_path ]]; then
     [[ ${BASH_REMATCH[2]} =~ $re_words ]] || exit 0
   fi
@@ -73,7 +79,8 @@ elif [[ $p =~ $re_bash ]] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; 
     c=${BASH_REMATCH[1]}
     n=${c//\\n/}                 # the JSON \n escapes (a backslash-newline), then quotes, backslashes, braces, commas
     n=${n//[\"\'\\\{\},]/}
-    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
+    m=${c//[\"\'\\]/}           # secret-print-guard: quotes and backslashes out, the JSON \n kept
+    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || [[ $m =~ $re_secret ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
   fi
 fi
 shopt -u nocasematch

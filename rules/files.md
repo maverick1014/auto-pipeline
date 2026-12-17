@@ -13,7 +13,7 @@ R3. Docs
 - `guide/` holds the pages for users (people) to read, with its own `README.md` (owner 2026-11-30)
 - Config, not docs, allowed: `.claude-plugin/`, `agents/`, `skills/`, `hooks/`, `bin/`
 - Rubbish: `/auto-pipeline:clean-up` (main manager) lists other docs, old state copies, finished mocks and stale agent_* lines; removes only rows the human says yes to; a product repo's real docs stay by a no
-- A repo's own doc folders (repo fact `doc_folders`) are never listed; the list starts with a summary per top folder, a group over 50 rows is only summarised (`--group <folder>` prints it; `--yes all` skips it)
+- Only docs the plugin wrote (agent_ names) are ever offered; every other doc is the repo's own, counted as kept (in doubt, keep) (owner 2026-12-17): repo fact `kept_docs` and every path or folder `CLAUDE.md`/`AGENTS.md` names (backticked, a link or plain) show as "kept (repo rule)" with a count; a repo without `kept_docs` gets the line to add; an open should-fix idea is a note, never a row; A repo's own doc folders (repo fact `doc_folders`) are never listed; the list starts with a summary per top folder, a group over 50 rows is only summarised (`--group <folder>` prints it; `--yes all` skips it)
 
 R4. No changelog
 - Git history is the record
@@ -66,4 +66,5 @@ Files:
 | `agent_worktree.txt` | `agent-file.sh worktree set` / `rm` | Main manager before every dispatch |
 | `agent_watch.json` (git dir, git-ignored by being there) | `agent-watch.sh --all` | `agent-watch.sh`, the board, the city (stall) |
 | `agent_state.txt` | Each session: `agent-file.sh state add`; `state trim` moves old lines to `agent_state.trim-<date>.txt` (todo done, housekeep) | The same session, after a start, compaction or clear |
-| `.secrets/` | Human only | Any agent, read only, never printed |
+| `.secrets/`, `.env`, `.env.*` | Human only | Any agent, read only, never printed: the Bash guard refuses cat, head, sed, awk, grep, diff, `cp` then `cat`, `source` then `env` on them. Read a value into a variable (`V=$(grep '^KEY=' .env \| cut -d= -f2-)`, use `"$V"`), list names with `cut -d= -f1`, copy with changed keys: `agent-secret.sh env-copy <src> <dst> --set KEY=VALUE` |
+

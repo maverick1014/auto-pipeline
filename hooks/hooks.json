@@ -39,7 +39,7 @@
         ]
       },
       {
-        "matcher": "Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit",
+        "matcher": "Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit|Read|Grep",
         "hooks": [
           {
             "type": "command",
@@ -271,6 +271,15 @@
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/agent-decide-hook.sh",
             "timeout": 5
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/agent-context.sh",
+            "timeout": 10
           }
         ]
       },

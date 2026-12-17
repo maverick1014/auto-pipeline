@@ -156,11 +156,14 @@ def resolve(base, path):
     return "/".join(parts)
 
 
-def scan_line(line, own):
+def scan_line(line, own, is_py=False):
     """Yield (base, path or None): None means a variable path (skipped).
 
-    own is the folder of the scanned file."""
+    own is the folder of the scanned file. In a .py file a $(dirname "$0") is text the script
+    writes for another shell script (it runs somewhere else), not a read of its own folder."""
     for m in BASH_RE.finditer(line):
+        if is_py and m.group("self"):
+            continue
         base = "" if m.group("root") else own
         if m.end() < len(line) and line[m.end()] == "$":
             yield (base, None)
@@ -217,7 +220,7 @@ def reads_check(git, rows):
         for lineno, line in enumerate(text.split("\n"), 1):
             if "$" not in line and "_bin_path" not in line and "os.path.join" not in line:
                 continue
-            for base, rel in scan_line(line, os.path.dirname(path)):
+            for base, rel in scan_line(line, os.path.dirname(path), path.endswith(".py")):
                 if rel is None:
                     skipped += 1
                     continue

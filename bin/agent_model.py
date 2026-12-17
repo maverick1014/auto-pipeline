@@ -221,10 +221,6 @@ def read_seen_info(path):
         return {}
 
 
-def read_seen(path):
-    return read_seen_info(path).get("model")
-
-
 def models_since(transcript, pos):
     """The models of the assistant messages written since byte POS (the tail only), in order."""
     try:

@@ -6,10 +6,12 @@ Read when: you set up a repo, read or change a setting, put a number in code, or
 S1. Settings
 - Settings live only in /plugin -> Installed -> auto-pipeline -> Configure, user level (Claude Code keeps them in `~/.claude/settings.json` `pluginConfigs`)
 - Why: the plugin is a developer workflow, one setup for every repo
-- Configure holds the 23 settings
+- A profile switch leaves Configure empty: an empty profile reads the newest sibling Orca profile's (then `~/.claude`'s) known, non-secret settings, read only, shown as "(from profile <id8>)" with one start line; set them in Configure to keep them
+- Configure holds the 28 settings
 - Repo facts (core paths, guard tests, test commands, edges, real-data access) live in the committed `agent_repo.conf` at the main repo root, not in Configure (R8)
 - Two more repo facts, globs: `api_paths` (a diff touching one plans SECURITY) and `ui_paths` (with `api_paths` in one diff, plans CONTRACT CHECK); empty, neither
 - Optional repo fact `doc_folders` (comma-separated folders or globs of the repo's own docs, e.g. `changelog,qa,docs`): clean-up never lists a file under them; empty = the docs rule alone
+- Optional repo fact `kept_docs` (comma-separated folders or globs): docs the repo requires; clean-up shows them as kept (repo rule), never as rows
 - Optional repo fact `registry_files` (comma-separated globs, e.g. `apps/api/test/integration/spec-groups.json`): a data file of the repo's tests that is no test config; a change plans the tests that name it, never every module or an owner sign (it wins over `test_config`)
 - Optional repo fact `not_db_paths` (comma-separated globs, e.g. `src/migration/**`): paths never counted as a DB migration or schema, whatever their name (a file under a `migration` folder is a DB migration only when it is `.sql`, has a number or timestamp prefix, is `.rb` in `migrate`, or is under `<migration folder>/versions`; a glob with no slash, `*`, `**` or `**/*`, or with a wildcard (`*`, `?`, `[`) in its first path part, is refused; the other items still apply)
 - Optional repo fact `protect_branches` (comma-separated globs, e.g. `live-*,hotfix/*`): branches clean-up never deletes, on top of its built-in list (main, master, production, staging, release*, deploy*, develop, gh-pages, the working and production branch, a task base, a branch with a worktree or open PR)
@@ -22,12 +24,16 @@ S1. Settings
 - No settings file in a repo, none on a machine: start and init move an old repo or machine settings file into Configure once (keys still unset there only, a value the human set is never overwritten) and say each move
 - A cloud session (no plugin) runs the defaults
 - Also holds the watch and housekeep config (`housekeep_interval_min`)
+- Context guard: `context_clear_at` (tokens, default 150000, 0 = off) is where a main manager, task manager or CEO saves state, then clears or compacts itself (`rules/context.md`)
+- CEO watch: `ceo_watch_min` (default 5, 0 = off) sets how often `bin/agent-ceo-watch.sh` sweeps; silent limit is the constant `ceo_watch_silent_min`
 - Setup: init offers to merge the permission rules into `.claude/settings.json` (`agent-init.sh --add-permissions`); agents never hand-edit JSON. Manager default `opus-5.5:high`; `xhigh` is an install choice
 - Setup: the allow lines for a CEO-ordered publish, merge and production push are printed by `agent-settings.sh allow-block [<dir>]` (init points to it) (rules/ceo.md); never written
 - Setup: under Orca `projects` is a symlink and every memory write asks; init (and `agent-init.sh --memory-dir <dir>`, and a worktree's session start) writes `autoMemoryDirectory` (the real path of the main repo's memory dir) into the git-ignored `.claude/settings.local.json`; a plain terminal gets nothing; known limit: a repo path over 200 characters gets a truncated slug in Claude Code and is not handled
 - Setup: init asks all vs selected repos; `agent-init.sh --scope` writes the files; agents never hand-edit JSON
+- Setup: Claude Code deletes a chat transcript idle more than `cleanupPeriodDays` (default 30); chat history is disposable, the agent files are the record, so no step reads a transcript older than that (a verify with its transcript gone refuses with one line naming the retention; the gate reads the stored sign); init offers the key after a yes (current value kept, a warning below 2 days), and `--permission-audit` covers min(21, it) days
 - Setup: after a plugin update the start re-runs the repo-level init once (`agent-init.sh --upgrade`: merge only, backup first, one line per change, version in `<git dir>/agent_init_version`); user-level settings only after a remembered yes, a new choice is asked once
 - Update: `/auto-pipeline:update` (`bin/agent-update.sh`) pulls the new plugin version, reloads this session and prints `auto-pipeline <old> -> <new>`; after the reload the init-on-upgrade change lines show on the next start
+- Auto update (setting on): the start runs no claude command; it starts one detached worker (`agent_update.py bgsync`, under the update lock, raw output `plugins/.auto-pipeline-update.out`, result lines `plugins/.auto-pipeline-update.log`) at most once per 10 min (stamp `plugins/.auto-pipeline-update.stamp`) that refreshes the marketplace clone (`claude plugin marketplace update`), runs `claude plugin update` for every installed scope and re-reads `installed_plugins.json`; a scope that fails is retried only after the next fetch. The next start prints the result once (`updated ...`) or each start until fixed: `UPDATE FAILED`, `STALE SCOPE`, `UPDATE LOCK`, `update stamp not written: <cause>`, `UPDATE FAILED: could not start the update worker` or `update worker crashed`; never silence.
 
 W17 (settings)
 - A Main or Task manager model below the floor is refused; the default is used (`agent_conf.py`)

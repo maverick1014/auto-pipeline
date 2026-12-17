@@ -483,8 +483,14 @@ def prune(lines, ctx):
     a live deputy's line never goes while its task is open, whatever its kind or pid)."""
     out = []
     opens = None
+    own = os.path.basename(ctx["folder"].rstrip("/"))
     for line in lines:
         d = parse_launch(line)
+        # resume-keeps-name: the worktree's own task manager record (tm_<folder>, written by agent-init.sh, tell and
+        # resume) stays while the worktree exists, whatever this machine's todo says (a pc2 clone lacks the task)
+        if d is not None and d.get("kind") == "tm-pane" and d.get("key") == "tm_" + own and d.get("task") == own:
+            out.append(line)
+            continue
         if d is not None and should_prune(d, ctx["now"], ctx["keep"]):
             if opens is None:
                 opens = read_todo(ctx["main"])[0] or set()
@@ -929,7 +935,8 @@ def key_of(tid, n):
 # ------------------------------------------------------------------ protected paths (relay-verify hardening)
 
 WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
-PROTECT_WHY = "agents never write transcripts, the plugin, a pack's bin or the CEO registry"
+PROTECT_WHY = "agents never write transcripts, the plugin, a pack's bin, the CEO registry or the owner-word records"
+OWNER_RECORDS = ("agent_owner_claims.json", "agent_owner_words.json", "agent_task_blocks.json")
 _SKIP_PREFIX = {"sudo", "command", "env", "time", "nohup", "exec", "builtin", "then", "do", "else", "if", "while",
                 "until", "elif", "!", "{", "}"}
 
@@ -964,6 +971,8 @@ def protected_path(path, cwd):
         path = os.path.join(cwd or os.getcwd(), path)
     real = os.path.realpath(path)
     low = real.lower()
+    if os.path.basename(low) in OWNER_RECORDS:
+        return "owner record"   # transcript-retention: the gate trusts these files in place of the chat; only the plugin's scripts write them
     homes = [os.path.realpath(os.path.expandvars(os.path.expanduser(h))) for h in _config_homes()]
     m = re.match(r"^(.*/Library/Application Support/orca/claude-profiles/[^/]+/home)(/|$)", real, re.I)
     if m:   # an Orca profile home that does not exist (yet) is a config home too
@@ -1076,7 +1085,8 @@ def _tokens(text):
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 _ASSIGN_VERBS = {"assign", "unassign", "hook", "pretool", "_wait"}
 RE_REG_IMPORT = re.compile(r"\b(?:import|from)\s+agent_ceo_registry\b", re.I)
-VAR_WORDS = (".auto-pipeline", ".claude/auto-pipeline/bin", "agent_plugin_live_")
+VAR_WORDS = (".auto-pipeline", ".claude/auto-pipeline/bin", "agent_plugin_live_",
+             "agent_owner_", "agent_task_blocks")
 VAR_DIR_WORDS = ("/projects/", "/plugins/")        # count only next to the Claude config home
 VAR_HOME_WORDS = (".claude", "claude-profiles", "claude_config_dir")
 
@@ -1232,6 +1242,33 @@ def bash_write_targets(command, hits=None):
     return out
 
 
+RE_CLAUDE_RESUME = re.compile(r"(?:^|[\s;&|(`'\"/])claude\b[^|;&\n]*?(?:--resume\b|\s-r\b)", re.I)
+RE_CLAUDE_WORD = re.compile(r"(?:^|[\s;&|(`'\"/])claude(?:\s|$)", re.I)
+RE_ORCA_CREATE = re.compile(r"\borca\s+terminal\s+create\b", re.I)
+
+
+def ceo_resume_block(command):
+    """A BLOCK line when this Bash command could start a claude resume of the registered CEO session (an agent making
+    a live CEO without the owner): it names the registered session id or ceo.json together with a claude launch
+    (`claude --resume` / `-r`, any claude word, or `orca terminal create`). A resume never re-binds by itself (the
+    owner types the assign), so this only keeps an agent from reading the id to start the owner's session."""
+    low = command.lower()
+    sid = ""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_ceo_registry as reg
+        if os.path.isfile(reg.registry_path()):
+            sid = str((reg.read_registry() or {}).get("session") or "")
+    except Exception:
+        sid = ""
+    if not ("ceo.json" in low or (len(sid) >= 8 and sid.lower() in low)):
+        return None
+    if RE_CLAUDE_RESUME.search(command) or RE_CLAUDE_WORD.search(command) or RE_ORCA_CREATE.search(command):
+        return ("board guard: protected CEO registry: a command that names the CEO session or ceo.json never also "
+                "launches claude or an orca terminal (an agent never starts the owner's CEO session)")
+    return None
+
+
 def protected_block(payload):
     """A BLOCK line when this PreToolUse call writes into a protected path, else None."""
     tool = payload.get("tool_name")
@@ -1241,6 +1278,9 @@ def protected_block(payload):
         paths = [str(tin.get(WRITE_TOOLS[tool]) or "")]
     elif tool == "Bash":
         command = str(tin.get("command") or "")
+        why_resume = ceo_resume_block(command)
+        if why_resume:
+            return why_resume
         hits = []
         paths = bash_write_targets(command, hits)
         if hits or RE_REG_IMPORT.search(command):
@@ -1256,6 +1296,9 @@ def protected_block(payload):
         if not why and tool == "Bash" and named and re.search(r"\$[A-Za-z_{(]|`|\$\(",
                                                              os.path.expandvars(os.path.expanduser(path))):
             why = "variable write target"
+        if (not why and tool == "Bash" and re.search(r"agent_owner_|agent_task_blocks", path)
+                and re.search(r"[*?\[{]", path)):
+            why = "glob write target"                    # .git/agent_owner_*.json names an owner record by pattern
         if why:
             if why == "pack-dual live marker":
                 return ("board guard: protected %s %s: agents never write the agent_plugin_live_* marker"
@@ -1385,6 +1428,24 @@ def ceo_command_block(payload):
     return None
 
 
+RE_FAKE_SEAM = re.compile(r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,]", re.I)
+
+
+def fake_seam_block(payload):
+    """BLOCK line when a Bash command sets AGENT_FAKE_CLAUDE_PID or AGENT_TESTING (the test seam of the CEO identity:
+    only the plugin's own test runner sets them, in its process env, never in an agent's command). Quotes and
+    backslashes are cut first. Known limit: a name built at run time."""
+    if payload.get("tool_name") != "Bash":
+        return None
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    text = _dollar_quotes(str(tin.get("command") or "").replace("\\\n", ""))
+    text = re.sub(r"[\\'\"]", "", text)
+    if RE_FAKE_SEAM.search(text):
+        return ("AGENT_FAKE_CLAUDE_PID and AGENT_TESTING are the plugin's test seam; an agent never sets them in a "
+                "command (run tests with agent-test-run.sh)")
+    return None
+
+
 def ceo_subagent_block(payload):
     """BLOCK line when a subagent of the live CEO chat calls SendMessage (it would carry the CEO's words)."""
     if payload.get("tool_name") != "SendMessage" or not payload.get("agent_id"):
@@ -1402,6 +1463,25 @@ def ceo_subagent_block(payload):
         return ("a subagent of the CEO chat never messages other sessions (its message would carry the CEO's "
                 "words); the CEO sends it itself")
     return None
+
+
+RE_CEO_ANSWER = re.compile(r"agent-file\.sh\b[^|;&\n]*?\bceo\s+answer\b|agent_ceo\.py\b[^|;&\n]*?\banswer\b", re.I)
+
+
+def ceo_answer_block(payload):
+    """BLOCK line when a Bash call runs `agent-file.sh ceo answer` and the harness payload's session is not the live registered
+    CEO's main thread (ceo-question-store: only the CEO files the owner's answer in a repo; the env of the process is not
+    trusted, the payload's session_id is)."""
+    if payload.get("tool_name") != "Bash":
+        return None
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    text = str(tin.get("command") or "").replace("\\\n", "")
+    if not RE_CEO_ANSWER.search(text):
+        return None
+    if live_ceo_session(payload) and not payload.get("agent_id"):
+        return None
+    return ("only the live registered CEO chat (its main thread) runs agent-file.sh ceo answer: it files the owner's "
+            "answer in a repo's question store; a repo agent or a subagent asks the CEO instead")
 
 
 ESC_SPELLINGS = re.compile(r"\\x1[bB]|\\e|\\E|\\u001[bB]|\\033|\\x1b")
@@ -1440,8 +1520,7 @@ def live_ceo_session(payload):
         import agent_ceo_registry as reg
         if not os.path.isfile(reg.registry_path()):
             return False
-        live = reg.live_ceo()
-        return bool(live and payload.get("session_id") and live.get("session") == payload.get("session_id"))
+        return bool(payload.get("session_id") and reg.caller_ceo(payload.get("session_id")))
     except Exception:
         return False
 
@@ -1505,9 +1584,37 @@ def prompt_answer_verdict(ctx, payload, ops):
     return None
 
 
+_SECRET_WARN = {"line": ""}
+
+
+def secret_warn(e):
+    """Never silent: the secret check broke; the call is allowed and one WARN line says so (the error type only)."""
+    secret_warn_add("secret guard: could not check (%s); allowed" % type(e).__name__)
+
+
+def secret_warn_add(text):
+    """Keep every secret WARN line (joined by ' | ')."""
+    if text not in _SECRET_WARN["line"]:
+        _SECRET_WARN["line"] = (_SECRET_WARN["line"] + " | " + text) if _SECRET_WARN["line"] else text
+
+
+def secret_print_block(command, cwd=None):
+    """secret-print-guard: a refusal line when the command would print the content of .env, .env.* or .secrets/*."""
+    try:
+        import agent_secret_guard
+        got = agent_secret_guard.secret_block(command, cwd)
+        for line in agent_secret_guard.LAST_WARNS:
+            secret_warn_add(line)
+        return got
+    except Exception as e:
+        secret_warn(e)
+        return None
+
+
 def handle(payload):
     if payload.get("hook_event_name") == "PreToolUse":
-        blocked = ceo_command_block(payload) or ceo_subagent_block(payload)
+        blocked = (ceo_command_block(payload) or ceo_subagent_block(payload) or ceo_answer_block(payload)
+                   or fake_seam_block(payload))
         if blocked:
             return ("BLOCK", blocked)
     ev = payload.get("hook_event_name")
@@ -1518,6 +1625,19 @@ def handle(payload):
     kind = None
     if ev == "PreToolUse" and (tool in WRITE_TOOLS or tool == "Bash"):
         blocked = protected_block(payload)
+        if blocked:
+            return ("BLOCK", blocked)
+    if ev == "PreToolUse" and tool in ("Read", "Grep"):
+        try:
+            import agent_secret_guard
+            blocked = agent_secret_guard.tool_block(tool, tin)
+        except Exception as e:
+            secret_warn(e)
+            blocked = None
+        if blocked:
+            return ("BLOCK", blocked)
+    if ev == "PreToolUse" and tool == "Bash":
+        blocked = secret_print_block(str(tin.get("command") or ""), payload.get("cwd"))
         if blocked:
             return ("BLOCK", blocked)
     if ev in ("PreToolUse", "PostToolUse"):
@@ -1880,9 +2000,14 @@ def run(raw):
     if not isinstance(payload, dict):
         return ("WARN", "board guard: bad hook JSON; allowed")
     _POINT.update(moment=None, ctx=None, sid="")
+    _SECRET_WARN["line"] = ""
     res = handle(payload)
     if res[0] == "BLOCK":
         return res
+    if _SECRET_WARN["line"] and res[0] == "OK":
+        res = ("WARN", _SECRET_WARN["line"])
+    elif _SECRET_WARN["line"] and res[0] == "WARN":
+        res = ("WARN", _SECRET_WARN["line"] + " | " + res[1])      # never drop the secret WARN
     line = point_line(_POINT["ctx"])
     return res + (line,) if line else res
 

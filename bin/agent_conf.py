@@ -1,10 +1,15 @@
-"""The one reader of the 23 auto-pipeline settings.
+"""The one reader of the 28 auto-pipeline settings.
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
 pluginConfigs["auto-pipeline@auto-pipeline"].options.<key>. Order of a read: that file,
 then the hook env CLAUDE_PLUGIN_OPTION_<KEY>, then the default in SETTINGS. A stored
 value that fails its check gives the default and one warning line (warnings()).
+
+A profile switch (Orca) leaves Configure empty: when this profile holds no setting, the newest sibling Orca profile
+(then ~/.claude) that holds some is read as a fallback, read only: known non-secret keys only, never the NO_CARRY
+ones. Order then: Configure, env (a declared default in the env never beats a donor value), donor, default.
+The source reads "profile <id8>"; warnings() names what was carried, not carried or dropped.
 
 CLI: agent_conf.py get <key> [<key> ...] | show | migrate <project root> | cli-model <spec>
      | you <role_key> <pid>
@@ -90,6 +95,11 @@ SETTINGS = [
     _s("clear_quiet_min", "Context: Auto clear after quiet (min)", "number", 30,
        "The auto clear waits until no human has typed in that pane for this many minutes. 0 = no wait. Whole number, 0 to 1440.",
        min=0, max=1440),
+    _s("context_clear_at", "Context: Clear or compact at (tokens)", "number", 150000,
+       "A manager or CEO session saves its state, then clears or compacts itself at this many tokens of context, or when its task closes. 0 = off. Whole number, 0 to 1000000.",
+       min=0, max=1000000),
+    _s("manager_idle_close", "Context: Close an idle main manager", "boolean", True,
+       "With a live CEO and this repo in its ceo_repos: an idle main manager (nothing open, state saved, no human typing) closes itself; the CEO reopens it on demand. No CEO: nothing changes."),
     _s("city_port", "City: City port", "number", 4777,
        "Port the agent city listens on, on 127.0.0.1 only. Whole number, 1024 to 65535.",
        min=1024, max=65535),
@@ -104,10 +114,15 @@ SETTINGS = [
        options=["owner", "anyone"]),
     _s("data_branch", "Team: Data branch", "string", "ap-data",
        "Branch for the shared agent files; the repo value wins. Any branch works, production too: then they live under .ap-data/ there, it needs an origin, and a commit can start a deploy."),
-    _s("full_run_machine", "Load: Full run machine", "string", "",
-       "Name of the connected Orca environment where the full test run goes, when the repo's full_run_where asks for it. Empty = none. Personal: never written into a repo file."),
+    _s("extra_machines", "Load: Extra machines", "string", "",
+       "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file."),
+    _s("full_run_machine", "Load: Full run machine (old)", "string", "",
+       "Old single machine; read as a one-item Extra machines list when that is empty. Use Extra machines. Personal: never written into a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
+    _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
+       "Minutes between the CEO watch sweeps (a plain background script, no LLM call). 0 = off. Whole number, 0 to 240.",
+       min=0, max=240),
     _s("leader_transcript_folder", "Approval: Leader transcript folder", "string", "",
        "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused."),
 ]
@@ -119,13 +134,13 @@ CONSTANTS = {
     "statusline_refresh_sec": 60, "city_governor_wait_sec": 60, "estimate_target_pct": 50,
     "gate_big_diff_commits": 100, "estimate_bias_min": 5, "estimate_big_min": 120,
     "estimate_suspect_work_min": 480, "estimate_shared_rows": 3, "estimate_shared_work_min": 60,
-    "estimate_shared_gap_min": 3, "state_keep_hours": 24, "watch_idle_cap_hours": 24,
+    "estimate_shared_gap_min": 3, "state_keep_hours": 24, "watch_idle_cap_hours": 24, "watch_unheard_min": 5,
     "state_warn_lines": 300, "state_header_lines": 40, "state_trim_auto": "on",
     "compact_clear_at": 2, "compact_clear_check_sec": 30, "cleanup_days": 14,
     "docs_keep": "", "owner_order_hours": 24, "owner_order_min_chars": 20,
     "check_budget_s": 60, "unused_pane_min": 30, "leader_transcript_max_mb": 200,
     "nightly_hour": 22, "light_test_s": 120, "light_test_mb": 1024, "verify_box_min": 15,
-    "share_net_timeout_s": 15, "share_offline_min": 5,
+    "share_net_timeout_s": 15, "share_offline_min": 5, "ceo_watch_silent_min": 90, "ceo_question_unshown_min": 30,
     "cleanup_group_rows": 50, "cleanup_progress_files": 500, "cleanup_progress_s": 10,   # cleanup-doc-folders
 }
 
@@ -374,6 +389,79 @@ def _read_options(env):
     return (options, None) if isinstance(options, dict) else ({}, None)
 
 
+SECRET_KEY_RE = re.compile(r"secret|token|passw|credential|api_?key|private", re.I)
+
+
+def _read_options_at(path):
+    """The auto-pipeline options of one settings.json, read only; {} on any problem."""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            options = json.load(fh)["pluginConfigs"][PLUGIN_ID]["options"]
+    except Exception:
+        return {}
+    return options if isinstance(options, dict) else {}
+
+
+# Settings that turn on an approval or loosen a guard: never carried, the owner sets them in this profile.
+NO_CARRY = ("leader_transcript_folder", "todo_before_agent", "task_take", "task_files", "data_branch")
+
+
+def _carry_keys(options):
+    """The personal setting keys of OPTIONS that may be carried: known settings only, never a secret-like name,
+    never an approval or guard-loosening one (NO_CARRY)."""
+    return [k for k in options if k in BY_KEY and k not in NO_CARRY and not SECRET_KEY_RE.search(k)]
+
+
+def _profile_homes(env):
+    """(label, dir) of the other places a profile switch may have left the settings: the sibling Orca profile homes
+    (only when this config dir is <...>/claude-profiles/<id>/home), then ~/.claude."""
+    cur = os.path.realpath(config_dir(env))
+    home = env.get("HOME") or os.path.expanduser("~")
+    parent = os.path.dirname(os.path.dirname(cur))
+    if os.path.basename(parent) != "claude-profiles":
+        return []   # not an Orca profile: no profile switch to follow (and a test's temp config dir never reads the real ones)
+    roots = [parent]
+    homes, seen = [], set()
+    for root in roots:
+        try:
+            names = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for n in names:
+            d = os.path.join(root, n, "home")
+            if os.path.realpath(d) not in seen:
+                seen.add(os.path.realpath(d))
+                homes.append((n[:8], d))
+    homes.append(("~/.claude", os.path.join(home, ".claude")))
+    return [(label, d) for label, d in homes if os.path.realpath(d) != cur]
+
+
+def _donor(env):
+    """(label, options) of the newest other profile that holds personal settings, when this profile holds none.
+    Read only, never written. ("", {}) when this profile has settings of its own or no other has any."""
+    if any(k in BY_KEY for k in _read_options(env)[0]):
+        return "", {}
+    return _newest_other(env)
+
+
+def _newest_other(env):
+    """(label, options) of the newest other profile whose settings.json holds a known setting (carry-able or not),
+    whatever this profile holds. ("", {}) when none does."""
+    best = ("", {}, -1.0)
+    for label, d in _profile_homes(env):
+        path = os.path.join(d, "settings.json")
+        options = _read_options_at(path)
+        if not any(k in BY_KEY for k in options):
+            continue
+        try:
+            mt = os.path.getmtime(path)
+        except OSError:
+            continue
+        if mt > best[2]:
+            best = (label, options, mt)
+    return best[0], best[1]
+
+
 def _resolve(key, env):
     """(value, source) for KEY. KeyError for an unknown key."""
     env = os.environ if env is None else env
@@ -387,12 +475,35 @@ def _resolve(key, env):
         value, why = _check(setting, options[key])
         if why is None:
             return value, "Configure"
+    label, donor = _donor(env)
+    from_donor = None
+    if key in _carry_keys(donor):
+        value, why = _check(setting, donor[key])
+        if why is None:
+            from_donor = (value, "profile " + label)
+    # The hook env may export a declared default for a key never set here; that must not beat a real donor value.
     raw = env.get("CLAUDE_PLUGIN_OPTION_" + key.upper())
     if raw:
         value, why = _check(setting, raw)
-        if why is None:
+        if why is None and not (from_donor and value == setting["default"]):
             return value, "env"
+    if from_donor:
+        return from_donor
     return setting["default"], "default"
+
+
+def extra_machines(env=None):
+    """The Extra machines list (0..N Orca environment names, in order, no repeats). An empty setting falls back to the
+    old single "Full run machine" as a one-item list."""
+    names = []
+    for key in ("extra_machines", "full_run_machine"):
+        raw = str(get(key, env) or "")
+        for item in raw.replace("\n", ",").split(","):
+            if item.strip() and item.strip() not in names:
+                names.append(item.strip())
+        if names:
+            break
+    return names
 
 
 def get(key, env=None):
@@ -412,10 +523,32 @@ def _warning(setting, raw, why):
 
 
 def warnings(env=None):
-    """One line per stored value that failed its check."""
+    """The SETTINGS lines: a read problem, what was carried from another profile, what was not carried or dropped
+    (a differing, valid value in the newest other profile), and one line per stored value that failed its check."""
     env = os.environ if env is None else env
     options, problem = _read_options(env)
     lines = [problem] if problem else []
+    label, donor = _donor(env)
+    carried = [s["key"] for s in SETTINGS if s["key"] in _carry_keys(donor) and _check(s, donor[s["key"]])[1] is None]
+    if carried:
+        lines.append("SETTINGS: personal settings carried from %s (set them in /plugin Configure to keep them here): %s"
+                     % (label, ", ".join(carried)))
+    if donor:
+        held = [k for k in NO_CARRY if k in donor]
+        if held:
+            lines.append("SETTINGS: not carried from %s: set in Configure: %s" % (label, ", ".join(held)))
+    elif any(k in BY_KEY for k in options):
+        dlabel, dopts = _newest_other(env)
+        dropped = []
+        for s in SETTINGS:
+            k = s["key"]
+            if k in dopts and k not in options and (k in NO_CARRY or k in _carry_keys(dopts)):
+                value, why = _check(s, dopts[k])
+                if why is None and value != s["default"]:
+                    dropped.append(k)
+        if dropped:
+            lines.append("SETTINGS: not carried from %s (this profile has its own settings): set in Configure: %s"
+                         % (dlabel, ", ".join(dropped)))
     for setting in SETTINGS:
         if setting["key"] in options:
             _, why = _check(setting, options[setting["key"]])
@@ -485,14 +618,14 @@ def not_db_too_broad(item):
 
 REPO_V1_SINGLE = ("version", "production_branch", "prerelease_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "ceo_repos")
-REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders",
+                  "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "ceo_repos", "private_names", "privacy_allow")
+REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "kept_docs",
                  "registry_files", "not_db_paths")
 
 
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
-    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), protect_branches (branch globs the clean-up never deletes, on top of its built-in list), deploy_branch (the one branch a host deploys from; clean-up never deletes it), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch)
+    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), kept_docs (the same, the doc set the repo rules require; shown as kept (repo rule)), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), protect_branches (branch globs the clean-up never deletes, on top of its built-in list), deploy_branch (the one branch a host deploys from; clean-up never deletes it), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch)
     (the last value of a repeated key wins). "groups": [(module, command)] from group.<module>=, in file
     order. Old level3_paths and level4_paths are read as core paths (joined into core_paths). A bad glob
     list is left out with one warning. Never raises."""
@@ -522,7 +655,7 @@ def repo_conf(project_root):
         if key in ("prerelease_branch", "production_branch", "deploy_branch") and not valid_branch_name(values[key]):
             notes.append("SETTINGS: %s=%s in %s is not a valid branch name, left out" % (key, values[key], REPO_FILE))
             continue
-        if key in ("core_paths", "api_paths", "ui_paths", "rule_docs", "doc_folders", "registry_files", "not_db_paths", "protect_branches") or key in REPO_KEYS:   # one bad item never drops the others
+        if key in ("core_paths", "api_paths", "ui_paths", "rule_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches") or key in REPO_KEYS:   # one bad item never drops the others
             good, bad = _split_globs(values[key])
             if key == "not_db_paths":   # too broad a glob would hide every migration
                 bad += [(i, "too broad, name a folder like src/migration/**") for i in good if not_db_too_broad(i)]
@@ -591,10 +724,6 @@ def _parse_old(body):
             key, value = line.split("=", 1)
             values[key.strip()] = value.strip()
     return values
-
-
-def _split_items(value):
-    return [i.strip() for i in value.split(",") if i.strip()]
 
 
 def _helper_candidate(values):

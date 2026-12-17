@@ -17,6 +17,7 @@ import tokenize
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agent_blocks  # noqa: E402
 import agent_conf  # noqa: E402
+import agent_privacy_scan  # noqa: E402
 
 
 class Stop(Exception):
@@ -1387,9 +1388,6 @@ class Repo(object):
             self._manifests = out
         return self._manifests
 
-    def pkg_roots(self):
-        return set(self.manifests())
-
     def package_of(self, path):
         d, roots = os.path.dirname(path), self.manifests()
         while d:
@@ -2645,6 +2643,9 @@ def run(argv):
 
     triggered["PR REVIEW"] = PR_REVIEW_LINE
     findings = diff_scan(repo, changed, kinds, scope)
+    findings += agent_privacy_scan.diff_findings(
+        top, main_root(top), conf,
+        dict((p, repo.changes(p, st)[1]) for p, st in sorted(changed.items()) if st != "D"))
     triggered["DIFF SCAN"] = "%d findings" % len(findings)
 
     built = of("code", "style")

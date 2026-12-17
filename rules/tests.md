@@ -13,6 +13,7 @@ W3. TDD
 W4. Multi-agent tests
 - Tests are organised module → feature
 - Which tests run follows the blocks (R8): the light RELATED TESTS and GUARD TESTS per task; MODULE TESTS only when its trigger fires, light ones only; a heavy one goes to the release run or the nightly
+- Batch (owner 2026-12-17: "when all done only do a single test ya, it will be much more faster then test it 1 by 1"): a deputy runs only the test files it added or changed plus the rules guard tests, as RELATED TESTS, filed with the note "one full run at batch end"; the batch gets ONE full run at the end, before publish; the heavy RELATED set that `agent-level` names is deferred to that run
 - Every test run goes through `agent-test-run.sh` (S5)
 - The main manager and the merge deputy never re-run tests the task manager already passed. Only on a merge conflict: test the conflicted part
 - After a bounce: re-run only the tests that failed, not the suite

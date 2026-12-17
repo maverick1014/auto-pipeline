@@ -618,6 +618,7 @@ class Task:
         self.last = None            # last wake line seen (R13)
         self.lost = set()           # pane handles already reported LOST (R3)
         self.no_tm_lost = False     # "no task manager pane" already reported LOST for this loss
+        self.pending = None         # watch-lost-wake: {"line", "at", "reminded"}: a wake line this watch delivered
         self.no_tm_cleared = False  # this process saw the task watched again after its saved loss
         self.prev_ok, self.prev_screen, self.prev_fp = False, "", None
         self.same = self.idle = self.fails = 0
@@ -682,7 +683,7 @@ class Engine:
                 "changed": t.changed or old.get("changed") or "", "stall": stall, "prompt": t.prompt_since,
                 "stall_file": list(t.stall_fp) if t.stall_fp else None,
                 "lines": t.prev_fp[1] if t.prev_fp else old.get("lines"),
-                "lost": sorted(t.lost), "no_tm_lost": t.no_tm_lost,
+                "lost": sorted(t.lost), "no_tm_lost": t.no_tm_lost, "pending": t.pending,
             }
         data = {"pid": os.getpid(), "started": self.started, "sweep": self.sweep_time,
                 "interval_min": self.interval_min, "tasks": tasks, "orphans": self.orphans,
@@ -948,6 +949,7 @@ class Engine:
         saved = self.saved.get(t.name) or {}
         o = self.observe(t)
         sig = saved.get("signals")
+        t.pending = saved["pending"] if isinstance(saved.get("pending"), dict) else None
         if o.kind == "exited" or (o.kind == "ok" and o.exited):
             if t.pane not in t.lost:
                 t.urgent = True
@@ -1023,9 +1025,9 @@ class Engine:
             pass
         title = "%s Task Manager" % t.name
         return ("  relaunch %s: orca terminal create %s--worktree path:%s --title \"%s\" --command "
-                "\"AGENT_ROLE=task-manager claude --resume '%s' --model '%s' --effort %s --permission-mode %s\" --json; "
+                "\"AGENT_ROLE=task-manager claude --resume '%s' --name '%s' --model '%s' --effort %s --permission-mode %s\" --json; "
                 "then agent-file.sh tell: continue from agent_state.txt"
-                % (t.name, "--environment %s " % t.env if t.env else "", t.path, title, title, model, effort, mode))
+                % (t.name, "--environment %s " % t.env if t.env else "", t.path, title, title, title, model, effort, mode))
 
     def lost(self, t, events):
         """R3: LOST once per pane handle."""
@@ -1105,6 +1107,8 @@ class Engine:
             more = len(asked) - 1
             fired[asked[0]] += " (+%d more question%s: read agent_state.txt)" % (more, "" if more == 1 else "s")
             fired = [l for i, l in enumerate(fired) if i not in asked[1:]]
+        if not self.follow:
+            self.track_delivered(t, o, fired, events)
         for i, line in enumerate(fired):
             ev = list(o.lines[-15:])
             if note and i == len(fired) - 1:
@@ -1136,6 +1140,67 @@ class Engine:
         if t.same > 0:
             return "same %d" % t.same
         return "ok"
+
+    def track_delivered(self, t, o, fired, events):
+        """watch-lost-wake: a wake line this watch prints is delivered: a restarted watch never fires it again. It is
+        reminded ONCE after watch_unheard_min minutes, and only for a line that still needs the manager: QUESTION:,
+        MOCK READY (until ANSWER:, ACK or TELL) and DONE FAIL (until a TELL or a fix). A DONE PASS counts as handled
+        when its todo line is at stage e2e or merge, a CHECK line of the task is filed, or the todo line is gone
+        (a review, gate and merge write no TELL). CLOSE CASE and DESIGN lines never remind. A new wake line starts a
+        new record. The follower never calls this."""
+        if fired and WAKE.match(o.last or ""):
+            t.pending = {"line": o.last, "at": time.time(), "reminded": False}
+            return
+        p = t.pending
+        if not p:
+            return
+        line = str(p.get("line"))
+        if o.w <= 0 or (o.last or "")[:LAST_CUT] != line[:LAST_CUT]:
+            t.pending = None
+        elif not p.get("reminded") and time.time() - float(p.get("at") or 0) >= unheard_s():
+            kind = re.sub(r"^\[[^\]]*\] ", "", line)
+            if not (OPEN_WAKE.match(line) or kind.startswith("DONE FAIL")
+                    or (kind.startswith("DONE PASS")
+                                                  and not self.pass_handled(t.name, p.get("at"), self.task_head(t)))):
+                return
+            p["reminded"] = True
+            mins = max(1, int((time.time() - float(p.get("at") or 0)) / 60))
+            events.append(("WATCH REMIND %s: still unhandled after %d min: %s" % (t.name, mins, line), None))
+
+    def task_head(self, t):
+        """The 12-letter head of the task's folder, or "" when it cannot be read."""
+        try:
+            r = subprocess.run(["git", "-C", t.path, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10)
+            return r.stdout.strip()[:12] if r.returncode == 0 else ""
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return ""
+
+    def pass_handled(self, name, since=None, head=""):
+        """A DONE PASS the manager is working on: the todo line is gone, at stage e2e or merge, or a CHECK line is filed.
+        With `since` (the epoch of the pending wake) only a CHECK line dated at or after that minute counts, or one for
+        the current `head`: an old round's CHECK lines never hide a fix round's new DONE PASS."""
+        found = False
+        for line in read_lines(self.ctx.file("agent_todo.txt")):
+            parts = line.split(" | ")
+            if parts[0].strip() == name:
+                found = True
+                if any(re.match(r"stage (e2e|merge)\b", f.strip()) for f in parts[1:]):
+                    return True
+        if not found:
+            return True
+        prefix = "CHECK %s " % name
+        for l in read_lines(self.ctx.file("agent_state.txt")):
+            if not l.lstrip().startswith(prefix):
+                continue
+            if since is None:
+                return True
+            if head and re.search(r"\| at %s\b" % re.escape(head[:12]), l):
+                return True
+            when = parse_time(l.rstrip().rsplit(" | ", 1)[-1])
+            floor = datetime.datetime.fromtimestamp(float(since)).replace(second=0, microsecond=0)
+            if when is not None and when >= floor:
+                return True
+        return False
 
     def shells_lapsed(self, t, o, now, screen):
         """The shells on screen stop excusing an idle prompt when the state file has been quiet for more than
@@ -1331,8 +1396,18 @@ class Engine:
     # ---- main loop
 
     def run(self):
-        if not self.follow:
+        if self.follow:
+            why = version_ends()
+            pid = self.load_status().get("pid")
+            if not why and isinstance(pid, int) and pid != os.getpid() and str(pid) != os.environ.get(
+                    "AGENT_WATCH_PARENT", "") and pid_alive(pid) and is_all_watch(pid):
+                why = "a watch runs (pid %d): a follower never takes its place" % pid   # watch-lost-wake
+            if why:
+                out("%s watch follower ends: %s" % (hhmm(), why))
+                return 0
+        else:
             self.replace_older()
+            self.print_unheard()
         status = self.load_status()
         self.saved = {k: v for k, v in (status.get("tasks") or {}).items() if isinstance(v, dict)}
         if isinstance(status.get("slots"), list):
@@ -1357,8 +1432,11 @@ class Engine:
                 why = self.follow_ends()
                 if why:
                     out("%s watch follower ends: %s" % (hhmm(), why))
+                    self.note_unheard([], final=True)
                     return 0
             events = self.one_sweep()
+            if self.follow:
+                self.note_unheard(events)
             self.housekeep_round()
             if events and not self.follow:
                 self.start_follower()
@@ -1375,6 +1453,8 @@ class Engine:
             idle_n = 0
             if n >= self.max:
                 out("WATCH MAX all")
+                if self.follow:
+                    self.note_unheard([], final=True)
                 return 0
 
     def idle_cap(self):
@@ -1422,6 +1502,9 @@ class Engine:
     def follow_ends(self):
         """Why this follower must end now, or "": a newer watch took the status file (its pid is neither ours nor
         the parent's that started us), or the main manager's lock names no live pid."""
+        gone = version_ends()
+        if gone:
+            return gone
         pid = self.load_status().get("pid")
         parent = os.environ.get("AGENT_WATCH_PARENT", "")
         if isinstance(pid, int) and pid != os.getpid() and str(pid) != parent:
@@ -1430,6 +1513,46 @@ class Engine:
         if not lock or not lock[0].isdigit() or not pid_alive(int(lock[0])):
             return "the main manager is gone"
         return ""
+
+    # ---- watch-lost-wake: an event that reached no live listener is itself an event
+
+    def unheard_path(self):
+        return os.path.join(self.ctx.gitdir, "agent_watch_unheard.txt")
+
+    def note_unheard(self, events, final=False):
+        """Follower: what it logs wakes nobody. A wake line still unheard after N min (or when the follower ends) goes
+        to <git dir>/agent_watch_unheard.txt: the next session watch prints it at once, and the CEO board counts it."""
+        try:
+            held = getattr(self, "held", None)
+            if held is None:
+                held = self.held = []
+            now = time.time()
+            for line, _ev in events:
+                held.append((now, line))
+            due = [h for h in held if final or now - h[0] >= unheard_s()]
+            if not due:
+                return
+            self.held = [h for h in held if h not in due]
+            os.makedirs(self.ctx.gitdir, exist_ok=True)
+            with open(self.unheard_path(), "a", encoding="utf-8") as fh:
+                for at, line in due:
+                    fh.write("%s | %s\n" % (datetime.datetime.fromtimestamp(at).strftime("%Y-%m-%d %H:%M"), line))
+        except Exception:
+            return
+
+    def print_unheard(self):
+        """Session watch start: the lines no watch heard, once, then the file is gone."""
+        try:
+            path = self.unheard_path()
+            lines = [l for l in read_lines(path) if l.strip()]
+            if not lines:
+                return
+            os.remove(path)
+            out("UNHEARD %d: no watch was listening when these came (the follower only logged them):" % len(lines))
+            for l in lines:
+                out("  " + l)
+        except Exception:
+            return
 
     def start_follower(self):
         """The watch of the main manager (no AGENT_ROLE, a live main-manager lock) leaves one detached
@@ -1453,7 +1576,9 @@ class Engine:
                              stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env, cwd=self.ctx.cwd,
                              start_new_session=True)
             log.close()
-            out("%s watch: a follower keeps the board moving (log: %s)" % (hhmm(), log.name))
+            out("%s watch: a follower keeps the board moving (log: %s); it wakes nobody, it never replaces this watch"
+                % (hhmm(), log.name))
+            out("NEXT: handle the signal, then start `agent-watch.sh --all` in the background again at once")
         except Exception:
             return
 
@@ -1496,9 +1621,71 @@ class Engine:
         """R9: a newer --all replaced this one (it wrote its pid into the status file first)."""
         pid = self.load_status().get("pid")
         if isinstance(pid, int) and pid != os.getpid() and pid_alive(pid) and is_all_watch(pid):
+            if not self.follow and is_follower(pid):
+                # watch-lost-wake: a detached follower wakes nobody, it never replaces a session watch
+                out("%s watch: a stop from follower pid %d is ignored; this watch keeps running" % (hhmm(), pid))
+                st = self.load_status()
+                st["pid"] = os.getpid()
+                self.dump_status(st)
+                return
             out("WATCH REPLACED all: a newer watch runs (pid %d); do not restart" % pid)
             os._exit(0)
         os._exit(143)
+
+
+def unheard_s():
+    """N of watch-lost-wake in seconds: watch_unheard_min (5) minutes; AGENT_WATCH_UNHEARD_S wins (tests)."""
+    try:
+        return float(os.environ["AGENT_WATCH_UNHEARD_S"])
+    except (KeyError, ValueError):
+        pass
+    try:
+        import agent_conf
+        return float(agent_conf.CONSTANTS["watch_unheard_min"]) * 60
+    except Exception:
+        return 300.0
+
+
+def watch_args(pid):
+    try:
+        return subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True,
+                              timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def is_follower(pid):
+    """A detached `agent_watch.py --all --follow`: it logs, it wakes nobody."""
+    return is_all_watch(pid) and "--follow" in watch_args(pid)
+
+
+def version_key(text):
+    try:
+        return tuple(int(x) for x in text.split("."))
+    except AttributeError:          # a version that is not text: the caller's ValueError path ("does not end")
+        raise ValueError("bad version: %r" % (text,))
+
+
+def version_ends():
+    """watch-lost-wake: "" or why a follower of an older plugin version ends. It compares itself with the installed
+    path in <plugins>/installed_plugins.json (auto-pipeline@auto-pipeline), never with the folders of the cache: an
+    orphan newer folder ends nobody. Unreadable file or no entry: it does not end."""
+    try:
+        own = os.path.dirname(HERE)
+        plugins = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(own))))
+        with open(os.path.join(plugins, "installed_plugins.json"), encoding="utf-8") as fh:
+            entries = json.load(fh)["plugins"]["auto-pipeline@auto-pipeline"]
+        paths = [e["installPath"] for e in entries if isinstance(e, dict) and e.get("installPath")]
+        vers = [e["version"] for e in entries if isinstance(e, dict) and e.get("installPath") and e.get("version")]
+        if not paths or any(os.path.normpath(p) == os.path.normpath(own) for p in paths):
+            return ""
+        mine = os.path.basename(own)
+        newest = max(vers, key=version_key)
+        if version_key(newest) > version_key(mine):
+            return "plugin updated: this follower is %s, installed %s" % (mine, newest)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return ""
 
 
 def is_all_watch(pid):
@@ -1788,7 +1975,19 @@ def tell_resolve(ctx, task):
     return path, env, pane, shell, ""
 
 
-def tell_write_local(path, block):
+def tm_record_line(task, when=None):
+    """The tm-pane LAUNCH record of the task, the line agent-roots.sh tm_record_write writes: a pane reopened with no
+    AGENT_ROLE reads it in its own worktree (resume-keeps-name)."""
+    return ("LAUNCH tm_%s: tm-pane | task %s | %s Task Manager | since %s | pid %d | by tell\n"
+            % (task, task, task, (when or now_text())[:16], os.getpid()))
+
+
+def tm_record_present(text, task):
+    return ("LAUNCH " in text) and any(l.startswith("LAUNCH ") and (": tm-pane | task %s | " % task) in l
+                                       for l in text.split("\n"))
+
+
+def tell_write_local(path, block, record=None):
     """D5, D6: one append under the state lock, then the end of the file read back. True when it matches."""
     import agent_state
     data = block.encode("utf-8")
@@ -1800,6 +1999,8 @@ def tell_write_local(path, block):
         except OSError:
             old = b""
         prefix = b"\n" if old and not old.endswith(b"\n") else b""
+        if record and not tm_record_present(old.decode("utf-8", "replace"), record[0]):
+            prefix += record[1].encode("utf-8")
         with open(f, "ab") as fh:
             fh.write(prefix + data)
         try:
@@ -1813,11 +2014,11 @@ def shell_send(env, shell, cmd):
     return orca(["terminal", "send"] + env_args(env) + ["--terminal", shell, "--text", cmd, "--enter", "--json"])
 
 
-def tell_write_remote(env, shell, path, block, sha, gitdir=None):
+def tell_write_remote(env, shell, path, block, sha, gitdir=None, record=None):
     """D5, D6: base64 chunks into a temp file, one command decodes and appends, one command prints the
     sha256 of the block's length at the end of the file. All under the shell pane's lock (R16). (ok, why)."""
     with ShellLock(gitdir or ".", shell):
-        return tell_write_remote_locked(env, shell, path, block, sha)
+        return tell_write_remote_locked(env, shell, path, block, sha, record)
 
 
 def tell_readback_reads():
@@ -1834,7 +2035,7 @@ def tell_readback_reads():
     return max(1, int(secs / 0.5))
 
 
-def tell_write_remote_locked(env, shell, path, block, sha):
+def tell_write_remote_locked(env, shell, path, block, sha, record=None):
     """The write itself (see tell_write_remote). The wait for the hash line is AGENT_TELL_READBACK_S seconds
     (default 10 = 20 reads 0.5 s apart; tell_readback_reads); the other waits stay."""
     import base64
@@ -1845,6 +2046,12 @@ def tell_write_remote_locked(env, shell, path, block, sha):
     f = shlex.quote(path + "/agent_state.txt")
     for i in range(0, len(b64), TELL_CHUNK):
         r = shell_send(env, shell, "printf %%s %s %s %s" % (b64[i:i + TELL_CHUNK], ">" if i == 0 else ">>", tmp))
+        if not r.ok:
+            return False, "shell pane: " + r.err
+    if record:    # once: the tm-pane record of the task, in the worktree's own file on that machine (its own short send)
+        r = shell_send(env, shell, 'F=%s; if [ -d "$(dirname "$F")" ]; then grep -qF %s "$F" 2>/dev/null || '
+                       '{ [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; printf \'%%s\\n\' %s >> "$F"; }; fi'
+                       % (f, shlex.quote("LAUNCH tm_%s: tm-pane" % record[0]), shlex.quote(record[1].rstrip("\n"))))
         if not r.ok:
             return False, "shell pane: " + r.err
     cmd = ('F=%s; if [ -d "$(dirname "$F")" ]; then [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; '
@@ -2037,11 +2244,12 @@ def tell_run(root, when, task, parts, sha):
         out("TELL FAIL %s %s: no pane (%s)" % (task, sha, why.split("; open one")[0]))
         return 1
     block = tell_block(sha, sig, (when or now_text())[:16], body)
+    record = (task, tm_record_line(task, when))
     for _ in range(2):
         if env:
-            ok, _why = tell_write_remote(env, shell, path, block, sha, ctx.gitdir)
+            ok, _why = tell_write_remote(env, shell, path, block, sha, ctx.gitdir, record)
         else:
-            ok = tell_write_local(path, block)
+            ok = tell_write_local(path, block, record)
         if ok:
             break
     else:

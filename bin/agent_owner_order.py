@@ -362,6 +362,9 @@ KEY_TOKEN = re.compile(r"(?:\d+|[A-Za-z])[.)]")
 ITEM_TOKEN = re.compile(r"(?:Q(?=[0-9]))?([0-9]+)[.)](?=\s|$)")
 
 
+REPO_TAG = re.compile(r"\[[^\]\s]+\]\s*")    # the CEO decide's "**[repo] n.**" item: the repo tag before the number
+
+
 def item_starts(line, token=None):
     """-> [(position, number)] of the numbered questions that start in LINE: the first token at the line start, or a
     token that follows a finished sentence ("1. Publish u? 2. Publish v?"); never a number inside a sentence
@@ -369,7 +372,7 @@ def item_starts(line, token=None):
     out = []
     for m in (token or ITEM_TOKEN).finditer(line):
         pos = m.start()
-        if pos == 0 or (line[pos - 1].isspace() and line[:pos].rstrip()[-1:] in ".?!\u3002\uff1f\uff01"):
+        if pos == 0 or REPO_TAG.fullmatch(line[:pos]) or (line[pos - 1].isspace() and line[:pos].rstrip()[-1:] in ".?!\u3002\uff1f\uff01"):
             out.append((pos, str(int(m.group(1)))))
     return out
 
@@ -435,24 +438,18 @@ def canonical_match(question, before):
     return message_units(before).get(q)
 
 
-def canonical_line(question, before):
-    got = canonical_match(question, before)
-    return got[0] if got else None
-
-
-def question_stands(question, before):
-    """True when the whole question is a whole line or sentence of the assistant text before the prompt."""
-    return canonical_match(question, before) is not None
-
-
 LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：](?![0-9])")
 NODOT_NUMBER = re.compile(r"([0-9]+) (?=[^\s0-9])")     # "2 ok": digits, one space, a non-digit (owner-order-nodot)
+
+
+LETTER_NUMBER = re.compile(r"([0-9]+)\s?[A-Za-z](?![0-9A-Za-z])")     # "1A", "1 A", fullwidth "\uff11\uff21" (after NFKC)
 
 
 def numbered_start(quote):
     """True when QUOTE may be a numbered answer: it starts with N and a separator, or with "N word" (the no-dot
     form still has to find a counting item N: numbered_verdict returns None when it does not)."""
-    return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote))
+    return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote)
+                or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
 LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９])")
 
 
@@ -608,7 +605,51 @@ def auto_question(question, quote):
     return question
 
 
+RUN_TOKEN = re.compile(r"\s*([0-9]+)\s?[A-Za-z](?![0-9A-Za-z])(?:[\s,;\u3001/]|-(?=[0-9]))*")
+
+
+def letter_run(quote):
+    """-> (item numbers, rest): the leading run of N-plus-letter tokens ("1A 2B", "1A, 2B", "1A\uff0c2B", "1A-2B", NFKC)
+    and the text after it ("- note", "keep the old API ..."); ([], quote) when it does not start with one."""
+    text, at, out = unicodedata.normalize("NFKC", quote).replace("\uff0c", ","), 0, []
+    while True:
+        m = RUN_TOKEN.match(text, at)
+        if not m:
+            return out, text[at:]
+        out.append(int(m.group(1)))
+        at = m.end()
+
+
+def pure_letter_run(quote):
+    """True when the whole quote is a run of N-plus-letter tokens, with at most a note after a dash ("1A", "1A 2B - go")."""
+    ns, rest = letter_run(quote)
+    rest = rest.strip()
+    return bool(ns) and (not rest or rest[0] in "-\u2014\u2013:\uff1a")
+
+
+def long_numbered(quote):
+    """The forms a long (20 characters or more) answer is checked by number: "N." and N-plus-letter. The no-dot "N word"
+    form is not (it reads "24h delay is fine", "2 more days is fine")."""
+    return bool(LINE_NUMBER.match(quote) or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
+
+
 def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps=None):
+    """See numbered_verdict_n. A multi answer "1A 2B" is tried token by token: the token whose N equals the question's item
+    wins; a question that sits in no token's item is refused (the first token's verdict says why)."""
+    if question is not None and question is not AUTO and not LINE_NUMBER.match(quote):
+        run = letter_run(quote)[0]
+        if len(run) >= 2:
+            first = None
+            for n in run:
+                got = numbered_verdict_n(prompt, snip, quote, question, before, records, stamps, n)
+                if got is not None and got[0] == "ok":
+                    return got
+                first = first or got
+            return first
+    return numbered_verdict_n(prompt, snip, quote, question, before, records, stamps)
+
+
+def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stamps=None, force_n=None):
     """The numbered path of a short answer (owner 2026-12-01; position rule owner-order-numbered). -> None when it does
     not apply (no QUESTION, or QUOTE does not start with N then . ) : 、 or their fullwidth forms). Else
     (state, N, why, canonical): "notline" (a longer prompt in which the quote is no whole numbered line, or another
@@ -622,9 +663,14 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
     nodot = False
     if question is not None and not m:
         m, nodot = NODOT_NUMBER.match(quote), True
+    if question is not None and not m:
+        # "1A": the number counts, as in "1. A", when the quote is only the tokens ("2A"); with words after it ("4K export ok",
+        # "24h delay is fine") it is numbered only when the list has an asked item N, like the no-dot form
+        m = LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote))
+        nodot = not pure_letter_run(quote)
     if not m:
         return None
-    n = int(m.group(1))
+    n = int(m.group(1)) if force_n is None else force_n
     # the decide message: the newest assistant record that holds ANY counting numbered item; no fallback to older ones
     texts = list(records) if records else [before]
     decide = len(texts) - 1
@@ -707,7 +753,7 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
     if lone is not None and lone in where:     # decide-reset: "1." answers the one question of the message, whatever its number
         return "ok", items[lone][0], None, items[lone][1].translate(SHOW)
     if where:
-        return "fail", n, "the question is item %d, not %d" % (items[where[0]][0], n), None
+        return "fail", n, "the question is item %d, not %d (the answer names item %d)" % (items[where[0]][0], n, n), None
     return "fail", n, 'the question is not a "%d." line of the assistant message before it' % n, None
 
 
@@ -923,6 +969,8 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                         kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
                     elif snip_text != quote and not echoes_question(snip_text, quote, question, before):
                         kind = "longer"
+                elif kind == "owner" and question is not None and snip_text == quote and long_numbered(quote):
+                    kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)   # a long numbered answer too
                 if kind == "longer" and cause:
                     hit = hit[:5] + (cause, quote)
                 if kind == "owner" and question is not None:
@@ -954,12 +1002,26 @@ def article(kinds):
 NOT_FOUND = "not found (paraphrased, or typed on another machine?)"
 
 
+def retention_note():
+    """The retention line (cleanupPeriodDays): a missing transcript may simply be deleted by Claude Code."""
+    try:
+        import agent_retention
+        return agent_retention.line()
+    except Exception:
+        return ""
+
+
+def retention_tail():
+    note = retention_note()
+    return "; " + note if note else ""
+
+
 def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND):
     longer = [o for o in others if o[0] == "longer"]
     others = [o for o in others if o[0] != "longer"]
     if not folders:
         homes = ", ".join(shown(h) for h in config_homes())
-        return "no transcript for %s on this machine (looked in: %s)" % (repo, homes)
+        return "no transcript for %s on this machine (looked in: %s)%s" % (repo, homes, retention_tail())
     if unasked:
         near = unasked[-1][7] if len(unasked[-1]) > 7 else None
         if near:
@@ -981,7 +1043,7 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
         newest = max(others, key=lambda o: (o[1], o[2]))
         return "only in %s %s line (%s %s)" % (article(kinds), ", ".join(kinds),
                                               shown(newest[3]), minute_of(newest[1]))
-    return not_found
+    return not_found + retention_tail() if not_found == NOT_FOUND else not_found
 
 
 # ------------------------------------------------------------------ args
@@ -1039,7 +1101,21 @@ def get_question(opts):
     return question
 
 
+ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*(?:A\s?|a)[0-9]{1,2}(?![0-9A-Za-z])")
+ACTION_WHY = ("the quote starts with A<n>: it answers an item of the you-need-to-do section, never a decide question "
+              "(decide items are numbered 1, 2 ...)")
+
+
+def action_answer(quote, question):
+    """youdo-prefix (owner 2026-12-17): "A1 done" / "A1 ok" is the answer to action A1 (also "A 1 done", fullwidth "Ａ１").
+    An A1-led quote that names a question is never read as a yes to it, short or long (never decide item 1). A 3-digit
+    "A100 ok" is no action number and passes."""
+    return question is not None and bool(ACTION_ANSWER.match(unicodedata.normalize("NFKC", quote)))
+
+
 def run_common(repo, quote, question=None):
+    if action_answer(quote, question):
+        return None, ACTION_WHY
     hours = conf_number("owner_order_hours", DEFAULT_HOURS)
     min_chars = conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS)
     w = width(quote)
@@ -1219,6 +1295,8 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
                 kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)
             elif cut_norm != quote:
                 kind = "longer"
+        elif kind == "owner" and question is not None and cut_norm == quote and long_numbered(quote):
+            kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)   # a long numbered answer too
         if kind == "longer" and cause:
             hit = hit[:5] + (cause, quote)
         if kind == "owner" and question is not None:
@@ -1286,6 +1364,9 @@ def verify_leader(opts):
     quote = get_quote(opts)
     question = auto_question(get_question(opts), quote)
     pre = "OWNER ORDER not verified: "
+    if action_answer(quote, question):
+        print(pre + ACTION_WHY)
+        return 1
     given = shown(os.path.expanduser(path))
     folder = leader_folder()
     if not folder:

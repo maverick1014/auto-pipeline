@@ -2,15 +2,17 @@
 """agent_decide.py - the owner's question list (requirements/decide-list.md): `agent-file.sh ask|decide|answer|drop`
 and the Stop hook check (agent-decide-hook.sh). Python 3.9, standard library only.
 
-    agent_decide.py <store> <lang> <now> ask <question> <rec>
+    agent_decide.py <store> <lang> <now> ask <question> <rec> [<why> [<option>...]]
                                        | decide | youdo [<action>...] | answer <n> <words> | drop <n> <words> | open
                                        | hook <role> <seen-file>      (the Stop payload JSON on stdin)
 
 Store (one file, in the project's git dir, never in git): one line per question, appended, never removed:
-    Q<n> | open | <date time> | <question> | rec <reply>
+    Q<n> | open | <date time> | <question> | rec <reply> [| why <reason>] [| opt <option>]... [| set ..]
     Q<n> | answered | <date time> | <question> | rec <reply> | answer: <his words>
     Q<n> | dropped | <date time> | <question> | rec <reply> | dropped: <his words>
-Printed numbers are plain (1. 2. 3.); a reply with "Q3." is still accepted by the hook. Numbers count inside a set (field
+Printed form (owner 2026-12-17): "**<n>.** <question>" (bold, so Markdown never renumbers a list with gaps), each option on its own
+indented line (a letter "A." is added when the option has none), the recommendation as the last line ("建议：<choice>，因为 <reason>" /
+"Recommendation: <choice>, because <reason>"; no reason: the choice only). A reply with "1." or "Q3." is still accepted by the hook. Numbers count inside a set (field
 "set <YYYY-MM-DD-HHMM>", the time the set started; an old row without it is the set ""): while any question is open the next
 number is the set's highest + 1, never reused or renumbered; when none is open the next ask starts a new set at Q1. Answered
 and dropped rows stay with their set id. answer, drop and the hook act on the open question of that number only.
@@ -39,7 +41,12 @@ ASK = re.compile(r"^\s*!\s+\S"
                  r"|\bplease\s+(?:click|paste|type|tick|sign in)\b"
                  r"|\byou\s+(?:need|have)\s+to\s+(?:click|paste|type|tick|sign in)\b"
                  r"|(?:(?<![申邀])请你?|你(?:需要|要|得)|您(?:需要|要))\s*(?:点击?|输入|粘贴|勾选|登录)", re.I)
-REC = {"zh": "建议", "en": "recommended"}
+REC_LINE = {"zh": "建议：%s，因为 %s", "en": "Recommendation: %s, because %s"}
+REC_BARE = {"zh": "建议：%s", "en": "Recommendation: %s"}
+OPT_LABEL = re.compile(r"^[A-Za-z](?:[.):]\s|：)")       # only "A." "A)" "A:" "A："; never "I think ..." or "a full rewrite"
+OPT_NUMBER = re.compile(r"^\d+[.)]\s+")             # "1. Merge" is no label: the number goes, a letter comes (never a second item 1)
+OPT_INDENT = "   "
+HARD_BREAK = "  "      # two trailing spaces: Markdown keeps the line break
 LINE = re.compile(r"^Q(\d+) \| (open|answered|dropped) \| ")
 SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(要你决定|需要你决定|待你决定|to decide)\s*[:：]?\s*$", re.I)
 MD_HEAD = re.compile(r"^\s{0,3}#{1,6}\s")
@@ -62,8 +69,12 @@ def raw_lines(path):
 
 
 def read_store(path):
+    return parse_rows(raw_lines(path))
+
+
+def parse_rows(lines):
     rows = []
-    for line in raw_lines(path):
+    for line in lines:
         m = LINE.match(line)
         if not m:
             continue
@@ -71,7 +82,12 @@ def read_store(path):
         via = [x[4:] for x in f[5:] if x.startswith("via ")]
         sets = [x[4:] for x in f[5:] if x.startswith("set ")]
         ans = [x for x in f[5:] if re.match(r"answer( \(via CEO\))?: ", x)]
+        unseen = [x[11:] for x in f[5:] if x.startswith("ceo-unseen ")]
         rows.append({"n": int(m.group(1)), "state": f[1], "q": f[3] if len(f) > 3 else "", "set": sets[0] if sets else "",
+                     "at": f[2] if len(f) > 2 else "", "ev": next((x[3:] for x in f[5:] if x.startswith("ev ")), ""),
+                     "unseen": unseen[0] if unseen else None,
+                     "opts": [x[4:] for x in f[5:] if x.startswith("opt ")],
+                     "why": next((x[4:] for x in f[5:] if x.startswith("why ")), ""),
                      "ans": ans[0].split(": ", 1)[1] if ans else "",
                      "rec": f[4][4:] if len(f) > 4 and f[4].startswith("rec ") else "",
                      "via": via[0] if via else ""})
@@ -119,11 +135,7 @@ def via_ceo():
         data = reg.live_ceo()
         if not data:
             return None
-        sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-        if sid and sid == data.get("session"):
-            return None
-        pid = reg.session_pid()
-        if pid is not None and pid == data.get("pid"):
+        if reg.caller_ceo():
             return None
         return data if in_scope(data) else None
     except Exception:
@@ -176,9 +188,11 @@ def ceo_name(data):
     return "%s Manager" % (main_folder(data.get("repo")) or "the")
 
 
-def fwd_line(ceo, n, q, rec):
+def fwd_line(ceo, n, q, rec, why="", opts=()):
+    text = q.strip() + (" Options: %s" % "; ".join(o.strip() for o in opts) if opts else "")
+    rec = rec.strip() + (", because %s" % why.strip() if why and why.strip() else "")
     return ("ASK VIA CEO: send to %s (session %s; agent-ceo.sh show): [%s] Q%s %s (Recommended: %s)"
-            % (ceo_name(ceo), ceo.get("session"), os.environ.get("AGENT_ASK_REPO") or "repo", n, q.strip(), rec.strip()))
+            % (ceo_name(ceo), ceo.get("session"), os.environ.get("AGENT_ASK_REPO") or "repo", n, text, rec))
 
 
 def mark_via(path, nums, sid):
@@ -195,7 +209,8 @@ def mark_via(path, nums, sid):
 
 
 def open_rows(path):
-    return [r for r in read_store(path) if r["state"] == "open"]
+    # ascending by number (the store is append-only, but a hand edit or a merge may leave it out of order); equal numbers keep file order
+    return sorted((r for r in read_store(path) if r["state"] == "open"), key=lambda r: r["n"])
 
 
 def set_id(now, rows):
@@ -212,11 +227,26 @@ def set_id(now, rows):
     return new
 
 
-def ask(path, now, question, rec):
+def lettered(opts):
+    """The options with a letter each: the caller's own "A. ..." label is kept, else the next letter is put in front."""
+    out = []
+    for i, o in enumerate(opts):
+        o = clean("ask --opt", o)
+        num = OPT_NUMBER.match(o)
+        if num and o[num.end():].strip():
+            o = o[num.end():].strip()
+        out.append(o if OPT_LABEL.match(o) else "%s. %s" % (chr(ord("A") + i % 26), o))
+    return out
+
+
+def ask(path, now, question, rec, why="", opts=(), ev=""):
     """Numbers count inside a set: while any question is open the next number is the set's highest + 1 and none is ever
     renumbered; when none is open the next ask starts a new set at Q1 (the old rows stay, under their own set id)."""
     question = clean("ask", question)
     rec = clean("ask --rec", rec)
+    why = clean("ask --why", why) if (why or "").strip() else ""
+    opts = lettered(opts)
+    ev = clean("ask --ev", ev) if (ev or "").strip() else ""      # the evidence or pointer (file + commit) the CEO can show
     with locked(path):
         rows = read_store(path)
         for r in rows:
@@ -229,16 +259,19 @@ def ask(path, now, question, rec):
         else:
             cur, n = set_id(now, rows), 1
         tail = " | set %s" % cur if cur else ""
-        write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s%s" % (n, now, question, rec, tail)])
+        extra = "".join([" | why %s" % why if why else ""] + [" | opt %s" % o for o in opts] + [" | ev %s" % ev if ev else ""])
+        write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s%s%s" % (n, now, question, rec, extra, tail)])
         return "%d" % n
 
 
 def render(path, lang):
     out = [HEAD[lang]]
     rows = open_rows(path)
-    if not rows:
+    ceo = is_ceo()          # the registered CEO: its own questions plus every repo's open owner questions (ceo-question-store)
+    extra = ceo_lines(ceo, lang, os.environ.get("AGENT_ASK_ROOT", "")) if ceo else []
+    if not rows and not extra:
         out.append(NONE[lang])
-    elif via_ceo():
+    elif rows and via_ceo():
         ceo = via_ceo()
         sid = ceo.get("session")
         sent = [r for r in rows if r["via"] == sid]
@@ -246,12 +279,22 @@ def render(path, lang):
         if sent:
             out.append("(asked via CEO: %s)" % ", ".join("Q%d" % r["n"] for r in sent))
         for r in resend:        # never shown to nobody: sent to no CEO, or to another one: send it to this one now
-            out.append(fwd_line(ceo, r["n"], r["q"], r["rec"]))
+            out.append(fwd_line(ceo, r["n"], r["q"], r["rec"], r["why"], r["opts"]))
         if resend:
             mark_via(path, set(r["n"] for r in resend), sid)
         return "\n".join(out)
-    for r in rows:
-        out.append("%d. %s (%s: %s)" % (r["n"], r["q"], REC[lang], r["rec"]) if r["rec"] else "%d. %s" % (r["n"], r["q"]))
+    for k, r in enumerate(rows):
+        # the question on its own line, each option on its own indented line, the recommendation last; the bold number
+        # cannot be renumbered by Markdown (questions 1, 2, 3, 7 open must not show as 1-4)
+        hard = HARD_BREAK if r["opts"] or r["rec"] else ""
+        out.append("**%d.** %s%s" % (r["n"], r["q"], hard))
+        out.extend("%s%s%s" % (OPT_INDENT, o, HARD_BREAK) for o in r["opts"])
+        if r["rec"]:
+            rec = REC_LINE[lang] % (r["rec"], r["why"]) if r["why"] else REC_BARE[lang] % r["rec"]
+            # a hard break (not a blank line: that ends an owner_order item span) keeps it on its own line before the next question
+            out.append(rec + (HARD_BREAK if k < len(rows) - 1 or extra else ""))
+    if extra:
+        out.extend(extra)
     return "\n".join(out)
 
 
@@ -280,6 +323,116 @@ def close(path, now, n, words, state, what, via=False):
     if newest:
         raise Refuse("%s: %d is already %s" % (what, num, newest))
     raise Refuse("%s: no question %d" % (what, num))
+
+
+# ---------------------------------------------------------------- the CEO's shared question list (ceo-question-store)
+
+
+def stamp_of(at):
+    """The created stamp of a row for its id: the digits of its date time ("2026-12-17 10:05" -> "202612171005")."""
+    return re.sub(r"[^0-9]", "", at or "")[:12]
+
+
+def row_stamp(row):
+    """The stamp part of a row's id: its created minute, plus "-k" when its set id carries a counter (two sets started in one
+    minute: set_id() adds -2, -3), so a question re-asked in the same minute still gets a different id."""
+    k = re.fullmatch(r"\d{4}-\d\d-\d\d-\d{4}-(\d+)", row.get("set") or "")
+    return stamp_of(row["at"]) + ("-" + k.group(1) if k else "")
+
+
+def qid(repo, row):
+    """A stable id: repo + question number + created stamp (+ set counter), so a renumbered or re-asked question never collides."""
+    return "%s:%d@%s" % (repo, row["n"], row_stamp(row))
+
+
+def is_ceo():
+    """The live registered CEO's dict when this caller IS the CEO (its real claude pid = the registered pid), else None.
+    A second process with the CEO's session id (claude -p --resume) is not the CEO; CLAUDE_PID env is never trusted."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_ceo_registry as reg
+        return reg.caller_ceo()
+    except Exception:
+        return None
+
+
+def ceo_lines(ceo, lang, own_root):
+    """The decide lines of every ceo_repos repo's open owner questions, each tagged [repo] with its id, in the decide
+    shape (bold number, indented options, recommendation last). Nothing is recorded as shown here: a question is shown
+    only when a CEO reply carries its `[repo] n.` item (the Stop hook, ceo_hook)."""
+    import agent_ceo
+    root = main_root(ceo.get("repo")) if ceo.get("repo") else own_root
+    out, shown = [], []
+    me = os.path.realpath(own_root) if own_root else ""
+    for q in agent_ceo.ask_questions(root, skip=[me, root]):
+        hard = HARD_BREAK if q["options"] or q["rec"] else ""
+        out.append("**[%s] %d.** %s%s" % (q["repo"]["name"], q["num"], q["title"], hard))
+        out.append("%sid: %s | evidence: %s | store: %s%s" % (OPT_INDENT, q["id"], q["evidence"], q["pointer"], HARD_BREAK))
+        out.extend("%s%s%s" % (OPT_INDENT, o["raw"], HARD_BREAK) for o in q["options"])
+        if q["rec"]:
+            out.append((REC_LINE[lang] % (q["rec"], q["why"]) if q["why"] else REC_BARE[lang] % q["rec"]) + HARD_BREAK)
+        shown.append(q["id"])
+    if out:
+        out[-1] = out[-1].rstrip(" ")
+    return out
+
+
+def answer_ceo(path, now, num, stamp, words, ceo_note=True):
+    """File the CEO's answer on the open row of that number: "answer (via CEO): <words>" and "ceo-unseen <now>" (the repo's
+    manager has not read it yet; its next start prints it). A closed, missing or changed question (its created stamp is not
+    the one asked) is refused with one line, nothing written. Returns the row's dict."""
+    words = clean("answer", words)
+    with locked(path):
+        lines = raw_lines(path)
+        closed = None
+        for i, line in enumerate(lines):
+            mm = LINE.match(line)
+            if not mm or int(mm.group(1)) != num:
+                continue
+            if mm.group(2) != "open":
+                closed = mm.group(2)
+                continue
+            row = parse_rows([line])[0]
+            if stamp and row_stamp(row) != stamp:
+                raise Refuse("answer: Q%d was asked again or changed (now created %s, your id says %s): list the questions again"
+                             % (num, row_stamp(row), stamp))
+            f = line.split(" | ")
+            f[1] = "answered"
+            f.append("answer (via CEO): " + words)
+            f.append("ceo-unseen " + now)
+            lines[i] = " | ".join(f)
+            write_atomic(path, lines)
+            return row
+    if closed:
+        raise Refuse("answer: Q%d is already %s, not open (list the questions again)" % (num, closed))
+    raise Refuse("answer: no open question %d" % num)
+
+
+def told(path, now, limit=3):
+    """The lines "ANSWERED while you were away: Q<n> <question> -> <answer>" for the answers the CEO filed that this repo's
+    manager has not read; each printed one is marked read (ceo-unseen -> ceo-seen). More than limit: the rest wait, one line says so.
+    Nothing unread: a pure read, no lock file is made or touched."""
+    if not any(" | ceo-unseen " in l for l in raw_lines(path)):
+        return []
+    with locked(path):
+        lines = raw_lines(path)
+        out, more = [], 0
+        for i, line in enumerate(lines):
+            mm = LINE.match(line)
+            if not mm or mm.group(2) != "answered" or " | ceo-unseen " not in line:
+                continue
+            if len(out) >= limit:
+                more += 1
+                continue
+            f = line.split(" | ")
+            row = parse_rows([line])[0]
+            out.append("ANSWERED while you were away: Q%d %s -> %s (by the CEO)" % (row["n"], row["q"][:80], row["ans"][:160]))
+            lines[i] = " | ".join(("ceo-seen " + now) if x.startswith("ceo-unseen ") else x for x in f)
+        if out:
+            write_atomic(path, lines)
+        if more:
+            out.append("(+%d more answers waiting: agent-file.sh questions told)" % more)
+        return out
 
 
 # ---------------------------------------------------------------- the Stop hook check
@@ -417,6 +570,45 @@ def ceo_route(all_rows, reply, via_sid):
     return out
 
 
+CEO_ITEM = re.compile(r"^\s*(?:[-*]\s+)?\**\[([^\]\s]+)\]\s*(\d+)\s*\.")
+
+
+def ceo_hook(ceo, reply, own_store):
+    """The registered CEO's own Stop check: every open repo question (the `[repo] n.` items its decide prints) must stand in the
+    decide section of a reply. Items that do stand are recorded as shown (ceo_shown.json: the owner was shown them); items
+    that do not are flagged. Returns flag texts."""
+    try:
+        import agent_ceo
+        root = main_root(ceo.get("repo"))
+        qs = agent_ceo.ask_questions(root, skip=[root])
+    except Exception:
+        return []
+    agent_ceo.prune_shown([q["id"] for q in qs])
+    if not qs:
+        return []
+    sec = decide_section(reply)
+    if sec is None:
+        lines = reply.split("\n")
+        if any(MD_HEAD.match(l) for l in lines) or len([l for l in lines if l.strip()]) >= 10:
+            return ["open repo question%s %s missing: end the reply with the agent-file.sh decide output (its `[repo] n.` items)"
+                    % ("s" if len(qs) > 1 else "", ", ".join("[%s] %d" % (q["repo"]["name"], q["num"]) for q in qs))]
+        return []
+    have = set()
+    for line in sec[1]:
+        m = CEO_ITEM.match(line)
+        if m:
+            have.add((m.group(1), int(m.group(2))))
+    hit = [q["id"] for q in qs if (q["repo"]["name"], q["num"]) in have]
+    if hit:
+        agent_ceo.mark_shown(hit)
+    miss = [q for q in qs if (q["repo"]["name"], q["num"]) not in have]
+    if not miss:
+        return []
+    return ["open repo question%s %s missing from the decide section (`**[repo] n.**` items of agent-file.sh decide): the owner has not been shown %s"
+            % ("s" if len(miss) > 1 else "", ", ".join("[%s] %d" % (q["repo"]["name"], q["num"]) for q in miss),
+               "them" if len(miss) > 1 else "it")]
+
+
 def section_range(lines, rx):
     """(start, end) line indexes of the last section whose heading matches rx (end = the next heading or the end), or None."""
     start = None
@@ -480,17 +672,20 @@ def hook(path, lang, role, seen_path, payload):
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import agent_ceo_registry
         reg = agent_ceo_registry.live_ceo()
+        me_ceo = bool(agent_ceo_registry.caller_ceo(session or ""))
     except Exception:
-        reg = None
+        reg, me_ceo = None, False
     if role != "main":
-        if not reg or not session or reg.get("session") != session:
+        if not me_ceo:
             return ""
     # the "(asked via CEO: ...)" form counts only for a live CEO and a session that is not the CEO's own
-    via_sid = reg.get("session") if reg and session and reg.get("session") != session and in_scope(reg) else None
+    via_sid = reg.get("session") if reg and session and not me_ceo and in_scope(reg) else None
     reply = last_reply(payload)
     if not reply:
         return ""
     found = (flags(rows, lang, reply, via_sid) if rows else []) + ceo_route(read_store(path), reply, via_sid)
+    if reg and session and reg.get("session") == session:
+        found += ceo_hook(reg, reply, path)
     do_found = youdo_flags(lang, reply)
     if not found and not do_found:
         return ""
@@ -519,21 +714,26 @@ def main(argv):
     args = argv[4:]
     lang = "zh" if lang == "zh" else "en"
     try:
-        if cmd == "ask" and len(args) == 2:
-            res = ask(store, now, args[0], args[1])
+        if cmd == "ask" and len(args) >= 2:
+            why, opts = (args[2] if len(args) > 2 else ""), args[3:]
+            res = ask(store, now, args[0], args[1], why, opts, os.environ.get("AGENT_ASK_EV", ""))
             print(res)
             ceo = via_ceo()
             if ceo:
-                print(fwd_line(ceo, res.split()[0], args[0], args[1]))
+                print(fwd_line(ceo, res.split()[0], args[0], args[1], why, lettered(opts)))
                 mark_via(store, {int(res.split()[0])}, ceo.get("session"))
         elif cmd == "youdo":
-            print("\n".join([DO_HEAD[lang]] + (["%d. %s" % (i + 1, clean("youdo", a)) for i, a in enumerate(args)] or [NONE[lang]])))
+            print("\n".join([DO_HEAD[lang]] + (["**A%d.** %s" % (i + 1, clean("youdo", a)) for i, a in enumerate(args)] or [NONE[lang]])))
         elif cmd == "decide" and not args:
             print(render(store, lang))
         elif cmd == "answer" and len(args) in (2, 3) and (len(args) == 2 or args[2] == "--via-ceo"):
             print(close(store, now, args[0], args[1], "answered", "answer", len(args) == 3))
         elif cmd == "drop" and len(args) == 2:
             print(close(store, now, args[0], args[1], "dropped", "drop"))
+        elif cmd == "told" and not args:
+            got = told(store, now)
+            if got:
+                print("\n".join(got))
         elif cmd == "open" and not args:
             return 0 if open_rows(store) else 1
         elif cmd == "hook" and len(args) == 2:
@@ -545,7 +745,7 @@ def main(argv):
             if out:
                 print(out)
         else:
-            raise Refuse("usage: ask \"<question>\" --rec \"<reply>\" | decide | answer <n> \"<his words>\" [--via-ceo] | drop <n> \"<his words>\"")
+            raise Refuse("usage: ask \"<question>\" [--opt \"<option>\"]... --rec \"<choice>\" [--why \"<reason>\"] | decide | answer <n> \"<his words>\" [--via-ceo] | drop <n> \"<his words>\"")
     except Refuse as e:
         sys.stderr.write("%s\n" % e)
         return 1

@@ -55,6 +55,10 @@
 #   agent-file.sh session-end <sid> | --dead [--dry-run]      -> a session leaves nothing behind: its agent_*_<sid> files in the git dir (agent_mode_<sid> among them) and its human-direct line; --dead: the human-direct lines whose pid on this host is gone (one line each: "human-direct line <path> (pid <n> gone)"), and an old-format line with no pid and no session id 12 h old or more is only FLAGGED, never removed ("flag: human-direct line <path>: no pid, no session id, <n>h old: ...")
 #   agent-file.sh show                                        -> print all four files
 #   agent-file.sh time                                        -> table: name est work wait clock ratio (agent_completed.txt)
+#   agent-file.sh time [--repo-all]                           -> then the split per lane (time-split): wait minutes per reason (owner queue room hold other: median, total), bounces per source
+#                                                                (manager reviewer check gate fullrun), an old line "unknown"; --repo-all: only the split, over the ceo_repos repos
+#   agent-file.sh todo bounce "<name>" --by <manager|reviewer|check|gate|fullrun>  -> one more bounce in the todo line's " | bsplit"; check fail lines and GATE REFUSED add one by themselves
+#                                                                (todo wait on ... closes its minutes into " | wsplit"; todo done writes wsplit=r:m,.. bsplit=s:n,.. into the data block; "-" or no key = unknown)
 #   agent-file.sh backfill [--dry-run]                        -> old lines: take work and wait from the text of each line
 #   agent-file.sh backfill <name> [--dry-run] [--force] <todo done options>   -> set the data of one finished line
 #   agent-file.sh data [--what] [<repo path>...]              -> table: one row per finished task, every repo on this machine
@@ -66,7 +70,7 @@
 #   agent-file.sh retrain [--force]                           -> learn agent_estimate.txt at 30 clean tasks, then after every 10 new finished tasks
 #                                                             -> an older plugin than installed: one line "retrain skipped: <running> is older than installed <newest>", nothing changes
 #   agent-file.sh eta <name> [--step <n>] [--work-so-far <m>] [--wait <m>]    -> one line: work left, done around, owner needed next; with neither --step nor --work-so-far the numbers are the board's "Done by" cell (p50 and p85 from the history, agent_forecast.py); with one of them, the old rule
-#   agent-file.sh todo wait "<name>" on <mock|question|review|hold|queue> ["<note>"] [--who <name>] [--after <task>]  -> the todo line starts a wait
+#   agent-file.sh todo wait "<name>" on <mock|question|review|hold|queue|room> ["<note>"] [--who <name>] [--after <task>]  -> the todo line starts a wait
 #   agent-file.sh todo wait "<name>" off                      -> the wait closes; its minutes join "waited <m>m"; who, after, wait run since go
 #   agent-file.sh todo where "<name>" <machine> ["<worktree path>"]   -> the todo line says where it runs
 #   agent-file.sh todo beat "<name>" "<work>m <text>"        -> the todo line carries the last heartbeat (the watch writes it; shown in the progress cell)
@@ -78,9 +82,9 @@
 #   agent-file.sh park rm --id <id>                           -> remove the PARKED line with that id (the id `questions` gives)
 #   agent-file.sh owner-todo list                             -> the open OWNER TODO lines, numbered
 #   agent-file.sh owner-todo done <n|text> ["<result>"]       -> close one: OWNER TODO DONE <date time>: .. | result: <result>
-#   agent-file.sh ask "<question>" --rec "<short reply>"      -> files an owner question with a plain number n (never reused or renumbered while any question is open; none open: a new set starts at 1); prints n (requirements/decide-list.md)
-#   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own number with its recommendation, 无 / none when nothing is open
-#   agent-file.sh youdo ["<action>" ...]                      -> prints the you-need-to-do section (actions only the human can do): heading in the Language setting (zh 需要你做, en You need to do), each action numbered, 无 / none when no action is given; goes before the decide section (rules/human.md H3)
+#   agent-file.sh ask "<question>" [--opt "<option>"]... --rec "<choice>" [--why "<reason>"] [--ev "<file + commit>"]      -> files an owner question with a plain number n (never reused or renumbered while any question is open; none open: a new set starts at 1); prints n (requirements/decide-list.md)
+#   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own bold number (**7.**, so Markdown cannot renumber) on its own line, each option on its own indented line, the recommendation with its reason as the last line (zh 建议：<choice>，因为 <reason>, en Recommendation: <choice>, because <reason>), 无 / none when nothing is open
+#   agent-file.sh youdo ["<action>" ...]                      -> prints the you-need-to-do section (actions only the human can do): heading in the Language setting (zh 需要你做, en You need to do), each action numbered **A1.** **A2.** (never a plain number: the decide section owns 1, 2 ...), 无 / none when no action is given; goes before the decide section (rules/human.md H3)
 #   agent-file.sh answer <n> "<his words>" [--via-ceo]        -> with a live CEO the answer comes back through it: --via-ceo stores "answer (via CEO): ..."
 #   (with a live CEO and a caller that is not the CEO: ask also prints "ASK VIA CEO: send to <CEO name>: [<repo>] Q<n> <q> (Recommended: <r>)" for the session to SendMessage; decide prints "(asked via CEO: Q1, Q3)")
 #                                                             -> closes question n on his answer; drop <n> "<his words>" only on his word to drop it. No agent removes, merges or renumbers an open question
@@ -88,10 +92,12 @@
 #   agent-file.sh questions [--self] --page <file>            -> write the answer page, its map, and the "QUESTIONS PAGE:" line
 #   agent-file.sh questions --url <url>                       -> set the published url on the "QUESTIONS PAGE:" line
 #   agent-file.sh ceo board [--json]                          -> read only, every repo of ceo_repos= (agent_repo.conf, comma list of absolute paths; else the `repos` list) in one table: manager, watch, last full run, open tasks, owner questions; a missing folder is a "missing" row, a repo that cannot be read an "error:" row
-#   agent-file.sh ceo questions [--json]                      -> read only, the questions waiting on the owner in all those repos; ids are <repo>:<id>, each has a repo field
+#   agent-file.sh ceo questions [--json]                      -> read only, the questions waiting on the owner in all those repos (parked, todo wait, QUESTION: lines and the open `ask` rows, id <repo>:<n>@<created>); each has a repo field
+#   agent-file.sh ceo answer <repo> <n|id> "<his words>"      -> CEO only: files the owner's words (verified from the CEO's own transcript, agent-owner-order.sh verify) as the answer of that repo's open question, writes a CEO ANSWER wake line into the repo's agent_state.txt; a closed, changed or unverified one is refused; a closed manager finds it at its next start (ANSWERED while you were away)
 #   agent-file.sh questions answer <id> "<answer>"            -> close one question (parked: line goes; todo: wait closes; QUESTION: gets "ANSWER:")
 #   agent-file.sh worker on <n> "<slice>"                     -> agent_state.txt: WORKER <n>: <slice> | since <date> (replaces worker n)
 #   agent-file.sh worker off <n>                              -> remove WORKER <n>
+#   agent-file.sh context-stats [--last N] [--dir <transcript folder>] [--match <text>] [--skip <text>]   -> (each message.id once; --match/--skip keep or drop transcript folders whose path holds the text, e.g. --skip worktrees for manager numbers) the average context per call (input + cache read + cache creation) over the last N calls (200) of the transcripts, read only (the context guard's before/after)
 #   agent-file.sh board [--self] [--full]                     -> the table of everything open (/auto-pipeline:todo): 4 columns (task, what, status with its percent, one done-by time: the p85 one); --full: today's 10 columns (agents, debugging); --self: this session's task only
 #   agent-file.sh state block                                 -> a block on stdin goes into agent_state.txt as it is, " | <date time>" on its first line only, then one blank line; an empty block or a line that state add refuses: refused, file unchanged
 #   agent-file.sh state add "<line>"                         -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)
@@ -275,7 +281,7 @@
 set -eu
 TIME_DATA_GOAL=30
 DATA_TYPES="page server script docs cloud app data mixed"
-DATA_KEYS="repo type lane mock est work wait clock bounces workers files lines tests adds guess level typed est0 added built stages slices by"
+DATA_KEYS="repo type lane mock est work wait clock bounces workers files lines tests adds guess level typed est0 added built stages slices wsplit bsplit by"
 OPT_CMD="todo done"   # the prefix of a refusal from done_opts; backfill sets it to "backfill"
 case "$0" in */*) AF_DIR=${0%/*}; [ -n "$AF_DIR" ] || AF_DIR=/;; *) AF_DIR=.;; esac   # dirname "$0" without a start
 . "$AF_DIR/agent-roots.sh"
@@ -329,7 +335,7 @@ gi_has() {
   return 1
 }
 kept_readonly() {   # a command that never writes one of the five agent files
-  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
+  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|context-stats:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
   return 1
 }
 kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
@@ -438,7 +444,7 @@ share_exit() {
   exit "$rc"
 }
 case "${1:-}" in files) ;; *) trap share_exit EXIT;; esac
-case "${1:-}" in show|time|data|repos|estimate|estimate-train|estimate-train-run|backtest|eta|ceo) SHARE_COMMITS=0;; esac
+case "${1:-}" in show|time|data|repos|estimate|estimate-train|estimate-train-run|backtest|eta|ceo|context-stats) SHARE_COMMITS=0;; esac
 
 # a shared todo (agent_share.py): the newest data before a decision (quiet, a failed fetch never blocks), and who may work a task
 share_pull() {
@@ -530,13 +536,13 @@ minutes_between() {
 dreset() {
   d_repo=-; d_type=-; d_lane=-; d_mock=-; d_est=-; d_work=-; d_wait=-; d_clock=-
   d_bounces=-; d_workers=-; d_files=-; d_lines=-; d_tests=-; d_adds=-; d_guess=-; d_level=-
-  d_typed=-; d_est0=-; d_added=-; d_built=-; d_stages=-; d_slices=-; d_by=-
+  d_typed=-; d_est0=-; d_added=-; d_built=-; d_stages=-; d_slices=-; d_wsplit=-; d_bsplit=-; d_by=-
 }
 dblock() {
-  printf 'data repo=%s type=%s lane=%s mock=%s est=%s work=%s wait=%s clock=%s bounces=%s workers=%s files=%s lines=%s tests=%s adds=%s guess=%s level=%s typed=%s est0=%s added=%s built=%s stages=%s slices=%s by=%s' \
+  printf 'data repo=%s type=%s lane=%s mock=%s est=%s work=%s wait=%s clock=%s bounces=%s workers=%s files=%s lines=%s tests=%s adds=%s guess=%s level=%s typed=%s est0=%s added=%s built=%s stages=%s slices=%s wsplit=%s bsplit=%s by=%s' \
     "$d_repo" "$d_type" "$d_lane" "$d_mock" "$d_est" "$d_work" "$d_wait" "$d_clock" \
     "$d_bounces" "$d_workers" "$d_files" "$d_lines" "$d_tests" "$d_adds" "$d_guess" "$d_level" \
-    "$d_typed" "$d_est0" "$d_added" "$d_built" "$d_stages" "$d_slices" "$d_by"
+    "$d_typed" "$d_est0" "$d_added" "$d_built" "$d_stages" "$d_slices" "$d_wsplit" "$d_bsplit" "$d_by"
 }
 # split_line "<line>": LF[0..], LFN: the fields of a line as awk -F' \\| ' sees them (0-based: awk's $3 is LF[2])
 split_line() {
@@ -602,6 +608,41 @@ todo_times() {
   elif [ "$t_clock" != - ]; then
     m=$((t_clock - t_wait)); t_work=$((m > 0 ? m : 0))
   fi
+}
+# split_facts "<todo line>": d_wsplit (r:m,.. | none | -), d_bsplit (s:n,.. | none | -) and d_bounces (time-split).
+# wait: the " | wsplit" minutes plus the open wait up to now; what is left of d_wait is "other"; no d_wait: "-".
+# bounces: the " | bsplit" counts; a typed total above them leaves "unknown"; the typed total is kept as typed, never raised.
+split_facts() {
+  local wsp="" bsp="" ok="" om=0 since m res
+  split_line "$1"
+  if fld_re '^wsplit (.+)$'; then wsp=${BASH_REMATCH[1]}; fi
+  if fld_re '^bsplit (.+)$'; then bsp=${BASH_REMATCH[1]}; fi
+  if fld_re '^waiting ([^ ]+) since ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})'; then
+    ok=${BASH_REMATCH[1]}; m=$(minutes_between "${BASH_REMATCH[2]}" "$NOW"); om=${m:-0}
+  fi
+  res=$(awk -v ws="$wsp" -v bs="$bsp" -v ok="$ok" -v om="$om" -v W="$d_wait" -v B="$d_bounces" '
+    function join(arr, ord, no,   r, n, o, t, q) {
+      r = ""; n = split(ord, o, " ")
+      for (q = 1; q <= n; q++) { t = o[q]; if (arr[t] > 0) r = r (r == "" ? "" : ",") t ":" arr[t] }
+      return r
+    }
+    BEGIN {
+      m = split(ws, p, ","); for (i = 1; i <= m; i++) { split(p[i], kv, "="); wv[kv[1]] += kv[2] + 0; wsum += kv[2] + 0 }
+      if (ok != "" && om > 0) { k = (ok == "question" || ok == "mock") ? "owner" : (ok == "queue" || ok == "room" || ok == "hold") ? ok : "other"; wv[k] += om; wsum += om }
+      if (W ~ /^[0-9]+$/) {
+        if (W + 0 > wsum) wv["other"] += W - wsum
+        r = join(wv, "owner queue room hold other"); wout = (r == "" ? "none" : r)
+      } else wout = "-"
+      m = split(bs, p, ","); for (i = 1; i <= m; i++) { split(p[i], kv, "="); bv[kv[1]] += kv[2] + 0; bsum += kv[2] + 0 }
+      if (B ~ /^[0-9]+$/) {
+        if (B + 0 > bsum) bv["unknown"] += B - bsum
+        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = (r == "" ? "none" : r); tot = B + 0   # the typed total stays as typed (rounds sent back)
+      } else if (bsum > 0) {
+        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = r; tot = "-"
+      } else { bout = "-"; tot = "-" }
+      print wout; print bout; print tot
+    }')
+  d_wsplit=${res%%$'\n'*}; res=${res#*$'\n'}; d_bsplit=${res%%$'\n'*}; res=${res#*$'\n'}; d_bounces=$res
 }
 # stage_facts "<todo line>" <work>: d_stages d_slices d_built from the " | stage log" field ("-" when there is none)
 stage_facts() {
@@ -1230,8 +1271,8 @@ todo_wait() {
     on)
       kind="${3:-}"
       case "$kind" in
-        mock|question|review|hold|queue) ;;
-        *) refuse "todo wait: the kind is one of: mock question review hold queue (got: ${kind:-nothing})";;
+        mock|question|review|hold|queue|room) ;;
+        *) refuse "todo wait: the kind is one of: mock question review hold queue room (got: ${kind:-nothing})";;
       esac
       [ $# -ge 3 ] && shift 3
       note=""
@@ -1291,15 +1332,31 @@ todo_wait() {
     [ -z "$run" ] || new="$new | wait run since $run"
   fi
   NEW="$new" awk -F' \\| ' -v OFS=' | ' -v k="$name" -v add="$closed" -v ins="$ins" -v hasst="$hasst" '
+    function wsjoin(   r, o, t, q) {
+      r = ""; split("owner queue room hold other", o, " ")
+      for (q = 1; q <= 5; q++) { t = o[q]; if (bv[t] > 0) r = r (r == "" ? "" : ",") t "=" bv[t] }
+      return r
+    }
     $1 "" == k "" && !hit {
-      hit = 1; oi = 0; wi = 0; w = 0; si = 0; sw = 0
+      hit = 1; oi = 0; wi = 0; w = 0; si = 0; sw = 0; ws = 0
       for (i = 4; i <= NF; i++) {
+        if (!ws && $i ~ /^wsplit /) ws = i
         if (!wi && $i ~ /^waited [0-9]+m$/) { wi = i; w = substr($i, 8) + 0 }
         else if (!si && $i ~ /^waited in stage [0-9]+m$/) { si = i; sw = substr($i, 17) + 0 }
         else if (!oi && $i ~ /^waiting /) oi = i
       }
-      n = 0
+      n = 0; wsn = 0
+      if (oi && add > 0) {   # time-split: the closed minutes join the bucket of the kind (owner queue room hold other)
+        kd = $oi; sub(/^waiting /, "", kd); sub(/ .*$/, "", kd)
+        bk = (kd == "question" || kd == "mock") ? "owner" : (kd == "queue" || kd == "room" || kd == "hold") ? kd : "other"
+        wsn = 1
+      }
       for (i = 1; i <= NF; i++) {
+        if (i == ws && wsn) {
+          delete bv; m = split(substr($i, 8), pr, ",")
+          for (j = 1; j <= m; j++) { split(pr[j], kv, "="); bv[kv[1]] += kv[2] + 0 }
+          bv[bk] += add; out[++n] = "wsplit " wsjoin(); continue
+        }
         if (i >= 4 && i != oi && ($i ~ /^who / || $i ~ /^after / || $i ~ /^wait run since /)) continue
         if (i == oi) { if (ENVIRON["NEW"] != "") out[++n] = ENVIRON["NEW"]; continue }
         if (i == wi && oi) { out[++n] = "waited " (w + add) "m"; continue }
@@ -1309,6 +1366,7 @@ todo_wait() {
       if (!oi && ENVIRON["NEW"] != "") out[++n] = ENVIRON["NEW"]
       if (oi && !wi) out[++n] = "waited " add "m"
       if (oi && hasst && !si) out[++n] = "waited in stage " ins "m"
+      if (wsn && !ws) { delete bv; bv[bk] = add; out[++n] = "wsplit " wsjoin() }
       s = out[1]
       for (i = 2; i <= n; i++) s = s OFS out[i]
       print s; next
@@ -1679,7 +1737,7 @@ state_run() {
 }
 # ask|decide|answer|drop: the owner's question list; agent_decide.py keeps $PROJECT_GITDIR/agent_ask.txt (lines are never removed)
 decide_run() {
-  local sub=$1 lang rec="" q=""; shift
+  local sub=$1 lang rec="" q="" why="" ev="" opts=(); shift
   command -v python3 >/dev/null 2>&1 || refuse "$sub: python3 is needed and was not found"
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
@@ -1688,11 +1746,14 @@ decide_run() {
       while [ $# -gt 0 ]; do
         case "$1" in
           --rec) [ $# -ge 2 ] || refuse "ask: --rec needs a reply"; rec=$2; shift 2;;
+          --why) [ $# -ge 2 ] || refuse "ask: --why needs a reason"; why=$2; shift 2;;
+          --opt) [ $# -ge 2 ] || refuse "ask: --opt needs an option"; opts+=("$2"); shift 2;;
+          --ev) [ $# -ge 2 ] || refuse "ask: --ev needs the evidence (a file and commit)"; ev=$2; shift 2;;
           *) [ -z "$q" ] || refuse "ask: one question only (quote it)"; q=$1; shift;;
         esac
       done
-      [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" --rec \"<short reply>\""
-      AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" || exit 1;;
+      [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" [--opt \"<option>\"]... --rec \"<choice>\" [--why \"<reason>\"] [--ev \"<file and commit>\"]"
+      AGENT_ASK_EV=$ev AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
     youdo)
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" youdo "$@" || exit 1;;
     decide)
@@ -1709,6 +1770,12 @@ decide_run() {
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" "$sub" "$@" || exit 1;;
   esac
 }
+questions_may_read_told() {
+  # only the main manager / takeover marks the CEO's answers read (a Helper, a task manager or a worker never does)
+  [ -z "${AGENT_ROLE:-}" ] || return 1
+  role_read
+  case "$role" in main|takeover) return 0;; *) return 1;; esac
+}
 questions_run() {
   local out first
   case "${1:-}" in
@@ -1721,7 +1788,17 @@ questions_run() {
         *) printf '%s\n' "$out";;
       esac;;
     --url) shift; questions_py url "$@";;
+    told)
+      # the answers the CEO filed that no manager read yet (the next ones, when a list said "+N more"); main manager / takeover only
+      questions_may_read_told || return 0
+      python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" told 2>/dev/null </dev/null || true;;
     *)
+      # ceo-question-store: the answers the CEO filed that no manager read yet come first (and are marked read); plain text list only,
+      # for the main manager / takeover only (--self is a task manager's own list, an AGENT_ROLE session is a worker)
+      case " $* " in *" --json "*|*" --page "*|*" --self "*) ;; *)
+        ! questions_may_read_told ||
+        python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" told 2>/dev/null </dev/null || true;;
+      esac
       questions_py list "$@"
       # the owner questions filed with `ask` (plain numbers) are listed too, in the plain text list only
       case " $* " in *" --json "*|*" --page "*) ;; *)
@@ -1788,7 +1865,7 @@ worker_run() {
 ceo_run() {
   local lang
   command -v python3 >/dev/null 2>&1 || refuse "ceo: python3 is needed and was not found"
-  case "${1:-}" in board|questions) ;; *) refuse "ceo: usage: ceo board|questions [--json]";; esac
+  case "${1:-}" in board|questions|answer) ;; *) refuse "ceo: usage: ceo board|questions [--json] | answer <repo> <n|id> \"<his words>\"";; esac
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
   python3 "$AF_DIR/agent_ceo.py" "$PROJECT_ROOT" "$NOW" "$lang" "$@"
@@ -2086,6 +2163,7 @@ case "${1:-}:${2:-}" in
     fi
     d_by=${d_by:-user}
     date="${NOW%% *}"
+    split_facts "$line"                           # time-split: wait minutes per reason, bounces per source
     drop "$TODO" "$name"; append "$DONE" "$date | $name | $what | $(dblock)"
     # task-end (its removals, stored owner words and planned blocks end: G2, G4), the list of the lines queued after this
     # one, and the state trim: ONE python3 start (the trim only when no line was queued after this one)
@@ -2102,6 +2180,8 @@ case "${1:-}:${2:-}" in
       checks_py task-end done "$name" || true     # python3 missing: the refusal that ends the run
     fi
     echo "todo done: $name"
+    # the context guard (agent-context.sh, Stop hook): this session closed a task; the mark says clear at its next idle point
+    case "${CLAUDE_CODE_SESSION_ID:-}" in ''|*[!A-Za-z0-9._-]*) ;; *) [ -d "$PROJECT_GITDIR" ] && : > "$PROJECT_GITDIR/agent_context_closed_$CLAUDE_CODE_SESSION_ID" 2>/dev/null;; esac
     if [ -n "$tail_mark" ]; then released_list "$tail_names"; else released_after "$name"; fi
     followup_run done "$name"   # follow-up-todo: unqueued FOLLOW-UP lines gated on this task
     batch_done "$line" "$name"
@@ -2130,6 +2210,8 @@ case "${1:-}:${2:-}" in
     shift 2; checks_py todo-builder "$@";;
   todo:est)
     shift 2; checks_py todo-est "$@";;
+  todo:bounce)
+    shift 2; checks_py todo-bounce "$@";;
   check:*)
     shift; checks_py check "$@";;
   checks:gate)
@@ -2249,7 +2331,20 @@ case "${1:-}:${2:-}" in
         ratio="-"
       fi
       printf '%-30s %8s %8s %8s %8s %8s\n' "$name" "$est" "$work" "$wt" "$clock" "$ratio"
-    done < "$DONE";;
+    done < "$DONE"
+    if command -v python3 >/dev/null 2>&1; then echo; python3 "$AF_DIR/agent_time_split.py" "$DONE" || true; fi;;   # time-split: wait per reason, bounces per source
+  time:--repo-all)
+    [ $# -eq 2 ] || refuse "time: --repo-all takes nothing after it"
+    command -v python3 >/dev/null 2>&1 || refuse "time: --repo-all needs python3"
+    tfiles=()
+    while IFS= read -r tp; do
+      [ -n "$tp" ] && [ -f "$tp/agent_completed.txt" ] && tfiles+=("$tp/agent_completed.txt")
+    done < <(PYTHONPATH="$AF_DIR" python3 -c 'import sys, agent_ceo
+for n, p, ok in agent_ceo.repo_paths(sys.argv[1]):
+    if ok: print(p)' "$PROJECT_ROOT" 2>/dev/null)
+    [ "${#tfiles[@]}" -gt 0 ] || refuse "time: --repo-all: no repo with an agent_completed.txt (ceo_repos in agent_repo.conf)"
+    echo "repos: ${#tfiles[@]}"
+    python3 "$AF_DIR/agent_time_split.py" "${tfiles[@]}";;
   heartbeat:*)
     # heartbeat "<task>" <step 0-7> "<what runs now>": the work is computed (the todo line, else WORK START);
     # the five-word form (typed minutes) still works; with a known start the computed minutes win
@@ -2303,6 +2398,9 @@ case "${1:-}:${2:-}" in
         done <<< "$tell_out";;
     esac
     exit "$tell_rc";;
+  context-stats:*)
+    # the average context per call over the last N calls, from the transcripts (read only; before/after of the context guard)
+    shift; python3 "$AF_DIR/agent_context.py" stats "$@"; exit $?;;
   backfill:*)
     shift
     case "${1:-}" in ''|--*) backfill_text "$@";; *) backfill_name "$@";; esac;;

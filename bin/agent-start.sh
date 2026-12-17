@@ -60,7 +60,12 @@ lock_write() {
   sid="${SID:-${CLAUDE_CODE_SESSION_ID:-}}"; sid=${sid//[[:space:]]/_}
   term="${ORCA_TERMINAL_HANDLE:-}"; term=${term//[[:space:]]/_}
   tmp="$LOCK.tmp.$$"
-  printf '%s %s %s %s\n' "$ME" "$1" "${sid:--}" "${term:--}" > "$tmp" && mv "$tmp" "$LOCK"
+  printf '%s %s %s %s\n' "$ME" "$1" "${sid:--}" "${term:--}" > "$tmp" && mv "$tmp" "$LOCK" || return 1
+  # the opening claim of agent-manager-open.sh ends with the lock (manager-on-demand)
+  if [ -d "$PROJECT_GITDIR/agent_main.opening" ]; then   # builtin test first: no process start on the usual start
+    rm -f "${PROJECT_GITDIR:?}/agent_main.opening/stamp" "${PROJECT_GITDIR:?}/agent_main.opening/handle" 2>/dev/null; rmdir "${PROJECT_GITDIR:?}/agent_main.opening" 2>/dev/null
+  fi
+  return 0
 }
 
 # closed_update <add-pid|-> <drop-pid|-> <why>: rewrite the closed list. Dead
@@ -652,6 +657,16 @@ try:
 except Exception: print("SRC=startup; SID=; CWD=; SESSION_MODE=")' 2>/dev/null)"
 fi
 
+# ceo_resume_hint: ONE line, only on a resume start of the registered CEO session whose process is gone. Nothing is
+# re-bound: only the owner's own typed assign record proves his words (rules/ceo.md). The slash text is built from parts.
+ceo_resume_hint() {
+  [ "$SRC" = resume ] || return 0
+  [ "$(ceo_state)" = gone ] || return 0
+  local cmd="/auto-pipeline:""assign""-ceo"
+  echo "CEO: this session was resumed and its CEO process is gone; the owner types $cmd once here to re-bind it (nothing re-binds by itself)"
+  return 0
+}
+
 # print_output_part: "=== rules/output.md ===" and rules/output.md from its line
 # "E1. Shape" to the end. Nothing when there is no such file or line. Never fails.
 print_output_part() {
@@ -682,7 +697,7 @@ repo_is_ceo() {
   [ "${v//[[:space:]]/}" = ceo ]
 }
 
-# ceo_state: live (this session is the registered, live CEO) | gone (registered, its process is gone) |
+# ceo_state: live (this session is the registered, live CEO: same session id AND this process's claude pid = the registered pid) | shared (same session id, another process) | gone (registered, its process is gone) |
 # migrate (the old role=ceo fact, this session not the CEO) | nothing. Core stays light: no python start
 # unless $HOME/.auto-pipeline/ceo.json exists (a plain file test first).
 ceo_state() {
@@ -692,9 +707,9 @@ ceo_state() {
 sys.path.insert(0, sys.argv[1] + "/bin")
 import agent_ceo_registry as r
 d = r.read_registry()
-print("other" if not d or d.get("session") != sys.argv[2] else ("live" if r.live_ceo() else "gone"))' "$PLUGIN_ROOT" "$sid" 2>/dev/null) || st=other
+print("other" if not d or d.get("session") != sys.argv[2] else (("live" if r.caller_ceo(sys.argv[2]) else "shared") if r.live_ceo() else "gone"))' "$PLUGIN_ROOT" "$sid" 2>/dev/null) || st=other
   fi
-  case $st in live|gone) echo "$st"; return 0;; esac
+  case $st in live|gone|shared) echo "$st"; return 0;; esac
   repo_is_ceo && echo migrate
   return 0
 }
@@ -724,6 +739,7 @@ print_rules_block() {
       *) read_line="READ NOW (human-direct session): rules/roles.md, then ${TASK_READS// /, }";;
     esac
   fi
+  ceo_resume_hint
   printf '%s\n' "$read_line"
   return 0
 }
@@ -942,6 +958,25 @@ EOF_UP
   return 0
 }
 init_upgrade_check
+# install scope selected and the plugin off in this repo (a hand start; a hook never runs there): one line, the fix command.
+# Pure bash, no process start.
+plugin_off_line() {
+  local u="" r="" f key='"auto-pipeline@auto-pipeline"[[:space:]]*:[[:space:]]*'
+  local cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  [ -f "$cfg/settings.json" ] || return 0
+  u=$(<"$cfg/settings.json") || return 0
+  [[ $u =~ ${key}false ]] || return 0
+  for f in "$PROJECT_ROOT/.claude/settings.json" "$PROJECT_ROOT/.claude/settings.local.json"; do
+    [ -f "$f" ] || continue
+    r=$(<"$f") || continue
+    [[ $r =~ ${key}true ]] && return 0
+    [[ $f == *settings.local.json && $r =~ ${key}false ]] && return 0   # the local file overrides: init says so, no fix line here
+  done
+  local text="auto-pipeline: the plugin is off in this repo (install scope is selected): run $PLUGIN_ROOT/bin/agent-init.sh --scope selected $PROJECT_ROOT
+"
+  SETUP_TEXT="$SETUP_TEXT$text"; printf '%s' "$text"
+}
+plugin_off_line
 
 # ---- CAP: the whole output, always, at or under this many bytes. The state
 # block (the unbounded one) gets whatever the fixed parts below leave. ----
@@ -988,8 +1023,10 @@ lock_first_field() {
 
 print_ceo_line() {
   case $(ceo_state) in
+    live) echo "CEO WATCH: run now with Bash run_in_background: $PLUGIN_ROOT/bin/agent-ceo-watch.sh (no LLM call; it exits on an event with one line each; handle them, then run it again; if it says a watch is already running for you, you are covered)";;
+    shared) echo "this session shares the CEO session id but is not the registered CEO process";;
     migrate) echo "CEO: this repo still has the old role=ceo fact; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here";;
-    gone) echo "CEO: this chat was the CEO and its process is gone; the owner types /auto-pipeline:assign-ceo here to take it up again";;
+    gone) if [ "$SRC" = resume ]; then ceo_resume_hint; else echo "CEO: this chat was the CEO and its process is gone; the owner types /auto-pipeline:assign-ceo here to take it up again"; fi;;
   esac
   return 0
 }
@@ -1038,10 +1075,6 @@ count_lines() {
   fi
 }
 
-# byte length of $1, plus a trailing newline (what `printf '%s\n' "$1"` costs): ${#1} in the C locale counts bytes
-line_bytes() { local LC_ALL=C; printf '%s' $(( ${#1} + 1 )); }
-# byte length of $1 exactly as given (no newline added)
-text_bytes() { local LC_ALL=C; printf '%s' "${#1}"; }
 # bytes_sum <text>...: SUMB = the total byte length of the arguments, as given (no start, no fork)
 bytes_sum() { local LC_ALL=C _x; SUMB=0; for _x in "$@"; do SUMB=$((SUMB + ${#_x})); done; }
 
@@ -1459,11 +1492,11 @@ fi
 # `2>/dev/null || true` so a failure here never breaks the hook. ----
 MARKER_DAYS="${AGENT_MARKER_DAYS:-7}"
 if [ -n "$SID" ]; then
-  find "$PROJECT_GITDIR" -maxdepth 1 \( -name 'agent_started_*' -o -name 'agent_rules_*' -o -name 'agent_compact_*' -o -name 'agent_quiz_*' -o -name 'agent_stale_*' -o -name 'agent_autoclear_*' -o -name 'agent_point_*' -o -name 'agent_mode_*' \) \
-    ! -name "agent_started_$SID" ! -name "agent_rules_$SID" ! -name "agent_compact_$SID" ! -name "agent_quiz_$SID" ! -name "agent_stale_$SID" ! -name "agent_autoclear_$SID" ! -name "agent_mode_$SID" ! -name "agent_point_${SID}_*" \
+  find "$PROJECT_GITDIR" -maxdepth 1 \( -name 'agent_started_*' -o -name 'agent_rules_*' -o -name 'agent_compact_*' -o -name 'agent_quiz_*' -o -name 'agent_stale_*' -o -name 'agent_autoclear_*' -o -name 'agent_context_*' -o -name 'agent_point_*' -o -name 'agent_mode_*' \) \
+    ! -name "agent_started_$SID" ! -name "agent_rules_$SID" ! -name "agent_compact_$SID" ! -name "agent_quiz_$SID" ! -name "agent_stale_$SID" ! -name "agent_autoclear_$SID" ! -name "agent_context_$SID.json" ! -name "agent_context_closed_$SID" ! -name "agent_mode_$SID" ! -name "agent_point_${SID}_*" \
     -mtime "+$MARKER_DAYS" -delete 2>/dev/null || true
 else
-  find "$PROJECT_GITDIR" -maxdepth 1 \( -name 'agent_started_*' -o -name 'agent_rules_*' -o -name 'agent_compact_*' -o -name 'agent_quiz_*' -o -name 'agent_stale_*' -o -name 'agent_autoclear_*' -o -name 'agent_point_*' -o -name 'agent_mode_*' \) \
+  find "$PROJECT_GITDIR" -maxdepth 1 \( -name 'agent_started_*' -o -name 'agent_rules_*' -o -name 'agent_compact_*' -o -name 'agent_quiz_*' -o -name 'agent_stale_*' -o -name 'agent_autoclear_*' -o -name 'agent_context_*' -o -name 'agent_point_*' -o -name 'agent_mode_*' \) \
     -mtime "+$MARKER_DAYS" -delete 2>/dev/null || true
 fi
 
@@ -1497,6 +1530,13 @@ if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; }
 fi
 if [ -n "${NIGHTLY_LINE:-}" ]; then WATCH_TEXT="${WATCH_TEXT}${NIGHTLY_LINE}
 "; fi
+# ceo-question-store: an answer the CEO filed in this repo's question store while no manager read it. A plain grep first (no
+# python start when there is none); each line printed is marked read in the store, the rest waits for the next start.
+if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; } && [ -f "$PROJECT_GITDIR/agent_ask.txt" ] \
+   && grep -qF ' | ceo-unseen ' "$PROJECT_GITDIR/agent_ask.txt" 2>/dev/null; then
+  ans_text=$(python3 "$PLUGIN_ROOT/bin/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" told 2>/dev/null </dev/null; printf 'X'); ans_text=${ans_text%X}
+  [ -z "$ans_text" ] || WATCH_TEXT="${WATCH_TEXT}${ans_text}"
+fi
 # C44: the working branch: made (and pushed) here, the checkout is never switched here. Main manager or takeover only.
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; }; then
   wb_name=$(printf '%s' "$B_WB")

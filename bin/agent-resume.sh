@@ -202,6 +202,11 @@ else
         relaunched="no, orca is down"
       elif live_pane "$path"; then
         relaunched="no, pane is live"
+      elif task_name=${path##*/}; case "$task_name" in *\'*) true;; *) ! tm_task_known "$task_name" "$ROOT" "$path";; esac; then
+        # the name of the pane comes from the record (todo line or LAUNCH record), never from a guess
+        relaunched="no, no task name"
+        cap_lines="${cap_lines}refused $path: no task name (no open todo line or tm-pane LAUNCH record named '$task_name'), not relaunching without it
+"
       elif [ "$over_cap" -eq 1 ]; then
         relaunched="no, over cap"
       elif [ "$room_known" -ne 1 ] || [ "$((room_used + room_reserved + room_planned + room_pane))" -gt "$room_limit" ]; then
@@ -215,7 +220,9 @@ else
         fi
       else
         mode_eff="$permission_mode"
-        cmd="AGENT_ROLE=task-manager claude --model $MODEL --effort $EFFORT --permission-mode $mode_eff"
+        # the record in the worktree itself, so the pane is a task manager whatever its environment says
+        [ "$DRY_RUN" -eq 1 ] || tm_record_write "$path" "$task_name" resume || true
+        cmd="AGENT_ROLE=task-manager claude --name '$task_name Task Manager' --model $MODEL --effort $EFFORT --permission-mode $mode_eff"
         if [ "$DRY_RUN" -eq 1 ]; then
           relaunched="would"
         else

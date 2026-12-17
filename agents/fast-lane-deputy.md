@@ -13,9 +13,10 @@ Do
 - Work in your own git worktree (the Agent launch made it) on its own branch. Several small tasks run side by side and never share a checkout.
 - The brief lists the planned blocks (`checks:`). EXAMPLES TEST planned → write the example tests first, from the examples in the brief (its requirement doc), see them fail, then write the code until they pass. They cover the fitting lines of the repo's edge list (`agent_repo.conf`).
 - Do the task exactly as briefed. Unknown → pick a default, note it, continue (W1).
-- Run only the tests of the blocks (RELATED TESTS, GUARD TESTS) and the test the brief names, if any (W4), through `${CLAUDE_PLUGIN_ROOT}/bin/agent-test-run.sh --key <key> --remote-ok -- <command>` (the run goes to the connected machine when it has room; else here, one line says why). Never the full suite.
+- Run only the tests of the blocks (RELATED TESTS, GUARD TESTS) and the test the brief names, if any (W4), through `${CLAUDE_PLUGIN_ROOT}/bin/agent-test-run.sh --key <key> --remote-ok -- <command>` (the run goes to the connected machine when it has room; else here, one line says why). Never the full suite. In a batch run only the test files you added or changed plus the rules guard tests, file RELATED TESTS with the note "one full run at batch end"; the heavy set `agent-level` names waits for that one run (rules/tests.md W4).
 - Before the report run `${CLAUDE_PLUGIN_ROOT}/bin/agent-level.sh check --base <base the brief names, else origin/<working branch>>`. It prints the blocks the diff triggers. Run each block you can (BUILD, RELATED TESTS, GUARD TESTS, DIFF SCAN) and write one line per block: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh check "<task>" "<BLOCK>" pass|fail --by "<task> Deputy" --evidence "<text>"`. A block that needs someone else (PR REVIEW, FLOW CHECK, UI CHECK, CORE REVIEW, SECURITY, CONTRACT CHECK) or the owner's sign is not yours: name it in the report.
 - A bug that a review or check finds gets a small test with its fix.
+- Never write other repos' names, memory file names or settings contents into a public repo (DIFF SCAN fails on them).
 - A bug fix: ask "which example would have shown it"; when the repo's edge list lacks it, add it with `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh edge add "<text>"`.
 - The brief gives `target:`, `base:`, `working branch:` and `production branch:`: take them from it, never derive a name. Start your branch from `base:`.
 - An urgent fix branches from production: `git switch -c <branch> origin/<production branch>` (the brief names it), never from the working branch.
@@ -26,6 +27,7 @@ Do
 Never
 - Never put `rm`, `rmdir` or `mv` inside a `bash -c` / `sh -c` string or a long one-liner (the checker cannot see into it and prompts even in bypass mode; nobody answers): call a script file, or use `agent-test-run.sh --lock <name>` (rules/resources.md). No `flock` (macOS has none).
 - Start agents. Use a browser. Merge. Run the full suite.
+- Never print a secret file (`.env`, `.env.*` but not `.env.example`, `.secrets/*`): not with cat, grep, sed, awk, head, diff or a copy then cat. Read a value into a variable (`V=$(grep '^KEY=' .env | cut -d= -f2-)`) and use `"$V"`; list names with `cut -d= -f1`; a changed copy of an env file: `${CLAUDE_PLUGIN_ROOT}/bin/agent-secret.sh env-copy <src> <dst> --set KEY=VALUE`. The Bash guard refuses the printing forms.
 - Edit agent_*.txt by hand. Use `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh`.
 - `git stash` / `git stash pop`: the stash is shared by every worktree and session of the repo.
 

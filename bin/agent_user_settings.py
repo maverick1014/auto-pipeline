@@ -2,7 +2,7 @@
 permission settings, after one yes.
 
     agent_user_settings.py apply --mode yes|no|ask [--repo P]... [--prod-db create,read|none]
-                                 [--runtime orca|plain|cloud] [--machines a,b] [--config-dir D]
+                                 [--runtime orca|plain|cloud] [--machines a,b] [--config-dir D] [--cleanup-days N]
     agent_user_settings.py prod-db [--repo P] [--config-dir D]     show the production DB setting
     agent_user_settings.py reapply [--repo P]... [--runtime K] [--config-dir D]
                                  init-on-upgrade: after a plugin update, re-apply by itself, only when a yes is remembered
@@ -24,6 +24,8 @@ import difflib
 import json
 import os
 import re
+import shlex
+import tempfile
 import shutil
 import subprocess
 import sys
@@ -52,11 +54,29 @@ ALLOW_LINES = [
     "merged task branches, orca worktree rm, orca terminal close of its own task panes, removing files in its own scratchpad.",
     "Owner authorized (auto-pipeline init): launching the auto-pipeline merge-deputy, fast-lane-deputy, worker, reviewer and "
     "check-deputy subagents, and their merge, push, branch delete and cleanup steps.",
+    "Owner authorized (auto-pipeline init): reading the auto-pipeline plugin's own installed files under "
+    "<config dir>/plugins/cache/auto-pipeline/ (its scripts, rules and skills) to check how a step works. Read only.",
+    "Owner authorized (auto-pipeline init): the main manager, or the registered CEO, answering a permission prompt or question "
+    "in a pane it launched itself (orca terminal send 1, 2 or arrow keys), only after reading the pane and checking that the "
+    "command is within its task, and launching claude panes with --permission-mode auto or bypassPermissions. Never for a "
+    "worker, deputy or subagent, and never in a pane it did not launch itself.",
 ]
 SOFT_DENY_LINES = [
     OWN_DENY_PREFIX + "Any ALTER, DROP or TRUNCATE (DDL) on a production database, without the owner's direct yes in this session",
     OWN_DENY_PREFIX + "Any dump or export (mysqldump, pg_dump, COPY ... TO) of a production database, without the owner's direct yes in this session",
 ]
+LAUNCHER_NAME = "auto-pipeline-statusline.sh"
+# The stable status line command: it holds no plugin version. It finds the newest installed plugin folder that has
+# agent-statusline.sh at run time (one ls and one sort, no python), and hands stdin to it. Nothing installed: prints nothing.
+LAUNCHER_TEXT = """#!/bin/sh
+# auto-pipeline-statusline.sh: written by auto-pipeline (init, init-on-upgrade, agent-settings.sh statusline). Do not edit.
+# Runs the agent-statusline.sh of the newest installed plugin version, so an update never leaves this path stale.
+b="$(dirname "$0")/plugins/cache/auto-pipeline/auto-pipeline"
+for v in $(ls -1 "$b" 2>/dev/null | sort -t. -k1,1nr -k2,2nr -k3,3nr); do
+  [ -f "$b/$v/bin/agent-statusline.sh" ] && exec "$b/$v/bin/agent-statusline.sh"
+done
+exit 0
+"""
 GITHUB_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
 
@@ -108,15 +128,15 @@ def real_data_fact(root):
                     value = m.group(1)
     except OSError:
         pass
-    if value is not None:
-        return "agent_repo.conf real_data=%s" % value, value not in ("", "none")
+    if value is not None and value not in ("", "none"):
+        return "agent_repo.conf real_data=%s" % value, True
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
         import agent_repo_init
         found = agent_repo_init.detect_real_data(root)
     except Exception:
         found = "none"
-    return "detect_real_data (.secrets/)=%s" % found, found != "none"
+    return "detect_real_data (.secrets/, .env key names)=%s" % found, found != "none"
 
 
 def orca_machines():
@@ -236,7 +256,125 @@ def merge(data, repos, machines, orca_on, cfg, ticks, fill_only=False):
     soft = [l for l in soft if not l.startswith(OWN_DENY_PREFIX)]
     add_unique(soft, SOFT_DENY_LINES)
     auto["soft_deny"] = soft
+    repair_statusline(data, cfg)
     return data
+
+
+# ------------------------------------------------------------------ the status line command
+
+def launcher_path(cfg):
+    return os.path.join(cfg, LAUNCHER_NAME)
+
+
+def launcher_cmd(cfg):
+    return '"%s"' % launcher_path(cfg)
+
+
+LAUNCHER_HEADER = "# auto-pipeline-statusline.sh: written by auto-pipeline"
+
+
+def ensure_launcher(cfg):
+    """Write the launcher when it is absent or ours (carries our header line) and differs. True when it wrote.
+    Any other file at that path is not ours: one line says so and it is left alone. OSError goes to the caller."""
+    path = launcher_path(cfg)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        text = None
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    if text is not None:
+        if not any(ln.startswith(LAUNCHER_HEADER) for ln in text.splitlines()[:3]):
+            print("statusline launcher not written: %s exists and is not ours, left as it is." % path)
+            return False
+        if text == LAUNCHER_TEXT and os.access(path, os.X_OK):
+            return False
+    os.makedirs(cfg, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=cfg, prefix=".auto-pipeline-statusline.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(LAUNCHER_TEXT)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def launcher_foreign(cfg):
+    """True when a file at the launcher path exists and is not ours (no header line in its first 3 lines)."""
+    try:
+        with open(launcher_path(cfg), encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError):
+        return True
+    return not any(ln.startswith(LAUNCHER_HEADER) for ln in text.splitlines()[:3])
+
+
+def is_ours(sl):
+    """A statusLine entry is ours when its command holds /plugins/cache/auto-pipeline/ or the launcher name.
+    Another plugin's /bin/agent-statusline.sh is never ours."""
+    cmd = sl.get("command") if isinstance(sl, dict) else None
+    return isinstance(cmd, str) and ("/plugins/cache/auto-pipeline/" in cmd or LAUNCHER_NAME in cmd)
+
+
+def write_settings(path, text):
+    """Write text to path through a unique temp file in the same folder and os.replace. OSError goes to the caller."""
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".settings.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if os.path.exists(path):
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def ensure_launcher_safe(cfg):
+    """ensure_launcher that never raises: an OSError becomes one line."""
+    try:
+        return ensure_launcher(cfg)
+    except OSError as e:
+        print("statusline launcher not written: cannot write %s: %s" % (launcher_path(cfg), e))
+        return False
+
+
+def stale_statusline(sl):
+    """True for an auto-pipeline statusLine whose command points at a plugin cache file that is gone. Ours means the
+    path holds /plugins/cache/auto-pipeline/: another plugin's missing script is never touched."""
+    cmd = sl.get("command") if isinstance(sl, dict) else None
+    if not isinstance(cmd, str) or "agent-statusline.sh" not in cmd:
+        return False
+    try:
+        target = shlex.split(cmd)[0]
+    except ValueError:
+        return False
+    if "/plugins/cache/auto-pipeline/" not in target:
+        return False
+    return target.endswith("/bin/agent-statusline.sh") and not os.path.isfile(target)
+
+
+def repair_statusline(data, cfg):
+    """A stale auto-pipeline statusLine command becomes the launcher command; its other fields stay."""
+    sl = data.get("statusLine")
+    if stale_statusline(sl):
+        sl["command"] = launcher_cmd(cfg)
 
 
 # ------------------------------------------------------------------ remembered answers (init-on-upgrade)
@@ -332,6 +470,25 @@ def ask(prompt, default):
     return ans or default
 
 
+CLEANUP_KEY = "cleanupPeriodDays"
+CLEANUP_DEFAULT = 30     # Claude Code's own default when the key is unset
+
+
+def cleanup_days_arg(text):
+    try:
+        n = int(str(text).strip())
+    except ValueError:
+        raise Refused("--cleanup-days needs a whole number of days (0 or more), got: %s" % text)
+    if n < 0 or n > 36500:
+        raise Refused("--cleanup-days needs a whole number of days (0 to 36500), got: %s" % text)
+    return n
+
+
+def cleanup_warning(n):
+    return ("WARNING: %s is %d: Claude Code deletes a chat transcript idle more than %d day%s, and a same-day owner "
+            "verify needs today's transcript. Use 2 or more." % (CLEANUP_KEY, n, n, "" if n == 1 else "s"))
+
+
 def apply(args):
     cfg = config_dir(args.get("config_dir"))
     path = os.path.realpath(os.path.join(cfg, "settings.json"))
@@ -354,6 +511,7 @@ def apply(args):
     if ticks_arg is not None and not has_db:
         kept = len(current_ticks(data.get("autoMode", {}).get("allow", []) if isinstance(data.get("autoMode"), dict) and isinstance(data["autoMode"].get("allow"), list) else []))
         print("production DB setting ignored: no production DB access in this repo: DB lines left as they are (%d)." % kept)
+    was_ask = mode == "ask"
     if mode == "ask":
         ans = ask("Write the user settings in %s (one backup first, merge only, every other key kept)? (yes/no) [no]: " % path, "no").lower()
         mode = "yes" if ans in ("y", "yes") else "no"
@@ -362,6 +520,15 @@ def apply(args):
             have = ",".join(current_ticks(data.get("autoMode", {}).get("allow", []) if isinstance(data.get("autoMode"), dict) else [])) or "none"
             ticks_arg = ask("Production DB access found. Which actions may agents run on it without asking? "
                             "create, read, update, delete (comma list) or none [%s]: " % have, have)
+    have_days = data.get(CLEANUP_KEY) if isinstance(data.get(CLEANUP_KEY), int) and not isinstance(data.get(CLEANUP_KEY), bool) else None
+    days_arg = args.get("cleanup_days")
+    if days_arg is None and mode == "yes" and was_ask:
+        shown = "%d" % have_days if have_days is not None else "not set, Claude Code uses %d" % CLEANUP_DEFAULT
+        ans = ask("How many days should Claude Code keep chat transcripts (%s)? Current: %s. "
+                  "Enter keeps it [keep]: " % (CLEANUP_KEY, shown), "keep")
+        days_arg = None if ans.lower() == "keep" else ans
+    chosen = cleanup_days_arg(days_arg) if days_arg is not None else None
+    effective = chosen if chosen is not None else (have_days if have_days is not None else CLEANUP_DEFAULT)
     ticks = None
     if has_db:
         ticks = parse_verbs(ticks_arg) if ticks_arg is not None else None
@@ -369,6 +536,10 @@ def apply(args):
         ticks = []
     before = json.loads(json.dumps(data))
     after = merge(json.loads(json.dumps(data)), repos, machines, orca_on, cfg, ticks if has_db else None)
+    if chosen is not None:
+        after[CLEANUP_KEY] = chosen          # an owned key only when the owner chose a value; the current value stays by default
+    if effective < 2:
+        print(cleanup_warning(effective))
     if mode == "yes":   # init-on-upgrade: the yes is remembered, and a production DB choice once made is never asked again
         made = ["prod-db:" + top for top, _ in repos] if has_db and ticks_arg is not None else []
         save_state(cfg, yes=True, asked=made)
@@ -376,9 +547,13 @@ def apply(args):
         save_state(cfg, yes=False)
     if mode != "yes":
         fresh = merge({}, repos, machines, orca_on, cfg, ticks if has_db else None)
+        if chosen is not None:
+            fresh[CLEANUP_KEY] = chosen
         print("Not written (answer was no): nothing written. This is the block init would merge into %s:" % path)
         print(dump(fresh), end="")
         return 0
+    if (after.get("statusLine") or {}).get("command") == launcher_cmd(cfg):
+        ensure_launcher_safe(cfg)
     if before == after:
         print("nothing changed: %s already holds these settings." % path)
         return 0
@@ -390,15 +565,7 @@ def apply(args):
             n += 1
         shutil.copy2(path, backup)
         print("backup: %s" % backup)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(dump(after))
-        fh.flush()
-        os.fsync(fh.fileno())
-    if os.path.exists(path):
-        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-    os.replace(tmp, path)
+    write_settings(path, dump(after))
     print("updated: %s" % path)
     print(diff_text(before, after, path))
     return 0
@@ -407,7 +574,7 @@ def apply(args):
 def changed_keys(before, after):
     """One short name per changed key, for the one-line-per-change output."""
     out = []
-    for key in ("skipDangerousModePermissionPrompt",):
+    for key in ("skipDangerousModePermissionPrompt", "statusLine", CLEANUP_KEY):
         if before.get(key) != after.get(key):
             out.append(key)
     for outer, inner in (("permissions", ("defaultMode", "allow", "additionalDirectories")),
@@ -440,6 +607,8 @@ def reapply(args):
     data = load(path)
     before = json.loads(json.dumps(data))
     after = merge(json.loads(json.dumps(data)), repos, machines, orca_on, cfg, None, fill_only=True)
+    if isinstance(after.get("statusLine"), dict) and after["statusLine"].get("command") == launcher_cmd(cfg):
+        ensure_launcher_safe(cfg)
     if before != after:
         keys = changed_keys(before, after)
         backup = ""
@@ -450,15 +619,7 @@ def reapply(args):
                 backup = "%s.bak-%s-%d" % (path, time.strftime("%Y%m%d-%H%M%S"), n)
                 n += 1
             shutil.copy2(path, backup)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(dump(after))
-            fh.flush()
-            os.fsync(fh.fileno())
-        if os.path.exists(path):
-            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-        os.replace(tmp, path)
+        write_settings(path, dump(after))
         print("auto-pipeline: init on upgrade: user settings updated (%s%s): %s"
               % (path, ", backup " + backup if backup else "", ", ".join(keys)))
     # a new choice is asked once, never applied: the production DB ticks, only for a repo with that access
@@ -514,7 +675,8 @@ def main(argv):
         return 2
     args, i = {"repo": []}, 1
     opts = {"--mode": "mode", "--repo": "repo", "--prod-db": "prod_db", "--runtime": "runtime",
-            "--machines": "machines", "--config-dir": "config_dir", "--key": "key"}
+            "--machines": "machines", "--config-dir": "config_dir", "--key": "key",
+            "--cleanup-days": "cleanup_days"}
     while i < len(argv):
         key = opts.get(argv[i])
         if key is None or i + 1 >= len(argv):
@@ -534,7 +696,15 @@ def main(argv):
     try:
         if args.get("prod_db") is not None:
             parse_verbs(args["prod_db"])
+        if args.get("cleanup_days") is not None:
+            cleanup_days_arg(args["cleanup_days"])
         return {"apply": apply, "prod-db": prod_db, "reapply": reapply, "asked": mark_asked}[argv[0]](args)
+    except OSError as exc:   # a write that fails: one line, never a traceback
+        if argv[0] == "reapply":
+            print("auto-pipeline: init on upgrade: user settings not written: %s" % exc)
+            return 0
+        sys.stderr.write("agent-init.sh: not changed. cannot write the user settings: %s\n" % exc)
+        return 1
     except Refused as exc:
         text = str(exc)
         sys.stderr.write("agent-init.sh: %s\n" % text)
