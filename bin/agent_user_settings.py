@@ -52,6 +52,10 @@ ALLOW_LINES = [
     "merged task branches, orca worktree rm, orca terminal close of its own task panes, removing files in its own scratchpad.",
     "Owner authorized (auto-pipeline init): launching the auto-pipeline merge-deputy, fast-lane-deputy, worker, reviewer and "
     "check-deputy subagents, and their merge, push, branch delete and cleanup steps.",
+    "Owner authorized (auto-pipeline init): the main manager, or the registered CEO, answering a permission prompt or question "
+    "in a pane it launched itself (orca terminal send 1, 2 or arrow keys), only after reading the pane and checking that the "
+    "command is within its task, and launching claude panes with --permission-mode auto or bypassPermissions. Never for a "
+    "worker, deputy or subagent, and never in a pane the manager did not launch.",
 ]
 SOFT_DENY_LINES = [
     OWN_DENY_PREFIX + "Any ALTER, DROP or TRUNCATE (DDL) on a production database, without the owner's direct yes in this session",
@@ -116,7 +120,7 @@ def real_data_fact(root):
         found = agent_repo_init.detect_real_data(root)
     except Exception:
         found = "none"
-    return "detect_real_data (.secrets/)=%s" % found, found != "none"
+    return "detect_real_data (.secrets/, .env key names)=%s" % found, found != "none"
 
 
 def orca_machines():

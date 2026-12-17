@@ -58,6 +58,8 @@
 #                                  then the user-level re-apply when a yes is remembered. Merge only, a backup of the
 #                                  touched files first (<git dir>/agent_init_backup/<time>/), one line per change, nothing
 #                                  printed when nothing changed. A new user-level choice is filed once with agent-file.sh ask.
+#   Install scope selected (the user entry enabledPlugins["auto-pipeline@auto-pipeline"] is false): a plain init and
+#   --upgrade also turn the plugin on in the repo's .claude/settings.json (as --scope selected <repo>), one line says so.
 #   bin/agent-init.sh -h           print this block, create nothing, exit 0
 #
 # Creates, only when missing, in the project root: the four agent_*.txt task
@@ -410,7 +412,33 @@ repo_steps() {
   # memory-symlink-dir: under Orca the memory dir goes through a symlink and every memory write asks; the repo's
   # git-ignored .claude/settings.local.json gets autoMemoryDirectory (a plain terminal: nothing). A refusal is said.
   python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$ROOT" </dev/null || { echo "memory dir: not written (see the line above)."; rc=1; }
+  enable_in_repo || rc=1
   return $rc
+}
+
+# Install scope "selected" (the user entry enabledPlugins["auto-pipeline@auto-pipeline"] is false): a repo that init sets
+# up is turned on for itself, the same as --scope selected <repo>. Scope all, no entry, or already on: nothing.
+enable_in_repo() {
+  local need
+  need=$(python3 - "$ROOT" <<'PY' 2>/dev/null </dev/null
+import json, os, sys
+KEY = "auto-pipeline@auto-pipeline"
+cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+def entry(path):
+    try:
+        with open(path) as fh:
+            d = json.load(fh)
+        return d.get("enabledPlugins", {}).get(KEY)
+    except Exception:
+        return None
+if entry(os.path.join(cfg, "settings.json")) is False and not any(
+        entry(os.path.join(sys.argv[1], ".claude", n)) is True for n in ("settings.json", "settings.local.json")):
+    print("enable")
+PY
+) || need=""
+  [ "$need" = enable ] || return 0
+  scope_run selected "$ROOT" || return 1
+  echo "plugin enabled for this repo: install scope is selected, so .claude/settings.json now turns auto-pipeline on here"
 }
 
 # init-on-upgrade: repo_steps again after a plugin update, then the user level. Prints one line per change only.
@@ -483,6 +511,18 @@ if [ "$UPGRADE" = 1 ]; then
 fi
 
 repo_steps || exit 1   # a failing step stops a plain init (the cloud pack relies on it); only --upgrade is soft
+
+# production DB: when nothing says so (no .secrets read-only file, no PROD key name in an .env file, no real_data fact),
+# a terminal init asks once. No terminal = no question. The answer is remembered (git dir marker, and real_data on yes).
+if [ -t 0 ] && [ "$(python3 "$PLUGIN_ROOT/bin/agent_repo_init.py" "$ROOT" --prod-state </dev/null 2>/dev/null)" = unknown ]; then
+  printf 'Does this repo reach a production DB? (y/N) ' >&2
+  pdb=""
+  read -r pdb || pdb=""
+  case "$pdb" in
+    y|Y|yes|YES|Yes) python3 "$PLUGIN_ROOT/bin/agent_repo_init.py" "$ROOT" --prod-answer yes </dev/null; echo "real_data: set (you said this repo reaches a production DB)";;
+    *) python3 "$PLUGIN_ROOT/bin/agent_repo_init.py" "$ROOT" --prod-answer no </dev/null;;
+  esac
+fi
 
 skip_warning_line
 
