@@ -180,7 +180,7 @@ class TestSeatLines(UserSettingsCase):
         self.assertIn("main manager", seat[0])
         self.assertIn("2026-10-07", seat[0])
         self.assertTrue(seat[0].startswith("Owner authorized (auto-pipeline init"))
-        cache = [l for l in lines if "plugins/cache/auto-pipeline" in l and "Reading" in l]
+        cache = [l for l in lines if "plugins/cache/auto-pipeline" in l and "reading" in l]
         self.assertEqual(len(cache), 1)
         self.assertEqual(len(lines), len(set(lines)))
 
