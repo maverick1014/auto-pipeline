@@ -61,6 +61,7 @@ class WatchCase(unittest.TestCase):
         with open(os.path.join(self.ceo_repo, "agent_repo.conf"), "w") as fh:
             fh.write("ceo_repos=%s\n" % self.repo)
         self.holder = subprocess.Popen(["sleep", "300"])
+        self.addCleanup(self.holder.wait)
         self.addCleanup(self.holder.kill)
         self.register()
         self.panes = {}
