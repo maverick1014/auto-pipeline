@@ -10,7 +10,7 @@ if HERE not in sys.path:
 
 from test_agent_decide import DO, HEAD, NONE, QA, HookCase  # noqa: E402
 
-ACT = {"zh": ["1. 在终端输入这一行：", "   ! agent-ceo.sh register"], "en": ["1. In the terminal, type this line:", "   ! agent-ceo.sh register"]}
+ACT = {"zh": ["**A1.** 在终端输入这一行：", "   ! agent-ceo.sh register"], "en": ["**A1.** In the terminal, type this line:", "   ! agent-ceo.sh register"]}
 
 
 class TestYouDo(HookCase):
@@ -92,9 +92,30 @@ class TestYouDo(HookCase):
     def test_youdo_prints_the_heading_and_none(self):
         self.assertEqual(self.af("youdo").stdout.splitlines(), [DO[self.lang], NONE[self.lang]])
 
-    def test_youdo_prints_given_items_numbered(self):
-        out = self.af("youdo", "Terminal: ! agent-ceo.sh register").stdout.splitlines()
-        self.assertEqual(out, [DO[self.lang], "1. Terminal: ! agent-ceo.sh register"])
+    def test_youdo_prints_given_items_with_the_a_prefix(self):
+        out = self.af("youdo", "Terminal: ! agent-ceo.sh register", "Click Yes").stdout.splitlines()
+        self.assertEqual(out, [DO[self.lang], "**A1.** Terminal: ! agent-ceo.sh register", "**A2.** Click Yes"])
+
+    def test_youdo_and_decide_share_no_number(self):
+        for q in (QA, QB, QC):
+            self.ask(q)
+        do = self.af("youdo", "Click Yes", "Paste the token").stdout.splitlines()[1:]
+        dec = self.af("decide").stdout.splitlines()[1:]
+        do_nums = {l.split(".")[0].strip("*") for l in do}
+        dec_nums = {l.split(".")[0].strip("*") for l in dec if l[:1].isdigit() or l.startswith("**")}
+        self.assertEqual(do_nums, {"A1", "A2"})
+        self.assertTrue({"1", "2", "3"} <= dec_nums, dec_nums)
+        self.assertFalse(do_nums & dec_nums)
+
+    def test_a_hand_written_a_numbered_section_passes(self):
+        text = self.body(DO[self.lang], "**A1.** Click Yes in the window.", "**A2.** Paste the token.", "", HEAD[self.lang], NONE[self.lang])
+        self.assertEqual(self.stop(text), "")
+        text = self.body(DO[self.lang], "A1. Click Yes in the window.", "- A2. Paste the token.", "", HEAD[self.lang], NONE[self.lang])
+        self.assertEqual(self.stop(text), "")
+
+    def test_a_numbered_section_with_an_open_question_passes(self):
+        self.ask(QA)
+        self.assertEqual(self.stop(self.reply(*self.decide()[1:], do=self.af("youdo", "Click Yes", "Paste it").stdout + "\n")), "")
 
     def test_youdo_comes_before_decide_in_the_printed_pair(self):
         self.ask(QA)

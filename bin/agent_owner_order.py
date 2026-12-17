@@ -1039,7 +1039,21 @@ def get_question(opts):
     return question
 
 
+ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*[Aa][0-9]+(?![0-9A-Za-z])")
+ACTION_WHY = ("the quote starts with A<n>: it answers an item of the you-need-to-do section, never a decide question "
+              "(decide items are numbered 1, 2 ...)")
+
+
+def action_answer(quote, question):
+    """youdo-prefix (owner 2026-12-17): "A1 done" / "A1 ok" is the answer to action A1. A short answer that names a
+    question is never read as a yes to it (never decide item 1)."""
+    return question is not None and bool(ACTION_ANSWER.match(quote)) \
+        and width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS)
+
+
 def run_common(repo, quote, question=None):
+    if action_answer(quote, question):
+        return None, ACTION_WHY
     hours = conf_number("owner_order_hours", DEFAULT_HOURS)
     min_chars = conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS)
     w = width(quote)
@@ -1286,6 +1300,9 @@ def verify_leader(opts):
     quote = get_quote(opts)
     question = auto_question(get_question(opts), quote)
     pre = "OWNER ORDER not verified: "
+    if action_answer(quote, question):
+        print(pre + ACTION_WHY)
+        return 1
     given = shown(os.path.expanduser(path))
     folder = leader_folder()
     if not folder:
