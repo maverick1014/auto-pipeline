@@ -963,12 +963,17 @@ def retention_note():
         return ""
 
 
+def retention_tail():
+    note = retention_note()
+    return "; " + note if note else ""
+
+
 def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND):
     longer = [o for o in others if o[0] == "longer"]
     others = [o for o in others if o[0] != "longer"]
     if not folders:
         homes = ", ".join(shown(h) for h in config_homes())
-        return "no transcript for %s on this machine (looked in: %s); %s" % (repo, homes, retention_note())
+        return "no transcript for %s on this machine (looked in: %s)%s" % (repo, homes, retention_tail())
     if unasked:
         near = unasked[-1][7] if len(unasked[-1]) > 7 else None
         if near:
@@ -990,7 +995,7 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
         newest = max(others, key=lambda o: (o[1], o[2]))
         return "only in %s %s line (%s %s)" % (article(kinds), ", ".join(kinds),
                                               shown(newest[3]), minute_of(newest[1]))
-    return not_found + "; " + retention_note() if not_found == NOT_FOUND else not_found
+    return not_found + retention_tail() if not_found == NOT_FOUND else not_found
 
 
 # ------------------------------------------------------------------ args

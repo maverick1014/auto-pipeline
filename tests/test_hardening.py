@@ -156,6 +156,29 @@ class TestGuardBashWrites(ProtectedCase):
         self.assertAllowed(self.bash("./bin/agent-cloud-pack.sh"))
 
 
+class TestGuardOwnerRecords(ProtectedCase):
+    """transcript-retention: the gate trusts the stored owner-word records in place of the chat, so an agent never
+    writes them by hand; the plugin's own scripts (not the guard's tools) still do."""
+
+    def record(self, name="agent_owner_claims.json"):
+        return os.path.join(self.repo.dir, ".git", name)
+
+    def test_a_hand_write_is_refused_by_every_tool(self):
+        for name in ("agent_owner_claims.json", "agent_owner_words.json", "agent_task_blocks.json"):
+            self.assertBlocked(self.tool("Write", {"file_path": self.record(name), "content": "{}"}))
+            self.assertBlocked(self.tool("Edit", {"file_path": self.record(name), "old_string": "a", "new_string": "b"}))
+            self.assertBlocked(self.bash("echo '{}' > %s" % self.record(name)))
+            self.assertBlocked(self.bash("cp /tmp/x %s" % self.record(name)))
+
+    def test_a_read_is_allowed(self):
+        self.assertAllowed(self.bash("cat %s" % self.record()))
+
+    def test_the_script_path_still_works(self):
+        r = self.repo.run("agent-file.sh", "todo", "add", "q", "small", "x", "10")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertAllowed(self.bash("agent-file.sh todo add q2 small x 10"))
+
+
 class TestGuardHookMatcher(unittest.TestCase):
 
     def test_the_pre_tool_use_guard_sees_write_edit_and_notebook_edit(self):
