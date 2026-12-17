@@ -395,7 +395,7 @@ class TestStatusLinePath(UserSettingsCase):
         self.assertNotIn("0.38.0", json.dumps(sl))
         self.assertTrue(os.access(self.launcher(), os.X_OK))
         self.assertEqual(len(self.backups()), 1)
-        self.assertIn("statusLine", out)
+        self.assertIn(LAUNCHER, out)   # the printed diff shows the new command
 
     def test_a_stale_pinned_path_is_repaired_on_upgrade(self):
         self.write({"statusLine": {"type": "command", "command": self.stale()}})
