@@ -46,10 +46,10 @@ if ! mkdir "$CLAIM" 2>/dev/null; then
   # stale: take it over by an atomic rename; the one whose rename works owns the old folder, a slower taker finds nothing to move and refuses
   OLD="$CLAIM.stale.$$"
   mv "$CLAIM" "$OLD" 2>/dev/null || refuse "already opening: another call took the stale claim"
-  rm -f "$OLD/stamp" "$OLD/handle"; rmdir "$OLD" 2>/dev/null
+  rm -f "${OLD:?}/stamp" "${OLD:?}/handle"; rmdir "${OLD:?}" 2>/dev/null
   mkdir "$CLAIM" 2>/dev/null || refuse "already opening: another call took the claim"
 fi
-unclaim() { rm -f "$CLAIM/stamp" "$CLAIM/handle"; rmdir "$CLAIM" 2>/dev/null; }
+unclaim() { rm -f "${CLAIM:?}/stamp" "${CLAIM:?}/handle"; rmdir "${CLAIM:?}" 2>/dev/null; }
 # re-check the lock now that the claim is ours: a start may have taken the seat between the first check and the mkdir
 if [ -f "$LOCK" ]; then
   read -r lpid _ < "$LOCK" 2>/dev/null || lpid=""
