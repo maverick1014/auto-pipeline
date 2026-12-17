@@ -1437,21 +1437,12 @@ _SEAM = r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)"
 # (grep NAME=, [ "$NAME" = 1 ], environ.get("NAME", ""), a commit message). The block message tells the agent how to
 # phrase a read: the name with no = or , right after it. Reads like ${NAME:-}, env | grep NAME, printenv pass.
 RE_FAKE_BASE = re.compile(r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,]", re.I)
-# NEW is a tuple of small independent regexes, each linear: a value part excludes every start character, the flag
-# choice is unambiguous (-u/-C/-S/-P always take the next word, any other -x does not), every chain is capped, the
-# update( window is capped.
-_VAL = r"[^\s;&|(`{!]*"
-_OPT = r"(?:-[uCSP]\s+" + _VAL[:-1] + r"+\s+|-(?![uCSP]\s)" + _VAL + r"\s+)"
-_ENVSET = r"[A-Za-z_]\w*=" + _VAL + r"\s+"
+# NEW is a tuple of small independent regexes for the forms BASE misses (a shell NAME=v is always BASE's: every match
+# of the old command-position and env parts ended in NAME=, which BASE matches on the plain text). Each is linear: no
+# chain, the update( window is capped.
 RE_FAKE_SEAM = tuple(re.compile(x, re.I) for x in (
-    # shell: NAME=v in command position, behind earlier X=v words and export/env/... prefixes
-    r"(?:^|[;&|(`{!\n]|(?<![^\s;&|(`{!])(?:then|do|else|if|elif|while|until)\b)\s*"
-    r"(?:(?:[^\s;&|(`{!]*/)?(?:export|env|declare|typeset|readonly|local|command|sudo|nohup|time|exec|eval|(?:ba|z|da)?sh)\s+"
-    + _OPT + r"{0,4}|" + _ENVSET + r"){0,8}" + _SEAM + r"\+?=(?!=)",
-    # env behind any wrapper (timeout 60 env, nice -n 5 env, xargs env, caffeinate env)
-    r"(?:^|[/\s])env\s+(?:" + _OPT + r"|" + _ENVSET + r"){0,8}" + _SEAM + r"\+?=(?!=)",
     r"\b\w+\s*\[\s*" + _SEAM + r"\s*\]\s*\+?=(?!=)",
-    r"\b(?:setdefault|putenv)\s*\(\s*" + _SEAM,
+    r"\b(?:setdefault|putenv|setenv)\s*\(\s*" + _SEAM,
     r"\bupdate\s*\([^)]{0,200}?\b" + _SEAM,
     r"(?<!\$)[{,]\s*" + _SEAM + r"\s*:",
     r"[(,]\s*" + _SEAM + r"\s*=(?!=)"))
