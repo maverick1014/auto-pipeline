@@ -657,6 +657,18 @@ class TestDecideViaCeoHook(ViaCeoMixin, HookCase):
         self.ask(QB)
         self.assertBlocked(self.stop(self.reply("1. %s" % QB, "2. %s?" % QA.upper())), "already answered: yes merge")
 
+    def test_a_claude_md_edit_item_goes_to_the_ceo_as_ceo_edit(self):
+        self.ask("Add a rule to CLAUDE.md about merges")
+        self.register_ceo()
+        self.as_repo()
+        text = self.reply("1. Add a rule to CLAUDE.md about merges")
+        self.assertBlocked(self.stop(text), "send it to the CEO as CEO-EDIT")
+
+    def test_a_settings_edit_item_with_no_ceo_is_unchanged(self):
+        self.ask("Allow Bash in settings.json")
+        self.as_repo()
+        self.assertEqual(self.stop(self.reply("1. Allow Bash in settings.json")), "")
+
 
 class TestDecideViaCeoHookZh(TestDecideViaCeoHook):
     lang = "zh"

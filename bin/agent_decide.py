@@ -377,6 +377,9 @@ SEND_REASON = ("send it to the CEO: agent-file.sh ask, then SendMessage the ASK 
                "the repo window shows (asked via CEO: Qn)")
 
 
+CEO_EDIT = re.compile(r"CLAUDE\.md|settings(?:\.local)?\.json", re.I)
+
+
 def ceo_route(all_rows, reply, via_sid):
     """With a live CEO (via_sid = its session) every numbered item of the decide section must be a question sent to it
     (a store row with that number, open, "via <session>"); an item whose text equals an answered question is flagged
@@ -392,7 +395,10 @@ def ceo_route(all_rows, reply, via_sid):
         if not m:
             continue
         hit = [r for r in answered if norm(r["q"]) in norm(line[m.end():])]
-        if hit:
+        if CEO_EDIT.search(line):      # an edit Claude Code forbids on a peer's word: the CEO makes it, never the owner's window
+            out.append("item %s asks to edit CLAUDE.md or settings: send it to the CEO as CEO-EDIT: <file> <exact change>, "
+                       "not asked in the window" % m.group(1))
+        elif hit:
             out.append("item %s is already answered: %s" % (m.group(1), hit[-1]["ans"]))
         elif int(m.group(1)) not in sent:
             out.append("item %s was not sent to the CEO: %s" % (m.group(1), SEND_REASON))
