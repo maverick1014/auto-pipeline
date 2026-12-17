@@ -27,7 +27,7 @@ TABLE_HEAD = "id | what | where | why | how removed"
 KEPT_HEAD = "what | why kept"
 FOOTER = ("To remove: agent-cleanup.sh --files --yes <ids>|all|none. "
           "Nothing is removed without --yes.")
-WHY_DOC = "doc not allowed by the docs rule"
+WHY_DOC = "plugin scratch doc (agent_ name)"
 
 
 def git(path, *args, **kw):
@@ -211,7 +211,7 @@ class FilesCase(ScriptCase):
 class TestCommand(FilesCase):
 
     def test_a1_dry_run_prints_the_table_and_changes_nothing(self):
-        self.write("notes.md")
+        self.write("agent_notes.md")
         self.commit_all()
         before, head = self.snapshot(), self.head()
         out = self.dry()
@@ -220,7 +220,7 @@ class TestCommand(FilesCase):
         self.assertIn(TABLE_HEAD, lines)
         self.assertEqual(lines[-1], FOOTER)
         rows = self.rows(out)
-        self.assertEqual(rows["D1"], ["notes.md", "repo, tracked", WHY_DOC,
+        self.assertEqual(rows["D1"], ["agent_notes.md", "repo, tracked", WHY_DOC,
                                       "git rm, one commit"])
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.head(), head)
@@ -233,29 +233,29 @@ class TestCommand(FilesCase):
                                            "nothing to clean"])
 
     def test_a2_yes_removes_exactly_the_picked_rows(self):
-        self.write("a.md")
-        self.write("b.md")
-        self.write("c.md")
+        self.write("agent_a.md")
+        self.write("agent_b.md")
+        self.write("agent_c.md")
         self.commit_all()
         out = self.dry()
-        a, c = self.id_of(out, "a.md"), self.id_of(out, "c.md")
+        a, c = self.id_of(out, "agent_a.md"), self.id_of(out, "agent_c.md")
         res = self.yes("%s,%s" % (a, c))
         self.assertOk(res)
-        self.assertFalse(os.path.exists(self.p("a.md")))
-        self.assertTrue(os.path.exists(self.p("b.md")))
-        self.assertFalse(os.path.exists(self.p("c.md")))
+        self.assertFalse(os.path.exists(self.p("agent_a.md")))
+        self.assertTrue(os.path.exists(self.p("agent_b.md")))
+        self.assertFalse(os.path.exists(self.p("agent_c.md")))
 
     def test_a3_yes_all_removes_every_row_of_the_saved_table(self):
-        self.write("a.md")
-        self.write("b.md")
+        self.write("agent_a.md")
+        self.write("agent_b.md")
         self.commit_all()
         self.dry()
         self.assertOk(self.yes("all"))
-        self.assertFalse(os.path.exists(self.p("a.md")))
-        self.assertFalse(os.path.exists(self.p("b.md")))
+        self.assertFalse(os.path.exists(self.p("agent_a.md")))
+        self.assertFalse(os.path.exists(self.p("agent_b.md")))
 
     def test_a4_yes_none_changes_nothing(self):
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         self.dry()
         before, head = self.snapshot(), self.head()
@@ -265,7 +265,7 @@ class TestCommand(FilesCase):
         self.assertEqual(self.head(), head)
 
     def test_a5_bad_calls_are_usage_errors_and_change_nothing(self):
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         self.dry()
         before, head = self.snapshot(), self.head()
@@ -280,7 +280,7 @@ class TestCommand(FilesCase):
                 self.assertEqual(self.head(), head)
 
     def test_a6_main_manager_only(self):
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         before, head = self.snapshot(), self.head()
         for args in (["--files"], ["--files", "--yes", "all"]):
@@ -295,7 +295,7 @@ class TestCommand(FilesCase):
                 self.assertEqual(self.head(), head)
 
     def test_a7_the_automatic_sweep_never_touches_files_or_lines(self):
-        self.write("notes.md")
+        self.write("agent_notes.md")
         self.write("mock/old-mock.html")
         self.commit_all()
         self.write("agent_state.trim-2026-10-01.txt", "old\n")
@@ -330,12 +330,24 @@ class TestCommand(FilesCase):
 
 
 class TestDocs(FilesCase):
+    """Owner order 2026-12-17 (v4-plus data-loss report): class D offers only docs the plugin wrote (agent_ / agent-
+    names). Any other doc is the repo's own: never a row, one count line "<N> repo docs not written by the plugin"."""
 
-    LISTED_TRACKED = ["CHANGELOG.md", "CONTRIBUTING.md", "NOTES.MD",
-                      "design-old.md", "docs/api/auth.md", "docs/setup.md",
-                      "guide.rst", "manual.adoc", "packages/web/README.md",
-                      "plan.markdown", "spec.pdf", "src/notes.md",
-                      "mock/notes.md"]
+    def test_b0_a_repo_doc_is_never_a_row_only_a_count(self):
+        """Owner order 2026-12-17: notes.md, DEVELOPER_GUIDE.md and docs/x.md are never rows; a count line says 3 kept."""
+        for rel in ("notes.md", "DEVELOPER_GUIDE.md", "docs/x.md", "agent_notes.md"):
+            self.write(rel)
+        self.commit_all()
+        out = self.dry()
+        self.assertEqual(sorted(self.by_what(out)), ["agent_notes.md"])
+        self.assertEqual(self.kept(out)["3 repo docs not written by the plugin"], "kept (in doubt, keep)")
+        self.assertIn("kept_docs=", out)
+
+    LISTED_TRACKED = ["agent_CHANGELOG.md", "agent_CONTRIBUTING.md", "agent_NOTES.MD",
+                      "agent_design-old.md", "docs/api/agent_auth.md", "docs/agent_setup.md",
+                      "agent_guide.rst", "agent_manual.adoc", "packages/web/agent_README.md",
+                      "agent_plan.markdown", "agent_spec.pdf", "src/agent_notes.md",
+                      "mock/agent_notes.md"]
     NEVER = ["README.md", "PRINCIPLES.md", "CLAUDE.md", "AGENTS.md",
              "requirements/pos.md", "tests/README.md", "test/how.md",
              "app/tests/fixture.md", "skills/s/SKILL.md", "skills/city/setup.md",
@@ -353,23 +365,23 @@ class TestDocs(FilesCase):
             self.write(rel)
         self.write(".gitignore", "node_modules/\nbuild/\n.secrets/\n")
         self.write("node_modules/x/README.md")
-        self.write("build/out.md")
-        self.write(".secrets/keys.md")
+        self.write("build/agent_out.md")
+        self.write(".secrets/agent_keys.md")
         self.commit_all()
-        self.write("TODO.md", "draft\n")          # untracked, not ignored
-        self.write("meeting-2026.pdf", "pdf\n")   # untracked
+        self.write("agent_TODO.md", "draft\n")          # untracked, not ignored
+        self.write("agent_meeting-2026.pdf", "pdf\n")   # untracked
         # a nested repo inside the project: never entered
         nested = self.p("vendor/lib")
         os.makedirs(nested)
         git(nested, "init", "-q")
         self.write("vendor/lib/README.md")
-        self.write("vendor/lib/notes.md")
+        self.write("vendor/lib/agent_notes.md")
 
     def test_b1_exactly_the_docs_outside_the_rule_are_listed(self):
         self.plant()
         out = self.dry()
         found = self.by_what(out)
-        listed = set(self.LISTED_TRACKED) | {"TODO.md", "meeting-2026.pdf"}
+        listed = set(self.LISTED_TRACKED) | {"agent_TODO.md", "agent_meeting-2026.pdf"}
         self.assertEqual(set(w for w in found if found[w][0].startswith("D")),
                          listed)
         for rel in self.LISTED_TRACKED:
@@ -377,24 +389,24 @@ class TestDocs(FilesCase):
                 _id, v = found[rel]
                 self.assertEqual(v[1:], ["repo, tracked", WHY_DOC,
                                          "git rm, one commit"])
-        for rel in ("TODO.md", "meeting-2026.pdf"):
+        for rel in ("agent_TODO.md", "agent_meeting-2026.pdf"):
             with self.subTest(rel=rel):
                 self.assertEqual(found[rel][1][1:], ["repo, untracked", WHY_DOC, "rm"])
-        for rel in self.NEVER + ["node_modules/x/README.md", "build/out.md",
-                                 ".secrets/keys.md", "vendor/lib/README.md",
-                                 "vendor/lib/notes.md", "agent_completed.txt",
+        for rel in self.NEVER + ["node_modules/x/README.md", "build/agent_out.md",
+                                 ".secrets/agent_keys.md", "vendor/lib/README.md",
+                                 "vendor/lib/agent_notes.md", "agent_completed.txt",
                                  "agent_ideas.txt", "agent_todo.txt",
                                  "agent_worktree.txt", "agent.conf"]:
             with self.subTest(never=rel):
                 self.assertNotIn(rel, found)
 
     def test_b1_ids_follow_the_path_order(self):
-        for rel in ("b.md", "a.md", "c/z.md"):
+        for rel in ("agent_b.md", "agent_a.md", "c/agent_z.md"):
             self.write(rel)
         self.commit_all()
         rows = self.rows(self.dry())
         self.assertEqual([rows[i][0] for i in ("D1", "D2", "D3")],
-                         ["a.md", "b.md", "c/z.md"])
+                         ["agent_a.md", "agent_b.md", "c/agent_z.md"])
 
     def test_no_note_when_no_doc_is_listed(self):
         self.write("mock/old-mock.html")
@@ -404,29 +416,29 @@ class TestDocs(FilesCase):
 
     def test_no_docs_keep_note_ever(self):
         # settings-configure: docs_keep is a fixed constant (empty); no note asks to set it
-        self.write("notes.md")
+        self.write("agent_notes.md")
         self.commit_all()
         self.assertFalse(any("docs_keep" in l for l in self.lines(self.dry())))
 
     def test_n5_a_doc_in_use_is_kept_not_listed(self):
-        self.write("used.md")
-        self.write("bin/tool.sh", 'cat "used.md"\n')
-        self.write("said.md")
+        self.write("agent_used.md")
+        self.write("bin/tool.sh", 'cat "agent_used.md"\n')
+        self.write("agent_said.md")
         self.write("bin/other.sh", "# see said.md for why\n")
         self.commit_all()
         out = self.dry()
         found = self.by_what(out)
-        self.assertNotIn("used.md", found)
-        self.assertEqual(self.kept(out).get("used.md"), "in use: bin/tool.sh")
-        self.assertIn("said.md", found)   # a comment mention is not use
+        self.assertNotIn("agent_used.md", found)
+        self.assertEqual(self.kept(out).get("agent_used.md"), "in use: bin/tool.sh")
+        self.assertIn("agent_said.md", found)   # a comment mention is not use
 
     def test_n6_a_tracked_doc_with_uncommitted_changes_is_kept(self):
-        self.write("design-old.md")
+        self.write("agent_design-old.md")
         self.commit_all()
-        self.write("design-old.md", "edited\n")
+        self.write("agent_design-old.md", "edited\n")
         out = self.dry()
-        self.assertNotIn("design-old.md", self.by_what(out))
-        self.assertEqual(self.kept(out).get("design-old.md"), "uncommitted changes")
+        self.assertNotIn("agent_design-old.md", self.by_what(out))
+        self.assertEqual(self.kept(out).get("agent_design-old.md"), "uncommitted changes")
 
 
 # ---------------------------------------------------------------- B2, B3
@@ -711,7 +723,7 @@ class TestLines(FilesCase):
         self.assertEqual(self.read("agent_worktree.txt").strip(), "")
 
     def test_order_of_kinds_in_the_table(self):
-        self.write("notes.md")
+        self.write("agent_notes.md")
         self.write("mock/old-mock.html")
         self.commit_all()
         self.write("agent_state.trim-2026-10-01.txt", "old\n")
@@ -732,7 +744,7 @@ class TestLines(FilesCase):
 class TestRemove(FilesCase):
 
     def test_c1_no_saved_table_is_refused(self):
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         before, head = self.snapshot(), self.head()
         res = self.yes("D1")
@@ -742,7 +754,7 @@ class TestRemove(FilesCase):
         self.assertEqual(self.head(), head)
 
     def test_c2_an_unknown_id_refuses_all(self):
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         self.dry()
         before, head = self.snapshot(), self.head()
@@ -753,11 +765,11 @@ class TestRemove(FilesCase):
         self.assertEqual(self.head(), head)
 
     def test_c2_a_row_that_changed_since_the_table_refuses_all(self):
-        self.write("a.md")
-        self.write("b.md")
+        self.write("agent_a.md")
+        self.write("agent_b.md")
         self.commit_all()
         self.dry()
-        os.remove(os.path.join(self.repo.dir, "a.md"))   # D1 is no row any more
+        os.remove(os.path.join(self.repo.dir, "agent_a.md"))   # D1 is no row any more
         self.commit_all()
         before, head = self.snapshot(), self.head()
         res = self.yes("D1,D2")
@@ -778,14 +790,14 @@ class TestRemove(FilesCase):
 
     def test_e14_a_forged_saved_table_cannot_name_agent_completed(self):
         self.set_file("agent_completed.txt", ["2026-10-01 | done | x | est 30m actual 40m"])
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         self.dry()
         last = os.path.join(self.gitdir, "agent-cleanup-files.last")
         with open(last) as fh:
             text = fh.read()
         with open(last, "w") as fh:
-            fh.write(text.replace("a.md", "agent_completed.txt"))
+            fh.write(text.replace("agent_a.md", "agent_completed.txt"))
         before, head = self.snapshot(), self.head()
         res = self.yes("D1")
         self.assertEqual(res.returncode, 1)
@@ -794,17 +806,17 @@ class TestRemove(FilesCase):
         self.assertEqual(self.head(), head)
 
     def test_c3_ids_any_case_spaces_and_repeats(self):
-        self.write("a.md")
+        self.write("agent_a.md")
         self.write("mock/old-mock.html")
         self.commit_all()
         self.dry()
         out = self.assertOk(self.yes("d1, m1 M1"))
-        self.assertFalse(os.path.exists(self.p("a.md")))
+        self.assertFalse(os.path.exists(self.p("agent_a.md")))
         self.assertFalse(os.path.exists(self.p("mock/old-mock.html")))
         self.assertEqual(self.lines(out)[-1], "clean-up: removed 2 of 2 picked")
 
     def test_c4_a_merge_in_progress_refuses(self):
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         self.dry()
         with open(os.path.join(self.gitdir, "MERGE_HEAD"), "w") as fh:
@@ -817,11 +829,11 @@ class TestRemove(FilesCase):
         self.assertEqual(self.head(), head)
 
     def test_c6_c8_one_commit_for_tracked_files_only_those_paths(self):
-        self.write("a.md")
-        self.write("docs/b.md")
+        self.write("agent_a.md")
+        self.write("docs/agent_b.md")
         self.write("mock/old-mock.html")
         self.commit_all()
-        self.write("TODO.md", "draft\n")             # untracked doc
+        self.write("agent_TODO.md", "draft\n")             # untracked doc
         self.write("staged.py", "print(1)\n")
         git(self.repo.dir, "add", "staged.py")       # someone's staged work
         out = self.dry()
@@ -831,18 +843,18 @@ class TestRemove(FilesCase):
         self.assertEqual(git(self.repo.dir, "log", "-1", "--format=%s"),
                          "clean-up: 3 files")
         changed = git(self.repo.dir, "show", "--name-status", "--format=", "HEAD").splitlines()
-        self.assertEqual(sorted(changed), ["D\ta.md", "D\tdocs/b.md",
+        self.assertEqual(sorted(changed), ["D\tagent_a.md", "D\tdocs/agent_b.md",
                                            "D\tmock/old-mock.html"])
         self.assertIn("A  staged.py", self.status())
-        self.assertFalse(os.path.exists(self.p("TODO.md")))
+        self.assertFalse(os.path.exists(self.p("agent_TODO.md")))
         sha7 = git(self.repo.dir, "rev-parse", "--short=7", "HEAD")
         lines = self.lines(out)
         self.assertIn("commit %s clean-up: 3 files (not pushed)" % sha7, lines)
-        self.assertIn("removed: D1 TODO.md", lines)
+        self.assertIn("removed: D1 agent_TODO.md", lines)
         self.assertEqual(lines[-1], "clean-up: removed 4 of 4 picked")
 
     def test_c7_never_pushes(self):
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         origin_head = git(self.origin, "rev-parse", "main")
         self.dry()
@@ -850,7 +862,7 @@ class TestRemove(FilesCase):
         self.assertEqual(git(self.origin, "rev-parse", "main"), origin_head)
 
     def test_untracked_only_makes_no_commit(self):
-        self.write("TODO.md")
+        self.write("agent_TODO.md")
         self.dry()
         head = self.head()
         out = self.assertOk(self.yes("D1"))
@@ -861,10 +873,10 @@ class TestRemove(FilesCase):
         target = os.path.join(self.repo.base, "outside.md")
         with open(target, "w") as fh:
             fh.write("keep me\n")
-        os.symlink(target, self.p("link.md"))
+        os.symlink(target, self.p("agent_link.md"))
         out = self.dry()
-        self.assertOk(self.yes(self.id_of(out, "link.md")))
-        self.assertFalse(os.path.lexists(self.p("link.md")))
+        self.assertOk(self.yes(self.id_of(out, "agent_link.md")))
+        self.assertFalse(os.path.lexists(self.p("agent_link.md")))
         self.assertTrue(os.path.isfile(target))
 
     def test_c5_c8_backup_of_every_removed_line(self):
@@ -887,14 +899,14 @@ class TestRemove(FilesCase):
 
     def test_c9_a_failing_step_stops_and_says_what_went(self):
         self.set_file("agent_ideas.txt", IDEAS[:2] + [IDEAS[1]])
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         self.dry()
         open(os.path.join(self.gitdir, "index.lock"), "w").close()
         res = self.yes("all")
         self.assertEqual(res.returncode, 1)
         self.assertIn("FAILED at D1", res.stdout + res.stderr)
-        self.assertTrue(os.path.exists(self.p("a.md")))
+        self.assertTrue(os.path.exists(self.p("agent_a.md")))
         self.assertEqual(self.read("agent_ideas.txt").splitlines(), IDEAS[:2])
 
     def test_n1_agent_completed_is_never_a_row_and_only_grows(self):
@@ -928,12 +940,12 @@ class TestEdges(FilesCase):
         self.commit_all("old", push=False)
         git(r.dir, "checkout", "-q", "main")
         git(r.dir, "merge", "-q", "--no-ff", "-m", "Merge old", "feat/old")
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all(push=False)
         self.set_file("agent_todo.txt", [
             "old | big | x | est 30m | opened 2026-11-20 08:00 | by main"])
         found = self.by_what(self.dry())
-        self.assertIn("a.md", found)
+        self.assertIn("agent_a.md", found)
         self.assertNotIn("todo old", found)
 
     def test_e10_orca_not_answering_lists_no_worktree_lines(self):
@@ -941,12 +953,12 @@ class TestEdges(FilesCase):
         self.repo.stub_orca_down()
         gone = os.path.join(self.repo.base, "gone")
         self.set_file("agent_worktree.txt", ["%s | gone | idle | since 2026-11-20 10:00" % gone])
-        self.write("a.md")
+        self.write("agent_a.md")
         self.commit_all()
         out = self.dry()
         found = self.by_what(out)
         self.assertNotIn("worktree line " + gone, found)
-        self.assertIn("a.md", found)
+        self.assertIn("agent_a.md", found)
         self.assertIn("note: orca not answering: worktree lines not checked",
                       self.lines(out))
 
@@ -958,14 +970,14 @@ class TestEdges(FilesCase):
 class TestBounce1(FilesCase):
 
     def test_r1_a_name_with_pathspec_magic_removes_only_itself(self):
-        self.write(":x.md")
-        self.write("x.md")
+        self.write("agent_:x.md")
+        self.write("agent_x.md")
         self.commit_all()
         out = self.dry()
-        self.assertOk(self.yes(self.id_of(out, ":x.md")))
-        self.assertFalse(os.path.exists(self.p(":x.md")))
-        self.assertTrue(os.path.exists(self.p("x.md")))
-        self.assertEqual(git(self.repo.dir, "ls-files", "x.md"), "x.md")
+        self.assertOk(self.yes(self.id_of(out, "agent_:x.md")))
+        self.assertFalse(os.path.exists(self.p("agent_:x.md")))
+        self.assertTrue(os.path.exists(self.p("agent_x.md")))
+        self.assertEqual(git(self.repo.dir, "ls-files", "agent_x.md"), "agent_x.md")
 
     def test_r2_line_numbers_count_newlines_only(self):
         ideas = ["progress 10%\r100% done | 2026-11-01 10:00 | by main",
@@ -989,8 +1001,8 @@ class TestBounce1(FilesCase):
         self.assertEqual([i for i in self.rows(self.dry()) if i.startswith("I")], [])
 
     def test_r4_a_failing_commit_puts_the_files_back(self):
-        self.write("a.md")
-        self.write("b.md")
+        self.write("agent_a.md")
+        self.write("agent_b.md")
         self.commit_all()
         hook = os.path.join(self.gitdir, "hooks", "pre-commit")
         os.makedirs(os.path.dirname(hook), exist_ok=True)
@@ -1002,8 +1014,8 @@ class TestBounce1(FilesCase):
         res = self.yes("all")
         self.assertEqual(res.returncode, 1)
         self.assertIn("FAILED at D1", res.stdout + res.stderr)
-        self.assertTrue(os.path.exists(self.p("a.md")))
-        self.assertTrue(os.path.exists(self.p("b.md")))
+        self.assertTrue(os.path.exists(self.p("agent_a.md")))
+        self.assertTrue(os.path.exists(self.p("agent_b.md")))
         self.assertEqual(self.head(), head)
         self.assertEqual(self.status(), "")
 
@@ -1047,13 +1059,13 @@ class TestBounce1(FilesCase):
 
     def test_r7_in_use_with_many_candidates(self):
         for n in range(30):
-            self.write("old/n%02d.md" % n)
-        self.write("bin/tool.sh", 'cat "old/n07.md"\ncat "n21.md"\n')
+            self.write("old/agent_n%02d.md" % n)
+        self.write("bin/tool.sh", 'cat "old/agent_n07.md"\ncat "agent_n21.md"\n')
         self.commit_all()
         out = self.dry()
         kept = self.kept(out)
-        self.assertEqual(kept.get("old/n07.md"), "in use: bin/tool.sh")
-        self.assertEqual(kept.get("old/n21.md"), "in use: bin/tool.sh")
+        self.assertEqual(kept.get("old/agent_n07.md"), "in use: bin/tool.sh")
+        self.assertEqual(kept.get("old/agent_n21.md"), "in use: bin/tool.sh")
         self.assertEqual(len([i for i in self.rows(out) if i.startswith("D")]), 28)
 
     def test_r8_removing_the_last_todo_line_runs_no_sweep(self):

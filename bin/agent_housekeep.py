@@ -80,6 +80,9 @@ def whole_word(name, text):
                      + r"(?![A-Za-z0-9_-])", text, re.I) is not None
 
 
+SHOULD_FIX = re.compile(r"should[- ]?fix", re.I)
+
+
 def idea_text(line):
     line = line[:-1] if line.endswith("\r") else line
     line = KEPT.sub("", line)
@@ -439,12 +442,14 @@ class Housekeep(object):
                                     % (self.verb, n, m, text[:80]))
         current = read_lines(path) if self.apply else lines
         done = []
+        done_what = []
         for line in read_lines(self.path("agent_completed.txt")):
             parts = [p.strip() for p in line.split(" | ")]
             if len(parts) < 2 or not re.fullmatch(r"\d{4}-\d\d-\d\d", parts[0]):
                 continue
             dropped = any(p.startswith("dropped:") for p in parts[2:])
             done.append((parts[0], parts[1], dropped))
+            done_what.append((parts[0], parts[1], parts[2] if len(parts) > 2 else ""))
         for n, line in enumerate(current, 1):
             text = idea_text(line)
             if not text:
@@ -453,6 +458,14 @@ class Housekeep(object):
                 continue
             reasons = []
             day = idea_day(line)
+            if SHOULD_FIX.search(text):
+                # an open should-fix is never rubbish (a done task it names does not fix it)
+                # unless a later finished line of that task says "fix"
+                fixed = any(date > day and task and whole_word(task, text) and re.search(r"\bfix", what, re.I)
+                            for date, task, what in done_what) if day else False
+                if not fixed:
+                    self.notes.append("open should-fix: idea %d: %s" % (n, text[:80]))
+                    continue
             if day:
                 body = cut_note(text)
                 for date, task, dropped in done:

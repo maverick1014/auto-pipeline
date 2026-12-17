@@ -595,14 +595,14 @@ def not_db_too_broad(item):
 
 REPO_V1_SINGLE = ("version", "production_branch", "prerelease_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "ceo_repos")
-REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders",
+                  "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "ceo_repos")
+REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "rule_docs", "ui_standard", "doc_folders", "kept_docs",
                  "registry_files", "not_db_paths")
 
 
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
-    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), protect_branches (branch globs the clean-up never deletes, on top of its built-in list), deploy_branch (the one branch a host deploys from; clean-up never deletes it), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch)
+    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), kept_docs (the same, the doc set the repo rules require; shown as kept (repo rule)), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), protect_branches (branch globs the clean-up never deletes, on top of its built-in list), deploy_branch (the one branch a host deploys from; clean-up never deletes it), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch)
     (the last value of a repeated key wins). "groups": [(module, command)] from group.<module>=, in file
     order. Old level3_paths and level4_paths are read as core paths (joined into core_paths). A bad glob
     list is left out with one warning. Never raises."""
@@ -632,7 +632,7 @@ def repo_conf(project_root):
         if key in ("prerelease_branch", "production_branch", "deploy_branch") and not valid_branch_name(values[key]):
             notes.append("SETTINGS: %s=%s in %s is not a valid branch name, left out" % (key, values[key], REPO_FILE))
             continue
-        if key in ("core_paths", "api_paths", "ui_paths", "rule_docs", "doc_folders", "registry_files", "not_db_paths", "protect_branches") or key in REPO_KEYS:   # one bad item never drops the others
+        if key in ("core_paths", "api_paths", "ui_paths", "rule_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches") or key in REPO_KEYS:   # one bad item never drops the others
             good, bad = _split_globs(values[key])
             if key == "not_db_paths":   # too broad a glob would hide every migration
                 bad += [(i, "too broad, name a folder like src/migration/**") for i in good if not_db_too_broad(i)]

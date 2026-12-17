@@ -12,7 +12,7 @@ Words to the human: the Language setting. Ids and commands stay as printed.
 
 1. Run `${CLAUDE_PLUGIN_ROOT}/bin/agent-cleanup.sh --files`.
 2. Show the output as printed: the summary per top folder first, then every row, the kept rows and the notes. Never cut a row. A group over 50 rows is only summarised: print it with `${CLAUDE_PLUGIN_ROOT}/bin/agent-cleanup.sh --files --group <folder>` and show that.
-3. `nothing to clean` → say so, stop.
+3. `nothing to clean` → say so, stop. Docs the repo requires (`kept_docs`, or named in its CLAUDE.md) show as `kept (repo rule)`, never a row; show the printed `kept_docs=` line to add to `agent_repo.conf`.
 4. Then the decide section: remove which rows? all, some ids, or none. Say what each kind is (D doc, S state copy or monitor file, M mock, I idea line, T todo line, W worktree line), what goes with no copy (S untracked) and what is kept (files in git history, lines in a backup). End with your recommendation and why.
 
 ## Step 2: remove (only after the human's answer)
