@@ -46,6 +46,9 @@ class UpgradeCase(ScriptCase):
                        capture_output=True)
         os.makedirs(self.repo.plugin_path(".claude-plugin"), exist_ok=True)
         self.set_plugin_version(NEW)
+        # a repo that init set up before: every file there, then an old conf and no record
+        r = self.repo.run("agent-init.sh", "--no-measure", "--no-branch", self.repo.dir, cwd=self.repo.dir)
+        self.assertOk(r)
         self.write_conf(OLD_CONF)
 
     def set_plugin_version(self, ver):
@@ -109,7 +112,7 @@ class TestRepoUpgrade(UpgradeCase):
         self.assertIn("guard_tests=", conf)                         # a missing key is added
         self.assertEqual(self.recorded(), NEW)
         changes = [l for l in out.splitlines() if "init on upgrade" in l]
-        self.assertTrue(any("agent_repo.conf: added guard_tests" in l for l in changes), out)
+        self.assertTrue(any("agent_repo.conf: added" in l and "guard_tests" in l for l in changes), out)
         self.assertTrue(any("backup" in l for l in changes), out)
 
     def test_a_backup_of_the_old_file_is_made(self):
@@ -154,7 +157,7 @@ class TestRepoUpgrade(UpgradeCase):
     def test_the_upgrade_entry_is_one_command(self):
         r = self.repo.run("agent-init.sh", "--upgrade", "--no-measure", "--no-branch", self.repo.dir, cwd=self.repo.dir)
         self.assertOk(r)
-        self.assertIn("agent_repo.conf: added guard_tests", r.stdout)
+        self.assertRegex(r.stdout, r"agent_repo.conf: added .*guard_tests")
         self.assertNotIn("kept:", r.stdout)                         # only changes are printed
         self.assertNotIn("permissions", r.stdout)                   # no paste blocks
         r2 = self.repo.run("agent-init.sh", "--upgrade", "--no-measure", "--no-branch", self.repo.dir, cwd=self.repo.dir)

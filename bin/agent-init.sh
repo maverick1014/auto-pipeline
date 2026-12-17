@@ -411,14 +411,17 @@ upgrade_run() {
     done
   fi
   out=$(repo_steps 2>&1) || rc=$?
+  local keys=""
   while IFS= read -r line; do
     case "$line" in
       ""|kept:*|"agent_repo.conf: kept") ;;
+      "agent_repo.conf: added "*) keys="${keys:+$keys, }${line#agent_repo.conf: added }"; changed=1;;   # the new conf keys on one line
       *) echo "auto-pipeline: init on upgrade: $line"; changed=1;;
     esac
   done <<EOF_STEPS
 $out
 EOF_STEPS
+  [ -z "$keys" ] || echo "auto-pipeline: init on upgrade: agent_repo.conf: added $keys"
   if [ -n "$bk" ]; then
     for f in agent_repo.conf .gitignore AGENTS.md; do
       if [ -f "$bk/$f" ] && ! cmp -s "$bk/$f" "$ROOT/$f"; then
