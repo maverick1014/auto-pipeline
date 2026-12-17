@@ -295,7 +295,8 @@ class TestInstall(InstallCase):
         cfg = os.path.join(self.repo.base, "cfg")
         self.assertOk(self.run_settings("on", env={"CLAUDE_CONFIG_DIR": cfg}))
         with open(os.path.join(cfg, "settings.json")) as fh:
-            self.assertEqual(json.load(fh), {"statusLine": self.ours})
+            self.assertEqual(json.load(fh), {"statusLine": dict(self.ours, command='"%s/auto-pipeline-statusline.sh"' % cfg)})
+        self.assertTrue(os.path.isfile(os.path.join(cfg, "auto-pipeline-statusline.sh")))
         self.assertFalse(os.path.exists(self.settings))
 
     def test_no_task_file_needed(self):
@@ -306,6 +307,9 @@ class TestInstall(InstallCase):
     def test_the_installed_command_runs(self):
         self.assertOk(self.run_settings("on"))
         command = self.load()["statusLine"]["command"]
+        # the launcher runs the newest plugin installed in the config dir cache: put a copy there
+        shutil.copytree(self.repo.plugin, os.path.join(self.home, ".claude", "plugins", "cache", "auto-pipeline",
+                                                       "auto-pipeline", "0.38.0"))
         self.assertOk(self.repo.run("agent-file.sh", "todo", "add", "alpha", "big", "the login form", "60",
                                     env={"AGENT_FAKE_NOW": "2026-11-02 14:00"}))
         self.assertOk(self.repo.run("agent-file.sh", "todo", "stage", "alpha", "verify",
