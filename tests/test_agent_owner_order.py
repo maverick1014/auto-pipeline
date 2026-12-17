@@ -2367,7 +2367,7 @@ class TestActionAnswerIsNoDecideAnswer(OwnerOrderCase):
         for msg, q in ((self.MSG, self.Q1), (self.MSG_ZH, "1. 重命名报表列？ A. 同意 B. 不做")):
             for prompt in ("A1 done", "A1 ok", "a1 done", "A1. done"):
                 r = self.run_it(msg, prompt, "--question", q)
-                self.assertReason(r, "action")
+                self.assertReason(r, "you-need-to-do")
                 r = self.run_it(msg, prompt)
                 self.assertEqual(r.returncode, 1, prompt)
 
