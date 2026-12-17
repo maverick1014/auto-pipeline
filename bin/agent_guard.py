@@ -1079,7 +1079,8 @@ def _tokens(text):
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 _ASSIGN_VERBS = {"assign", "unassign", "hook", "pretool", "_wait"}
 RE_REG_IMPORT = re.compile(r"\b(?:import|from)\s+agent_ceo_registry\b", re.I)
-VAR_WORDS = (".auto-pipeline", ".claude/auto-pipeline/bin", "agent_plugin_live_")
+VAR_WORDS = (".auto-pipeline", ".claude/auto-pipeline/bin", "agent_plugin_live_",
+             "agent_owner_", "agent_task_blocks")
 VAR_DIR_WORDS = ("/projects/", "/plugins/")        # count only next to the Claude config home
 VAR_HOME_WORDS = (".claude", "claude-profiles", "claude_config_dir")
 
