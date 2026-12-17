@@ -140,7 +140,7 @@ printf '%s\n' "$out"
 
 # the prompt mode remembers what it printed (atomic), so the same title is not printed again
 if [ -n "$PROMPT" ]; then
-  { printf '%s\n' "$name" > "$marker.tmp.$$" && mv "$marker.tmp.$$" "$marker"; } 2>/dev/null || rm -f "$marker.tmp.$$"
+  { printf '%s\n' "$name" > "$marker.tmp.$$" && mv "$marker.tmp.$$" "$marker"; } 2>/dev/null || rm -f "${marker:?}.tmp.$$"
 fi
 
 orca_rename "$name"

@@ -207,7 +207,7 @@ do_status() {
 do_stop() {
   found=$(read_on) || found=""
   if [ -z "$found" ]; then
-    rm -f "$ON_FILE" 2>/dev/null || true
+    rm -f "${ON_FILE:?}" 2>/dev/null || true
     echo "CITY: not running"
     return 0
   fi
@@ -218,7 +218,7 @@ do_stop() {
     sleep 0.1
     step=$((step + 1))
   done
-  rm -f "$ON_FILE" 2>/dev/null || true
+  rm -f "${ON_FILE:?}" 2>/dev/null || true
   echo "CITY: stopped"
   return 0
 }
@@ -292,7 +292,7 @@ do_remove_shim() {
       echo "SHIM: $dst is not ours, left alone" >&2
       return 1
     fi
-    rm -f "$dst"
+    rm -f "${dst:?}"
     echo "SHIM: removed $dst"
     return 0
   fi

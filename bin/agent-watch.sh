@@ -111,7 +111,7 @@ fi
 E=()
 [ -n "$ENVNAME" ] && E=(--environment "$ENVNAME")
 ERRF=$(mktemp "${TMPDIR:-/tmp}/agent-watch.XXXXXX")
-trap 'rm -f "$ERRF"' EXIT
+trap '[ -z "$ERRF" ] || rm -f "${ERRF:?}"' EXIT
 
 RE='^([[][^]]*[]] )?(DONE (PASS|FAIL)|DESIGN DONE|DESIGN CANCELLED|CLOSE CASE|QUESTION:|MOCK READY)'
 LASTERR=""

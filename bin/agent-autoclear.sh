@@ -34,7 +34,7 @@ SF="$STATE_DIR/agent_state.txt"
 mkdir -p "$PROJECT_GITDIR" 2>/dev/null || true
 echo "$$" > "$PIDF"
 STEP=1; CHILD=""
-trap '[ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null; rm -f "$PIDF" "$TMPO"' EXIT
+trap '[ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null; rm -f "${PIDF:?}"; [ -z "$TMPO" ] || rm -f "${TMPO:?}"' EXIT
 trap 'trap - TERM INT HUP; [ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null; add "AUTO CLEAR failed at step $STEP: stopped by a signal"; exit 143' TERM INT HUP
 
 # bg_out <file> <cmd...>: run in the background and wait, so a signal trap runs at once; rc = the command's
@@ -44,7 +44,7 @@ bg() {
   CHILD=$!
   wait "$CHILD"; local rc=$?
   CHILD=""
-  OUT=$(cat "$TMPO" 2>/dev/null); rm -f "$TMPO"
+  OUT=$(cat "$TMPO" 2>/dev/null); rm -f "${TMPO:?}"
   return $rc
 }
 

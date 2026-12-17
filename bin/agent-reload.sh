@@ -86,8 +86,8 @@ log() { printf '%s %s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$KEY" "$1" >> "$LOGF
 
 cleanup() {
   [ -n "$CHILD" ] && kill "$CHILD" 2>/dev/null
-  [ -n "$TMPO" ] && rm -f "$TMPO"
-  if [ -n "$PF" ] && [ "$(head -1 "$PF" 2>/dev/null)" = "$$" ]; then rm -f "$PF"; fi
+  [ -n "$TMPO" ] && rm -f "${TMPO:?}"
+  if [ -n "$PF" ] && [ "$(head -1 "$PF" 2>/dev/null)" = "$$" ]; then rm -f "${PF:?}"; fi
 }
 
 # bg <cmd...>: run in the background and wait, so a signal ends the waiter at once; rc = the command's, OUT = its output

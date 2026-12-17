@@ -176,7 +176,7 @@ if [ "$TRACK" != "internal" ] && [ "${PLAY_OWNER_OK:-0}" != "1" ]; then
 fi
 
 APP="Google Chrome"
-TMP="$(mktemp -d)"; trap '_rc=$?; rm -rf "$TMP"; hist_line "$_rc" "$_rv" "$_rb" "$TRACK"' EXIT
+TMP="$(mktemp -d)"; trap '_rc=$?; [ -z "$TMP" ] || rm -rf "${TMP:?}"; hist_line "$_rc" "$_rv" "$_rb" "$TRACK"' EXIT
 
 [ -f "$AAB" ] || die "no such AAB: $AAB"
 AAB="$(cd "$(dirname "$AAB")" && pwd)/$(basename "$AAB")"

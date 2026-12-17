@@ -31,7 +31,7 @@ if [ "${1:-}" = hook ]; then
       ceo_log "prompt hook: python exit $rc: $(head -n 1 "$errf" 2>/dev/null | cut -c1-200)"
     fi
   fi
-  [ "$errf" = /dev/null ] || rm -f "$errf"
+  [ "$errf" = /dev/null ] || rm -f "${errf:?}"
   exit $rc
 fi
 if [ "${1:-}" = pretool ]; then   # the PreToolUse fallback claim: silent unless the Bash command runs agent-ceo.sh show
