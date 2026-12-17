@@ -33,7 +33,7 @@ SELF_DIR=$(cd "$_d" 2>/dev/null && pwd -P) || exit 0
       reason=${OUT#BLOCK$'\t'}; reason=${reason//\\/\\\\}; reason=${reason//\"/\\\"}
       printf '{"decision":"block","reason":"%s"}\n' "$reason";;
     NOTE*)
-      why=${OUT#NOTE$'\t'}; why=${why//\\/}; why=${why//\"/}
+      why=${OUT#NOTE$'\t'}; why=${why//\\/}; why=${why//\"/}; why=$(printf '%s' "$why" | tr -d '\000-\037\177')
       printf '{"systemMessage":"%s"}\n' "$why";;
     QUEUE*)
       IFS=$'\t' read -r _ kind tokens at <<<"$OUT"
