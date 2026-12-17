@@ -324,6 +324,12 @@ def bash_launches(command):
         pair = (w[1], w[2])
         if pair in OPS:
             opts = opt_values(w[3:], ("title", "command", "environment", "worktree", "terminal", "name", "text", "body"))
+            if pair == ("terminal", "send"):
+                opts["_tsend"] = "1"
+                if "--enter" in w[3:]:
+                    opts["_enter"] = "1"
+                if any(x == "--retry-request" or x.startswith("--retry-request=") for x in w[3:]):
+                    opts["_retry"] = "1"
             if "worktree" in opts and "$" in opts["worktree"]:
                 opts["worktree"] = expand_vars(opts["worktree"], env)
             found.append((OPS[pair], opts))
@@ -1395,14 +1401,33 @@ def ceo_subagent_block(payload):
     return None
 
 
-RE_CHOICE = re.compile(r"^(?:[1-9]|y|n|yes|no|\[?[abcd]|up|down|left|right)$")
+ESC_SPELLINGS = re.compile(r"\\x1[bB]|\\e|\\E|\\u001[bB]|\\033|\\x1b")
+KEY_SPELLINGS = ((re.compile(r"\\x0[dD]|\\r|\\015|\\u000[dD]"), "\r"), (re.compile(r"\\x0[aA]|\\n|\\012|\\u000[aA]"), "\n"))
 
 
-def choice_of(text):
-    """The menu choice a `terminal send` text is ("1", "yes", "[b" for an arrow key ...), else None: only
-    such a text can answer a Claude Code permission prompt or question. Escape marks and quotes are dropped."""
-    t = re.sub(r"\\x1b|\\e|\\u001b|\\033|\x1b", "", str(text or "")).strip().strip("$'\"").lower()
-    return t if RE_CHOICE.match(t) else None
+def is_prompt_answer(o):
+    """True when a `orca terminal send` (opts of bash_launches) may answer a Claude Code permission prompt or
+    question: --retry-request; or a text that is only CR/LF or blank with --enter (or no --text at all with
+    --enter); or a text whose first key (quotes and escape marks dropped) is 1-9, y, n or an arrow key
+    (an escape then [ or O and A-D). A text without --enter is written to the pane as typed, so its first key counts."""
+    if not o.get("_tsend"):
+        return False
+    if o.get("_retry"):
+        return True
+    raw = o.get("text")
+    enter = bool(o.get("_enter"))
+    if raw is None:
+        return enter
+    t = ESC_SPELLINGS.sub("\x1b", str(raw))
+    for rx, ch in KEY_SPELLINGS:
+        t = rx.sub(ch, t)
+    t = t.replace("$'", "").replace("'", "").replace('"', "").replace("$", "")
+    if re.search(r"\x1b[\[O][A-Da-d]", t):
+        return True
+    t = t.replace("\x1b", "")
+    if t.strip(" \t\r\n") == "":
+        return enter or "\r" in t or "\n" in t
+    return t.lstrip(" \t\r\n")[0].lower() in "123456789yn"
 
 
 def live_ceo_session(payload):
@@ -1418,33 +1443,86 @@ def live_ceo_session(payload):
         return False
 
 
-def prompt_answer_verdict(ctx, payload, ops):
-    """manager-answers-prompts: a Bash call that sends a menu choice (1, 2, yes, no, an arrow) to a pane with
-    `orca terminal send`. Only the main manager or the live registered CEO may; a worker, deputy, subagent, task
-    manager or Helper never answers for others -> ("BLOCK", line). The main manager's own launched pane (a
-    LAUNCH record with by main and that handle) passes silently; another pane passes with a WARN to tell the human.
-    None: not a prompt answer, or allowed."""
-    sends = [o for op, o in ops if op == "send" and o.get("terminal") and choice_of(o.get("text")) is not None]
-    if not sends:
-        return None
-    why = ("board guard: only the main manager or the registered CEO answers a permission prompt, and only of a pane "
-           "it launched itself; a worker, deputy or subagent never approves for others (tell the main manager)")
-    if payload.get("agent_id"):
-        return ("BLOCK", why)
-    if live_ceo_session(payload):
-        return None
-    if ctx["role"] != "main":
-        return ("BLOCK", why)
-    known = set()
-    for folder in [ctx["folder"], ctx["main"]]:
+PROMPT_WHY = ("board guard: only the main manager or the registered CEO answers a permission prompt, and only of a "
+              "pane it launched itself; a worker, deputy or subagent never approves for others (tell the main manager)")
+
+
+def prompt_answers(ops):
+    return [o for op, o in ops if op == "send" and is_prompt_answer(o)]
+
+
+def reserved_handles():
+    """Handles in the reserve-pane list of this machine (panes the dispatch reserved when it launched them)."""
+    path = os.environ.get("AGENT_RESERVE_FILE") or os.path.join(os.path.expanduser("~"), ".claude",
+                                                                "auto-pipeline-reservations.json")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        return {j["handle"] for j in data.get("jobs", []) if isinstance(j, dict) and j.get("kind") == "pane"
+                and isinstance(j.get("handle"), str)}
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
+def pane_class(ctx, handle):
+    """"own" (the main manager launched it: a LAUNCH pane record by main, a handle in the reserve-pane list, the pane
+    of a worktree line whose task the board counts as manager launched), "human" (a Helper or human-direct pane: a
+    helper-pane record, the pane field of a Helper-joined line), else "unknown"."""
+    if not handle:
+        return "unknown"
+    own = False
+    for folder in {ctx["folder"], ctx["main"]}:
         for line in read_lines(os.path.join(folder, "agent_state.txt")):
             d = parse_launch(line)
-            if d is not None and d.get("pane") and d.get("by") == "main":
-                known.add(d["pane"])
+            if d is None or d.get("pane") != handle:
+                continue
+            if d.get("kind") == "helper-pane":
+                return "human"
+            own = own or d.get("by") == "main"
+    wt = read_lines(os.path.join(ctx["main"], "agent_worktree.txt"))
+    mine = None
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_watchfile
+        mine = agent_watchfile.manager_launched
+    except Exception:
+        pass
+    for line in wt:
+        f = [x.strip() for x in line.split(" | ")]
+        if len(f) >= 2 and ("pane " + handle) in f[2:]:
+            if f[1].startswith("task manager, human-direct") or mine is None or not mine(wt, f[1]):
+                return "human"
+            own = True
+    if own or handle in reserved_handles():
+        return "own"
+    return "unknown"
+
+
+def prompt_answer_verdict(ctx, payload, ops):
+    """manager-answers-prompts: a Bash call that answers a prompt with `orca terminal send` (see is_prompt_answer).
+    Only the main manager or the live registered CEO may, and only for a pane it launched: a worker, deputy,
+    subagent, task manager or Helper -> ("BLOCK", line); a pane of a Helper or a human-direct session -> BLOCK for
+    the manager too (it goes to the human); an unknown pane -> WARN. None: not an answer, or allowed."""
+    sends = prompt_answers(ops)
+    if not sends:
+        return None
+    if payload.get("agent_id"):
+        return ("BLOCK", PROMPT_WHY)
+    if ctx is None:
+        return None
+    ceo = live_ceo_session(payload)
+    if ctx["role"] != "main" and not ceo:
+        return ("BLOCK", PROMPT_WHY)
     for o in sends:
-        if o["terminal"] not in known:
-            return ("WARN", "board guard: pane %s is not launched by you (no LAUNCH record of the main manager): a "
-                    "pane the manager did not launch goes to the human; read it first" % o["terminal"])
+        c = pane_class(ctx, o.get("terminal", ""))
+        if c == "human":
+            return ("BLOCK", "board guard: pane %s is a Helper or human-direct pane: only a human answers its "
+                    "prompt; tell the human" % o.get("terminal"))
+    for o in sends:
+        if pane_class(ctx, o.get("terminal", "")) == "unknown":
+            return ("WARN", "board guard: pane %s is not launched by you (no LAUNCH record, reservation or task "
+                    "line of the main manager): a pane the manager did not launch goes to the human; read it "
+                    "first" % (o.get("terminal") or "(no --terminal)"))
     return None
 
 
@@ -1483,6 +1561,8 @@ def handle(payload):
     elif ev not in ("SubagentStart", "SubagentStop"):
         return OK
 
+    if ev == "PreToolUse" and kind == "bash" and payload.get("agent_id") and prompt_answers(ops):
+        return ("BLOCK", PROMPT_WHY)    # before any early return: a subagent never answers a prompt
     ctx = make_context(payload)
     if ctx is None:
         return OK

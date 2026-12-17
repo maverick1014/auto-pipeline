@@ -72,7 +72,7 @@ class TestBoardFlag(tb.WatchBoardCase):
         self.assertTrue(warn, lines)
         # alpha is a task manager the main manager dispatched: it answers itself (manager-answers-prompts)
         self.assertIn("answer it yourself (you launched it): read the pane, check the command is within the task, "
-                      "then send the choice", warn[0])
+                      "log it (agent-file.sh state add), then send the choice", warn[0])
         self.assertNotIn("only a human answers", warn[0])
 
 

@@ -23,7 +23,7 @@ import test_agent_guard as tg  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 OWN_WARN = ("WARN blocked on prompt alpha (40 min) -> answer it yourself (you launched it): read the pane, check "
-            "the command is within the task, then send the choice")
+            "the command is within the task, log it (agent-file.sh state add), then send the choice")
 FOREIGN_WARN = "WARN blocked on prompt alpha (40 min) -> tell the human: only a human answers a permission prompt"
 
 
@@ -126,6 +126,73 @@ class TestGuardPromptAnswers(tg.GuardCase):
             self.assertAllowed(self.pre_bash('orca terminal send --terminal term_own --text "TELL ab12: read" '
                                              '--enter', **kw))
         self.assertAllowed(self.sub_bash('orca terminal send --terminal term_own --text "continue" --enter'))
+
+    FORMS = {
+        "enter only": "orca terminal send --terminal term_own --enter",
+        "CR text": "orca terminal send --terminal term_own --text $'\\r'",
+        "1 and newline": 'orca terminal send --terminal term_own --text "1\\n"',
+        "1x no enter": "orca terminal send --terminal term_own --text 1x",
+        "blank with enter": "orca terminal send --terminal term_own --text '  ' --enter",
+        "y first": "orca terminal send --terminal term_own --text yes",
+        "arrow": "orca terminal send --terminal term_own --text $'\\x1b[A' --enter",
+        "retry request": "orca terminal send --terminal term_own --retry-request",
+    }
+
+    def test_every_form_of_an_answer_is_refused_for_a_subagent(self):
+        for name, cmd in self.FORMS.items():
+            with self.subTest(name):
+                self.assertBlocked(self.sub_bash(cmd), "permission prompt")
+
+    def test_every_form_of_an_answer_is_refused_for_a_task_manager_and_a_helper(self):
+        for name, cmd in self.FORMS.items():
+            with self.subTest(name):
+                self.assertBlocked(self.pre_bash(cmd, role="task-manager"), "permission prompt")
+                self.assertBlocked(self.pre_bash(cmd, pid=os.getppid()), "permission prompt")
+
+    def test_a_subagent_is_refused_even_where_the_guard_has_no_context(self):
+        bare = tempfile.mkdtemp(prefix="no_repo_")
+        self.addCleanup(shutil.rmtree, bare, True)
+        r = self.hook({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_use_id": "t9",
+                       "tool_input": {"command": self.SEND1, "description": "x"}, "agent_id": "a1",
+                       "agent_type": "auto-pipeline:worker"}, cwd=bare)
+        self.assertBlocked(r, "permission prompt")
+
+    def test_the_main_manager_may_send_every_form_to_its_own_pane(self):
+        for name, cmd in self.FORMS.items():
+            with self.subTest(name):
+                r = self.pre_bash(cmd)
+                self.assertAllowed(r)
+                self.assertEqual(r.stderr.strip(), "")
+
+    def test_the_default_worktree_create_pane_counts_as_launched(self):
+        # dispatch step 7 uses the default pane: no LAUNCH pane record, but the reserve-pane list holds its handle
+        res = os.path.join(self.cfg, "reserve.json")
+        with open(res, "w") as fh:
+            json.dump({"jobs": [{"kind": "pane", "handle": "term_dflt", "what": "pane term_dflt"}]}, fh)
+        r = self.pre_bash("orca terminal send --terminal term_dflt --text 1 --enter",
+                          extra_env={"AGENT_RESERVE_FILE": res})
+        self.assertAllowed(r)
+        self.assertEqual(r.stderr.strip(), "")
+
+    def test_the_pane_field_of_a_manager_task_line_counts_as_launched(self):
+        with open(self.repo.path("agent_worktree.txt"), "w") as fh:
+            fh.write("/w/alpha | alpha | working | since 2026-11-20 16:00 | pane term_wt\n")
+        r = self.pre_bash("orca terminal send --terminal term_wt --text 2 --enter")
+        self.assertAllowed(r)
+        self.assertEqual(r.stderr.strip(), "")
+
+    def test_a_helper_pane_is_refused_for_the_main_manager_too(self):
+        with open(self.repo.path("agent_worktree.txt"), "w") as fh:
+            fh.write("/w/beta | beta | working | since 2026-11-20 16:00 | pane term_h | session s9\n")
+        self.assertBlocked(self.pre_bash("orca terminal send --terminal term_h --text 1 --enter"), "Helper")
+        self.put_launch("LAUNCH toolu_p2: helper-pane | task alpha | alpha Helper | since 2026-11-20 16:40 | "
+                        "pid %d | by main | pane term_hp" % tg.LIVE)
+        self.assertBlocked(self.pre_bash("orca terminal send --terminal term_hp --text 1 --enter"), "Helper")
+
+    def test_an_unknown_pane_is_only_warned(self):
+        r = self.pre_bash("orca terminal send --terminal term_nobody --enter")
+        self.assertAllowed(r)
+        self.assertIn("not launched by you", r.stderr)
 
     def test_the_registered_ceo_may_answer(self):
         home = tempfile.mkdtemp(prefix="ceo_home_")

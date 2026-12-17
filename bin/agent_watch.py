@@ -1534,8 +1534,8 @@ PROMPT_MENU = re.compile(r"^1\. Yes\b")
 PROMPT_NO = re.compile(r"^\d\. No\b")
 PROMPT_MARK = re.compile(r"^\u276f\s*\d\.\s")
 HUMAN_ONLY = "tell the human: only a human answers a permission prompt (then add the missing allow rule or change the command)"
-PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the command is within the task, then "
-              "send the choice (orca terminal send), and log it with agent-file.sh state add")
+PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the command is within the task, log it "
+              "(agent-file.sh state add), then send the choice by its option number (orca terminal send)")
 
 
 def prompt_advice(own):

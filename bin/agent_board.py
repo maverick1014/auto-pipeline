@@ -1402,8 +1402,8 @@ def board_warnings(root, plugin, now):
     return out
 
 
-PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the command is within the task, then "
-              "send the choice (orca terminal send), and log it with agent-file.sh state add")
+PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the command is within the task, log it "
+              "(agent-file.sh state add), then send the choice by its option number (orca terminal send)")
 PROMPT_HUMAN = ("tell the human: only a human answers a permission prompt (then add the missing allow rule or "
                 "change the command)")
 
