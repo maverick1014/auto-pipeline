@@ -1837,10 +1837,12 @@ class TestDispatchSkill(unittest.TestCase):
                 self.assertIn(phrase, step2)
 
     def test_default_pane_of_orca_worktree_create(self):
-        # slice 8 (c): use the default agent pane for the brief or close it, never a second one
+        # slice 8 (c), changed by memory-symlink-dir: the default Claude tab started before the settings file existed, so it is closed and the task manager opened by terminal create; never a second one
         text = self.text()
         self.assertIn("default", text)
         self.assertIn("never open a second", text)
+        self.assertIn("agent-init.sh --memory-dir <worktree path>", text)
+        self.assertLess(text.index("--memory-dir <worktree path>"), text.index("close it (`orca terminal list"))
 
     def test_requirement_defaults_from_the_released_template(self):
         # rules-say-once: the rule lives in rules/checks.md; the dispatch skill points at it
