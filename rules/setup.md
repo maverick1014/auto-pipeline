@@ -24,6 +24,7 @@ S1. Settings
 - Also holds the watch and housekeep config (`housekeep_interval_min`)
 - Setup: init offers to merge the permission rules into `.claude/settings.json` (`agent-init.sh --add-permissions`); agents never hand-edit JSON. Manager default `opus-5.5:high`; `xhigh` is an install choice
 - Setup: the allow lines for a CEO-ordered publish, merge and production push are printed by `agent-settings.sh allow-block [<dir>]` (init points to it) (rules/ceo.md); never written
+- Setup: under Orca `projects` is a symlink and every memory write asks; init (and `agent-init.sh --memory-dir <dir>`, and a worktree's session start) writes `autoMemoryDirectory` (the real path of the main repo's memory dir) into the git-ignored `.claude/settings.local.json`; a plain terminal gets nothing; known limit: a repo path over 200 characters gets a truncated slug in Claude Code and is not handled
 - Setup: init asks all vs selected repos; `agent-init.sh --scope` writes the files; agents never hand-edit JSON
 
 W17 (settings)

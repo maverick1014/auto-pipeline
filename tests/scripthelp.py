@@ -106,6 +106,7 @@ COPY_BIN = [
     "agent_blocks.py",       # check-blocks: the one table of blocks and triggers
     "agent_checks.py",       # check-blocks: gate and next (agent-file.sh)
     "agent_repo_init.py",    # check-blocks: init writes agent_repo.conf v1 (agent-init.sh)
+    "agent_memory_dir.py",  # memory-symlink-dir: init writes autoMemoryDirectory into the repo's settings.local.json
     "agent_user_settings.py",  # init-user-settings: init merges the user-level permission settings (agent-init.sh, agent-settings.sh)
     "agent-keyword.sh",     # approval-design C: the approval pointer reads the role (main manager only)
     "agent-board-warn.sh",   # check-blocks: board warnings into the main manager's context (hook)

@@ -17,6 +17,7 @@ NOW = "2026-12-16 10:00"
 MAIN_PID = "424242"
 HEAD = {"zh": "## 要你决定", "en": "## To decide"}
 NONE = {"zh": "无", "en": "none"}
+DO = {"zh": "## 需要你做", "en": "## You need to do"}
 QA, QB, QC = "Merge PR 12 (stock lock page) to main", "Delete branch old-ui (unused)", "Publish 0.70 (new release)"
 
 
@@ -189,8 +190,10 @@ class HookCase(DecideCase):
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         return r.stdout
 
-    def reply(self, *items, head=None):
-        return "Done.\n\n%s\n%s\n" % (head or HEAD[self.lang], "\n".join(items))
+    def reply(self, *items, head=None, do="default"):
+        # the you-need-to-do section comes first, the decide section last (rules/human.md H3)
+        first = "%s\n%s\n\n" % (DO[self.lang], NONE[self.lang]) if do == "default" else do
+        return "Done.\n\n%s%s\n%s\n" % (first, head or HEAD[self.lang], "\n".join(items))
 
     def assertBlocked(self, out, *words):
         data = json.loads(out)
@@ -307,6 +310,19 @@ class TestStopHook(HookCase):
         os.chmod(os.path.join(shim, "python3"), 0o755)
         env = dict(self.env, CLAUDE_PID=MAIN_PID, PATH=shim + os.pathsep + os.environ["PATH"])
         r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps({"session_id": "s1", "cwd": self.repo.dir}), env=env)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertFalse(os.path.exists(marker))
+
+    def test_a_non_main_session_with_a_reply_and_no_ceo_never_starts_python(self):
+        shim = os.path.join(self.repo.base, "shim2")
+        os.makedirs(shim)
+        marker = os.path.join(self.repo.base, "python-ran2")
+        with open(os.path.join(shim, "python3"), "w") as fh:
+            fh.write("#!/bin/sh\ntouch '%s'\nexit 0\n" % marker)
+        os.chmod(os.path.join(shim, "python3"), 0o755)
+        env = dict(self.env, CLAUDE_PID="777777", PATH=shim + os.pathsep + os.environ["PATH"])
+        payload = {"session_id": "s9", "cwd": self.repo.dir, "last_assistant_message": "## Result\nAll passed.\n"}
+        r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=env)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.assertFalse(os.path.exists(marker))
 

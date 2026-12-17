@@ -198,17 +198,15 @@ class TestOrca(UserSettingsCase):
         os.makedirs(real, exist_ok=True)
         return os.path.realpath(real)
 
-    def test_a_symlinked_projects_dir_on_orca_adds_the_memory_rules(self):
+    def test_a_symlinked_projects_dir_on_orca_adds_no_memory_rules(self):
+        # memory-symlink-dir: the CEO's probe proved Edit/Write allow rules and additionalDirectories do not stop the
+        # symlink prompt; the fix is autoMemoryDirectory in the repo (tests/test_agent_memory_dir.py). Removed here.
         real = self.real_projects()
         os.symlink(real, os.path.join(self.cfg, "projects"))
         self.assertOk(self.init("yes", "--machines", "pc2,laptop", runtime="orca"))
         data = self.load()
-        self.assertIn(real, data["permissions"]["additionalDirectories"])
-        allow = data["permissions"]["allow"]
-        for verb in ("Edit", "Write"):
-            self.assertIn("%s(/%s/*/memory/**)" % (verb, real), allow)
-            self.assertIn("%s(/%s/*/memory/**)" % (verb, os.path.join(self.cfg, "projects")), allow)
-            self.assertTrue(all("%s(//" % verb in a for a in allow if a.startswith(verb + "(") and "memory" in a))
+        self.assertNotIn("additionalDirectories", data["permissions"])
+        self.assertEqual([a for a in data["permissions"].get("allow", []) if "memory" in a], [])
         env = "\n".join(data["autoMode"]["environment"])
         self.assertIn("pc2", env)
 

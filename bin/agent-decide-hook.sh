@@ -4,7 +4,9 @@
 # number that is not the question's own, or has another heading, or a report-style reply with no decide section,
 # blocks the stop ONCE with a one-line reason (marker per reply in $PROJECT_GITDIR/agent_decide.seen; a
 # stop_hook_active stop is never blocked). Nothing open = the repo roots (one git call) and one grep of the store, no
-# python. Task managers, workers and subagents (AGENT_ROLE set, agent_id) are never checked.
+# python (unless the payload carries a reply: the you-need-to-do section of a report is checked with nothing open too).
+# Task managers, workers and subagents (AGENT_ROLE set, agent_id) are never checked; a non-main session without
+# ~/.auto-pipeline/ceo.json (no CEO registered) starts no python either.
 # Exits 0 in every case, also when python3 is missing; no stderr.
 set -u
 [ -z "${AGENT_ROLE:-}" ] || exit 0
@@ -17,11 +19,10 @@ IN=$(cat 2>/dev/null) || IN=""
   roots_read "$HCWD"
   STORE="$PROJECT_GITDIR/agent_ask.txt"
   role_read
-  # THE GATE (one place): python starts only for an open question, or for the main manager while a CEO is registered
-  # (its decide section is then checked against the CEO route even with an empty store)
-  if ! grep -q '^Q[0-9]* | open | ' "$STORE" 2>/dev/null; then
-    [ "$role" = main ] && [ -f "$HOME/.auto-pipeline/ceo.json" ] || exit 0
-  fi
+  # THE GATE (one place): python starts only when a question is open or the payload carries a reply (nothing to check
+  # otherwise), and, for any session but the main manager, only while a CEO is registered (no registry file, no python)
+  [ "$role" = main ] || [ -f "${HOME:-/nonexistent}/.auto-pipeline/ceo.json" ] || exit 0
+  grep -q '^Q[0-9]* | open | ' "$STORE" 2>/dev/null || printf '%s' "$IN" | grep -q '"last_assistant_message"\|"transcript_path"' || exit 0
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
   AGENT_ASK_ROOT=$PROJECT_ROOT python3 "$PLUGIN_ROOT/bin/agent_decide.py" "$STORE" "$lang" "" hook "$role" "$PROJECT_GITDIR/agent_decide.seen" <<<"$IN"
