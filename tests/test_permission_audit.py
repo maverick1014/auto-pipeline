@@ -183,7 +183,7 @@ class TestMore(AuditCase):
               [use("q1", "Edit", file_path="/a/memory/x.md"),
                result("q1", HUMAN, "user-rejected", {"decision": "reject", "source": "user_reject"})])
         _, out, _ = self.run_audit()
-        self.assertEqual(out.count("additionalDirectories"), 1)
+        self.assertEqual(out.count("agent-init.sh --memory-dir"), 1)
 
     def test_stash_push_is_not_a_push_hint(self):
         import agent_permission_audit as a

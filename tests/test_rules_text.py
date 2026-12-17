@@ -1842,6 +1842,8 @@ class TestDispatchSkill(unittest.TestCase):
         self.assertIn("default", text)
         self.assertIn("never open a second", text)
         self.assertIn("agent-init.sh --memory-dir <worktree path>", text)
+        # a worktree on another machine: the file is written there, by a shell pane, before its Claude pane
+        self.assertIn("orca terminal create --environment <machine> --worktree path:<path> --command '<plugin bin there>/agent-init.sh --memory-dir <path>'", text)
         self.assertLess(text.index("--memory-dir <worktree path>"), text.index("close it (`orca terminal list"))
 
     def test_requirement_defaults_from_the_released_template(self):

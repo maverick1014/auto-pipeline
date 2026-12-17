@@ -71,7 +71,7 @@ $rules
   }
 }
 BLOCK
-  echo "The Write and Edit lines on the memory dirs stop an agent's auto-memory write from waiting on a permission prompt nobody answers (prompt-trap)."
+  echo "A memory-dir permission prompt under Orca is fixed by autoMemoryDirectory, not by allow lines: run agent-init.sh --memory-dir <repo or worktree>."
   echo "Optional, a production push: \"Bash(git push origin $prod)\"."
   echo "Warning: \"gh pr merge *\" is not enough alone in auto mode (tested: the classifier still refused a merge). It also allows any PR in that repo, including --admin (skips branch protection) and -R <other repo>; put it in that repo's .claude/settings.local.json only, never in user settings."
   echo "Tested 2026-12-16: a rule matching the script path the agent really calls lets agent-promote.sh and agent-release.sh run in auto mode on a relayed yes, when the script is the whole command (cd <dir> && and 2>&1 are fine; | tail, ; echo and a trailing && were refused). The plugin may be installed in several caches, so every install path found here is printed."
