@@ -92,7 +92,10 @@ class LostWake(AllCase):
         self.assertEqual(self.watch_lines(first), ["WATCH SIGNAL alpha: DONE PASS alpha"], first)
         self.assertIn("NEXT: handle the signal, then start `agent-watch.sh --all`", first)
         self.assertIn("it wakes nobody", first)
-        os.kill(self.status().get("pid"), signal.SIGTERM)          # the manager kills its follower
+        try:
+            os.kill(self.status().get("pid"), signal.SIGTERM)      # the manager kills its follower
+        except OSError:
+            pass                                                   # it already ended
         time.sleep(0.5)
         second = self.text(self.run_all(real=True, env={"AGENT_WATCH_FOLLOW_MAX": "0"}, max_sweeps="3"))
         self.assertEqual([l for l in self.watch_lines(second) if "SIGNAL" in l], [], second)
