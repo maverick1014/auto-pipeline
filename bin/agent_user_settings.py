@@ -304,6 +304,46 @@ def ensure_launcher(cfg):
     return True
 
 
+def launcher_foreign(cfg):
+    """True when a file at the launcher path exists and is not ours (no header line in its first 3 lines)."""
+    try:
+        with open(launcher_path(cfg), encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError):
+        return True
+    return not any(ln.startswith(LAUNCHER_HEADER) for ln in text.splitlines()[:3])
+
+
+def is_ours(sl):
+    """A statusLine entry is ours when its command holds /plugins/cache/auto-pipeline/ or the launcher name.
+    Another plugin's /bin/agent-statusline.sh is never ours."""
+    cmd = sl.get("command") if isinstance(sl, dict) else None
+    return isinstance(cmd, str) and ("/plugins/cache/auto-pipeline/" in cmd or LAUNCHER_NAME in cmd)
+
+
+def write_settings(path, text):
+    """Write text to path through a unique temp file in the same folder and os.replace. OSError goes to the caller."""
+    d = os.path.dirname(path)
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".settings.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if os.path.exists(path):
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def ensure_launcher_safe(cfg):
     """ensure_launcher that never raises: an OSError becomes one line."""
     try:
@@ -488,15 +528,7 @@ def apply(args):
             n += 1
         shutil.copy2(path, backup)
         print("backup: %s" % backup)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(dump(after))
-        fh.flush()
-        os.fsync(fh.fileno())
-    if os.path.exists(path):
-        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-    os.replace(tmp, path)
+    write_settings(path, dump(after))
     print("updated: %s" % path)
     print(diff_text(before, after, path))
     return 0
@@ -550,15 +582,7 @@ def reapply(args):
                 backup = "%s.bak-%s-%d" % (path, time.strftime("%Y%m%d-%H%M%S"), n)
                 n += 1
             shutil.copy2(path, backup)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        tmp = path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write(dump(after))
-            fh.flush()
-            os.fsync(fh.fileno())
-        if os.path.exists(path):
-            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-        os.replace(tmp, path)
+        write_settings(path, dump(after))
         print("auto-pipeline: init on upgrade: user settings updated (%s%s): %s"
               % (path, ", backup " + backup if backup else "", ", ".join(keys)))
     # a new choice is asked once, never applied: the production DB ticks, only for a repo with that access
@@ -635,6 +659,12 @@ def main(argv):
         if args.get("prod_db") is not None:
             parse_verbs(args["prod_db"])
         return {"apply": apply, "prod-db": prod_db, "reapply": reapply, "asked": mark_asked}[argv[0]](args)
+    except OSError as exc:   # a write that fails: one line, never a traceback
+        if argv[0] == "reapply":
+            print("auto-pipeline: init on upgrade: user settings not written: %s" % exc)
+            return 0
+        sys.stderr.write("agent-init.sh: not changed. cannot write the user settings: %s\n" % exc)
+        return 1
     except Refused as exc:
         text = str(exc)
         sys.stderr.write("agent-init.sh: %s\n" % text)

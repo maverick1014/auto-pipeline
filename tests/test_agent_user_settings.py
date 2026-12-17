@@ -362,8 +362,8 @@ LAUNCHER = "auto-pipeline-statusline.sh"
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 
 
-class TestStatusLinePath(UserSettingsCase):
-    """statusline-path: the status line command must not hold a plugin version."""
+class StatusLineBase(UserSettingsCase):
+    """Shared helpers of the status line tests; no tests of its own, so a subclass never re-runs another's."""
 
     def launcher(self):
         return os.path.join(self.cfg, LAUNCHER)
@@ -385,6 +385,16 @@ class TestStatusLinePath(UserSettingsCase):
         return subprocess.run([sys.executable, os.path.join(BIN, "agent_user_settings.py"), "reapply",
                                "--config-dir", self.cfg, "--repo", self.project],
                               capture_output=True, text=True, cwd=self.project)
+
+    def on(self, root=None, mode="on"):
+        root = root or os.path.join(self.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline", "0.70.0")
+        return subprocess.run([sys.executable, os.path.join(BIN, "agent_update.py"), "statusline", mode, root],
+                              capture_output=True, text=True,
+                              env=dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.home))
+
+
+class TestStatusLinePath(StatusLineBase):
+    """statusline-path: the status line command must not hold a plugin version."""
 
     def test_a_stale_pinned_path_is_repaired_by_init_with_a_backup(self):
         self.write({"statusLine": {"type": "command", "command": self.stale(), "refreshInterval": 60}})
@@ -475,14 +485,8 @@ class TestStatusLinePath(UserSettingsCase):
         self.assertEqual(self.load()["statusLine"]["command"], '"%s"' % self.launcher())
         self.assertTrue(os.access(self.launcher(), os.X_OK))
 
-class TestStatusLinePolish(TestStatusLinePath):
+class TestStatusLinePolish(StatusLineBase):
     """statusline-polish: the review's should-fixes."""
-
-    def on(self, root=None):
-        root = root or os.path.join(self.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline", "0.70.0")
-        return subprocess.run([sys.executable, os.path.join(BIN, "agent_update.py"), "statusline", "on", root],
-                              capture_output=True, text=True,
-                              env=dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.home))
 
     def test_another_plugins_missing_script_is_never_touched(self):
         other = '"%s/plugins/cache/other-co/other/1.0.0/bin/agent-statusline.sh"' % self.cfg
@@ -491,14 +495,70 @@ class TestStatusLinePolish(TestStatusLinePath):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.load()["statusLine"]["command"], other)
 
-    def test_a_foreign_launcher_file_is_skipped_and_reported(self):
+    def test_a_foreign_launcher_file_stops_on_and_is_never_pointed_at(self):
         with open(self.launcher(), "w") as fh:
             fh.write("#!/bin/sh\necho mine\n")
         self.install("0.70.0")
+        self.write({"theme": "dark"})
+        r = self.on()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not changed: %s exists and is not ours" % self.launcher(), r.stderr)
+        self.assertNotIn("statusLine", self.load())
+        self.assertEqual(slurp(self.launcher()), "#!/bin/sh\necho mine\n")
+
+    def test_another_plugins_statusline_script_is_not_ours(self):
+        other = {"type": "command", "command": '"/x/plugins/cache/other-co/other/1.0.0/bin/agent-statusline.sh"'}
+        self.write({"statusLine": other})
+        for mode in ("on", "off", "refresh"):
+            self.on(mode=mode)
+            self.assertEqual(self.load()["statusLine"], other, mode)
+
+    def test_the_settings_write_uses_a_unique_temp_name(self):
+        self.install("0.70.0")
+        self.write({"theme": "dark"})
+        os.makedirs(self.path + ".tmp")   # the old fixed name would fail on this
         r = self.on()
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("not ours", r.stdout)
-        self.assertEqual(slurp(self.launcher()), "#!/bin/sh\necho mine\n")
+        self.assertIn("statusLine", self.load())
+        # init and reapply too
+        os.rmdir(self.path + ".tmp")
+        os.makedirs(self.path + ".tmp")
+        self.write({"statusLine": {"type": "command", "command": self.stale()}})
+        self.assertOk(self.init("yes"))
+        self.assertEqual(self.load()["statusLine"]["command"], '"%s"' % self.launcher())
+
+    def test_a_read_only_config_dir_is_one_line_for_init_and_reapply(self):
+        self.write({"statusLine": {"type": "command", "command": self.stale()}})
+        with open(os.path.join(self.cfg, "auto-pipeline-user-settings.json"), "w") as fh:
+            fh.write('{"yes": true, "asked": []}\n')
+        os.chmod(self.cfg, 0o555)
+        self.addCleanup(os.chmod, self.cfg, 0o755)
+        if os.access(self.cfg, os.W_OK):
+            self.skipTest("running as a user that ignores directory modes")
+        r = self.init("yes")
+        self.assertNotIn("Traceback", r.stderr + r.stdout, r.stderr + r.stdout)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.strip()]), 1, r.stderr)
+        r = subprocess.run([sys.executable, os.path.join(BIN, "agent_user_settings.py"), "reapply",
+                            "--config-dir", self.cfg, "--repo", self.project],
+                           capture_output=True, text=True, cwd=self.project)
+        self.assertNotIn("Traceback", r.stderr + r.stdout)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_start_prints_one_notice_line_when_the_refresh_fails(self):
+        self.install("0.70.0")
+        root = os.path.join(self.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline", "0.70.0")
+        self.write({"statusLine": {"type": "command", "command": self.stale()}})
+        with open(self.launcher(), "w") as fh:
+            fh.write("#!/bin/sh\necho mine\n")
+        state = os.path.join(self.home, "state")
+        os.makedirs(state, exist_ok=True)
+        r = subprocess.run([sys.executable, os.path.join(BIN, "agent_update.py"), "start", self.project, state, root,
+                            "k", "1", "n", ""], capture_output=True, text=True, cwd=self.project,
+                           env=dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, HOME=self.home))
+        notice = r.stdout.split("@@AP:notice@@\n", 1)[1].split("@@AP:", 1)[0]
+        self.assertIn("status line refresh", notice)
+        self.assertIn("not ours", notice)
 
     def test_our_old_launcher_is_overwritten_and_no_tmp_is_left(self):
         with open(self.launcher(), "w") as fh:
