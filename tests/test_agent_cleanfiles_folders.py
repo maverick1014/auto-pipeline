@@ -125,7 +125,7 @@ class TestSummary(FilesCase):
         whats = self.by_what(out)
         self.assertEqual(len(whats), 51)
         self.assertTrue(all(w.startswith("big/") for w in whats))
-        self.assertEqual(self.id_of(out, "big/agent_f000.md"), "D4")
+        self.assertEqual(self.id_of(out, "big/agent_f000.md"), "D5")
         self.assertNotIn("a/agent_x.md", out)
         self.assertNotIn("big/agent_f000.md", full)
 
@@ -283,8 +283,8 @@ class TestFactsAndDocs(unittest.TestCase):
             return fh.read()
 
     def test_rules_name_the_fact(self):
-        self.assertIn("doc_folders", self.read("rules", "agent_setup.md"))
-        files = self.read("rules", "agent_files.md")
+        self.assertIn("doc_folders", self.read("rules", "setup.md"))
+        files = self.read("rules", "files.md")
         self.assertIn("doc_folders", files[files.index("R3. Docs"):files.index("R4. ")])
 
 

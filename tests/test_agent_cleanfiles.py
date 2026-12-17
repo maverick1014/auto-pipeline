@@ -843,7 +843,7 @@ class TestRemove(FilesCase):
         self.assertEqual(git(self.repo.dir, "log", "-1", "--format=%s"),
                          "clean-up: 3 files")
         changed = git(self.repo.dir, "show", "--name-status", "--format=", "HEAD").splitlines()
-        self.assertEqual(sorted(changed), ["D\ta.md", "D\tdocs/b.md",
+        self.assertEqual(sorted(changed), ["D\tagent_a.md", "D\tdocs/agent_b.md",
                                            "D\tmock/old-mock.html"])
         self.assertIn("A  staged.py", self.status())
         self.assertFalse(os.path.exists(self.p("agent_TODO.md")))
@@ -1059,13 +1059,13 @@ class TestBounce1(FilesCase):
 
     def test_r7_in_use_with_many_candidates(self):
         for n in range(30):
-            self.write("old/n%02d.md" % n)
-        self.write("bin/tool.sh", 'cat "old/n07.md"\ncat "n21.md"\n')
+            self.write("old/agent_n%02d.md" % n)
+        self.write("bin/tool.sh", 'cat "old/agent_n07.md"\ncat "agent_n21.md"\n')
         self.commit_all()
         out = self.dry()
         kept = self.kept(out)
-        self.assertEqual(kept.get("old/n07.md"), "in use: bin/tool.sh")
-        self.assertEqual(kept.get("old/n21.md"), "in use: bin/tool.sh")
+        self.assertEqual(kept.get("old/agent_n07.md"), "in use: bin/tool.sh")
+        self.assertEqual(kept.get("old/agent_n21.md"), "in use: bin/tool.sh")
         self.assertEqual(len([i for i in self.rows(out) if i.startswith("D")]), 28)
 
     def test_r8_removing_the_last_todo_line_runs_no_sweep(self):
