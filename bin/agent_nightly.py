@@ -1398,7 +1398,8 @@ def full_where(root):
 
 def machine_name():
     try:
-        return str(agent_conf.get("full_run_machine") or "").strip()
+        names = agent_conf.extra_machines()     # the first of the Extra machines list (the old Full run machine is a one-item list)
+        return names[0] if names else ""
     except Exception:
         return ""
 

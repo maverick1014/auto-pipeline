@@ -457,7 +457,7 @@ class TestSettingsTexts(unittest.TestCase):
         self.assertRegex(text, r"(?i)settings live only in")
         # owner 1A 2026-11-25: core paths are repo facts in agent_repo.conf, not a setting
         self.assertIn("agent_repo.conf", text)
-        self.assertRegex(text, r"(?i)27 settings|twenty-seven settings")   # + Approval: Leader transcript folder (leader-relay, TELL 2d1f9c06)
+        self.assertRegex(text, r"(?i)28 settings|twenty-eight settings")   # + Approval: Leader transcript folder (leader-relay, TELL 2d1f9c06)
 
     # test_r8_is_main_s_text (R8 frozen as on main 85b99de) is gone: the owner approved check-blocks on
     # 2026-11-25, R8 is "Check blocks" now (TestPrinciplesR8 pins it)
@@ -2864,6 +2864,7 @@ class TestUserConfig(unittest.TestCase):
             "manager_idle_close": "boolean",   # manager-on-demand 2026-12-17
             "city_port": "number", "city_idle_min": "number",   # owner 1A: no Danger paths
             "task_files": "string", "task_take": "string", "data_branch": "string",   # agent-files 2026-11-26
+            "extra_machines": "string",   # machine-pool 2026-12-17
             "full_run_machine": "string",   # nightly-on-machine 2026-11-26
             "test_run_never_remote": "string",   # deputy test runs on the connected machine 2026-12-10
             "ceo_watch_min": "number", "leader_transcript_folder": "string"}   # leader-relay 2026-11-26 (TELL 2d1f9c06)

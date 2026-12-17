@@ -199,10 +199,16 @@
       "description": "Branch for the shared agent files; the repo value wins. Any branch works, production too: then they live under .ap-data/ there, it needs an origin, and a commit can start a deploy.",
       "default": "ap-data"
     },
+    "extra_machines": {
+      "type": "string",
+      "title": "Load: Extra machines",
+      "description": "Names of the connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none: everything stays here. Personal: never written into a repo file.",
+      "default": ""
+    },
     "full_run_machine": {
       "type": "string",
-      "title": "Load: Full run machine",
-      "description": "Name of the connected Orca environment where the full test run goes, when the repo's full_run_where asks for it. Empty = none. Personal: never written into a repo file.",
+      "title": "Load: Full run machine (old)",
+      "description": "Old single machine; read as a one-item Extra machines list when that is empty. Use Extra machines. Personal: never written into a repo file.",
       "default": ""
     },
     "test_run_never_remote": {
