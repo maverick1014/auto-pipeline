@@ -2450,5 +2450,37 @@ class TestCeoSameNumberAcrossRepos(OwnerOrderCase):
             self.assertIn("item: " + item, self.out_lines(r))
 
 
+class TestMultiAnswerAndLongNumbered(TestCeoSameNumberAcrossRepos):
+    test_the_same_number_in_two_repos_is_refused = test_a_wrong_number_is_refused = test_distinct_numbers_bind = None
+    """round 3: "1A 2B" binds each item by its own token; a long numbered answer checks the number too."""
+
+    Q_C = "Publish the export fix today?"
+    MSG2 = TestCeoSameNumberAcrossRepos.MSG2
+    MSG3 = MSG2 + "\n\n**[gamma] 3.** " + Q_C + "  \n   A. yes  \n   B. no  \nRecommendation: A  "
+    MSG12 = ("## To decide\n1. " + TestCeoSameNumberAcrossRepos.Q_A + "  \n   A. keep it  \n   B. drop it  \n2. " + TestCeoSameNumberAcrossRepos.Q_B + "  \n   A. yes  \n   B. no  ")
+
+    def test_one_line_multi_answer_binds_the_token_of_the_item(self):
+        for prompt in ("1A 2B", "1A, 2B", "1A\uff0c2B", "1A 2B - go on", "\uff11\uff21 \uff12\uff22"):
+            for q, item in ((self.Q_A, "1"), (self.Q_B, "2")):
+                r = self.go(self.MSG12, prompt, q)
+                self.assertEqual(r.returncode, 0, (prompt, q, r.stdout))
+                self.assertIn("item: " + item, self.out_lines(r))
+
+    def test_a_question_whose_number_is_not_in_the_run_is_refused(self):
+        self.assertEqual(self.go(self.MSG3, "1A 2B", self.Q_C).returncode, 1)
+
+    def test_a_multi_answer_with_two_items_sharing_the_number_is_refused(self):
+        self.assertEqual(self.go(self.MSG, "1A 2B", self.Q_A).returncode, 1)
+
+    def test_a_long_numbered_answer_checks_the_number(self):
+        long_a = "1A keep the old API for v1 clients, they still use it"
+        long_b = "1. ok but please keep the old API until the next release"
+        for prompt in (long_a, long_b):
+            r = self.go(self.MSG2, prompt, self.Q_A)
+            self.assertEqual(r.returncode, 0, (prompt, r.stdout))
+            self.assertEqual(self.go(self.MSG2, prompt, self.Q_B).returncode, 1, prompt)    # Q_B is item 2
+            self.assertEqual(self.go(self.MSG, prompt, self.Q_A).returncode, 1, prompt)     # two items 1
+
+
 if __name__ == "__main__":
     unittest.main()

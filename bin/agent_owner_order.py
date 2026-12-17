@@ -615,7 +615,37 @@ def auto_question(question, quote):
     return question
 
 
+RUN_TOKEN = re.compile(r"\s*([0-9]+)\s?[A-Za-z](?![0-9A-Za-z])[\s,;\u3001]*")
+
+
+def letter_run(quote):
+    """The item numbers of a one-line multi answer "1A 2B", "1A, 2B", "1A\uff0c2B", "1A 2B - note" (NFKC, in order), else []."""
+    text, at, out = unicodedata.normalize("NFKC", quote).replace("\uff0c", ","), 0, []
+    while True:
+        m = RUN_TOKEN.match(text, at)
+        if not m:
+            return out
+        out.append(int(m.group(1)))
+        at = m.end()
+
+
 def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps=None):
+    """See numbered_verdict_n. A multi answer "1A 2B" is tried token by token: the token whose N equals the question's item
+    wins; a question that sits in no token's item is refused (the first token's verdict says why)."""
+    if question is not None and question is not AUTO and not LINE_NUMBER.match(quote):
+        run = letter_run(quote)
+        if len(run) >= 2:
+            first = None
+            for n in run:
+                got = numbered_verdict_n(prompt, snip, quote, question, before, records, stamps, n)
+                if got is not None and got[0] == "ok":
+                    return got
+                first = first or got
+            return first
+    return numbered_verdict_n(prompt, snip, quote, question, before, records, stamps)
+
+
+def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stamps=None, force_n=None):
     """The numbered path of a short answer (owner 2026-12-01; position rule owner-order-numbered). -> None when it does
     not apply (no QUESTION, or QUOTE does not start with N then . ) : 、 or their fullwidth forms). Else
     (state, N, why, canonical): "notline" (a longer prompt in which the quote is no whole numbered line, or another
@@ -633,7 +663,7 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
         m, nodot = LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)), False   # "1A": the number counts, as in "1. A"
     if not m:
         return None
-    n = int(m.group(1))
+    n = int(m.group(1)) if force_n is None else force_n
     # the decide message: the newest assistant record that holds ANY counting numbered item; no fallback to older ones
     texts = list(records) if records else [before]
     decide = len(texts) - 1
@@ -932,6 +962,8 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                         kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
                     elif snip_text != quote and not echoes_question(snip_text, quote, question, before):
                         kind = "longer"
+                elif kind == "owner" and question is not None and snip_text == quote and numbered_start(quote):
+                    kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)   # a long numbered answer too
                 if kind == "longer" and cause:
                     hit = hit[:5] + (cause, quote)
                 if kind == "owner" and question is not None:
@@ -1256,6 +1288,8 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
                 kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)
             elif cut_norm != quote:
                 kind = "longer"
+        elif kind == "owner" and question is not None and cut_norm == quote and numbered_start(quote):
+            kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)   # a long numbered answer too
         if kind == "longer" and cause:
             hit = hit[:5] + (cause, quote)
         if kind == "owner" and question is not None:
