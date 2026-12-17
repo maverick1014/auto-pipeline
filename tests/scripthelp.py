@@ -106,6 +106,8 @@ COPY_BIN = [
     "agent-reload.sh",       # auto-reload-plugins: the session types /reload-plugins into its own pane
     "agent-level.sh",        # test-levels: the risk level a diff needs
     "agent_level.py",
+    "agent_privacy_scan.py", # public-repo-privacy-scan: agent_level imports it
+    "agent_health.py",       # agent_housekeep and agent_nightly import it
     "agent_blocks.py",       # check-blocks: the one table of blocks and triggers
     "agent_checks.py",       # check-blocks: gate and next (agent-file.sh)
     "agent_repo_init.py",    # check-blocks: init writes agent_repo.conf v1 (agent-init.sh)
