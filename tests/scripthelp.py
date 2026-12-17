@@ -92,6 +92,7 @@ COPY_BIN = [
     "agent-name.sh",
     "agent_estimate.py", "agent_estimate_train.py",   # estimate-runner-cheap: the daily training
     "agent_forecast.py",     # estimate-improve: the end time (Monte Carlo), board, eta and backtest share it
+    "agent_time_split.py",   # time-split: the wait and bounce split of agent-file.sh time
     "agent-cleanup.sh",
     "agent_cleanup.py",
     "agent_cleanfiles.py",   # clean-up: --files, rubbish docs and outdated agent_* lines
@@ -122,6 +123,7 @@ COPY_BIN = [
     "agent-autoclear.sh",    # state-trim: the auto /clear waiter
     "agent-guard.sh",        # board-trust: the launch hook (bash prefilter)
     "agent_guard.py",        # board-trust: its logic
+    "agent_secret_guard.py", "agent-secret.sh",   # secret-print-guard: the Bash check and the env-copy helper
     "agent-owner-order.sh",  # owner-relay: verify / line of a relayed owner order
     "agent-ceo.sh", "agent_ceo_registry.py",  # relay-verify C1: the optional CEO registry
     "agent_owner_order.py",  # owner-relay: its logic (requirements/owner-relay.md)

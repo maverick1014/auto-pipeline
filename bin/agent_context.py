@@ -101,11 +101,44 @@ def is_code_change(rec):
     return False
 
 
-# the command word sits at a command position (the start, or after ; & | or a line break), so echo, grep and quoted
-# text do not count; a path with spaces is quoted
+# the command word sits at a command position (the start, or after ; & | or a line break OUTSIDE quotes), so echo, grep
+# and quoted text do not count; a path with spaces is quoted
 STATE_CALL = re.compile(
-    r"(?:^|[;&|\n])\s*(?:\w+=\S*\s+)*"
+    r"^\s*(?:\w+=\S*\s+)*"
     r"(?:\"[^\"]*agent-file\.sh\"|'[^']*agent-file\.sh'|[^\s;&|\"']*agent-file\.sh)\s+state\s+(?:add|block)\b")
+
+
+def split_commands(cmd):
+    """The command segments of a shell line: split at ; & | and a line break that sit outside quotes."""
+    parts, cur, quote, i = [], [], "", 0
+    while i < len(cmd):
+        c = cmd[i]
+        if quote:
+            if c == "\\" and quote == '"' and i + 1 < len(cmd):
+                cur.append(c)
+                i += 1
+                c = cmd[i]
+            elif c == quote:
+                quote = ""
+        elif c == "\\" and i + 1 < len(cmd):
+            cur.append(c)
+            i += 1
+            c = cmd[i]
+        elif c in "\"'":
+            quote = c
+        elif c in ";&|\n":
+            parts.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    parts.append("".join(cur))
+    return parts
+
+
+def is_state_call(cmd):
+    return any(STATE_CALL.match(seg) for seg in split_commands(cmd))
 
 
 def state_call_ids(rec):
@@ -116,7 +149,7 @@ def state_call_ids(rec):
     for block in content if isinstance(content, list) else []:
         if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Bash":
             cmd = (block.get("input") or {}).get("command")
-            if isinstance(cmd, str) and STATE_CALL.search(cmd):
+            if isinstance(cmd, str) and is_state_call(cmd):
                 ids.append(block.get("id"))
     return ids
 
@@ -129,16 +162,27 @@ def error_ids(rec):
             and b.get("is_error")] if isinstance(content, list) else []
 
 
+MACHINE_TEXT = ("<task-notification>", "<command-name>", "<local-command-stdout>", "[Orca:")
+
+
 def is_human_prompt(rec):
-    """A user record that is text (not a tool result, not meta, not a sidechain)."""
+    """A user record the human typed: text, not a tool result, not meta, not a sidechain, not a machine message (a
+    finished background task, a command echo, an Orca injection). An origin dict decides alone: kind == human."""
     if not isinstance(rec, dict) or rec.get("type") != "user" or rec.get("isSidechain") or rec.get("isMeta"):
         return False
+    origin = rec.get("origin")
+    if isinstance(origin, dict):
+        return origin.get("kind") == "human"
     msg = rec.get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
     if isinstance(content, str):
-        return bool(content.strip())
-    return isinstance(content, list) and bool(content) and all(
-        isinstance(b, dict) and b.get("type") == "text" for b in content)
+        text = content
+    elif isinstance(content, list) and content and all(isinstance(b, dict) and b.get("type") == "text" for b in content):
+        text = str(content[0].get("text") or "")
+    else:
+        return False
+    text = text.lstrip()
+    return bool(text) and not text.startswith(MACHINE_TEXT)
 
 
 class Measure(object):

@@ -964,7 +964,7 @@ class TestTodoGuess(BlendCase):
         # test-levels (2026-11-20): level= follows guess=; estimate-improve (2026-11-26): six keys follow level,
         # and the work is measured (wait 0, clock 60), the typed 60 kept as typed=
         self.assertEqual(self.done_line(), "%s | t1 | build it | %s level=- typed=60 est0=70 added=- built=- "
-                         "stages=- slices=- by=t" % (TODAY, gblock(
+                         "stages=- slices=- wsplit=none bsplit=- by=t" % (TODAY, gblock(
                              repo="project", type="script", lane="full", est=70, work=60, wait=0, clock=60,
                              guess=35)))
 

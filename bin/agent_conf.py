@@ -1,4 +1,4 @@
-"""The one reader of the 25 auto-pipeline settings.
+"""The one reader of the 26 auto-pipeline settings.
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
@@ -113,6 +113,9 @@ SETTINGS = [
        "Name of the connected Orca environment where the full test run goes, when the repo's full_run_where asks for it. Empty = none. Personal: never written into a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
+    _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
+       "Minutes between the CEO watch sweeps (a plain background script, no LLM call). 0 = off. Whole number, 0 to 240.",
+       min=0, max=240),
     _s("leader_transcript_folder", "Approval: Leader transcript folder", "string", "",
        "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused."),
 ]
@@ -130,7 +133,7 @@ CONSTANTS = {
     "docs_keep": "", "owner_order_hours": 24, "owner_order_min_chars": 20,
     "check_budget_s": 60, "unused_pane_min": 30, "leader_transcript_max_mb": 200,
     "nightly_hour": 22, "light_test_s": 120, "light_test_mb": 1024, "verify_box_min": 15,
-    "share_net_timeout_s": 15, "share_offline_min": 5,
+    "share_net_timeout_s": 15, "share_offline_min": 5, "ceo_watch_silent_min": 90,
     "cleanup_group_rows": 50, "cleanup_progress_files": 500, "cleanup_progress_s": 10,   # cleanup-doc-folders
 }
 

@@ -55,6 +55,10 @@
 #   agent-file.sh session-end <sid> | --dead [--dry-run]      -> a session leaves nothing behind: its agent_*_<sid> files in the git dir (agent_mode_<sid> among them) and its human-direct line; --dead: the human-direct lines whose pid on this host is gone (one line each: "human-direct line <path> (pid <n> gone)"), and an old-format line with no pid and no session id 12 h old or more is only FLAGGED, never removed ("flag: human-direct line <path>: no pid, no session id, <n>h old: ...")
 #   agent-file.sh show                                        -> print all four files
 #   agent-file.sh time                                        -> table: name est work wait clock ratio (agent_completed.txt)
+#   agent-file.sh time [--repo-all]                           -> then the split per lane (time-split): wait minutes per reason (owner queue room hold other: median, total), bounces per source
+#                                                                (manager reviewer check gate fullrun), an old line "unknown"; --repo-all: only the split, over the ceo_repos repos
+#   agent-file.sh todo bounce "<name>" --by <manager|reviewer|check|gate|fullrun>  -> one more bounce in the todo line's " | bsplit"; check fail lines and GATE REFUSED add one by themselves
+#                                                                (todo wait on ... closes its minutes into " | wsplit"; todo done writes wsplit=r:m,.. bsplit=s:n,.. into the data block; "-" or no key = unknown)
 #   agent-file.sh backfill [--dry-run]                        -> old lines: take work and wait from the text of each line
 #   agent-file.sh backfill <name> [--dry-run] [--force] <todo done options>   -> set the data of one finished line
 #   agent-file.sh data [--what] [<repo path>...]              -> table: one row per finished task, every repo on this machine
@@ -66,7 +70,7 @@
 #   agent-file.sh retrain [--force]                           -> learn agent_estimate.txt at 30 clean tasks, then after every 10 new finished tasks
 #                                                             -> an older plugin than installed: one line "retrain skipped: <running> is older than installed <newest>", nothing changes
 #   agent-file.sh eta <name> [--step <n>] [--work-so-far <m>] [--wait <m>]    -> one line: work left, done around, owner needed next; with neither --step nor --work-so-far the numbers are the board's "Done by" cell (p50 and p85 from the history, agent_forecast.py); with one of them, the old rule
-#   agent-file.sh todo wait "<name>" on <mock|question|review|hold|queue> ["<note>"] [--who <name>] [--after <task>]  -> the todo line starts a wait
+#   agent-file.sh todo wait "<name>" on <mock|question|review|hold|queue|room> ["<note>"] [--who <name>] [--after <task>]  -> the todo line starts a wait
 #   agent-file.sh todo wait "<name>" off                      -> the wait closes; its minutes join "waited <m>m"; who, after, wait run since go
 #   agent-file.sh todo where "<name>" <machine> ["<worktree path>"]   -> the todo line says where it runs
 #   agent-file.sh todo beat "<name>" "<work>m <text>"        -> the todo line carries the last heartbeat (the watch writes it; shown in the progress cell)
@@ -276,7 +280,7 @@
 set -eu
 TIME_DATA_GOAL=30
 DATA_TYPES="page server script docs cloud app data mixed"
-DATA_KEYS="repo type lane mock est work wait clock bounces workers files lines tests adds guess level typed est0 added built stages slices by"
+DATA_KEYS="repo type lane mock est work wait clock bounces workers files lines tests adds guess level typed est0 added built stages slices wsplit bsplit by"
 OPT_CMD="todo done"   # the prefix of a refusal from done_opts; backfill sets it to "backfill"
 case "$0" in */*) AF_DIR=${0%/*}; [ -n "$AF_DIR" ] || AF_DIR=/;; *) AF_DIR=.;; esac   # dirname "$0" without a start
 . "$AF_DIR/agent-roots.sh"
@@ -531,13 +535,13 @@ minutes_between() {
 dreset() {
   d_repo=-; d_type=-; d_lane=-; d_mock=-; d_est=-; d_work=-; d_wait=-; d_clock=-
   d_bounces=-; d_workers=-; d_files=-; d_lines=-; d_tests=-; d_adds=-; d_guess=-; d_level=-
-  d_typed=-; d_est0=-; d_added=-; d_built=-; d_stages=-; d_slices=-; d_by=-
+  d_typed=-; d_est0=-; d_added=-; d_built=-; d_stages=-; d_slices=-; d_wsplit=-; d_bsplit=-; d_by=-
 }
 dblock() {
-  printf 'data repo=%s type=%s lane=%s mock=%s est=%s work=%s wait=%s clock=%s bounces=%s workers=%s files=%s lines=%s tests=%s adds=%s guess=%s level=%s typed=%s est0=%s added=%s built=%s stages=%s slices=%s by=%s' \
+  printf 'data repo=%s type=%s lane=%s mock=%s est=%s work=%s wait=%s clock=%s bounces=%s workers=%s files=%s lines=%s tests=%s adds=%s guess=%s level=%s typed=%s est0=%s added=%s built=%s stages=%s slices=%s wsplit=%s bsplit=%s by=%s' \
     "$d_repo" "$d_type" "$d_lane" "$d_mock" "$d_est" "$d_work" "$d_wait" "$d_clock" \
     "$d_bounces" "$d_workers" "$d_files" "$d_lines" "$d_tests" "$d_adds" "$d_guess" "$d_level" \
-    "$d_typed" "$d_est0" "$d_added" "$d_built" "$d_stages" "$d_slices" "$d_by"
+    "$d_typed" "$d_est0" "$d_added" "$d_built" "$d_stages" "$d_slices" "$d_wsplit" "$d_bsplit" "$d_by"
 }
 # split_line "<line>": LF[0..], LFN: the fields of a line as awk -F' \\| ' sees them (0-based: awk's $3 is LF[2])
 split_line() {
@@ -603,6 +607,41 @@ todo_times() {
   elif [ "$t_clock" != - ]; then
     m=$((t_clock - t_wait)); t_work=$((m > 0 ? m : 0))
   fi
+}
+# split_facts "<todo line>": d_wsplit (r:m,.. | none | -), d_bsplit (s:n,.. | none | -) and d_bounces (time-split).
+# wait: the " | wsplit" minutes plus the open wait up to now; what is left of d_wait is "other"; no d_wait: "-".
+# bounces: the " | bsplit" counts; a typed total above them leaves "unknown"; the typed total is kept as typed, never raised.
+split_facts() {
+  local wsp="" bsp="" ok="" om=0 since m res
+  split_line "$1"
+  if fld_re '^wsplit (.+)$'; then wsp=${BASH_REMATCH[1]}; fi
+  if fld_re '^bsplit (.+)$'; then bsp=${BASH_REMATCH[1]}; fi
+  if fld_re '^waiting ([^ ]+) since ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})'; then
+    ok=${BASH_REMATCH[1]}; m=$(minutes_between "${BASH_REMATCH[2]}" "$NOW"); om=${m:-0}
+  fi
+  res=$(awk -v ws="$wsp" -v bs="$bsp" -v ok="$ok" -v om="$om" -v W="$d_wait" -v B="$d_bounces" '
+    function join(arr, ord, no,   r, n, o, t, q) {
+      r = ""; n = split(ord, o, " ")
+      for (q = 1; q <= n; q++) { t = o[q]; if (arr[t] > 0) r = r (r == "" ? "" : ",") t ":" arr[t] }
+      return r
+    }
+    BEGIN {
+      m = split(ws, p, ","); for (i = 1; i <= m; i++) { split(p[i], kv, "="); wv[kv[1]] += kv[2] + 0; wsum += kv[2] + 0 }
+      if (ok != "" && om > 0) { k = (ok == "question" || ok == "mock") ? "owner" : (ok == "queue" || ok == "room" || ok == "hold") ? ok : "other"; wv[k] += om; wsum += om }
+      if (W ~ /^[0-9]+$/) {
+        if (W + 0 > wsum) wv["other"] += W - wsum
+        r = join(wv, "owner queue room hold other"); wout = (r == "" ? "none" : r)
+      } else wout = "-"
+      m = split(bs, p, ","); for (i = 1; i <= m; i++) { split(p[i], kv, "="); bv[kv[1]] += kv[2] + 0; bsum += kv[2] + 0 }
+      if (B ~ /^[0-9]+$/) {
+        if (B + 0 > bsum) bv["unknown"] += B - bsum
+        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = (r == "" ? "none" : r); tot = B + 0   # the typed total stays as typed (rounds sent back)
+      } else if (bsum > 0) {
+        r = join(bv, "manager reviewer check gate fullrun unknown"); bout = r; tot = "-"
+      } else { bout = "-"; tot = "-" }
+      print wout; print bout; print tot
+    }')
+  d_wsplit=${res%%$'\n'*}; res=${res#*$'\n'}; d_bsplit=${res%%$'\n'*}; res=${res#*$'\n'}; d_bounces=$res
 }
 # stage_facts "<todo line>" <work>: d_stages d_slices d_built from the " | stage log" field ("-" when there is none)
 stage_facts() {
@@ -1231,8 +1270,8 @@ todo_wait() {
     on)
       kind="${3:-}"
       case "$kind" in
-        mock|question|review|hold|queue) ;;
-        *) refuse "todo wait: the kind is one of: mock question review hold queue (got: ${kind:-nothing})";;
+        mock|question|review|hold|queue|room) ;;
+        *) refuse "todo wait: the kind is one of: mock question review hold queue room (got: ${kind:-nothing})";;
       esac
       [ $# -ge 3 ] && shift 3
       note=""
@@ -1292,15 +1331,31 @@ todo_wait() {
     [ -z "$run" ] || new="$new | wait run since $run"
   fi
   NEW="$new" awk -F' \\| ' -v OFS=' | ' -v k="$name" -v add="$closed" -v ins="$ins" -v hasst="$hasst" '
+    function wsjoin(   r, o, t, q) {
+      r = ""; split("owner queue room hold other", o, " ")
+      for (q = 1; q <= 5; q++) { t = o[q]; if (bv[t] > 0) r = r (r == "" ? "" : ",") t "=" bv[t] }
+      return r
+    }
     $1 "" == k "" && !hit {
-      hit = 1; oi = 0; wi = 0; w = 0; si = 0; sw = 0
+      hit = 1; oi = 0; wi = 0; w = 0; si = 0; sw = 0; ws = 0
       for (i = 4; i <= NF; i++) {
+        if (!ws && $i ~ /^wsplit /) ws = i
         if (!wi && $i ~ /^waited [0-9]+m$/) { wi = i; w = substr($i, 8) + 0 }
         else if (!si && $i ~ /^waited in stage [0-9]+m$/) { si = i; sw = substr($i, 17) + 0 }
         else if (!oi && $i ~ /^waiting /) oi = i
       }
-      n = 0
+      n = 0; wsn = 0
+      if (oi && add > 0) {   # time-split: the closed minutes join the bucket of the kind (owner queue room hold other)
+        kd = $oi; sub(/^waiting /, "", kd); sub(/ .*$/, "", kd)
+        bk = (kd == "question" || kd == "mock") ? "owner" : (kd == "queue" || kd == "room" || kd == "hold") ? kd : "other"
+        wsn = 1
+      }
       for (i = 1; i <= NF; i++) {
+        if (i == ws && wsn) {
+          delete bv; m = split(substr($i, 8), pr, ",")
+          for (j = 1; j <= m; j++) { split(pr[j], kv, "="); bv[kv[1]] += kv[2] + 0 }
+          bv[bk] += add; out[++n] = "wsplit " wsjoin(); continue
+        }
         if (i >= 4 && i != oi && ($i ~ /^who / || $i ~ /^after / || $i ~ /^wait run since /)) continue
         if (i == oi) { if (ENVIRON["NEW"] != "") out[++n] = ENVIRON["NEW"]; continue }
         if (i == wi && oi) { out[++n] = "waited " (w + add) "m"; continue }
@@ -1310,6 +1365,7 @@ todo_wait() {
       if (!oi && ENVIRON["NEW"] != "") out[++n] = ENVIRON["NEW"]
       if (oi && !wi) out[++n] = "waited " add "m"
       if (oi && hasst && !si) out[++n] = "waited in stage " ins "m"
+      if (wsn && !ws) { delete bv; bv[bk] = add; out[++n] = "wsplit " wsjoin() }
       s = out[1]
       for (i = 2; i <= n; i++) s = s OFS out[i]
       print s; next
@@ -2089,6 +2145,7 @@ case "${1:-}:${2:-}" in
     fi
     d_by=${d_by:-user}
     date="${NOW%% *}"
+    split_facts "$line"                           # time-split: wait minutes per reason, bounces per source
     drop "$TODO" "$name"; append "$DONE" "$date | $name | $what | $(dblock)"
     # task-end (its removals, stored owner words and planned blocks end: G2, G4), the list of the lines queued after this
     # one, and the state trim: ONE python3 start (the trim only when no line was queued after this one)
@@ -2135,6 +2192,8 @@ case "${1:-}:${2:-}" in
     shift 2; checks_py todo-builder "$@";;
   todo:est)
     shift 2; checks_py todo-est "$@";;
+  todo:bounce)
+    shift 2; checks_py todo-bounce "$@";;
   check:*)
     shift; checks_py check "$@";;
   checks:gate)
@@ -2254,7 +2313,20 @@ case "${1:-}:${2:-}" in
         ratio="-"
       fi
       printf '%-30s %8s %8s %8s %8s %8s\n' "$name" "$est" "$work" "$wt" "$clock" "$ratio"
-    done < "$DONE";;
+    done < "$DONE"
+    if command -v python3 >/dev/null 2>&1; then echo; python3 "$AF_DIR/agent_time_split.py" "$DONE" || true; fi;;   # time-split: wait per reason, bounces per source
+  time:--repo-all)
+    [ $# -eq 2 ] || refuse "time: --repo-all takes nothing after it"
+    command -v python3 >/dev/null 2>&1 || refuse "time: --repo-all needs python3"
+    tfiles=()
+    while IFS= read -r tp; do
+      [ -n "$tp" ] && [ -f "$tp/agent_completed.txt" ] && tfiles+=("$tp/agent_completed.txt")
+    done < <(PYTHONPATH="$AF_DIR" python3 -c 'import sys, agent_ceo
+for n, p, ok in agent_ceo.repo_paths(sys.argv[1]):
+    if ok: print(p)' "$PROJECT_ROOT" 2>/dev/null)
+    [ "${#tfiles[@]}" -gt 0 ] || refuse "time: --repo-all: no repo with an agent_completed.txt (ceo_repos in agent_repo.conf)"
+    echo "repos: ${#tfiles[@]}"
+    python3 "$AF_DIR/agent_time_split.py" "${tfiles[@]}";;
   heartbeat:*)
     # heartbeat "<task>" <step 0-7> "<what runs now>": the work is computed (the todo line, else WORK START);
     # the five-word form (typed minutes) still works; with a known start the computed minutes win

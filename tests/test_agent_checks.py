@@ -339,7 +339,7 @@ REAL_SHELL = {
 }
 
 
-class TestGate(Case):
+class GateBase(Case):
     """The task's branch is committed and pushed (core review defect 4: the gate plans what merges)."""
 
     def git(self, *args, cwd=None):
@@ -478,6 +478,8 @@ class TestGate(Case):
         for b in blocks:
             self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", "ok", cwd=cwd)
 
+
+class TestGate(GateBase):
     def test_refused_while_a_planned_block_has_no_pass_line(self):
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
         r = self.gate()
@@ -789,6 +791,72 @@ class TestGate(Case):
         self.assertIn("builder t Deputy", self.fields("t"))
         self.ok("todo", "add", "u", "small", "x", "5", "--builder", "u Deputy")
         self.assertIn("builder u Deputy", self.fields("u"))
+
+
+class TestBounceRecord(GateBase):
+    """time-split: one bounce per source and head commit; the builder's own fail is none; a write error is one note."""
+
+    def bsplit(self):
+        f = [x for x in self.fields("t") if x.startswith("bsplit ")]
+        return f[0] if f else None
+
+    def fail(self, block, by="PR reviewer", *extra):
+        return self.ok("check", "t", block, "fail", "--by", by, "--evidence", "red", *extra)
+
+    def test_two_fail_blocks_at_one_head_count_once(self):
+        self.fail("PR REVIEW")
+        self.fail("CORE REVIEW")
+        self.assertEqual(self.bsplit(), "bsplit reviewer=1")
+
+    def test_the_same_block_failing_at_a_new_head_counts_again(self):
+        self.fail("PR REVIEW")
+        self.fail("PR REVIEW", "PR reviewer", "--commit", "base")
+        self.assertEqual(self.bsplit(), "bsplit reviewer=2")
+
+    def test_a_builders_own_fail_counts_nothing(self):
+        self.fail("BUILD", "t Deputy")
+        self.fail("BUILD", "t Task Manager")
+        self.fail("BUILD", "t Worker 1")
+        self.assertIsNone(self.bsplit())
+
+    def test_a_refusal_that_only_repeats_a_failed_check_is_not_counted_again(self):
+        self.passes("DIFF SCAN", "RELATED TESTS", "PR REVIEW")
+        self.fail("BUILD", "check deputy")
+        for _ in range(2):
+            r = self.gate()
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: BUILD fail")
+        self.assertEqual(self.bsplit(), "bsplit check=1")
+
+    def test_a_problem_the_gate_finds_itself_is_one_gate_bounce_per_head(self):
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", "ok")    # the builder's own pass
+        for _ in range(2):
+            r = self.gate()
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: PR REVIEW by the builder")
+        self.assertEqual(self.bsplit(), "bsplit gate=1")
+
+    def test_bheads_keeps_the_last_head_per_source(self):
+        self.fail("PR REVIEW")
+        self.fail("PR REVIEW", "PR reviewer", "--commit", "base")
+        heads = [x for x in self.fields("t") if x.startswith("bheads ")]
+        self.assertEqual(len(heads), 1)
+        self.assertEqual(heads[0].count("reviewer@"), 1)
+
+    def test_a_refusal_for_a_missing_line_is_no_bounce(self):
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        r = self.gate()
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: PR REVIEW missing")
+        self.assertIsNone(self.bsplit())
+
+    def test_a_write_error_leaves_the_check_and_says_one_line(self):
+        os.makedirs(os.path.join(self.repo.dir, ".git", "agent_todo.lock"))    # the todo lock cannot open
+        r = self.fail("BUILD", "check deputy")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("check: t BUILD fail", r.stdout)
+        notes = [l for l in r.stderr.splitlines() if l.startswith("note: bounce not recorded for t: ")]
+        self.assertEqual(len(notes), 1, r.stderr)
 
 
 @only_own

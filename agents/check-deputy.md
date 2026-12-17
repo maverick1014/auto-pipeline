@@ -23,6 +23,7 @@ Never
 - Edit, write or delete a file. Run git commands that change anything. Merge. Start agents.
 - Fix what you found: report it. The builder fixes it.
 - Run the full suite. Open a second browser tab group beside another check.
+- Never print a secret file (`.env`, `.env.*` but not `.env.example`, `.secrets/*`): not with cat, grep, sed, awk, head, diff or a copy then cat. Read a value into a variable (`V=$(grep '^KEY=' .env | cut -d= -f2-)`) and use `"$V"`; list names with `cut -d= -f1`; a changed copy of an env file: `${CLAUDE_PLUGIN_ROOT}/bin/agent-secret.sh env-copy <src> <dst> --set KEY=VALUE`. The Bash guard refuses the printing forms.
 - Edit agent_*.txt by hand. Use `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh`.
 
 Report (H3), first line exactly `CHECK PASS <name>: <BLOCK>` or `CHECK FAIL <name>: <BLOCK>: <why>`. Then: the evidence (what you read or clicked, with the expected and the real result), the differences, the theme differences. What to decide (or "nothing"). The main manager decides; your verdict is evidence.

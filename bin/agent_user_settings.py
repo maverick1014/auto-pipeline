@@ -24,6 +24,8 @@ import difflib
 import json
 import os
 import re
+import shlex
+import tempfile
 import shutil
 import subprocess
 import sys
@@ -61,6 +63,18 @@ SOFT_DENY_LINES = [
     OWN_DENY_PREFIX + "Any ALTER, DROP or TRUNCATE (DDL) on a production database, without the owner's direct yes in this session",
     OWN_DENY_PREFIX + "Any dump or export (mysqldump, pg_dump, COPY ... TO) of a production database, without the owner's direct yes in this session",
 ]
+LAUNCHER_NAME = "auto-pipeline-statusline.sh"
+# The stable status line command: it holds no plugin version. It finds the newest installed plugin folder that has
+# agent-statusline.sh at run time (one ls and one sort, no python), and hands stdin to it. Nothing installed: prints nothing.
+LAUNCHER_TEXT = """#!/bin/sh
+# auto-pipeline-statusline.sh: written by auto-pipeline (init, init-on-upgrade, agent-settings.sh statusline). Do not edit.
+# Runs the agent-statusline.sh of the newest installed plugin version, so an update never leaves this path stale.
+b="$(dirname "$0")/plugins/cache/auto-pipeline/auto-pipeline"
+for v in $(ls -1 "$b" 2>/dev/null | sort -t. -k1,1nr -k2,2nr -k3,3nr); do
+  [ -f "$b/$v/bin/agent-statusline.sh" ] && exec "$b/$v/bin/agent-statusline.sh"
+done
+exit 0
+"""
 GITHUB_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
 
@@ -240,7 +254,85 @@ def merge(data, repos, machines, orca_on, cfg, ticks, fill_only=False):
     soft = [l for l in soft if not l.startswith(OWN_DENY_PREFIX)]
     add_unique(soft, SOFT_DENY_LINES)
     auto["soft_deny"] = soft
+    repair_statusline(data, cfg)
     return data
+
+
+# ------------------------------------------------------------------ the status line command
+
+def launcher_path(cfg):
+    return os.path.join(cfg, LAUNCHER_NAME)
+
+
+def launcher_cmd(cfg):
+    return '"%s"' % launcher_path(cfg)
+
+
+LAUNCHER_HEADER = "# auto-pipeline-statusline.sh: written by auto-pipeline"
+
+
+def ensure_launcher(cfg):
+    """Write the launcher when it is absent or ours (carries our header line) and differs. True when it wrote.
+    Any other file at that path is not ours: one line says so and it is left alone. OSError goes to the caller."""
+    path = launcher_path(cfg)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except FileNotFoundError:
+        text = None
+    except (OSError, UnicodeDecodeError):
+        text = ""
+    if text is not None:
+        if not any(ln.startswith(LAUNCHER_HEADER) for ln in text.splitlines()[:3]):
+            print("statusline launcher not written: %s exists and is not ours, left as it is." % path)
+            return False
+        if text == LAUNCHER_TEXT and os.access(path, os.X_OK):
+            return False
+    os.makedirs(cfg, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=cfg, prefix=".auto-pipeline-statusline.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(LAUNCHER_TEXT)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return True
+
+
+def ensure_launcher_safe(cfg):
+    """ensure_launcher that never raises: an OSError becomes one line."""
+    try:
+        return ensure_launcher(cfg)
+    except OSError as e:
+        print("statusline launcher not written: cannot write %s: %s" % (launcher_path(cfg), e))
+        return False
+
+
+def stale_statusline(sl):
+    """True for an auto-pipeline statusLine whose command points at a plugin cache file that is gone. Ours means the
+    path holds /plugins/cache/auto-pipeline/: another plugin's missing script is never touched."""
+    cmd = sl.get("command") if isinstance(sl, dict) else None
+    if not isinstance(cmd, str) or "agent-statusline.sh" not in cmd:
+        return False
+    try:
+        target = shlex.split(cmd)[0]
+    except ValueError:
+        return False
+    if "/plugins/cache/auto-pipeline/" not in target:
+        return False
+    return target.endswith("/bin/agent-statusline.sh") and not os.path.isfile(target)
+
+
+def repair_statusline(data, cfg):
+    """A stale auto-pipeline statusLine command becomes the launcher command; its other fields stay."""
+    sl = data.get("statusLine")
+    if stale_statusline(sl):
+        sl["command"] = launcher_cmd(cfg)
 
 
 # ------------------------------------------------------------------ remembered answers (init-on-upgrade)
@@ -383,6 +475,8 @@ def apply(args):
         print("Not written (answer was no): nothing written. This is the block init would merge into %s:" % path)
         print(dump(fresh), end="")
         return 0
+    if (after.get("statusLine") or {}).get("command") == launcher_cmd(cfg):
+        ensure_launcher_safe(cfg)
     if before == after:
         print("nothing changed: %s already holds these settings." % path)
         return 0
@@ -411,7 +505,7 @@ def apply(args):
 def changed_keys(before, after):
     """One short name per changed key, for the one-line-per-change output."""
     out = []
-    for key in ("skipDangerousModePermissionPrompt",):
+    for key in ("skipDangerousModePermissionPrompt", "statusLine"):
         if before.get(key) != after.get(key):
             out.append(key)
     for outer, inner in (("permissions", ("defaultMode", "allow", "additionalDirectories")),
@@ -444,6 +538,8 @@ def reapply(args):
     data = load(path)
     before = json.loads(json.dumps(data))
     after = merge(json.loads(json.dumps(data)), repos, machines, orca_on, cfg, None, fill_only=True)
+    if isinstance(after.get("statusLine"), dict) and after["statusLine"].get("command") == launcher_cmd(cfg):
+        ensure_launcher_safe(cfg)
     if before != after:
         keys = changed_keys(before, after)
         backup = ""
