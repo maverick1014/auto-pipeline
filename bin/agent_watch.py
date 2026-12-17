@@ -1861,12 +1861,14 @@ def tell_write_remote_locked(env, shell, path, block, sha, record=None):
         r = shell_send(env, shell, "printf %%s %s %s %s" % (b64[i:i + TELL_CHUNK], ">" if i == 0 else ">>", tmp))
         if not r.ok:
             return False, "shell pane: " + r.err
-    rec = ""
-    if record:    # once: the tm-pane record of the task, in the worktree's own file on that machine
-        rec = ("grep -q %s \"$F\" 2>/dev/null || printf '%%s\\n' %s >> \"$F\"; "
-               % (shlex.quote("^LAUNCH tm_%s: " % record[0]), shlex.quote(record[1].rstrip("\n"))))
+    if record:    # once: the tm-pane record of the task, in the worktree's own file on that machine (its own short send)
+        r = shell_send(env, shell, 'F=%s; if [ -d "$(dirname "$F")" ]; then grep -q %s "$F" 2>/dev/null || '
+                       '{ [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; printf \'%%s\\n\' %s >> "$F"; }; fi'
+                       % (f, shlex.quote("^LAUNCH tm_%s: " % record[0]), shlex.quote(record[1].rstrip("\n"))))
+        if not r.ok:
+            return False, "shell pane: " + r.err
     cmd = ('F=%s; if [ -d "$(dirname "$F")" ]; then [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; '
-           '%s{ base64 -d < %s 2>/dev/null || base64 -D < %s; } >> "$F"; fi; rm -f %s' % (f, rec, tmp, tmp, tmp))
+           '{ base64 -d < %s 2>/dev/null || base64 -D < %s; } >> "$F"; fi; rm -f %s' % (f, tmp, tmp, tmp))
     r = shell_send(env, shell, cmd)
     if not r.ok:
         return False, "shell pane: " + r.err
