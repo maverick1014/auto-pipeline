@@ -1507,7 +1507,7 @@ class Engine:
             out("WATCH UNHEARD %d: no watch was listening when these came (the follower only logged them):" % len(lines))
             for l in lines:
                 out("  " + l)
-        except OSError:
+        except Exception:
             return
 
     def start_follower(self):
