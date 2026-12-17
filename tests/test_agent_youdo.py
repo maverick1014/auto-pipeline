@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from test_agent_decide import DO, HEAD, NONE, QA, HookCase  # noqa: E402
+from test_agent_decide import DO, HEAD, NONE, QA, QB, QC, HookCase  # noqa: E402
 
 ACT = {"zh": ["**A1.** 在终端输入这一行：", "   ! agent-ceo.sh register"], "en": ["**A1.** In the terminal, type this line:", "   ! agent-ceo.sh register"]}
 
