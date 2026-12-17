@@ -224,7 +224,7 @@ def hint(reason, tool, example_cmd):
     if reason.startswith("approval needed"):
         return "needs approval and nobody could answer: add a permissions.allow rule or run in a mode that can decide"
     if "/memory/" in low or "claude/projects" in low:
-        return "memory dir: run init with the user-settings step (Orca: additionalDirectories + Edit/Write on */memory/**)"
+        return "memory dir prompt: run `agent-init.sh --memory-dir <repo or worktree>` (writes autoMemoryDirectory), then start a new session"
     if reason.startswith("classifier"):
         if re.search(r"\bgit\s+(?:-\S+\s+(?:\S+\s+)?)*push\b", low):
             return "push denied by the classifier: add an autoMode.allow line for it, or fix autoMode.environment (name the repo and remote as trusted)"

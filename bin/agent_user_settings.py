@@ -184,19 +184,6 @@ def is_managed_env(line):
     return line == MARK_HEAD or any(line.startswith("**%s (init)**" % l) for l in LABELS)
 
 
-def memory_rules(cfg):
-    """(additionalDirectories, allow rules) for an Orca profile whose projects dir is a symlink, else ([], [])."""
-    proj = os.path.join(cfg, "projects")
-    if not os.path.islink(proj):
-        return [], []
-    real = os.path.realpath(proj)
-    rules = []
-    for base in (real, proj):
-        for verb in ("Edit", "Write"):
-            rules.append("%s(/%s/*/memory/**)" % (verb, base))   # //abs: an absolute path in a rule
-    return [real], rules
-
-
 def current_ticks(allow):
     return [v for v in VERBS if any(l.startswith(DB_PREFIX) and DB_WORD[v] in l for l in allow)]
 
@@ -241,13 +228,6 @@ def merge(data, repos, machines, orca_on, cfg, ticks):
     soft = [l for l in soft if not l.startswith(OWN_DENY_PREFIX)]
     add_unique(soft, SOFT_DENY_LINES)
     auto["soft_deny"] = soft
-    if orca_on:
-        dirs, rules = memory_rules(cfg)
-        if dirs:
-            pdirs = perms.setdefault("additionalDirectories", [])
-            add_unique(pdirs, dirs)
-            pallow = perms.setdefault("allow", [])
-            add_unique(pallow, rules)
     return data
 
 
