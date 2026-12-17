@@ -2229,6 +2229,20 @@ class TestOwnerYesFriction(OwnerOrderCase):
                 r, path, dt = self.answer(head + "\n1. Publish the fix A / B\n2. Drop the table A / B", "2. A")
                 self.assertVerified(r, path, dt)
 
+    DECIDE_FORMAT = ("## To decide\n**7.** Merge the stock lock page?  \n   A. Merge now  \n   B. Wait for review  \n"
+                     "Recommendation: A, because the tests pass\n"
+                     "**8.** Drop branch old-ui?  \n   A. Drop  \n   B. Keep  \nRecommendation: A, because it is unused")
+
+    def test_decide_format_a_short_answer_resolves_to_the_bold_numbered_question(self):
+        q7 = "**7.** Merge the stock lock page?"
+        for prompt, quote in (("7A", "7A"), ("7. A", "7. A"), ("7 ok", "7 ok"), ("7. ok\n8. B", "7. ok")):
+            with self.subTest(prompt):
+                dt = ago(3)
+                path = self.write(self.msgs([self.DECIDE_FORMAT]) + [owner(prompt, dt)])
+                r = self.verify(quote, "--question", q7, "--with-id", "1")
+                self.assertVerified(r, path, dt)
+                self.assertIn("item: 7", self.out_lines(r))
+
     def test_case4_a_plain_step_list_does_not_count(self):
         r, _, _ = self.answer("## Plan\n1. Run the tests\n2. Publish the fix\n3. Check the page", "2. A")
         self.assertReason(r, "has no '?' or 建议 marker")

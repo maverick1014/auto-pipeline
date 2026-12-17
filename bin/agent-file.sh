@@ -78,8 +78,8 @@
 #   agent-file.sh park rm --id <id>                           -> remove the PARKED line with that id (the id `questions` gives)
 #   agent-file.sh owner-todo list                             -> the open OWNER TODO lines, numbered
 #   agent-file.sh owner-todo done <n|text> ["<result>"]       -> close one: OWNER TODO DONE <date time>: .. | result: <result>
-#   agent-file.sh ask "<question>" --rec "<short reply>"      -> files an owner question with a plain number n (never reused or renumbered while any question is open; none open: a new set starts at 1); prints n (requirements/decide-list.md)
-#   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own number with its recommendation, 无 / none when nothing is open
+#   agent-file.sh ask "<question>" [--opt "<option>"]... --rec "<choice>" [--why "<reason>"]      -> files an owner question with a plain number n (never reused or renumbered while any question is open; none open: a new set starts at 1); prints n (requirements/decide-list.md)
+#   agent-file.sh decide                                      -> prints the decide section from the store: heading in the Language setting, every open question by its own bold number (**7.**, so Markdown cannot renumber) on its own line, each option on its own indented line, the recommendation with its reason as the last line (zh 建议：<choice>，因为 <reason>, en Recommendation: <choice>, because <reason>), 无 / none when nothing is open
 #   agent-file.sh youdo ["<action>" ...]                      -> prints the you-need-to-do section (actions only the human can do): heading in the Language setting (zh 需要你做, en You need to do), each action numbered, 无 / none when no action is given; goes before the decide section (rules/human.md H3)
 #   agent-file.sh answer <n> "<his words>" [--via-ceo]        -> with a live CEO the answer comes back through it: --via-ceo stores "answer (via CEO): ..."
 #   (with a live CEO and a caller that is not the CEO: ask also prints "ASK VIA CEO: send to <CEO name>: [<repo>] Q<n> <q> (Recommended: <r>)" for the session to SendMessage; decide prints "(asked via CEO: Q1, Q3)")
@@ -1679,7 +1679,7 @@ state_run() {
 }
 # ask|decide|answer|drop: the owner's question list; agent_decide.py keeps $PROJECT_GITDIR/agent_ask.txt (lines are never removed)
 decide_run() {
-  local sub=$1 lang rec="" q=""; shift
+  local sub=$1 lang rec="" q="" why="" opts=(); shift
   command -v python3 >/dev/null 2>&1 || refuse "$sub: python3 is needed and was not found"
   lang=$(setting language 2>/dev/null) || lang=en
   case "$lang" in zh) ;; *) lang=en;; esac
@@ -1688,11 +1688,13 @@ decide_run() {
       while [ $# -gt 0 ]; do
         case "$1" in
           --rec) [ $# -ge 2 ] || refuse "ask: --rec needs a reply"; rec=$2; shift 2;;
+          --why) [ $# -ge 2 ] || refuse "ask: --why needs a reason"; why=$2; shift 2;;
+          --opt) [ $# -ge 2 ] || refuse "ask: --opt needs an option"; opts+=("$2"); shift 2;;
           *) [ -z "$q" ] || refuse "ask: one question only (quote it)"; q=$1; shift;;
         esac
       done
-      [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" --rec \"<short reply>\""
-      AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" || exit 1;;
+      [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" [--opt \"<option>\"]... --rec \"<choice>\" [--why \"<reason>\"]"
+      AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
     youdo)
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" youdo "$@" || exit 1;;
     decide)

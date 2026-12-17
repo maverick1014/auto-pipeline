@@ -2,15 +2,17 @@
 """agent_decide.py - the owner's question list (requirements/decide-list.md): `agent-file.sh ask|decide|answer|drop`
 and the Stop hook check (agent-decide-hook.sh). Python 3.9, standard library only.
 
-    agent_decide.py <store> <lang> <now> ask <question> <rec>
+    agent_decide.py <store> <lang> <now> ask <question> <rec> [<why> [<option>...]]
                                        | decide | youdo [<action>...] | answer <n> <words> | drop <n> <words> | open
                                        | hook <role> <seen-file>      (the Stop payload JSON on stdin)
 
 Store (one file, in the project's git dir, never in git): one line per question, appended, never removed:
-    Q<n> | open | <date time> | <question> | rec <reply>
+    Q<n> | open | <date time> | <question> | rec <reply> [| why <reason>] [| opt <option>]... [| set ..]
     Q<n> | answered | <date time> | <question> | rec <reply> | answer: <his words>
     Q<n> | dropped | <date time> | <question> | rec <reply> | dropped: <his words>
-Printed numbers are plain (1. 2. 3.); a reply with "Q3." is still accepted by the hook. Numbers count inside a set (field
+Printed form (owner 2026-12-17): "**<n>.** <question>" (bold, so Markdown never renumbers a list with gaps), each option on its own
+indented line (a letter "A." is added when the option has none), the recommendation as the last line ("建议：<choice>，因为 <reason>" /
+"Recommendation: <choice>, because <reason>"; no reason: the choice only). A reply with "1." or "Q3." is still accepted by the hook. Numbers count inside a set (field
 "set <YYYY-MM-DD-HHMM>", the time the set started; an old row without it is the set ""): while any question is open the next
 number is the set's highest + 1, never reused or renumbered; when none is open the next ask starts a new set at Q1. Answered
 and dropped rows stay with their set id. answer, drop and the hook act on the open question of that number only.
@@ -40,6 +42,11 @@ ASK = re.compile(r"^\s*!\s+\S"
                  r"|\byou\s+(?:need|have)\s+to\s+(?:click|paste|type|tick|sign in)\b"
                  r"|(?:(?<![申邀])请你?|你(?:需要|要|得)|您(?:需要|要))\s*(?:点击?|输入|粘贴|勾选|登录)", re.I)
 REC = {"zh": "建议", "en": "recommended"}
+REC_LINE = {"zh": "建议：%s，因为 %s", "en": "Recommendation: %s, because %s"}
+REC_BARE = {"zh": "建议：%s", "en": "Recommendation: %s"}
+OPT_LABEL = re.compile(r"^[A-Za-z][.):：、]\s|^[A-Za-z]\s")
+OPT_INDENT = "   "
+HARD_BREAK = "  "      # two trailing spaces: Markdown keeps the line break
 LINE = re.compile(r"^Q(\d+) \| (open|answered|dropped) \| ")
 SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(要你决定|需要你决定|待你决定|to decide)\s*[:：]?\s*$", re.I)
 MD_HEAD = re.compile(r"^\s{0,3}#{1,6}\s")
@@ -72,6 +79,8 @@ def read_store(path):
         sets = [x[4:] for x in f[5:] if x.startswith("set ")]
         ans = [x for x in f[5:] if re.match(r"answer( \(via CEO\))?: ", x)]
         rows.append({"n": int(m.group(1)), "state": f[1], "q": f[3] if len(f) > 3 else "", "set": sets[0] if sets else "",
+                     "opts": [x[4:] for x in f[5:] if x.startswith("opt ")],
+                     "why": next((x[4:] for x in f[5:] if x.startswith("why ")), ""),
                      "ans": ans[0].split(": ", 1)[1] if ans else "",
                      "rec": f[4][4:] if len(f) > 4 and f[4].startswith("rec ") else "",
                      "via": via[0] if via else ""})
@@ -176,9 +185,11 @@ def ceo_name(data):
     return "%s Manager" % (main_folder(data.get("repo")) or "the")
 
 
-def fwd_line(ceo, n, q, rec):
+def fwd_line(ceo, n, q, rec, why="", opts=()):
+    text = q.strip() + (" Options: %s" % "; ".join(o.strip() for o in opts) if opts else "")
+    rec = rec.strip() + (", because %s" % why.strip() if why and why.strip() else "")
     return ("ASK VIA CEO: send to %s (session %s; agent-ceo.sh show): [%s] Q%s %s (Recommended: %s)"
-            % (ceo_name(ceo), ceo.get("session"), os.environ.get("AGENT_ASK_REPO") or "repo", n, q.strip(), rec.strip()))
+            % (ceo_name(ceo), ceo.get("session"), os.environ.get("AGENT_ASK_REPO") or "repo", n, text, rec))
 
 
 def mark_via(path, nums, sid):
@@ -213,11 +224,22 @@ def set_id(now, rows):
     return new
 
 
-def ask(path, now, question, rec):
+def lettered(opts):
+    """The options with a letter each: the caller's own "A. ..." label is kept, else the next letter is put in front."""
+    out = []
+    for i, o in enumerate(opts):
+        o = clean("ask --opt", o)
+        out.append(o if OPT_LABEL.match(o) else "%s. %s" % (chr(ord("A") + i % 26), o))
+    return out
+
+
+def ask(path, now, question, rec, why="", opts=()):
     """Numbers count inside a set: while any question is open the next number is the set's highest + 1 and none is ever
     renumbered; when none is open the next ask starts a new set at Q1 (the old rows stay, under their own set id)."""
     question = clean("ask", question)
     rec = clean("ask --rec", rec)
+    why = clean("ask --why", why) if (why or "").strip() else ""
+    opts = lettered(opts)
     with locked(path):
         rows = read_store(path)
         for r in rows:
@@ -230,7 +252,8 @@ def ask(path, now, question, rec):
         else:
             cur, n = set_id(now, rows), 1
         tail = " | set %s" % cur if cur else ""
-        write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s%s" % (n, now, question, rec, tail)])
+        extra = "".join([" | why %s" % why if why else ""] + [" | opt %s" % o for o in opts])
+        write_atomic(path, raw_lines(path) + ["Q%d | open | %s | %s | rec %s%s%s" % (n, now, question, rec, extra, tail)])
         return "%d" % n
 
 
@@ -247,12 +270,18 @@ def render(path, lang):
         if sent:
             out.append("(asked via CEO: %s)" % ", ".join("Q%d" % r["n"] for r in sent))
         for r in resend:        # never shown to nobody: sent to no CEO, or to another one: send it to this one now
-            out.append(fwd_line(ceo, r["n"], r["q"], r["rec"]))
+            out.append(fwd_line(ceo, r["n"], r["q"], r["rec"], r["why"], r["opts"]))
         if resend:
             mark_via(path, set(r["n"] for r in resend), sid)
         return "\n".join(out)
     for r in rows:
-        out.append("%d. %s (%s: %s)" % (r["n"], r["q"], REC[lang], r["rec"]) if r["rec"] else "%d. %s" % (r["n"], r["q"]))
+        # the question on its own line, each option on its own indented line, the recommendation last; the bold number
+        # cannot be renumbered by Markdown (questions 1, 2, 3, 7 open must not show as 1-4)
+        hard = HARD_BREAK if r["opts"] or r["rec"] else ""
+        out.append("**%d.** %s%s" % (r["n"], r["q"], hard))
+        out.extend("%s%s%s" % (OPT_INDENT, o, HARD_BREAK) for o in r["opts"])
+        if r["rec"]:
+            out.append(REC_LINE[lang] % (r["rec"], r["why"]) if r["why"] else REC_BARE[lang] % r["rec"])
     return "\n".join(out)
 
 
@@ -520,12 +549,13 @@ def main(argv):
     args = argv[4:]
     lang = "zh" if lang == "zh" else "en"
     try:
-        if cmd == "ask" and len(args) == 2:
-            res = ask(store, now, args[0], args[1])
+        if cmd == "ask" and len(args) >= 2:
+            why, opts = (args[2] if len(args) > 2 else ""), args[3:]
+            res = ask(store, now, args[0], args[1], why, opts)
             print(res)
             ceo = via_ceo()
             if ceo:
-                print(fwd_line(ceo, res.split()[0], args[0], args[1]))
+                print(fwd_line(ceo, res.split()[0], args[0], args[1], why, lettered(opts)))
                 mark_via(store, {int(res.split()[0])}, ceo.get("session"))
         elif cmd == "youdo":
             print("\n".join([DO_HEAD[lang]] + (["%d. %s" % (i + 1, clean("youdo", a)) for i, a in enumerate(args)] or [NONE[lang]])))
@@ -546,7 +576,7 @@ def main(argv):
             if out:
                 print(out)
         else:
-            raise Refuse("usage: ask \"<question>\" --rec \"<reply>\" | decide | answer <n> \"<his words>\" [--via-ceo] | drop <n> \"<his words>\"")
+            raise Refuse("usage: ask \"<question>\" [--opt \"<option>\"]... --rec \"<choice>\" [--why \"<reason>\"] | decide | answer <n> \"<his words>\" [--via-ceo] | drop <n> \"<his words>\"")
     except Refuse as e:
         sys.stderr.write("%s\n" % e)
         return 1
