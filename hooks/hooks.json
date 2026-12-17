@@ -278,6 +278,15 @@
         "hooks": [
           {
             "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/agent-context.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
             "command": "[ -f \"${AGENT_CITY_DIR:-$HOME/.cache/agent-city}/on\" ] && \"${CLAUDE_PLUGIN_ROOT}/bin/agent-city-hook.sh\"; exit 0",
             "timeout": 5
           }

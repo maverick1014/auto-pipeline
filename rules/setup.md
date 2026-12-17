@@ -6,7 +6,7 @@ Read when: you set up a repo, read or change a setting, put a number in code, or
 S1. Settings
 - Settings live only in /plugin -> Installed -> auto-pipeline -> Configure, user level (Claude Code keeps them in `~/.claude/settings.json` `pluginConfigs`)
 - Why: the plugin is a developer workflow, one setup for every repo
-- Configure holds the 23 settings
+- Configure holds the 25 settings
 - Repo facts (core paths, guard tests, test commands, edges, real-data access) live in the committed `agent_repo.conf` at the main repo root, not in Configure (R8)
 - Two more repo facts, globs: `api_paths` (a diff touching one plans SECURITY) and `ui_paths` (with `api_paths` in one diff, plans CONTRACT CHECK); empty, neither
 - Optional repo fact `doc_folders` (comma-separated folders or globs of the repo's own docs, e.g. `changelog,qa,docs`): clean-up never lists a file under them; empty = the docs rule alone
@@ -22,6 +22,7 @@ S1. Settings
 - No settings file in a repo, none on a machine: start and init move an old repo or machine settings file into Configure once (keys still unset there only, a value the human set is never overwritten) and say each move
 - A cloud session (no plugin) runs the defaults
 - Also holds the watch and housekeep config (`housekeep_interval_min`)
+- Context guard: `context_clear_at` (tokens, default 150000, 0 = off) is where a main manager, task manager or CEO saves state, then clears or compacts itself (`rules/context.md`)
 - Setup: init offers to merge the permission rules into `.claude/settings.json` (`agent-init.sh --add-permissions`); agents never hand-edit JSON. Manager default `opus-5.5:high`; `xhigh` is an install choice
 - Setup: the allow lines for a CEO-ordered publish, merge and production push are printed by `agent-settings.sh allow-block [<dir>]` (init points to it) (rules/ceo.md); never written
 - Setup: under Orca `projects` is a symlink and every memory write asks; init (and `agent-init.sh --memory-dir <dir>`, and a worktree's session start) writes `autoMemoryDirectory` (the real path of the main repo's memory dir) into the git-ignored `.claude/settings.local.json`; a plain terminal gets nothing; known limit: a repo path over 200 characters gets a truncated slug in Claude Code and is not handled

@@ -1029,6 +1029,7 @@ ORDER = [
     ("housekeep_interval_min", "Stuck: Tidy every (min)", "number", 120),
     # owner order 2026-11-25 (TELL 9bb87b13): the auto clear waits until no human typed for this long
     ("clear_quiet_min", "Context: Auto clear after quiet (min)", "number", 30),
+    ("context_clear_at", "Context: Clear or compact at (tokens)", "number", 150000),
     ("city_port", "City: City port", "number", 4777),
     ("city_idle_min", "City: City auto close (min)", "number", 30),
     # owner 2026-11-26 (agent-files, TELL 3a14d2f4 and 50d02f90): the person's default; a repo value wins

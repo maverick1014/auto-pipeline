@@ -92,6 +92,7 @@
 #   agent-file.sh questions answer <id> "<answer>"            -> close one question (parked: line goes; todo: wait closes; QUESTION: gets "ANSWER:")
 #   agent-file.sh worker on <n> "<slice>"                     -> agent_state.txt: WORKER <n>: <slice> | since <date> (replaces worker n)
 #   agent-file.sh worker off <n>                              -> remove WORKER <n>
+#   agent-file.sh context-stats [--last N] [--dir <transcript folder>] [--match <text>] [--skip <text>]   -> (each message.id once; --match/--skip keep or drop transcript folders whose path holds the text, e.g. --skip worktrees for manager numbers) the average context per call (input + cache read + cache creation) over the last N calls (200) of the transcripts, read only (the context guard's before/after)
 #   agent-file.sh board [--self] [--full]                     -> the table of everything open (/auto-pipeline:todo): 4 columns (task, what, status with its percent, one done-by time: the p85 one); --full: today's 10 columns (agents, debugging); --self: this session's task only
 #   agent-file.sh state block                                 -> a block on stdin goes into agent_state.txt as it is, " | <date time>" on its first line only, then one blank line; an empty block or a line that state add refuses: refused, file unchanged
 #   agent-file.sh state add "<line>"                         -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)
@@ -329,7 +330,7 @@ gi_has() {
   return 1
 }
 kept_readonly() {   # a command that never writes one of the five agent files
-  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
+  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|context-stats:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
   return 1
 }
 kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
@@ -438,7 +439,7 @@ share_exit() {
   exit "$rc"
 }
 case "${1:-}" in files) ;; *) trap share_exit EXIT;; esac
-case "${1:-}" in show|time|data|repos|estimate|estimate-train|estimate-train-run|backtest|eta|ceo) SHARE_COMMITS=0;; esac
+case "${1:-}" in show|time|data|repos|estimate|estimate-train|estimate-train-run|backtest|eta|ceo|context-stats) SHARE_COMMITS=0;; esac
 
 # a shared todo (agent_share.py): the newest data before a decision (quiet, a failed fetch never blocks), and who may work a task
 share_pull() {
@@ -2104,6 +2105,8 @@ case "${1:-}:${2:-}" in
       checks_py task-end done "$name" || true     # python3 missing: the refusal that ends the run
     fi
     echo "todo done: $name"
+    # the context guard (agent-context.sh, Stop hook): this session closed a task; the mark says clear at its next idle point
+    case "${CLAUDE_CODE_SESSION_ID:-}" in ''|*[!A-Za-z0-9._-]*) ;; *) [ -d "$PROJECT_GITDIR" ] && : > "$PROJECT_GITDIR/agent_context_closed_$CLAUDE_CODE_SESSION_ID" 2>/dev/null;; esac
     if [ -n "$tail_mark" ]; then released_list "$tail_names"; else released_after "$name"; fi
     followup_run done "$name"   # follow-up-todo: unqueued FOLLOW-UP lines gated on this task
     batch_done "$line" "$name"
@@ -2305,6 +2308,9 @@ case "${1:-}:${2:-}" in
         done <<< "$tell_out";;
     esac
     exit "$tell_rc";;
+  context-stats:*)
+    # the average context per call over the last N calls, from the transcripts (read only; before/after of the context guard)
+    shift; python3 "$AF_DIR/agent_context.py" stats "$@"; exit $?;;
   backfill:*)
     shift
     case "${1:-}" in ''|--*) backfill_text "$@";; *) backfill_name "$@";; esac;;
