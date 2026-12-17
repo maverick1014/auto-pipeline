@@ -496,8 +496,7 @@ class Transcript:
         real_transcript(os.path.join(self.dir, session + ".jsonl"), lines, sid=session)
 
     def append(self, line, session="s1"):
-        with open(os.path.join(self.dir, session + ".jsonl"), "a") as fh:
-            fh.write(json.dumps(line) + "\n")
+        real_transcript(os.path.join(self.dir, session + ".jsonl"), [line], mode="a")
 
 
 class TestHumanQuiet(ScriptCase):

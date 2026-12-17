@@ -324,8 +324,7 @@ class TestProofAndGates(ContextCase):
 
 class TestRound3(ContextCase):
     def append(self, rec):
-        with open(self.tp, "a") as fh:
-            fh.write(json.dumps(rec) + "\n")
+        real_transcript(self.tp, [rec], mode="a")
 
     def queued_clear(self):
         self.transcript(assistant(40000), sa(40000))

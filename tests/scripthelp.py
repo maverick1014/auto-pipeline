@@ -241,7 +241,7 @@ def real_head(sid="s1"):
         {"type": "agent-name", "agentName": "n", "sessionId": sid},
         {"type": "mode", "mode": "auto", "sessionId": sid},
         {"type": "session-owner", "accountUuid": "a", "organizationUuid": "o", "sessionId": sid},
-        {"type": "file-history-snapshot", "messageId": "m", "snapshot": {"trackedFileBackups": {}}, "isSnapshotUpdate": False},
+        {"type": "file-history-snapshot", "messageId": "m", "snapshot": {"messageId": "m", "timestamp": "2026-12-17T10:00:00.000Z", "trackedFileBackups": {}}, "isSnapshotUpdate": False},
     ]
 
 

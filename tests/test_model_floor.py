@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import test_agent_guard as tg  # noqa: E402
-from scripthelp import ScriptCase  # noqa: E402
+from scripthelp import ScriptCase, real_transcript  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 
@@ -31,9 +31,7 @@ def transcript(path, model, extra=()):
     lines += [{"type": "assistant", "message": {"role": "assistant", "model": m, "content": "x"}}
               for m in ([model] if model else [])]
     lines += list(extra)
-    with open(path, "w") as fh:
-        for obj in lines:
-            fh.write(json.dumps(obj) + "\n")
+    real_transcript(path, lines)
 
 
 class HookCase(ScriptCase):
@@ -41,9 +39,7 @@ class HookCase(ScriptCase):
         """One owner prompt; MODELS: the assistant models of the transcript in order (default: just MODEL)."""
         path = os.path.join(self.repo.base, "t_%s.jsonl" % sid)
         if models:   # appended: the transcript of a live session only grows
-            with open(path, "a") as fh:
-                for m in models:
-                    fh.write(json.dumps({"type": "assistant", "message": {"model": m}}) + "\n")
+            real_transcript(path, [{"type": "assistant", "message": {"model": m}} for m in models], mode="a")
         else:
             transcript(path, model)
         payload = dict({"hook_event_name": "UserPromptSubmit", "session_id": sid, "cwd": self.repo.dir,
@@ -175,9 +171,8 @@ class TestExamples(HookCase):
     def test_only_the_tail_of_a_big_transcript_is_read(self):
         path = os.path.join(self.repo.base, "big.jsonl")
         transcript(path, SONNET)
-        with open(path, "a") as fh:
-            fh.write(json.dumps({"type": "user", "message": {"content": "x" * 900000}}) + "\n")
-            fh.write(json.dumps({"type": "assistant", "message": {"model": OPUS}}) + "\n")
+        real_transcript(path, [{"type": "user", "message": {"content": "x" * 900000}},
+                               {"type": "assistant", "message": {"model": OPUS}}], mode="a")
         sys.path.insert(0, os.path.join(ROOT, "bin"))
         import agent_model
         self.assertEqual(agent_model.current(path), "opus-5.5")

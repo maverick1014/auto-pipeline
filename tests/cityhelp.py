@@ -21,6 +21,8 @@ if ROOT_BIN not in sys.path:
     sys.path.insert(0, ROOT_BIN)
 import agent_city as ac  # noqa: E402
 import agent_city  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from scripthelp import real_transcript  # noqa: E402
 import queue
 
 
@@ -793,9 +795,7 @@ class TalkServerCase(unittest.TestCase):
     def named(self, sid, name):
         """A transcript that names session SID."""
         path = os.path.join(self.root, "-work-app", sid + ".jsonl")
-        with open(path, "w", encoding="utf-8") as fh:
-            fh.write(title_line(name, sid))
-        return path
+        return real_transcript(path, [], raw_tail=title_line(name, sid))
 
     def line(self, ev, sid, repo=A_REPO, role="", aid="", at="", tool="", ask="", sub="", desc="", tp="", **more):
         self.now += 1.0

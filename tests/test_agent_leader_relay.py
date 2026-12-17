@@ -345,7 +345,7 @@ class TestExamples(LeaderCase):
         self.assertRefused(self.verify(QUOTE, minute(dt), os.path.join(self.leader, "gone.jsonl")),
                            "the transcript cannot be read")
         empty = os.path.join(self.leader, "empty.jsonl")
-        open(empty, "w").close()
+        open(empty, "w").close()   # odd transcript: an empty file
         self.assertRefused(self.verify(QUOTE, minute(dt), empty), "the transcript is empty")
         # odd transcript: no JSON line at all, so no real head either
         broken = self.write([], os.path.join(self.leader, "broken.jsonl"), raw="not json at all\n" + QUOTE + "\n", head=False)
@@ -353,6 +353,7 @@ class TestExamples(LeaderCase):
         numbers = self.write([], os.path.join(self.leader, "numbers.jsonl"), raw="1\n2\n[3]\n", head=False)   # odd transcript: only non-objects
         self.assertRefused(self.verify(QUOTE, minute(dt), numbers), "the transcript is not JSON lines")
         big = os.path.join(self.leader, "big.jsonl")
+        # odd transcript: a sparse 201 MB file, no records
         with open(big, "wb") as fh:                      # sparse: no disk, stat says 201 MB
             fh.truncate(201 * 1024 * 1024)
         self.assertRefused(self.verify(QUOTE, minute(dt), big), "the transcript is larger than 200 MB")
