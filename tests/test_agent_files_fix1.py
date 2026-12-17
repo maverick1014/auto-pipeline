@@ -255,13 +255,13 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
         # called exactly once by the first command (one timeout, not two), and not at all by the second
         # (the network is skipped), whatever the time each took
         began = time.time()
-        r1 = self.af("idea", "add", "first", env={"AGENT_SHARE_TIMEOUT": "1"})
-        # the 1 s timeout cut the call: it came back before the 60 s hang ended (flaky-tests B5: 45 s, not 10 s, so a
-        # loaded machine cannot fail it; the call count below is the exact proof of one timeout)
-        self.assertLess(time.time() - began, 45, r1.stdout + r1.stderr)
+        r1 = self.af("idea", "add", "first", env=self.env)
+        # the 3 s timeout cut the call: it came back before the 60 s hang ended (fullrun-fix-1217: 3 s timeout, not 1 s,
+        # and 55 s, so six parallel runs on a loaded machine cannot fail it; the call count below is the exact proof of one timeout)
+        self.assertLess(time.time() - began, 55, r1.stdout + r1.stderr)
         self.assertEqual(len(self.hang_calls()), 1, "one call, one timeout: %s %s" % (r1.stdout, r1.stderr))
         self.assertTrue(os.path.exists(os.path.join(git_dir(self.dir), "agent_share_offline")))
-        r2 = self.af("idea", "add", "second", env={"AGENT_SHARE_TIMEOUT": "1"})
+        r2 = self.af("idea", "add", "second", env=self.env)
         self.assertEqual(len(self.hang_calls()), 1, "the network was not skipped: %s %s" % (r2.stdout, r2.stderr))
         said = [l for l in (r2.stdout + r2.stderr).splitlines() if "ap-data" in l]
         self.assertEqual(len(said), 1, r2.stdout + r2.stderr)

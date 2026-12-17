@@ -733,6 +733,20 @@ class TestReadsCheckMore(Fixture):
             "agent-release.sh: bin/sub/y.py:4 reads bin/sub/gone.txt, which is not shipped",
         ])
 
+    def test_dirname_dollar_zero_inside_a_python_string_is_not_a_read(self):
+        # the statusline launcher text in bin/agent_user_settings.py: written to the user's config
+        # folder, where $(dirname "$0") is that folder, not bin/. A .sh file with the same text still fails.
+        line = 'b="$(dirname "$0")/plugins/cache/x"'
+        write(self.p("bin", "lw.py"), 'T = """#!/bin/sh\n%s\n"""\n' % line)
+        self.commit("launcher text in python")
+        self.assertExit(self.run_release("--dry-run"), 0)
+        write(self.p("bin", "lw.sh"), '#!/bin/sh\n%s\n' % line, 0o755)
+        self.commit("same text in a shell script")
+        r = self.run_release("--dry-run")
+        self.assertExit(r, 1)
+        self.assertIn("agent-release.sh: bin/lw.sh:2 reads bin/plugins/cache/x, which is not shipped", r.stderr)
+        self.assertNotIn("lw.py", r.stderr)
+
     def test_not_a_checkout_when_the_folder_sits_inside_another_repo(self):
         nested = self.p("cache", "0.39.0")
         self.install_script(nested)
