@@ -271,6 +271,8 @@ class TestRepoUpgrade(UpgradeCase):
         self.assertRegex(r.stdout, r"agent_repo.conf: added .*guard_tests")
         self.assertNotIn("kept:", r.stdout)                         # only changes are printed
         self.assertNotIn("permissions", r.stdout)                   # no paste blocks
+        with open(self.state, "w") as fh:                           # declined: no user-level hint either
+            json.dump({"yes": False}, fh)
         r2 = self.repo.run("agent-init.sh", "--upgrade", "--no-measure", "--no-branch", self.repo.dir, cwd=self.repo.dir)
         self.assertOk(r2)
         self.assertEqual(r2.stdout.strip(), "")                     # nothing due, nothing printed
