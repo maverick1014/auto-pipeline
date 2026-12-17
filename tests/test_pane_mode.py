@@ -274,6 +274,9 @@ class GuardModeEdges(ScriptCase):
         with open(os.path.join(self.repo.path(".git"), "agent_mode_rs-1"), "w") as fh:
             fh.write("auto\n")
         self.repo.set_worktree_lines([(path, "alpha", "working")])
+        # resume-keeps-name (b58e4da): a relaunched pane is named from the record, here its open todo line
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write("%s | small | a task\n" % os.path.basename(path))
         self.repo.set_panes([])
         r = self.repo.run("agent-resume.sh", env={"CLAUDE_CODE_SESSION_ID": "rs-1"})
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -290,6 +293,9 @@ class GuardModeEdges(ScriptCase):
         with open(os.path.join(self.repo.path(".git"), "agent_mode_rs-2"), "w") as fh:
             fh.write("auto\n")
         self.repo.set_worktree_lines([(path, "alpha", "working")])
+        # resume-keeps-name (b58e4da): a relaunched pane is named from the record, here its open todo line
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write("%s | small | a task\n" % os.path.basename(path))
         self.repo.set_panes([])
         self.repo.stub_tool("pgrep", "#!/bin/bash\nexit 1\n")
         log = pc.count_starts(self.repo)
