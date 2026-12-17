@@ -5,7 +5,9 @@
 #                               exit 0: a waiter runs (prints "RELOAD: already waiting" when one lived already)
 #                               exit 1: not in an Orca pane (no handle, no `orca`): "RELOAD: not in an Orca pane: type /reload-plugins"
 #   agent-reload.sh self --text /clear|/compact   the same waiter typing that text instead (the context guard,
-#                               agent-context.sh); its own pid file, so a reload waiter and a clear waiter never block each other
+#                               agent-context.sh) or /exit (the idle close of a main manager with a live CEO: it first
+#                               runs agent-idle-close.sh, state line + lock release, and types /exit only when that worked);
+#                               its own pid file, so a reload waiter and a clear waiter never block each other
 #   agent-reload.sh run <h> [--text <t>]   the waiter itself (started by self; not for hands)
 #
 # The waiter: `orca terminal wait --for tui-idle`, then `orca terminal read`; it sends only when the input box is a
@@ -58,6 +60,7 @@ text_arg() {
   case "${2:-}" in
     /clear) TEXT=/clear; SUF=.clear;;
     /compact) TEXT=/compact; SUF=.compact;;
+    /exit) TEXT=/exit; SUF=.exit;;
     /reload-plugins) ;;
     *) usage;;
   esac
@@ -184,6 +187,10 @@ fail_mark() {
   [ "$SENT" = 0 ] || return 0   # once the send went out, a later end never overwrites the sent marker
   local sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
   case "$sid" in ''|*[!A-Za-z0-9._-]*) return 0;; esac
+  if [ "$TEXT" = /exit ]; then   # the idle close: nothing to type by hand, the CEO or the next start reopens the manager
+    python3 "$SELF_DIR/agent_context.py" fail "$GITDIR" "$sid" "IDLE CLOSE: /exit not sent ($1); the manager stays open, nothing to do" >/dev/null 2>&1 </dev/null
+    return 0
+  fi
   if [ "$TEXT" != /reload-plugins ]; then   # the context guard: its own marker, the next Stop hook says it once; never the reload marker
     python3 "$SELF_DIR/agent_context.py" fail "$GITDIR" "$sid" "CONTEXT: $TEXT not sent ($1): type $TEXT (or /compact) at a quiet point" >/dev/null 2>&1 </dev/null
     return 0
@@ -272,6 +279,15 @@ cmd_run() {
           python3 "$SELF_DIR/agent_context.py" release "$GITDIR" "${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-x}}" "${TEXT#/}" >/dev/null 2>&1 </dev/null
           exit 0;;
       esac
+    fi
+    if [ "$st" = "empty" ] && [ "$TEXT" = /exit ]; then
+      # the close itself, once the box is empty and every hold passed: the state line, the lock released; a failure = no /exit
+      if ! CLOSE=$("$SELF_DIR/agent-idle-close.sh" "${AGENT_CONTEXT_STATE_DIR:-$PWD}" "${AGENT_CONTEXT_ROOT:-$PWD}" "${AGENT_CONTEXT_ME:-}" 2>&1 </dev/null); then
+        log "not sent: $CLOSE"
+        fail_mark "${CLOSE#IDLE CLOSE: }"
+        exit 1
+      fi
+      log "$CLOSE"
     fi
     if [ "$st" = "empty" ]; then
       SENT=1   # before the send, so a stop while the send is in flight never writes a fail mark over a send that went out

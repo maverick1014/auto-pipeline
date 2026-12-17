@@ -150,6 +150,12 @@
       "max": 1000000,
       "default": 150000
     },
+    "manager_idle_close": {
+      "type": "boolean",
+      "title": "Context: Close an idle main manager",
+      "description": "With a live CEO and this repo in its ceo_repos: an idle main manager (nothing open, state saved, no human typing) closes itself; the CEO reopens it on demand. No CEO: nothing changes.",
+      "default": true
+    },
     "city_port": {
       "type": "number",
       "title": "City: City port",

@@ -5,6 +5,8 @@
 #   agent-ceo.sh pretool     the PreToolUse (Bash) hook: when the tool call runs agent-ceo.sh show it completes the
 #                            owner's typed assign / unassign if the prompt hook did not; never blocks, no output
 #   agent-ceo.sh show        who is the CEO
+#   agent-ceo.sh open-manager <repo> [--why "<words>"]   reopen the main manager of a repo (Orca pane, standard launch, LAUNCH
+#                            recorded); refused while a live manager holds the lock (bin/agent-manager-open.sh)
 #   agent-ceo.sh assign|unassign   refused: they run only from the prompt hook or the fallback claim (pretool, on show)
 # Registry: $HOME/.auto-pipeline/ceo.json. Exit 0 ok, 1 refused (stdout says why), 2 usage.
 set -eu
@@ -46,4 +48,8 @@ fi
 case "${1:-}" in
   _*) echo "agent-ceo.sh: private subcommands run only from the prompt hook or the fallback claim" >&2; exit 1 ;;
 esac
+if [ "${1:-}" = open-manager ]; then   # open-manager <repo> [--why "<words>"]: reopen an idle-closed main manager (manager-on-demand)
+  shift
+  exec "$(dirname "$0")/agent-manager-open.sh" "$@"
+fi
 exec python3 -B "$(dirname "$0")/agent_ceo_registry.py" "$@"

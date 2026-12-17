@@ -2861,6 +2861,7 @@ class TestUserConfig(unittest.TestCase):
             "permission_mode": "string", "auto_resume": "boolean", "todo_before_agent": "boolean", "working_branch": "string",
             "watch_quiet_min": "number", "housekeep_interval_min": "number", "clear_quiet_min": "number",
             "context_clear_at": "number",   # context-auto-clear 2026-12-17
+            "manager_idle_close": "boolean",   # manager-on-demand 2026-12-17
             "city_port": "number", "city_idle_min": "number",   # owner 1A: no Danger paths
             "task_files": "string", "task_take": "string", "data_branch": "string",   # agent-files 2026-11-26
             "full_run_machine": "string",   # nightly-on-machine 2026-11-26

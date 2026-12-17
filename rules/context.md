@@ -21,6 +21,7 @@ S8 (cont.). Context guard (forgetting)
 - A task manager runs under `/goal` from the GOAL: line of its brief: typed after the brief and after each answer; the auto clear types it again
 - After a close case the main manager clears itself the same way: it types `/clear` into its own pane (its handle is in the lock line). Plain or cloud → the human types it
 - No pane to type into (plain, cloud) or the send is refused → tell the human to type `/clear`; else end the session, restart from the file (S2)
+- Idle close: with a live CEO and the repo in its `ceo_repos`, an idle main manager (no open todo line, question, worktree line or running agent of its own, state written, no human typed for `clear_quiet_min`) types `/exit` into its own pane after `agent-idle-close.sh` (state line `MANAGER CLOSED idle: resume with ...`, lock released); plain: the same close, the human types `/exit`. Setting `manager_idle_close` (default on). No CEO: nothing changes. The CEO, a watch event or a dispatch reopens it with `agent-ceo.sh open-manager <repo>`; the start reads the file. Measure: `agent-file.sh context-stats --match <repo manager folder>` before and after
 - One worker = one slice, then it ends. A second slice gets a fresh worker
 - Context guard (`agent-context.sh`, `context_clear_at`): at the limit or a closed task, save state first (never with an open owner question), then `/compact` or `/clear` at idle, else tell the human
 
