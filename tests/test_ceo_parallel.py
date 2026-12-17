@@ -145,6 +145,28 @@ class TestSeamGate(Base):
                 self.assertFalse(reg.seam_ok())
                 self.assertIsNone(reg.caller_ceo(SID))
 
+    def test_a_tmpdir_set_to_home_does_not_open_the_seam(self):
+        # the real registry under $HOME passes when TMPDIR=$HOME is trusted; the fixed roots refuse it
+        home = "/usr"  # outside the temp roots wherever the checkout or HOME is
+        real = os.path.join(home, "ceo.json")
+        with self.as_pid(self.holder.pid), mock.patch.dict(os.environ, {"TMPDIR": home, "TEMP": home, "TMP": home}):
+            with mock.patch.object(reg, "registry_path", return_value=real):
+                self.assertFalse(reg.seam_ok())
+            self.assertTrue(reg.seam_ok())
+
+    def test_the_fake_clock_ignores_tmpdir_too(self):
+        home = "/usr"  # outside the temp roots wherever the checkout or HOME is
+        with open(os.path.join(BIN, "agent-file.sh")) as fh:
+            src = fh.read()
+        a = src.index("fake_clock_ok() {")
+        fn = src[a:src.index("\n}\n", a) + 3]
+
+        def ok(root, **env):
+            e = dict(os.environ, AGENT_TESTING="1", AGENT_FAKE_NOW="2000-01-01 00:00", **env)
+            return subprocess.run(["bash", "-c", "ROOT='%s'\n%s\nfake_clock_ok" % (root, fn)], env=e).returncode == 0
+        self.assertTrue(ok(self.home))
+        self.assertFalse(ok(home, TMPDIR=home, TEMP=home, TMP=home))
+
     def test_registration_uses_the_same_pid(self):
         with open(os.path.join(BIN, "agent_ceo_registry.py")) as fh:
             self.assertNotIn("session_pid", fh.read())
@@ -161,16 +183,74 @@ class TestGuardBlocksTheSeam(unittest.TestCase):
                     "env 'AGENT_FAKE_CLAUDE_PID=5' agent-file.sh decide",
                     "AGENT_FAKE_CLAUDE_PID\\=5 x",
                     "python3 -c 'import os; os.environ[\"AGENT_TESTING\"] = \"1\"'",
-                    "export \"AGENT_TESTING\"=1"):
+                    "export \"AGENT_TESTING\"=1",
+                    "python3 -c 'import os; os.environ.update({\"AGENT_TESTING\": \"1\"})'",
+                    "python3 -c 'import subprocess; subprocess.run([\"x\"], env={\"AGENT_FAKE_CLAUDE_PID\": \"5\"})'",
+                    "python3 -c 'import os; os.environ.setdefault(\"AGENT_TESTING\", \"1\")'",
+                    "python3 -c 'import os; os.putenv(\"AGENT_TESTING\", \"1\")'",
+                    "python3 -c 'import os; os.environ[\"AGENT_TESTING\"]=\"1\"'",
+                    "python3 -c 'import os; os.environ.update(AGENT_TESTING=\"1\")'",
+                    "python3 -c 'import subprocess; subprocess.run([\"x\"], env=dict(os.environ, AGENT_TESTING=\"1\"))'",
+                    "FOO=1 AGENT_TESTING=1 x", "env -i AGENT_TESTING=1 x", "env -u A AGENT_TESTING=1 x",
+                    "cd x && AGENT_TESTING=1 y", "bash -c 'AGENT_TESTING=1 x'", "true; export AGENT_FAKE_CLAUDE_PID=3",
+                    "if true; then AGENT_TESTING=1 x; fi", "echo $(AGENT_TESTING=1 x)", "declare -x AGENT_TESTING=1",
+                    "python3 -c 'import os; e = dict(os.environ); e[\"AGENT_TESTING\"] = \"1\"'",
+                    "/usr/bin/env AGENT_TESTING=1 x", "timeout 60 env AGENT_TESTING=1 x", "nice -n 5 env AGENT_TESTING=1 x",
+                    "ls | xargs env AGENT_FAKE_CLAUDE_PID=4 x", "caffeinate env -i AGENT_TESTING=1 x",
+                    "if AGENT_TESTING=1 x; then y; fi", "while AGENT_TESTING=1 x; do y; done",
+                    "until AGENT_TESTING=1 x; do y; done", "if a; then b; elif AGENT_TESTING=1 x; then y; fi",
+                    "! AGENT_TESTING=1 x", 'FOO="a b" AGENT_TESTING=1 x', "FOO='a b' BAR=1 AGENT_FAKE_CLAUDE_PID=2 x",
+                    "/bin/bash -c 'AGENT_TESTING=1 x'",
+                    "HOME=$(mktemp -d) AGENT_TESTING=1 AGENT_FAKE_CLAUDE_PID=1 x",
+                    "case x in *) AGENT_TESTING=1 y;; esac", "2>/dev/null AGENT_TESTING=1 x",
+                    "export FOO AGENT_TESTING=1", "builtin export AGENT_TESTING=1",
+                    'monkeypatch.setenv("AGENT_TESTING","1")', "node -e 'process.env.AGENT_TESTING=\"1\"'",
+                    'grep -rn "PATH=" bin; AGENT_TESTING=1 python3 -m unittest "tests.x"',
+                    'AGENT_FAKE_CLAUDE_PID=1 agent-file.sh ceo answer a 1 "x"',
+                    'echo "a=" "b"; AGENT_TESTING=1 x "y"',
+                    'R="$(AGENT_TESTING=1 x)"', 'R="`AGENT_TESTING=1 x`"',
+                    'export R="$(AGENT_FAKE_CLAUDE_PID=1 x)"',
+                    "cat <<EOF\nit's here\nEOF\nFOO=\"a b\" AGENT_TESTING=1 x"):
             with self.subTest(cmd=cmd):
                 self.assertIsNotNone(self.block(cmd))
 
     def test_other_commands_pass(self):
+        # reads the old rule (0.71.0) did not block still pass
         for cmd in ("git grep AGENT_TESTING tests", "agent-test-run.sh --key k -- python3 -m unittest x", "ls",
-                    "echo AGENT_FAKE_NOW=1"):
+                    "echo AGENT_FAKE_NOW=1", 'echo "${AGENT_TESTING:-}"', "env | grep AGENT_TESTING", "printenv",
+                    "printenv AGENT_TESTING"):
             with self.subTest(cmd=cmd):
                 self.assertIsNone(self.block(cmd))
         self.assertIsNone(self.block("AGENT_TESTING=1", tool="Read"))
+
+
+class TestGuardKnownLimits(unittest.TestCase):
+    def block(self, cmd):
+        return agent_guard.fake_seam_block({"tool_name": "Bash", "tool_input": {"command": cmd}})
+
+    def test_reads_that_look_like_an_assignment_are_over_blocked_on_purpose(self):
+        # accepted (owner decision): the env-anywhere branch keeps `sh -c '... env X=1'` blocked
+        for cmd in ('grep -n "AGENT_TESTING=" bin/', '[ "$AGENT_TESTING" = 1 ] && echo yes',
+                    "python3 -c 'import os; print(os.environ.get(\"AGENT_TESTING\", \"\"))'",
+                    "python3 -c 'import os; print(os.environ[\"AGENT_TESTING\"] == \"1\")'",
+                    "python3 -c 'import os; assert (os.environ.get(\"AGENT_TESTING\")) == \"1\"'",
+                    'git commit -m "guard AGENT_TESTING, AGENT_FAKE_CLAUDE_PID and AGENT_FAKE_NOW=x seams"',
+                    "grep -rn AGENT_FAKE_CLAUDE_PID= bin tests",
+                    'grep -n "env AGENT_TESTING=" f', 'git commit -m "env AGENT_TESTING=1"',
+                    'git commit -m "if AGENT_TESTING=1"', 'grep -n "if AGENT_TESTING=" f'):
+            with self.subTest(cmd=cmd):
+                msg = self.block(cmd)
+                self.assertIsNotNone(msg)
+                self.assertIn("without =", msg)
+                self.assertIn("without = or ,", msg)
+
+    def test_one_long_token_is_fast(self):
+        import time
+        for cmd in ("\n" * 20000, " \n" * 20000, "-/env\n" * 1000, "`a=" * 50000, "{a=" * 50000, "!a=" * 50000, "update(" * 20000, "export -u\n" * 1000,
+                    "env -u x \n" * 1000, "a=;" * 50000, "(a=" * 50000, "/env a=b" * 20000, "'" * 100000, "\"'" * 50000, "do/" * 33000, "if/" * 33000, "a/" * 50000, "x" * 100000 + " AGENT_TESTING:", "(" * 50000, "/usr" * 25000):
+            t = time.time()
+            self.block(cmd)
+            self.assertLess(time.time() - t, 1.0)
 
 
 class TestRelayVerification(Base):
