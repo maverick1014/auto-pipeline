@@ -44,7 +44,7 @@ Dry-run output (the shape; the rows are made up, the real counts are in G):
 ```
 === clean-up files (dry run, nothing removed) ===
 id | what | where | why | how removed
-D1 | notes.md | repo, tracked | doc not allowed by the docs rule | git rm, one commit
+D1 | agent_notes.md | repo, tracked | plugin scratch doc (agent_ name) | git rm, one commit
 S1 | agent_state.2026-10-01-101500.txt | repo, untracked | state copy 54 days old (over 14) | rm, no copy
 M1 | mock/city-ux-mock.html | repo, tracked | task city-ux done 2026-09-28 | git rm, one commit
 I1 | idea: agent-city top bar wraps to a second row… | agent_ideas.txt line 11 | names task city-ux, done 2026-09-28 | idea rm, line backed up
@@ -53,21 +53,21 @@ W1 | worktree line /…/old-wt | agent_worktree.txt | folder gone, no live pane 
 kept: 1
 what | why kept
 mock/city-growth-mock.html | in use: tests/test_agent_city_world.py
-note: docs_keep not set: a product repo keeps its real docs with agent-settings.sh docs_keep <list>
+note: these look like the repo's own docs, not rubbish: add to agent_repo.conf the line kept_docs=docs,HANDOVER.md
 To remove: agent-cleanup.sh --files --yes <ids>|all|none. Nothing is removed without --yes.
 ```
 
-Nothing found: `=== clean-up files ===` then `nothing to clean`. Ids: kind letter + number, numbered in table order (files by path, lines by line number). The `docs_keep` note shows only when the key is empty and at least one D row is listed.
+Nothing found: `=== clean-up files ===` then `nothing to clean`. Ids: kind letter + number, numbered in table order (files by path, lines by line number). The `kept_docs=` note shows only when `kept_docs` is not set and the scan found repo docs (folders named in CLAUDE.md/AGENTS.md or counted as kept). Owner order 2026-12-17 (the CEO's report: v4-plus accounting/bugs docs offered as rubbish): class D holds only the plugin's own `agent_` docs; every other doc is counted as kept ("N repo docs not written by the plugin | kept (in doubt, keep)"); `kept_docs` entries and the paths CLAUDE.md/AGENTS.md name are kept; a should-fix idea is a note, not a row. `agent-commission.md` is a business doc: never offered (only the `agent_` prefix counts).
 
 ## B. What is listed (one row per candidate)
 
 | # | Kind (id) | Listed when | Real example (pc2 main checkout, 2026-11-24) | How removed |
 |---|---|---|---|---|
-| B1 | doc (D) | a doc that no keep rule (B1a) covers | none in this repo (0). Product layout: `notes.md`, `TODO.md`, `design-old.md`, `meeting-2026.pdf` | tracked: git rm; untracked: rm |
-| B1a | keep rules for docs | `requirements/…`; any path part `tests` or `test`; top files `README.md PRINCIPLES.md CLAUDE.md AGENTS.md`; top folders `.claude-plugin/ agents/ skills/ hooks/ bin/`; any path whose first part starts with `.` (`.claude/`, `.github/`, tool config); name starting `LICENSE`, `LICENCE`, `COPYING`, `NOTICE` (any case, any folder); a `docs_keep` entry | `skills/city/setup.md` kept (config folder); `tests/estimate_real.txt` not a doc; `PRINCIPLES.md` kept | — |
+| B1 | doc (D) | a doc whose name starts with `agent_` (the plugin's scratch docs) that no keep rule (B1a) covers. Any other doc is counted as kept, never a row (owner order 2026-12-17) | none in this repo (0). Product layout: `notes.md`, `TODO.md`, `design-old.md`, `meeting-2026.pdf`, `agent-commission.md` are kept, only counted | tracked: git rm; untracked: rm |
+| B1a | keep rules for docs | `requirements/…`; any path part `tests` or `test`; top files `README.md PRINCIPLES.md CLAUDE.md AGENTS.md`; top folders `.claude-plugin/ agents/ skills/ hooks/ bin/`; any path whose first part starts with `.` (`.claude/`, `.github/`, tool config); name starting `LICENSE`, `LICENCE`, `COPYING`, `NOTICE` (any case, any folder); a `docs_keep` or `kept_docs` entry; a path CLAUDE.md or AGENTS.md names | `skills/city/setup.md` kept (config folder); `tests/estimate_real.txt` not a doc; `PRINCIPLES.md` kept | — |
 | B2 | state copy (S) | top-level `agent_state.YYYY-MM-DD-HHMMSS.txt` (`agent-start.sh --clean`) or `agent_state.trim-YYYY-MM-DD.txt` (`state trim`) whose name date is more than `cleanup_days` days old | pc2: none (0). On 2026-11-24: `agent_state.trim-2026-11-09.txt` (15 days) listed, `…-2026-11-10.txt` (14) not | rm (git-ignored), no copy |
 | B3 | monitor file (S) | (2026-11-24: the monitor is gone, nothing writes the file: listed whenever present; the rule below is the old one) top-level `agent_monitor.txt` while no monitor runs (`<git dir>/agent_monitor.pid` missing or its pid dead) and its newest `YYYY-MM-DD HH:MM` is more than `cleanup_days` days old, or it has no date | pc2: listed, 2 lines dated 2026-10-05 (50 days) naming gone worktrees `city-device-join`, `city-tier`; the start text still prints them as STALL | rm; the next monitor sweep writes it new |
-| B4 | mock (M) | `mock/<name>-mock.html` (top `mock/` only) where `<name>` is not an open task. Why: `task <name> done <date>`, `dropped <date>`, or `no task named <name>` | 24 of 25: 23 done tasks (`city-ux`, `cloud-polish`, `show-question`, …) minus 1 in use, plus `agent-city-3d` and `idea-city-labels` (no task) | tracked: git rm; untracked: rm |
+| B4 | mock (M) | `mock/<name>-mock.html` (top `mock/` only) where `<name>` is not an open task. Why: `task <name> done <date>` or `dropped <date>`. A mock whose only reason is `no task named <name>` is the repo's own: kept, shown as the count `N repo mocks tied to no task` (owner order 2026-12-17) | 22 of 25: 23 done tasks (`city-ux`, `cloud-polish`, `show-question`, …) minus 1 in use; `agent-city-3d` and `idea-city-labels` (no task) are kept, counted | tracked: git rm; untracked: rm |
 | B5 | idea (I) | an `agent_ideas.txt` line the housekeep pass would remove (exact duplicate, the later line) or call a suspect (names a task finished after it, or names a file that is gone). A line with ` \| kept <date>` is never listed | 0 (no duplicate; 0 suspects with `agent_state.txt` present). The file has no "done" or "voided" mark today (0 lines), so none is added | `agent-file.sh idea rm <n>`, bottom line first, line backed up |
 | B6 | todo, merged (T) | the housekeep pass's merged flag: the task's branch is merged into origin/main, or origin/main has a first-parent commit `Merge <name>` | pc2: `one-watcher` (commit 6f162a7 `Merge one-watcher (W8)`; its line is still in pc2's agent_todo.txt) | `agent-file.sh todo done <name> --merge <sha>` (no sha known: without `--merge`); line backed up |
 | B7 | todo, stale (T) | housekeep's stale rule with `cleanup_days` instead of `housekeep_interval_min`: no worktree line, no open wait, newest of `opened` and `stage … since` more than `cleanup_days` days old | 0: `owner-relay` has a worktree line, `comment-shape` waits (queue) | `agent-file.sh todo drop <name> "clean-up: stale <n>d"`; line backed up |
@@ -106,12 +106,12 @@ Nothing found: `=== clean-up files ===` then `nothing to clean`. Ids: kind lette
 | # | Case | Result |
 |---|---|---|
 | E1 | `docs_keep=docs/` and `docs/old.md` | kept (not listed) |
-| E2 | `docs_keep=*/README.md`, `packages/web/README.md` | kept; without it: D row |
+| E2 | `docs_keep=*/README.md`, `packages/web/README.md` | kept; without it: still kept (not an `agent_` doc), only counted |
 | E3 | `requirements.txt`, `CMakeLists.txt`, `robots.txt` in a product repo | never listed (`.txt` is not a doc) |
 | E4 | `node_modules/x/README.md` (ignored) | never listed |
-| E5 | untracked `notes.md` the human just wrote | D row, "repo, untracked", "rm" — the human says no |
+| E5 | untracked `notes.md` the human just wrote | never a row: counted as kept ("in doubt, keep"). An untracked `agent_notes.md` is a D row, "repo, untracked", "rm" |
 | E6 | a mock of an open task (`mock/owner-relay-mock.html` while `owner-relay` is open) | never listed |
-| E7 | mock named in `requirements/city.md` and in a test docstring only | listed (a mention is not use); the why says the task |
+| E7 | mock named in `requirements/city.md` and in a test docstring only | listed when its task is done (a mention is not use); the why says the task. With no task named, it is kept |
 | E8 | `agent_state.trim-2026-11-10.txt` on 2026-11-24, `cleanup_days=14` | not listed (14, not more) |
 | E9 | (old, the monitor is gone) monitor running, `agent_monitor.txt` 50 days old | not listed |
 | E10 | orca not answering (orca runtime) | no W rows; note `orca not answering: worktree lines not checked` (housekeep's rule) |

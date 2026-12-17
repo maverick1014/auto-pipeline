@@ -431,10 +431,10 @@ def file_row(kind, rel, tracked, why):
 
 
 def is_plugin_doc(rel):
-    """A doc the plugin wrote: its name starts with agent_ or agent- (a scratch note). Any other doc is the
-    repo's own and never a row (owner order 2026-12-17: in doubt, keep)."""
+    """A doc the plugin wrote: its name starts with agent_ (a scratch note). Any other doc, agent-commission.md
+    too, is the repo's own and never a row (owner order 2026-12-17: in doubt, keep)."""
     name = rel.rsplit("/", 1)[-1].lower()
-    return name.startswith(("agent_", "agent-"))
+    return name.startswith("agent_")
 
 
 def doc_rows(seen, tracked, docs_keep):
@@ -491,8 +491,10 @@ def task_facts(ctx):
 
 
 def mock_rows(ctx, seen, tracked):
+    """(rows, the repo's own mocks): a mock whose only reason is "no task named X" is the repo's own
+    (owner order 2026-12-17: in doubt, keep), counted not offered; a mock tied to a done task stays a row."""
     opened, finished = task_facts(ctx)
-    rows = []
+    rows, own = [], []
     for rel in seen:
         match = MOCK.match(rel)
         if not match:
@@ -504,9 +506,10 @@ def mock_rows(ctx, seen, tracked):
             word, date = finished[name]
             why = "task %s %s %s" % (name, word, date)
         else:
-            why = "no task named %s" % name
+            own.append(rel)
+            continue
         rows.append(file_row("M", rel, tracked, why))
-    return rows
+    return rows, own
 
 
 def line_rows(ctx, days):
@@ -559,9 +562,8 @@ def compute(ctx):
     free = [r for r in docs if not repo_kept(r["path"], repo_ent)]
     docs = [r for r in free if is_plugin_doc(r["path"])]
     other_docs = [r for r in free if not is_plugin_doc(r["path"])]
-    candidates = (docs
-                  + state_rows(ctx, tracked, days)
-                  + mock_rows(ctx, seen, tracked))
+    mocks, own_mocks = mock_rows(ctx, seen, tracked)
+    candidates = docs + state_rows(ctx, tracked, days) + mocks
     dirty = dirty_paths(ctx)
     rows, kept = [], []
     count = {}
@@ -584,6 +586,8 @@ def compute(ctx):
     notes = []
     if other_docs:
         kept.append(("%d repo docs not written by the plugin" % len(other_docs), "kept (in doubt, keep)"))
+    if own_mocks:
+        kept.append(("%d repo mocks tied to no task" % len(own_mocks), "kept (in doubt, keep)"))
     if not kept_set:
         found = sorted(count)
         if not found:

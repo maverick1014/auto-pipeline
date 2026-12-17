@@ -121,6 +121,11 @@ class FilesCase(ScriptCase):
         with open(self.p(rel), "w") as fh:
             fh.write("".join(l + "\n" for l in lines))
 
+    def old_mock(self):
+        """A mock of a done task: a row. (A mock with no task named is the repo's own and is kept.)"""
+        self.write("mock/old-mock.html")
+        self.set_file("agent_completed.txt", ["2026-10-01 | old | built | est 30m actual 40m"])
+
     def read(self, rel):
         with open(self.p(rel)) as fh:
             return fh.read()
@@ -296,7 +301,7 @@ class TestCommand(FilesCase):
 
     def test_a7_the_automatic_sweep_never_touches_files_or_lines(self):
         self.write("agent_notes.md")
-        self.write("mock/old-mock.html")
+        self.old_mock()
         self.commit_all()
         self.write("agent_state.trim-2026-10-01.txt", "old\n")
         self.set_file("agent_todo.txt", [
@@ -409,7 +414,7 @@ class TestDocs(FilesCase):
                          ["agent_a.md", "agent_b.md", "c/agent_z.md"])
 
     def test_no_note_when_no_doc_is_listed(self):
-        self.write("mock/old-mock.html")
+        self.old_mock()
         self.commit_all()
         out = self.dry()
         self.assertFalse(any("docs_keep" in l for l in self.lines(out)), out)
@@ -538,12 +543,13 @@ class TestMocks(FilesCase):
         out = self.dry()
         found = self.by_what(out)
         rows = {w: v for w, (i, v) in found.items() if i.startswith("M")}
-        self.assertEqual(set(rows), {"mock/done-mock.html", "mock/orphan-mock.html",
-                                     "mock/dropped-mock.html",
+        self.assertEqual(set(rows), {"mock/done-mock.html", "mock/dropped-mock.html",
                                      "mock/mentioned-mock.html"})
         self.assertIn("task done done 2026-10-01", rows["mock/done-mock.html"][2])
         self.assertIn("task dropped dropped 2026-10-02", rows["mock/dropped-mock.html"][2])
-        self.assertIn("no task named orphan", rows["mock/orphan-mock.html"][2])
+        # owner order 2026-12-17: "no task named" is the repo's own mock: kept, counted, never a row
+        self.assertNotIn("mock/orphan-mock.html", found)
+        self.assertEqual(self.kept(out)["1 repo mocks tied to no task"], "kept (in doubt, keep)")
         self.assertEqual(rows["mock/done-mock.html"][1], "repo, tracked")
         self.assertEqual(rows["mock/done-mock.html"][3], "git rm, one commit")
         for rel in ("mock/open-mock.html", "mock/used-mock.html",
@@ -555,9 +561,27 @@ class TestMocks(FilesCase):
 
     def test_b4_an_untracked_mock_goes_by_rm(self):
         self.write("mock/scratch-mock.html")
+        self.set_file("agent_completed.txt", ["2026-10-01 | scratch | built | est 30m actual 40m"])
         found = self.by_what(self.dry())
         self.assertEqual(found["mock/scratch-mock.html"][1][1:],
-                         ["repo, untracked", "no task named scratch", "rm"])
+                         ["repo, untracked", "task scratch done 2026-10-01", "rm"])
+
+    def test_b4_a_mock_with_no_task_is_kept_and_counted_only(self):
+        """A repo's own mock/*-mock.html whose only reason is 'no task named X': no row, a kept count; a done task's mock stays a row."""
+        self.write("mock/own-mock.html")
+        self.write("mock/other-mock.html")
+        self.write("mock/fin-mock.html")
+        self.set_file("agent_completed.txt", ["2026-10-01 | fin | built | est 30m actual 40m"])
+        self.commit_all()
+        out = self.dry()
+        found = self.by_what(out)
+        self.assertEqual([w for w in found if w.startswith("mock/")], ["mock/fin-mock.html"])
+        self.assertEqual(self.kept(out)["2 repo mocks tied to no task"], "kept (in doubt, keep)")
+        before = self.snapshot()
+        self.assertOk(self.yes("all"))
+        self.assertTrue(os.path.exists(self.p("mock/own-mock.html")))
+        self.assertTrue(os.path.exists(self.p("mock/other-mock.html")))
+        self.assertFalse(os.path.exists(self.p("mock/fin-mock.html")))
 
 
 # ---------------------------------------------------------------- B5-B8 lines
@@ -724,7 +748,7 @@ class TestLines(FilesCase):
 
     def test_order_of_kinds_in_the_table(self):
         self.write("agent_notes.md")
-        self.write("mock/old-mock.html")
+        self.old_mock()
         self.commit_all()
         self.write("agent_state.trim-2026-10-01.txt", "old\n")
         self.plant_ideas()
@@ -807,7 +831,7 @@ class TestRemove(FilesCase):
 
     def test_c3_ids_any_case_spaces_and_repeats(self):
         self.write("agent_a.md")
-        self.write("mock/old-mock.html")
+        self.old_mock()
         self.commit_all()
         self.dry()
         out = self.assertOk(self.yes("d1, m1 M1"))
@@ -831,7 +855,7 @@ class TestRemove(FilesCase):
     def test_c6_c8_one_commit_for_tracked_files_only_those_paths(self):
         self.write("agent_a.md")
         self.write("docs/agent_b.md")
-        self.write("mock/old-mock.html")
+        self.old_mock()
         self.commit_all()
         self.write("agent_TODO.md", "draft\n")             # untracked doc
         self.write("staged.py", "print(1)\n")

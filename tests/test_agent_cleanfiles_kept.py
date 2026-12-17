@@ -72,9 +72,39 @@ class TestKeptDocs(FilesCase):
         docs = [w for w, (i, _) in self.by_what(out).items() if i.startswith("D")]
         self.assertFalse([w for w in docs if w.startswith(("accounting/", "bugs/", "qa/", "HANDOVER"))], docs)
         self.assertEqual(docs, [])   # owner order 2026-12-17: the rest is counted, never offered
-        self.assertIn("architecture/sub/n0.md".split("/")[0], "architecture")
+        self.assertNotIn("architecture/sub/n0.md", self.by_what(out))
         self.assertTrue([k for k in self.kept(out) if k.endswith("repo docs not written by the plugin")])
         self.assertEqual(self.kept(out)["accounting/ (3 docs)"], "kept (repo rule)")
+
+    def test_3b_agent_dash_business_doc_is_never_offered(self):
+        """agent-commission.md is a business doc: only the agent_ prefix is the plugin's. agent_notes.md is still a row."""
+        self.write("agent-commission.md")
+        self.write("docs/agent-fees.md")
+        self.write("agent_notes.md")
+        self.commit_all()
+        out = self.dry()
+        docs = [w for w, (i, _) in self.by_what(out).items() if i.startswith("D")]
+        self.assertEqual(docs, ["agent_notes.md"])
+        self.assertIn("2 repo docs not written by the plugin", self.kept(out) and " ".join(self.kept(out)))
+
+    def test_3c_an_old_table_with_a_repo_doc_row_is_refused(self):
+        """A table saved by the old version with a D row for a repo doc: --yes D1 and --yes all are REFUSED, nothing removed."""
+        self.write("accounting/rules.md")
+        self.write("agent_notes.md")
+        self.commit_all()
+        self.dry()
+        path = os.path.join(self.gitdir, "agent-cleanup-files.last")
+        with open(path, "w") as fh:
+            fh.write("# agent-cleanup-files.last 2026-12-01 10:00\nD1\tD\taccounting/rules.md\n# printed D1\n")
+        for args in ("D1", "all"):
+            with self.subTest(args=args):
+                before, head = self.snapshot(), self.head()
+                res = self.yes(args)
+                self.assertEqual(res.returncode, 1)
+                self.assertIn("REFUSED", res.stdout + res.stderr)
+                self.assertEqual(self.snapshot(), before)
+                self.assertEqual(self.head(), head)
+                self.assertTrue(os.path.exists(self.p("accounting/rules.md")))
 
     def test_4_without_kept_docs_the_line_to_add_is_printed(self):
         """The note carries kept_docs= with the detected folders."""
