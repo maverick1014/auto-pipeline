@@ -86,7 +86,7 @@ class LostWake(AllCase):
     def test_restart_exit_on_the_existing_done_restart_no_exit_a_new_done_wakes(self):
         self.lock()
         self.task("alpha")
-        self.append("alpha", "DONE PASS alpha")
+        self.on_task_read("alpha", {2: "DONE PASS alpha"})
         env = {"AGENT_WATCH_FOLLOW_MAX": "6", "AGENT_WATCH_INTERVAL_S": "0.2"}
         first = self.text(self.run_all(real=True, env=env))
         self.assertEqual(self.watch_lines(first), ["WATCH SIGNAL alpha: DONE PASS alpha"], first)
@@ -103,7 +103,7 @@ class LostWake(AllCase):
 
     def test_a_done_still_unhandled_after_n_is_reminded_once(self):
         self.task("alpha")
-        self.append("alpha", "DONE PASS alpha")
+        self.on_task_read("alpha", {2: "DONE PASS alpha"})
         env = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_UNHEARD_S": "1.5", "AGENT_WATCH_INTERVAL_S": "0.4"}
         self.run_all(real=True, env=env)                                  # the wake
         r = self.text(self.run_all(real=True, env=env, max_sweeps="12"))
