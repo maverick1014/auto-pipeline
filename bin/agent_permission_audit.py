@@ -377,7 +377,9 @@ def _render(groups, days, nfiles):
 
 # ------------------------------------------------------------------ settings lines (read only)
 
-PIN_RE = re.compile(r"((?:~|/)[^\"'()*&;|]*?/plugins/cache/auto-pipeline/auto-pipeline)/(\d+(?:\.\d+)*)(?=/)")   # spaces allowed
+# spaces allowed inside the path, but a path starts at the line start, after a space, a quote or "(", and a space
+# followed by "/" ends it (so "/bin/bash /path/.../bin/x.sh" pins the second path, not "/bin/bash /path")
+PIN_RE = re.compile(r"(?:^|(?<=[\s\"'(]))((?:~|/)(?:(?!\s/)[^\"'()*&;|])*?/plugins/cache/auto-pipeline/auto-pipeline)/(\d+(?:\.\d+)*)(?=/)")
 BROAD_RE = re.compile(r"^(?:Bash\((?:rm|sudo|chmod|chown|dd|mv|kill|pkill)(?::\*|\s*\*)?\)|Bash\(\*\)|Bash)$")
 
 
@@ -392,7 +394,7 @@ def _repo_settings():
     cwd = os.getcwd()
     tops.append(cwd)
     try:
-        r = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel", "--git-common-dir"], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], capture_output=True, text=True, timeout=10)
         lines = r.stdout.split("\n") if r.returncode == 0 else []
         if len(lines) >= 2 and lines[0]:
             tops = [lines[0]]

@@ -45,6 +45,10 @@ class LostWake(AllCase):
         with open(self.tasks[name]["state"], "a") as fh:
             fh.write(line + "\n")
 
+    def append_main(self, line):
+        with open(self.repo.path("agent_state.txt"), "a") as fh:
+            fh.write(line + "\n")
+
     def session_watch(self, **env):
         run_env = self.repo._env(dict({"AGENT_RUNTIME": "orca", "AGENT_WATCH_INTERVAL_S": "0.3",
                                        "AGENT_WATCH_RETRY_S": "0", "AGENT_WATCH_FOLLOW_MAX": "0"}, **env))
@@ -115,6 +119,33 @@ class LostWake(AllCase):
         self.assertEqual(len([l for l in self.watch_lines(r) if l.startswith("WATCH REMIND alpha")]), 1, r)
         again = self.text(self.run_all(real=True, env=env, max_sweeps="8"))
         self.assertEqual([l for l in self.watch_lines(again) if "REMIND" in l or "SIGNAL" in l], [], again)
+
+    def test_an_old_check_line_before_a_new_done_pass_still_reminds_once(self):
+        self.task("alpha")
+        self.todo("alpha")
+        self.append_main("CHECK alpha BUILD: pass | by x | at abc123abc123 | old round | 2020-01-01 10:00")
+        self.on_task_read("alpha", {2: "DONE PASS alpha"})
+        env = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_UNHEARD_S": "1.5", "AGENT_WATCH_INTERVAL_S": "0.4"}
+        self.run_all(real=True, env=env)
+        r = self.text(self.run_all(real=True, env=env, max_sweeps="12"))
+        self.assertEqual(len([l for l in self.watch_lines(r) if l.startswith("WATCH REMIND alpha")]), 1, r)
+
+    def test_a_check_line_dated_after_the_done_pass_is_handled_no_remind(self):
+        self.task("alpha")
+        self.todo("alpha")
+        self.on_task_read("alpha", {2: "DONE PASS alpha"})
+        env = {"AGENT_WATCH_FOLLOW_MAX": "0", "AGENT_WATCH_UNHEARD_S": "1.5", "AGENT_WATCH_INTERVAL_S": "0.4"}
+        self.run_all(real=True, env=env)
+        self.append_main("CHECK alpha BUILD: pass | by x | at abc123abc123 | new round | " + time.strftime("%Y-%m-%d %H:%M"))
+        r = self.text(self.run_all(real=True, env=env, max_sweeps="12"))
+        self.assertEqual([l for l in self.watch_lines(r) if "REMIND" in l], [], r)
+
+    def test_version_key_of_a_non_text_version_is_a_value_error(self):
+        sys.path.insert(0, os.path.join(HERE, "..", "bin"))
+        import agent_watch
+        self.assertEqual(agent_watch.version_key("0.70.1"), (0, 70, 1))
+        with self.assertRaises(ValueError):
+            agent_watch.version_key(70)
 
     def test_a_done_pass_whose_todo_line_reached_stage_e2e_is_not_reminded(self):
         self.task("alpha")

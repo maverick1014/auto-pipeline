@@ -338,6 +338,35 @@ class TestSettingsLines(AuditCase):
         self.assertIn("older than 0.70.0", out)                           # 0.69.0 in the spaced path (it exists there)
         self.assertIn("Application Support", out)
 
+    def test_run_from_a_worktree_subfolder_reads_the_main_checkouts_settings(self):
+        self.put({})
+        main = os.path.join(self.tmp, "mainrepo")
+        os.makedirs(os.path.join(main, ".claude"))
+        git = lambda *a, cwd=main: subprocess.run(["git", "-C", cwd] + list(a), check=True, capture_output=True)
+        git("init", "-q")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
+        with open(os.path.join(main, ".claude", "settings.local.json"), "w") as fh:
+            json.dump({"permissions": {"allow": ["Bash(%s/0.56.0/bin/main-only.sh)" % self.cache]}}, fh)
+        wt = os.path.join(self.tmp, "wt")
+        git("worktree", "add", "-q", "-b", "wtb", wt)
+        sub = os.path.join(wt, "deep", "er")
+        os.makedirs(sub)
+        env = dict(os.environ, HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg, AGENT_AUDIT_NOW=NOW, AGENT_AUDIT_ROOTS="", TZ="UTC")
+        p = subprocess.run(["bash", INIT, "--permission-audit"], capture_output=True, text=True, env=env, cwd=sub)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("main-only.sh", p.stdout)
+        self.assertIn("no longer exists", p.stdout)
+
+    def test_a_shell_prefixed_statusline_gets_the_version_reason(self):
+        c = os.path.join(self.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline")
+        self.put({"statusLine": {"type": "command", "command": "/bin/bash %s/0.38.0/bin/agent-statusline.sh" % c}})
+        rc, out, err = self.run_audit()
+        self.assertEqual(rc, 0, err)
+        self.assertIn("older than 0.70.0", out)
+        import agent_permission_audit as a
+        m = a.PIN_RE.search("/bin/bash %s/0.38.0/bin/agent-statusline.sh" % c)
+        self.assertEqual(m.group(1), c)
+
     def test_flags_a_broad_hand_line(self):
         self.put({"permissions": {"allow": ["Bash(rm:*)", "Bash(ls:*)"]}})
         rc, out, _ = self.run_audit()
