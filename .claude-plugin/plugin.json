@@ -142,6 +142,14 @@
       "max": 1440,
       "default": 30
     },
+    "context_clear_at": {
+      "type": "number",
+      "title": "Context: Clear or compact at (tokens)",
+      "description": "A main manager, task manager or CEO whose context reaches this many tokens (or whose task just closed) saves its state, then clears or compacts itself at the next idle point. 0 = off. Whole number, 0 to 1000000.",
+      "min": 0,
+      "max": 1000000,
+      "default": 150000
+    },
     "city_port": {
       "type": "number",
       "title": "City: City port",

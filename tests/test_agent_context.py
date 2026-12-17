@@ -1,0 +1,307 @@
+"""Tests of the context guard (context-auto-clear): bin/agent-context.sh (Stop hook), bin/agent_context.py,
+agent-reload.sh self --text, agent-file.sh context-stats and the todo done mark.
+
+Stub transcripts (jsonl) and a stub orca (test_agent_reload.RELOAD_STUB); no real pane, no real transcript.
+"""
+
+import glob
+import json
+import os
+import signal
+import sys
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from scripthelp import ScriptCase  # noqa: E402
+from test_agent_reload import RELOAD_STUB, KNOBS, EMPTY_BOX, tail_json, HANDLE  # noqa: E402
+
+SID = "sess-ctx-1"
+OLD = "2026-01-01T10:00:00.000Z"
+FUTURE = "2099-01-01T10:00:00.000Z"
+
+
+def assistant(total, ts=OLD, tools=(), sidechain=False):
+    """One assistant record whose usage sums to `total` tokens (split over the three counters)."""
+    content = [{"type": "text", "text": "ok"}] + [
+        {"type": "tool_use", "name": n, "input": i} for n, i in tools]
+    return {"type": "assistant", "timestamp": ts, "isSidechain": sidechain,
+            "message": {"role": "assistant", "content": content,
+                        "usage": {"input_tokens": 10, "cache_read_input_tokens": total - 110,
+                                  "cache_creation_input_tokens": 100, "output_tokens": 50}}}
+
+
+class ContextCase(ScriptCase):
+    script = "agent-context.sh"
+
+    def setUp(self):
+        super().setUp()
+        self.repo.stub_tool("orca", RELOAD_STUB)
+        os.makedirs(self.repo.orca_dir, exist_ok=True)
+        for name in ("read.json", "read_after.json"):
+            with open(os.path.join(self.repo.orca_dir, name), "w") as fh:
+                fh.write(tail_json(EMPTY_BOX))
+        self.tp = os.path.join(self.repo.base, "transcript.jsonl")
+        self.state = os.path.join(self.repo.dir, "agent_state.txt")
+        self.git = os.path.join(self.repo.dir, ".git")
+        self.addCleanup(self.kill_waiters)
+
+    def transcript(self, *recs):
+        with open(self.tp, "w") as fh:
+            for r in recs:
+                fh.write(json.dumps(r) + "\n")
+
+    def write_state(self, line="progress | 2026-12-17 10:00"):
+        with open(self.state, "a") as fh:
+            fh.write(line + "\n")
+
+    def close_mark(self):
+        with open(os.path.join(self.git, "agent_context_closed_" + SID), "w"):
+            pass
+
+    def ask_open(self):
+        with open(os.path.join(self.git, "agent_ask.txt"), "w") as fh:
+            fh.write("Q1 | open | 2026-12-17 10:00 | which way?\n")
+
+    def env(self, runtime="plain", **extra):
+        env = dict(KNOBS, AGENT_RUNTIME=runtime, AGENT_CONTEXT_GAP_MIN="20")
+        if runtime == "orca":
+            env["ORCA_TERMINAL_HANDLE"] = HANDLE
+        env.update(extra)
+        return env
+
+    def stop(self, runtime="plain", payload=None, **extra):
+        data = {"session_id": SID, "transcript_path": self.tp, "cwd": self.repo.dir,
+                "hook_event_name": "Stop"}
+        data.update(payload or {})
+        return self.repo.run("agent-context.sh", stdin=json.dumps(data), env=self.env(runtime, **extra), timeout=60)
+
+    def sends(self):
+        return [c for c in self.repo.calls() if c[:2] == ["terminal", "send"]]
+
+    def wait_sends(self, n, secs=15):
+        end = time.time() + secs
+        while time.time() < end:
+            if len(self.sends()) >= n:
+                break
+            time.sleep(0.1)
+        time.sleep(0.4)   # a second send, if the bug existed, would land by now
+        return self.sends()
+
+    def kill_waiters(self):
+        for pf in glob.glob(os.path.join(self.git, "agent_reload_*.pid")):
+            try:
+                with open(pf) as fh:
+                    os.kill(int(fh.read().strip()), signal.SIGTERM)
+            except (OSError, ValueError):
+                pass
+
+    def state_text(self):
+        try:
+            with open(self.state) as fh:
+                return fh.read()
+        except OSError:
+            return ""
+
+
+class TestExamples(ContextCase):
+    def test_1_over_the_limit_state_written_compact_queued_once(self):
+        self.transcript(assistant(200000))
+        self.write_state()
+        r = self.stop("orca")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        sent = self.wait_sends(1)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("/compact", sent[0])
+        self.assertIn("CONTEXT /compact queued: 200000 tokens (limit 150000)", self.state_text())
+        # a second Stop at once: the anti-loop holds, nothing more is queued
+        self.stop("orca")
+        self.assertEqual(len(self.wait_sends(1)), 1)
+
+    def test_2_task_closed_clear_queued(self):
+        self.transcript(assistant(40000))        # far under the limit
+        self.write_state()
+        self.close_mark()
+        self.stop("orca")
+        sent = self.wait_sends(1)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("/clear", sent[0])
+        self.assertNotIn("/compact", sent[0])
+        self.assertIn("CONTEXT /clear queued", self.state_text())
+        self.assertFalse(os.path.exists(os.path.join(self.git, "agent_context_closed_" + SID)))
+
+    def test_3_closed_and_over_is_clear(self):
+        self.transcript(assistant(300000))
+        self.write_state()
+        self.close_mark()
+        self.stop("orca")
+        self.assertIn("/clear", self.wait_sends(1)[0])
+
+    def test_4_under_the_limit_nothing(self):
+        self.transcript(assistant(149999))
+        self.write_state()
+        r = self.stop("orca")
+        self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(self.wait_sends(0), [])
+        self.assertNotIn("CONTEXT", self.state_text())
+
+    def test_5_open_unrecorded_question_nothing(self):
+        self.transcript(assistant(300000))
+        self.write_state()
+        self.close_mark()
+        self.ask_open()
+        r = self.stop("orca")
+        self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(self.wait_sends(0), [])
+
+    def test_6_subagent_nothing(self):
+        self.transcript(assistant(300000))
+        self.write_state()
+        r = self.stop("orca", payload={"agent_id": "sub-1"})
+        self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(self.wait_sends(0), [])
+
+    def test_7_worker_and_deputy_nothing_task_manager_acts(self):
+        self.transcript(assistant(300000))
+        self.write_state()
+        for role in ("worker", "fast-lane-deputy", "merge-deputy"):
+            r = self.stop("orca", AGENT_ROLE=role)
+            self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(self.wait_sends(0), [])
+        self.stop("orca", AGENT_ROLE="task-manager")
+        self.assertEqual(len(self.wait_sends(1)), 1)
+
+    def test_8_anti_loop_then_again_after_the_gap(self):
+        self.transcript(assistant(200000))
+        self.write_state()
+        self.stop("plain")
+        r = self.stop("plain")
+        self.assertEqual(r.stdout.strip(), "")        # inside the gap
+        r = self.stop("plain", AGENT_CONTEXT_GAP_MIN="0")   # gap off: queued again
+        self.assertIn("/compact", r.stdout)
+
+    def test_9_plain_one_instruction_line(self):
+        self.transcript(assistant(200000))
+        self.write_state()
+        r = self.stop("plain")
+        self.assertEqual(len(r.stdout.strip().splitlines()), 1)
+        self.assertIn("Type /compact", json.loads(r.stdout)["systemMessage"])
+        self.assertEqual(self.repo.calls(), [])        # no pane touched
+        self.close_mark()
+        r = self.stop("plain", AGENT_CONTEXT_GAP_MIN="0")
+        self.assertIn("Type /clear", json.loads(r.stdout)["systemMessage"])
+
+    def test_10_unwritten_state_asks_once_and_queues_nothing(self):
+        self.write_state()
+        time.sleep(0.05)
+        # the last code change is newer than the last state line
+        self.transcript(assistant(200000, ts=FUTURE, tools=[("Edit", {"file_path": "x"})]))
+        r = self.stop("orca")
+        out = json.loads(r.stdout)
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("state add", out["reason"])
+        self.assertEqual(self.wait_sends(0), [])
+        r = self.stop("orca")                           # asked once per gap
+        self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(self.wait_sends(0), [])
+
+    def test_11_git_commit_is_a_code_change(self):
+        self.write_state()
+        self.transcript(assistant(200000, ts=FUTURE, tools=[("Bash", {"command": "git commit -m x"})]))
+        self.assertEqual(json.loads(self.stop("plain").stdout)["decision"], "block")
+
+    def test_12_a_stop_already_blocked_does_not_block_again(self):
+        self.write_state()
+        self.transcript(assistant(200000, ts=FUTURE, tools=[("Edit", {"file_path": "x"})]))
+        r = self.stop("plain", payload={"stop_hook_active": True})
+        self.assertEqual(r.stdout.strip(), "")
+
+    def test_13_limit_zero_is_off(self):
+        self.repo.set_conf("context_clear_at", "0")
+        self.transcript(assistant(900000))
+        self.write_state()
+        self.close_mark()
+        r = self.stop("orca")
+        self.assertEqual(r.stdout.strip(), "")
+        self.assertEqual(self.wait_sends(0), [])
+
+    def test_14_sidechain_records_are_not_the_context(self):
+        self.write_state()
+        self.transcript(assistant(40000), assistant(900000, sidechain=True))
+        r = self.stop("orca")
+        self.assertEqual(r.stdout.strip(), "")
+
+    def test_15_no_transcript_no_repo_no_noise(self):
+        r = self.stop("orca", payload={"transcript_path": "/nonexistent/x.jsonl"})
+        self.assertEqual((r.returncode, r.stdout.strip(), r.stderr.strip()), (0, "", ""))
+
+
+class TestReloadText(ContextCase):
+    script = "agent-reload.sh"
+
+    def run_self(self, *args):
+        return self.repo.run("agent-reload.sh", "self", *args, env=self.env("orca"), timeout=30)
+
+    def test_text_clear_has_its_own_pid_file(self):
+        self.run_self("--text", "/clear")
+        self.run_self()   # the plain reload waiter does not clash
+        self.assertEqual(len(self.wait_sends(2)), 2)
+        texts = sorted(c[c.index("--text") + 1] for c in self.sends())
+        self.assertEqual(texts, ["/clear", "/reload-plugins"])
+
+    def test_unknown_text_is_refused(self):
+        r = self.run_self("--text", "rm -rf")
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.sends(), [])
+
+    def test_no_pane_line_names_the_text(self):
+        r = self.repo.run("agent-reload.sh", "self", "--text", "/compact", env={}, timeout=30)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("type /compact", r.stdout)
+
+
+class TestStats(ContextCase):
+    def test_average_over_the_last_n_calls(self):
+        folder = os.path.join(self.repo.base, "projects", "p")
+        os.makedirs(folder)
+        recs = [assistant(100000, ts="2026-12-01T10:00:0%dZ" % i) for i in range(5)]
+        recs += [assistant(300000, ts="2026-12-02T10:00:0%dZ" % i) for i in range(5)]
+        recs.append(assistant(999999, ts="2026-12-03T10:00:00Z", sidechain=True))   # not counted
+        with open(os.path.join(folder, "a.jsonl"), "w") as fh:
+            for r in recs:
+                fh.write(json.dumps(r) + "\n")
+        d = os.path.join(self.repo.base, "projects")
+        r = self.repo.run("agent-file.sh", "context-stats", "--dir", d, env=self.env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("10 calls", r.stdout)
+        self.assertIn("average context per call: 200000 tokens", r.stdout)
+        r = self.repo.run("agent-file.sh", "context-stats", "--dir", d, "--last", "5", env=self.env())
+        self.assertIn("average context per call: 300000 tokens", r.stdout)
+        self.assertIn("calls at or over the limit (150000): 5 (100%)", r.stdout)
+
+    def test_no_transcripts(self):
+        r = self.repo.run("agent-file.sh", "context-stats", "--dir", os.path.join(self.repo.base, "none"), env=self.env())
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("no calls found", r.stdout)
+
+    def test_bad_option(self):
+        r = self.repo.run("agent-file.sh", "context-stats", "--last", "x", env=self.env())
+        self.assertEqual(r.returncode, 2)
+
+
+class TestTodoDoneMark(ContextCase):
+    script = "agent-file.sh"
+
+    def test_todo_done_leaves_the_mark_for_this_session_only(self):
+        r = self.repo.run("agent-file.sh", "todo", "add", "t1", "small", "x", "5", env=self.env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.repo.run("agent-file.sh", "todo", "done", "t1", "ok", env=self.env(CLAUDE_CODE_SESSION_ID=SID))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.git, "agent_context_closed_" + SID)))
+
+
+if __name__ == "__main__":
+    unittest.main()

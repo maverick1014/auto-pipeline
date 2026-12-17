@@ -4,7 +4,9 @@
 #   agent-reload.sh self        start one detached waiter for this pane ($ORCA_TERMINAL_HANDLE), return at once
 #                               exit 0: a waiter runs (prints "RELOAD: already waiting" when one lived already)
 #                               exit 1: not in an Orca pane (no handle, no `orca`): "RELOAD: not in an Orca pane: type /reload-plugins"
-#   agent-reload.sh run <h>     the waiter itself (started by self; not for hands)
+#   agent-reload.sh self --text /clear|/compact   the same waiter typing that text instead (the context guard,
+#                               agent-context.sh); its own pid file, so a reload waiter and a clear waiter never block each other
+#   agent-reload.sh run <h> [--text <t>]   the waiter itself (started by self; not for hands)
 #
 # The waiter: `orca terminal wait --for tui-idle`, then `orca terminal read`; it sends only when the input box is a
 # lone prompt mark between two rules (the human types nothing, no menu, no permission dialog, no queued text). Anything
@@ -48,26 +50,40 @@ alive() {   # alive <pid>: a live agent-reload.sh
 
 # ---------------------------------------------------------------- self
 
+# text_arg <args...>: sets TEXT (default /reload-plugins) and SUF (pid file suffix); only the three known texts
+TEXT=/reload-plugins; SUF=""
+text_arg() {
+  TEXT=/reload-plugins; SUF=""
+  [ "${1:-}" = "--text" ] || return 0
+  case "${2:-}" in
+    /clear) TEXT=/clear; SUF=.clear;;
+    /compact) TEXT=/compact; SUF=.compact;;
+    /reload-plugins) ;;
+    *) usage;;
+  esac
+}
+
 cmd_self() {
+  text_arg "$@"
   local H=${ORCA_TERMINAL_HANDLE:-} key pf pid
   H=${H//[[:space:]]/}
   if [ -z "$H" ] || ! command -v orca >/dev/null 2>&1; then
-    echo "RELOAD: not in an Orca pane: type /reload-plugins"; exit 1
+    echo "RELOAD: not in an Orca pane: type $TEXT"; exit 1
   fi
   if ! gitdir_find; then
-    echo "RELOAD: no project git dir: type /reload-plugins"; exit 1
+    echo "RELOAD: no project git dir: type $TEXT"; exit 1
   fi
   mkdir -p "$GITDIR" 2>/dev/null
   key=${H//[^A-Za-z0-9._-]/_}
-  pf="$GITDIR/agent_reload_$key.pid"
+  pf="$GITDIR/agent_reload_$key$SUF.pid"
   if [ -f "$pf" ] && alive "$(head -1 "$pf" 2>/dev/null)"; then
     echo "RELOAD: already waiting"; exit 0
   fi
-  pid=$( ( AGENT_RELOAD_GITDIR="$GITDIR" nohup "$SELF_DIR/agent-reload.sh" run "$H" </dev/null >/dev/null 2>&1 & echo $! ) 2>/dev/null )
-  [ -n "$pid" ] || { echo "RELOAD: could not start the waiter: type /reload-plugins"; exit 1; }
+  pid=$( ( AGENT_RELOAD_GITDIR="$GITDIR" nohup "$SELF_DIR/agent-reload.sh" run "$H" ${SUF:+--text "$TEXT"} </dev/null >/dev/null 2>&1 & echo $! ) 2>/dev/null )
+  [ -n "$pid" ] || { echo "RELOAD: could not start the waiter: type $TEXT"; exit 1; }
   if ! printf '%s\n' "$pid" > "$pf" 2>/dev/null; then
     kill "$pid" 2>/dev/null
-    echo "RELOAD: could not write the pid file: type /reload-plugins"; exit 1
+    echo "RELOAD: could not write the pid file: type $TEXT"; exit 1
   fi
   # keep the log small: one line per event, never grows without end
   local lf="$GITDIR/agent_reload.log"
@@ -175,9 +191,11 @@ fail_mark() {
 cmd_run() {
   local H=${1:-} tries=0 st="" code newest sid i why
   [ -n "$H" ] || usage
+  shift
+  text_arg "$@"
   gitdir_find || exit 0
   KEY=${H//[^A-Za-z0-9._-]/_}
-  PF="$GITDIR/agent_reload_$KEY.pid"
+  PF="$GITDIR/agent_reload_$KEY$SUF.pid"
   LOGF="$GITDIR/agent_reload.log"
   TMPO="${TMPDIR:-/tmp}/agent_reload_$$.out"
   trap cleanup EXIT
@@ -219,12 +237,13 @@ cmd_run() {
     fi
     if [ "$st" = "empty" ]; then
       SENT=1   # before the send, so a stop while the send is in flight never writes a fail mark over a send that went out
-      if ! bg orca terminal send --terminal "$H" --text "/reload-plugins" --enter --json; then
+      if ! bg orca terminal send --terminal "$H" --text "$TEXT" --enter --json; then
         SENT=0
         log "send failed: $(printf '%s' "$OUT" | errcode)"
         fail_mark "orca send failed"
         exit 1
       fi
+      if [ "$TEXT" != /reload-plugins ]; then log "sent $TEXT"; exit 0; fi
       bg sleep "$CONFIRM_SLEEP"
       newest=$("$SELF_DIR/agent-version.sh" newest 2>/dev/null | cut -f1)
       sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
@@ -253,7 +272,7 @@ cmd_run() {
 }
 
 case "${1:-}" in
-  self) cmd_self ;;
+  self) shift; cmd_self "$@" ;;
   run)  shift; cmd_run "$@" ;;
   *)    usage ;;
 esac
