@@ -376,5 +376,136 @@ class TestUserLevel(UpgradeCase):
         self.assertEqual(self.ask_text().count("New user setting"), 0)
 
 
+class TestTrackedFilesAfterUpgrade(UpgradeCase):
+    """init-on-upgrade never leaves a silent dirty tree: a tracked file it changed is committed (clean tree before,
+    on the working branch) or named with the exact commit command (any other case). Never pushes, never commits
+    anything but the paths init wrote."""
+
+    def git(self, *args):
+        r = subprocess.run(["git", "-C", self.repo.dir] + list(args), capture_output=True, text=True)
+        return r.stdout.rstrip("\n")
+
+    def track_all_without_autopipeline_line(self):
+        self.start()                       # the conf is up to date: only the .gitignore line is left to add
+        gi = self.repo.path(".gitignore")
+        with open(gi) as fh:
+            keep = [l for l in fh.read().splitlines() if l != ".auto-pipeline/"]
+        with open(gi, "w") as fh:
+            fh.write("\n".join(keep) + "\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "tracked state")
+        self.record("0.0.1")
+        self.git("switch", "-q", "-c", "work-x")
+        self.git("config", "--local", "auto-pipeline.workingbranch", "work-x")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def lines_of(self, out):
+        return [l for l in out.splitlines() if "init on upgrade" in l and "commit" in l]
+
+    def short(self, out):
+        return "\n".join(l for l in out.splitlines() if "init on upgrade" in l)
+
+    def test_clean_tree_on_the_working_branch_gets_one_init_commit(self):
+        self.track_all_without_autopipeline_line()
+        head = self.git("rev-parse", "HEAD")
+        out = self.start()
+        self.assertEqual(self.git("status", "--porcelain"), "", self.short(out))
+        self.assertNotEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.git("log", "-1", "--format=%s"), "auto-pipeline init on upgrade: .gitignore")
+        self.assertEqual(self.git("show", "--name-only", "--format=", "HEAD"), ".gitignore")
+        self.assertEqual(len(self.lines_of(out)), 1, self.short(out))
+        self.assertIn(".gitignore", self.lines_of(out)[0])
+
+    def test_dirty_tree_before_only_the_line_and_no_commit(self):
+        self.track_all_without_autopipeline_line()
+        with open(self.repo.path("seed.txt"), "a") as fh:
+            fh.write("mine\n")
+        head = self.git("rev-parse", "HEAD")
+        out = self.start()
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        status = self.git("status", "--porcelain")
+        self.assertIn(" M .gitignore", status)
+        self.assertIn(" M seed.txt", status)
+        line = self.lines_of(out)
+        self.assertEqual(len(line), 1, self.short(out))
+        self.assertIn(".gitignore", line[0])
+        self.assertNotIn("seed.txt", line[0])
+        self.assertIn("git add -- .gitignore", line[0])
+        self.assertIn("git commit -m", line[0])
+
+    def test_not_the_working_branch_only_the_line(self):
+        self.track_all_without_autopipeline_line()
+        self.git("switch", "-q", "-c", "feature-x")  # not the stored working branch
+        head = self.git("rev-parse", "HEAD")
+        out = self.start()
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(len(self.lines_of(out)), 1, self.short(out))
+        self.assertIn(" M .gitignore", self.git("status", "--porcelain"))
+
+    def test_no_change_to_a_tracked_file_prints_no_commit_line(self):
+        self.start()
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "tracked state")
+        self.record("0.0.1")
+        head = self.git("rev-parse", "HEAD")
+        out = self.start()
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.lines_of(out), [], self.short(out))
+
+    def test_no_stored_working_branch_only_the_line(self):
+        self.track_all_without_autopipeline_line()
+        self.git("config", "--local", "--unset", "auto-pipeline.workingbranch")
+        head = self.git("rev-parse", "HEAD")
+        out = self.start()
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(len(self.lines_of(out)), 1, self.short(out))
+
+    def report(self, before, state):
+        """Call tracked_report of agent-init.sh alone (the clean-tree window cannot be hit by a real start)."""
+        script = ('ROOT="$1"; PLUGIN_ROOT="$2"; eval "$(sed -n "/^tracked_snap()/,/^# init-on-upgrade/p" "$2/bin/agent-init.sh")"; '
+                  'tracked_report "$3" "$4"')
+        r = subprocess.run(["bash", "-c", script, "x", self.repo.dir, self.repo.plugin, before, state],
+                           capture_output=True, text=True)
+        return r.stdout + r.stderr
+
+    def test_a_user_file_modified_in_the_window_blocks_the_commit(self):
+        self.track_all_without_autopipeline_line()
+        with open(self.repo.path("seed.txt"), "a") as fh:       # a user edit after the clean check
+            fh.write("edit\n")
+        with open(self.repo.path(".gitignore"), "a") as fh:     # and a file init wrote
+            fh.write("# init\n")
+        head = self.git("rev-parse", "HEAD")
+        out = self.report("", "clean")
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertIn("not committed", out)
+
+    def test_a_path_with_a_quote_is_quoted_in_the_line(self):
+        self.track_all_without_autopipeline_line()
+        name = "it's.txt"
+        with open(self.repo.path(name), "w") as fh:
+            fh.write("a\n")
+        self.git("add", "--", name)
+        self.git("commit", "-q", "-m", "q")
+        with open(self.repo.path(name), "a") as fh:
+            fh.write("b\n")
+        out = self.report("", "dirty")
+        self.assertIn("not committed", out)
+        self.assertIn("it\\'s.txt", out)
+        self.assertTrue(self.git("status", "--porcelain").startswith(" M"))
+
+    def test_gpgsign_true_only_the_line(self):
+        self.track_all_without_autopipeline_line()
+        self.git("config", "--local", "commit.gpgsign", "true")
+        head = self.git("rev-parse", "HEAD")
+        out = self.start()
+        self.assertEqual(self.git("rev-parse", "HEAD"), head)
+        self.assertEqual(len(self.lines_of(out)), 1, self.short(out))
+        self.assertIn("not committed", out)
+
+    def test_untracked_changes_need_no_line(self):
+        out = self.start()          # nothing committed: every init file is untracked or ignored
+        self.assertEqual(self.lines_of(out), [], self.short(out))
+
+
 if __name__ == "__main__":
     unittest.main()
