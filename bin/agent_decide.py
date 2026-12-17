@@ -3,7 +3,7 @@
 and the Stop hook check (agent-decide-hook.sh). Python 3.9, standard library only.
 
     agent_decide.py <store> <lang> <now> ask <question> <rec>
-                                       | decide | answer <n> <words> | drop <n> <words> | open
+                                       | decide | youdo [<action>...] | answer <n> <words> | drop <n> <words> | open
                                        | hook <role> <seen-file>      (the Stop payload JSON on stdin)
 
 Store (one file, in the project's git dir, never in git): one line per question, appended, never removed:
@@ -31,6 +31,14 @@ from contextlib import contextmanager
 
 HEAD = {"zh": "## 要你决定", "en": "## To decide"}
 NONE = {"zh": "无", "en": "none"}
+DO_HEAD = {"zh": "## 需要你做", "en": "## You need to do"}     # actions only the human can do (rules/human.md H3)
+DO_SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(需要你做|你需要做|你要做|要你做|you need to do|you have to do|to do)\s*[:：]?\s*$", re.I)
+# a reply that asks the human to do something: a "! cmd" line, "click / paste / tick / type / sign in", 点 / 输入 / 粘贴 ...
+ASK = re.compile(r"^\s*[`>*\-]*\s*!\s+\S"
+                 r"|^\s*[-*\d.)\s]*(?:please\s+)?(?:click|paste|tick|type|sign in)\b"
+                 r"|\b(?:you\s+(?:need\s+to|must|should|have\s+to|can|please)\s+|please\s+)(?:click|paste|tick|type|sign in)\b"
+                 r"|(?:请|你|您).{0,6}(?:点击?|输入|粘贴|勾选|登录)"
+                 r"|^\s*[-*\d.、)\s]*(?:点击?|输入|粘贴|勾选|登录)", re.I)
 REC = {"zh": "建议", "en": "recommended"}
 LINE = re.compile(r"^Q(\d+) \| (open|answered|dropped) \| ")
 SECTION = re.compile(r"^\s{0,3}#{1,6}\s*(要你决定|需要你决定|待你决定|to decide)\s*[:：]?\s*$", re.I)
@@ -371,13 +379,56 @@ def flags(rows, lang, reply, via_sid=None):
     return out
 
 
+def section_range(lines, rx):
+    """(start, end) line indexes of the last section whose heading matches rx (end = the next heading or the end), or None."""
+    start = None
+    for i, line in enumerate(lines):
+        if rx.match(line):
+            start = i
+    if start is None:
+        return None
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if MD_HEAD.match(lines[j]):
+            end = j
+            break
+    return start, end
+
+
+def is_report(lines):
+    return any(MD_HEAD.match(l) for l in lines) or len([l for l in lines if l.strip()]) >= 10
+
+
+def youdo_flags(lang, reply):
+    """Heading, place and content of the you-need-to-do section (rules/human.md H3): present in a report, the right heading,
+    before the decide section, and every ask of the human (a "! cmd" line, click, paste, 输入, 点 ...) under it. No store."""
+    lines = reply.split("\n")
+    do = section_range(lines, DO_SECTION)
+    dec = section_range(lines, SECTION)
+    out = []
+    if do is not None:
+        heading = DO_SECTION.match(lines[do[0]]).group(1).strip()
+        if heading != DO_HEAD[lang][3:]:
+            out.append("wrong heading '%s': use '%s'" % (heading, DO_HEAD[lang]))
+        if dec is not None and dec[0] < do[0]:
+            out.append("wrong order: '%s' goes before the decide section" % DO_HEAD[lang])
+    skip = set()
+    for rng in (do, dec):
+        if rng:
+            skip.update(range(rng[0], rng[1]))
+    stray = [l.strip() for i, l in enumerate(lines) if i not in skip and ASK.search(l)]
+    if do is None and (is_report(lines) or stray):
+        out.append("'%s' section missing: end the reply with it (无 / none when nothing)" % DO_HEAD[lang])
+    if stray:
+        out.append("an ask of the human sits outside it (%s): move it under '%s'" % (stray[0][:60], DO_HEAD[lang]))
+    return out
+
+
 def hook(path, lang, role, seen_path, payload):
     """The block JSON (once per reply) when the decide section of the last reply is wrong, else ''."""
     if payload.get("stop_hook_active") in (True, 1, "1", "true", "True") or payload.get("agent_id"):
         return ""
     rows = open_rows(path)
-    if not rows:
-        return ""
     session = payload.get("session_id")
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -393,8 +444,9 @@ def hook(path, lang, role, seen_path, payload):
     reply = last_reply(payload)
     if not reply:
         return ""
-    found = flags(rows, lang, reply, via_sid)
-    if not found:
+    found = flags(rows, lang, reply, via_sid) if rows else []
+    do_found = youdo_flags(lang, reply)
+    if not found and not do_found:
         return ""
     mark = hashlib.sha1(reply.encode("utf-8", "replace")).hexdigest()[:16]
     seen = raw_lines(seen_path)
@@ -404,7 +456,12 @@ def hook(path, lang, role, seen_path, payload):
         write_atomic(seen_path, (seen + [mark])[-SEEN_KEEP:])
     except OSError:
         return ""
-    reason = "decide section: %s. Run agent-file.sh decide and paste its output." % "; ".join(found)
+    parts = []
+    if found:
+        parts.append("decide section: %s. Run agent-file.sh decide and paste its output." % "; ".join(found))
+    if do_found:
+        parts.append("you-need-to-do section: %s. Run agent-file.sh youdo (items as arguments) and paste its output before the decide section." % "; ".join(do_found))
+    reason = " ".join(parts)
     return json.dumps({"decision": "block", "reason": reason}, ensure_ascii=False)
 
 
@@ -423,6 +480,8 @@ def main(argv):
             if ceo:
                 print(fwd_line(ceo, res.split()[0], args[0], args[1]))
                 mark_via(store, {int(res.split()[0])}, ceo.get("session"))
+        elif cmd == "youdo":
+            print("\n".join([DO_HEAD[lang]] + (["%d. %s" % (i + 1, clean("youdo", a)) for i, a in enumerate(args)] or [NONE[lang]])))
         elif cmd == "decide" and not args:
             print(render(store, lang))
         elif cmd == "answer" and len(args) in (2, 3) and (len(args) == 2 or args[2] == "--via-ceo"):

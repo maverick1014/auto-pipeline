@@ -17,6 +17,7 @@ NOW = "2026-12-16 10:00"
 MAIN_PID = "424242"
 HEAD = {"zh": "## 要你决定", "en": "## To decide"}
 NONE = {"zh": "无", "en": "none"}
+DO = {"zh": "## 需要你做", "en": "## You need to do"}
 QA, QB, QC = "Merge PR 12 (stock lock page) to main", "Delete branch old-ui (unused)", "Publish 0.70 (new release)"
 
 
@@ -189,8 +190,10 @@ class HookCase(DecideCase):
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         return r.stdout
 
-    def reply(self, *items, head=None):
-        return "Done.\n\n%s\n%s\n" % (head or HEAD[self.lang], "\n".join(items))
+    def reply(self, *items, head=None, do="default"):
+        # the you-need-to-do section comes first, the decide section last (rules/human.md H3)
+        first = "%s\n%s\n\n" % (DO[self.lang], NONE[self.lang]) if do == "default" else do
+        return "Done.\n\n%s%s\n%s\n" % (first, head or HEAD[self.lang], "\n".join(items))
 
     def assertBlocked(self, out, *words):
         data = json.loads(out)
