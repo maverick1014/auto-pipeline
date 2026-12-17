@@ -1160,14 +1160,25 @@ class Engine:
         elif not p.get("reminded") and time.time() - float(p.get("at") or 0) >= unheard_s():
             kind = re.sub(r"^\[[^\]]*\] ", "", line)
             if not (OPEN_WAKE.match(line) or kind.startswith("DONE FAIL")
-                    or (kind.startswith("DONE PASS") and not self.pass_handled(t.name))):
+                    or (kind.startswith("DONE PASS")
+                                                  and not self.pass_handled(t.name, p.get("at"), self.task_head(t)))):
                 return
             p["reminded"] = True
             mins = max(1, int((time.time() - float(p.get("at") or 0)) / 60))
             events.append(("WATCH REMIND %s: still unhandled after %d min: %s" % (t.name, mins, line), None))
 
-    def pass_handled(self, name):
-        """A DONE PASS the manager is working on: the todo line is gone, at stage e2e or merge, or a CHECK line is filed."""
+    def task_head(self, t):
+        """The 12-letter head of the task's folder, or "" when it cannot be read."""
+        try:
+            r = subprocess.run(["git", "-C", t.path, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10)
+            return r.stdout.strip()[:12] if r.returncode == 0 else ""
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return ""
+
+    def pass_handled(self, name, since=None, head=""):
+        """A DONE PASS the manager is working on: the todo line is gone, at stage e2e or merge, or a CHECK line is filed.
+        With `since` (the epoch of the pending wake) only a CHECK line dated at or after that minute counts, or one for
+        the current `head`: an old round's CHECK lines never hide a fix round's new DONE PASS."""
         found = False
         for line in read_lines(self.ctx.file("agent_todo.txt")):
             parts = line.split(" | ")
@@ -1177,8 +1188,19 @@ class Engine:
                     return True
         if not found:
             return True
-        head = "CHECK %s " % name
-        return any(l.lstrip().startswith(head) for l in read_lines(self.ctx.file("agent_state.txt")))
+        prefix = "CHECK %s " % name
+        for l in read_lines(self.ctx.file("agent_state.txt")):
+            if not l.lstrip().startswith(prefix):
+                continue
+            if since is None:
+                return True
+            if head and re.search(r"\| at %s\b" % re.escape(head[:12]), l):
+                return True
+            when = parse_time(l.rstrip().rsplit(" | ", 1)[-1])
+            floor = datetime.datetime.fromtimestamp(float(since)).replace(second=0, microsecond=0)
+            if when is not None and when >= floor:
+                return True
+        return False
 
     def shells_lapsed(self, t, o, now, screen):
         """The shells on screen stop excusing an idle prompt when the state file has been quiet for more than
@@ -1638,7 +1660,10 @@ def is_follower(pid):
 
 
 def version_key(text):
-    return tuple(int(x) for x in text.split("."))
+    try:
+        return tuple(int(x) for x in text.split("."))
+    except AttributeError:          # a version that is not text: the caller's ValueError path ("does not end")
+        raise ValueError("bad version: %r" % (text,))
 
 
 def version_ends():
