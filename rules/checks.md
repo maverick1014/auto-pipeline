@@ -34,7 +34,9 @@ R8. Check blocks
 | REAL DATA COUNT | brief | a rule, limit or validation is added or tightened, or a list, print or export changes | one read-only count on real data: how many existing records would be refused, and the largest real size. No read access: skipped with one printed line, never silently | no |
 
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
-- DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths and settings lines in added text; word cut to 3 characters; fact `privacy_allow`; `private_names` from the untracked agent.conf or user file (a value in the tracked agent_repo.conf still works, with a warning); ~/ and $HOME/ paths outside ~/.claude, other remotes, second-level sibling repos and new file paths count too
+- DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths and settings lines in added text and new file paths; word cut to 3 characters
+  - home paths: /Users/x, ~/ and $HOME/ outside ~/.claude; a path inside a rule like Bash(...) passes
+  - names: ceo_repos, sibling repos two levels deep, other remotes, private_names from the untracked agent.conf or user file (the tracked agent_repo.conf still works, with a warning); fact `privacy_allow` lets a word pass
 - SECURITY and CONTRACT CHECK: planned from the repo facts `api_paths` and `ui_paths` (rules/setup.md); the gate refuses without the line
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff
