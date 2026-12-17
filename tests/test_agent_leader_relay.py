@@ -215,10 +215,10 @@ class LeaderCase(ScriptCase):
     def set_folder(self, value):
         self.repo._settings(lambda options: options.__setitem__(KEY, value))
 
-    def write(self, lines, path=None, raw=None):
+    def write(self, lines, path=None, raw=None, head=True):
         path = path or self.file
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        return real_transcript(path, lines, raw_tail=raw, ensure_ascii=False)
+        return real_transcript(path, lines, head=head, raw_tail=raw, ensure_ascii=False)
 
     def shown(self, path):
         return "~" + path[len(self.home):] if path.startswith(self.home + os.sep) else path
@@ -347,9 +347,10 @@ class TestExamples(LeaderCase):
         empty = os.path.join(self.leader, "empty.jsonl")
         open(empty, "w").close()
         self.assertRefused(self.verify(QUOTE, minute(dt), empty), "the transcript is empty")
-        broken = self.write([], os.path.join(self.leader, "broken.jsonl"), raw="not json at all\n" + QUOTE + "\n")
+        # odd transcript: no JSON line at all, so no real head either
+        broken = self.write([], os.path.join(self.leader, "broken.jsonl"), raw="not json at all\n" + QUOTE + "\n", head=False)
         self.assertRefused(self.verify(QUOTE, minute(dt), broken), "the transcript is not JSON lines")
-        numbers = self.write([], os.path.join(self.leader, "numbers.jsonl"), raw="1\n2\n[3]\n")
+        numbers = self.write([], os.path.join(self.leader, "numbers.jsonl"), raw="1\n2\n[3]\n", head=False)   # odd transcript: only non-objects
         self.assertRefused(self.verify(QUOTE, minute(dt), numbers), "the transcript is not JSON lines")
         big = os.path.join(self.leader, "big.jsonl")
         with open(big, "wb") as fh:                      # sparse: no disk, stat says 201 MB
