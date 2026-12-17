@@ -850,7 +850,7 @@ class TestRemove(FilesCase):
         sha7 = git(self.repo.dir, "rev-parse", "--short=7", "HEAD")
         lines = self.lines(out)
         self.assertIn("commit %s clean-up: 3 files (not pushed)" % sha7, lines)
-        self.assertIn("removed: D1 TODO.md", lines)
+        self.assertIn("removed: D1 agent_TODO.md", lines)
         self.assertEqual(lines[-1], "clean-up: removed 4 of 4 picked")
 
     def test_c7_never_pushes(self):
