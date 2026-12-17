@@ -1512,8 +1512,8 @@ class TestSettingAndTexts(unittest.TestCase):
     def test_the_setting(self):
         s = agent_conf.BY_KEY[KEY]
         self.assertEqual((s["title"], s["type"], s["default"]), ("Approval: Leader transcript folder", "string", ""))
-        self.assertEqual(agent_conf.SETTINGS[-1]["key"], KEY)
-        self.assertEqual(len(agent_conf.SETTINGS), 28)
+        self.assertEqual(agent_conf.SETTINGS[-2]["key"], KEY)   # private_names (fullrun-fix-1217c) came after it
+        self.assertEqual(len(agent_conf.SETTINGS), 29)
         for good in ("", "/abs/folder", "~/folder"):
             self.assertIsNone(agent_conf.validate_value(KEY, good), good)
         for bad in ("rel/folder", "/a\nb", "/a | b"):
