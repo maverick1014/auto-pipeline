@@ -141,10 +141,10 @@ def skip_line(rec):
     return text
 
 
-def store_record(root, label, prod, sha, rec, skip=None):
+def store_record(root, label, prod, sha, rec, skip=None, kind="publish"):
     """R4: one line in the main repo's agent_state.txt for the words that moved production (after a successful push);
     SKIP (outdated-no-block): the owner's words that skipped the full run are stored with it."""
-    text = words_line("publish %s -> %s %s" % (label, prod, sha[:7]), rec)
+    text = words_line("%s %s -> %s %s" % (kind, label, prod, sha[:7]), rec)
     if skip:
         text += " | " + skip_line(skip)
     saved = sys.stdout
@@ -491,6 +491,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
     follow_local(root, prod, tip)
     subject = run(root, "log", "-1", "--format=%s", tip)[1]
     out("promote: %s -> %s (%s)" % (prod, tip[:7], subject))
+    out(agent_conf.deploy_line(prod, agent_conf.deploy_branch(root)))
     return release_at(root, prod, tip)
 
 
@@ -642,6 +643,7 @@ def direct(root, wb, prod, task, branch, results=None):
             return 1
         store_record(root, task, prod, sha, words)
         out("promote: %s -> %s (%s)" % (task, prod, sha[:7]))
+        out(agent_conf.deploy_line(prod, agent_conf.deploy_branch(root)))
         follow_local(root, prod, sha)
         where = checked_out(root, prod)
         if where:
@@ -660,21 +662,102 @@ def direct(root, wb, prod, task, branch, results=None):
     return code
 
 
+# ------------------------------------------------------------------ the deploy branch (deploy-branch)
+
+def target_refusal(prod, dep, target):
+    """The refusal line when a task's --target is not the prerelease branch, else ''. No task ever merges straight
+    into the deploy branch (deploy-branch rule 4)."""
+    if target is None or target == prod:
+        return ""
+    if target == dep:
+        return "refused: tasks never merge into the deploy branch (%s); target the prerelease branch (%s)" % (dep, prod)
+    return "refused: the target is the prerelease branch (%s), not %s" % (prod, target)
+
+
+def deploy(root, pre, dep, quote, when, means, question=None, relayed=None, leader=None):
+    """Merge origin/<prerelease> into origin/<deploy> on the owner's verified yes: a fast-forward when it is one, else a
+    merge commit made in a short-lived worktree; pushed without force. Nothing is changed on any refusal."""
+    if pre == dep:
+        out("nothing to deploy: %s is both the prerelease and the deploy branch" % pre)
+        return 0
+    if not verify(root, quote, when, question, relayed, leader):
+        return 1
+    import agent_checks
+    question = question or verify.canon or None
+    agent_checks.verify_owner.prompt = verify.prompt
+    agent_checks.verify_owner.canon = verify.canon
+    agent_checks.verify_owner.item = verify.item
+    claim = lambda dry: agent_checks.claim_approval({"root": root, "now": agent_state.now_of(None)}, "", "deploy", "-",
+                                                    quote, verify.typed, means, question, dry=dry)
+    try:
+        claim(True)
+    except agent_checks.Refuse as exc:
+        out("refused: %s" % exc)
+        return 1
+    rec = {"quote": quote, "means": means, "typed": verify.typed, "question": question, "relayed_from": relayed,
+           "relayed_by_leader": leader}
+    if verify.by_ceo:
+        rec["by_ceo"] = True
+    out(words_line("deploy %s -> %s" % (pre, dep), rec))
+    fetch(root)
+    have = lambda b: run(root, "rev-parse", "--verify", "-q", "refs/remotes/origin/%s^{commit}" % b)[0] == 0
+    if not have(pre):
+        out("refused: origin/%s does not exist" % pre)
+        return 1
+    src, dst = "origin/" + pre, "origin/" + dep
+    sha = run(root, "rev-parse", "refs/remotes/origin/" + pre)[1]
+    if have(dep) and is_ancestor(root, src, dst):
+        out("nothing to deploy: %s already has %s" % (dep, pre))
+        return 0
+    wt = None
+    if have(dep) and not is_ancestor(root, dst, src):
+        wt = own_worktree(root)
+        rc, _, se = run(root, "worktree", "add", "-q", "--detach", wt, dst)
+        if rc != 0:
+            out("refused: could not make the short-lived worktree: %s" % last_line(se))
+            return 1
+    try:
+        if wt:
+            rc, _, _ = run(wt, "merge", "--no-ff", src, "-m", "Deploy %s into %s" % (pre, dep))
+            if rc != 0:
+                run(wt, "merge", "--abort")
+                out("refused: %s does not merge into %s without a conflict; merge aborted, nothing pushed" % (src, dst))
+                return 1
+            sha = run(wt, "rev-parse", "HEAD")[1]
+        rc, _, se = run(wt or root, "push", "origin", "%s:refs/heads/%s" % (sha, dep), timeout=300)
+        if rc != 0:
+            out("refused: the push to origin/%s failed: %s" % (dep, last_line(se)))
+            return 1
+    finally:
+        if wt:
+            remove_worktree(root, wt)
+    try:
+        claim(False)
+    except agent_checks.Refuse as exc:
+        out("warning: the approval claim was not stored: %s" % exc)
+    store_record(root, pre, dep, sha, rec, kind="deploy")
+    follow_local(root, dep, sha)
+    out("deployed: %s -> %s (%s)" % (pre, dep, sha[:7]))
+    return 0
+
+
 # ------------------------------------------------------------------ main
 
 USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] [--skip-full-run-quote \"<words>\" [--skip-time <t>] [--skip-question \"<q>\"] [--skip-relayed-from <folder>]] | --task \"<task>\" --branch <branch> "
-         "[--results <file>] | --sync\n")
+         "[--target <prerelease branch>] [--results <file>] | --sync | --deploy --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file>]\n")
 
 
 def parse(argv):
     opts, i = {}, 0
     names = {"--owner-quote": "quote", "--means": "means", "--question": "question", "--time": "time", "--relayed-from": "relayed", "--relayed-by-leader": "leader", "--skip-full-run-quote": "skip", "--skip-time": "skip_time", "--skip-question": "skip_question",
              "--skip-relayed-from": "skip_relayed", "--task": "task", "--branch": "branch",
-             "--results": "results"}
+             "--results": "results", "--target": "target"}
     while i < len(argv):
         a = argv[i]
         if a == "--sync":
             opts["sync"] = True
+        elif a == "--deploy":
+            opts["deploy"] = True
         elif a in names and i + 1 < len(argv):
             opts[names[a]] = argv[i + 1]
             i += 1
@@ -686,8 +769,16 @@ def parse(argv):
 
 def main(argv):
     opts = parse(argv)
-    if not opts or not (opts.get("sync") or opts.get("quote") or "task" in opts) \
-            or ("task" in opts) != ("branch" in opts) or (opts.get("sync") and len(opts) > 1):
+    if opts and opts.get("deploy"):
+        if set(opts) - {"deploy", "quote", "means", "question", "time", "relayed", "leader"}:
+            sys.stderr.write(USAGE)
+            return 2
+        if not opts.get("quote", "").strip() or not opts.get("means", "").strip():
+            out("refused: deploy needs the owner's verified yes: --owner-quote \"<words>\" --means \"<action>\"")
+            return 1
+    elif not opts or not (opts.get("sync") or opts.get("quote") or "task" in opts) \
+            or ("task" in opts) != ("branch" in opts) or (opts.get("sync") and len(opts) > 1) \
+            or ("target" in opts and "task" not in opts):
         sys.stderr.write(USAGE)
         return 2
     if "task" in opts and ("quote" in opts or "time" in opts or "means" in opts or "question" in opts or "relayed" in opts
@@ -772,6 +863,14 @@ def main(argv):
     if not wb:
         return 1
     prod = agent_conf.production_branch(root)
+    dep = agent_conf.deploy_branch(root)
+    if opts.get("deploy"):
+        return deploy(root, prod, dep, quote, opts.get("time"), means, question, relayed, leader)
+    if "task" in opts:
+        why = target_refusal(prod, dep, opts.get("target"))
+        if why:
+            out(why)
+            return 1
     if opts.get("sync"):
         return sync(root, wb, prod)[0]
     if "task" in opts:

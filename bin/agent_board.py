@@ -527,6 +527,30 @@ class Board:
         self.unconfirmed_names = []  # and their task names
         self.watch_setup()
 
+    def deploy_note(self):
+        """deploy-branch: one note line when the repo names a deploy branch other than the prerelease branch and
+        origin/<deploy> lacks commits of origin/<prerelease>: published, not deployed. Nothing for a repo without
+        a deploy_branch line (no git call then)."""
+        try:
+            mod = load_conf()
+            if mod is None or "deploy_branch" not in mod._repo_branch_keys(self.root):
+                return
+            pre, dep = mod.production_branch(self.root), mod.deploy_branch(self.root)
+            if pre == dep:
+                return
+            def git(*a):
+                return subprocess.run(["git", "-C", self.root] + list(a), stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, timeout=10).returncode
+            if git("rev-parse", "--verify", "-q", "refs/remotes/origin/%s^{commit}" % pre) != 0:
+                return
+            if git("rev-parse", "--verify", "-q", "refs/remotes/origin/%s^{commit}" % dep) == 0 and \
+                    git("merge-base", "--is-ancestor", "refs/remotes/origin/" + pre, "refs/remotes/origin/" + dep) == 0:
+                return
+            self.notes.append(("已发布到 %s，未部署：把 %s 合并到 %s" if self.lang == "zh" else
+                               "published to %s, not deployed: merge %s into %s") % (pre, pre, dep))
+        except Exception:
+            return
+
     # -- the watch (F3-F7): the status file is only read, orca is never called
 
     def watch_setup(self):
@@ -1223,6 +1247,7 @@ def build(args, now=None, records=True):
     if records:
         board.add_launches()
         board.mark_idle()
+    board.deploy_note()
     return board
 
 
