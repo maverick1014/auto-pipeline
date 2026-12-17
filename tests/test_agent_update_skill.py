@@ -116,6 +116,8 @@ class UpdateCase(unittest.TestCase):
             e.pop(k, None)
         e.update(CLAUDE_CONFIG_DIR=self.cfg, STUB_DIR=self.stub, HOME=self.tmp,
                  PATH=self.stub + os.pathsep + e["PATH"])
+        # the caller's claude pid: the seam, honoured only under AGENT_TESTING=1 with a registry under the temp folder (be_ceo)
+        e.update(AGENT_TESTING="1", AGENT_FAKE_CLAUDE_PID=str(os.getpid()))
         if orca:
             e["ORCA_TERMINAL_HANDLE"] = "term_me"
             self.write(os.path.join(self.stub, "orca"), "#!/usr/bin/env bash\nexit 0\n")

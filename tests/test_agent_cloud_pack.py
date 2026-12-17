@@ -1306,13 +1306,13 @@ class TestPackDual(PackCase):
         self.assertOk(self.pack())
         path = self.s("hooks", "hooks.json")
         text = read_text(path)
-        new = '"Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit"'   # relay-verify: the guard sees writes too
+        new = '"Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit|Read|Grep"'   # relay-verify: the guard sees writes too
         self.assertIn(new, text)
         write_text(path, text.replace(new, '"Agent|Task|Bash"'))
         self.assertOk(self.pack("--update"))
         entries = self.guard_entries()
         self.assertIn(("PreToolUse", "Agent|Task|Bash"), entries)
-        self.assertNotIn(("PreToolUse", "Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit"), entries)
+        self.assertNotIn(("PreToolUse", "Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit|Read|Grep"), entries)
         self.assertEqual(len(entries), len(set(entries)))
         self.assertOk(self.pack("--update"))
         self.assertEqual(self.guard_entries(), entries)
@@ -1320,7 +1320,7 @@ class TestPackDual(PackCase):
     def test_d_the_users_own_hook_with_the_same_matcher_is_kept(self):
         self.assertOk(self.pack())
         path = self.s("hooks", "hooks.json")
-        write_text(path, read_text(path).replace('"Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit"', '"Agent|Task|Bash"'))
+        write_text(path, read_text(path).replace('"Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit|Read|Grep"', '"Agent|Task|Bash"'))
         self.assertOk(self.pack("--update"))
         self.assertIn({"matcher": "Bash", "hooks": [{"type": "command", "command": "echo pre"}]},
                       self.settings()["hooks"]["PreToolUse"])
