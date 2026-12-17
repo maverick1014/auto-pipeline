@@ -82,6 +82,7 @@ COPY_BIN = [
     "agent-city.html",
     "agent-close-case.sh",
     "agent-context.sh", "agent_context.py", "agent-reload.sh",   # context-auto-clear: the Stop hook, its decision, the self-typing waiter
+    "agent-idle-close.sh", "agent-manager-open.sh", "agent_manager_open.py",   # manager-on-demand: the idle close and the reopen
     "agent_board.py",
     "agent_questions.py",
     "agent_decide.py", "agent-decide-hook.sh",   # decide-list: ask, decide, answer, drop and the Stop hook check

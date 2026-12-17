@@ -1,4 +1,4 @@
-"""The one reader of the 26 auto-pipeline settings.
+"""The one reader of the 27 auto-pipeline settings.
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
@@ -98,6 +98,8 @@ SETTINGS = [
     _s("context_clear_at", "Context: Clear or compact at (tokens)", "number", 150000,
        "A manager or CEO session saves its state, then clears or compacts itself at this many tokens of context, or when its task closes. 0 = off. Whole number, 0 to 1000000.",
        min=0, max=1000000),
+    _s("manager_idle_close", "Context: Close an idle main manager", "boolean", True,
+       "With a live CEO and this repo in its ceo_repos: an idle main manager (nothing open, state saved, no human typing) closes itself; the CEO reopens it on demand. No CEO: nothing changes."),
     _s("city_port", "City: City port", "number", 4777,
        "Port the agent city listens on, on 127.0.0.1 only. Whole number, 1024 to 65535.",
        min=1024, max=65535),
