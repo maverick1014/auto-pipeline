@@ -25,18 +25,18 @@ CONTRACT
 
     agent-settings.sh statusline on|off|refresh   (works with no agent.conf)
         The file: $CLAUDE_CONFIG_DIR/settings.json, else $HOME/.claude/settings.json.
-        Ours = a statusLine whose command holds "/bin/agent-statusline.sh".
+        Ours = a statusLine whose command holds "/bin/agent-statusline.sh" or "auto-pipeline-statusline.sh".
         on   no statusLine -> statusLine = {"type": "command",
-                 "command": "\\"<plugin root>/bin/agent-statusline.sh\\"",
+                 "command": "\\"<config dir>/auto-pipeline-statusline.sh\\"" (the stable launcher: runs the newest installed plugin version),
                  "refreshInterval": <statusline_refresh_sec>}; every
                  other key kept; the file and its folder made when missing
-             ours -> pointed at this plugin root
+             ours -> pointed at the launcher
              not ours -> refused: exit 1, one stderr line that says it is not
                  ours and stays as it is; the file byte for byte the same
         off  ours -> the statusLine key goes, every other key kept
              none -> exit 0, nothing changes
              not ours -> refused (exit 1, one stderr line), the file the same
-        refresh  ours, pointing at another plugin root -> pointed at this one;
+        refresh  ours, pointing at a plugin root (or gone) -> pointed at the launcher;
              anything else -> nothing changes; exit 0 always
              board-waiting scope add (2026-11-20): only when this root (or
              CLAUDE_PLUGIN_ROOT) is under <config dir>/plugins/cache/; any other
@@ -192,7 +192,7 @@ class InstallCase(ScriptCase):
         self.home = self.repo.fake_home()
         self.settings = os.path.join(self.home, ".claude", "settings.json")
         self.ours = {"type": "command",
-                     "command": '"%s/bin/agent-statusline.sh"' % self.repo.plugin,
+                     "command": '"%s/auto-pipeline-statusline.sh"' % os.path.join(self.home, ".claude"),
                      "refreshInterval": 60}
 
     def write(self, data=None, raw=None):
@@ -1079,6 +1079,13 @@ class RefreshCase(ScriptCase):
             sl["refreshInterval"] = 60
         return sl
 
+    def launched(self, interval=True):
+        """What ours is after a write: the stable launcher in the config dir (no plugin version in it)."""
+        sl = {"type": "command", "command": '"%s/auto-pipeline-statusline.sh"' % self.cfg}
+        if interval:
+            sl["refreshInterval"] = 60
+        return sl
+
     def assertSame(self, root, *args, plugin_root=""):
         before = self.raw()
         result = self.run_at(root, *args, plugin_root=plugin_root)
@@ -1091,7 +1098,7 @@ class TestRefresh(RefreshCase):
         self.write({"statusLine": self.ours_at(self.other, interval=False), "theme": "dark"})
         result = self.run_at(self.cached, "refresh")
         self.assertEqual(result.stdout + result.stderr, "")
-        self.assertEqual(self.load(), {"statusLine": self.ours_at(self.cached), "theme": "dark"})
+        self.assertEqual(self.load(), {"statusLine": self.launched(), "theme": "dark"})
 
     def test_11_2_another_root_leaves_it(self):
         self.write({"statusLine": self.ours_at(self.cached), "theme": "dark"})
@@ -1111,7 +1118,7 @@ class TestRefresh(RefreshCase):
     def test_11_3_claude_plugin_root_under_the_cache(self):
         self.write({"statusLine": self.ours_at(self.other)})
         self.run_at(self.other, "refresh", plugin_root=self.cached)
-        self.assertEqual(self.load()["statusLine"], self.ours_at(self.cached))
+        self.assertEqual(self.load()["statusLine"], self.launched())
 
     def test_11_3_claude_plugin_root_not_under_the_cache(self):
         self.write({"statusLine": self.ours_at(self.cached)})
@@ -1128,10 +1135,10 @@ class TestRefresh(RefreshCase):
     def test_11_4_self_heal(self):
         self.write({"statusLine": self.ours_at(self.gone), "theme": "dark"})
         self.run_at(self.cached, "refresh")
-        self.assertEqual(self.load(), {"statusLine": self.ours_at(self.cached), "theme": "dark"})
+        self.assertEqual(self.load(), {"statusLine": self.launched(), "theme": "dark"})
         self.write({"statusLine": self.ours_at(self.gone)})
         self.run_at(self.other, "refresh", plugin_root=self.cached)
-        self.assertEqual(self.load()["statusLine"], self.ours_at(self.cached))
+        self.assertEqual(self.load()["statusLine"], self.launched())
 
     def test_11_6_not_ours_no_file_not_json(self):
         self.write({"statusLine": FOREIGN})
@@ -1147,9 +1154,9 @@ class TestOn(RefreshCase):
     def test_11_5_on_writes_the_running_root_cache_or_not(self):
         self.write({"theme": "dark"})
         self.run_at(self.other, "on")
-        self.assertEqual(self.load(), {"statusLine": self.ours_at(self.other), "theme": "dark"})
+        self.assertEqual(self.load(), {"statusLine": self.launched(), "theme": "dark"})
         self.run_at(self.cached, "on")
-        self.assertEqual(self.load()["statusLine"], self.ours_at(self.cached))
+        self.assertEqual(self.load()["statusLine"], self.launched())
 
 
 class TestStartRefresh(RefreshCase):
@@ -1166,7 +1173,7 @@ class TestStartRefresh(RefreshCase):
     def test_11_8_a_start_from_a_cache_root_repoints_it(self):
         self.write({"statusLine": self.ours_at(self.gone), "theme": "dark"})
         self.start(self.cached)
-        self.assertEqual(self.load()["statusLine"], self.ours_at(self.cached))
+        self.assertEqual(self.load()["statusLine"], self.launched())
 
 
 ZH = {"brief": "简报", "register": "登记", "mock": "样稿", "tests": "写测试", "workers": "写代码",
@@ -1553,7 +1560,7 @@ class IntervalCase(ScriptCase):
         super().setUp()
         self.home = self.repo.fake_home()
         self.settings = os.path.join(self.home, ".claude", "settings.json")
-        self.cmd = '"%s/bin/agent-statusline.sh"' % self.repo.plugin
+        self.cmd = '"%s/auto-pipeline-statusline.sh"' % os.path.join(self.home, ".claude")
 
     def ours(self, n=60):
         return {"type": "command", "command": self.cmd, "refreshInterval": n}
@@ -1604,7 +1611,6 @@ class TestRefreshInterval(IntervalCase):
         root = os.path.join(self.home, ".claude", "plugins", "cache", "auto-pipeline", "auto-pipeline", "0.38.0")
         shutil.copytree(self.repo.plugin, root)
         root = os.path.realpath(root)
-        self.cmd = '"%s/bin/agent-statusline.sh"' % root
         return subprocess.run([os.path.join(root, "bin", "agent-settings.sh"), "statusline", "refresh"],
                               cwd=self.repo.dir, env=self.repo._env({"CLAUDE_PLUGIN_ROOT": ""}),
                               capture_output=True, text=True, input="", timeout=30)
