@@ -434,6 +434,8 @@ def claim_approval(ctx, prefix, command, task, quote, typed, means, question=Non
         if dry:
             return
         value["at"] = ctx["now"]
+        if command == "check OWNER SIGN":           # transcript-retention: kept so the gate can believe the sign with no transcript
+            value["quote"], value["typed"] = norm(quote), typed or ""
         if batch:
             value["batch"] = batch
         if canon:
@@ -1380,13 +1382,34 @@ def parse_sign(evidence):
     return quote, means, question or None, "" if typed == "-" else typed, relayed or None, leader or None, by_ceo
 
 
-def sign_believed(ctx, evidence):
-    """An OWNER SIGN pass counts only with the means in its evidence and the quote that verify accepts again now,
-    at the typed minute and with the question (section 53 A7)."""
+def stored_sign_claim(ctx, task, quote, means, typed):
+    """transcript-retention: the claim the plugin stored when it verified this OWNER SIGN (agent_owner_claims.json, in
+    the git common dir). It carries the quote and the typed minute, so the gate never needs the transcript days later
+    (Claude Code deletes transcripts after cleanupPeriodDays). Records stored before the quote was kept do not match."""
+    gd = common_dir(ctx["root"])
+    data = load_json(os.path.join(gd, "agent_owner_claims.json")) if gd else {}
+    import agent_owner_order as oo
+    norm = oo.normalise
+    for raw in (data.values() if isinstance(data, dict) else ()):
+        held = raw.get("claims") if isinstance(raw, dict) and isinstance(raw.get("claims"), list) else [raw]
+        for c in held:
+            if (isinstance(c, dict) and c.get("command") == "check OWNER SIGN" and c.get("block") == ""
+                    and c.get("task") == norm(task) and c.get("means") == norm(means)
+                    and c.get("quote") == norm(quote) and (c.get("typed") or "") == (typed or "")):
+                return True
+    return False
+
+
+def sign_believed(ctx, evidence, task=None):
+    """An OWNER SIGN pass counts only with the means in its evidence and either the claim the plugin stored when it
+    verified the quote (transcript-retention: no transcript needed) or, for an older record, the quote that verify
+    accepts again now, at the typed minute and with the question (section 53 A7)."""
     got = parse_sign(evidence)
     if not got:
         return False
     quote, _, question, typed, relayed, leader = got[:6]
+    if task and stored_sign_claim(ctx, task, quote, got[1], typed):
+        return True
     ok_time = re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d$", typed)
     if leader and not ok_time:
         return False                  # a relay by Leader is checked at its minute; with none it cannot be checked
@@ -1843,7 +1866,7 @@ def cmd_gate(ctx, a):
         elif r[0] == "fail":
             lines.append("%s: fail (by %s)" % (b, r[1]))
             refused.append("%s fail" % b)
-        elif b == SIGN and not sign_believed(ctx, r[2]):
+        elif b == SIGN and not sign_believed(ctx, r[2], task):
             lines.append("%s: pass not verified, not accepted" % b)
             refused.append("%s not verified" % b)
         elif b in BUILDER_BLOCKS and is_builder(r[1]):
