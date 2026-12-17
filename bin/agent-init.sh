@@ -431,11 +431,18 @@ def entry(path):
         return d.get("enabledPlugins", {}).get(KEY)
     except Exception:
         return None
-if entry(os.path.join(cfg, "settings.json")) is False and not any(
-        entry(os.path.join(sys.argv[1], ".claude", n)) is True for n in ("settings.json", "settings.local.json")):
-    print("enable")
+if entry(os.path.join(cfg, "settings.json")) is False:
+    loc = entry(os.path.join(sys.argv[1], ".claude", "settings.local.json"))
+    if loc is False:
+        print("local-off")
+    elif loc is not True and entry(os.path.join(sys.argv[1], ".claude", "settings.json")) is not True:
+        print("enable")
 PY
 ) || need=""
+  if [ "$need" = local-off ]; then
+    echo "plugin not enabled for this repo: .claude/settings.local.json turns it off here and overrides .claude/settings.json (remove that entry to turn it on)"
+    return 0
+  fi
   [ "$need" = enable ] || return 0
   scope_run selected "$ROOT" || return 1
   echo "plugin enabled for this repo: install scope is selected, so .claude/settings.json now turns auto-pipeline on here"

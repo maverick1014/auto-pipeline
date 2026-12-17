@@ -954,6 +954,7 @@ plugin_off_line() {
     [ -f "$f" ] || continue
     r=$(<"$f") || continue
     [[ $r =~ ${key}true ]] && return 0
+    [[ $f == *settings.local.json && $r =~ ${key}false ]] && return 0   # the local file overrides: init says so, no fix line here
   done
   local text="auto-pipeline: the plugin is off in this repo (install scope is selected): run $PLUGIN_ROOT/bin/agent-init.sh --scope selected $PROJECT_ROOT
 "

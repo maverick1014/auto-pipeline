@@ -118,6 +118,14 @@ class TestScopeSelected(Case):
         self.assertIs(self.repo_settings()["enabledPlugins"][KEY], True)
         self.assertIn("plugin enabled for this repo", out)
 
+    def test_a_local_off_is_said_not_overwritten(self):
+        self.set_user({"enabledPlugins": {KEY: False}})
+        self.put(".claude/settings.local.json", json.dumps({"enabledPlugins": {KEY: False}}))
+        out = self.assertOk(self.init())
+        self.assertIn("settings.local.json turns it off", out)
+        self.assertNotIn("plugin enabled for this repo", out)
+        self.assertIsNone(self.repo_settings())
+
     def test_start_names_the_fix_when_the_plugin_is_off(self):
         self.assertOk(self.init())
         self.set_user({"enabledPlugins": {KEY: False}})
@@ -196,6 +204,31 @@ class TestProdDbByKeyName(Case):
         self.assertOk(self.init())
         self.assertEqual(self.conf_real_data(), "none")
 
+    def test_a_conf_that_already_says_none_still_sees_the_key(self):
+        self.assertOk(self.init())   # an older init left real_data=none
+        self.assertEqual(self.conf_real_data(), "none")
+        self.put("apps/plus-api/.env", "DATABASE_URL_PROD=%s\n" % FAKE_PROD_VALUE)
+        self.assertEqual(self.prod_state(), "known")
+        out = self.assertOk(self.repo.run("agent-init.sh", "--user-settings", "yes", "--repo", self.p,
+                                          "--prod-db", "read", env={"AGENT_RUNTIME": "plain"}, cwd=self.p))
+        self.assertIn("production DB access: yes", out)
+        self.assertNotIn("NEVERPRINT", out)
+        with open(self.user) as fh:
+            self.assertTrue([l for l in json.load(fh)["autoMode"]["allow"] if "SELECT" in l])
+
+    def test_whole_word_matching_only(self):
+        self.put(".env", "PRODUCT_API_URL=x\nREPRODUCE_URL=y\nprod_api_url=z\n")
+        self.assertOk(self.init())
+        self.assertEqual(self.conf_real_data(), "none")
+        self.put(".env", "DB_PROD_HOST=x\n")
+        os.remove(os.path.join(self.p, "agent_repo.conf"))
+        self.assertOk(self.init())
+        self.assertEqual(self.conf_real_data(), ".env:DB_PROD_HOST")
+        self.put(".env", "DATABASE_URL_PRODUCTION=x\n")
+        os.remove(os.path.join(self.p, "agent_repo.conf"))
+        self.assertOk(self.init())
+        self.assertEqual(self.conf_real_data(), ".env:DATABASE_URL_PRODUCTION")
+
     def test_prod_db_read_is_no_longer_ignored(self):
         self.put(".env", "DATABASE_URL_PROD=%s\n" % FAKE_PROD_VALUE)
         self.assertOk(self.init())
@@ -256,6 +289,14 @@ class TestAskOnce(Case):
         self.assertEqual(self.prod_state(), "known")
         self.assertEqual(self.conf_text().count("real_data="), 1)
         self.assertEqual(self.conf_real_data(), "owner-said-yes")
+
+    def test_outside_a_git_repo_the_marker_lives_under_claude(self):
+        import tempfile
+        d = tempfile.mkdtemp(dir=self.repo.base)
+        self.assertEqual(self.repo.run_py("agent_repo_init", d, "--prod-state").stdout.strip(), "unknown")
+        self.repo.run_py("agent_repo_init", d, "--prod-answer", "no")
+        self.assertTrue(os.path.exists(os.path.join(d, ".claude", "agent_prod_db_asked")))
+        self.assertEqual(self.repo.run_py("agent_repo_init", d, "--prod-state").stdout.strip(), "asked")
 
     def test_a_no_answer_is_remembered(self):
         self.assertOk(self.init())

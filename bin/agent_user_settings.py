@@ -55,7 +55,7 @@ ALLOW_LINES = [
     "Owner authorized (auto-pipeline init): the main manager, or the registered CEO, answering a permission prompt or question "
     "in a pane it launched itself (orca terminal send 1, 2 or arrow keys), only after reading the pane and checking that the "
     "command is within its task, and launching claude panes with --permission-mode auto or bypassPermissions. Never for a "
-    "worker, deputy or subagent, and never in a pane the manager did not launch.",
+    "worker, deputy or subagent, and never in a pane it did not launch itself.",
 ]
 SOFT_DENY_LINES = [
     OWN_DENY_PREFIX + "Any ALTER, DROP or TRUNCATE (DDL) on a production database, without the owner's direct yes in this session",
@@ -112,8 +112,8 @@ def real_data_fact(root):
                     value = m.group(1)
     except OSError:
         pass
-    if value is not None:
-        return "agent_repo.conf real_data=%s" % value, value not in ("", "none")
+    if value is not None and value not in ("", "none"):
+        return "agent_repo.conf real_data=%s" % value, True
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
         import agent_repo_init

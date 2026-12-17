@@ -189,8 +189,16 @@ def detect_edges(root, files):
     return out
 
 
-PROD_KEY_RX = re.compile(r"^\s*(?:export\s+)?([A-Za-z0-9_.]*(?:PROD|PRODUCTION)[A-Za-z0-9_.]*)\s*[=:]", re.I)
-PROD_DB_RX = re.compile(r"DATABASE|DB|URL", re.I)
+PROD_KEY_RX = re.compile(r"^\s*(?:export\s+)?([A-Za-z0-9_.\-]+)\s*[=:]")
+
+
+def is_prod_db_key(name):
+    """PROD or PRODUCTION as a whole part of the key name (split at _ . -) together with a DATABASE, DB or URL part.
+    PRODUCT_API_URL and REPRODUCE_URL do not count."""
+    parts = [x.upper() for x in re.split(r"[_.\-]", name) if x]
+    return any(x in ("PROD", "PRODUCTION") for x in parts) and any(x in ("DATABASE", "DB", "URL") for x in parts)
+
+
 ENV_SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "vendor", "dist", "build", ".next", "__pycache__"}
 ENV_SAMPLE_RX = re.compile(r"example|sample|template|dist$", re.I)
 
@@ -204,7 +212,7 @@ def env_prod_key(path):
                 if n > 2000:
                     break
                 m = PROD_KEY_RX.match(line)
-                if m and PROD_DB_RX.search(m.group(1)):
+                if m and is_prod_db_key(m.group(1)):
                     return m.group(1)
     except OSError:
         pass
@@ -236,6 +244,15 @@ def detect_real_data(root):
 PROD_ASKED = "agent_prod_db_asked"
 
 
+def prod_marker(root):
+    """The ask marker: in the git dir, else (not a git repo) under <root>/.claude/."""
+    gd = git_ok(root, "rev-parse", "--git-common-dir").strip()
+    if gd:
+        gd = gd if os.path.isabs(gd) else os.path.join(root, gd)
+        return os.path.join(gd, PROD_ASKED)
+    return os.path.join(root, ".claude", PROD_ASKED)
+
+
 def prod_state(root):
     """known | asked | unknown: unknown = nothing detected, no real_data set and the owner not yet asked."""
     path = os.path.join(root, "agent_repo.conf")
@@ -249,24 +266,20 @@ def prod_state(root):
         pass
     if detect_real_data(root) != "none":
         return "known"
-    gd = git_ok(root, "rev-parse", "--git-common-dir").strip()
-    if gd:
-        gd = gd if os.path.isabs(gd) else os.path.join(root, gd)
-        if os.path.exists(os.path.join(gd, PROD_ASKED)):
-            return "asked"
+    if os.path.exists(prod_marker(root)):
+        return "asked"
     return "unknown"
 
 
 def prod_answer(root, yes):
     """Record the owner's answer once (a marker in the git dir) and, on yes, set real_data in agent_repo.conf."""
-    gd = git_ok(root, "rev-parse", "--git-common-dir").strip()
-    if gd:
-        gd = gd if os.path.isabs(gd) else os.path.join(root, gd)
-        try:
-            with open(os.path.join(gd, PROD_ASKED), "w") as fh:
-                fh.write("yes\n" if yes else "no\n")
-        except OSError:
-            pass
+    marker = prod_marker(root)
+    try:
+        os.makedirs(os.path.dirname(marker), exist_ok=True)
+        with open(marker, "w") as fh:
+            fh.write("yes\n" if yes else "no\n")
+    except OSError:
+        pass
     if not yes:
         return
     path = os.path.join(root, "agent_repo.conf")
