@@ -207,7 +207,7 @@ class TestOwnedLines(UserSettingsCase):
             self.assertFalse([l for l in lst if "old" in l.lower() and "wording" in l], lst)
         self.assertIn("mine", data["allow"])
         self.assertIn("mine too", data["soft_deny"])
-        self.assertEqual(len([l for l in data["allow"] if l.startswith("Owner authorized (auto-pipeline init)")]), 5)
+        self.assertEqual(len([l for l in data["allow"] if l.startswith("Owner authorized (auto-pipeline init)")]), 7)
         self.assertEqual(len([l for l in data["soft_deny"] if l.startswith("Owner rule (auto-pipeline init)")]), 2)
 
     def test_the_file_mode_is_kept(self):

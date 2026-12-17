@@ -16,7 +16,7 @@ class TestRulesText(unittest.TestCase):
         t = read("rules", "checks.md")
         self.assertIn("one full run at batch end", t)
         self.assertIn("2026-12-17", t)
-        self.assertNotIn("No task runs the full suite (owner 1A 2026-11-25)", t)
+        self.assertNotIn("owner 1A 2026-11-25", t)
 
     def test_merge_step_9_carries_it(self):
         t = [l for l in read("skills", "merge", "SKILL.md").splitlines() if l.startswith("9. Batch")][0]
