@@ -380,6 +380,69 @@ def _read_options(env):
     return (options, None) if isinstance(options, dict) else ({}, None)
 
 
+SECRET_KEY_RE = re.compile(r"secret|token|passw|credential|api_?key|private", re.I)
+
+
+def _read_options_at(path):
+    """The auto-pipeline options of one settings.json, read only; {} on any problem."""
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            options = json.load(fh)["pluginConfigs"][PLUGIN_ID]["options"]
+    except Exception:
+        return {}
+    return options if isinstance(options, dict) else {}
+
+
+def _carry_keys(options):
+    """The personal setting keys of OPTIONS that may be carried: known settings only, never a secret-like name."""
+    return [k for k in options if k in BY_KEY and not SECRET_KEY_RE.search(k)]
+
+
+def _profile_homes(env):
+    """(label, dir) of the other places a profile switch may have left the settings: Orca profile homes, then ~/.claude."""
+    cur = os.path.realpath(config_dir(env))
+    home = env.get("HOME") or os.path.expanduser("~")
+    roots = []
+    parent = os.path.dirname(os.path.dirname(cur))
+    if os.path.basename(parent) == "claude-profiles":
+        roots.append(parent)
+    for sub in ("Library/Application Support/orca/claude-profiles", ".config/orca/claude-profiles"):
+        roots.append(os.path.join(home, sub))
+    homes, seen = [], set()
+    for root in roots:
+        try:
+            names = sorted(os.listdir(root))
+        except OSError:
+            continue
+        for n in names:
+            d = os.path.join(root, n, "home")
+            if os.path.realpath(d) not in seen:
+                seen.add(os.path.realpath(d))
+                homes.append((n[:8], d))
+    homes.append(("~/.claude", os.path.join(home, ".claude")))
+    return [(label, d) for label, d in homes if os.path.realpath(d) != cur]
+
+
+def _donor(env):
+    """(label, options) of the newest other profile that holds personal settings, when this profile holds none.
+    Read only, never written. ("", {}) when this profile has settings of its own or no other has any."""
+    if any(k in BY_KEY for k in _read_options(env)[0]):
+        return "", {}
+    best = ("", {}, -1.0)
+    for label, d in _profile_homes(env):
+        path = os.path.join(d, "settings.json")
+        options = _read_options_at(path)
+        if not _carry_keys(options):
+            continue
+        try:
+            mt = os.path.getmtime(path)
+        except OSError:
+            continue
+        if mt > best[2]:
+            best = (label, options, mt)
+    return best[0], best[1]
+
+
 def _resolve(key, env):
     """(value, source) for KEY. KeyError for an unknown key."""
     env = os.environ if env is None else env
@@ -398,6 +461,11 @@ def _resolve(key, env):
         value, why = _check(setting, raw)
         if why is None:
             return value, "env"
+    label, donor = _donor(env)
+    if key in _carry_keys(donor):
+        value, why = _check(setting, donor[key])
+        if why is None:
+            return value, "profile " + label
     return setting["default"], "default"
 
 
@@ -422,6 +490,11 @@ def warnings(env=None):
     env = os.environ if env is None else env
     options, problem = _read_options(env)
     lines = [problem] if problem else []
+    label, donor = _donor(env)
+    carried = [s["key"] for s in SETTINGS if s["key"] in _carry_keys(donor) and _check(s, donor[s["key"]])[1] is None]
+    if carried:
+        lines.append("SETTINGS: personal settings carried from %s (set them in /plugin Configure to keep them here): %s"
+                     % (label, ", ".join(carried)))
     for setting in SETTINGS:
         if setting["key"] in options:
             _, why = _check(setting, options[setting["key"]])
