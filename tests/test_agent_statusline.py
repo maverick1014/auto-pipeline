@@ -1099,7 +1099,7 @@ class RefreshCase(ScriptCase):
 
 class TestRefresh(RefreshCase):
     def test_11_1_a_cache_root_repoints_ours(self):
-        self.write({"statusLine": self.ours_at(self.other, interval=False), "theme": "dark"})
+        self.write({"statusLine": self.ours_at(self.make_cached("0.30.0"), interval=False), "theme": "dark"})
         result = self.run_at(self.cached, "refresh")
         self.assertEqual(result.stdout + result.stderr, "")
         self.assertEqual(self.load(), {"statusLine": self.launched(), "theme": "dark"})
@@ -1120,7 +1120,7 @@ class TestRefresh(RefreshCase):
         self.assertSame(os.path.realpath(wt), "refresh")
 
     def test_11_3_claude_plugin_root_under_the_cache(self):
-        self.write({"statusLine": self.ours_at(self.other)})
+        self.write({"statusLine": self.ours_at(self.make_cached("0.30.0"))})
         self.run_at(self.other, "refresh", plugin_root=self.cached)
         self.assertEqual(self.load()["statusLine"], self.launched())
 

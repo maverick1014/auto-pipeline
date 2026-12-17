@@ -534,7 +534,7 @@ class TestStatusLinePolish(StatusLineBase):
         if os.access(self.cfg, os.W_OK):
             self.skipTest("running as a user that ignores directory modes")
         r = self.init("yes")
-        self.assertNotIn("Traceback", r.stderr + r.stdout)
+        self.assertNotIn("Traceback", r.stderr + r.stdout, r.stderr + r.stdout)
         self.assertEqual(r.returncode, 1)
         self.assertEqual(len([ln for ln in r.stderr.splitlines() if ln.strip()]), 1, r.stderr)
         r = self.reapply()
