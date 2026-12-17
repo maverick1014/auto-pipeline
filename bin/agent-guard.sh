@@ -54,7 +54,7 @@ record_mode() {
 record_mode 2>/dev/null || true
 
 re_bash='"tool_name"[[:space:]]*:[[:space:]]*"Bash"'
-re_orca='orca([[:space:]]|\\\\|\\n|\\t)+(terminal|worktree|orchestration)|agent-runtime\.sh[^[:alnum:]]{1,6}close'
+re_orca='orca([[:space:]]|\\\\|\\n|\\t)+(terminal|worktree|orchestration)|agent-runtime\.sh[^[:alnum:]]{1,6}close|agent-room\.sh[^[:alnum:]]{1,6}reserve-pane'
 re_point='agent-file\.sh.*(todo.{1,8}add|checks.{1,8}gate)|agent-promote\.sh|git.*push'
 # relay-verify hardening: python also runs for a write that may touch a protected path (transcripts, plugin dirs,
 # a pack's bin): Bash only when the command text holds one of the words, Write/Edit/NotebookEdit only when the

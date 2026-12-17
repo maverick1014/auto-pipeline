@@ -1127,7 +1127,7 @@ class Engine:
                 t.stall_reason, t.stall_screen, t.stall_fp = reason, screen, fp
                 said = prompt_flag(o.lines, t.prompt_since, now) if reason == "blocked on prompt" else reason
                 if reason == "blocked on prompt":
-                    said += " -> " + HUMAN_ONLY
+                    said += " -> " + prompt_advice(pane_is_managers(self.ctx, t.name))
                 events.append(("WATCH STALL %s: %s" % (t.name, said), o.lines[-15:]))
         if waiting:
             return "waiting"
@@ -1534,6 +1534,31 @@ PROMPT_MENU = re.compile(r"^1\. Yes\b")
 PROMPT_NO = re.compile(r"^\d\. No\b")
 PROMPT_MARK = re.compile(r"^\u276f\s*\d\.\s")
 HUMAN_ONLY = "tell the human: only a human answers a permission prompt (then add the missing allow rule or change the command)"
+PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the command is within the task, log it "
+              "(agent-file.sh state add), then send the choice by its option number (orca terminal send)")
+
+
+def prompt_advice(own):
+    """manager-answers-prompts: the text after a blocked-on-prompt stall. own: the pane was launched by the main
+    manager (it answers itself); else only a human answers."""
+    return PROMPT_OWN if own else HUMAN_ONLY
+
+
+def pane_is_managers(ctx, name):
+    """True when the main manager launched the pane of this task (agent_watchfile.manager_launched); any doubt: False."""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        old = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            if here not in sys.path:
+                sys.path.insert(0, here)
+            import agent_watchfile
+        finally:
+            sys.dont_write_bytecode = old
+        return agent_watchfile.manager_launched(read_lines(ctx.file("agent_worktree.txt")), name)
+    except Exception:
+        return False
 
 
 def permission_prompt(lines):
