@@ -410,7 +410,10 @@ def answer_ceo(path, now, num, stamp, words, ceo_note=True):
 
 def told(path, now, limit=3):
     """The lines "ANSWERED while you were away: Q<n> <question> -> <answer>" for the answers the CEO filed that this repo's
-    manager has not read; each printed one is marked read (ceo-unseen -> ceo-seen). More than limit: the rest wait, one line says so."""
+    manager has not read; each printed one is marked read (ceo-unseen -> ceo-seen). More than limit: the rest wait, one line says so.
+    Nothing unread: a pure read, no lock file is made or touched."""
+    if not any(" | ceo-unseen " in l for l in raw_lines(path)):
+        return []
     with locked(path):
         lines = raw_lines(path)
         out, more = [], 0

@@ -87,6 +87,7 @@ from test_agent_estimate import EstimateCase, steady, day, version  # noqa: E402
 
 KEYS = ["repo", "type", "lane", "mock", "est", "work", "wait", "clock", "bounces", "workers", "files",
         "lines", "tests", "adds", "guess", "level", "typed", "est0", "added", "built", "stages", "slices",
+        "wsplit", "bsplit",
         "by"]   # the scope add of 2026-11-26: the name of the clone that ran todo done (tests/test_agent_owner_name.py)
 NOW = "2026-10-01 20:30"
 
