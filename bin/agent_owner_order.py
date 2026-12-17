@@ -479,7 +479,7 @@ def negated_head(title):
     return bool((m and NOTHING_AFTER.match(title[m.end():])) or NOTHING_BRACKET.search(title))
 
 
-ITEM_LIKE = re.compile(r"\s*(?:Q(?=[0-9]))?[0-9]+[.)\uff0e\uff09:\uff1a\u3001]|.*(?:\u5efa\u8bae|recommend)", re.I)
+ITEM_LIKE = re.compile(r"\s*(?:Q(?=[0-9]))?[0-9]+[.)\uff0e\uff09:\uff1a\u3001]", re.I)
 HEAD_LINE = re.compile(r"^[ \t]*(?:#+[ \t]*(.*)|\*\*([^*]+)\*\*[ \t]*[:\uff1a]?)[ \t]*$")
 ITEM_FULL = re.compile(r"(?:Q(?=[0-9]))?([0-9]+)[.)\uff0e\uff09:\uff1a\u3001](?=\s|$)")
 FENCE = re.compile(r"^[ \t]*(```|~~~)")

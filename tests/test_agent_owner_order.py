@@ -2315,12 +2315,18 @@ class TestOwnerYesFriction(OwnerOrderCase):
         self.assertVerified(r, path, dt)
 
     def test_a_done_list_after_a_bold_label_is_not_credited(self):
-        a = "## 要你决定\n1. Publish? A / B"
+        a = "## 要你决定\n1. Merge the fix now? A. yes B. no"
         b = "## 要你决定\n1. Publish? A / B\n**已完成：**\n2. Dropped the old table"
-        self.write(self.msgs([b]) + [owner("2. ok", ago(3))])
-        self.assertReason(self.verify("2. ok"), "item 2 has no '?' or 建议 marker")
+        dt = ago(3)
+        self.write(self.msgs([a, b]) + [owner("2. ok", dt)])
         self.assertReason(self.verify("2. ok", "--question", "2. Dropped the old table"))
+        self.assertReason(self.verify("2. ok"))
 
+    def test_a_bold_label_that_names_the_suggestion_word_still_closes_the_section(self):
+        for label in ("**已按建议完成：**", "**Recommendations applied:**", "**Recommended steps done:**"):
+            with self.subTest(label):
+                r, _, _ = self.answer("## 要你决定\n1. Publish? A / B\n" + label + "\n2. Dropped the old table", "2. A")
+                self.assertReason(r, "item 2 has no '?' or 建议 marker")
 
 
 if __name__ == "__main__":
