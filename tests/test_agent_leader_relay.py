@@ -20,7 +20,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from scripthelp import ScriptCase  # noqa: E402
+from scripthelp import ScriptCase, real_transcript  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "bin"))
@@ -218,12 +218,7 @@ class LeaderCase(ScriptCase):
     def write(self, lines, path=None, raw=None):
         path = path or self.file
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            for line in lines:
-                fh.write(json.dumps(line, ensure_ascii=False) + "\n")
-            if raw is not None:
-                fh.write(raw)
-        return path
+        return real_transcript(path, lines, raw_tail=raw, ensure_ascii=False)
 
     def shown(self, path):
         return "~" + path[len(self.home):] if path.startswith(self.home + os.sep) else path

@@ -17,7 +17,7 @@ import unicodedata
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from scripthelp import ScriptCase  # noqa: E402
+from scripthelp import ScriptCase, real_transcript  # noqa: E402
 import agent_conf  # noqa: E402
 
 SCRIPT = "agent-owner-order.sh"
@@ -197,11 +197,7 @@ class OwnerOrderCase(ScriptCase):
         folder = os.path.join(self.projects(where), folder_name(repo or self.sender))
         os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True)
         path = os.path.join(folder, name)
-        with open(path, "w", encoding="utf-8") as fh:
-            for line in lines:
-                fh.write(json.dumps(line, ensure_ascii=False) + "\n")
-            if raw_tail is not None:
-                fh.write(raw_tail)
+        real_transcript(path, lines, raw_tail=raw_tail, ensure_ascii=False)
         if mtime is not None:
             os.utime(path, (mtime, mtime))
         return path

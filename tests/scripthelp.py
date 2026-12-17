@@ -232,6 +232,37 @@ esac
 """
 
 
+# The first records of a real Claude Code transcript: metadata WITHOUT a timestamp (keys only, no content).
+# A reader that assumes record 1 has a timestamp works on a hand-made fixture and never fires in real use
+# (dogfood 2026-12-17, manager-on-demand). Every test transcript starts with this head.
+def real_head(sid="s1"):
+    return [
+        {"type": "custom-title", "customTitle": "t", "sessionId": sid},
+        {"type": "agent-name", "agentName": "n", "sessionId": sid},
+        {"type": "mode", "mode": "auto", "sessionId": sid},
+        {"type": "session-owner", "accountUuid": "a", "organizationUuid": "o", "sessionId": sid},
+        {"type": "file-history-snapshot", "messageId": "m", "snapshot": {"trackedFileBackups": {}}, "isSnapshotUpdate": False},
+    ]
+
+
+REAL_HEAD = real_head()
+
+
+def real_transcript(path, records, head=True, sid="s1", mode="w", raw_tail=None, ensure_ascii=True):
+    """Write a real-shaped transcript .jsonl at path: REAL_HEAD (head=True), then the records, then raw_tail text.
+    mode "a" appends (no head is written then). Makes the folder. Returns path."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, mode, encoding="utf-8") as fh:
+        if head and mode == "w":
+            for r in real_head(sid):
+                fh.write(json.dumps(r) + "\n")
+        for r in records:
+            fh.write(json.dumps(r, ensure_ascii=ensure_ascii) + "\n")
+        if raw_tail is not None:
+            fh.write(raw_tail)
+    return path
+
+
 def ps_json(worktrees):
     """Build the JSON `orca worktree ps --json` prints.
 

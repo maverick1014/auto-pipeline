@@ -215,6 +215,7 @@ class TestIdleClose(IdleCase):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
         import agent_context as ac
         self.assertEqual(ac.session_young(self.tp, 10), "")
+        # odd transcript: one record with no timestamp at all, to prove the reader fails closed
         with open(self.tp, "w") as fh:
             fh.write(json.dumps({"type": "mode", "mode": "auto"}) + "\n")
         self.assertEqual(ac.session_young(self.tp, 10), "the session start cannot be read")

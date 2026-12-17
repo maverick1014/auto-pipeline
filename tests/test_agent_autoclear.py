@@ -17,7 +17,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from scripthelp import ScriptCase, children_of  # noqa: E402
-from scripthelp import pointer_part  # noqa: E402
+from scripthelp import pointer_part, real_transcript  # noqa: E402
 import datetime  # noqa: E402
 import test_agent_owner_order as oo  # noqa: E402
 
@@ -493,8 +493,7 @@ class Transcript:
         os.makedirs(self.dir, exist_ok=True)
 
     def write(self, lines, session="s1"):
-        with open(os.path.join(self.dir, session + ".jsonl"), "w") as fh:
-            fh.write("".join(json.dumps(l) + "\n" for l in lines))
+        real_transcript(os.path.join(self.dir, session + ".jsonl"), lines, sid=session)
 
     def append(self, line, session="s1"):
         with open(os.path.join(self.dir, session + ".jsonl"), "a") as fh:
@@ -579,8 +578,7 @@ class TestF9ASessionStartedInASubfolder(TestHumanQuiet):
     def test_the_session_file_is_found_in_another_project_folder(self):
         other = os.path.join(self.t.cfg, "projects", oo.folder_name(os.path.join(self.repo.dir, "sub")))
         os.makedirs(other, exist_ok=True)
-        with open(os.path.join(other, "s1.jsonl"), "w") as fh:
-            fh.write(json.dumps(oo.owner("wait, one more thing", ago(5))) + "\n")
+        real_transcript(os.path.join(other, "s1.jsonl"), [oo.owner("wait, one more thing", ago(5))])
         r = self.quiet()
         self.assertEqual((r.returncode, r.stdout.strip()), (1, "typed 2026-11-20 11:55"), r.stderr)
 

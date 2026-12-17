@@ -853,6 +853,7 @@ class TestSay(SayCase):
 
     def test_never_reads_the_transcript(self):
         tpath = os.path.join(self.base, "t.jsonl")
+        # odd transcript: a bare secret marker the city must never read
         with open(tpath, "w") as fh:
             fh.write('{"message": "SECRET-TRANSCRIPT-7731"}\n')
         self.say({"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "ok",

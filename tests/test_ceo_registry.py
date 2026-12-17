@@ -73,6 +73,7 @@ sys.path.insert(0, HERE)
 from test_agent_owner_order import (  # noqa: E402
     OwnerOrderCase, _base, ago, assistant, owner, tool_result)
 from test_agent_owner_order import TestLocalSlashCommand as _Slash  # noqa: E402
+from scripthelp import real_transcript  # noqa: E402
 
 SID = "s-ceo-1"
 REFUSED = "assign-ceo: only the owner's own /auto-pipeline:assign-ceo typed in this chat assigns the CEO"
@@ -135,8 +136,7 @@ def real(cmd, dt, pid, **over):
 
 
 def append(path, line):
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(line) + "\n")
+    real_transcript(path, [line], mode="a")
 
 
 class TestRealRecordAndTiming(CeoCase):

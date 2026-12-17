@@ -11,6 +11,8 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "bin")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from scripthelp import real_transcript  # noqa: E402
 
 
 class Tmp(unittest.TestCase):
@@ -59,8 +61,7 @@ class TestVerifyRefusal(Tmp):
         os.makedirs(repo, exist_ok=True)
         proj = os.path.join(self.cfg, "projects", "".join(c if c.isalnum() else "-" for c in os.path.realpath(repo)))
         os.makedirs(proj)
-        with open(os.path.join(proj, "s1.jsonl"), "w") as fh:
-            fh.write("{}\n")
+        real_transcript(os.path.join(proj, "s1.jsonl"), [{}])
         r = self.verify()
         self.assertEqual(r.returncode, 1)
         self.assertEqual(len(r.stdout.strip().splitlines()), 1, r.stdout)
