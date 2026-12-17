@@ -70,7 +70,7 @@
 #   agent-file.sh retrain [--force]                           -> learn agent_estimate.txt at 30 clean tasks, then after every 10 new finished tasks
 #                                                             -> an older plugin than installed: one line "retrain skipped: <running> is older than installed <newest>", nothing changes
 #   agent-file.sh eta <name> [--step <n>] [--work-so-far <m>] [--wait <m>]    -> one line: work left, done around, owner needed next; with neither --step nor --work-so-far the numbers are the board's "Done by" cell (p50 and p85 from the history, agent_forecast.py); with one of them, the old rule
-#   agent-file.sh todo wait "<name>" on <mock|question|review|hold|queue> ["<note>"] [--who <name>] [--after <task>]  -> the todo line starts a wait
+#   agent-file.sh todo wait "<name>" on <mock|question|review|hold|queue|room> ["<note>"] [--who <name>] [--after <task>]  -> the todo line starts a wait
 #   agent-file.sh todo wait "<name>" off                      -> the wait closes; its minutes join "waited <m>m"; who, after, wait run since go
 #   agent-file.sh todo where "<name>" <machine> ["<worktree path>"]   -> the todo line says where it runs
 #   agent-file.sh todo beat "<name>" "<work>m <text>"        -> the todo line carries the last heartbeat (the watch writes it; shown in the progress cell)
@@ -1269,7 +1269,7 @@ todo_wait() {
     on)
       kind="${3:-}"
       case "$kind" in
-        mock|question|review|hold|queue) ;;
+        mock|question|review|hold|queue|room) ;;
         *) refuse "todo wait: the kind is one of: mock question review hold queue room (got: ${kind:-nothing})";;
       esac
       [ $# -ge 3 ] && shift 3
