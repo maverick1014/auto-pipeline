@@ -92,6 +92,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
 
 import agent_city as ac  # noqa: E402
 from cityhelp import make_repo, drain, snapshot  # noqa: E402
+from scripthelp import real_transcript  # noqa: E402
 from cityhelp import Mains  # noqa: E402
 from citypage import ROOT  # noqa: E402
 from citypage import ac as ac_chain  # noqa: E402
@@ -3935,13 +3936,12 @@ class TitleCase(unittest.TestCase):
 
     def transcript(self, name="s1", lines=(), folder="-work-v4-plus"):
         path = os.path.join(self.root, folder, name + ".jsonl")
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write("".join(lines))
-        return path
+        new = not os.path.exists(path)
+        # odd transcript: the title records ARE the test; a real head carries its own custom-title and agent-name
+        return real_transcript(path, [], head=False, mode="w" if new else "a", raw_tail="".join(lines))
 
     def add(self, path, *lines):
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write("".join(lines))
+        real_transcript(path, [], mode="a", raw_tail="".join(lines))
 
 
 class CityCase_session_names(TitleCase):
@@ -4041,8 +4041,7 @@ class TestTitleReader(TitleCase):
         r = self.reader()
         p = self.transcript(lines=[talk_line("y" * 200), title_line("custom-title", "old")])
         self.assertEqual(r.title(p), "old")
-        with open(p, "w", encoding="utf-8") as fh:
-            fh.write(title_line("ai-title", "fresh"))
+        real_transcript(p, [], head=False, raw_tail=title_line("ai-title", "fresh"))   # odd transcript: title records only
         self.assertEqual(r.title(p), "fresh")
 
     def test_first_read_is_only_the_tail(self):
@@ -4059,8 +4058,7 @@ class TestTitleReader(TitleCase):
 
     def test_only_inside_root(self):
         outside = os.path.join(self.base, "elsewhere.jsonl")
-        with open(outside, "w", encoding="utf-8") as fh:
-            fh.write(title_line("custom-title", "secret"))
+        real_transcript(outside, [], raw_tail=title_line("custom-title", "secret"))
         link = os.path.join(self.root, "-work-v4-plus", "link.jsonl")
         os.symlink(outside, link)
         r = self.reader()
@@ -4179,8 +4177,7 @@ class TestCitySessionNames(CityCase_session_names):
 
     def test_a_path_outside_the_root_is_never_read(self):
         outside = os.path.join(self.base, "s9.jsonl")
-        with open(outside, "w", encoding="utf-8") as fh:
-            fh.write(title_line("custom-title", "secret"))
+        real_transcript(outside, [], raw_tail=title_line("custom-title", "secret"))
         self.citizen_session("s9", outside)
         spawn = [e for e in self.of("spawn", self.events()) if e["id"] == "s:s9"][0]
         self.assertEqual(spawn["label"], "session")

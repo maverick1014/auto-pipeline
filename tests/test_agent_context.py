@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from scripthelp import ScriptCase  # noqa: E402
+from scripthelp import ScriptCase, real_transcript  # noqa: E402
 from test_agent_reload import RELOAD_STUB, KNOBS, EMPTY_BOX, tail_json, HANDLE  # noqa: E402
 
 SID = "sess-ctx-1"
@@ -41,15 +41,6 @@ def sa(total, ts=STATE_TS):
     return assistant(total, ts=ts, tools=[("Bash", {"command": "/p/bin/agent-file.sh state add \"progress\""})])
 
 
-# the first records of a real transcript: metadata without a timestamp (keys only, no content)
-REAL_HEAD = [
-    {"type": "custom-title", "customTitle": "t", "sessionId": SID},
-    {"type": "agent-name", "agentName": "n", "sessionId": SID},
-    {"type": "mode", "mode": "auto", "sessionId": SID},
-    {"type": "session-owner", "accountUuid": "a", "organizationUuid": "o", "sessionId": SID},
-    {"type": "file-history-snapshot", "messageId": "m", "snapshot": {"trackedFileBackups": {}}, "isSnapshotUpdate": False},
-]
-
 QUIET_YES = "#!/usr/bin/env bash\nexit 0\n"
 QUIET_NO = "#!/usr/bin/env bash\necho 'typed 10:00'\nexit 1\n"
 
@@ -71,9 +62,7 @@ class ContextCase(ScriptCase):
         self.repo.write_bin_script("agent-owner-order.sh", QUIET_YES)   # no human typed lately
 
     def transcript(self, *recs):
-        with open(self.tp, "w") as fh:
-            for r in REAL_HEAD + list(recs):
-                fh.write(json.dumps(r) + "\n")
+        real_transcript(self.tp, recs, sid=SID)
 
     def write_state(self, line="progress | 2026-12-17 10:00"):
         with open(self.state, "a") as fh:
@@ -335,8 +324,7 @@ class TestProofAndGates(ContextCase):
 
 class TestRound3(ContextCase):
     def append(self, rec):
-        with open(self.tp, "a") as fh:
-            fh.write(json.dumps(rec) + "\n")
+        real_transcript(self.tp, [rec], mode="a")
 
     def queued_clear(self):
         self.transcript(assistant(40000), sa(40000))
@@ -500,9 +488,7 @@ class TestStats(ContextCase):
         recs = [assistant(100000, ts="2026-12-01T10:00:0%dZ" % i) for i in range(5)]
         recs += [assistant(300000, ts="2026-12-02T10:00:0%dZ" % i) for i in range(5)]
         recs.append(assistant(999999, ts="2026-12-03T10:00:00Z", sidechain=True))   # not counted
-        with open(os.path.join(folder, "a.jsonl"), "w") as fh:
-            for r in recs:
-                fh.write(json.dumps(r) + "\n")
+        real_transcript(os.path.join(folder, "a.jsonl"), recs)
         d = os.path.join(self.repo.base, "projects")
         r = self.repo.run("agent-file.sh", "context-stats", "--dir", d, env=self.env())
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -522,13 +508,10 @@ class TestStats(ContextCase):
         b["message"]["id"] = "msg-1"
         c = assistant(300000, ts="2026-12-01T10:00:03Z")
         c["message"]["id"] = "msg-2"
-        with open(os.path.join(d, "mgr", "a.jsonl"), "w") as fh:
-            for r in (a, b, c):
-                fh.write(json.dumps(r) + "\n")
+        real_transcript(os.path.join(d, "mgr", "a.jsonl"), [a, b, c])
         w = assistant(900000, ts="2026-12-01T10:00:04Z")
         w["message"]["id"] = "msg-3"
-        with open(os.path.join(d, "x-worktrees-y", "b.jsonl"), "w") as fh:
-            fh.write(json.dumps(w) + "\n")
+        real_transcript(os.path.join(d, "x-worktrees-y", "b.jsonl"), [w])
         r = self.repo.run("agent-file.sh", "context-stats", "--dir", d, "--skip", "worktrees", env=self.env())
         self.assertIn("2 calls", r.stdout)
         self.assertIn("average context per call: 200000 tokens", r.stdout)

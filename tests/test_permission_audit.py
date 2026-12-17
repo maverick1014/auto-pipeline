@@ -13,6 +13,8 @@ import unittest
 
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin")
 INIT = os.path.join(BIN, "agent-init.sh")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from scripthelp import real_transcript  # noqa: E402
 NOW = "2026-12-17T12:00:00Z"
 FAKE_SK = "sk-" + "live0123456789abcdef"   # a made-up value, split so no scanner takes it for a key
 
@@ -38,10 +40,7 @@ HUMAN = "The user doesn't want to proceed with this tool use. The tool use was r
 
 
 def write(path, recs):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as fh:
-        for r in recs:
-            fh.write(json.dumps(r) + "\n")
+    real_transcript(path, recs)
 
 
 class AuditCase(unittest.TestCase):

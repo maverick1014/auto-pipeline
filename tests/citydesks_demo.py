@@ -185,6 +185,7 @@ def transcript(p, sid, title):
     folder = os.path.join(p["base"], "transcripts")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, sid + ".jsonl")
+    # odd transcript: a demo script that runs alone (copied into a throwaway repo, no scripthelp); one title record
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(json.dumps({"type": "custom-title", "customTitle": title, "sessionId": sid}) + "\n")
     return path

@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from scripthelp import ScriptCase  # noqa: E402
+from scripthelp import ScriptCase, real_transcript  # noqa: E402
 
 NOW = "2026-12-16 10:00"
 MAIN_PID = "424242"
@@ -182,9 +182,7 @@ class HookCase(DecideCase):
         path = os.path.join(self.repo.base, "t%d.jsonl" % self.n)
         recs = [{"type": "user", "message": {"role": "user", "content": "hi"}},
                 {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}]
-        with open(path, "w") as fh:
-            fh.write("\n".join(json.dumps(r) for r in recs) + "\n")
-        return path
+        return real_transcript(path, recs)
 
     def stop(self, text, main=True, active=False, sid="s1", agent=False, message=False):
         env = dict(self.env)

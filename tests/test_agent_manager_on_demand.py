@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+from scripthelp import real_transcript  # noqa: E402
 
 from test_agent_context import (ContextCase, QUIET_NO, SID, assistant, sa, FUTURE)  # noqa: E402
 from test_agent_reload import RELOAD_STUB  # noqa: E402
@@ -215,6 +216,7 @@ class TestIdleClose(IdleCase):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
         import agent_context as ac
         self.assertEqual(ac.session_young(self.tp, 10), "")
+        # odd transcript: one record with no timestamp at all, to prove the reader fails closed
         with open(self.tp, "w") as fh:
             fh.write(json.dumps({"type": "mode", "mode": "auto"}) + "\n")
         self.assertEqual(ac.session_young(self.tp, 10), "the session start cannot be read")
@@ -248,8 +250,7 @@ class TestIdleClose(IdleCase):
 
     def test_14_a_code_change_after_the_state_stops_the_close(self):
         self.idle_stop(AGENT_RELOAD_SETTLE="3")
-        with open(self.tp, "a") as fh:
-            fh.write(json.dumps(assistant(41000, ts=FUTURE, tools=[("Edit", {"file_path": "x"})])) + "\n")
+        real_transcript(self.tp, [assistant(41000, ts=FUTURE, tools=[("Edit", {"file_path": "x"})])], mode="a")
         time.sleep(6)
         self.assertEqual(self.sends(), [])
         self.assertTrue(os.path.exists(self.lock))

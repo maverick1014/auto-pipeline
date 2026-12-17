@@ -12,12 +12,15 @@ import json
 import os
 import re
 import shutil
+import sys
 import subprocess
 import tempfile
 import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from scripthelp import real_transcript  # noqa: E402
 BIN = os.path.join(os.path.dirname(HERE), "bin")
 HOOK = os.path.join(BIN, "agent-rules-loaded.sh")
 TOOL = os.path.join(BIN, "agent-rules-sessions.sh")
@@ -82,8 +85,7 @@ class Fixture(unittest.TestCase):
                               {"type": "tool_use", "id": "t%d" % i, "name": names[kind],
                                "input": {"command": rel} if kind == "bash"
                                else {"file_path": os.path.join(cwd, rel)}}]}})
-        with open(os.path.join(d, sid + ".jsonl"), "w") as fh:
-            fh.write("\n".join(json.dumps(x) for x in lines) + "\n")
+        real_transcript(os.path.join(d, sid + ".jsonl"), lines, sid=sid)
 
     def log_load(self, sid, rel, reason="session_start", ts="2026-12-01T09:00:01Z", mtype="Project", trig="-"):
         with open(self.log_path(), "a") as fh:
@@ -287,8 +289,7 @@ class TestSessions(Fixture):
         self.transcript("abababab-1111", [("edit", "apps/web/x.tsx", "2026-12-01T09:05:00Z")], folder="odd-name")
         other = os.path.join(self.cfg, "projects", "elsewhere")
         os.makedirs(other)
-        with open(os.path.join(other, "zzzzzzzz-9.jsonl"), "w") as fh:
-            fh.write(json.dumps({"type": "user", "cwd": "/not/this/repo"}) + "\n")
+        real_transcript(os.path.join(other, "zzzzzzzz-9.jsonl"), [{"type": "user", "cwd": "/not/this/repo"}])
         self.assertIn("1 of 1", self.ui_line(self.audit()))
 
     def test_no_transcripts_is_one_line_exit_0(self):
@@ -299,6 +300,7 @@ class TestSessions(Fixture):
         self.conf()
         self.transcript("cdcdcdcd-1", [("edit", "apps/web/x.tsx", "2026-12-01T09:05:00Z")])
         p = os.path.join(self.cfg, "projects", self.folder(), "cdcdcdcd-1.jsonl")
+        # odd transcript: corrupt and empty lines after real records
         with open(p, "a") as fh:
             fh.write("{broken\n\n[1]\n")
         self.assertIn("1 of 1", self.ui_line(self.audit()))
