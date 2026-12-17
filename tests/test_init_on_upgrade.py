@@ -154,6 +154,24 @@ class TestRepoUpgrade(UpgradeCase):
         self.assertEqual(self.conf(), OLD_CONF)
         self.assertFalse(os.path.exists(self.vfile))
 
+    def test_a_symlinked_projects_dir_gets_the_memory_dir_and_a_second_start_nothing(self):
+        real = os.path.join(self.repo.base, "real-projects")
+        os.makedirs(real)
+        os.symlink(real, os.path.join(self.cfg, "projects"))
+        target = self.repo.path(".claude", "settings.local.json")
+        out = self.start()
+        with open(target) as fh:
+            value = json.load(fh)["autoMemoryDirectory"]
+        self.assertTrue(value.endswith("/memory"), value)
+        self.assertTrue(any("init on upgrade" in l and "memory dir: wrote" in l for l in out.splitlines()), out)
+        with open(target) as fh:
+            first = fh.read()
+        self.record("0.0.1")                      # a later update: the value is already there
+        out = self.start()
+        self.assertNotIn("memory dir", out)
+        with open(target) as fh:
+            self.assertEqual(fh.read(), first)
+
     def test_the_upgrade_entry_is_one_command(self):
         r = self.repo.run("agent-init.sh", "--upgrade", "--no-measure", "--no-branch", self.repo.dir, cwd=self.repo.dir)
         self.assertOk(r)

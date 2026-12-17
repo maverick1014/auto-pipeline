@@ -403,6 +403,9 @@ repo_steps() {
   repo_conf
   # the agent files are git-ignored by the place of agent_repo.conf (data: all five lines; tree, the cloud: none)
   python3 "$(dirname "$0")/agent_share.py" "$ROOT" ignore </dev/null 2>/dev/null || true
+  # memory-symlink-dir: under Orca the memory dir goes through a symlink and every memory write asks; the repo's
+  # git-ignored .claude/settings.local.json gets autoMemoryDirectory (a plain terminal: nothing). A refusal is said.
+  python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$ROOT" </dev/null || echo "memory dir: not written (see the line above)."
 }
 
 # init-on-upgrade: repo_steps again after a plugin update, then the user level. Prints one line per change only.
@@ -419,7 +422,7 @@ upgrade_run() {
   local keys=""
   while IFS= read -r line; do
     case "$line" in
-      ""|kept:*|"agent_repo.conf: kept") ;;
+      ""|kept:*|"agent_repo.conf: kept"|"memory dir: unchanged"*|"memory dir: "*"nothing written"*|"memory dir: "*"nothing to fix"*) ;;
       "agent_repo.conf: added "*) keys="${keys:+$keys, }${line#agent_repo.conf: added }"; changed=1;;   # the new conf keys on one line
       *) echo "auto-pipeline: init on upgrade: $line"; changed=1;;
     esac
@@ -491,9 +494,6 @@ BLOCK
 echo "Those permission rules go into .claude/settings.json in this project."
 echo "A plugin cannot add permission rules by itself: either paste the block, or run $PLUGIN_ROOT/bin/agent-init.sh --add-permissions and it merges them for you."
 ask_add_permissions
-# memory-symlink-dir: under Orca the memory dir goes through a symlink and every memory write asks; the repo's
-# git-ignored .claude/settings.local.json gets autoMemoryDirectory (a plain terminal: nothing). A refusal is said.
-python3 "$PLUGIN_ROOT/bin/agent_memory_dir.py" apply --repo "$ROOT" </dev/null || echo "memory dir: not written (see the line above)."
 # one question on a terminal; no terminal = no (prints the block, writes nothing)
 if [ -t 0 ]; then
   user_settings ask --repo "$ROOT" ${US_ARGS[@]+"${US_ARGS[@]}"} || true
