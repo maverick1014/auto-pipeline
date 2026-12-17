@@ -25,6 +25,16 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "matcher": "resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/bin/agent-ceo.sh resume",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "PreToolUse": [

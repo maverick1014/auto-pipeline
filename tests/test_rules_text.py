@@ -196,11 +196,13 @@ class TestHooksJsonNameHook(unittest.TestCase):
         # the city starts by /auto-pipeline:city: no SessionStart entry for it
         # md-slim-principles: SessionStart is [agent-start.sh, agent-start.sh --rules, agent-name.sh]
         entries = json.loads(read("hooks", "hooks.json"))["hooks"]["SessionStart"]
-        self.assertEqual(len(entries), 3, entries)
+        self.assertEqual(len(entries), 4, entries)    # ceo-survives-resume: + the resume-only agent-ceo.sh resume
         self.assertIn("/bin/agent-start.sh", json.dumps(entries[0]))
         self.assertNotIn("--rules", json.dumps(entries[0]))
         self.assertIn("/bin/agent-start.sh --rules", json.dumps(entries[1]))
         self.assertEqual(entries[2], NAME_ENTRY)
+        self.assertEqual(entries[3]["matcher"], "resume")
+        self.assertIn("/bin/agent-ceo.sh resume", json.dumps(entries[3]))
 
     def test_the_script_can_run(self):
         path = os.path.join(ROOT, "bin", "agent-name.sh")
