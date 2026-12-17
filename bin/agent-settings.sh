@@ -6,13 +6,14 @@
 #   ./agent-settings.sh branches [<dir>]   the repo's prerelease_branch and deploy_branch (agent_repo.conf, else origin/HEAD)
 #   ./agent-settings.sh pane-mode   the --permission-mode for a new pane: the Permission mode setting as is
 #   ./agent-settings.sh allow-block [<dir>]   print the allow lines for a CEO-ordered publish and merge (never writes a file)
+#   ./agent-settings.sh prod-db [<dir>]   the production DB setting (Create/Read/Update/Delete ticks); shown only when the repo has production DB access
 #   ./agent-settings.sh statusline on|off|refresh   progress status line in Claude Code settings.json, sets refreshInterval; refresh: only to a plugin cache root
 set -eu
 PLUGIN_ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 PYBIN="$PLUGIN_ROOT/bin"
 CHANGE="settings change only in /plugin -> Installed -> auto-pipeline -> Configure"
 
-usage() { sed -n '2,10p' "$0"; }
+usage() { sed -n '2,11p' "$0"; }
 py() { PYTHONPATH="$PYBIN${PYTHONPATH:+:$PYTHONPATH}" python3 "$@"; }
 
 getv() {
@@ -86,6 +87,7 @@ BLOCK
 
 case "${1:-}" in
   allow-block) [ $# -le 2 ] || { usage >&2; exit 2; }; allow_block "${2:-.}"; exit 0;;
+  prod-db) [ $# -le 2 ] || { usage >&2; exit 2; }; py "$PYBIN/agent_user_settings.py" prod-db --repo "$(cd "${2:-.}" && pwd -P)"; exit $?;;
   statusline)
     case "${2:-}" in
       on|off|refresh) [ $# -eq 2 ] || { usage >&2; exit 2; }; statusline "$2" || exit 1; exit 0;;
