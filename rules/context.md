@@ -22,6 +22,7 @@ S8 (cont.). Context guard (forgetting)
 - After a close case the main manager clears itself the same way: it types `/clear` into its own pane (its handle is in the lock line). Plain or cloud → the human types it
 - No pane to type into (plain, cloud) or the send is refused → tell the human to type `/clear`; else end the session, restart from the file (S2)
 - One worker = one slice, then it ends. A second slice gets a fresh worker
+- Context guard (`agent-context.sh`, `context_clear_at`): at the limit or a closed task, save state first (never with an open owner question), then `/compact` or `/clear` at idle, else tell the human
 
 S9. Token guard (cost)
 - Cheapest model that can do the job (the Models settings). Managers judge, they do not read whole repos

@@ -4,7 +4,9 @@
 #   agent-reload.sh self        start one detached waiter for this pane ($ORCA_TERMINAL_HANDLE), return at once
 #                               exit 0: a waiter runs (prints "RELOAD: already waiting" when one lived already)
 #                               exit 1: not in an Orca pane (no handle, no `orca`): "RELOAD: not in an Orca pane: type /reload-plugins"
-#   agent-reload.sh run <h>     the waiter itself (started by self; not for hands)
+#   agent-reload.sh self --text /clear|/compact   the same waiter typing that text instead (the context guard,
+#                               agent-context.sh); its own pid file, so a reload waiter and a clear waiter never block each other
+#   agent-reload.sh run <h> [--text <t>]   the waiter itself (started by self; not for hands)
 #
 # The waiter: `orca terminal wait --for tui-idle`, then `orca terminal read`; it sends only when the input box is a
 # lone prompt mark between two rules (the human types nothing, no menu, no permission dialog, no queued text). Anything
@@ -48,26 +50,40 @@ alive() {   # alive <pid>: a live agent-reload.sh
 
 # ---------------------------------------------------------------- self
 
+# text_arg <args...>: sets TEXT (default /reload-plugins) and SUF (pid file suffix); only the three known texts
+TEXT=/reload-plugins; SUF=""
+text_arg() {
+  TEXT=/reload-plugins; SUF=""
+  [ "${1:-}" = "--text" ] || return 0
+  case "${2:-}" in
+    /clear) TEXT=/clear; SUF=.clear;;
+    /compact) TEXT=/compact; SUF=.compact;;
+    /reload-plugins) ;;
+    *) usage;;
+  esac
+}
+
 cmd_self() {
+  text_arg "$@"
   local H=${ORCA_TERMINAL_HANDLE:-} key pf pid
   H=${H//[[:space:]]/}
   if [ -z "$H" ] || ! command -v orca >/dev/null 2>&1; then
-    echo "RELOAD: not in an Orca pane: type /reload-plugins"; exit 1
+    echo "RELOAD: not in an Orca pane: type $TEXT"; exit 1
   fi
   if ! gitdir_find; then
-    echo "RELOAD: no project git dir: type /reload-plugins"; exit 1
+    echo "RELOAD: no project git dir: type $TEXT"; exit 1
   fi
   mkdir -p "$GITDIR" 2>/dev/null
   key=${H//[^A-Za-z0-9._-]/_}
-  pf="$GITDIR/agent_reload_$key.pid"
+  pf="$GITDIR/agent_reload_$key$SUF.pid"
   if [ -f "$pf" ] && alive "$(head -1 "$pf" 2>/dev/null)"; then
     echo "RELOAD: already waiting"; exit 0
   fi
-  pid=$( ( AGENT_RELOAD_GITDIR="$GITDIR" nohup "$SELF_DIR/agent-reload.sh" run "$H" </dev/null >/dev/null 2>&1 & echo $! ) 2>/dev/null )
-  [ -n "$pid" ] || { echo "RELOAD: could not start the waiter: type /reload-plugins"; exit 1; }
+  pid=$( ( AGENT_RELOAD_GITDIR="$GITDIR" nohup "$SELF_DIR/agent-reload.sh" run "$H" ${SUF:+--text "$TEXT"} </dev/null >/dev/null 2>&1 & echo $! ) 2>/dev/null )
+  [ -n "$pid" ] || { echo "RELOAD: could not start the waiter: type $TEXT"; exit 1; }
   if ! printf '%s\n' "$pid" > "$pf" 2>/dev/null; then
     kill "$pid" 2>/dev/null
-    echo "RELOAD: could not write the pid file: type /reload-plugins"; exit 1
+    echo "RELOAD: could not write the pid file: type $TEXT"; exit 1
   fi
   # keep the log small: one line per event, never grows without end
   local lf="$GITDIR/agent_reload.log"
@@ -168,16 +184,45 @@ fail_mark() {
   [ "$SENT" = 0 ] || return 0   # once the send went out, a later end never overwrites the sent marker
   local sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
   case "$sid" in ''|*[!A-Za-z0-9._-]*) return 0;; esac
+  if [ "$TEXT" != /reload-plugins ]; then   # the context guard: its own marker, the next Stop hook says it once; never the reload marker
+    python3 "$SELF_DIR/agent_context.py" fail "$GITDIR" "$sid" "CONTEXT: $TEXT not sent ($1): type $TEXT (or /compact) at a quiet point" >/dev/null 2>&1 </dev/null
+    return 0
+  fi
   printf 'fail\n%s\n' "$1" > "$GITDIR/agent_stale_$sid.reload" 2>/dev/null
   return 0
 }
 
+# ctx_hold: for /clear and /compact only; empty = may send, else why not (printed). Checked right before the send:
+# an owner question open (own store, a CEO: every repo), an agent this session launched still running, a human who typed
+# inside clear_quiet_min minutes (agent-owner-order.sh human-quiet, the way agent-autoclear.sh waits; unknown = wait,
+# except a task manager).
+ctx_hold() {
+  local why qm rc sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
+  # fail closed: a failed or empty answer holds
+  why=$(python3 "$SELF_DIR/agent_context.py" hold "$GITDIR" "${AGENT_CONTEXT_STATE_DIR:-$PWD}" "$sid" "${AGENT_CONTEXT_ME:-}" "${AGENT_CONTEXT_ROOT:-$PWD}" "${AGENT_CONTEXT_TRANSCRIPT:-}" "${AGENT_CONTEXT_QUEUED:-}" "$TEXT" 2>/dev/null </dev/null) || why="the hold check failed"
+  [ -n "$why" ] || why="the hold check failed"
+  [ "$why" = ok ] || { printf '%s' "$why"; return 0; }
+  qm=$(python3 "$SELF_DIR/agent_conf.py" get clear_quiet_min 2>/dev/null </dev/null) || qm=""
+  qm=$(printf '%s' "${qm%% (from *}" | tr -d '[:space:]')
+  case "$qm" in ''|*[!0-9]*) qm=30;; esac
+  [ "$qm" -gt 0 ] || return 0
+  "$SELF_DIR/agent-owner-order.sh" human-quiet --session "$sid" --minutes "$qm" --repo "${AGENT_CONTEXT_ROOT:-$PWD}" >/dev/null 2>&1 </dev/null; rc=$?
+  case $rc in
+    0) ;;
+    1) printf 'a human typed within %s minutes' "$qm";;
+    *) [ -n "${AGENT_ROLE:-}" ] || printf 'the transcript cannot be read';;
+  esac
+  return 0
+}
+
 cmd_run() {
-  local H=${1:-} tries=0 st="" code newest sid i why
+  local H=${1:-} tries=0 st="" code newest sid i why HOLD=""
   [ -n "$H" ] || usage
+  shift
+  text_arg "$@"
   gitdir_find || exit 0
   KEY=${H//[^A-Za-z0-9._-]/_}
-  PF="$GITDIR/agent_reload_$KEY.pid"
+  PF="$GITDIR/agent_reload_$KEY$SUF.pid"
   LOGF="$GITDIR/agent_reload.log"
   TMPO="${TMPDIR:-/tmp}/agent_reload_$$.out"
   trap cleanup EXIT
@@ -217,14 +262,26 @@ cmd_run() {
       fi
       st=$(printf '%s' "$OUT" | box_state)
     fi
+    HOLD=""
+    if [ "$st" = "empty" ] && [ "$TEXT" != /reload-plugins ]; then
+      HOLD=$(ctx_hold)
+      if [ -n "$HOLD" ]; then st="hold"; fi
+      case "$HOLD" in
+        stale:*)   # the work moved on after the state was saved: no /clear; the next Stop decides again (mark and room restored)
+          log "not sent: ${HOLD#stale: }"
+          python3 "$SELF_DIR/agent_context.py" release "$GITDIR" "${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-x}}" "${TEXT#/}" >/dev/null 2>&1 </dev/null
+          exit 0;;
+      esac
+    fi
     if [ "$st" = "empty" ]; then
       SENT=1   # before the send, so a stop while the send is in flight never writes a fail mark over a send that went out
-      if ! bg orca terminal send --terminal "$H" --text "/reload-plugins" --enter --json; then
+      if ! bg orca terminal send --terminal "$H" --text "$TEXT" --enter --json; then
         SENT=0
         log "send failed: $(printf '%s' "$OUT" | errcode)"
         fail_mark "orca send failed"
         exit 1
       fi
+      if [ "$TEXT" != /reload-plugins ]; then log "sent $TEXT"; exit 0; fi
       bg sleep "$CONFIRM_SLEEP"
       newest=$("$SELF_DIR/agent-version.sh" newest 2>/dev/null | cut -f1)
       sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
@@ -245,6 +302,7 @@ cmd_run() {
     ERR) why="pane unreadable";;
     none) why="no input box";;
     notidle) why="pane not idle";;
+    hold) why="held: $HOLD";;
     *) why="input box not empty";;
   esac
   log "gave up after $tries tries: $why, no send"
@@ -253,7 +311,7 @@ cmd_run() {
 }
 
 case "${1:-}" in
-  self) cmd_self ;;
+  self) shift; cmd_self "$@" ;;
   run)  shift; cmd_run "$@" ;;
   *)    usage ;;
 esac
