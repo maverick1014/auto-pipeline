@@ -2461,7 +2461,7 @@ class TestHooksJson(unittest.TestCase):
         # the naming hook (tests/test_agent_name.py) is the last entry; md-slim-principles: the --rules
         # entry (the core and the rules block) comes right after agent-start.sh
         entries = [e for e in data["hooks"]["SessionStart"]
-                   if "agent-name.sh" not in json.dumps(e)]
+                   if "agent-name.sh" not in json.dumps(e) and "agent-ceo.sh resume" not in json.dumps(e)]
         self.assertEqual(len(entries), 2, entries)
         self.assertTrue(entries[1]["hooks"][0]["command"].replace('"', "").endswith("/bin/agent-start.sh --rules"),
                         entries[1])
