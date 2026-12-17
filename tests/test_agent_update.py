@@ -812,7 +812,7 @@ class TestStalledUpdate(unittest.TestCase):
     def test_the_start_makes_no_claude_call_it_only_spawns_the_worker(self):
         self.all_on("0.68.12")
         self.h.offer("0.69.0")
-        with mock.patch.object(agent_update, "_spawn_worker") as spawn:
+        with mock.patch.object(agent_update, "_spawn_worker", return_value=None) as spawn:
             out = self.sync(AUTO_PIPELINE_UPDATE_INLINE="0")
         self.assertEqual(self.h.calls(), [], "the start path never runs claude")
         self.assertEqual(spawn.call_count, 1)
