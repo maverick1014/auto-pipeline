@@ -63,6 +63,14 @@ class HelperCase(unittest.TestCase):
         return subprocess.run([sys.executable, script] + list(args), env=env or self.env, capture_output=True, text=True,
                               timeout=60, stdin=subprocess.DEVNULL)
 
+    def wait_for(self, cond, what, seconds=30):
+        """Wait for a real condition, never a guessed sleep; fail with WHAT when it never comes (a loaded machine is slow)."""
+        end = time.time() + seconds
+        while not cond():
+            if time.time() > end:
+                self.fail("timed out waiting for: " + what)
+            time.sleep(0.05)
+
     def assertRefused(self, r):
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("REFUSED", r.stderr)
@@ -221,9 +229,11 @@ class TestStopKillsOnlyItsOwn(HelperCase):
         with open(os.path.join(base, "server.pid")) as fh:
             server = json.load(fh)["pid"]
         self.pids.append(server)
-        stranger = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", base + "2/x", "--base", base + "2"])
+        ready = os.path.join(self.tmp, "stranger.ready")
+        stranger = subprocess.Popen([sys.executable, "-c", "import sys, time; open(sys.argv[1], 'w').close(); time.sleep(60)",
+                                     ready, base + "2/x", "--base", base + "2"])
         self.pids.append(stranger.pid)
-        time.sleep(0.3)
+        self.wait_for(lambda: os.path.exists(ready), "the stranger's own code is running")   # image final (a macOS shim execs twice)
         start, cmd = d.identity(stranger.pid)
         self.assertIn(base + "2/x", cmd)
         with open(os.path.join(base, "phone.pid"), "w") as fh:
@@ -232,15 +242,31 @@ class TestStopKillsOnlyItsOwn(HelperCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("left pid %d alone" % stranger.pid, r.stdout)
         self.assertIsNone(stranger.poll(), "the stranger still runs")
-        for _ in range(30):
+        def gone():
             try:
                 os.kill(server, 0)
             except OSError:
-                break
-            time.sleep(0.1)
-        else:
-            self.fail("the real server is still running")
+                return True
+            return False
+        self.wait_for(gone, "the real server is gone")
         self.assertFalse(os.path.exists(base))
+
+
+class TestRecordedIdentityIsFinal(HelperCase):
+    """citydesks-flaky: `start` took the server's identity right after Popen; on macOS the python3 shim execs the real
+    interpreter a moment later (under load after that first ps), so the record named the shim, `stop` called its own
+    server a stranger and left it running. The record must equal the live identity once `start` returns."""
+
+    def test_the_record_is_the_live_identity(self):
+        sys.path.insert(0, HERE)
+        import citydesks_demo as d
+        r = self.helper("start")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        base = next(l.split()[1] for l in r.stdout.splitlines() if l.startswith("BASE: "))
+        with open(os.path.join(base, "server.pid")) as fh:
+            rec = json.load(fh)
+        self.pids.append(rec["pid"])
+        self.assertEqual((rec["start"], rec["cmd"]), d.identity(rec["pid"]))
 
 
 class TestStopBarePidStranger(HelperCase):

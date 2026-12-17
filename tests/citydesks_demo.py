@@ -259,6 +259,10 @@ def cmd_start(base, port, lang, root=ROOT):
     else:
         proc.kill()
         sys.exit("the city did not start; see " + os.path.join(p["base"], "server.log"))
+    # The identity taken right after Popen can be a launcher's: on macOS the python3 shim execs the real interpreter a
+    # moment later (under load after the first ps), so its command line changes. Once the city is up the process image
+    # is final: record it again, or `stop` would call its own server a stranger and leave it running.
+    record_pid(p, "server.pid", proc.pid, argv)
     print("CITY: http://127.0.0.1:%d/   (pid %d, AGENT_CITY_DIR=%s, AGENT_CITY_HOME=%s)" % (port, proc.pid, p["city"], p["home"]))
     print("DEMO: http://127.0.0.1:%d/#demo" % port)
 
@@ -361,6 +365,7 @@ def cmd_phone(p, port):
             break
         except OSError:
             time.sleep(0.1)
+    record_pid(p, "phone.pid", proc.pid, argv)   # listening: the process image is final (see cmd_start)
     print("PHONE: http://127.0.0.1:%d/            (the city at 390x844, city port %d)" % (port, city_port))
     print("PHONE: http://127.0.0.1:%d/?hash=demo  (#demo at 390x844)" % port)
 
