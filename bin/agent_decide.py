@@ -410,6 +410,7 @@ def ceo_route(all_rows, reply, via_sid):
             out.append("item %s is already answered: %s" % (m.group(1), hit[-1]["ans"]))
         elif int(m.group(1)) not in sent:
             out.append("item %s was not sent to the CEO: %s" % (m.group(1), SEND_REASON))
+    return out
 
 
 def section_range(lines, rx):
