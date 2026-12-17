@@ -267,11 +267,12 @@ class TestCeoAnswer(StoreCase):
         self.assertNotIn("manager closed", r.stdout)
         self.assertIn("| answer (via CEO): " + WORDS, self.store(self.alpha))     # filed either way: no dependence on the message
         # the woken manager runs the named command and sees the words (the row is closed, so only told() can show it) once
-        q = self.run_in(self.alpha, "questions", env={"CLAUDE_PID": "777777"})
+        mgr = {"CLAUDE_PID": str(os.getpid())}                                  # the lock holder: the main manager
+        q = self.run_in(self.alpha, "questions", env=mgr)
         self.assertEqual(q.returncode, 0, q.stderr)
         self.assertIn("ANSWERED while you were away: Q1", q.stdout)
         self.assertIn(WORDS, q.stdout)
-        self.assertNotIn("ANSWERED while you were away", self.run_in(self.alpha, "questions", env={"CLAUDE_PID": "777777"}).stdout)
+        self.assertNotIn("ANSWERED while you were away", self.run_in(self.alpha, "questions", env=mgr).stdout)
         start = self.repo.run("agent-start.sh", cwd=self.alpha, env=dict(self.env, CLAUDE_PID=str(os.getpid())),
                               stdin=json.dumps({"cwd": self.alpha, "source": "startup"}))
         self.assertNotIn("ANSWERED while you were away", start.stdout)
