@@ -223,6 +223,7 @@ ROOT="$PROJECT_ROOT"
 user_settings() {
   local mode="$1"; shift
   local kind
+  tracked_report "$tbefore" "$tstate"
   kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
   [ -n "$kind" ] || kind=plain
   python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" apply --mode "$mode" --runtime "$kind" "$@"
@@ -448,6 +449,49 @@ PY
   echo "plugin enabled for this repo: install scope is selected, so .claude/settings.json now turns auto-pipeline on here"
 }
 
+# tracked_snap: "<path> <blob hash>" of every tracked file that differs from the index (nothing outside a git repo).
+tracked_snap() {
+  local f
+  git -C "$ROOT" ls-files -m 2>/dev/null | while IFS= read -r f; do
+    [ -f "$ROOT/$f" ] && printf '%s %s\n' "$f" "$(git -C "$ROOT" hash-object -- "$ROOT/$f" 2>/dev/null)"
+  done
+}
+
+# tracked_report: after the upgrade steps, a tracked file init changed never stays a silent dirty tree. Args: the
+# snapshot from before, "clean" or "dirty" (the whole tree before). Clean before and on the working branch: commit only
+# the paths init wrote (never push). Any other case, or a failed commit: one line with the exact commit command.
+# Untracked and git-ignored files need no line.
+tracked_report() {
+  local before="$1" state="$2" after f files="" quoted="" cur wb msg
+  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  after=$(tracked_snap)
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "
+$before
+" in *"
+$f
+"*) continue;; esac
+    f=${f% *}
+    files="${files:+$files }$f"; quoted="${quoted:+$quoted }'$f'"
+  done <<EOF_AFTER
+$after
+EOF_AFTER
+  [ -n "$files" ] || return 0
+  msg="auto-pipeline init on upgrade: $files"
+  if [ "$state" = clean ]; then
+    cur=$(git -C "$ROOT" symbolic-ref --short -q HEAD 2>/dev/null) || cur=""
+    wb=$(python3 "$PLUGIN_ROOT/bin/agent_conf.py" working-branch "$ROOT" 2>/dev/null </dev/null) || wb=""
+    if [ -n "$cur" ] && [ "$cur" = "$wb" ] \
+       && eval "git -C \"\$ROOT\" add -- $quoted" >/dev/null 2>&1 \
+       && eval "git -C \"\$ROOT\" commit -q -m \"\$msg\" -- $quoted" >/dev/null 2>&1; then
+      echo "auto-pipeline: init on upgrade: committed (not pushed) the tracked files init changed: $files"
+      return 0
+    fi
+  fi
+  echo "auto-pipeline: init on upgrade: tracked files changed, not committed: $files. Commit them: git add -- $quoted && git commit -m \"$msg\" -- $quoted"
+}
+
 # init-on-upgrade: repo_steps again after a plugin update, then the user level. Prints one line per change only.
 upgrade_run() {
   local gd="$PROJECT_GITDIR" bk f out line changed=0 kind uo rc=0 q rec key printed=""
@@ -458,6 +502,9 @@ upgrade_run() {
       [ -f "$ROOT/$f" ] && cp -p "$ROOT/$f" "$bk/$f"
     done
   fi
+  local tstate=dirty tbefore
+  git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1 && [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ] && tstate=clean
+  tbefore=$(tracked_snap)
   out=$(repo_steps 2>&1) || rc=$?
   local keys=""
   while IFS= read -r line; do
