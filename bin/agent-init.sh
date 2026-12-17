@@ -223,7 +223,6 @@ ROOT="$PROJECT_ROOT"
 user_settings() {
   local mode="$1"; shift
   local kind
-  tracked_report "$tbefore" "$tstate"
   kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
   [ -n "$kind" ] || kind=plain
   python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" apply --mode "$mode" --runtime "$kind" "$@"
@@ -531,6 +530,7 @@ EOF_STEPS
       rmdir "${gd:?}/agent_init_backup" 2>/dev/null || true
     fi
   fi
+  tracked_report "$tbefore" "$tstate"
   kind=$("$PLUGIN_ROOT/bin/agent-runtime.sh" kind 2>/dev/null </dev/null) || kind=plain
   [ -n "$kind" ] || kind=plain
   uo=$(python3 "$PLUGIN_ROOT/bin/agent_user_settings.py" reapply --runtime "$kind" --repo "$ROOT" 2>&1 </dev/null) || {
