@@ -417,7 +417,7 @@ ask_add_permissions
 if [ -t 0 ]; then
   user_settings ask --repo "$ROOT" ${US_ARGS[@]+"${US_ARGS[@]}"} || true
 else
-  echo "User settings (skipDangerousModePermissionPrompt, defaultMode auto, autoMode lines): not written. Run $PLUGIN_ROOT/bin/agent-init.sh --user-settings yes to merge them (backup first), or --user-settings no to see the block."
+  echo "User settings (auto mode, pipeline allow lines): not written. Run $PLUGIN_ROOT/bin/agent-init.sh --user-settings yes to merge them (backup first), or --user-settings no to see the block."
 fi
 if [ -n "$NO_BRANCH" ]; then wb_cmd=stored-working-branch; else wb_cmd=working-branch; fi
 wb_allow=$(python3 "$PLUGIN_ROOT/bin/agent_conf.py" "$wb_cmd" "$ROOT" 2>/dev/null </dev/null) || wb_allow=""

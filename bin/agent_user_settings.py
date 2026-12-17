@@ -73,6 +73,10 @@ def git(path, *args):
 def repo_facts(path):
     """(toplevel, [owner/repo ...]) of a repo, from its git remotes. Never a credential: only owner and name."""
     top = git(path, "rev-parse", "--show-toplevel").strip() or os.path.realpath(path)
+    for line in git(path, "worktree", "list", "--porcelain").splitlines():   # the main checkout, never a task worktree
+        if line.startswith("worktree "):
+            top = line[len("worktree "):].strip() or top
+            break
     names = []
     for line in git(path, "remote", "-v").splitlines():
         parts = line.split()
