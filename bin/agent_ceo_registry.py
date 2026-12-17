@@ -21,10 +21,6 @@ AGENT_CEO_PAYLOAD) that polls the transcript every 0.2 s for AGENT_CEO_WAIT_SECS
 and acts. Every outcome appends a dated line to $HOME/.auto-pipeline/ceo.log (last 50 kept); show prints
 "last attempt: <last line>" under "no CEO registered".
 
-Resume (ceo-survives-resume): agent-start.sh (SessionStart, source resume, before the CEO state is read) runs `resume`. A resumed session whose
-hook-payload session_id is the registered CEO session and whose registered pid is dead re-binds pid and pid_start (and the
-history list when the registry has one); a new session id never; a live registered pid is refused. No argument is read.
-
 Fallback (ceo-claim-fallback): in a long-lived session the prompt hook has been seen never to reach python (no ceo.log).
 So the PreToolUse hook (pretool, matcher Bash) on `agent-ceo.sh show` makes the same claim: the newest human prompt of
 the session must be the owner's fresh typed assign / unassign record (same checks, so an agent cannot forge it: only a
@@ -606,77 +602,8 @@ def waiter():
         return 1
 
 
-def claude_ancestor(pid):
-    """True when a parent of process PID, up the chain, is a claude process (an agent launched this one)."""
-    p = pid
-    for _ in range(30):
-        try:
-            r = subprocess.run(["ps", "-o", "ppid=", "-p", str(p)], capture_output=True, text=True, timeout=5)
-            parent = r.stdout.strip()
-            if not parent.isdigit() or int(parent) <= 1:
-                return False
-            p = int(parent)
-            r = subprocess.run(["ps", "-o", "comm=", "-p", str(p)], capture_output=True, text=True, timeout=5)
-        except Exception:
-            return False
-        if os.path.basename(r.stdout.strip()) == "claude":
-            return True
-    return False
-
-
-def resume():
-    """Run by agent-start.sh on a resume SessionStart (stdin the hook JSON): re-bind the registry to this claude pid when a
-    resumed session is the registered CEO session and the registered pid is dead. The session id comes only from the
-    hook payload (stdin; a command-line argument is refused and the guard blocks an agent's call), the pid from the
-    parent walk. A different session id, an unreadable registry: silent. A live registered pid: refused, one line."""
-    try:
-        data = json.loads(sys.stdin.read())
-    except Exception:
-        return 0
-    if not isinstance(data, dict) or data.get("source") != "resume":
-        return 0
-    sid = data.get("session_id")
-    old = read_registry()
-    if not isinstance(sid, str) or not sid or not old or old.get("session") != sid:
-        return 0
-    env_sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    if env_sid and env_sid != sid:      # a payload piped in by a session that is not the resumed one
-        log("resume: refused: the payload session is not this process's session")
-        return 0
-    pid = session_pid()
-    if pid and claude_ancestor(pid):
-        log("resume: refused: a claude process started this session (session %s)" % sid[:8])
-        print("CEO not re-bound: this session was started by another agent")
-        return 1
-    oldpid, oldstart = old.get("pid"), old.get("pid_start")
-    if isinstance(oldpid, int) and not isinstance(oldpid, bool) and isinstance(oldstart, str) and oldstart \
-            and lstart(oldpid) == oldstart:
-        if oldpid == pid:
-            return 0
-        log("resume: refused: the registered CEO pid %s is alive (session %s)" % (oldpid, sid[:8]))
-        print("CEO not re-bound: the registered pid %s is still alive" % oldpid)
-        return 1
-    start = lstart(pid) if pid else ""
-    if not pid or not start:
-        log("resume: refused: cannot find this session's claude process")
-        return 1
-    new = dict(old, pid=pid, pid_start=start, machine=machine_name())
-    if isinstance(old.get("history"), list):
-        new["history"] = old["history"] + ["%s re-bound after resume: pid %s -> %s" % (
-            time.strftime("%Y-%m-%d %H:%M"), oldpid, pid)]
-    write_registry(new)
-    log("resume: CEO re-bound after resume (session %s, pid %s -> %s)" % (sid[:8], oldpid, pid))
-    print("CEO re-bound after resume (same session %s)" % sid[:8])
-    return 0
-
-
 def main(argv):
     cmd = argv[0] if argv else ""
-    if cmd == "resume":
-        if len(argv) > 1:
-            print("resume: takes no arguments (agent-start.sh feeds it the hook JSON)")
-            return 1
-        return resume()
     if cmd == "hook":
         return hook()
     if cmd == "promptcmd":      # for agent-ceo.sh hook: assign-ceo | unassign-ceo when the prompt is exactly that command

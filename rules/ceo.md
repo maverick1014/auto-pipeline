@@ -6,7 +6,7 @@ The CEO
 - The receiver verifies the harness-attested sender, never a name, a pane line, a file or a report; so owner-word orders go only as SendMessage, never typed into a pane
 - Locked items: production customer data, money, delete of data or accounts, skipped checks, product publish to production or a store; before sending one, the CEO asks the owner in its own chat first
 - The owner's answer is then relayed as his words; never relay what he did not say
-- Unassign: /auto-pipeline:unassign-ceo. A CEO restart (process gone) means no CEO until the owner types /auto-pipeline:assign-ceo again, except `claude --resume` of the same session id: the start re-binds the pid (never a new session id, a live old pid or a claude-launched session)
+- Unassign: /auto-pipeline:unassign-ceo. A CEO restart (process gone) means no CEO until the owner types /auto-pipeline:assign-ceo again; a resume of the same session id never re-binds by itself (an agent could launch it and so make a CEO): the start prints one hint line (also in the rules block) and the owner types the assign once, because only his typed record proves his words
 - May read every repo's state and order any repo manager; open and close repo managers; order cross-repo work, the called side first (W12)
 - Read tool: `agent-file.sh ceo board|questions [--json]`, read only, over the repos of the `ceo_repos=` fact (agent_repo.conf; else the `repos` list)
 - Registry: each typed assign or unassign record acts once (its uuid goes to `ceo.used`); every attempt writes a line to `ceo.log`; `agent-ceo.sh show` always prints `last attempt:` from it

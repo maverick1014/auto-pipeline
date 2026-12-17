@@ -652,13 +652,15 @@ try:
 except Exception: print("SRC=startup; SID=; CWD=; SESSION_MODE=")' 2>/dev/null)"
 fi
 
-# ceo-survives-resume: a resumed session re-binds the CEO registry here, before ceo_state reads it (the hooks of one
-# SessionStart run in parallel, so a separate hook could lose the race). Only hook JSON with source resume and an
-# existing registry; the session id is the hook payload's (agent_ceo_registry.py resume refuses a payload another
-# session piped in, a claude ancestor, a live registered pid, and any other session id). Prints its one line.
-if [ "$SRC" = resume ] && [ -n "$IN" ] && [ -f "$HOME/.auto-pipeline/ceo.json" ]; then
-  printf '%s' "$IN" | python3 -B "$PLUGIN_ROOT/bin/agent_ceo_registry.py" resume 2>/dev/null || true
-fi
+# ceo_resume_hint: ONE line, only on a resume start of the registered CEO session whose process is gone. Nothing is
+# re-bound: only the owner's own typed assign record proves his words (rules/ceo.md). The slash text is built from parts.
+ceo_resume_hint() {
+  [ "$SRC" = resume ] || return 0
+  [ "$(ceo_state)" = gone ] || return 0
+  local cmd="/auto-pipeline:""assign""-ceo"
+  echo "CEO: this session was resumed and its CEO process is gone; the owner types $cmd once here to re-bind it (nothing re-binds by itself)"
+  return 0
+}
 
 # print_output_part: "=== rules/output.md ===" and rules/output.md from its line
 # "E1. Shape" to the end. Nothing when there is no such file or line. Never fails.
@@ -732,6 +734,7 @@ print_rules_block() {
       *) read_line="READ NOW (human-direct session): rules/roles.md, then ${TASK_READS// /, }";;
     esac
   fi
+  ceo_resume_hint
   printf '%s\n' "$read_line"
   return 0
 }
@@ -1017,7 +1020,7 @@ print_ceo_line() {
   case $(ceo_state) in
     live) echo "CEO WATCH: run now with Bash run_in_background: $PLUGIN_ROOT/bin/agent-ceo-watch.sh (no LLM call; it exits on an event with one line each; handle them, then run it again; if it says a watch is already running for you, you are covered)";;
     migrate) echo "CEO: this repo still has the old role=ceo fact; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here";;
-    gone) echo "CEO: this chat was the CEO and its process is gone; the owner types /auto-pipeline:assign-ceo here to take it up again";;
+    gone) if [ "$SRC" = resume ]; then ceo_resume_hint; else echo "CEO: this chat was the CEO and its process is gone; the owner types /auto-pipeline:assign-ceo here to take it up again"; fi;;
   esac
   return 0
 }
