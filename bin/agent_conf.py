@@ -1,4 +1,4 @@
-"""The one reader of the 27 auto-pipeline settings.
+"""The one reader of the 28 auto-pipeline settings.
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
@@ -114,8 +114,10 @@ SETTINGS = [
        options=["owner", "anyone"]),
     _s("data_branch", "Team: Data branch", "string", "ap-data",
        "Branch for the shared agent files; the repo value wins. Any branch works, production too: then they live under .ap-data/ there, it needs an origin, and a commit can start a deploy."),
-    _s("full_run_machine", "Load: Full run machine", "string", "",
-       "Name of the connected Orca environment where the full test run goes, when the repo's full_run_where asks for it. Empty = none. Personal: never written into a repo file."),
+    _s("extra_machines", "Load: Extra machines", "string", "",
+       "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file."),
+    _s("full_run_machine", "Load: Full run machine (old)", "string", "",
+       "Old single machine; read as a one-item Extra machines list when that is empty. Use Extra machines. Personal: never written into a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
@@ -487,6 +489,20 @@ def _resolve(key, env):
     if from_donor:
         return from_donor
     return setting["default"], "default"
+
+
+def extra_machines(env=None):
+    """The Extra machines list (0..N Orca environment names, in order, no repeats). An empty setting falls back to the
+    old single "Full run machine" as a one-item list."""
+    names = []
+    for key in ("extra_machines", "full_run_machine"):
+        raw = str(get(key, env) or "")
+        for item in raw.replace("\n", ",").split(","):
+            if item.strip() and item.strip() not in names:
+                names.append(item.strip())
+        if names:
+            break
+    return names
 
 
 def get(key, env=None):

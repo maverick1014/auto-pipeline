@@ -117,6 +117,7 @@ COPY_BIN = [
     "agent_nightly.py",
     "agent-test-run.sh",     # check-blocks section 15: light or heavy by measured weight
     "agent-room.sh",         # check-blocks section 24: the memory gate and the reservation list
+    "agent-allocate.sh", "agent_allocate.py",   # machine-pool: the queue waiter
     "agent-promote.sh", "agent_promote.py",      # check-blocks section 28: production only on the owner's yes, from green
     "agent_state.py",        # state-trim: state add / state trim
     "agent_followup.py",     # follow-up-todo: FOLLOW-UP lines of requirements/*.md (todo done, todo followups)

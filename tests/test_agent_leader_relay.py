@@ -1513,7 +1513,7 @@ class TestSettingAndTexts(unittest.TestCase):
         s = agent_conf.BY_KEY[KEY]
         self.assertEqual((s["title"], s["type"], s["default"]), ("Approval: Leader transcript folder", "string", ""))
         self.assertEqual(agent_conf.SETTINGS[-1]["key"], KEY)
-        self.assertEqual(len(agent_conf.SETTINGS), 27)
+        self.assertEqual(len(agent_conf.SETTINGS), 28)
         for good in ("", "/abs/folder", "~/folder"):
             self.assertIsNone(agent_conf.validate_value(KEY, good), good)
         for bad in ("rel/folder", "/a\nb", "/a | b"):
@@ -1523,8 +1523,8 @@ class TestSettingAndTexts(unittest.TestCase):
         self.assertEqual(agent_conf.CONSTANTS["leader_transcript_max_mb"], 200)
 
     def test_the_count_is_23(self):
-        self.assertIn("27 auto-pipeline settings", self.read("bin", "agent_conf.py"))
-        self.assertIn("27 settings", self.read("rules", "setup.md"))
+        self.assertIn("28 auto-pipeline settings", self.read("bin", "agent_conf.py"))
+        self.assertIn("28 settings", self.read("rules", "setup.md"))
 
     def test_the_usage_texts_name_the_option(self):
         head = self.read("bin", "agent-owner-order.sh")
