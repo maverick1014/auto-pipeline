@@ -1233,9 +1233,9 @@ class Board:
         return "\n".join(out) + "\n"
 
 
-def build(args, now=None, records=True):
+def build(args, now=None, records=True, deploy=True):
     """One fresh Board for these args (now: "YYYY-MM-DD HH:MM", else args.now). records=False: no LAUNCH rows (and
-    no orca call)."""
+    no orca call). deploy=False: no deploy note (the statusline shows no notes, so it spends no git calls on it)."""
     if now is not None:
         args = argparse.Namespace(**dict(vars(args), now=now))
     board = Board(args)
@@ -1246,7 +1246,8 @@ def build(args, now=None, records=True):
     if records:
         board.add_launches()
         board.mark_idle()
-    board.deploy_note()
+    if deploy:
+        board.deploy_note()
     return board
 
 
@@ -1651,7 +1652,7 @@ def statusline_text(stdin_text, width=None):
     own = os.path.realpath(top) != os.path.realpath(main)
     args = argparse.Namespace(root=main, state_dir=top, cwd=folder, now=clock_now(), lang=lang, host="-",
                               self_mode=own)
-    board = build(args, records=False)
+    board = build(args, records=False, deploy=False)
     read_running(board, launch_records(top), main)
     if width:
         return wide_status(board, args, main, top, own, width)
