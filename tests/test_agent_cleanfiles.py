@@ -748,7 +748,7 @@ class TestLines(FilesCase):
 
     def test_order_of_kinds_in_the_table(self):
         self.write("agent_notes.md")
-        self.old_mock()
+        self.write("mock/city-ux-mock.html")  # city-ux is done in plant_ideas
         self.commit_all()
         self.write("agent_state.trim-2026-10-01.txt", "old\n")
         self.plant_ideas()
