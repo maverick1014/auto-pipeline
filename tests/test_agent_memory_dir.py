@@ -197,6 +197,13 @@ class TestWorktree(MemDirCase):
         self.assertEqual(self.run_mod("--worktrees-only").returncode, 0)
         self.assertFalse(os.path.exists(self.settings))
 
+    def test_main_and_common_given_by_the_caller_need_no_git_lookup(self):
+        self.link()
+        wt = self.worktree("known")
+        res = self.run_mod("--main", self.project, "--common", os.path.join(self.project, ".git"), repo=wt)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(self.load(os.path.join(wt, ".claude", "settings.local.json"))["autoMemoryDirectory"], self.want())
+
     def test_init_memory_dir_flag_does_the_worktree(self):
         self.link()
         wt = self.worktree("flag")
@@ -206,7 +213,8 @@ class TestWorktree(MemDirCase):
 
     def test_the_two_places_that_start_worktrees_call_it(self):
         text = open(os.path.join(BIN, "agent-start.sh")).read()
-        self.assertIn('agent_memory_dir.py" apply --repo "$PWD" --worktrees-only', text)
+        self.assertIn('agent_memory_dir.py" apply --repo "$STATE_DIR" --main "$PROJECT_ROOT" --common "$PROJECT_GITDIR"', text)
+        self.assertGreater(text.index("memory-symlink-dir:"), text.index("# ---- normal start ----"))   # only the default start path
         self.assertIn("agent-init.sh --memory-dir", open(os.path.join(BIN, "..", "skills", "dispatch", "SKILL.md")).read())
 
 

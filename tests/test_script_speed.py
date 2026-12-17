@@ -137,6 +137,40 @@ class TestStartCounts(CountCase):
         self.assertIn("# PRINCIPLES", r.stdout)
         self.assertStarts(starts, 8, python3=0)
 
+    def symlinked(self):
+        """memory-symlink-dir: an Orca-like profile whose projects dir is a symlink (the case that once cost every start)."""
+        cfg = os.path.join(self.repo.base, "orca-profile")
+        real = os.path.join(self.repo.base, "real-projects")
+        os.makedirs(cfg)
+        os.makedirs(real)
+        os.symlink(real, os.path.join(cfg, "projects"))
+        return cfg
+
+    def test_symlinked_projects_dir_keeps_quiz_rules_and_the_main_start_at_their_caps(self):
+        env = dict(TASK, CLAUDE_CONFIG_DIR=self.symlinked())
+        r, starts = self.counted("agent-start.sh", "--quiz", env=env)
+        self.assertOk(r)
+        self.assertStarts(starts, 8, python3=0)
+        r, starts = self.counted("agent-start.sh", "--rules", env=env)
+        self.assertOk(r)
+        self.assertStarts(starts, 8, python3=0)
+        r, starts = self.counted("agent-start.sh", env=dict(env, AGENT_ROLE="task-manager"))
+        self.assertOk(r)
+        self.assertStarts(starts, 13, python3=1)                  # the main checkout: nothing added
+        self.assertFalse(os.path.exists(self.repo.path(".claude", "settings.local.json")))
+
+    def test_a_worktree_start_writes_once_then_adds_no_process(self):
+        env = dict(TASK, CLAUDE_CONFIG_DIR=self.symlinked())
+        wt = os.path.join(self.repo.base, "wt-speed")
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "wt-speed", wt], check=True, capture_output=True)
+        r, first = self.counted("agent-start.sh", env=env, cwd=wt)
+        self.assertOk(r)
+        self.assertTrue(os.path.exists(os.path.join(wt, ".claude", "settings.local.json")))
+        r, second = self.counted("agent-start.sh", env=env, cwd=wt)
+        self.assertOk(r)
+        self.assertEqual(len(pc.names(second, "python3")) + 1, len(pc.names(first, "python3")))   # the write is the only python3 more
+        self.assertLessEqual(len(second), len(first) - 2)
+
     def test_answer_all_right_is_one_hash_pass(self):
         r, starts = self.counted("agent-start.sh", "--answer", TASK_ANSWERS, env=TASK)
         self.assertOk(r)

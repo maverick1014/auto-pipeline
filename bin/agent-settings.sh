@@ -45,11 +45,7 @@ allow_block() {
   [ -n "$prod" ] || prod="<your production branch>"
   # every config dir that holds a plugin cache: CLAUDE_CONFIG_DIR, $HOME/.claude, Orca profile homes
   local rules='      "Bash(bin/agent-promote.sh *)",
-      "Bash(bin/agent-release.sh *)",
-      "Write(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
-      "Edit(~/Library/Application Support/orca/claude-profiles/*/home/projects/*/memory/**)",
-      "Write(~/.claude/projects/*/memory/**)",
-      "Edit(~/.claude/projects/*/memory/**)",' d seen="" cand
+      "Bash(bin/agent-release.sh *)",' d seen="" cand
   for cand in "${CLAUDE_CONFIG_DIR:-}" "${HOME:-}/.claude" "${HOME:-}"/Library/Application\ Support/orca/claude-profiles/*/home; do
     d="$cand"
     [ -n "$d" ] && [ "$d" != "/.claude" ] || continue

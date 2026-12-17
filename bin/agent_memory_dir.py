@@ -3,8 +3,9 @@ dir an agent gets goes through a symlink and every memory write asks "outside wo
 symlink". The fix that works (live probe 2026-12-17): the repo's own .claude/settings.local.json holds
 {"autoMemoryDirectory": "<realpath of projects/<slug>/memory>"}.
 
-    agent_memory_dir.py apply [--repo P] [--config-dir D] [--worktrees-only]
+    agent_memory_dir.py apply [--repo P] [--config-dir D] [--worktrees-only] [--main M --common G]
 
+--main/--common: the main checkout and the common git dir, when the caller already knows them (the session start): no git is run to find them.
 --worktrees-only: do nothing unless P is a linked worktree (the session-start safety net). P is a repo or a worktree of it (default: the current directory). The slug is Claude Code's own: the absolute
 real path of the MAIN checkout with every character that is not a letter or digit turned into "-" ("/" and "."
 are the ones that occur in paths: /a/.b -> -a--b). A worktree uses the main repo's memory dir (memory is per repo,
@@ -123,8 +124,11 @@ def ensure_ignored(top, is_worktree, common):
     return "added to %s: %s" % (shown, ", ".join(added)) if added else ""
 
 
-def apply(repo, cfg, worktrees_only=False):
-    top, main, common = repo_roots(repo)
+def apply(repo, cfg, worktrees_only=False, known=None):
+    if known and known[0] and known[1]:
+        top, main, common = os.path.realpath(repo), os.path.realpath(known[0]), os.path.realpath(known[1])
+    else:
+        top, main, common = repo_roots(repo)
     if not top:
         print("memory dir: %s is not in a git repo: nothing written." % repo)
         return 0
@@ -162,15 +166,17 @@ def apply(repo, cfg, worktrees_only=False):
 
 def main(argv):
     if not argv or argv[0] != "apply":
-        sys.stderr.write("usage: agent_memory_dir.py apply [--repo P] [--config-dir D] [--worktrees-only]\n")
+        sys.stderr.write("usage: agent_memory_dir.py apply [--repo P] [--config-dir D] [--worktrees-only] [--main M --common G]\n")
         return 2
-    repo, cfg, i, only = os.getcwd(), None, 1, False
+    repo, cfg, i, only, known = os.getcwd(), None, 1, False, ["", ""]
     while i < len(argv):
         if argv[i] == "--worktrees-only":
             only, i = True, i + 1
             continue
-        if argv[i] in ("--repo", "--config-dir") and i + 1 < len(argv):
-            if argv[i] == "--repo":
+        if argv[i] in ("--repo", "--config-dir", "--main", "--common") and i + 1 < len(argv):
+            if argv[i] in ("--main", "--common"):
+                known[0 if argv[i] == "--main" else 1] = argv[i + 1]
+            elif argv[i] == "--repo":
                 repo = argv[i + 1]
             else:
                 cfg = argv[i + 1]
@@ -179,7 +185,7 @@ def main(argv):
             sys.stderr.write("agent_memory_dir.py: bad argument: %s\n" % argv[i])
             return 2
     try:
-        return apply(repo, config_dir(cfg), only)
+        return apply(repo, config_dir(cfg), only, known)
     except Refused as exc:
         sys.stderr.write("agent-init.sh: %s\n" % exc)
         return 1
