@@ -52,10 +52,10 @@ class TestAskDecide(DecideCase):
         self.assertEqual(self.ask(QC), "3")
         out = self.decide()
         self.assertEqual(out[0], HEAD[self.lang])
-        self.assertEqual(len(out), 3)
-        self.assertTrue(out[1].startswith("2. " + QB), out)
-        self.assertTrue(out[2].startswith("3. " + QC), out)
-        self.assertNotIn("1.", "\n".join(out))
+        self.assertEqual(len(out), 5)       # heading, then question and recommendation of each
+        self.assertTrue(out[1].startswith("**2.** " + QB), out)
+        self.assertTrue(out[3].startswith("**3.** " + QC), out)
+        self.assertNotIn("**1.**", "\n".join(out))
         self.assertNotIn("Q", "\n".join(out[1:]).replace(QB, "").replace(QC, ""))
 
     def test_all_answered_then_the_next_starts_at_one_again(self):
@@ -63,7 +63,7 @@ class TestAskDecide(DecideCase):
         self.af("answer", "Q1", "ok")
         self.assertEqual(self.decide(), [HEAD[self.lang], NONE[self.lang]])
         self.assertEqual(self.ask(QB), "1")
-        self.assertTrue(self.decide()[1].startswith("1. " + QB), self.decide())
+        self.assertTrue(self.decide()[1].startswith("**1.** " + QB), self.decide())
 
     def store(self):
         with open(self.repo.path(".git", "agent_ask.txt")) as fh:
@@ -528,7 +528,8 @@ class TestViaCeo(ViaCeoMixin, DecideCase):
     def test_no_ceo_is_today_s_behaviour(self):
         self.as_repo()
         self.assertEqual(self.af("ask", QA, "--rec", "ok").stdout.strip(), "1")
-        self.assertEqual(self.decide(), [HEAD[self.lang], "1. %s (%s: ok)" % (QA, "建议" if self.lang == "zh" else "recommended")])
+        self.assertEqual([l.rstrip() for l in self.decide()],
+                         [HEAD[self.lang], "**1.** " + QA, "建议：ok" if self.lang == "zh" else "Recommendation: ok"])
 
     def test_the_ceo_itself_gets_no_forward_line_and_the_full_list(self):
         pid = self.register_ceo()
@@ -731,6 +732,78 @@ class TestDecideViaCeoHook(ViaCeoMixin, HookCase):
 
 
 class TestDecideViaCeoHookZh(TestDecideViaCeoHook):
+    lang = "zh"
+
+
+class TestDecideFormat(HookCase):
+    """decide-format (owner 2026-12-17): the question on its own line, each option on its own indented line, the
+    recommendation with its reason as the last line, numbers Markdown cannot renumber."""
+    OPTS = ("A. Merge now", "B. Wait for review")
+
+    def ask_opts(self, q=QA, rec="A", why="the tests pass"):
+        r = self.af("ask", q, "--opt", self.OPTS[0], "--opt", self.OPTS[1], "--rec", rec, "--why", why)
+        return r.stdout.strip()
+
+    def rec_line(self, choice="A", why="the tests pass"):
+        if self.lang == "zh":
+            return "建议：%s，因为 %s" % (choice, why)
+        return "Recommendation: %s, because %s" % (choice, why)
+
+    def test_options_are_indented_and_the_recommendation_is_last(self):
+        self.ask_opts()
+        out = [l.rstrip() for l in self.decide()]
+        self.assertEqual(out, [HEAD[self.lang], "**1.** " + QA, "   " + self.OPTS[0], "   " + self.OPTS[1], self.rec_line()])
+
+    def test_an_option_without_a_letter_gets_one(self):
+        self.af("ask", QA, "--opt", "Merge now", "--opt", "Wait", "--rec", "A", "--why", "ok")
+        out = [l.rstrip() for l in self.decide()]
+        self.assertEqual(out[2:4], ["   A. Merge now", "   B. Wait"])
+
+    def test_no_options_keeps_the_short_form_with_the_recommendation_last(self):
+        self.af("ask", QA, "--rec", "ok", "--why", "it is safe")
+        out = [l.rstrip() for l in self.decide()]
+        self.assertEqual(out, [HEAD[self.lang], "**1.** " + QA, self.rec_line("ok", "it is safe")])
+
+    def test_the_old_single_text_form_still_works(self):
+        self.assertEqual(self.ask(QA, "ok"), "1")
+        out = [l.rstrip() for l in self.decide()]
+        self.assertEqual(out, [HEAD[self.lang], "**1.** " + QA, "建议：ok" if self.lang == "zh" else "Recommendation: ok"])
+        self.assertEqual(self.store_line()[:5], ["Q1", "open", NOW, QA, "rec ok"])
+
+    def store_line(self):
+        with open(self.repo.path(".git", "agent_ask.txt")) as fh:
+            return fh.read().splitlines()[0].split(" | ")
+
+    def test_a_gap_prints_bold_numbers_so_markdown_cannot_renumber(self):
+        for i in range(1, 8):
+            self.ask("Question number %d to the owner" % i)
+        for n in ("4", "5", "6"):
+            self.af("answer", n, "ok")
+        for n in ("1", "2", "3"):
+            self.af("answer", n, "ok")
+        out = self.decide()
+        self.assertEqual(out[1][:6], "**7.**")
+        self.assertEqual(self.stop(self.reply(*out[1:])), "")
+
+    def test_the_stop_hook_accepts_the_new_shape(self):
+        self.ask_opts()
+        self.ask_opts(QB)
+        self.assertEqual(self.stop(self.reply(*self.decide()[1:])), "")
+
+    def test_the_stop_hook_still_flags_a_missing_question_in_the_new_shape(self):
+        self.ask_opts()
+        self.ask_opts(QB)
+        out = self.decide()
+        self.assertBlocked(self.stop(self.reply(*out[1:5])), "open question 2 is missing")
+
+    def test_the_forward_line_to_the_ceo_carries_options_and_reason(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_decide
+        line = agent_decide.fwd_line({"session": "c1", "repo": self.repo.dir}, 3, "Q?", "A", "because it is safe", ["A. x", "B. y"])
+        self.assertIn("Q3 Q? Options: A. x; B. y (Recommended: A, because it is safe)", line)
+
+
+class TestDecideFormatZh(TestDecideFormat):
     lang = "zh"
 
 
