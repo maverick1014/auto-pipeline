@@ -214,7 +214,7 @@ class TestGuardPromptAnswers(tg.GuardCase):
         with open(os.path.join(home, ".auto-pipeline", "ceo.json"), "w") as fh:
             json.dump({"pid": os.getpid(), "pid_start": ceo_reg.lstart(os.getpid()), "session": "s1"}, fh)
         # a session that is not the main lock holder, and is the live CEO of this machine
-        r = self.pre_bash(self.SEND1, pid=os.getppid(), extra_env={"HOME": home})
+        r = self.pre_bash(self.SEND1, pid=os.getppid(), extra_env={"HOME": home, "AGENT_FAKE_CLAUDE_PID": str(os.getpid())})
         self.assertAllowed(r)
 
 

@@ -369,6 +369,8 @@ class TestGuardOnCeoAnswer(CeoSubagentCase):
         if sub:
             payload.update({"agent_id": "a1", "agent_type": "general-purpose"})
         extra = {"HOME": self.fakehome}
+        if session == CEO_SID:
+            extra["AGENT_FAKE_CLAUDE_PID"] = str(self.ceo.pid)       # the CEO's own claude process
         extra.update(env or {})
         return self.hook(payload, extra_env=extra)
 

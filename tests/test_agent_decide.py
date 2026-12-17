@@ -186,9 +186,11 @@ class HookCase(DecideCase):
             fh.write("\n".join(json.dumps(r) for r in recs) + "\n")
         return path
 
-    def stop(self, text, main=True, active=False, sid="s1", agent=False, message=False):
+    def stop(self, text, main=True, active=False, sid="s1", agent=False, message=False, claude_pid=None):
         env = dict(self.env)
         env.update({"CLAUDE_PID": MAIN_PID} if main else {"CLAUDE_PID": "999999", "AGENT_ROLE": "task-manager"})
+        if claude_pid:
+            env["AGENT_FAKE_CLAUDE_PID"] = str(claude_pid)      # the caller is this process (the registered CEO)
         payload = {"hook_event_name": "Stop", "session_id": sid, "cwd": self.repo.dir,
                    "transcript_path": self.transcript(text), "stop_hook_active": active}
         if agent:
@@ -371,7 +373,7 @@ class TestStopHook(HookCase):
                                 env=dict(os.environ, LC_ALL="C", LC_TIME="C")).stdout.strip()
         with open(os.path.join(home, ".auto-pipeline", "ceo.json"), "w") as fh:
             json.dump({"repo": self.repo.dir, "session": "ceo1", "pid": pid, "pid_start": lstart}, fh)
-        env = dict(self.env, CLAUDE_PID="777777")
+        env = dict(self.env, CLAUDE_PID=str(pid))
         payload = {"session_id": "ceo1", "cwd": self.repo.dir, "transcript_path": self.transcript(self.reply(full[2]))}
         r = self.repo.run("agent-decide-hook.sh", stdin=json.dumps(payload), env=env)
         self.assertBlocked(r.stdout, "open question 2 is missing")
@@ -615,7 +617,7 @@ class TestViaCeoHook(ViaCeoMixin, HookCase):
 
     def test_the_form_in_the_ceo_s_own_session_is_blocked(self):
         text = self.two_sent()
-        self.assertBlocked(self.stop(text, sid="ceo1"), "open question 1 is missing")
+        self.assertBlocked(self.stop(text, sid="ceo1", claude_pid=os.getpid()), "open question 1 is missing")
 
     def test_the_form_for_a_question_sent_to_another_ceo_is_blocked(self):
         text = self.two_sent()
@@ -667,7 +669,7 @@ class TestDecideViaCeoHook(ViaCeoMixin, HookCase):
 
     def test_the_ceo_s_own_session_passes(self):
         text = self.unsent()
-        self.assertEqual(self.stop(text, sid="ceo1"), "")
+        self.assertEqual(self.stop(text, sid="ceo1", claude_pid=os.getpid()), "")
 
     def test_a_none_section_adds_nothing(self):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
