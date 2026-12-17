@@ -265,7 +265,9 @@ def running_agent(state_dir, me):
 def hold(gitdir, state_dir, sid, me, root, transcript="", queued="", text=""):
     """"ok", or why a typed /clear or /compact must wait. "stale: ..." = give up for good (the work moved on since the
     state was saved: /clear only). Anything unreadable holds (fail closed)."""
-    if text == "/clear" and transcript:
+    if text == "/clear":
+        if not transcript or not tail_lines(transcript):
+            return "the transcript cannot be read"
         ms = measure(transcript)
         try:
             ref = max([float(queued or 0)] + ([ms.state] if ms.state else []))

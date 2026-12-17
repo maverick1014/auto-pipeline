@@ -409,7 +409,8 @@ class TestRound3(ContextCase):
             self.assertTrue(ac.running_agent(self.repo.dir, "123"))
         with mock.patch.dict(sys.modules, {"agent_ceo": None}):
             self.assertTrue(ac.ceo_open_question("/r"))
-        self.assertEqual(self.repo.run("agent_context.py", "hold", env=self.env()).returncode, 2)
+        self.assertEqual(ac.hold(self.git, self.repo.dir, SID, "", "/r", "/nonexistent/t.jsonl", "0", "/clear"),
+                         "the transcript cannot be read")
 
 
 class TestReloadText(ContextCase):
