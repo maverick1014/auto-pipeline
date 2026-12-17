@@ -115,7 +115,7 @@ class TestAskDecide(DecideCase):
 
     def test_the_recommendation_is_printed(self):
         self.ask(QA, "ok")
-        self.assertIn("ok", self.decide()[1])
+        self.assertIn("ok", self.decide()[-1])
 
     def test_drop_closes_and_nothing_open_resets_to_one(self):
         self.ask(QA)
