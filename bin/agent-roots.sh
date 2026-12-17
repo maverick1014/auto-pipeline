@@ -209,7 +209,7 @@ tm_record_write() {
 }
 
 # human_direct_here <dir> <sid>: true when this session is a Helper (human-direct) of <dir>: its helper-task file, or
-# its human-direct line (own session id; no id known: any human-direct line of that folder).
+# its human-direct line (own session id; no id known: the line with this process's pid).
 human_direct_here() {
   local _dir=$1 _sid=$2 _l
   [ -z "$_sid" ] || [ ! -f "${PROJECT_GITDIR:-/nonexistent}/agent_helper_task_$_sid" ] || return 0
@@ -217,8 +217,11 @@ human_direct_here() {
   while IFS= read -r _l || [ -n "$_l" ]; do
     case "$_l" in
       "$_dir | task manager, human-direct | "*)
-        if [ -z "$_sid" ]; then return 0; fi
-        case "$_l" in *" | session $_sid") return 0;; esac;;
+        if [ -z "$_sid" ]; then   # no session id: only the line of this very process (its pid) is this session's
+          [ -n "${ME:-}" ] && case "$_l" in *" | pid $ME | "*) return 0;; esac
+        else
+          case "$_l" in *" | session $_sid") return 0;; esac
+        fi;;
     esac
   done 2>/dev/null <"$PROJECT_ROOT/agent_worktree.txt"
   return 1

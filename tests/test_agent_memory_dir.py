@@ -211,17 +211,22 @@ class TestWorktree(MemDirCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual(self.load(os.path.join(wt, ".claude", "settings.local.json"))["autoMemoryDirectory"], self.want())
 
-    def test_init_memory_dir_writes_the_tm_record_in_a_task_worktree_only(self):
-        # resume-keeps-name: a tab reopened with no AGENT_ROLE reads the record in its own worktree
+    def test_init_memory_dir_writes_the_tm_record_only_when_dispatch_says_so(self):
+        # resume-keeps-name: dispatch passes --task-manager; a human's plain --memory-dir in a linked worktree writes none
         self.link()
+        env = {"CLAUDE_CONFIG_DIR": self.cfg}
+        plain = self.worktree("plain-wt")
+        res = self.repo.run("agent-init.sh", "--memory-dir", plain, env=env, cwd=self.project)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertFalse(os.path.exists(os.path.join(plain, "agent_state.txt")))
         wt = self.worktree("tm-rec")
-        res = self.repo.run("agent-init.sh", "--memory-dir", wt, env={"CLAUDE_CONFIG_DIR": self.cfg}, cwd=self.project)
+        res = self.repo.run("agent-init.sh", "--memory-dir", "--task-manager", wt, env=env, cwd=self.project)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         text = open(os.path.join(wt, "agent_state.txt")).read()
         self.assertIn("LAUNCH tm_tm-rec: tm-pane | task tm-rec | tm-rec Task Manager | since ", text)
-        res = self.repo.run("agent-init.sh", "--memory-dir", wt, env={"CLAUDE_CONFIG_DIR": self.cfg}, cwd=self.project)
+        self.repo.run("agent-init.sh", "--memory-dir", "--task-manager", wt, env=env, cwd=self.project)
         self.assertEqual(open(os.path.join(wt, "agent_state.txt")).read(), text)          # once
-        res = self.repo.run("agent-init.sh", "--memory-dir", self.project, env={"CLAUDE_CONFIG_DIR": self.cfg}, cwd=self.project)
+        res = self.repo.run("agent-init.sh", "--memory-dir", "--task-manager", self.project, env=env, cwd=self.project)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.project, "agent_state.txt")))   # the main repo: none
 

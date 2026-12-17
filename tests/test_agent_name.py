@@ -211,6 +211,16 @@ class TestResumedTaskManager(NameCase):
             fh.write("%s | task manager, human-direct | task: (ask the human) | since 2026-12-17 10:00 | pid 1 | host h | session other\n" % wt)
         self.assertEqual(self.name("resume", cwd=wt), "two-in-one Task Manager")
 
+    def test_no_session_id_another_sessions_human_direct_line_is_not_this_helper(self):
+        wt = self.worktree("no-sid")
+        self.record(wt, "no-sid")
+        self.set_lock(os.getpid())
+        with open(self.repo.path("agent_worktree.txt"), "w") as fh:
+            fh.write("%s | task manager, human-direct | task: (ask the human) | since 2026-12-17 10:00 | pid 4242 | host h | session other\n" % wt)
+        payload = json.dumps({"cwd": wt, "source": "resume", "hook_event_name": "SessionStart"})
+        out = self.title(self.hook("resume", stdin=payload, cwd=wt, env={"CLAUDE_CODE_SESSION_ID": ""}))
+        self.assertEqual(out, "no-sid Task Manager")
+
     def test_the_main_manager_in_the_repo_folder_stays_manager(self):
         self.todo("project")
         self.set_lock(dead_pid())

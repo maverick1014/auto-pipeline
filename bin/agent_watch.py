@@ -1862,9 +1862,9 @@ def tell_write_remote_locked(env, shell, path, block, sha, record=None):
         if not r.ok:
             return False, "shell pane: " + r.err
     if record:    # once: the tm-pane record of the task, in the worktree's own file on that machine (its own short send)
-        r = shell_send(env, shell, 'F=%s; if [ -d "$(dirname "$F")" ]; then grep -q %s "$F" 2>/dev/null || '
+        r = shell_send(env, shell, 'F=%s; if [ -d "$(dirname "$F")" ]; then grep -qF %s "$F" 2>/dev/null || '
                        '{ [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; printf \'%%s\\n\' %s >> "$F"; }; fi'
-                       % (f, shlex.quote("^LAUNCH tm_%s: " % record[0]), shlex.quote(record[1].rstrip("\n"))))
+                       % (f, shlex.quote("LAUNCH tm_%s: tm-pane" % record[0]), shlex.quote(record[1].rstrip("\n"))))
         if not r.ok:
             return False, "shell pane: " + r.err
     cmd = ('F=%s; if [ -d "$(dirname "$F")" ]; then [ ! -s "$F" ] || [ -z "$(tail -c 1 "$F")" ] || echo >> "$F"; '
