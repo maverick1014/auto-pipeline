@@ -174,9 +174,17 @@ class TestGuardOwnerRecords(ProtectedCase):
         self.assertAllowed(self.bash("cat %s" % self.record()))
 
     def test_the_script_path_still_works(self):
-        r = self.repo.run("agent-file.sh", "todo", "add", "q", "small", "x", "10")
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\n"
+                                   "echo 'OWNER ORDER verified ~/.claude/projects/-r/s1.jsonl 2026-11-26 08:40'\nexit 0\n")
+        r = self.repo.run("agent-file.sh", "todo", "add", "q", "small", "x", "10", "--checks", "OWNER SIGN")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertAllowed(self.bash("agent-file.sh todo add q2 small x 10"))
+        r = self.repo.run("agent-file.sh", "check", "q", "OWNER SIGN", "pass", "--by", "owner",
+                          "--owner-quote", "yes sign it now please", "--means", "sign q")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        gd = subprocess.run(["git", "-C", self.repo.dir, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            capture_output=True, text=True, check=True).stdout.strip()
+        self.assertTrue(os.path.exists(os.path.join(gd, "agent_owner_claims.json")))     # the script wrote it
+        self.assertAllowed(self.bash("agent-file.sh check q OWNER SIGN pass --by owner --owner-quote x --means y"))
 
 
 class TestGuardHookMatcher(unittest.TestCase):

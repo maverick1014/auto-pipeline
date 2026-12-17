@@ -67,6 +67,25 @@ class TestVerifyRefusal(Tmp):
         self.assertIn("cleanupPeriodDays 2", r.stdout)
 
 
+class TestNoDanglingSeparator(unittest.TestCase):
+    def test_a_failing_retention_note_leaves_no_trailing_separator(self):
+        sys.path.insert(0, BIN)
+        import agent_owner_order as oo
+        import agent_retention
+        saved = agent_retention.line
+
+        def boom(n=None):
+            raise RuntimeError("x")
+        agent_retention.line = boom
+        try:
+            text = oo.reason([], [], [], [], "/r", 24)                       # no folders: the "no transcript" line
+            self.assertFalse(text.endswith("; ") or text.endswith(";"), text)
+            text = oo.reason([], [], [], ["/f"], "/r", 24)                   # the "not found" line
+            self.assertFalse(text.endswith(";") or text.endswith("; "), text)
+        finally:
+            agent_retention.line = saved
+
+
 class TestRetentionReader(Tmp):
     def test_user_then_project_local_wins(self):
         sys.path.insert(0, BIN)
