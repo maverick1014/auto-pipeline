@@ -430,7 +430,7 @@ class TestTrackedFilesAfterUpgrade(UpgradeCase):
         self.assertEqual(len(line), 1, self.short(out))
         self.assertIn(".gitignore", line[0])
         self.assertNotIn("seed.txt", line[0])
-        self.assertIn("git add -- '.gitignore'", line[0])
+        self.assertIn("git add -- .gitignore", line[0])
         self.assertIn("git commit -m", line[0])
 
     def test_not_the_working_branch_only_the_line(self):
