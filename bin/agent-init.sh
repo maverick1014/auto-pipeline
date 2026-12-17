@@ -420,7 +420,7 @@ repo_steps() {
 # up is turned on for itself, the same as --scope selected <repo>. Scope all, no entry, or already on: nothing.
 enable_in_repo() {
   local need
-  need=$(python3 - "$ROOT" <<'PY' 2>/dev/null </dev/null
+  need=$(python3 - "$ROOT" <<'PY' 2>/dev/null
 import json, os, sys
 KEY = "auto-pipeline@auto-pipeline"
 cfg = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
