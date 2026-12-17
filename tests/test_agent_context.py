@@ -417,7 +417,8 @@ class TestReloadText(ContextCase):
     script = "agent-reload.sh"
 
     def run_self(self, *args):
-        return self.repo.run("agent-reload.sh", "self", *args, env=self.env("orca"), timeout=30)
+        self.transcript(assistant(40000), sa(40000))
+        return self.repo.run("agent-reload.sh", "self", *args, env=self.env("orca", AGENT_CONTEXT_TRANSCRIPT=self.tp, AGENT_RELOAD_SID=SID), timeout=30)
 
     def test_text_clear_has_its_own_pid_file(self):
         self.run_self("--text", "/clear")
