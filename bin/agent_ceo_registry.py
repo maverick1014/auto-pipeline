@@ -95,10 +95,26 @@ def lstart(pid):
         return ""
 
 
-def session_pid():
-    v = os.environ.get("CLAUDE_PID", "").strip()
-    if v:
-        return int(v) if v.isdigit() and int(v) > 0 else None
+def seam_ok():
+    """True only for a test: AGENT_TESTING=1 and the registry file lies under the system temp folder (real paths)."""
+    if os.environ.get("AGENT_TESTING") != "1":
+        return False
+    try:
+        import tempfile
+        t = os.path.realpath(tempfile.gettempdir()).rstrip("/")
+        r = os.path.realpath(registry_path())
+        return r.startswith(t + "/")
+    except Exception:
+        return False
+
+
+def claude_pid():
+    """The caller's real claude pid from the parent walk (the nearest ancestor named claude), else None. Never the
+    CLAUDE_PID env: an agent can set it. AGENT_FAKE_CLAUDE_PID is the test seam, honoured only under AGENT_TESTING=1
+    with a registry under the system temp folder (the gate of fake_clock_ok); the guard blocks a command that sets it."""
+    fake = os.environ.get("AGENT_FAKE_CLAUDE_PID", "").strip()
+    if fake and seam_ok():
+        return int(fake) if fake.isdigit() and int(fake) > 0 else None
     p = os.getppid()
     for _ in range(10):
         if p <= 1:
@@ -116,6 +132,19 @@ def session_pid():
             break
         p = int(parts[0])
     return None
+
+
+def caller_ceo(sid=None):
+    """The live registry dict when THIS process is the registered CEO: its real claude pid equals the registered pid
+    (live_ceo already checks the start time) and, when sid is given, the session id matches too. A second process that
+    resumed the same session id is not the CEO. Else None (fail closed: no claude pid found = not the CEO)."""
+    data = live_ceo()
+    if not data:
+        return None
+    if sid is not None and (not sid or data.get("session") != sid):
+        return None
+    pid = claude_pid()
+    return data if pid is not None and pid == data.get("pid") else None
 
 
 def read_registry():
@@ -473,10 +502,10 @@ def hook():
     pid_id = pid_id if isinstance(pid_id, str) and SAFE.fullmatch(pid_id) else ""
     status, val = locate(command + "-ceo", sid, pid_id)
     if status == "ok":
-        return act(command, sid, cwd, val, session_pid())
+        return act(command, sid, cwd, val, claude_pid())
     if status in ("bad", "soft") or not pid_id:
         return refuse(command, val)
-    pid = session_pid()          # the parent walk breaks once the waiter is detached: take it now
+    pid = claude_pid()          # the parent walk breaks once the waiter is detached: take it now
     if command == "assign" and not pid:
         return assign(sid, cwd, "", None)
     payload = {"sid": sid, "cwd": cwd, "command": command, "prompt_id": pid_id, "pid": pid}
@@ -547,7 +576,7 @@ def pretool():
             handled = False
         if command == "unassign" and not os.path.exists(registry_path()):
             return 0
-        if not reusable(command, uuid, session_pid() if command == "assign" else None):
+        if not reusable(command, uuid, claude_pid() if command == "assign" else None):
             log_once("%s-ceo: claim: refused: this typed record (%s) was already used" % (command, uuid[:8]))
             return 0
         if command == "unassign":
@@ -555,11 +584,11 @@ def pretool():
                 return 0
         else:
             old = read_registry() or {}
-            pid = session_pid()
+            pid = claude_pid()
             if handled or (uuid and old.get("typed") == uuid and old.get("pid") == pid):
                 return 0
         log("%s-ceo: claim: the prompt hook did not act; claiming from the typed record %s" % (command, uuid[:8]))
-        act(command, sid, cwd, uuid, session_pid() if command == "assign" else None, out=False)
+        act(command, sid, cwd, uuid, claude_pid() if command == "assign" else None, out=False)
     except Exception as exc:
         log("claim: failed: %s" % exc)
     return 0

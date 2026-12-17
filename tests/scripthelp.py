@@ -813,6 +813,12 @@ class ScriptRepo:
         # temp tree, never another session's monitors or test runs
         env["AGENT_RELIEF_ONLY_UNDER"] = self.base
         env.update(extra or {})
+        # ceo-parallel-resume: the scripts never trust the CLAUDE_PID env as the caller's claude pid (the real one comes
+        # from the parent walk); in a test CLAUDE_PID stands for it, through the seam AGENT_FAKE_CLAUDE_PID
+        if "AGENT_FAKE_CLAUDE_PID" not in (extra or {}):
+            env.pop("AGENT_FAKE_CLAUDE_PID", None)
+            if env.get("CLAUDE_PID"):
+                env["AGENT_FAKE_CLAUDE_PID"] = env["CLAUDE_PID"]
         return env
 
     def run(self, script, *args, **kwargs):

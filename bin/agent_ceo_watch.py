@@ -374,7 +374,7 @@ def main(argv):
         print("ceo-watch: no live CEO registered, not watching")
         return 0
     mine = ident(first)
-    caller = reg.session_pid()                   # the caller's claude pid; None = not found, then the registry decides
+    caller = reg.claude_pid()                   # the caller's claude pid; None = not found, then the registry decides
     if caller is not None and str(caller) != str(first.get("pid")):
         print("ceo-watch: this chat is not the registered CEO; the watch does not start")
         return 0
