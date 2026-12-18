@@ -867,6 +867,12 @@ class AskLanguage(HookCase):
         self.assertIn("write the question in Chinese", r.stderr)
         self.assertEqual(self.decide(), [HEAD["zh"], NONE["zh"]])
 
+    def test_the_escape_env_without_the_test_seam_does_not_open_the_rule(self):
+        self.env = {"AGENT_FAKE_NOW": NOW, "AGENT_ASK_LANG_OFF": "1", "AGENT_TESTING": ""}
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("write the question in Chinese", r.stderr)
+
     def test_zh_and_an_english_rec_is_refused(self):
         r = self.af("ask", "合并 PR 12 到 main?", "--rec", "ok", ok=False)
         self.assertEqual(r.returncode, 1)

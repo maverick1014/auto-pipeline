@@ -243,10 +243,23 @@ CJK = re.compile(u"[\u3400-\u9fff\uf900-\ufaff]")
 LANG_NAME = {"zh": "Chinese"}
 
 
+def lang_off():
+    """The old English-fixture tests only: AGENT_ASK_LANG_OFF=1 counts under the test seam (AGENT_TESTING=1 and a registry
+    under the system temp folder, seam_ok of the registry module); the guard blocks an agent command that sets AGENT_TESTING."""
+    if not os.environ.get("AGENT_ASK_LANG_OFF"):
+        return False
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import agent_ceo_registry as reg
+        return reg.seam_ok()
+    except Exception:
+        return False
+
+
 def in_language(lang, question, rec):
     """The question and the recommendation are filed in the Language setting (owner 2026-12-18): zh needs a CJK character in
     each; code, paths and identifiers stay English. en (and any other setting) is never checked."""
-    if lang == "zh" and not os.environ.get("AGENT_ASK_LANG_OFF"):     # AGENT_ASK_LANG_OFF: the old English-fixture tests only
+    if lang == "zh" and not lang_off():
         for what, text in (("question", question), ("--rec", rec)):
             if not CJK.search(text or ""):
                 raise Refuse("ask: the %s has no Chinese: write the question in %s (中文); code, paths and identifiers stay English"
