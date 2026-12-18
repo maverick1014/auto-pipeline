@@ -41,8 +41,10 @@ def sa(total, ts=STATE_TS):
     return assistant(total, ts=ts, tools=[("Bash", {"command": "/p/bin/agent-file.sh state add \"progress\""})])
 
 
-QUIET_YES = "#!/usr/bin/env bash\nexit 0\n"
-QUIET_NO = "#!/usr/bin/env bash\necho 'typed 10:00'\nexit 1\n"
+NO_GOAL = '[ "${1:-}" = goal-open ] && { echo none; exit 1; }\n'   # the stub reads no transcript: no open /goal
+QUIET_YES = "#!/usr/bin/env bash\n" + NO_GOAL + "exit 0\n"
+GOAL_OPEN = "#!/usr/bin/env bash\n[ \"${1:-}\" = goal-open ] && echo open\nexit 0\n"   # an open /goal, no human typed
+QUIET_NO = "#!/usr/bin/env bash\n" + NO_GOAL + "echo 'typed 10:00'\nexit 1\n"
 
 
 class ContextCase(ScriptCase):
@@ -351,6 +353,21 @@ class TestRound3(ContextCase):
         time.sleep(6)
         self.assertEqual(self.sends(), [])
         self.assertIn("not sent: a new human prompt", self.log())
+
+    def test_an_open_goal_holds_the_clear(self):
+        self.repo.write_bin_script("agent-owner-order.sh", GOAL_OPEN)
+        self.queued_clear()
+        time.sleep(7)
+        self.assertEqual(self.sends(), [])
+        self.assertIn("held: this chat has an open /goal", self.log())
+
+    def test_an_open_goal_does_not_hold_a_compact(self):
+        self.repo.write_bin_script("agent-owner-order.sh", GOAL_OPEN)
+        self.transcript(assistant(200000), sa(200000))
+        self.stop("orca")
+        sent = self.wait_sends(1)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("/compact", sent[0])
 
     def test_a_finished_background_task_does_not_stop_the_clear(self):
         self.queued_clear()

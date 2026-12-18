@@ -40,7 +40,7 @@ Scripts, not agents (cost no tokens):
   bin/agent-promote.sh   the working branch to production, only on the owner's verified words (--owner-quote), `--task` for a direct merge (in the plugin repo it bumps the patch version when the branch is not above the release branch), `--sync` for production into the working branch
   bin/agent-runtime.sh   which runtime this agent is in (orca, plain, cloud) and the browser; the one place that knows
   bin/agent-resources.sh  RAM and CPU readers, sourced by other scripts; bin/agent-roots.sh: the two roots every script needs (project and plugin), sourced
-  bin/agent-autoclear.sh  the waiter behind the auto /clear: save prompt, /clear, /goal, only after the human has been quiet (S8)
+  bin/agent-autoclear.sh  the waiter behind the auto /clear: save prompt, /clear, continue prompt, never in a chat with an open /goal, only after the human has been quiet (S8)
   bin/agent-release.sh   builds, checks and pushes the `release` branch, one commit per version; `--bump` only for a minor or major version (a patch bump is promote's)
   bin/agent-statusline.sh  the Claude Code status line: one line per running task
   bin/store-play-release.sh  the release-playstore script: an AAB to a Play track through Chrome and `orca computer`; reads the store_* repo facts; --dry-run, PLAY_PUBLISH=0, PLAY_RESUME=1

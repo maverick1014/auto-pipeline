@@ -209,6 +209,10 @@ ctx_hold() {
   why=$(python3 "$SELF_DIR/agent_context.py" hold "$GITDIR" "${AGENT_CONTEXT_STATE_DIR:-$PWD}" "$sid" "${AGENT_CONTEXT_ME:-}" "${AGENT_CONTEXT_ROOT:-$PWD}" "${AGENT_CONTEXT_TRANSCRIPT:-}" "${AGENT_CONTEXT_QUEUED:-}" "$TEXT" 2>/dev/null </dev/null) || why="the hold check failed"
   [ -n "$why" ] || why="the hold check failed"
   [ "$why" = ok ] || { printf '%s' "$why"; return 0; }
+  if [ "$TEXT" = /clear ]; then   # an open /goal (or one that cannot be read) blocks every /clear (owner 2026-12-18)
+    "$SELF_DIR/agent-owner-order.sh" goal-open --session "$sid" --repo "${AGENT_CONTEXT_ROOT:-$PWD}" >/dev/null 2>&1 </dev/null; rc=$?
+    [ "$rc" = 1 ] || { printf 'this chat has an open /goal'; return 0; }
+  fi
   qm=$(python3 "$SELF_DIR/agent_conf.py" get clear_quiet_min 2>/dev/null </dev/null) || qm=""
   qm=$(printf '%s' "${qm%% (from *}" | tr -d '[:space:]')
   case "$qm" in ''|*[!0-9]*) qm=30;; esac
