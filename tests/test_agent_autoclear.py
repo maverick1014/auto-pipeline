@@ -700,6 +700,7 @@ class TestC9UnknownIsNotQuiet(TestHumanQuiet):
 @only_own
 class TestC9TheWaiter(TestWaiterWaitsForTheHuman):
     def test_a_human_session_waits_on_unknown(self):
+        os.remove(os.path.join(self.goal_t.dir, "s1.jsonl"))   # the default goal-free transcript of setUp
         proc = self.start()                                               # no --spawned, no transcript
         line = "AUTO CLEAR waiting: the transcript of this session cannot be read"
         self.assertTrue(wait_until(lambda: any(l.startswith(line) for l in self.state_lines()), 15),
