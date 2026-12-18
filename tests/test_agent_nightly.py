@@ -614,7 +614,7 @@ class TestG8NightlyScratchPerRun(unittest.TestCase):
 
 
 class TestScratchOutsideGit(TestNightly):
-    """nightly-scratch: jest ignores every path with "/.git/" (v4-plus: "No tests found"): the scratch trees live in
+    """nightly-scratch: jest ignores every path with "/.git/" (shop-app: "No tests found"): the scratch trees live in
     the temp folder, never under the git common dir."""
 
     def setUp(self):

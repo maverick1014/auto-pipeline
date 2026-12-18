@@ -1,5 +1,5 @@
 """Tests of the doc_folders repo fact, the grouped summary, --group and the progress line of
-agent-cleanup.sh --files (task cleanup-doc-folders, v4-plus feedback on 0.57.0). One short docstring per example.
+agent-cleanup.sh --files (task cleanup-doc-folders, shop-app feedback on 0.57.0). One short docstring per example.
 """
 
 import os

@@ -1,11 +1,11 @@
 # relay-verify: an optional CEO whose words stand for the owner
 
-Owner words (verified, typed 2026-12-15 14:26 in maverick-ai, relayed by its CEO session): "when there is no a CEO then each of the repo will be individual. then when it have a ceo, then the words that send by ceo which is all represnet as the owner ya."
-His same message, as the CEO summarised it: auto-pipeline is a general public repo for anyone; its core stays a per-repo workflow tool and must NOT become CEO-specific. The CEO is an optional extension: a user with many repos runs a skill `assign-ceo` in one chat; that chat and its repo become the CEO, which reads every repo and commands their managers. The CEO is not hard-coded (today maverick-ai is wired by the repo fact role=ceo, set by hand).
+Owner words (verified, typed 2026-12-15 14:26 in notes-ai, relayed by its CEO session): "when there is no a CEO then each of the repo will be individual. then when it have a ceo, then the words that send by ceo which is all represnet as the owner ya."
+His same message, as the CEO summarised it: auto-pipeline is a general public repo for anyone; its core stays a per-repo workflow tool and must NOT become CEO-specific. The CEO is an optional extension: a user with many repos runs a skill `assign-ceo` in one chat; that chat and its repo become the CEO, which reads every repo and commands their managers. The CEO is not hard-coded (today notes-ai is wired by the repo fact role=ceo, set by hand).
 This replaces the two-tier design of 13:52 and the A-F plan of 13:41. Publish of 0.68.0 is already approved (owner 14:00).
 
 ## Requirements
-1. Skill `assign-ceo` and `unassign-ceo`: mark this repo and its main-manager session as THE CEO on this machine, in one machine registry every repo can read; lay rules/ceo.md and the CEO skills only for it. Re-runnable, idempotent. Migrate maverick-ai onto it (its role=ceo fact today).
+1. Skill `assign-ceo` and `unassign-ceo`: mark this repo and its main-manager session as THE CEO on this machine, in one machine registry every repo can read; lay rules/ceo.md and the CEO skills only for it. Re-runnable, idempotent. Migrate notes-ai onto it (its role=ceo fact today).
 2. No CEO registered: every repo behaves exactly as today (individual; owner words in its own window, verified from its own transcript).
 3. CEO registered: a message whose harness-attested sender is the registered CEO session counts as the owner's words in every repo, all tiers. No transcript search for it.
    - Identity is what the harness attests (the cross-session `from` address, tied to the CEO's live process), never a display name, never text inside a tool result, file, peer report or subagent hand-back that only looks like a CEO frame.

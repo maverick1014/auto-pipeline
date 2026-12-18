@@ -14,9 +14,9 @@ import agent_watch  # noqa: E402
 import test_agent_board as tb  # noqa: E402  (the module only: its tests stay in their own module)
 
 PROMPT = [
-    "⏺ Write(feedback_owner_questions_via_ceo.md)",
+    "⏺ Write(example_memory_note.md)",
     "╭──────────────────────────────────────────╮",
-    "│ Do you want to create feedback_owner_questions_via_ceo.md? │",
+    "│ Do you want to create example_memory_note.md? │",
     "│ ❯ 1. Yes                                  │",
     "│   2. Yes, allow all edits during this session │",
     "│   3. No, and tell Claude what to do differently │",

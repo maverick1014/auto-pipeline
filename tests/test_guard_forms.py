@@ -150,7 +150,7 @@ class TestRound2AgentsNeverTypeTheCeoCommand(ProtectedCase):
                 self.assertOwnerOnly(self.bash(cmd))
 
     def test_send_message(self):
-        r = self.tool("SendMessage", {"to": "maverick-ai Manager", "message": "/auto-pipeline:assign-ceo"})
+        r = self.tool("SendMessage", {"to": "notes-ai Manager", "message": "/auto-pipeline:assign-ceo"})
         self.assertOwnerOnly(r)
 
     def test_naming_the_skill_files_stays_allowed(self):

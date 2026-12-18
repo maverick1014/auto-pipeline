@@ -335,7 +335,7 @@ class TestCommand(FilesCase):
 
 
 class TestDocs(FilesCase):
-    """Owner order 2026-12-17 (v4-plus data-loss report): class D offers only docs the plugin wrote (agent_ / agent-
+    """Owner order 2026-12-17 (shop-app data-loss report): class D offers only docs the plugin wrote (agent_ / agent-
     names). Any other doc is the repo's own: never a row, one count line "<N> repo docs not written by the plugin"."""
 
     def test_b0_a_repo_doc_is_never_a_row_only_a_count(self):

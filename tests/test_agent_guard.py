@@ -471,7 +471,7 @@ class TestTaskManager(GuardCase):
                 self.assertTrue(rows[self.index(rows, "board-waiting")]["Status"].endswith(" · 1 代理"), rows)
 
     def test_4_a_worker_for_another_task_is_recorded_under_that_task(self):
-        # rule 4 changed 2026-11-23 after the dry-run: 150 of 519 real v4-plus task manager launches name another
+        # rule 4 changed 2026-11-23 after the dry-run: 150 of 519 real shop-app task manager launches name another
         # task (batch worktrees, short names, -2 folders); a task manager is never blocked. A name that is not an
         # open todo task (review 3: "Code Reviewer", "Backend Worker 1") is a role label: its own task
         self.put_todo("board-waiting", "state-trim", "utc-server-dates", "coa-v3")
@@ -523,7 +523,7 @@ class TestTaskManager(GuardCase):
         r = self.pre_bash('orca terminal create --title "e2e test pane" --json', role="task-manager", cwd=self.wt)
         self.assertAllowed(r)
         self.assertEqual(self.fields(self.launches(self.wt)[-1])["task"], "board-waiting")
-        r = self.pre_bash('orca terminal create --title "[v4-plus] Backend shell" --json', role="task-manager",
+        r = self.pre_bash('orca terminal create --title "[shop-app] Backend shell" --json', role="task-manager",
                           cwd=self.wt)
         self.assertAllowed(r)
         f = self.fields(self.launches(self.wt)[-1])

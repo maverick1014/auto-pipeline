@@ -62,9 +62,9 @@ class TestDiffs(tn.NetCase):
         self.commit({"agent_repo.conf": base + extra})
         return self.only()
 
-    def test_conf_80ad8225_diff_is_docs_only(self):          # v4-pospro: a full run command and nightly off
+    def test_conf_80ad8225_diff_is_docs_only(self):          # pos-app-next: a full run command and nightly off
         self.assertTrue(self.conf_with(
-            "# Full run (CEO order 2026-12-16; owner 12-15: nightly off everywhere except v4-plus, full runs on demand allowed)\n"
+            "# Full run (CEO order 2026-12-16; owner 12-15: nightly off everywhere except shop-app, full runs on demand allowed)\n"
             "full_cmd = cd app && FULL_SUITE=1 flutter test -j 4\nnightly_auto = off\n"))
 
     def test_conf_skip_key_is_not_docs_only(self):
@@ -180,11 +180,11 @@ class TestPromoteDocsOnly(tp.PromoteCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Merge feat-d (W8)", self.git("log", "-1", "--format=%s", "origin/main"))
 
-    POSPRO = ("# Full run (CEO order 2026-12-16; owner 12-15: nightly off everywhere except v4-plus, full runs on demand allowed)\n"
+    POSAPPCONF = ("# Full run (CEO order 2026-12-16; owner 12-15: nightly off everywhere except shop-app, full runs on demand allowed)\n"
               "full_cmd = cd app && FULL_SUITE=1 flutter test -j 4\nnightly_auto = off\n")
 
     def test_task_of_the_80ad8225_conf_diff_merges_with_no_test_block(self):
-        b = self.branch({"agent_repo.conf": "version=1\n" + self.POSPRO})
+        b = self.branch({"agent_repo.conf": "version=1\n" + self.POSAPPCONF})
         self.ready("feat-d", b)
         wt = os.path.join(self.repo.base, "gate-wt")
         self.git("worktree", "add", "-q", "--detach", wt, "origin/" + b)
@@ -195,7 +195,7 @@ class TestPromoteDocsOnly(tp.PromoteCase):
 
     def test_publish_of_the_80ad8225_conf_diff_needs_no_nightly(self):
         self.git("push", "-q", "origin", self.wb + ":main")          # production already has the code: only the conf differs
-        self.commit_wb({"agent_repo.conf": "version=1\n" + self.POSPRO}, "full run command")     # no finished nightly
+        self.commit_wb({"agent_repo.conf": "version=1\n" + self.POSAPPCONF}, "full run command")     # no finished nightly
         r = self.promote()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("docs-only change (no full run needed)", r.stdout)

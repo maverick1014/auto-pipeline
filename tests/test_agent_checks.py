@@ -3038,7 +3038,7 @@ class TestFieldPrefixes(unittest.TestCase):
 
 
 class TestQuoteLineBreaks(unittest.TestCase):
-    """requirements/v4plus-issues.md row 11 (a): a line break in --owner-quote becomes one space."""
+    """requirements/shop-issues.md row 11 (a): a line break in --owner-quote becomes one space."""
 
     def av(self, quote, means="publish x", question=None):
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))

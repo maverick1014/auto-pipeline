@@ -1,8 +1,8 @@
 # store-release-skill: general Play Store and App Store upload skills in the plugin
 
-Owner words (2026-12-03, this repo's main manager session): "for the auto upload to playstore and appstore skill can you keep in the repo also ? so next that everyone will know how to use it". The question was "上架 Play Store / App Store 的 skill 放到哪里？A：放进 auto-pipeline 插件，改写成通用版，所有 repo 都能用。B：只确保它们提交在 v4-pospro 自己的 repo 里。" He answered: "1a will do".
+Owner words (2026-12-03, this repo's main manager session): "for the auto upload to playstore and appstore skill can you keep in the repo also ? so next that everyone will know how to use it". The question was "上架 Play Store / App Store 的 skill 放到哪里？A：放进 auto-pipeline 插件，改写成通用版，所有 repo 都能用。B：只确保它们提交在 pos-app-next 自己的 repo 里。" He answered: "1a will do".
 
-Source: the v4-pospro manager's handoff of its two working skills (pos-release-play, pos-release-ios), their scripts and its runbook, from v4-pospro acfed1e5. Their newer lessons are in PART1-newer-truth.md, which wins where the files differ. The handoff copy is in the main manager's scratchpad; this repo never reads v4-pospro.
+Source: the pos-app-next manager's handoff of its two working skills (pos-release-play, pos-release-ios), their scripts and its runbook, from pos-app-next acfed1e5. Their newer lessons are in PART1-newer-truth.md, which wins where the files differ. The handoff copy is in the main manager's scratchpad; this repo never reads pos-app-next.
 
 ## What ships
 
@@ -40,7 +40,7 @@ This repo is PUBLIC on GitHub. The shipped text and scripts hold no app or compa
 
 ## Examples (EXAMPLES TEST)
 
-1. Every shipped store file holds no email address, no 10-or-more-digit id, and none of the words niagawan, pospro or "Sdn Bhd" (case-insensitive). The test scans skills/store-*/ and bin/store-*.
+1. Every shipped store file holds no email address, no 10-or-more-digit id, and none of the words niagawan, pos-app or "Sdn Bhd" (case-insensitive). The test scans skills/store-*/ and bin/store-*.
 2. store-play-release.sh with a fact missing (store_android_package unset) exits 1 with one line naming store_android_package. Nothing is opened.
 3. store-play-release.sh with PLAY_PUBLISH=0 and a stub browser opener builds the Play URLs from the facts (dev id, app id, authuser account, track internal -> tracks/internal-testing). Shown by a dry-run flag that prints the URL and opens nothing.
 4. store-ios-upload.sh with IOS_DELIVER=0 and no IPA path finds build/ios/ipa/*.ipa under store_app_dir. With no IPA it exits 1 with one line.
@@ -48,6 +48,6 @@ This repo is PUBLIC on GitHub. The shipped text and scripts hold no app or compa
 6. `bash -n` under /bin/bash (3.2) passes for both scripts. Neither uses declare -A, mapfile or ${x,,}.
 7. Each SKILL.md has frontmatter (name, description) and names the owner-word gates and the dry-run switches.
 
-## v4-pospro afterwards (their call)
+## pos-app-next afterwards (their call)
 
-After the release, tell the v4-pospro manager: the plugin's store-release-play and store-release-ios read store_* facts from agent_repo.conf. They may set those facts and retire their own copies, or keep theirs.
+After the release, tell the pos-app-next manager: the plugin's store-release-play and store-release-ios read store_* facts from agent_repo.conf. They may set those facts and retire their own copies, or keep theirs.

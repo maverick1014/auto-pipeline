@@ -20,7 +20,7 @@ Owner 2026-12-01: "3. ok" to "另开一个任务，修一个更早就有的批�
    prompt (a tail that is not there is refused, one line naming the cause).
 2. The claim key uses a canonical form of the question: the whole assistant line (normalised) that the question matched,
    not the text passed. Two texts that match the same assistant line give the same key. The pair test of row 6
-   (v4plus-issues) reads that canonical line.
+   (shop-issues) reads that canonical line.
 3. The OWNER SIGN check claims first, then writes its CHECK line; a refused claim writes nothing.
 4. Old claim records stay readable; nothing already stored is rewritten.
 

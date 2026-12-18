@@ -32,7 +32,7 @@ Real data (H1), pc2 2026-11-24, read only, counts only. `~/.claude/projects`: 21
 |---|---|---|
 | A1 | Look in the project folder of the repo in every config home. A missing folder is skipped. The folder name comes from the repo path as given and from its real path when that is different | repo `/Users/maverick/auto-pipeline` on the laptop → `~/Library/Application Support/orca/claude-profiles/<id>/home/projects/-Users-maverick-auto-pipeline/*.jsonl` and `~/.claude/projects/-Users-maverick-auto-pipeline/*.jsonl` |
 | A2 | Read only transcripts changed inside the window (an older file cannot hold a prompt inside it), newest first. A line that is not valid JSON is skipped, the rest of the file is read | a file last changed 3 days ago → not opened |
-| A3 | Repo path: `~` expanded, a trailing `/` cut | `~/v4-plus/` → `/Users/maverick/v4-plus` |
+| A3 | Repo path: `~` expanded, a trailing `/` cut | `~/shop-app/` → `/Users/maverick/shop-app` |
 | A4 | No project folder for the repo in any config home → `no transcript for <repo> on this machine (looked in: <homes>)` | |
 
 ## B. Which line is an owner prompt
@@ -41,7 +41,7 @@ Real data (H1), pc2 2026-11-24, read only, counts only. `~/.claude/projects`: 21
 |---|---|---|
 | B1 | Owner prompt only when all hold: `type` is `user`; `origin.kind` is `human`; `promptSource` is `typed` or `queued`; no `isMeta: true`; no `isCompactSummary: true`; no `isSidechain: true`; no `toolUseResult` key; no content item of `type: "tool_result"`; not agent-typed (B3) | a typed line and a queued line (owner typed while the session was busy) → owner prompts |
 | B2 | Every other line is a kind with a name, used in the reasons (D5): `peer` (`origin.kind: "peer"`), `meta` (`isMeta`), `tool_result`, `compact summary`, `task notification` (`origin.kind: "task-notification"`), `system` (`promptSource` system, scheduled or sdk), `agent-typed` (B3), `pasted` (B4), `assistant` (`type: "assistant"`: the sender's own words), `other` | a quote found only in a peer message → `only in a peer line` |
-| B3 | Agent-typed: the first line of the prompt text holds a bracket group that names a model family, any case: `\[[^\]\n]*\b(opus\|sonnet\|haiku\|fable)\b[^\]\n]*\]` | `[Opus 5.5 xhigh] Brief from …`, `v4-plus Manager [Opus 5.5 xhigh] ANSWER …`, `[main manager, Opus 5.5 xhigh] …` → agent-typed. `use opus for this` → owner prompt (no brackets) |
+| B3 | Agent-typed: the first line of the prompt text holds a bracket group that names a model family, any case: `\[[^\]\n]*\b(opus\|sonnet\|haiku\|fable)\b[^\]\n]*\]` | `[Opus 5.5 xhigh] Brief from …`, `shop-app Manager [Opus 5.5 xhigh] ANSWER …`, `[main manager, Opus 5.5 xhigh] …` → agent-typed. `use opus for this` → owner prompt (no brackets) |
 | B4 | Pasted: a quote found only inside a `<pasted_content>` block of an owner prompt is not the owner's own words | the owner pastes a brief that holds the words → `only in a pasted line` |
 | B5 | A user line with no `origin` (an older Claude Code) is not an owner prompt (kind `other`): fails closed, the receiver asks the owner | |
 
@@ -62,7 +62,7 @@ Real data (H1), pc2 2026-11-24, read only, counts only. `~/.claude/projects`: 21
 | # | Rule | Example |
 |---|---|---|
 | D1 | `--machine` given and not this machine → `OWNER ORDER not verified: sender on another machine (<m>, this is <here>)`, exit 1, nothing read | header says `machine <laptop name>`, receiver on pc2 → refused |
-| D2 | Exactly one owner-prompt match inside the window → line 1 `OWNER ORDER verified <file> <minute>`, line 2 `match: "<snippet>"` (F2), exit 0. `$HOME` in the file path shows as `~` | `OWNER ORDER verified ~/.claude/projects/-Users-maverick-v4-plus/1f3c….jsonl 2026-11-24 11:42` |
+| D2 | Exactly one owner-prompt match inside the window → line 1 `OWNER ORDER verified <file> <minute>`, line 2 `match: "<snippet>"` (F2), exit 0. `$HOME` in the file path shows as `~` | `OWNER ORDER verified ~/.claude/projects/-Users-maverick-shop-app/1f3c….jsonl 2026-11-24 11:42` |
 | D3 | `--time` given: only matches at that minute count. `HH:MM` = that clock time on any day inside the window, a full date-time = that minute. Matches exist but none at that time → `not verified: no owner prompt at <time> (found at <minutes>)` | `--time 11:42`, only a match at 11:40 → `not verified: no owner prompt at 11:42 (found at 2026-11-24 11:40)` |
 | D4 | Several minutes left → `OWNER ORDER not verified: several owner prompts hold the quote, pass --time`, then one line per match, newest first: `  <file> <minute> "<snippet>"`; exit 1 | owner typed the same words at 11:40 and 11:42, no `--time` |
 | D5 | No owner-prompt match inside the window → the first reason that fits: (1) only owner prompts older than the window → `older than <h>h (newest <minute>)`; (2) found only in other kinds → `only in a <kind>[, <kind>] line (<file> <minute>)`, the newest hit shown; (3) nothing → `not found (paraphrased, or typed on another machine?)` | sender changed one word → `not found …` |

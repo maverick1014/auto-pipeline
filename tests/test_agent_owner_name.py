@@ -97,8 +97,8 @@ class TestTodoAddOwner(OwnerCase):
                         self.todo_line("x"))
 
     def test_n2_a_peer_by_stays(self):
-        self.af("todo", "add", "x", "big", "the thing", "60", "v4-pospro", now=NOW)
-        self.assertTrue(self.todo_line("x").endswith(" | by v4-pospro | owner t"), self.todo_line("x"))
+        self.af("todo", "add", "x", "big", "the thing", "60", "pos-app-next", now=NOW)
+        self.assertTrue(self.todo_line("x").endswith(" | by pos-app-next | owner t"), self.todo_line("x"))
 
 
 class TestTodoDoneBy(OwnerCase):
