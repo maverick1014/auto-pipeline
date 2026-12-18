@@ -210,6 +210,28 @@ if [ "${1:-}" = "--take-over" ] || [ "${1:-}" = "--release" ] || [ "${1:-}" = "-
     if [ "$role" = spawned ]; then
       echo "REFUSED: $AGENT_ROLE is a spawned agent, never the main manager. Only a human-direct session takes over."; exit 1
     fi
+    # A LIVE holder's seat moves only for (c) the lock's own session id = this session's, or (a) the owner's
+    # verified words (--owner-quote Q --means M [--question X]); a dead pid (b) and the holder itself pass.
+    # Nothing tells a human `!` run from an agent run, so the human types the quote too (W10).
+    if [ -f "$LOCK" ] && [ -n "$lpid" ] && [ "$lpid" != "$ME" ] && pid_alive "$lpid"; then
+      shift; oq=""; om=""; ox=""
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --owner-quote) oq=${2:-}; shift;; --means) om=${2:-}; shift;; --question) ox=${2:-}; shift;;
+        esac
+        shift
+      done
+      sid_here="${CLAUDE_CODE_SESSION_ID:-}"; sid_here=${sid_here//[[:space:]]/_}
+      if [ -n "$sid_here" ] && [ "$sid_here" = "$lsid" ]; then :   # (c) a duplicate copy of the holder's own session
+      elif [ -n "$oq" ] && [ -n "$om" ]; then
+        vargs=(verify --repo "$PROJECT_ROOT" --quote "$oq"); [ -z "$ox" ] || vargs+=(--question "$ox")
+        if ! "$PLUGIN_ROOT/bin/agent-owner-order.sh" "${vargs[@]}" >/dev/null 2>&1; then
+          echo "REFUSED: the owner's words were not verified (agent-owner-order.sh verify). The seat of live pid $lpid stays."; exit 1
+        fi
+      else
+        echo "REFUSED: pid $lpid is alive and holds the seat. --take-over runs only when (a) the owner asks (--owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"], he types his words first), (b) the lock names a dead pid, or (c) the lock names this same session. The human may type it himself: ! $PLUGIN_ROOT/bin/agent-start.sh --take-over --owner-quote \"<his words>\" --means \"take over the seat\""; exit 1
+      fi
+    fi
     if [ -f "$LOCK" ] && [ "$lpid" = "$ME" ]; then
       # The seat stays. An old lock line (no sid, no terminal, or a stale sid) takes this
       # session's own, so the city can match the lock to its session; what this session

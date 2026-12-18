@@ -2139,10 +2139,70 @@ class TestSecondSession(SeatCase):
 
 
 class TestTakeOver(SeatCase):
+    def setUp(self):
+        super().setUp()
+        self.verifier(True)
+
+    def verifier(self, ok):
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho x\nexit %d\n" % (0 if ok else 1))
+
+    def quoted(self, *extra):
+        return ("--owner-quote", "yes take the seat now please", "--means", "take over the seat") + extra
+
+    def test_live_holder_other_session_no_quote_is_refused(self):
+        old = self.live()
+        text = "%d 2026-09-30 10:00 sid-old -\n" % old
+        self.set_lock(text)
+        result = self.start("--take-over", pid=5151, sid="sid-new")
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(len(result.stdout.strip().splitlines()), 1)
+        for word in ("(a)", "(b)", "(c)", "himself"):
+            self.assertIn(word, result.stdout)
+        with open(self.lock_path) as fh:
+            self.assertEqual(fh.read(), text)
+
+    def test_live_holder_same_session_id_is_allowed(self):
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-dup -\n" % old)
+        self.assertOk(self.start("--take-over", pid=5151, sid="sid-dup"))
+        self.assertEqual(self.lock_words()[0], "5151")
+
+    def test_no_session_id_never_matches_a_lock_without_one(self):
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 - -\n" % old)
+        self.assertEqual(self.start("--take-over", pid=5151).returncode, 1)
+
+    def test_live_holder_verified_owner_quote_is_allowed(self):
+        self.verifier(True)
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new"))
+        self.assertEqual(self.lock_words()[0], "5151")
+
+    def test_live_holder_unverified_quote_is_refused(self):
+        self.verifier(False)
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        self.assertEqual(self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new").returncode, 1)
+        self.assertEqual(self.lock_words()[0], str(old))
+
+    def test_quote_without_means_is_refused(self):
+        self.verifier(True)
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        r = self.start("--take-over", "--owner-quote", "yes take the seat now please", pid=5151, sid="sid-new")
+        self.assertEqual(r.returncode, 1)
+
+    def test_dead_holder_is_allowed_without_a_quote(self):
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % NOBODY)
+        self.assertOk(self.start("--take-over", pid=5151, sid="sid-new"))
+        self.assertEqual(self.lock_words()[0], "5151")
+
     def test_moves_the_lock_here(self):
+        self.verifier(True)
         old = self.live()
         self.set_lock("%d 2026-09-30 10:00 sid-old term_old\n" % old)
-        result = self.start("--take-over", pid=5151, sid="sid-new",
+        result = self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new",
                             env={"ORCA_TERMINAL_HANDLE": "term_new"})
         out = self.assertOk(result)
         self.assertIn("ROLE: main manager", out)
@@ -2155,7 +2215,7 @@ class TestTakeOver(SeatCase):
         old = self.live()
         text = "%d 2026-09-30 10:00 sid-old -\n" % old
         self.set_lock(text)
-        result = self.start("--take-over", pid=5151, env={"AGENT_ROLE": "task-manager"})
+        result = self.start("--take-over", *self.quoted(), pid=5151, env={"AGENT_ROLE": "task-manager"})
         self.assertEqual(result.returncode, 1)
         with open(self.lock_path) as fh:
             self.assertEqual(fh.read(), text)
@@ -2173,13 +2233,13 @@ class TestTakeOver(SeatCase):
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
         self.assertOk(self.start(pid=5151))
         self.assertIn("human-direct", self.repo.read("agent_worktree.txt"))
-        self.assertOk(self.start("--take-over", pid=5151))
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151))
         self.assertNotIn("human-direct", self.repo.read("agent_worktree.txt"))
 
     def test_the_old_main_manager_is_told_once(self):
         old = self.live()
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
-        self.assertOk(self.start("--take-over", pid=5151))
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151))
         first = self.prompt(pid=old)
         self.assertIn("no longer the main manager", first)
         self.assertIn("pid 5151", first)
@@ -2190,7 +2250,7 @@ class TestTakeOver(SeatCase):
         old = self.live()
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
         self.assertOk(self.start(pid=5151))
-        result = self.start("--take-over", pid=5151)
+        result = self.start("--take-over", *self.quoted(), pid=5151)
         self.assertOk(result)
         self.assertNotIn("command not found", result.stderr)
         self.assertNotIn("command not found", result.stdout)
@@ -2208,7 +2268,7 @@ class TestTakeOver(SeatCase):
         kept = self.repo.path(".git", "agent-files-kept", "agent_worktree.txt")
         if os.path.exists(kept):
             os.remove(kept)
-        result = self.start("--take-over", pid=5151)
+        result = self.start("--take-over", *self.quoted(), pid=5151)
         self.assertOk(result)
         self.assertNotIn("command not found", result.stderr)
         self.assertTrue(os.path.exists(kept), "no kept copy of agent_worktree.txt")
@@ -2263,7 +2323,7 @@ class TestTakeOver(SeatCase):
     def test_the_old_main_manager_never_takes_the_lock_back_by_itself(self):
         old = self.live()
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
-        self.assertOk(self.start("--take-over", pid=5151))
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151))
         for source in ("compact", "clear"):
             with self.subTest(source=source):
                 out = self.assertOk(self.start(pid=old, source=source, sid="sid-old-" + source))
