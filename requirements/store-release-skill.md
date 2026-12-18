@@ -40,7 +40,7 @@ This repo is PUBLIC on GitHub. The shipped text and scripts hold no app or compa
 
 ## Examples (EXAMPLES TEST)
 
-1. Every shipped store file holds no email address, no 10-or-more-digit id, and none of the words acme, pos-app or "Sdn Bhd" (case-insensitive). The test scans skills/store-*/ and bin/store-*.
+1. Every shipped store file holds no email address, no 10-or-more-digit id, and none of the private company name, the word pos-app or "Sdn Bhd" (case-insensitive). The test scans skills/store-*/ and bin/store-*.
 2. store-play-release.sh with a fact missing (store_android_package unset) exits 1 with one line naming store_android_package. Nothing is opened.
 3. store-play-release.sh with PLAY_PUBLISH=0 and a stub browser opener builds the Play URLs from the facts (dev id, app id, authuser account, track internal -> tracks/internal-testing). Shown by a dry-run flag that prints the URL and opens nothing.
 4. store-ios-upload.sh with IOS_DELIVER=0 and no IPA path finds build/ios/ipa/*.ipa under store_app_dir. With no IPA it exits 1 with one line.

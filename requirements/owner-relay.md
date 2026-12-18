@@ -77,7 +77,7 @@ Real data (H1), pc2 2026-11-24, read only, counts only. `~/.claude/projects`: 21
 |---|---|---|
 | E1 | Repo default: the git toplevel of `$CLAUDE_PROJECT_DIR`, else of `$PWD`: the folder the session runs in | main manager in `/Users/dev/auto-pipeline` |
 | E2 | Same search as verify (A, B, C) in its own repo's transcripts; several matches → the newest; its minute goes on the header. The sender never types the time by hand | |
-| E3 | Prints three lines: `OWNER ORDER [<model> <effort>] repo <folder> · machine <machine> · typed <minute>`, then `"<quote>"`, then `check: agent-owner-order.sh verify --repo <r> --machine <m> --time <minute> --quote <q>` (values shell-quoted), exit 0 | `OWNER ORDER [opus xhigh] repo /Users/dev/auto-pipeline · machine Bryants-Mac-Mini-2 · typed 2026-11-24 11:42` |
+| E3 | Prints three lines: `OWNER ORDER [<model> <effort>] repo <folder> · machine <machine> · typed <minute>`, then `"<quote>"`, then `check: agent-owner-order.sh verify --repo <r> --machine <m> --time <minute> --quote <q>` (values shell-quoted), exit 0 | `OWNER ORDER [opus xhigh] repo /Users/dev/auto-pipeline · machine Sams-Mac-Mini-2 · typed 2026-11-24 11:42` |
 | E4 | Model and effort: the YOU line logic (`agent_conf.py you main_manager <agent.conf> <session pid>`). Unknown → `[unknown unknown]`; the receiver's decider floor check then fails and it asks the owner | |
 | E5 | No owner-prompt match → `OWNER ORDER not found: <why>` (same reasons as C3, A4, D5), exit 1, no header: send a normal message instead | |
 | E6 | Then the sender's own brief follows (dispatch skill cross-repo block) | |

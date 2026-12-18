@@ -648,7 +648,7 @@ class TestOwnerTodo(BoardCase):
 
 class TestOwnerTodoDone(BoardCase):
     """owner-todo list / done: closes one OWNER TODO line in place (owner-todo-done)."""
-    LINES = ["ROLE: x", "OWNER TODO: call Bryant about the cert",
+    LINES = ["ROLE: x", "OWNER TODO: call Sam about the cert",
              "2026-11-01 09:00 OWNER TODO: renew the domain | 2026-11-01 09:00",
              'he said "OWNER TODO: quoted" and left', "OWNER TODO: sign the form", "last line"]
 
@@ -661,7 +661,7 @@ class TestOwnerTodoDone(BoardCase):
 
     def test_list_numbers_the_open_lines_and_skips_quoted(self):
         out = self.af("owner-todo", "list").stdout.splitlines()
-        self.assertEqual(out, ["1. call Bryant about the cert", "2. renew the domain | 2026-11-01 09:00 [2026-11-01 09:00]",
+        self.assertEqual(out, ["1. call Sam about the cert", "2. renew the domain | 2026-11-01 09:00 [2026-11-01 09:00]",
                                "3. sign the form"])
 
     def test_list_none(self):
@@ -686,8 +686,8 @@ class TestOwnerTodoDone(BoardCase):
         self.assertNotIn("result:", self.state_text())
 
     def test_done_by_text_one_match(self):
-        self.af("owner-todo", "done", "BRYANT")
-        self.assertIn("OWNER TODO DONE %s: call Bryant" % NOW, self.state_text())
+        self.af("owner-todo", "done", "SAM")
+        self.assertIn("OWNER TODO DONE %s: call Sam" % NOW, self.state_text())
 
     def test_refusals_change_nothing(self):
         for args in (("owner-todo", "done", "o"),            # matches 3 open lines ("OWNER TODO"-free text: "o")
@@ -698,7 +698,7 @@ class TestOwnerTodoDone(BoardCase):
             with self.subTest(args=args):
                 self.refused(*args)
         self.af("owner-todo", "done", "1")
-        self.refused("owner-todo", "done", "call Bryant")    # already closed is not open
+        self.refused("owner-todo", "done", "call Sam")    # already closed is not open
 
 
 # ---------------------------------------------------------------- order

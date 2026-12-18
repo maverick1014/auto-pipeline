@@ -5,7 +5,7 @@ belong to the task agent-files, which reads these two fields).
 
 CONTRACT
 
-N1  The name (fix order 1, main manager 2026-11-26: names like "Dana" and "King Lun" stay as written):
+N1  The name (fix order 1, main manager 2026-11-26: names like "Dana" and "Lee Kim" stay as written):
     agent_conf.user_name(repo) = git config user.name of the clone (the folder the command runs in),
     trimmed, case and spaces kept; a "|" or a line break in it becomes a space; empty -> the login name;
     still empty -> "user". agent_conf.same_person(a, b): true when the cleaned forms are equal (lower case,
@@ -63,8 +63,8 @@ class TestTheName(OwnerCase):
         return importlib.reload(agent_conf)
 
     def test_n1_the_name_as_written(self):
-        self.git_name("King Lun")
-        self.assertEqual(self.conf().user_name(self.repo.dir), "King Lun")
+        self.git_name("Lee Kim")
+        self.assertEqual(self.conf().user_name(self.repo.dir), "Lee Kim")
         self.git_name("  Mei  Ling ")
         self.assertEqual(self.conf().user_name(self.repo.dir), "Mei  Ling")
         self.git_name("a|b")
@@ -78,14 +78,14 @@ class TestTheName(OwnerCase):
     def test_n1_same_person(self):
         c = self.conf()
         self.assertTrue(c.same_person("dana", "Dana"))
-        self.assertTrue(c.same_person("King Lun", "king-lun"))
-        self.assertFalse(c.same_person("King Lun", "King"))
+        self.assertTrue(c.same_person("Lee Kim", "lee-kim"))
+        self.assertFalse(c.same_person("Lee Kim", "Lee"))
         self.assertFalse(c.same_person("", "user"))
 
     def test_n1_the_working_branch_keeps_the_cleaned_name(self):
-        self.git_name("King Lun")
+        self.git_name("Lee Kim")
         c = self.conf()
-        self.assertIn("king-lun", c.working_branch(self.repo.dir, derive=True))
+        self.assertIn("lee-kim", c.working_branch(self.repo.dir, derive=True))
 
 
 class TestTodoAddOwner(OwnerCase):
@@ -155,20 +155,20 @@ class TestBoardAndShow(OwnerCase):
 class TestRoundTrip(OwnerCase):
 
     def test_a_name_with_a_space_end_to_end(self):
-        self.git_name("King Lun")
+        self.git_name("Lee Kim")
         self.af("todo", "add", "x", "big", "the thing", "60", now="2026-11-02 14:00")
-        self.assertTrue(self.todo_line("x").endswith(" | by main | owner King Lun"), self.todo_line("x"))
+        self.assertTrue(self.todo_line("x").endswith(" | by main | owner Lee Kim"), self.todo_line("x"))
         self.af("todo", "stage", "x", "tests", now="2026-11-02 14:10")
-        self.assertEqual([r["Task"] for r in self.table(self.board(now=NOW))], ["x [King Lun]"])
+        self.assertEqual([r["Task"] for r in self.table(self.board(now=NOW))], ["x [Lee Kim]"])
         self.af("todo", "done", "x", now=NOW)
         line = self.completed_lines()[-1]
-        self.assertTrue(line.endswith(" by=King Lun"), line)
+        self.assertTrue(line.endswith(" by=Lee Kim"), line)
         out = self.af("show", now=NOW).stdout.splitlines()
-        self.assertIn(line + " [King Lun]", out)
+        self.assertIn(line + " [Lee Kim]", out)
         # a reader of the block: backfill --force of one fact keeps the whole name
         self.af("backfill", "x", "--force", "--bounces", "2", now=NOW)
         again = self.completed_lines()[-1]
-        self.assertTrue(again.endswith(" by=King Lun"), again)
+        self.assertTrue(again.endswith(" by=Lee Kim"), again)
         self.assertIn(" bounces=2 ", again)
         self.af("data", now=NOW)
 
