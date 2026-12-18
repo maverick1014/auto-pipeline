@@ -1438,7 +1438,7 @@ class TestVertical(VerticalCase):
         self.add("release-train-1112", "release train", 120, opened="2026-11-02 14:30")
         self.stage("release-train-1112", "workers", "1/3", now=NOW)
         self.assertEqual(self.line(), "\n".join([
-            "pos-app-device             ██████░░░░  66%  验证        16:00",
+            "pos-app-device            ██████░░░░  66%  验证        16:00",
             "doc-follows-invoice-edit  ██████░░░░  68%  验证        16:00",
             "release-train-1112        ███░░░░░░░  39%  写代码 1/3  16:30",
         ]))
