@@ -239,6 +239,20 @@ def lettered(opts):
     return out
 
 
+CJK = re.compile(u"[\u3400-\u9fff\uf900-\ufaff]")
+LANG_NAME = {"zh": "Chinese"}
+
+
+def in_language(lang, question, rec):
+    """The question and the recommendation are filed in the Language setting (owner 2026-12-18): zh needs a CJK character in
+    each; code, paths and identifiers stay English. en (and any other setting) is never checked."""
+    if lang == "zh" and not os.environ.get("AGENT_ASK_LANG_OFF"):     # AGENT_ASK_LANG_OFF: the old English-fixture tests only
+        for what, text in (("question", question), ("--rec", rec)):
+            if not CJK.search(text or ""):
+                raise Refuse("ask: the %s has no Chinese: write the question in %s (中文); code, paths and identifiers stay English"
+                             % (what, LANG_NAME[lang]))
+
+
 def ask(path, now, question, rec, why="", opts=(), ev=""):
     """Numbers count inside a set: while any question is open the next number is the set's highest + 1 and none is ever
     renumbered; when none is open the next ask starts a new set at Q1 (the old rows stay, under their own set id)."""
@@ -716,6 +730,7 @@ def main(argv):
     try:
         if cmd == "ask" and len(args) >= 2:
             why, opts = (args[2] if len(args) > 2 else ""), args[3:]
+            in_language(lang, args[0], args[1])
             res = ask(store, now, args[0], args[1], why, opts, os.environ.get("AGENT_ASK_EV", ""))
             print(res)
             ceo = via_ceo()

@@ -29,7 +29,7 @@ class DecideCase(ScriptCase):
         super().setUp()
         self.repo.fake_home()       # never the machine's real CEO registry (before set_conf: settings live in the home)
         self.repo.set_conf("language", self.lang)
-        self.env = {"AGENT_FAKE_NOW": NOW}
+        self.env = {"AGENT_FAKE_NOW": NOW, "AGENT_ASK_LANG_OFF": "1"}   # old fixtures are English; the language tests below turn it off
 
     def af(self, *args, ok=True):
         r = self.repo.run("agent-file.sh", *args, env=self.env)
@@ -851,3 +851,41 @@ class TestDecideFormatZh(TestDecideFormat):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AskLanguage(HookCase):
+    """decide-lang (owner 2026-12-18): ask files the question and --rec in the Language setting."""
+    lang = "zh"
+
+    def setUp(self):
+        super().setUp()
+        self.env = {"AGENT_FAKE_NOW": NOW}      # the check is on
+
+    def test_zh_and_english_only_is_refused(self):
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("write the question in Chinese", r.stderr)
+        self.assertEqual(self.decide(), [HEAD["zh"], NONE["zh"]])
+
+    def test_zh_and_an_english_rec_is_refused(self):
+        r = self.af("ask", "合并 PR 12 到 main?", "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("--rec", r.stderr)
+
+    def test_zh_and_chinese_is_filed_and_decide_prints_it_in_chinese(self):
+        q = "合并 PR 12 (stock lock page) 到 main?"
+        self.assertEqual(self.af("ask", q, "--rec", "同意").stdout.strip(), "1")
+        self.assertEqual(self.decide(), [HEAD["zh"], "**1.** " + q + "  ", "建议：同意"])
+
+    def test_en_and_english_is_filed_as_before(self):
+        self.repo.set_conf("language", "en")
+        self.assertEqual(self.af("ask", QA, "--rec", "ok").stdout.strip(), "1")
+        self.assertEqual(self.decide(), [HEAD["en"], "**1.** " + QA + "  ", "Recommendation: ok"])
+
+    def test_the_stop_hook_passes_the_chinese_section_and_a_hand_translated_one(self):
+        q = "合并 PR 12 到 main?"
+        self.af("ask", q, "--rec", "同意")
+        out = self.decide()
+        self.assertEqual(self.stop("Done.\n\n%s\n无\n\n%s\n" % (DO["zh"], "\n".join(out))), "")
+        hand = [out[0], "**1.** 要不要把 PR 12 合并到 main?", "建议：同意"]
+        self.assertEqual(self.stop("Done.\n\n%s\n无\n\n%s\n" % (DO["zh"], "\n".join(hand))), "")
