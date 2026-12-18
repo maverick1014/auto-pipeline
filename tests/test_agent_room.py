@@ -351,7 +351,7 @@ class TestTestRun(RoomCase):
     def test_the_exit_code_is_the_commands(self):
         self.assertEqual(self.run_test("related", "python3", "-c", "import sys; sys.exit(5)").returncode, 5)
 
-    # nightly-weight (requirements/v4plus-issues.md row 3): an exit that is not 0 never lowers a stored weight
+    # nightly-weight (requirements/shop-issues.md row 3): an exit that is not 0 never lowers a stored weight
     def put_weight(self, key, text):
         with open(os.path.join(self.gitdir(), "agent_test_weights.json"), "w") as fh:
             json.dump({key: text}, fh)

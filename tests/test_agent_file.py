@@ -158,8 +158,8 @@ class TestTodoAddBy(QuietDone, ScriptCase):
     def test_fifth_arg_sets_by(self):
         self.assertOk(self.repo.run("agent-file.sh", "todo", "add",
                                     "cross-repo-task", "big", "one line",
-                                    "30", "v4-pospro"))
-        self.assertIn("| by v4-pospro", todo_text(self.repo))
+                                    "30", "pos-app-next"))
+        self.assertIn("| by pos-app-next", todo_text(self.repo))
         self.assertNotIn("| by main", todo_text(self.repo))
 
     def test_todo_done_moves_a_default_by_line(self):
@@ -170,7 +170,7 @@ class TestTodoAddBy(QuietDone, ScriptCase):
 
     def test_todo_done_moves_a_peer_by_line(self):
         self.repo.run("agent-file.sh", "todo", "add", "b", "big", "y", "20",
-                      "v4-plus")
+                      "shop-app")
         self.assertOk(self.repo.run("agent-file.sh", "todo", "done", "b"))
         self.assertNotIn("b |", todo_text(self.repo))
         self.assertIn("b |", completed_text(self.repo))
@@ -1928,8 +1928,8 @@ class TestTodoWaitCli(QuietDone, tb.WaitCase):
         self.assertTrue(self.todo_line("x").endswith(want), self.todo_line("x"))
 
     def test_a_who_with_a_space(self):
-        self.wait("x", "on", "hold", "--who", "v4-plus Manager", now=NOW_NOV20_1231)
-        self.assertTrue(self.todo_line("x").endswith(" | who v4-plus Manager"), self.todo_line("x"))
+        self.wait("x", "on", "hold", "--who", "shop-app Manager", now=NOW_NOV20_1231)
+        self.assertTrue(self.todo_line("x").endswith(" | who shop-app Manager"), self.todo_line("x"))
 
     def test_4_4_after(self):
         self.wait("x", "on", "queue", "--after", "state-trim", now=NOW_NOV20_1231)

@@ -1,8 +1,8 @@
 # fullrun-testonly-rerun: after a red full run, a test-only fix needs no second full run
 
-Cross-repo task from the v4-plus main manager. Owner order relayed and verified here (v4-plus transcript, typed 2026-12-02 14:15): "1. ok" to "1. 把这个改进加进 auto-pipeline 工具的待办？**建议：** 加。像今天这种情况每次可以省约 30 分钟，也不会少检查任何程序代码。" (Add this improvement to the auto-pipeline todo? Recommendation: add. It saves about 30 minutes each time, and no program code goes unchecked.)
+Cross-repo task from the shop-app main manager. Owner order relayed and verified here (shop-app transcript, typed 2026-12-02 14:15): "1. ok" to "1. 把这个改进加进 auto-pipeline 工具的待办？**建议：** 加。像今天这种情况每次可以省约 30 分钟，也不会少检查任何程序代码。" (Add this improvement to the auto-pipeline todo? Recommendation: add. It saves about 30 minutes each time, and no program code goes unchecked.)
 
-## The case (v4-plus, 2026-12-02)
+## The case (shop-app, 2026-12-02)
 
 The full run on 0a8e160f2 was red in one file only (`apps/plus/lib/utils/r19-01-hardcoded-english.test.tsx`, an out-of-date guard); every other test passed. The fix 0129e5f3a changed only that test file. The publish still needed a 30-minute full run, because `--release-ok` wants a green full run on the tip.
 
@@ -42,7 +42,7 @@ The run: the same path as the full run, only the command differs.
 - A different or missing commit, unreadable output or a run cut short is a red re-run, never green.
 - Its own weight key `rerun`: it never writes the `nightly` weight.
 - Green = exit 0 and no "not run" line (below). Red = the failed tests read from the output, as the full run reads them.
-- New optional repo fact `related_not_run` (agent_repo.conf, read at the tip): the plain text the repo's `related_cmd` prints for a named path it did not run (v4-plus: `skipped (no runner)`). Empty or missing = no such check. When an output line holds that text and names a planned file that is a test file, the re-run is red, its failed entry `not run: <path>`. A planned guard test that is not a test file by name is not judged so (every task's GUARD TESTS runs it the same way).
+- New optional repo fact `related_not_run` (agent_repo.conf, read at the tip): the plain text the repo's `related_cmd` prints for a named path it did not run (shop-app: `skipped (no runner)`). Empty or missing = no such check. When an output line holds that text and names a planned file that is a test file, the re-run is red, its failed entry `not run: <path>`. A planned guard test that is not a test file by name is not judged so (every task's GUARD TESTS runs it the same way).
 
 The record (the nightly status file): `kind: rerun`, `commit` (the tip), `result`, `failed`, `base` (R), `base_failed` (the failed list of the full run on R), `base_finished` (its finish time), `tests` (the planned files), `why` (one line: "only test files changed since the red full run on R: <files, first 5, then + n more>"), `where`.
 - A green re-run sets `last_green` to the tip; a red one keeps the old `last_green`.
@@ -59,7 +59,7 @@ Readers:
 
 The re-run needs the failing test FILES of the full run. The reader takes them from lines the full run prints (locally and on the connected machine): `FAIL: <test id or path> ...` and `ERROR: ...` (unittest, run2.py), `FAILED <path>::...` (pytest), as today. A repo whose `full_cmd` prints only its exit code (`full_cmd exit 1`) or writes the runner output to its own log files gets no re-run: the full run, as today.
 - The contract, for any runner: one line per failing test file, `FAIL: <repo-relative path>` (more text after one space may follow, e.g. `FAIL: apps/plus/lib/utils/x.test.tsx > suite > case`). Paths relative to a sub-package (jest, vitest print them so) and project labels (`jsdom`) are the repo's own script's job to turn into this form.
-- v4-plus (their part, sent back to their manager): `scripts/test-full.sh` prints that line for each failing file of each step (web: `apps/plus/<path>`, jest: `apps/plus-api/<path>`) to its standard output, besides its step logs.
+- shop-app (their part, sent back to their manager): `scripts/test-full.sh` prints that line for each failing file of each step (web: `apps/plus/<path>`, jest: `apps/plus-api/<path>`) to its standard output, besides its step logs.
 
 ## Rule text
 
@@ -73,7 +73,7 @@ The re-run needs the failing test FILES of the full run. The reader takes them f
 - A cut-off, stopped or infrastructure-red run never uses this path: it needs a full run.
 - The re-run only follows a RED full run. A green full run followed by a test-only commit still needs the full run: that wider "top-up" was built and dropped on 2026-11-26 (requirements/release-check-loosen.md, Outcome); its holes are closed here by points 2-4, the quoted paths, the guard tests and (d).
 - The proof is as strong as the repo's `related_cmd` runner, the one every task's RELATED TESTS uses. Here it is `tests/run2.py`, the same runner as the full run, and it makes a file that ran 0 tests red (NOT RUN).
-- Stop rule: if the CORE REVIEW finds a case where the re-run is green and a full run on the same tip would be red, and two fix rounds do not close it, the feature is dropped and the v4-plus manager gets DONE FAIL.
+- Stop rule: if the CORE REVIEW finds a case where the re-run is green and a full run on the same tip would be red, and two fix rounds do not close it, the feature is dropped and the shop-app manager gets DONE FAIL.
 
 ## Main manager's decisions after CORE REVIEW 1 (2026-12-02, on 49a7c35)
 
@@ -84,7 +84,7 @@ Blockers, fixed in round 1:
   - An exit code other than 0 and 1 (a signal, 126 and up, 2-125 of a runner that stopped early) adds the note `full_cmd exit <n>` (a re-run: `related_cmd exit <n>`) to the failed list, also when test names were read. A note means the full run.
   - run2 prints `  ERROR: <file> (tests.<file>) COUNT MISMATCH ...` for a count mismatch, and `  ERROR: run2 process <n> exit <code> without a test result` for a process that failed without a FAIL or ERROR block (maps to no file: full run).
   - The contract line grows: a full run step that fails without naming its files prints one `FAIL: <step> exit <n>` line that names no test file, so the re-run is refused.
-- S1 (made blocking: the feature never applied in v4-plus): a guard test path or an (d)/(e) hit is shell-quoted, never refused for its characters. `SAFE_PATH` stays for the changed and the failed files.
+- S1 (made blocking: the feature never applied in shop-app): a guard test path or an (d)/(e) hit is shell-quoted, never refused for its characters. `SAFE_PATH` stays for the changed and the failed files.
 - S2 (made blocking: a plain run2 failure never mapped here): `test_file` also tries every candidate under each test folder (`tests/`, `test/`, `__tests__/`, `spec/`, `e2e/`): `test_x (test_a.T.test_x)` maps to `tests/test_a.py`.
 - S4: a SKIP row from the connected machine is judged by the planned path only (the remote grep already matched the text).
 - S5: at most 200 SKIP rows; more: one `... and <n> more` row, judged red (`not run: too many lines`).
@@ -104,7 +104,7 @@ Accepted limits (decided; the owner may veto): the re-run proves the failed and 
 - Should-fix 1: an empty `scan_marks=` value counts as unset (the default list).
 - Should-fix 2: on the connected machine a planned path is cleaned the way the SKIP rows are (`@` -> `@ `, characters outside space to `~` dropped) before it is compared.
 - Accepted limits, one more case of hidden coupling between test files (within the owner's "1. accept"): a test that reads test files through a helper module or in a form the scan marks do not name. The next full run finds it.
-- Known cost: here the scan marks plan most test files (about 80% of the full run's seconds), so the re-run saves little in this repo; the saving is for repos with few tree-reading tests (v4-plus).
+- Known cost: here the scan marks plan most test files (about 80% of the full run's seconds), so the re-run saves little in this repo; the saving is for repos with few tree-reading tests (shop-app).
 
 ## Examples (the failing tests come from these)
 
@@ -144,7 +144,7 @@ Which tests a task runs. The full run's command. Who may publish. A top-up after
 
 ## Owner rule 2026-12-07 (documents never block the re-run)
 
-Owner (relayed from v4-plus, verified): "errr but them PROJECT_STATUS.md is just a change log. why it will block too. for those documenttion all no need to block ya". A merge there always updates PROJECT_STATUS.md and adds changelog/*.md, so the rerun could never start.
+Owner (relayed from shop-app, verified): "errr but them PROJECT_STATUS.md is just a change log. why it will block too. for those documenttion all no need to block ya". A merge there always updates PROJECT_STATUS.md and adds changelog/*.md, so the rerun could never start.
 - Point 2 changes: a changed, added or deleted document (`.md .markdown .rst .adoc`, not under a test or fixture folder: line below) no longer needs the full run, except one named in `test_config` (still refused). Code stays refused, also a comment-only change.
 - Planned files (f): every test file at the tip that names a changed document (its path, or its base name when the stem has 6 or more characters). "No test file changed" now also passes when such a reader exists; only documents and no reader: still refused.
 - `why`: "only test files and documentation changed since ... on R: <test files> (docs: <first 3> + n more)".

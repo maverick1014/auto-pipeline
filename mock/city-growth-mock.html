@@ -293,7 +293,7 @@ const fmt = n => n.toLocaleString('en-US');
 let view = 'plans', planIdx = 0, linesP = 0, ghost = true;
 let world = { v: 1, territories: {}, order: [] }, sel = null, saved = null;
 const logs = [];
-const REPOS = [['auto-pipeline', 14000], ['v4-plus', 250000], ['pos-lite', 40], ['dungeon-diary', 3000], ['notes', 600], ['home-blessed', 9000]];
+const REPOS = [['auto-pipeline', 14000], ['shop-app', 250000], ['pos-lite', 40], ['dungeon-diary', 3000], ['notes', 600], ['home-blessed', 9000]];
 const idOf = n => '/Users/you/code/' + n + '/.git';
 function log(text, cls){ logs.unshift([text, cls || '']); logs.length = Math.min(logs.length, 30); $('#log').innerHTML = logs.map(([t, c]) => `<li class="${c}">${t}</li>`).join(''); }
 function seedLand(){ world = { v: 1, territories: {}, order: [] };
@@ -301,7 +301,7 @@ function seedLand(){ world = { v: 1, territories: {}, order: [] };
   sel = world.order[0];
   const b = (n, k, who) => { const r = build(world, PLANS, idOf(n), k, who, Date.now()); return r; };
   for (const k of ['other', 'test', 'ui', 'other', 'script', 'doc']) b('auto-pipeline', k, 'worker');
-  for (let i = 0; i < 24; i++) b('v4-plus', ['other', 'ui', 'test', 'other', 'script', 'doc'][i % 6], 'worker');
+  for (let i = 0; i < 24; i++) b('shop-app', ['other', 'ui', 'test', 'other', 'script', 'doc'][i % 6], 'worker');
   saved = JSON.stringify(world);
 }
 

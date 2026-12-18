@@ -49,7 +49,7 @@ Outside tasks (the net):
   - Urgent fix (production is broken): the smallest fix, the same triggers. A verified owner order may move a block to right after the release; a block is never dropped.
   - Rollback: back to the last green commit; BUILD + RELATED TESTS of the reverted files; a database change follows its written rollback plan.
   - Research only (no diff): no blocks. The report is the deliverable.
-- BUILD cost is measured, not guessed: init times the repo's lint and type-check commands and notes their RAM in the repo file. A build that needs a machine-wide lock (v4-plus API type-check: 6 GB, one at a time) is queued like a heavy test; decide on a lighter build only after the numbers are in.
+- BUILD cost is measured, not guessed: init times the repo's lint and type-check commands and notes their RAM in the repo file. A build that needs a machine-wide lock (shop-app API type-check: 6 GB, one at a time) is queued like a heavy test; decide on a lighter build only after the numbers are in.
 - The main manager stays free for the human (owner 2026-11-25): it runs no long check itself. Browser checks, diff reads, re-checks after a bounce and the release smoke go to a deputy, one at a time on the browser. The manager gets a short verdict with evidence. The chat with the human stays short and tidy.
 - A second agent's opinion only for CORE REVIEW, or when someone wants a tool-triggered block removed. Not for every task.
 - Rules live in the plugin only. A repo's CLAUDE.md keeps what is only that repo's own.
@@ -90,7 +90,7 @@ Outside tasks (the net):
 ## 6. Evidence behind this design
 
 - Review of the old rules: 14 findings (2026-11-25, in the main manager's transcript).
-- Replay on v4-plus history, 742 code merges: FULL SUITE triggers on 44 (6%); owner signs 135 (18%) with "data-changing migrations only" against 217 (29%) with every migration; 190 (26%) need no logic test; median diff 889 lines, 11 files; 113 (15%) touch a core path; 68 (9%) change journal code outside the core paths.
+- Replay on shop-app history, 742 code merges: FULL SUITE triggers on 44 (6%); owner signs 135 (18%) with "data-changing migrations only" against 217 (29%) with every migration; 190 (26%) need no logic test; median diff 889 lines, 11 files; 113 (15%) touch a core path; 68 (9%) change journal code outside the core paths.
 - 20 real fix merges traced to their cause: 16 product bugs, the full suite was green when each was merged. 4 test-only reds: caught by RELATED + GUARD. 5 wrong rule or limit, seen only on real data -> REAL DATA COUNT. 4 edge cases missing from the examples -> edge list. 3 nothing could catch. 1 needs a real device. 3 other.
 - Data files: scratchpad/replay/v4-blocks.tsv, replay_v4.py (main manager's scratchpad).
 

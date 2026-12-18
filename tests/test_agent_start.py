@@ -2246,7 +2246,7 @@ class TestTakeOver(SeatCase):
         self.assertEqual(self.prompt(pid=old), "")
 
     def test_take_over_prints_no_command_not_found(self):
-        # v4plus-issues row 10: drop_human_direct called keep_worktree_copy before it was defined
+        # shop-issues row 10: drop_human_direct called keep_worktree_copy before it was defined
         old = self.live()
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
         self.assertOk(self.start(pid=5151))

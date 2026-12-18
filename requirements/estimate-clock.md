@@ -4,10 +4,10 @@ Owner 2026-12-08 (main chat), "1. ok" to: "要不要开一个任务修数据？�
 
 ## The case (read-only audit 2026-12-08: 9 repos, 566 finished tasks)
 
-- v4-plus 2026-12-01: 11 fast-lane tasks were built in 1-39 min (`built=`), then each sat 84-111 min in stage `e2e` while the main manager reviewed them one after another. Each got work 111-129 min against est 8-32 min.
+- shop-app 2026-12-01: 11 fast-lane tasks were built in 1-39 min (`built=`), then each sat 84-111 min in stage `e2e` while the main manager reviewed them one after another. Each got work 111-129 min against est 8-32 min.
 - Every repo, fast lane, stage `e2e`: median 7 min, p90 48 min, max 855 min. Full lane, stage `report` (DONE PASS waiting for the main manager): median 14 min, p90 151 min.
-- event-shiyawase FR-113..116: 4 tasks closed together, each work 413 min, wait 0; their mocks waited for the owner's yes with no wait recorded.
-- home-shiyawase raccbook-play-production: est 15 min, work 30123 min, wait 0 (store review). Training already drops it (`MAX_CLOCK`); the record keeps the wrong number.
+- event-site FR-113..116: 4 tasks closed together, each work 413 min, wait 0; their mocks waited for the owner's yes with no wait recorded.
+- home-site raccbook-play-production: est 15 min, work 30123 min, wait 0 (store review). Training already drops it (`MAX_CLOCK`); the record keeps the wrong number.
 - Cause: waiting in a queue for one agent (the main manager) counts as work. A task's clock never stops while it waits its turn.
 
 ## The rule
@@ -44,7 +44,7 @@ Owner 2026-12-08 (main chat), "1. ok" to: "要不要开一个任务修数据？�
 
 - Editing or backfilling another repo's `agent_completed.txt`.
 - Per-slice estimates. That is the follow-up, decided after this merges and the estimator retrains.
-- A mock wait that a manager never records (the event-shiyawase case). Rules 3 and 4 catch its data. Recording it stays the manager's duty.
+- A mock wait that a manager never records (the event-site case). Rules 3 and 4 catch its data. Recording it stays the manager's duty.
 
 ## Blocks
 

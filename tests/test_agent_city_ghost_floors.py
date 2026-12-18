@@ -134,7 +134,7 @@ class TestGhostFloors(GhostCase):
         os.makedirs(os.path.join(self.base, "plain-here"))
         self.assertFalse(ac.territory_folder_gone(os.path.join(self.base, "plain-here")))
         # a world holding such identities keeps them through start and sweep
-        keep = ["/demo/v4-plus/.git", "shop", "git@host:o/r.git"]
+        keep = ["/demo/shop-app/.git", "shop", "git@host:o/r.git"]
         self.write_world(keep)
         st = self.city()
         st.sweep_gone_floors(1000.0)

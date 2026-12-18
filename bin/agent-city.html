@@ -877,10 +877,10 @@ function citizenStatus(c, governors = 1) {
    never the same text twice (a server restart used to leave "auto-pipeline:worker · auto-pipeline:worker"
    on screen -- the server now strips the plugin prefix; the page just never repeats what it gets). When
    another person of my own city (not gone, not remote) has the very same text, " #" and the last 4
-   characters of the id are added, so two rows never read the same (two sessions both "session · v4-plus").
+   characters of the id are added, so two rows never read the same (two sessions both "session · shop-app").
    The person tag, the roster and the detail card all go through this, never c.label/c.task directly.
    city-polish P3: a name never repeats the repo -- shortLabel() takes the repo name off the label and the
-   task ("v4-pospro Helper" -> "Helper", a task that is only the repo name -> nothing); the repo shows once
+   task ("pos-app-next Helper" -> "Helper", a task that is only the repo name -> nothing); the repo shows once
    where context needs it (rail group head, panel subtitle = factsLine), and in the page log, where every
    repo mixes, as "<repo> · <name>" (fullName). The #-tag compares only people of the SAME territory.
    P6: a task "<feature> <Kind> <n>: <slice>" reads "<Kind> <n> · <slice>" (the label is dropped; the full
@@ -3784,7 +3784,7 @@ function addIconHtml(group, st){
 /* city-add-agent A2/A4/A5/A6 (sim): addHtml(group, st) -> the words of one repo group's "add agent", under its
    name row (approved look: mock/city-add-agent-mock.html; cloud-polish Q5: the control itself is the small +,
    addIconHtml). No state: '' (the + alone). opening: ONE row of words, the new person's name without the repo
-   ("v4-plus Manager" reads "Manager"; no name yet: the bare text). cap: the over-the-limit confirm (go /
+   ("shop-app Manager" reads "Manager"; no name yet: the bare text). cap: the over-the-limit confirm (go /
    cancel). err: the reason, a retry button only when st.retry, and "ok". cmd: no Orca here -- the command to run
    by hand, a copy button, close. Everything that came from the server (name, why, cmd) goes through esc()
    before it is HTML.
@@ -3883,7 +3883,7 @@ function feed(c){
   else if (s.t === 'stuck') { c.pendingAnswer = s.a; emit({ type:'stuck', id:c.id, question:s.q }); f.next = simT + .6; }
   else if (s.t === 'done') emit({ type:'done', id:c.id });
 }
-/* #demo names, like the real sessions' ("monitor-merge Task Manager", "v4-plus Helper - City Office", "v4-plus Designer") */
+/* #demo names, like the real sessions' ("monitor-merge Task Manager", "shop-app Helper - City Office", "shop-app Designer") */
 const DEMO_TASKS = ['monitor-merge', 'tm-flow', 'dashboard-tooltip-guide', 'bank-recon-match', 'stock-lock-settings', 'office-login', 'receipt-print'];
 const DEMO_HELPS = ['City Office', 'Sync Check', 'Reports', 'Price Check', 'Docs'];
 let demoNames = 0;
@@ -4808,7 +4808,7 @@ function syncFigs(dt){
     else pin(ovs[i].doing, 0, 0, false);
   }
 }
-const DEMO_WORLD = {"v": 2, "repos": [{"id": "4d5d7e95", "name": "auto-pipeline", "here": true, "n": 0}, {"id": "8329562e", "name": "v4-plus", "here": true, "n": 1}, {"id": "7b94683e", "name": "v4-office", "here": true, "n": 2}, {"id": "0a8b5440", "name": "v3", "here": true, "n": 3}], "floors": ["4d5d7e95", "8329562e", "7b94683e"], "designs": {"8329562e": {"v": 1, "name": "\u6536\u94f6\u53f0\u98ce\u683c", "why": "POS \u6536\u94f6\u7684 repo", "colors": {"accent": "#2E7D6B", "carpet": "#E4DCCB", "manager_floor": "#D9C2A0", "pantry_floor": "#EEEAE0", "desk": "#EFDAB5", "desk_leg": "#BBA27C", "chair": "#3E4560", "meeting_rug": "#A9BCE0", "manager_rug": "#C97B66"}, "decor": ["cashier", "none", "goods"]}, "7b94683e": {"v": 2, "name": "\u6e05\u723d\u84dd\u767d", "why": "\u540e\u53f0\u529e\u516c\uff0c\u5e72\u51c0\u660e\u4eae", "colors": {"accent": "#3B82C4", "carpet": "#DDD6C7", "manager_floor": "#C9B79A", "pantry_floor": "#E3DED2", "desk": "#F4F7FB", "desk_leg": "#9FB3C8", "chair": "#2F5D8A", "meeting_rug": "#BBD3EC", "manager_rug": "#6F9BC9"}, "materials": {"carpet": "wood", "manager_floor": "herringbone", "pantry_floor": "checker"}, "layout": {"items": [{"k": "tm", "x": -5.4, "z": -1.2, "yaw": 0}, {"k": "tm", "x": -3.0, "z": -1.2, "yaw": 0}, {"k": "tm", "x": -5.4, "z": 2.0, "yaw": 0}, {"k": "tm", "x": -3.0, "z": 2.0, "yaw": 0}, {"k": "tm", "x": -0.6, "z": 0.2, "yaw": 90}, {"k": "helper", "x": 3.4, "z": -1.2, "yaw": 0}, {"k": "helper", "x": 5.4, "z": -1.2, "yaw": 0}, {"k": "meet", "x": 3.8, "z": 3.6, "yaw": 0}, {"k": "plant", "x": -1.2, "z": -3.8, "yaw": 0, "s": 1}, {"k": "plant", "x": -0.8, "z": 5.4, "yaw": 0, "s": 0.8}, {"k": "decor", "id": "bookshelf", "x": -5.2, "z": 6.35, "yaw": 180}, {"k": "decor", "id": "plants", "x": -1.6, "z": 6.35, "yaw": 180}, {"k": "decor", "id": "clock", "x": 6.45, "z": 0.8, "yaw": 270}]}}}, "asked": ["8329562e", "7b94683e"]};
+const DEMO_WORLD = {"v": 2, "repos": [{"id": "4d5d7e95", "name": "auto-pipeline", "here": true, "n": 0}, {"id": "10d24dc7", "name": "shop-app", "here": true, "n": 1}, {"id": "f6607cbb", "name": "office-app", "here": true, "n": 2}, {"id": "0a8b5440", "name": "v3", "here": true, "n": 3}], "floors": ["4d5d7e95", "10d24dc7", "f6607cbb"], "designs": {"10d24dc7": {"v": 1, "name": "\u6536\u94f6\u53f0\u98ce\u683c", "why": "POS \u6536\u94f6\u7684 repo", "colors": {"accent": "#2E7D6B", "carpet": "#E4DCCB", "manager_floor": "#D9C2A0", "pantry_floor": "#EEEAE0", "desk": "#EFDAB5", "desk_leg": "#BBA27C", "chair": "#3E4560", "meeting_rug": "#A9BCE0", "manager_rug": "#C97B66"}, "decor": ["cashier", "none", "goods"]}, "f6607cbb": {"v": 2, "name": "\u6e05\u723d\u84dd\u767d", "why": "\u540e\u53f0\u529e\u516c\uff0c\u5e72\u51c0\u660e\u4eae", "colors": {"accent": "#3B82C4", "carpet": "#DDD6C7", "manager_floor": "#C9B79A", "pantry_floor": "#E3DED2", "desk": "#F4F7FB", "desk_leg": "#9FB3C8", "chair": "#2F5D8A", "meeting_rug": "#BBD3EC", "manager_rug": "#6F9BC9"}, "materials": {"carpet": "wood", "manager_floor": "herringbone", "pantry_floor": "checker"}, "layout": {"items": [{"k": "tm", "x": -5.4, "z": -1.2, "yaw": 0}, {"k": "tm", "x": -3.0, "z": -1.2, "yaw": 0}, {"k": "tm", "x": -5.4, "z": 2.0, "yaw": 0}, {"k": "tm", "x": -3.0, "z": 2.0, "yaw": 0}, {"k": "tm", "x": -0.6, "z": 0.2, "yaw": 90}, {"k": "helper", "x": 3.4, "z": -1.2, "yaw": 0}, {"k": "helper", "x": 5.4, "z": -1.2, "yaw": 0}, {"k": "meet", "x": 3.8, "z": 3.6, "yaw": 0}, {"k": "plant", "x": -1.2, "z": -3.8, "yaw": 0, "s": 1}, {"k": "plant", "x": -0.8, "z": 5.4, "yaw": 0, "s": 0.8}, {"k": "decor", "id": "bookshelf", "x": -5.2, "z": 6.35, "yaw": 180}, {"k": "decor", "id": "plants", "x": -1.6, "z": 6.35, "yaw": 180}, {"k": "decor", "id": "clock", "x": 6.45, "z": 0.8, "yaw": 270}]}}}, "asked": ["10d24dc7", "f6607cbb"]};
 
 /* ---------- the camera: the sim's cam {az, el, dist, tx, tz} (az turns round, el tilts, (tx, ty, tz) is the look point)
    plus ty and wantDist, the zoom it eases to. No auto-rotate. ---------- */

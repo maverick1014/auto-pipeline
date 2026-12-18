@@ -2,7 +2,7 @@
 
 Status: owner "rules yes" 2026-11-20 12:2x ("all ok first, we use for a period and see how"), with answers Q1 A, Q2 C, Q3 A and two review changes from the main manager (section D). Owner signs again before merge.
 Task: `state-trim` (todo line, level 4). Base b58fc2a (release 0.36.0). Ships as release 0.37.0.
-Source: ideas 121 (state bloat) and 122 (compaction rule not kept) of the v4-plus audit, owner decisions 2026-11-16 1A-4A, 2026-11-17 (/goal), 2026-11-20 (this gate).
+Source: ideas 121 (state bloat) and 122 (compaction rule not kept) of the shop-app audit, owner decisions 2026-11-16 1A-4A, 2026-11-17 (/goal), 2026-11-20 (this gate).
 
 ## 0. Words
 
@@ -18,7 +18,7 @@ Source: ideas 121 (state bloat) and 122 (compaction rule not kept) of the v4-plu
 | heartbeat task | in a line `HEARTBEAT <task>: ...` (a leading stamp allowed), the word between `HEARTBEAT ` and `:` |
 | header | lines 1 to the first blank line (that blank line included), or to the line before the first `=== ` line, at most `state_header_lines` (40) lines |
 
-Examples below use now = 2026-11-20 12:00 and the real open tasks of pc2's agent_todo.txt: v4plus-followups, usage-track, pc2-plugin-update, state-trim, one-watcher, owner-relay, comment-shape. Closed (agent_completed.txt, 111 lines) include goal-probe, test-levels, stale-plugin-guard, plugin, time.
+Examples below use now = 2026-11-20 12:00 and the real open tasks of pc2's agent_todo.txt: shop-followups, usage-track, pc2-plugin-update, state-trim, one-watcher, owner-relay, comment-shape. Closed (agent_completed.txt, 111 lines) include goal-probe, test-levels, stale-plugin-guard, plugin, time.
 
 ## A. Rules
 
@@ -61,7 +61,7 @@ A2.2 A line is KEPT when any row says so. Every other line is MOVED.
 | K6 | a LIVE line is kept only by K6 or K7 (review change 1) | `LIVE: one-watcher \| laptop \| term_a1b2 \| 2026-11-18 09:00` | kept (names one-watcher, open) | |
 | K7 | young | `HEARTBEAT test-levels: step 7 of 7, work 60m \| 2026-11-20 09:30` | kept until 2026-11-21 09:30 | the last day stays |
 | K8 | a standing owner decision: starts with `OWNER ` (a leading stamp allowed), not `OWNER TODO:`, and names NO open task and NO closed task (review change 2) | `OWNER 2026-11-13: ideas -> script finds suspects, owner decides each` | kept forever | owner decisions outlive tasks |
-| H | an old HEARTBEAT line of an open heartbeat task: only the last one of that task in the file is kept (owner Q1 A). Young ones stay (K7) | `HEARTBEAT one-watcher: step 4 of 7, work 50m \| 2026-11-18 16:00` (the last old one of one-watcher) | kept; every earlier old one-watcher heartbeat moves | v4-plus kept 102 heartbeat lines of one task |
+| H | an old HEARTBEAT line of an open heartbeat task: only the last one of that task in the file is kept (owner Q1 A). Young ones stay (K7) | `HEARTBEAT one-watcher: step 4 of 7, work 50m \| 2026-11-18 16:00` (the last old one of one-watcher) | kept; every earlier old one-watcher heartbeat moves | shop-app kept 102 heartbeat lines of one task |
 | P | an answered `QUESTION:` and its `ANSWER:` are one unit: kept when either line is kept by any rule, else both move | `QUESTION: level 4 for goal-probe? \| 2026-11-17 10:00` + `ANSWER: no \| 2026-11-17 10:20` | both moved | never split a pair: a kept question without its answer would open again |
 
 MOVED examples (all old, no keep rule):

@@ -1437,10 +1437,10 @@ class TestSweepAndWake(AllCase):
 class TestAllReviewFixes(AllCase):
     """requirements/one-watcher.md section R: what the Opus review found that the first tests did not catch."""
 
-    LONG_NAME = "v4plus-ledger-rollout-final-ab"     # 30 chars, a real-size name
+    LONG_NAME = "shopapp-ledger-rollout-final-ab"     # 30 chars, a real-size name
 
     def test_r1_the_remote_read_command_stays_under_500_for_real_sizes(self):
-        self.task(self.LONG_NAME, env=ENV, sub="orca/workspaces/v4-plus")
+        self.task(self.LONG_NAME, env=ENV, sub="orca/workspaces/shop-app")
         self.on_task_read(self.LONG_NAME, {3: "[Opus 5.5 xhigh] DONE PASS %s" % self.LONG_NAME})
         text = self.text(self.run_all(max_sweeps="6"))
         self.assertEqual(self.one_watch(text), "WATCH SIGNAL %s: [Opus 5.5 xhigh] DONE PASS %s"
@@ -1743,8 +1743,8 @@ class TestOrphans(AllCase):
         """SCOPE CHANGE 2026-11-24: each repo watches only itself."""
         text = self.run_orphans([
             {"handle": "term_m0", "title": "Terminal 1", "worktreePath": self.main, "worktreeId": "R1::" + self.main},
-            {"handle": "term_p", "title": "✳ v4-pospro Manager", "worktreePath": "/Users/x/v4-pospro",
-             "worktreeId": "R2::/Users/x/v4-pospro", "agentIdentity": "claude"},
+            {"handle": "term_p", "title": "✳ pos-app-next Manager", "worktreePath": "/Users/x/pos-app-next",
+             "worktreeId": "R2::/Users/x/pos-app-next", "agentIdentity": "claude"},
             {"handle": "term_q", "title": "◑ city-tier Task Manager", "worktreePath": "/Users/x/orca/v4/city-tier",
              "worktreeId": "R2::/Users/x/orca/v4/city-tier", "agentIdentity": "claude"},
         ])
@@ -1756,8 +1756,8 @@ class TestOrphans(AllCase):
         text = self.run_orphans([
             {"handle": "term_g", "title": "◑ ghost Task Manager", "worktreePath": "/x/ghost",
              "worktreeId": "R1::/x/ghost", "agentIdentity": "claude"},
-            {"handle": "term_p", "title": "✳ v4-pospro Manager", "worktreePath": "/Users/x/v4-pospro",
-             "worktreeId": "R2::/Users/x/v4-pospro", "agentIdentity": "claude"},
+            {"handle": "term_p", "title": "✳ pos-app-next Manager", "worktreePath": "/Users/x/pos-app-next",
+             "worktreeId": "R2::/Users/x/pos-app-next", "agentIdentity": "claude"},
         ])
         self.assertEqual([o["path"] for o in self.status()["orphans"]], ["/x/ghost"])
         self.assertEqual(len(self.orphan_lines(text)), 1, text)
@@ -1774,7 +1774,7 @@ class TestOrphans(AllCase):
         text = self.run_orphans([
             {"handle": "term_w", "title": "✳ stray", "worktreePath": wt, "agentIdentity": "claude"},
             {"handle": "term_s", "title": "✳ sub", "worktreePath": sub, "agentIdentity": "claude"},
-            {"handle": "term_p", "title": "✳ other", "worktreePath": "/Users/x/v4-pospro", "agentIdentity": "claude"},
+            {"handle": "term_p", "title": "✳ other", "worktreePath": "/Users/x/pos-app-next", "agentIdentity": "claude"},
         ])
         self.assertEqual(sorted(o["path"] for o in self.status()["orphans"]), sorted([wt, sub]))
         self.assertEqual(len(self.orphan_lines(text)), 2, text)

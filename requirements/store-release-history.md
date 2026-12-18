@@ -1,12 +1,12 @@
 # store-release-history: the store skills keep a per-repo release history file
 
-Owner words (2026-12-09 09:21, typed in the v4-pospro session, relayed by its main manager, OWNER ORDER verified here): "for this one please let autopipeline manager do as a general rules, so when publish it will auto updated the doc ya."
+Owner words (2026-12-09 09:21, typed in the pos-app-next session, relayed by its main manager, OWNER ORDER verified here): "for this one please let autopipeline manager do as a general rules, so when publish it will auto updated the doc ya."
 
-"The doc" is a per-repo release history file. v4-pospro keeps one by hand (`releases/RELEASES.md`, 91 lines; its shape came to this repo as a copy from the v4-pospro manager; this repo never reads v4-pospro). The plugin now owns the shape and the step that keeps it current, so every app repo gets it.
+"The doc" is a per-repo release history file. pos-app-next keeps one by hand (`releases/RELEASES.md`, 91 lines; its shape came to this repo as a copy from the pos-app-next manager; this repo never reads pos-app-next). The plugin now owns the shape and the step that keeps it current, so every app repo gets it.
 
 ## What ships
 
-- Repo fact `store_release_history` in the app repo's `agent_repo.conf`: the file path from the repo root (v4-pospro: `releases/RELEASES.md`). Unset → every command and both upload scripts print `RELEASE HISTORY: skipped: store_release_history is not set in <conf>` and go on (exit 0). Never silent.
+- Repo fact `store_release_history` in the app repo's `agent_repo.conf`: the file path from the repo root (pos-app-next: `releases/RELEASES.md`). Unset → every command and both upload scripts print `RELEASE HISTORY: skipped: store_release_history is not set in <conf>` and go on (exit 0). Never silent.
 - `bin/store-release-history.py` (python3, stdlib only), reads the facts as the store scripts do (`STORE_CONF`, else `<git top>/agent_repo.conf`; `store_symbols_dir` default `crash-symbols`). It edits the file in place (tmp + rename), changes only the cells and rows it names, prints one `RELEASE HISTORY: <file>: <what changed>` line and `commit it with this step's push`. It never commits or pushes: the agent does.
 - Both skills get a "Release history" section: the fact, the events, the commands, where the facts come from, the commit rule. Both upload scripts print one `RELEASE HISTORY:` line at the end of every run, also `--dry-run`: set → the exact `record` line to run once the event is confirmed (version and build filled when the script knows them, iOS from the IPA); unset → the skipped line.
 - One line in rules/setup.md (the fact, in the store facts list), one in rules/map.md (the script).
@@ -20,7 +20,7 @@ A new file is created from a template with no app or company value: `# Release h
 3. `### Builds that never reached a store`: header `| Build | Commit | Why |`.
 4. `## Version gate changes`: header `| Date | Platform | Latest | Min | Force | Why |`, newest on top. (An app's own update gate: latest version, minimum supported, forced update. The heading may differ in a repo; the header row decides.)
 
-An existing file keeps every line the command does not touch, its headings included (v4-pospro's "`pos_app_release` changes" heading stays). A table the command needs and the file lacks is appended at the end with its template heading.
+An existing file keeps every line the command does not touch, its headings included (pos-app-next's "`pos_app_release` changes" heading stays). A table the command needs and the file lacks is appended at the end with its template heading.
 
 ## Commands
 
@@ -57,6 +57,6 @@ This repo is public. The template, the script, the tests and the skill text hold
 | 7 | `--store ios --event withdraw` | App Store cell `**Never shipped.** Withdrawn from review <d>` |
 | 8 | `gate --platform both --latest 1.2.0 --min 1.1.0 --force false --why "W"` | new top gate row; Now `latest / min / force` row both cells `1.2.0 / 1.1.0 / false` when the row exists, else untouched |
 | 9 | `never --version 1.2.0 --build 6 --why "held"` | row in the never-shipped table |
-| 10 | a fixture shaped like the v4-pospro file (invented values, custom gate heading, extra Now rows, a row `1.0.2 (13 / 12)`) | after record + gate, `diff` shows only the touched cells, the new rows and the Now date |
+| 10 | a fixture shaped like the pos-app-next file (invented values, custom gate heading, extra Now rows, a row `1.0.2 (13 / 12)`) | after record + gate, `diff` shows only the touched cells, the new rows and the Now date |
 | 11 | each upload script, `--dry-run`, fact set / unset | one `RELEASE HISTORY:` line: the record command / the skipped line |
 | 12 | skills, rules/setup.md, rules/map.md | the fact and the script are named |

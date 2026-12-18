@@ -380,22 +380,22 @@ BW = ("board-waiting | big | Board waiting status | est 39m | guess 40m | level 
 
 # pc2's real agent_todo.txt of 2026-11-20 (old lines: no who, no after, no started)
 REAL = [
-    "v4plus-followups | small | Cross-repo asks to the v4-plus Manager (owner 2A 4A 2026-11-16): update v4-plus "
+    "shop-followups | small | Cross-repo asks to the shop-app Manager (owner 2A 4A 2026-11-16): update shop-app "
     "project scope to plugin 0.34.1 + restart at a quiet point; consider the 15-min production sync as a plain "
-    "script (agent only on failure); idle v4-plus-sync sessions pile up | est 5m | guess 5m | opened 2026-11-16 "
-    "15:46 | by main | cross v4-plus | waiting hold since 2026-11-16 15:47: v4-Manager: not now, ledger rollout "
+    "script (agent only on failure); idle shop-sync sessions pile up | est 5m | guess 5m | opened 2026-11-16 "
+    "15:46 | by main | cross shop-app | waiting hold since 2026-11-16 15:47: v4-Manager: not now, ledger rollout "
     "final suite + staging; update after owner confirms in its chat; sync script = later task for owner",
-    "usage-track | big | Track tied repos (v4-plus first): housekeep prints a USAGE block per repo (plugin scope "
+    "usage-track | big | Track tied repos (shop-app first): housekeep prints a USAGE block per repo (plugin scope "
     "version, state file size, monitor alive, completed data gaps) at no agent cost, and flags the weekly deep "
     "audit as due (next 2026-11-23). Owner 3A 2026-11-16 | est 49m | guess 50m | opened 2026-11-16 17:31 | by "
     "main | waiting hold since 2026-11-16 17:31: owner close case 2026-11-16: after one-watcher",
     "pc2-plugin-update | small | Update auto-pipeline user-scope plugin on pc2 from 0.23.1 to 0.35.0 (owner "
-    "2026-11-17) when no v4-plus task manager is working on pc2; running sessions keep their copy until restart | "
-    "est 5m | guess 5m | opened 2026-11-17 17:21 | by main | on maverick-pc2 | cross v4-plus | waited 895m | "
+    "2026-11-17) when no shop-app task manager is working on pc2; running sessions keep their copy until restart | "
+    "est 5m | guess 5m | opened 2026-11-17 17:21 | by main | on maverick-pc2 | cross shop-app | waited 895m | "
     "waiting hold since 2026-11-18 08:16: handed to v4-Manager 2026-11-18 (owner); its todo, its quiet point",
     "one-watcher | big | One watcher for every task manager (agent-watch.sh --all, pane + remote state file, LOST "
     "on exited pane, no signature filter) + agent-file.sh tell with receipt; heartbeats to file only. Fix 3 of 3 "
-    "from the v4-plus audit (ideas 123-125, 141-142). PLUS owner 2026-11-17: at main manager start or resume, "
+    "from the shop-app audit (ideas 123-125, 141-142). PLUS owner 2026-11-17: at main manager start or resume, "
     "rebuild every watch from agent_worktree.txt (today only agent-monitor.sh restarts) | est 114m | guess 135m | "
     "level 3 | opened 2026-11-18 08:16 | by main | waiting hold since 2026-11-18 08:16: owner close case "
     "2026-11-18: next round, run in order, one at a time on pc2",
@@ -1431,14 +1431,14 @@ class TestGrowthDoneBy(VerticalCase):
 
 class TestVertical(VerticalCase):
     def test_the_owner_look(self):
-        self.add("pospro-device", "device page", 120, opened="2026-11-02 14:00")
-        self.stage("pospro-device", "verify", now=NOW)
+        self.add("pos-app-device", "device page", 120, opened="2026-11-02 14:00")
+        self.stage("pos-app-device", "verify", now=NOW)
         self.add("doc-follows-invoice-edit", "doc follows invoice", 120, opened="2026-11-02 14:00")
         self.stage("doc-follows-invoice-edit", "verify", now="2026-11-02 14:57")
         self.add("release-train-1112", "release train", 120, opened="2026-11-02 14:30")
         self.stage("release-train-1112", "workers", "1/3", now=NOW)
         self.assertEqual(self.line(), "\n".join([
-            "pospro-device             ██████░░░░  66%  验证        16:00",
+            "pos-app-device            ██████░░░░  66%  验证        16:00",
             "doc-follows-invoice-edit  ██████░░░░  68%  验证        16:00",
             "release-train-1112        ███░░░░░░░  39%  写代码 1/3  16:30",
         ]))

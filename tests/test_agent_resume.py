@@ -276,8 +276,8 @@ class TestLaunchCommand(ResumeCase):
         ])
 
     def test_title_uses_the_module_name(self):
-        _, args = self.launch_args(module="pospro")
-        self.assertIn("TM pospro", args)
+        _, args = self.launch_args(module="pos-app")
+        self.assertIn("TM pos-app", args)
 
     def test_model_comes_from_the_setting(self):
         for value, expected in (

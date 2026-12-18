@@ -3913,7 +3913,7 @@ class TestOldLockAgain(RosterCase):
         self.assertIn("s:sid-other", self.agents())
 
 
-REPO_session_names = "/work/v4/v4-plus/.git"
+REPO_session_names = "/work/v4/shop-app/.git"
 
 
 def title_line(kind, value, sid="s1"):
@@ -3932,9 +3932,9 @@ class TitleCase(unittest.TestCase):
         self.base = os.path.realpath(tempfile.mkdtemp(prefix="city_titles_"))
         self.addCleanup(shutil.rmtree, self.base, True)
         self.root = os.path.join(self.base, "projects")
-        os.makedirs(os.path.join(self.root, "-work-v4-plus"))
+        os.makedirs(os.path.join(self.root, "-work-shop-app"))
 
-    def transcript(self, name="s1", lines=(), folder="-work-v4-plus"):
+    def transcript(self, name="s1", lines=(), folder="-work-shop-app"):
         path = os.path.join(self.root, folder, name + ".jsonl")
         new = not os.path.exists(path)
         # odd transcript: the title records ARE the test; a real head carries its own custom-title and agent-name
@@ -3963,7 +3963,7 @@ class CityCase_session_names(TitleCase):
     def line(self, sid, ev="PostToolUse", tp="", role="", aid="", at="", tool="Read", st=None):
         self.now += 1.0
         (st or self.st).feed_line({
-            "ev": ev, "sid": sid, "aid": aid, "at": at, "tool": tool, "nt": "", "proj": "v4-plus",
+            "ev": ev, "sid": sid, "aid": aid, "at": at, "tool": tool, "nt": "", "proj": "shop-app",
             "role": role, "desc": "", "sub": "", "q": "", "klen": "", "repo": REPO_session_names, "ask": "",
             "wt": "", "file": "", "tp": tp}, self.now)
 
@@ -4059,7 +4059,7 @@ class TestTitleReader(TitleCase):
     def test_only_inside_root(self):
         outside = os.path.join(self.base, "elsewhere.jsonl")
         real_transcript(outside, [], raw_tail=title_line("custom-title", "secret"))
-        link = os.path.join(self.root, "-work-v4-plus", "link.jsonl")
+        link = os.path.join(self.root, "-work-shop-app", "link.jsonl")
         os.symlink(outside, link)
         r = self.reader()
         self.assertEqual(r.title(outside), "")
@@ -4068,11 +4068,11 @@ class TestTitleReader(TitleCase):
 
     def test_bad_paths_give_nothing(self):
         r = self.reader()
-        txt = os.path.join(self.root, "-work-v4-plus", "notes.txt")
+        txt = os.path.join(self.root, "-work-shop-app", "notes.txt")
         with open(txt, "w", encoding="utf-8") as fh:
             fh.write(title_line("custom-title", "x"))
         for path in ("", "relative/s1.jsonl", txt,
-                     os.path.join(self.root, "-work-v4-plus", "missing.jsonl"), None, 42):
+                     os.path.join(self.root, "-work-shop-app", "missing.jsonl"), None, 42):
             with self.subTest(path=path):
                 self.assertEqual(r.title(path), "")
 
@@ -4093,7 +4093,7 @@ class TestCitySessionNames(CityCase_session_names):
         spawns = [e for e in self.of("spawn", self.events()) if e["id"] == "s:s1"]
         self.assertEqual(len(spawns), 1)
         self.assertEqual(spawns[0]["label"], "plus-manager")
-        self.assertEqual(spawns[0]["task"], "v4-plus")
+        self.assertEqual(spawns[0]["task"], "shop-app")
 
     def test_two_sessions_of_one_repo_differ(self):
         a = self.transcript("s1", [title_line("custom-title", "plus-manager")])
@@ -4168,7 +4168,7 @@ class TestCitySessionNames(CityCase_session_names):
         self.assertEqual([e for e in self.of("label", events) if e["id"] == "w1"], [])
 
     def test_the_governor_gets_no_label_event(self):
-        tp = self.transcript("gov", [title_line("custom-title", "v4-plus Manager")])
+        tp = self.transcript("gov", [title_line("custom-title", "shop-app Manager")])
         self.line("gov", tp=tp)
         self.line("gov", tp=tp)
         events = self.events()
