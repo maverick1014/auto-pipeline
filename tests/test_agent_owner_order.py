@@ -273,6 +273,21 @@ class TestVerifyFound(OwnerOrderCase):
             'match: "%s"' % LONG_SNIPPET,
         ])
 
+    def test_session_option_accepts_only_that_sessions_own_transcript(self):
+        dt = ago(30)
+        other = self.write([owner(QUOTE, dt)], name="other-sess.jsonl")
+        self.assertReason(self.verify(QUOTE, "--session", "mine"), "not in this session")
+        mine = self.write([owner(QUOTE, dt)], name="mine.jsonl")
+        r = self.verify(QUOTE, "--session", "mine")
+        self.assertVerified(r, mine, dt)
+        r = self.verify(QUOTE, "--session", "other-sess")
+        self.assertVerified(r, other, dt)
+
+    def test_session_option_names_the_reason_when_the_words_are_elsewhere(self):
+        self.write([owner(QUOTE, ago(30))], name="other-sess.jsonl")
+        r = self.verify(QUOTE, "--session", "mine")
+        self.assertReason(r, "not in this session's own transcript")
+
     def test_d2_home_shows_as_tilde(self):
         dt = ago(30)
         self.write([owner(QUOTE, dt)])

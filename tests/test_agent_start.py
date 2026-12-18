@@ -2113,7 +2113,9 @@ class TestSecondSession(SeatCase):
         self.assertIn("ROLE: task manager, human-direct", out)
         self.assertIn('Main manager already running: pid %d ("project Manager", terminal term_main-7), '
                       'since 2026-09-30 10:00.' % main, out)
-        self.assertIn("%s/bin/agent-start.sh --take-over" % self.repo.plugin, out)
+        self.assertIn('%s/bin/agent-start.sh --take-over --owner-quote "<your words>" --means "take over the seat"'
+                      % self.repo.plugin, out)
+        self.assertIn("first type your words as a normal prompt", out)
         self.assertIn("human asks", out)
 
     def test_the_role_line_points_to_the_roles_file(self):
@@ -2144,7 +2146,12 @@ class TestTakeOver(SeatCase):
         self.verifier(True)
 
     def verifier(self, ok):
-        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho x\nexit %d\n" % (0 if ok else 1))
+        self.verify_log = self.repo.path("verify.args")
+        body = ('#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n'
+                'echo "OWNER ORDER verified ~/s.jsonl 2026-12-18 10:00"\necho "prompt: rec-$$-1"\n' % self.verify_log)
+        if not ok:
+            body = '#!/usr/bin/env bash\necho "OWNER ORDER not verified: not found"\nexit 1\n'
+        self.repo.write_bin_script("agent-owner-order.sh", body)
 
     def quoted(self, *extra):
         return ("--owner-quote", "yes take the seat now please", "--means", "take over the seat") + extra
@@ -2193,6 +2200,55 @@ class TestTakeOver(SeatCase):
         r = self.start("--take-over", "--owner-quote", "yes take the seat now please", pid=5151, sid="sid-new")
         self.assertEqual(r.returncode, 1)
 
+    def test_the_quote_is_checked_in_this_sessions_own_transcript(self):
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new"))
+        with open(self.verify_log) as fh:
+            self.assertIn("--session sid-new", fh.read())
+
+    def test_a_refusal_prints_the_verify_reason(self):
+        self.verifier(False)
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        r = self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("not verified: not found", r.stdout)
+
+    def test_a_quote_without_a_session_id_is_refused(self):
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        r = self.start("--take-over", *self.quoted(), pid=5151)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.lock_words()[0], str(old))
+
+    def test_time_is_passed_through_to_the_verify(self):
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        self.assertOk(self.start("--take-over", *self.quoted("--time", "10:00"), pid=5151, sid="sid-new"))
+        with open(self.verify_log) as fh:
+            self.assertIn("--time 10:00", fh.read())
+
+    def test_the_words_that_moved_the_seat_are_logged(self):
+        old = self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new"))
+        with open(self.repo.path(".git", "agent_seat_takeover.log")) as fh:
+            line = fh.read()
+        self.assertIn("pid %d" % old, line)
+        self.assertIn("yes take the seat now please", line)
+        self.assertIn("take over the seat", line)
+
+    def test_one_owner_sentence_moves_the_seat_once(self):
+        first, second = self.live(), self.live()
+        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % first)
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new"))
+        self.set_lock("%d 2026-09-30 11:00 sid-two -\n" % second)
+        r = self.start("--take-over", *self.quoted(), pid=5152, sid="sid-new")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("already used", r.stdout)
+        self.assertEqual(self.lock_words()[0], str(second))
+
     def test_dead_holder_is_allowed_without_a_quote(self):
         self.set_lock("%s 2026-09-30 10:00 sid-old -\n" % NOBODY)
         self.assertOk(self.start("--take-over", pid=5151, sid="sid-new"))
@@ -2233,13 +2289,13 @@ class TestTakeOver(SeatCase):
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
         self.assertOk(self.start(pid=5151))
         self.assertIn("human-direct", self.repo.read("agent_worktree.txt"))
-        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151))
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new"))
         self.assertNotIn("human-direct", self.repo.read("agent_worktree.txt"))
 
     def test_the_old_main_manager_is_told_once(self):
         old = self.live()
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
-        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151))
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new"))
         first = self.prompt(pid=old)
         self.assertIn("no longer the main manager", first)
         self.assertIn("pid 5151", first)
@@ -2250,7 +2306,7 @@ class TestTakeOver(SeatCase):
         old = self.live()
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
         self.assertOk(self.start(pid=5151))
-        result = self.start("--take-over", *self.quoted(), pid=5151)
+        result = self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new")
         self.assertOk(result)
         self.assertNotIn("command not found", result.stderr)
         self.assertNotIn("command not found", result.stdout)
@@ -2268,7 +2324,7 @@ class TestTakeOver(SeatCase):
         kept = self.repo.path(".git", "agent-files-kept", "agent_worktree.txt")
         if os.path.exists(kept):
             os.remove(kept)
-        result = self.start("--take-over", *self.quoted(), pid=5151)
+        result = self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new")
         self.assertOk(result)
         self.assertNotIn("command not found", result.stderr)
         self.assertTrue(os.path.exists(kept), "no kept copy of agent_worktree.txt")
@@ -2323,7 +2379,7 @@ class TestTakeOver(SeatCase):
     def test_the_old_main_manager_never_takes_the_lock_back_by_itself(self):
         old = self.live()
         self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % old)
-        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151))
+        self.assertOk(self.start("--take-over", *self.quoted(), pid=5151, sid="sid-new"))
         for source in ("compact", "clear"):
             with self.subTest(source=source):
                 out = self.assertOk(self.start(pid=old, source=source, sid="sid-old-" + source))

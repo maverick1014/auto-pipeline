@@ -296,7 +296,7 @@ CEO_LINE = "by: CEO order (owner words)"
 CEO_NOTE = "by CEO order (owner words)"
 
 
-def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None):
+def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None, session=None):
     """Run agent-owner-order.sh verify with the main repo's absolute path; refuse unless it exits 0.
     Returns the typed minute of the prompt (first stdout line `OWNER ORDER verified <file> <date time>`), else ""."""
     if leader:
@@ -308,6 +308,8 @@ def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None
         cmd += ["--time", when]
     if question:
         cmd += ["--question", question]
+    if session:
+        cmd += ["--session", session]
     cmd += ["--with-id", "1"]
     verify_owner.prompt = ""
     verify_owner.canon = ""
@@ -2175,6 +2177,39 @@ def cmd_model_ok(ctx, a):
     print("MODEL OK %s" % cur)
 
 
+def cmd_seat_takeover(ctx, a):
+    """seat takeover --holder <pid> --owner-quote Q --means M [--question X] [--time T]: the owner asked, in THIS session, to
+    move the seat of a live main manager (rules/roles.md W10 a). His words are verified in this session's own transcript, claimed
+    once per holder (one sentence moves the seat once), and one line is kept in agent_seat_takeover.log. Run by agent-start.sh."""
+    opts, i = {}, 0
+    while i < len(a):
+        if a[i] in ("--holder", "--owner-quote", "--means", "--question", "--time") and i + 1 < len(a) and a[i] not in opts:
+            opts[a[i]] = a[i + 1]
+            i += 2
+        else:
+            raise Refuse("seat takeover: usage: seat takeover --holder <pid> --owner-quote \"<his words>\" --means \"<action>\" "
+                         "[--question \"<q>\"] [--time <t>]")
+    holder = (opts.get("--holder") or "").strip()
+    if not re.fullmatch(r"\d+", holder):
+        raise Refuse("seat takeover: --holder <pid> is needed")
+    quote, means, question = approval_values("seat takeover", opts.get("--owner-quote"), opts.get("--means"),
+                                             opts.get("--question"))
+    import agent_model
+    sid = agent_model.safe_sid(os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
+    if not sid:
+        raise Refuse("seat takeover: your session id is not known (CLAUDE_CODE_SESSION_ID); the owner's words must be in this session; nothing written")
+    gd = common_dir(ctx["root"])
+    if not gd:
+        raise Refuse("seat takeover: not a git repo; nothing written")
+    typed = verify_owner(ctx, quote, opts.get("--time"), "owner words not verified, the seat stays: ", question, session=sid)
+    question = question or verify_owner.canon or None
+    claim_approval(ctx, "seat takeover: ", "take-over", "seat-%s" % holder, quote, typed, means, question)
+    with open(os.path.join(gd, "agent_seat_takeover.log"), "a", encoding="utf-8") as fh:
+        fh.write("%s take-over of live pid %s, session %s, owner words typed %s: \"%s\" means \"%s\"\n" % (
+            ctx["now"], holder, sid, typed or "-", " ".join(quote.split()), " ".join(means.split())))
+    print("SEAT TAKEOVER ok: owner words verified in this session, logged")
+
+
 def cmd_name_ok(ctx, a):
     """name-ok <name>: the task name must fully match agent_guard.NAME (the pattern of task names in Agent
     descriptions and pane titles), else one line on stderr with the suggested slug, exit 1, nothing written."""
@@ -2215,6 +2250,8 @@ def main(argv):
             cmd_owner_words(ctx, a)
         elif cmd == "model-ok":
             cmd_model_ok(ctx, a)
+        elif cmd == "seat-takeover":
+            cmd_seat_takeover(ctx, a)
         elif cmd == "name-ok":
             cmd_name_ok(ctx, a)
         elif cmd == "model-check":
