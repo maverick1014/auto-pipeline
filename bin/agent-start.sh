@@ -228,7 +228,7 @@ if [ "${1:-}" = "--take-over" ] || [ "${1:-}" = "--release" ] || [ "${1:-}" = "-
         vargs=(seat takeover --holder "$lpid" --owner-quote "$oq" --means "$om"); [ -z "$ox" ] || vargs+=(--question "$ox")
         [ -z "$ot" ] || vargs+=(--time "$ot")
         if ! vout=$("$PLUGIN_ROOT/bin/agent-file.sh" "${vargs[@]}" 2>&1); then
-          echo "REFUSED: ${vout:-the owner's words were not verified}. The seat of live pid $lpid stays."; exit 1
+          echo "REFUSED: ${vout:-the owner words were not verified}. The seat of live pid $lpid stays."; exit 1
         fi
       else
         echo "REFUSED: pid $lpid is alive and holds the seat. --take-over runs only when (a) the owner asks (--owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"], he types his words first), (b) the lock names a dead pid, or (c) the lock names this same session. The human may type it himself: ! $PLUGIN_ROOT/bin/agent-start.sh --take-over --owner-quote \"<his words>\" --means \"take over the seat\""; exit 1
