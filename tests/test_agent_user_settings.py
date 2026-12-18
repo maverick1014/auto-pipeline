@@ -167,19 +167,44 @@ class TestIdempotent(UserSettingsCase):
 
 
 class TestSeatLines(UserSettingsCase):
-    """dogfood-seat-allow-lines: the plugin-cache read is an owned line; no seat line (rules/roles.md W10)."""
+    """The plugin-cache read is an owned line; one narrow seat line with the three W10 cases (seat-rule-exception)."""
+
+    def seat_lines(self):
+        return [l for l in self.allow_lines() if "--take-over" in l or "--release" in l]
 
     def test_init_writes_the_cache_line_once_and_no_seat_line(self):
         self.write({"theme": "dark"})
         self.assertOk(self.init("yes"))
         self.assertOk(self.init("yes"))
         lines = self.allow_lines()
-        self.assertFalse([l for l in lines if "--take-over" in l or "--release" in l], "W10: no seat allow line")
+        self.assertEqual(len(self.seat_lines()), 1, "one narrow seat line, never two")
         cache = [l for l in lines if "<config dir>/plugins/cache/auto-pipeline/" in l and "reading" in l]
         self.assertEqual(len(cache), 1)
         self.assertTrue(cache[0].startswith("Owner authorized (auto-pipeline init"))
         self.assertNotIn("~/.claude", cache[0])
         self.assertEqual(len(lines), len(set(lines)))
+
+    def test_the_seat_line_names_three_cases_and_the_exclusions(self):
+        self.assertOk(self.init("yes"))
+        line = self.seat_lines()[0]
+        self.assertTrue(line.startswith("Owner authorized (auto-pipeline init): "))
+        for words in ("owner asks", "dead pid", "duplicate copy", "same session"):
+            with self.subTest(words=words):
+                self.assertIn(words, line)
+        for words in ("worker", "deputy", "subagent", "task manager", "Helper"):
+            with self.subTest(words=words):
+                self.assertIn(words, line)
+        for wide in ("must free", "must take", "its own repo seat"):
+            self.assertNotIn(wide, line, "the 2026-12-17 CORE REVIEW fail: no judgement case")
+        self.assertIn("live holder", line)
+
+    def test_init_on_upgrade_writes_the_seat_line(self):
+        self.write({"theme": "dark"})
+        self.assertOk(self.init("yes"))
+        self.write({"autoMode": {"allow": ["mine"]}})
+        self.assertOk(self.init("yes"))
+        self.assertEqual(len(self.seat_lines()), 1)
+        self.assertIn("mine", self.allow_lines())
 
     def test_the_merge_line_already_covers_gh_pr_merge(self):
         self.assertOk(self.init("yes"))
@@ -189,7 +214,7 @@ class TestSeatLines(UserSettingsCase):
     def test_an_older_seat_line_of_ours_is_replaced(self):
         self.write({"autoMode": {"allow": ["Owner authorized (auto-pipeline init): old seat words agent-start.sh --take-over"]}})
         self.assertOk(self.init("yes"))
-        self.assertEqual(len([l for l in self.allow_lines() if "agent-start.sh --take-over" in l]), 0)
+        self.assertEqual(len(self.seat_lines()), 1)
         self.assertFalse([l for l in self.allow_lines() if "old seat words" in l])
 
 
@@ -204,7 +229,7 @@ class TestOwnedLines(UserSettingsCase):
             self.assertFalse([l for l in lst if "old" in l.lower() and "wording" in l], lst)
         self.assertIn("mine", data["allow"])
         self.assertIn("mine too", data["soft_deny"])
-        self.assertEqual(len([l for l in data["allow"] if l.startswith("Owner authorized (auto-pipeline init)")]), 6)
+        self.assertEqual(len([l for l in data["allow"] if l.startswith("Owner authorized (auto-pipeline init)")]), 7)
         self.assertEqual(len([l for l in data["soft_deny"] if l.startswith("Owner rule (auto-pipeline init)")]), 2)
 
     def test_the_file_mode_is_kept(self):
