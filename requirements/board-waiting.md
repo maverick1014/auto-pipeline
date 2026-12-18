@@ -134,7 +134,7 @@ pc2-plugin-update         等待 v4-Manager · 已等 2天19小时
 +5 排队/暂缓
 ```
 
-Owner moment (state-trim on review since 12:26, rule 1.3): first board row `| state-trim | … | 等待 你 · 合并前签字 · 已等 5分钟 | - | maverick-pc2, ~/orca/workspaces/auto-pipeline/state-trim | L4 | - | - | - | - |`; status line first line `state-trim                等待 你 · 合并前签字 · 已等 5分钟`, then shop-followups, pc2-plugin-update, `+5 排队/暂缓`.
+Owner moment (state-trim on review since 12:26, rule 1.3): first board row `| state-trim | … | 等待 你 · 合并前签字 · 已等 5分钟 | - | maverick-pc2, ~/workspaces/auto-pipeline/state-trim | L4 | - | - | - | - |`; status line first line `state-trim                等待 你 · 合并前签字 · 已等 5分钟`, then shop-followups, pc2-plugin-update, `+5 排队/暂缓`.
 
 ### C2. Old lines (rule 10): pc2's real agent_todo.txt of 2026-11-20, unchanged
 

@@ -32,7 +32,7 @@ Real data (H1), pc2 2026-11-24, read only, counts only. `~/.claude/projects`: 21
 |---|---|---|
 | A1 | Look in the project folder of the repo in every config home. A missing folder is skipped. The folder name comes from the repo path as given and from its real path when that is different | repo `/Users/maverick/auto-pipeline` on the laptop → `~/Library/Application Support/orca/claude-profiles/<id>/home/projects/-Users-maverick-auto-pipeline/*.jsonl` and `~/.claude/projects/-Users-maverick-auto-pipeline/*.jsonl` |
 | A2 | Read only transcripts changed inside the window (an older file cannot hold a prompt inside it), newest first. A line that is not valid JSON is skipped, the rest of the file is read | a file last changed 3 days ago → not opened |
-| A3 | Repo path: `~` expanded, a trailing `/` cut | `~/shop-app/` → `/Users/maverick/shop-app` |
+| A3 | Repo path: `~` expanded, a trailing `/` cut | `~/shop-app/` → `/Users/me/shop-app` |
 | A4 | No project folder for the repo in any config home → `no transcript for <repo> on this machine (looked in: <homes>)` | |
 
 ## B. Which line is an owner prompt
