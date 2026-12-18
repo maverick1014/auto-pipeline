@@ -11,7 +11,9 @@
 # compact_clear_check_sec and check again (one "AUTO CLEAR waiting" line in agent_state.txt).
 # Steps 1 and 3 also wait until no human typed for clear_quiet_min minutes (agent-owner-order.sh human-quiet);
 # a human at step 3 -> once quiet, back to step 1.
-# Types: 2 the save prompt, 4 /clear, 6 "/goal <last GOAL: line>" or the continue prompt.
+# Never clears a chat with an open /goal (owner 2026-12-18): before step 2 and before step 4 it asks
+# `agent-owner-order.sh goal-open`; open or unreadable -> one "AUTO CLEAR skipped" line, nothing typed, exit 0.
+# Types: 2 the save prompt, 4 /clear, 6 the continue prompt (a cleared chat has no open goal to re-type).
 # Appends "AUTO CLEAR done | <date>" or "AUTO CLEAR failed at step <n>: <code> | <date>".
 # AGENT_FAKE_NOW="YYYY-MM-DD HH:MM" replaces the clock (tests). Missing arguments: usage, exit 2.
 
@@ -133,14 +135,16 @@ type_text() {
   bg sleep "$check_sec"
 }
 
-read_goal() {
-  goal=""
-  if [ -f "$SF" ]; then
-    goal=$(grep '^GOAL: ' "$SF" | tail -n 1)
-    goal=${goal#GOAL: }
-    # one trailing " | YYYY-MM-DD HH:MM" stamp (state add) is not part of the goal
-    if [[ "$goal" =~ ^(.*)\ \|\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]]; then goal=${BASH_REMATCH[1]}; fi
-  fi
+# goal_check: an open /goal (or a goal state that cannot be read) ends the run here: one line, nothing typed
+goal_check() {
+  local res rc
+  res=$("$(dirname "$0")/agent-owner-order.sh" goal-open --session "$SID" --repo "$PWD" 2>/dev/null </dev/null); rc=$?
+  case $rc in
+    1) return 0;;
+    0) add "AUTO CLEAR skipped: this chat has an open /goal";;
+    *) add "AUTO CLEAR skipped: the goal state cannot be read";;
+  esac
+  exit 0
 }
 
 quiet_min=$(setting clear_quiet_min 2>/dev/null) || quiet_min=""
@@ -202,13 +206,14 @@ prep() {
 
 while :; do
   prep 1
+  goal_check
   type_text 2 "AUTO CLEAR: save agent_state.txt now (S8), nothing else. /clear comes next."
   prep 3 && break
   # a human typed during the save turn: once quiet, back to step 1
 done
+goal_check
 type_text 4 "/clear"
 prep 5
-read_goal
-if [ -n "$goal" ]; then type_text 6 "/goal $goal"; else type_text 6 "CLEARED: continue from agent_state.txt (S8)."; fi
+type_text 6 "CLEARED: continue from agent_state.txt (S8)."
 add "AUTO CLEAR done"
 exit 0

@@ -31,7 +31,7 @@ CREATE_STUB = RELOAD_STUB.replace('''  *) echo '{"ok":true,"result":{}}';;''', '
 # the stub orca of a session that ends on /exit: a send of any text kills the pid named in $ORCA_STUB_DIR/killpid
 EXIT_STUB = RELOAD_STUB.replace('    touch "$d/sent"', '    touch "$d/sent"\n    [ -f "$d/killpid" ] && kill "$(cat "$d/killpid")" 2>/dev/null')
 
-QUIET_LOG = "#!/usr/bin/env bash\necho \"$@\" >> \"$0.log\"\nexit 0\n"
+QUIET_LOG = "#!/usr/bin/env bash\n[ \"${1:-}\" = goal-open ] && exit 1\necho \"$@\" >> \"$0.log\"\nexit 0\n"
 
 
 def orphan_sleeper():

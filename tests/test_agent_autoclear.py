@@ -85,6 +85,9 @@ class ClearCase(ScriptCase):
         os.chmod(self.stub, 0o755)
         self.set_read_default(pane())
         self.addCleanup(self.kill_waiters)
+        # goal-blocks-clear: a pane whose transcript cannot be read is not cleared; the default one has no goal
+        self.goal_t = Transcript(self, self.repo.dir)
+        self.goal_t.write([oo.owner("ok go", ago(300))])
 
     # ---- stub control
 
@@ -336,7 +339,7 @@ class TestWaiter(ClearCase):
         self.write_state(["ROLE: x", "GOAL: an older goal", "GOAL: " + GOAL, ""])
         self.assertOk(self.waiter())
         self.assertEqual(self.verbs(), ["wait", "read", "send", "wait", "read", "send", "wait", "read", "send"])
-        self.assertEqual(self.sends(), [SAVE, "/clear", "/goal " + GOAL])
+        self.assertEqual(self.sends(), [SAVE, "/clear", CONT])   # goal-blocks-clear: no /goal is re-typed
         for c in self.calls():
             self.assertEqual(c[c.index("--terminal") + 1], HANDLE, c)
             if c[1] == "wait":
@@ -345,11 +348,6 @@ class TestWaiter(ClearCase):
                 self.assertIn("--json", c)
         self.assertEqual(self.state_lines()[-1], "AUTO CLEAR done | %s" % NOW)
         self.assertFalse(os.path.exists(self.pid_file()))
-
-    def test_a_goal_line_written_by_state_add_loses_its_stamp(self):
-        self.write_state(["ROLE: x", "", "GOAL: %s | 2026-11-20 11:00" % GOAL, "LIVE: a | b | c"])
-        self.assertOk(self.waiter())
-        self.assertEqual(self.sends()[-1], "/goal " + GOAL)
 
     def test_no_goal_line_sends_the_continue_prompt(self):
         self.write_state(["ROLE: main manager", ""])
@@ -436,13 +434,6 @@ class TestWaiter(ClearCase):
         self.assertOk(self.waiter())
         self.assertGreaterEqual(time.time() - t0, 2.0, "no pause after the save prompt and /clear")
         self.assertEqual(self.sends(), [SAVE, "/clear", CONT])
-
-    def test_the_goal_line_is_read_when_it_is_typed(self):
-        self.write_state(["ROLE: x", "GOAL: the old goal", ""])
-        self.stub_file("send_hook.sh", 'case "$1" in "AUTO CLEAR: save"*) echo "GOAL: the new goal" >> %s;; esac\n'
-                       % self.state_path)
-        self.assertOk(self.waiter())
-        self.assertEqual(self.sends()[-1], "/goal the new goal")
 
     def test_an_empty_prompt_outside_the_box_is_not_empty(self):
         self.write_state(["ROLE: x", ""])
@@ -689,7 +680,7 @@ class TestC8GateBeforeReady(ClearCase):
     def test_the_gate_comes_before_each_ready(self):
         self.repo.stub_tool("sleep", '#!/bin/bash\n[ "$1" = 30 ] && exec /bin/sleep 0.3\nexec /bin/sleep "$@"\n')
         self.repo.write_bin_script("agent-owner-order.sh",
-                                   "#!/usr/bin/env bash\nprintf 'CALL\\thuman-quiet\\n' >> \"$ORCA_STUB_LOG\"\n"
+                                   "#!/usr/bin/env bash\n[ \"$1\" = goal-open ] && exit 1\nprintf 'CALL\\thuman-quiet\\n' >> \"$ORCA_STUB_LOG\"\n"
                                    "echo quiet\nexit 0\n")
         self.write_state(["ROLE: x", ""])
         self.assertOk(self.waiter())
@@ -775,7 +766,7 @@ class TestC13PinnedOrder(ClearCase):
     def test_gate_and_ready_before_every_typed_text(self):
         self.repo.stub_tool("sleep", '#!/bin/bash\n[ "$1" = 30 ] && exec /bin/sleep 0.3\nexec /bin/sleep "$@"\n')
         self.repo.write_bin_script("agent-owner-order.sh",
-                                   "#!/usr/bin/env bash\nprintf 'CALL\\thuman-quiet\\n' >> \"$ORCA_STUB_LOG\"\n"
+                                   "#!/usr/bin/env bash\n[ \"$1\" = goal-open ] && exit 1\nprintf 'CALL\\thuman-quiet\\n' >> \"$ORCA_STUB_LOG\"\n"
                                    "echo quiet\nexit 0\n")
         self.write_state(["ROLE: x", ""])
         self.assertOk(self.waiter())
@@ -812,6 +803,121 @@ class TestH6Cap(ClearCase):
         self.assertTrue(wait_until(lambda: any(l.startswith(line) for l in self.state_lines()), 40),
                         self.state_lines())
         proc.terminate()
+
+
+# =============================================================== goal-blocks-clear (owner 2026-12-18)
+
+
+def goal_status(met, when, condition="done when X"):
+    rec = oo._base("attachment", when, attachment={"type": "goal_status", "met": met, "condition": condition})
+    return rec
+
+
+def goal_cmd(when):
+    return oo.owner("<command-name>/goal</command-name>\n<command-message>goal</command-message>\n"
+                    "<command-args>finish the task", when)
+
+
+def clear_cmd(when):
+    return oo.owner("<command-name>/clear</command-name>\n<command-message>clear</command-message>\n"
+                    "<command-args></command-args>", when)
+
+
+class TestGoalOpenCommand(ClearCase):
+    script = "agent-owner-order.sh"
+
+    def goal_open(self, session="s1"):
+        return self.repo.run("agent-owner-order.sh", "goal-open", "--session", session, "--repo", self.repo.dir,
+                             env={"CLAUDE_CONFIG_DIR": self.goal_t.cfg}, cwd=self.repo.dir)
+
+    def check(self, records, word, rc):
+        self.goal_t.write(records)
+        r = self.goal_open()
+        self.assertEqual((r.stdout.strip(), r.returncode), (word, rc), r.stderr)
+
+    def test_an_open_goal(self):
+        self.check([goal_cmd(ago(50)), goal_status(False, ago(49))], "open", 0)
+
+    def test_a_met_goal_is_none(self):
+        self.check([goal_cmd(ago(50)), goal_status(False, ago(49)), goal_status(True, ago(20))], "none", 1)
+
+    def test_a_goal_set_again_after_a_met_one_is_open(self):
+        self.check([goal_status(True, ago(50)), goal_status(False, ago(20))], "open", 0)
+
+    def test_a_typed_clear_resets_it(self):
+        self.check([goal_status(False, ago(50)), clear_cmd(ago(30))], "none", 1)
+
+    def test_a_goal_after_a_clear_is_open(self):
+        self.check([goal_status(False, ago(50)), clear_cmd(ago(30)), goal_status(False, ago(10))], "open", 0)
+
+    def test_no_goal_at_all_is_none(self):
+        self.check([oo.owner("hello", ago(5))], "none", 1)
+
+    def test_no_transcript_is_unknown(self):
+        r = self.goal_open("nope")
+        self.assertEqual(r.returncode, 2, r.stdout)
+        self.assertTrue(r.stdout.startswith("unknown: "), r.stdout)
+
+    def test_no_session_is_a_usage_error(self):
+        r = self.repo.run("agent-owner-order.sh", "goal-open", env={"CLAUDE_CONFIG_DIR": self.goal_t.cfg},
+                          cwd=self.repo.dir)
+        self.assertEqual(r.returncode, 2)
+
+
+class TestGoalBlocksTheWaiter(ClearCase):
+    script = "agent-autoclear.sh"
+
+    def setUp(self):
+        super().setUp()
+        self.repo.stub_tool("sleep", '#!/bin/bash\n[ "$1" = 30 ] && exec /bin/sleep 0.05\nexec /bin/sleep "$@"\n')
+        self.write_state(["ROLE: x", "GOAL: " + GOAL, ""])
+
+    def env(self):
+        return {"CLAUDE_CONFIG_DIR": self.goal_t.cfg}
+
+    def test_an_open_goal_types_nothing(self):
+        self.goal_t.write([goal_cmd(ago(50)), goal_status(False, ago(49))])
+        self.assertOk(self.waiter(env=self.env()))
+        self.assertEqual(self.sends(), [])
+        self.assertRegex(self.state_lines()[-1], r"^AUTO CLEAR skipped: this chat has an open /goal \| %s$" % STAMP)
+        self.assertFalse(os.path.exists(self.pid_file()))
+
+    def test_an_unreadable_goal_state_types_nothing(self):
+        os.remove(os.path.join(self.goal_t.dir, "s1.jsonl"))
+        self.assertOk(self.waiter(env=self.env()))
+        self.assertEqual(self.sends(), [])
+        self.assertRegex(self.state_lines()[-1], r"^AUTO CLEAR skipped: the goal state cannot be read \| %s$" % STAMP)
+
+    def test_a_met_goal_clears_and_types_the_continue_prompt(self):
+        self.goal_t.write([goal_cmd(ago(50)), goal_status(False, ago(49)), goal_status(True, ago(40))])
+        self.assertOk(self.waiter(env=self.env()))
+        self.assertEqual(self.sends(), [SAVE, "/clear", CONT])
+        self.assertTrue(self.state_lines()[-1].startswith("AUTO CLEAR done"))
+
+    def test_a_goal_opened_during_the_save_turn_stops_before_the_clear(self):
+        self.goal_t.write([oo.owner("ok go", ago(50))])
+        hook = ("case \"$1\" in \"AUTO CLEAR: save\"*) echo '%s' >> %s;; esac\n"
+                % (json.dumps(goal_status(False, ago(1))), os.path.join(self.goal_t.dir, "s1.jsonl")))
+        self.stub_file("send_hook.sh", hook)
+        self.assertOk(self.waiter(env=self.env()))
+        self.assertEqual(self.sends(), [SAVE])
+        self.assertIn("AUTO CLEAR skipped: this chat has an open /goal", self.state_lines()[-1])
+
+    def test_a_clear_after_an_open_goal_means_none(self):
+        self.goal_t.write([goal_status(False, ago(50)), clear_cmd(ago(30))])
+        self.assertOk(self.waiter(env=self.env()))
+        self.assertEqual(self.sends(), [SAVE, "/clear", CONT])
+
+
+class TestGoalHoldsTheReloadClear(unittest.TestCase):
+    def test_ctx_hold_asks_goal_open_for_clear_only(self):
+        with open(os.path.join(os.path.dirname(HERE), "bin", "agent-reload.sh")) as fh:
+            text = fh.read()
+        i = text.index("ctx_hold() {")
+        body = text[i:text.index("\n}\n", i)]
+        self.assertIn('[ "$TEXT" = /clear ]', body)
+        self.assertIn("goal-open", body)
+        self.assertIn("this chat has an open /goal", body)
 
 
 if __name__ == "__main__":

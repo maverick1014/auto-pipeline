@@ -15,15 +15,16 @@ S8 (cont.). Context guard (forgetting)
 - `agent-file.sh state trim` keeps the header, RULE/CARRY and machine lines, open questions, open-task lines, standing OWNER lines and the last 24 hours (fixed)
 - `state trim` moves the rest to `agent_state.trim-<date>.txt` next to it, never lost. `todo done` and the housekeep pass run it (`state_trim_auto`); check with `--dry-run`
 - Over 300 lines (fixed) the start text says STATE LONG: trim it
-- Compacted 2 times (fixed) → save state. Orca: `agent-autoclear.sh` types a save prompt, `/clear`, then `/goal` into the own pane, only at an idle prompt with an empty input box
+- Compacted 2 times (fixed) → save state. Orca: `agent-autoclear.sh` types a save prompt, then `/clear`, then a continue prompt into the own pane, only at an idle prompt with an empty input box
 - The auto clear fires only when no human has typed a prompt in that pane for the last N minutes (setting "Context: Auto clear after quiet (min)", default 30); until then it waits and tries again
 - Not a human prompt: a task notification, a tell pointer, a cross-session message, the watch or the auto clear's own prompts. A task manager nobody types into is cleared as today
-- A task manager runs under `/goal` from the GOAL: line of its brief: typed after the brief and after each answer; the auto clear types it again
+- A task manager runs under `/goal` from the GOAL: line of its brief: typed after the brief and after each answer
 - After a close case the main manager clears itself the same way: it types `/clear` into its own pane (its handle is in the lock line). Plain or cloud → the human types it
+- A chat with an open `/goal` is never auto-cleared (owner 2026-12-18): the auto clear and the reload waiter skip `/clear` (also when the goal state cannot be read); `/compact` stays allowed
 - No pane to type into (plain, cloud) or the send is refused → tell the human to type `/clear`; else end the session, restart from the file (S2)
 - Idle close (live CEO lists the repo, `manager_idle_close`): an idle main manager saves state, frees its seat, types `/exit`; `agent-ceo.sh open-manager <repo>` reopens it (rules/ceo.md)
 - One worker = one slice, then it ends. A second slice gets a fresh worker
-- Context guard (`agent-context.sh`, `context_clear_at`): at the limit or a closed task, save state first (never with an open owner question), then `/compact` or `/clear` at idle, else tell the human
+- Context guard (`agent-context.sh`, `context_clear_at`): at the limit or a closed task, save state first (never with an open owner question), then `/compact` or `/clear` at idle, else tell the human. An open `/goal` blocks every auto `/clear`; `/compact` is still allowed
 
 S9. Token guard (cost)
 - Cheapest model that can do the job (the Models settings). Managers judge, they do not read whole repos
