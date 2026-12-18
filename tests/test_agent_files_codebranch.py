@@ -159,10 +159,10 @@ class TestANewWorktreeAndASecondClone(CodeBranchCase):
 
     def test_a_second_clone_reads_and_writes_the_same_files(self):
         self.finish("t")
-        b = os.path.join(self.repo.base, "kinglun")
+        b = os.path.join(self.repo.base, "leekim")
         subprocess.run(["git", "clone", "-q", self.bare, b], check=True, capture_output=True)
-        git(b, "config", "user.name", "King Lun")
-        git(b, "config", "user.email", "kinglun@example.invalid")
+        git(b, "config", "user.name", "Lee Kim")
+        git(b, "config", "user.email", "leekim@example.invalid")
         self.af("files", "move", cwd=b)
         self.assertIn("| t |", read(os.path.join(b, "agent_completed.txt")))
         for name in AGENT_FILES:
