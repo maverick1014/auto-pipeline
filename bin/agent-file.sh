@@ -1639,7 +1639,7 @@ questions_py() {
   local lang
   command -v python3 >/dev/null 2>&1 || refuse "questions: python3 is needed and was not found"
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh) ;; *) lang=en;; esac
+  lang=$(lang_ui "$lang")
   python3 "$AF_DIR/agent_questions.py" "$PROJECT_ROOT" "$STATE_DIR" "$PROJECT_CWD" "$NOW" "$lang" "$@"
 }
 # state_py <command> [args...]: agent_state.py does the work (python3 only)
@@ -1730,12 +1730,18 @@ state_run() {
     *) refuse "state: unknown command: ${1:-} (add, block or trim)";;
   esac
 }
+# lang_ui <setting>: the language of the plugin's own text, zh or en. The ONE rule for every command: lower-case, _ as -,
+# zh and zh-* (zh-tw, zh-hant) are zh, anything else en.
+lang_ui() {
+  case "$(printf '%s' "${1:-}" | tr 'A-Z_' 'a-z-')" in zh|zh-*) echo zh;; *) echo en;; esac
+}
 # ask|decide|answer|drop: the owner's question list; agent_decide.py keeps $PROJECT_GITDIR/agent_ask.txt (lines are never removed)
 decide_run() {
-  local sub=$1 lang rec="" q="" why="" ev="" opts=(); shift
+  local sub=$1 lang ulang rec="" q="" why="" ev="" opts=(); shift
   command -v python3 >/dev/null 2>&1 || refuse "$sub: python3 is needed and was not found"
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh) ;; *) lang=en;; esac
+  ulang=$lang   # the raw Language setting: ask checks the question by its script
+  lang=$(lang_ui "$lang")
   case "$sub" in
     ask)
       while [ $# -gt 0 ]; do
@@ -1748,7 +1754,7 @@ decide_run() {
         esac
       done
       [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" [--opt \"<option>\"]... --rec \"<choice>\" [--why \"<reason>\"] [--ev \"<file and commit>\"]"
-      AGENT_ASK_EV=$ev AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
+      AGENT_ASK_EV=$ev AGENT_ASK_LANG=$ulang AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
     youdo)
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" youdo "$@" || exit 1;;
     decide)
@@ -1799,7 +1805,7 @@ questions_run() {
       case " $* " in *" --json "*|*" --page "*) ;; *)
         if python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" open 2>/dev/null; then
           printf '\nASKED (agent-file.sh ask):\n'
-          python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$(setting language 2>/dev/null | grep -x zh || echo en)" "$NOW" decide | tail -n +2
+          python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$(lang_ui "$(setting language 2>/dev/null)")" "$NOW" decide | tail -n +2
         fi;;
       esac;;
   esac
@@ -1862,7 +1868,7 @@ ceo_run() {
   command -v python3 >/dev/null 2>&1 || refuse "ceo: python3 is needed and was not found"
   case "${1:-}" in board|questions|answer) ;; *) refuse "ceo: usage: ceo board|questions [--json] | answer <repo> <n|id> \"<his words>\"";; esac
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh) ;; *) lang=en;; esac
+  lang=$(lang_ui "$lang")
   python3 "$AF_DIR/agent_ceo.py" "$PROJECT_ROOT" "$NOW" "$lang" "$@"
 }
 # --- board
@@ -1896,7 +1902,7 @@ board_run() {
   command -v python3 >/dev/null 2>&1 || refuse "board: python3 is needed and was not found"
   share_pull
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh) ;; *) lang=en;; esac
+  lang=$(lang_ui "$lang")
   host=${AGENT_FAKE_HOST:-$(hostname -s 2>/dev/null || hostname)}
   if [ -n "$watch" ]; then
     exec python3 "$AF_DIR/agent_board.py" --root "$PROJECT_ROOT" --state-dir "$STATE_DIR" --cwd "$PROJECT_CWD" \

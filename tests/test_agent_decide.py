@@ -867,6 +867,68 @@ class AskLanguage(HookCase):
         self.assertIn("write the question in Chinese", r.stderr)
         self.assertEqual(self.decide(), [HEAD["zh"], NONE["zh"]])
 
+    def test_zh_tw_is_treated_as_zh(self):
+        self.repo.set_conf("language", "zh-tw")
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Chinese (中文)", r.stderr)
+        self.assertEqual(self.af("ask", "合併 PR 12 到 main?", "--rec", "同意", ok=False).returncode, 0)
+
+    def test_ja_and_english_is_refused_and_names_japanese(self):
+        self.repo.set_conf("language", "ja")
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("write the question in Japanese (日本語); code, paths and identifiers stay English", r.stderr)
+
+    def test_ja_and_japanese_is_filed(self):
+        self.repo.set_conf("language", "ja")
+        r = self.af("ask", "PR 12 を main にマージしますか?", "--rec", "はい", ok=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_ko_hangul_is_filed_and_english_refused(self):
+        self.repo.set_conf("language", "ko")
+        self.assertEqual(self.af("ask", "PR 12 를 main 에 병합할까요?", "--rec", "예", ok=False).returncode, 0)
+        r = self.af("ask", QB, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Korean (한국어)", r.stderr)
+
+    def test_ru_and_latin_is_refused(self):
+        self.repo.set_conf("language", "ru")
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Russian (Русский)", r.stderr)
+
+    def test_a_latin_script_language_is_never_checked(self):
+        self.repo.set_conf("language", "ms")
+        self.assertEqual(self.af("ask", QA, "--rec", "ok", ok=False).returncode, 0)
+
+    def test_an_exported_ask_lang_does_not_lift_the_setting(self):
+        self.env = {"AGENT_FAKE_NOW": NOW, "AGENT_ASK_LANG": "en"}
+        self.repo.set_conf("language", "zh")
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("write the question in Chinese", r.stderr)
+
+    def test_every_script_in_the_table_checks_its_own_range(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_decide
+        want = "be mk kk ky mn tg ps ckb sd ug sa mai bn as pa gu or ta te kn ml si my km lo ka hy am".split()
+        self.assertEqual([c for c in want if c not in agent_decide.SCRIPT], [])
+        for code, (rx, name, native) in agent_decide.SCRIPT.items():
+            first = next(chr(c) for c in range(0x80, 0x30000) if rx.match(chr(c)))
+            agent_decide.in_language(code, first + " ok", first)                      # in its script: filed
+            with self.assertRaises(agent_decide.Refuse, msg=code) as cm:
+                agent_decide.in_language(code, QA, QA)
+            self.assertIn("write the question in %s (%s)" % (name, native), str(cm.exception))
+
+    def test_a_latn_code_and_a_latin_language_are_never_checked(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_decide
+        for code in ("sr-Latn", "sr_latn", "zh-Latn", "ru-LATN", "ms", "en", "id", "vi", "fr", ""):
+            agent_decide.in_language(code, QA, QA)
+        with self.assertRaises(agent_decide.Refuse):
+            agent_decide.in_language("ZH_tw", QA, QA)                                 # case and _ do not hide it
+
     def test_the_escape_env_without_the_test_seam_does_not_open_the_rule(self):
         self.env = {"AGENT_FAKE_NOW": NOW, "AGENT_ASK_LANG_OFF": "1", "AGENT_TESTING": ""}
         r = self.af("ask", QA, "--rec", "ok", ok=False)
