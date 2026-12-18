@@ -24,7 +24,7 @@ S8 (cont.). Context guard (forgetting)
 - No pane to type into (plain, cloud) or the send is refused → tell the human to type `/clear`; else end the session, restart from the file (S2)
 - Idle close (live CEO lists the repo, `manager_idle_close`): an idle main manager saves state, frees its seat, types `/exit`; `agent-ceo.sh open-manager <repo>` reopens it (rules/ceo.md)
 - One worker = one slice, then it ends. A second slice gets a fresh worker
-- Context guard (`agent-context.sh`, `context_clear_at`): at the limit or a closed task, save state first (never with an open owner question), then `/compact` or `/clear` at idle, else tell the human. An open `/goal` blocks every auto `/clear`; `/compact` is still allowed
+- Context guard (`agent-context.sh`, `context_clear_at`): at the limit or a closed task, save state first (never with an open owner question), then `/compact` or `/clear` at idle, else tell the human
 
 S9. Token guard (cost)
 - Cheapest model that can do the job (the Models settings). Managers judge, they do not read whole repos
