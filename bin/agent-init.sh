@@ -75,7 +75,7 @@
 # the build and the guard tests once, only under the RAM/CPU cap, unless --no-measure.
 # Writes no sharing fact into agent_repo.conf. The five agent_*.txt lines of .gitignore come from
 # agent_share.py ignore (the place decides: data = present, tree = absent).
-# Adds .secrets/, agent_state.txt, agent_monitor.txt, agent_monitor.txt.tmp.*
+# Adds .secrets/, agent_state.txt, agent_monitor.txt, agent_monitor.txt.tmp.*,
 # and .auto-pipeline/ to .gitignore, creating it when missing. Never
 # overwrites a file already there.
 #

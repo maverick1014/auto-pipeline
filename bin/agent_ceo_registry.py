@@ -95,15 +95,27 @@ def lstart(pid):
         return ""
 
 
+def temp_roots():
+    """The fixed system temp roots (real paths): /tmp, /var/tmp and, on macOS, the per-user temp folder from getconf.
+    Never $TMPDIR, $TEMP or $TMP: an agent can set them (TMPDIR=$HOME would make the real registry pass).
+    agent-file.sh fake_clock_ok uses the same list."""
+    roots = ["/tmp", "/var/tmp"]
+    try:
+        r = subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True, timeout=5)
+        if r.returncode == 0 and r.stdout.strip().startswith("/"):
+            roots.append(r.stdout.strip())
+    except Exception:
+        pass
+    return [os.path.realpath(x).rstrip("/") for x in roots if os.path.isdir(x)]
+
+
 def seam_ok():
-    """True only for a test: AGENT_TESTING=1 and the registry file lies under the system temp folder (real paths)."""
+    """True only for a test: AGENT_TESTING=1 and the registry file lies under a fixed system temp root (real paths)."""
     if os.environ.get("AGENT_TESTING") != "1":
         return False
     try:
-        import tempfile
-        t = os.path.realpath(tempfile.gettempdir()).rstrip("/")
         r = os.path.realpath(registry_path())
-        return r.startswith(t + "/")
+        return any(r.startswith(t + "/") for t in temp_roots() if t)
     except Exception:
         return False
 

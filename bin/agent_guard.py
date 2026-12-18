@@ -1428,7 +1428,55 @@ def ceo_command_block(payload):
     return None
 
 
-RE_FAKE_SEAM = re.compile(r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,]", re.I)
+_SEAM = r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)"
+# Block when EITHER holds: BASE (the rule of 0.71.0, AGENT_(FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,] on the plain text, quotes
+# and backslashes cut) matches, so the blocked set is a superset of the old one; or NEW (this regex) matches the plain
+# or the collapsed text. NEW adds the assignment forms BASE misses: a dict-literal colon, setdefault/putenv/update,
+# environ[NAME] = v with spaces, a quoted X="a b" value before NAME=v, env behind a wrapper, NAME=v after if/while.
+# Accepted over-block, owner decision: BASE also blocks reads that write the name with = or , right after it
+# (grep NAME=, [ "$NAME" = 1 ], environ.get("NAME", ""), a commit message). The block message tells the agent how to
+# phrase a read: the name with no = or , right after it. Reads like ${NAME:-}, env | grep NAME, printenv pass.
+RE_FAKE_BASE = re.compile(r"AGENT_(?:FAKE_CLAUDE_PID|TESTING)\W{0,4}[=,]", re.I)
+# NEW is a tuple of small independent regexes for the forms BASE misses (a shell NAME=v is always BASE's: every match
+# of the old command-position and env parts ended in NAME=, which BASE matches on the plain text). Each is linear: no
+# chain, the update( window is capped.
+RE_FAKE_SEAM = tuple(re.compile(x, re.I) for x in (
+    r"\b\w+\s*\[\s*" + _SEAM + r"\s*\]\s*\+?=(?!=)",
+    r"\b(?:setdefault|putenv|setenv)\s*\(\s*" + _SEAM,
+    r"\bupdate\s*\([^)]{0,200}?\b" + _SEAM,
+    r"(?<!\$)[{,]\s*" + _SEAM + r"\s*:",
+    r"[(,]\s*" + _SEAM + r"\s*=(?!=)"))
+
+
+def _seam_hit(text):
+    return any(r.search(text) for r in RE_FAKE_SEAM)
+
+
+_RE_ASSIGN_END = re.compile(r"(?<!\w)[A-Za-z_]\w*=$")
+
+
+def _collapse_assigned_quotes(text):
+    """Scan the quotes left to right; a quoted string that opens right after an unquoted X= becomes v (FOO="a b" has
+    a space in the value); every other quoted string is kept as it is, so a closed "...X=" never opens one."""
+    out, i, n = [], 0, len(text)
+    last = {'"': text.rfind('"'), "'": text.rfind("'")}
+    while i < n:
+        c = text[i]
+        if c not in "\"'":
+            k = i
+            while k < n and text[k] not in "\"'":
+                k += 1
+            out.append(text[i:k])
+            i = k
+            continue
+        j = text.find(c, i + 1) if last[c] > i else -1   # last[c]: no scan to the end for every lone quote
+        if j < 0:
+            out.append(c)  # a lone quote is a literal: go on after it
+            i += 1
+            continue
+        out.append("v" if _RE_ASSIGN_END.search(text, max(0, i - 200), i) else text[i:j + 1])
+        i = j + 1
+    return "".join(out)
 
 
 def fake_seam_block(payload):
@@ -1439,10 +1487,14 @@ def fake_seam_block(payload):
         return None
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     text = _dollar_quotes(str(tin.get("command") or "").replace("\\\n", ""))
-    text = re.sub(r"[\\'\"]", "", text)
-    if RE_FAKE_SEAM.search(text):
+    # BASE on the plain text (quotes cut, no pairing) or NEW on the plain or the collapsed text (see RE_FAKE_BASE)
+    plain = re.sub(r"[\\'\"]", "", text)
+    collapsed = re.sub(r"[\\'\"]", "", _collapse_assigned_quotes(text))
+    if RE_FAKE_BASE.search(plain) or _seam_hit(plain) or _seam_hit(collapsed):
         return ("AGENT_FAKE_CLAUDE_PID and AGENT_TESTING are the plugin's test seam; an agent never sets them in a "
-                "command (run tests with agent-test-run.sh)")
+                "command (run tests with agent-test-run.sh). A read that only names them is blocked too when "
+                "= or , follows the name: grep for the name without =, and write the names in a commit message "
+                "without = or , right after them")
     return None
 
 

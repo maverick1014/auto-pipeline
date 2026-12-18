@@ -1,4 +1,4 @@
-"""The one reader of the 28 auto-pipeline settings.
+"""The one reader of the 29 auto-pipeline settings.
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
@@ -125,6 +125,8 @@ SETTINGS = [
        min=0, max=240),
     _s("leader_transcript_folder", "Approval: Leader transcript folder", "string", "",
        "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused."),
+    _s("private_names", "Privacy: Private names", "string", "",
+       "Names (comma separated) that must never appear in a public repo: the DIFF SCAN privacy part flags them in added text. Personal: never written into a repo file."),
 ]
 
 CONSTANTS = {
@@ -403,7 +405,8 @@ def _read_options_at(path):
 
 
 # Settings that turn on an approval or loosen a guard: never carried, the owner sets them in this profile.
-NO_CARRY = ("leader_transcript_folder", "todo_before_agent", "task_take", "task_files", "data_branch")
+NO_CARRY = ("leader_transcript_folder", "todo_before_agent", "task_take", "task_files", "data_branch",
+            "private_names")   # a private name list: never carried, always named
 
 
 def _carry_keys(options):

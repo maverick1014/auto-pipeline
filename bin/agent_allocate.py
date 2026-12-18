@@ -56,6 +56,11 @@ def env_float(name, default):
         return float(default)
 
 
+def wait_s():
+    """The total wait for the results: the machine budget plus a grace (AGENT_ALLOCATE_GRACE_S, 10 s)."""
+    return env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) + env_float("AGENT_ALLOCATE_GRACE_S", 10)
+
+
 def room_cmd():
     return os.environ.get("AGENT_ALLOCATE_ROOM") or os.path.join(HERE, "agent-room.sh")
 
@@ -258,16 +263,17 @@ def allocate(kind, root, mb):
         return "local this repo is in the never-remote list"
     names = repo_names(root)
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(machines) + 1)
+    deadline = time.time() + wait_s()            # ONE deadline for every result wait, not one per wait
     mine = pool.submit(probe_local, mb)
     theirs = [(m, pool.submit(one_machine, m, names, mb)) for m in machines]
     results = {}
     for m, f in theirs:
         try:
-            results[m] = f.result(timeout=env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) + 10)[1]
+            results[m] = f.result(timeout=max(0.0, deadline - time.time()))[1]
         except Exception as exc:
             results[m] = {"skip": "no answer in time (%s)" % (exc.__class__.__name__)}
     try:
-        me = mine.result(timeout=env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) + 10)
+        me = mine.result(timeout=max(0.0, deadline - time.time()))
     except Exception as exc:
         me = {"ok": None, "why": "the room rule gave no answer (%s)" % exc.__class__.__name__}
     pool.shutdown(wait=False)
@@ -316,9 +322,10 @@ def list_machines(root):
     if machines:
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(machines))
         futures = [(m, pool.submit(view, m)) for m in machines]
+        deadline = time.time() + wait_s()
         for m, f in futures:
             try:
-                lines.append(f.result(timeout=env_float("AGENT_ALLOCATE_MACHINE_S", MACHINE_S) + 10))
+                lines.append(f.result(timeout=max(0.0, deadline - time.time())))
             except Exception as exc:
                 lines.append("%s skipped: check failed (%s)" % (m, exc.__class__.__name__))
         pool.shutdown(wait=False)
@@ -368,5 +375,17 @@ def finish(code):
         os._exit(code)
 
 
+def run(argv, leave=finish):
+    """main() with a net: any exception still reaches finish(), so the probe terminals are closed."""
+    try:
+        code = main(argv)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+    except BaseException as exc:
+        sys.stderr.write("agent-allocate.sh: failed (%s: %s)\n" % (exc.__class__.__name__, exc))
+        code = 1
+    leave(code)
+
+
 if __name__ == "__main__":
-    finish(main(sys.argv[1:]))
+    run(sys.argv[1:])
