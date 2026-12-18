@@ -1437,7 +1437,7 @@ def verify_leader(opts):
 
 
 def verify(argv):
-    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--relayed-by-leader", "--with-id"))
+    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--relayed-by-leader", "--with-id", "--session"))
     if "--relayed-by-leader" in opts:
         return verify_leader(opts)
     if "--repo" not in opts:
@@ -1456,6 +1456,12 @@ def verify(argv):
     if inside is None:
         print(pre + why)
         return 1
+    if "--session" in opts:     # only this session's own transcript counts (<session id>.jsonl)
+        mine = [h for h in inside if os.path.basename(str(h[2])) == opts["--session"] + ".jsonl"]
+        if not mine:
+            print("%sthe words are not in this session's own transcript (session %s)" % (pre, opts["--session"]))
+            return 1
+        inside = mine
     if when:
         kept = [h for h in inside if (minute_of(h[0]) if when[0] == "full" else minute_of(h[0])[11:]) == when[1]]
         if not kept:

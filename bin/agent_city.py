@@ -6367,8 +6367,8 @@ def demo_world():
     """The demo building as an office view (the shape of CityState._view): 4 repos, 3 floors (the fourth
     repo is not ticked), 2 designs (the second is v 2: free layout and materials), one floor with the base look. Deterministic: the page pastes this
     exact JSON as DEMO_WORLD."""
-    idents = [("/demo/auto-pipeline/.git", "auto-pipeline"), ("/demo/v4-plus/.git", "v4-plus"),
-              ("/demo/v4-office/.git", "v4-office"), ("/demo/v3/.git", "v3")]
+    idents = [("/demo/auto-pipeline/.git", "auto-pipeline"), ("/demo/shop-app/.git", "shop-app"),
+              ("/demo/office-app/.git", "office-app"), ("/demo/v3/.git", "v3")]
     ids = [territory_id(i) for i, _n in idents]
     cashier = {"v": 1, "name": "收银台风格", "why": "POS 收银的 repo",
                "colors": {"accent": "#2E7D6B", "carpet": "#E4DCCB", "manager_floor": "#D9C2A0",

@@ -10,7 +10,7 @@
 #   ./agent-start.sh --answer "1A 2D ... 38D" [--role ...]
 #                                             grade your quiz answers (only the role's questions; a wrong one
 #                                             names the file to re-read)
-#   ./agent-start.sh --take-over              this session becomes the main manager
+#   ./agent-start.sh --take-over              this session becomes the main manager (a live holder: first type your words as a normal prompt, then add --owner-quote "<your words>" --means "take over the seat" [--question "<q>"] [--time <t>]; or the same session id, or a dead holder pid)
 #                                             (only when the human asks; the old one is closed)
 #   ./agent-start.sh --clean ["carry line" ...]
 #                                             the main manager, after a whole-repo close case: archive
@@ -210,6 +210,30 @@ if [ "${1:-}" = "--take-over" ] || [ "${1:-}" = "--release" ] || [ "${1:-}" = "-
     if [ "$role" = spawned ]; then
       echo "REFUSED: $AGENT_ROLE is a spawned agent, never the main manager. Only a human-direct session takes over."; exit 1
     fi
+    # A LIVE holder's seat moves only for (c) the lock's own session id = this session's, or (a) the owner's
+    # verified words (--owner-quote Q --means M [--question X]); a dead pid (b) and the holder itself pass.
+    # Nothing tells a human `!` run from an agent run, so the human types the quote too (W10).
+    if [ -f "$LOCK" ] && [ -n "$lpid" ] && [ "$lpid" != "$ME" ] && pid_alive "$lpid"; then
+      shift; oq=""; om=""; ox=""; ot=""
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --owner-quote) oq=${2:-}; shift;; --means) om=${2:-}; shift;; --question) ox=${2:-}; shift;; --time) ot=${2:-}; shift;;
+        esac
+        shift
+      done
+      sid_here="${CLAUDE_CODE_SESSION_ID:-}"; sid_here=${sid_here//[[:space:]]/_}
+      if [ -n "$sid_here" ] && [ "$sid_here" = "$lsid" ]; then :   # (c) a duplicate copy of the holder's own session
+      elif [ -n "$oq" ] && [ -n "$om" ]; then
+        # verified in this session's own transcript, claimed once per holder, logged (agent-file.sh seat takeover)
+        vargs=(seat takeover --holder "$lpid" --owner-quote "$oq" --means "$om"); [ -z "$ox" ] || vargs+=(--question "$ox")
+        [ -z "$ot" ] || vargs+=(--time "$ot")
+        if ! vout=$("$PLUGIN_ROOT/bin/agent-file.sh" "${vargs[@]}" 2>&1); then
+          echo "REFUSED: ${vout:-the owner words were not verified}. The seat of live pid $lpid stays."; exit 1
+        fi
+      else
+        echo "REFUSED: pid $lpid is alive and holds the seat. --take-over runs only when (a) the owner asks (--owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"], he types his words first), (b) the lock names a dead pid, or (c) the lock names this same session. The human may type it himself: ! $PLUGIN_ROOT/bin/agent-start.sh --take-over --owner-quote \"<his words>\" --means \"take over the seat\""; exit 1
+      fi
+    fi
     if [ -f "$LOCK" ] && [ "$lpid" = "$ME" ]; then
       # The seat stays. An old lock line (no sid, no terminal, or a stale sid) takes this
       # session's own, so the city can match the lock to its session; what this session
@@ -250,8 +274,8 @@ if [ "${1:-}" = "--take-over" ] || [ "${1:-}" = "--release" ] || [ "${1:-}" = "-
   rm -f "${LOCK:?}"
   closed_update "$ME" - released
   echo "RELEASED: the main manager seat of \"$REPO\" is free. The next session the human opens becomes the main manager."
-  echo "This session is closed: start nothing new. Take over again only when the human asks; the human types this line in this session, never run it yourself:"
-  echo "! $PLUGIN_ROOT/bin/agent-start.sh --take-over"
+  echo "This session is closed: start nothing new. Take over again only when the owner asks. The main manager may run it itself only when the owner asks for it in this session, the lock names a dead pid, or the lock names a duplicate copy of this same session (W10). Never a worker, deputy, subagent, task manager or Helper. Otherwise the human types (a live holder: first his words as a normal prompt, then this line):"
+  echo "! $PLUGIN_ROOT/bin/agent-start.sh --take-over --owner-quote \"<your words>\" --means \"take over the seat\""
   exit 0
 fi
 
@@ -1047,8 +1071,8 @@ print_role_and_project() {
     closed)   closed_lines "ROLE: closed.";;
     second)
       echo "ROLE: task manager, human-direct (W10, rules/roles.md). Main manager already running: $(holder_text)."
-      echo "Take over only when the human asks (the old main manager is then closed). The human types this line in this session; never run it yourself:"
-      echo "! $PLUGIN_ROOT/bin/agent-start.sh --take-over"
+      echo "Take over only when the human asks, except the three cases of W10: first type your words as a normal prompt, then:"
+      echo "! $PLUGIN_ROOT/bin/agent-start.sh --take-over --owner-quote \"<your words>\" --means \"take over the seat\""
       announce_human_direct
       echo "Announced: line added to agent_worktree.txt. Send the main manager a direct message too if Orca is available."
       echo "Will change files? Open your own worktree first (W7). Human says finish -> report done + click path to the main manager."

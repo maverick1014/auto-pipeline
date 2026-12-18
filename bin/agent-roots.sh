@@ -299,8 +299,8 @@ closed_lines() {
     echo "The lock names pid $lpid, which is gone: the next session the human opens becomes the main manager."
   fi
   echo "Your session name may still say \"$(basename "$PROJECT_ROOT") Manager\": ask the human once to type /rename $b Helper (with a task: /rename $b Helper - <Task Name>)"
-  echo "Take over again only when the human asks. The human types this line in this session; never run it yourself:"
-  echo "! $PLUGIN_ROOT/bin/agent-start.sh --take-over"
+  echo "Take over again only when the human asks. The human types it, except the three cases of W10. A live holder: first type your words as a normal prompt, then:"
+  echo "! $PLUGIN_ROOT/bin/agent-start.sh --take-over --owner-quote \"<your words>\" --means \"take over the seat\""
 }
 
 agent_pid() {

@@ -30,6 +30,7 @@
 #                                                             -> the merge guard: per planned block "<BLOCK>: pass (by <who>)|fail (by <who>)|missing", then "GATE PASS <task>" (exit 0) or "GATE REFUSED <task>: <BLOCK> missing, ..." (exit 1); no todo line and no --checks: exit 2
 #   agent-file.sh next                                        -> "NEXT: <n> can start (room <mb> MB under the <p>% limit)", then START / WAIT lines for the queued tasks
 #   agent-file.sh model ok --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>]  -> the owner says the main manager's model change is intended: verified, stored as MODEL OK <model> (requirements/model-floor.md)
+#   agent-file.sh seat takeover --holder <pid> --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>]  -> only agent-start.sh --take-over runs it: verifies the words in this session's own transcript, claims them once per holder, logs one line (W10 a)
 #   agent-file.sh model check <model> [<effort>]             -> exit 0 and "MODEL OK <model>" while that record stands (the effort is not compared), else exit 1
 #   agent-file.sh edge add "<text>"                           -> one "edge=<text>" line in agent_repo.conf of this folder's git toplevel; "edge add: already listed" when present
 #   agent-file.sh idea add  "<text>"                          -> agent_ideas.txt
@@ -330,7 +331,7 @@ gi_has() {
   return 1
 }
 kept_readonly() {   # a command that never writes one of the five agent files
-  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|context-stats:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|show:*|time:*|idea:list|files:*) return 0;; esac
+  case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|context-stats:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|seat:*|show:*|time:*|idea:list|files:*) return 0;; esac
   return 1
 }
 kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
@@ -388,7 +389,7 @@ kept_end() {     # a run that ended 0 copies each of the five files it changed t
   return 0
 }
 kept_start "$@"
-case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
+case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|retrain:*|helper-task:*|session-end:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|seat:*) ;; *) touch "$TODO" "$DONE" "$IDEAS" "$WT";; esac   # these only read (retrain writes agent_estimate.txt only; helper-task touches nothing before it is sure; park and worker write agent_state.txt only)
 
 # the files in git (agent_share.py): a snapshot before and after, one commit on the data branch when a run changed them.
 # Bash only (no python start when nothing changed): the facts are read from agent_repo.conf with grep and sed.
@@ -1639,7 +1640,7 @@ questions_py() {
   local lang
   command -v python3 >/dev/null 2>&1 || refuse "questions: python3 is needed and was not found"
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh) ;; *) lang=en;; esac
+  lang=$(lang_ui "$lang")
   python3 "$AF_DIR/agent_questions.py" "$PROJECT_ROOT" "$STATE_DIR" "$PROJECT_CWD" "$NOW" "$lang" "$@"
 }
 # state_py <command> [args...]: agent_state.py does the work (python3 only)
@@ -1730,12 +1731,18 @@ state_run() {
     *) refuse "state: unknown command: ${1:-} (add, block or trim)";;
   esac
 }
+# lang_ui <setting>: the language of the plugin's own text, zh or en. The ONE rule for every command: lower-case, _ as -,
+# zh and zh-* (zh-tw, zh-hant) are zh, anything else en.
+lang_ui() {
+  case "$(printf '%s' "${1:-}" | tr 'A-Z_' 'a-z-')" in zh|zh-*) echo zh;; *) echo en;; esac
+}
 # ask|decide|answer|drop: the owner's question list; agent_decide.py keeps $PROJECT_GITDIR/agent_ask.txt (lines are never removed)
 decide_run() {
-  local sub=$1 lang rec="" q="" why="" ev="" opts=(); shift
+  local sub=$1 lang ulang rec="" q="" why="" ev="" opts=(); shift
   command -v python3 >/dev/null 2>&1 || refuse "$sub: python3 is needed and was not found"
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh) ;; *) lang=en;; esac
+  ulang=$lang   # the raw Language setting: ask checks the question by its script
+  lang=$(lang_ui "$lang")
   case "$sub" in
     ask)
       while [ $# -gt 0 ]; do
@@ -1748,7 +1755,7 @@ decide_run() {
         esac
       done
       [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" [--opt \"<option>\"]... --rec \"<choice>\" [--why \"<reason>\"] [--ev \"<file and commit>\"]"
-      AGENT_ASK_EV=$ev AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
+      AGENT_ASK_EV=$ev AGENT_ASK_LANG=$ulang AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
     youdo)
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" youdo "$@" || exit 1;;
     decide)
@@ -1799,7 +1806,7 @@ questions_run() {
       case " $* " in *" --json "*|*" --page "*) ;; *)
         if python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" open 2>/dev/null; then
           printf '\nASKED (agent-file.sh ask):\n'
-          python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$(setting language 2>/dev/null | grep -x zh || echo en)" "$NOW" decide | tail -n +2
+          python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$(lang_ui "$(setting language 2>/dev/null)")" "$NOW" decide | tail -n +2
         fi;;
       esac;;
   esac
@@ -1862,7 +1869,7 @@ ceo_run() {
   command -v python3 >/dev/null 2>&1 || refuse "ceo: python3 is needed and was not found"
   case "${1:-}" in board|questions|answer) ;; *) refuse "ceo: usage: ceo board|questions [--json] | answer <repo> <n|id> \"<his words>\"";; esac
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh) ;; *) lang=en;; esac
+  lang=$(lang_ui "$lang")
   python3 "$AF_DIR/agent_ceo.py" "$PROJECT_ROOT" "$NOW" "$lang" "$@"
 }
 # --- board
@@ -1896,7 +1903,7 @@ board_run() {
   command -v python3 >/dev/null 2>&1 || refuse "board: python3 is needed and was not found"
   share_pull
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh) ;; *) lang=en;; esac
+  lang=$(lang_ui "$lang")
   host=${AGENT_FAKE_HOST:-$(hostname -s 2>/dev/null || hostname)}
   if [ -n "$watch" ]; then
     exec python3 "$AF_DIR/agent_board.py" --root "$PROJECT_ROOT" --state-dir "$STATE_DIR" --cwd "$PROJECT_CWD" \
@@ -2221,6 +2228,8 @@ case "${1:-}:${2:-}" in
     shift 2; checks_py edge-add "$@";;
   model:ok|model:check)
     cmd=$2; shift 2; checks_py "model-$cmd" "$@";;
+  seat:takeover)
+    shift 2; checks_py seat-takeover "$@";;
   todo:take)
     [ $# -eq 3 ] || refuse "todo take: usage: todo take <task>"
     command -v python3 >/dev/null 2>&1 || refuse "todo take: python3 is needed and was not found"

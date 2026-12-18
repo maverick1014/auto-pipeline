@@ -15,4 +15,4 @@ W13. Close case
 - Then one final table to the human: task, result, what changed, what is left, decisions taken for the human. Nothing dropped (the H3 five-row cap does not apply)
 - After the table the main manager asks the human, in his language: clean this session for the next round, yes or no? No, or no answer: nothing changes
 - Yes: `agent-start.sh --clean` (archives agent_state.txt, writes a short fresh one, says what still runs), then `/clear`. Same main manager, same lock, same name
-- Rare, the human wants this session to stop being main manager: he types `! agent-start.sh --release`; the agent never runs it. The next new session is main manager, never Helper
+- Rare, the human ends this session as main manager: he types `! agent-start.sh --release`; the agent never runs it, except the three cases of W10. Next new session is main manager, never Helper
