@@ -2148,7 +2148,7 @@ class TestTakeOver(SeatCase):
     def verifier(self, ok):
         self.verify_log = self.repo.path("verify.args")
         body = ('#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n'
-                'echo "OWNER ORDER verified ~/s.jsonl 2026-12-18 10:00"\necho "prompt: rec-$$-1"\n' % self.verify_log)
+                'echo "OWNER ORDER verified ~/s.jsonl 2026-12-18 10:00"\necho "prompt: rec-1"\n' % self.verify_log)
         if not ok:
             body = '#!/usr/bin/env bash\necho "OWNER ORDER not verified: not found"\nexit 1\n'
         self.repo.write_bin_script("agent-owner-order.sh", body)
