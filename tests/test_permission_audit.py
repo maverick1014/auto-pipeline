@@ -251,12 +251,12 @@ class TestRedactUnit(unittest.TestCase):
 
     def test_normal_text_stays(self):
         import agent_permission_audit as a
-        for t in ["ls /Users/maverick/auto-pipeline/bin/agent-file.sh",
+        for t in ["ls /Users/dev/auto-pipeline/bin/agent-file.sh",
                   "git merge ideas-einvoice-1216 permission-audit",
                   "git show 8ccd315 and 8ccd3151a2bc",
                   "curl https://h.test/api/items 2026-12-17 ap-fix-login-2024-12-17 rm-guard-lint-tail",
-                  "cd /Users/maverick/.claude/plugins/cache/auto-pipeline/0.68.12/bin",
-                  "orca terminal close --environment maverick-pc2 --json"]:
+                  "cd /Users/dev/.claude/plugins/cache/auto-pipeline/0.68.12/bin",
+                  "orca terminal close --environment build-pc --json"]:
             self.assertEqual(a.redact(t, 300), t)
 
     def test_fallback_reason_is_redacted(self):
@@ -275,7 +275,7 @@ class TestRedactUnit(unittest.TestCase):
         self.assertLessEqual(len(s), 60)
         self.assertTrue(s.endswith("..."))
         self.assertEqual(a.redact("PASSWORD=abc ls"), "PASSWORD=***  ls".replace("  ", " "))
-        long_path = "/Users/maverick/.claude/plugins/cache/auto-pipeline/0.68.12/bin"
+        long_path = "/Users/dev/.claude/plugins/cache/auto-pipeline/0.68.12/bin"
         self.assertEqual(a.redact(long_path, 200), long_path)
         self.assertIn("***", a.redact("x aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6kL9mNp"))
 

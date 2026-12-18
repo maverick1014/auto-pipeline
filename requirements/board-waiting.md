@@ -17,7 +17,7 @@ Source: owner decisions 2026-11-20 (simulation approved; correction 12:5x: the w
 | waited | short time from the wait's start to now: zh `<m>分钟`, `<h>小时<m>分` (`<h>小时` when m = 0), `<d>天<h>小时` (`<d>天` when h = 0); en `<m>m`, `<h>h <m>m`, `<d>d <h>h` (today's minute form). A day or more drops the minutes |
 | dash columns | 进度 估时 已工作 已等待 预计完成 / Progress Est Work Wait Done by: all `-` |
 
-Examples: now = **2026-11-20 12:31**, machine maverick-pc2, home /Users/maverick. Fixture F = the real todo lines of 2026-11-20, re-recorded with the new options where the simulation needs them (section C). The real lines, as they are on pc2 now, are the old-line cases (rule 10).
+Examples: now = **2026-11-20 12:31**, machine build-pc, home /Users/dev. Fixture F = the real todo lines of 2026-11-20, re-recorded with the new options where the simulation needs them (section C). The real lines, as they are on pc2 now, are the old-line cases (rule 10).
 
 ## A. Rules
 
@@ -25,7 +25,7 @@ Examples: now = **2026-11-20 12:31**, machine maverick-pc2, home /Users/maverick
 |---|---|---|---|---|---|
 | 1.1 | waiting on the owner, default what | `waiting mock since 2026-11-20 12:21` | `等待 你 · 确认样稿或规则表 · 已等 10分钟` | `waiting you · check mock or rules table · waited 10m` | dash columns; 位置, 级别 as today |
 | 1.2 | question, default what | `waiting question since 2026-11-20 10:21` | `等待 你 · 回答问题 · 已等 2小时10分` | `waiting you · answer a question · waited 2h 10m` | dash columns |
-| 1.3 | review, default what (owner moment) | state-trim: `... \| on maverick-pc2 /Users/maverick/orca/workspaces/auto-pipeline/state-trim \| started 2026-11-20 11:24 \| waited 38m \| stage verify since 2026-11-20 12:10 \| waiting review since 2026-11-20 12:26` | `等待 你 · 合并前签字 · 已等 5分钟` | `waiting you · sign off before merge · waited 5m` | dash columns; 位置 `maverick-pc2, ~/orca/workspaces/auto-pipeline/state-trim`, 级别 `L4`; row on top |
+| 1.3 | review, default what (owner moment) | state-trim: `... \| on build-pc /Users/dev/orca/workspaces/auto-pipeline/state-trim \| started 2026-11-20 11:24 \| waited 38m \| stage verify since 2026-11-20 12:10 \| waiting review since 2026-11-20 12:26` | `等待 你 · 合并前签字 · 已等 5分钟` | `waiting you · sign off before merge · waited 5m` | dash columns; 位置 `build-pc, ~/orca/workspaces/auto-pipeline/state-trim`, 级别 `L4`; row on top |
 | 1.4 | a note wins over the default | `waiting mock since 2026-11-20 12:21: 看规则表 v2` | `等待 你 · 看规则表 v2 · 已等 10分钟` | `waiting you · 看规则表 v2 · waited 10m` | dash columns |
 | 1.5 | someone else (`--who`) | `waiting hold since 2026-11-16 15:47: 回复插件更新和同步脚本 \| who v4-Manager` | `等待 v4-Manager · 回复插件更新和同步脚本 · 已等 3天20小时` | `waiting v4-Manager · 回复插件更新和同步脚本 · waited 3d 20h` | dash columns; sorts with "waiting on others" |
 | 1.6 | review by someone else | `waiting review since 2026-11-20 12:01 \| who v4-Manager` | `等待 v4-Manager · 合并前签字 · 已等 30分钟` | `waiting v4-Manager · sign off before merge · waited 30m` | dash columns; waiting on others |
@@ -114,9 +114,9 @@ The words and cells outside rules 1–10 stay as today: the what column (60 char
 
 | 任务 | 内容 | 状态 | 进度 | 位置 | 级别 | 估时 | 已工作 | 已等待 | 预计完成 |
 |---|---|---|---|---|---|---|---|---|---|
-| state-trim | State file trim + auto clear… | 进行中 | ██░░░░░░░░  20% | maverick-pc2, ~/orca/workspaces/auto-pipeline/state-trim | L4 | 1h 10m | 29m | 38m | 13:12 |
+| state-trim | State file trim + auto clear… | 进行中 | ██░░░░░░░░  20% | build-pc, ~/orca/workspaces/auto-pipeline/state-trim | L4 | 1h 10m | 29m | 38m | 13:12 |
 | shop-followups | Cross-repo asks … | 等待 v4-Manager · 回复插件更新和同步脚本 · 已等 3天20小时 | - | - | - | - | - | - | - |
-| pc2-plugin-update | Update auto-pipeline … | 等待 v4-Manager · pc2 空闲时更新 plugin · 已等 2天19小时 | - | maverick-pc2 | - | - | - | - | - |
+| pc2-plugin-update | Update auto-pipeline … | 等待 v4-Manager · pc2 空闲时更新 plugin · 已等 2天19小时 | - | build-pc | - | - | - | - | - |
 | owner-relay | OWNER ORDER relay … | 未开始 | - | - | L3 | 42m | - | - | - |
 | comment-shape | agent-level.sh: a comment-only … | 未开始 | - | - | L3 | 28m | - | - | - |
 | board-waiting | Board waiting status … | 排队 · 在 state-trim 之后 | - | - | L3 | - | - | - | - |
@@ -134,7 +134,7 @@ pc2-plugin-update         等待 v4-Manager · 已等 2天19小时
 +5 排队/暂缓
 ```
 
-Owner moment (state-trim on review since 12:26, rule 1.3): first board row `| state-trim | … | 等待 你 · 合并前签字 · 已等 5分钟 | - | maverick-pc2, workspaces/auto-pipeline/state-trim | L4 | - | - | - | - |`; status line first line `state-trim                等待 你 · 合并前签字 · 已等 5分钟`, then shop-followups, pc2-plugin-update, `+5 排队/暂缓`.
+Owner moment (state-trim on review since 12:26, rule 1.3): first board row `| state-trim | … | 等待 你 · 合并前签字 · 已等 5分钟 | - | build-pc, workspaces/auto-pipeline/state-trim | L4 | - | - | - | - |`; status line first line `state-trim                等待 你 · 合并前签字 · 已等 5分钟`, then shop-followups, pc2-plugin-update, `+5 排队/暂缓`.
 
 ### C2. Old lines (rule 10): pc2's real agent_todo.txt of 2026-11-20, unchanged
 

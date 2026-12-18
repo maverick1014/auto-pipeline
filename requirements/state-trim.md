@@ -167,7 +167,7 @@ Not empty: `❯ rules yes, and one more thing` on that line.
 
 ## B. Dry-run plan (verify step, never the live files)
 
-1. Copies only, in a temp folder under the scratchpad: a fresh `git init` folder with copies of pc2's `agent_todo.txt` and `agent_completed.txt` and a copy of a state file. Real files on pc2: `/Users/maverick/auto-pipeline/agent_state*.txt` does not exist (checked 2026-11-20 11:42); this worktree's own `agent_state.txt` (task manager shape) is copied and trimmed at now and at now + 48 h.
+1. Copies only, in a temp folder under the scratchpad: a fresh `git init` folder with copies of pc2's `agent_todo.txt` and `agent_completed.txt` and a copy of a state file. Real files on pc2: `/Users/dev/auto-pipeline/agent_state*.txt` does not exist (checked 2026-11-20 11:42); this worktree's own `agent_state.txt` (task manager shape) is copied and trimmed at now and at now + 48 h.
 2. A synthetic 1500-line main-manager file from a generator script, with its own todo (open: alpha-pay, beta-sync, gamma-ui, delta-api) and completed file (closed: old-login, old-report). The generator writes the expected verdict of each line itself, independent of the trim code. Expected at now = 2026-11-20 12:00:
 
 | Part | Lines | Keep | Move | Rule |

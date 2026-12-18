@@ -1130,7 +1130,7 @@ TITLE = "one-watcher Task Manager"
 PANE = "term_bc68aaf3-5722-4519-b334-5b19d9d2661e"
 
 
-W = "/Users/maverick/orca/workspaces/auto-pipeline/one-watcher"
+W = "/Users/dev/orca/workspaces/auto-pipeline/one-watcher"
 
 
 def create(opt="path:$W"):

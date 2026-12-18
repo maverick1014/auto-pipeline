@@ -614,7 +614,7 @@ class TestRed(unittest.TestCase):
 """
 
 def old_red_output():
-    """What run2 printed for NIGHTLY_RED before runner-integrity (origin/ap-main-maverick 78b565f,
+    """What run2 printed for NIGHTLY_RED before runner-integrity (origin/ap-main-dana 78b565f,
     -j 1, recorded on 3.9), the log path made neutral and the names in this interpreter's format;
     the trap line test_fake2 comes from the old run2 too (it reads every FAIL/ERROR line of the log)."""
     n = lambda m, sub_desc=None: test_name("test_red", "TestRed", m, sub_desc)

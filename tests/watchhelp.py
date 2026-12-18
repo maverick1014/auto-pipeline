@@ -211,7 +211,7 @@ if verb == "terminal send" and os.path.isdir(echo):
 out({"ok": True, "result": {}})
 '''
 
-ENV = "maverick-pc2"
+ENV = "build-pc"
 SINCE = "2026-11-24 08:00"
 
 STATE_HEAD = (

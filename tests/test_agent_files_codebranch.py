@@ -35,11 +35,11 @@ DIR = ".ap-data/"
 
 
 class CodeBranchCase(FilesCase):
-    """Maverick's clone with an origin; the data branch is the code branch itself (main here)."""
+    """Dana's clone with an origin; the data branch is the code branch itself (main here)."""
 
     def build(self):
         super().build()
-        git(self.dir, "config", "user.email", "maverick@example.invalid")
+        git(self.dir, "config", "user.email", "dana@example.invalid")
         self.commit_all()
         self.make_remote()
         self.set_out = self.af("files", "set", "data_branch", self.branch).stdout
@@ -121,7 +121,7 @@ class TestAPullNeverFights(CodeBranchCase):
 
 class TestAMergeOfProductionIntoTheWorkingBranchNeverFights(CodeBranchCase):
     def test_merges_both_ways_are_clean(self):
-        git(self.dir, "checkout", "-q", "-b", "ap-main-maverick")
+        git(self.dir, "checkout", "-q", "-b", "ap-main-dana")
         self.finish("t")
         for round_ in (1, 2):
             git(self.dir, "fetch", "-q", "origin")
@@ -137,7 +137,7 @@ class TestAMergeOfProductionIntoTheWorkingBranchNeverFights(CodeBranchCase):
         git(self.dir, "commit", "-q", "-m", "a feature")
         git(self.dir, "checkout", "-q", self.branch)
         git(self.dir, "pull", "-q", "--no-rebase", "--no-edit")
-        r = subprocess.run(["git", "-C", self.dir, "merge", "-q", "--no-edit", "ap-main-maverick"],
+        r = subprocess.run(["git", "-C", self.dir, "merge", "-q", "--no-edit", "ap-main-dana"],
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(porcelain(self.dir).strip(), "", porcelain(self.dir))

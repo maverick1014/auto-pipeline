@@ -192,7 +192,7 @@ class Examples(WatchCase):
         self.assertEqual(self.events(self.sweep()), [])
 
     def test_manager_pane_at_shell(self):
-        self.pane("term_1", "alpha Manager", ["claude exited", "maverick@host alpha %"])
+        self.pane("term_1", "alpha Manager", ["claude exited", "dana@host alpha %"])
         ev = self.events(self.sweep())
         self.assertEqual(len(ev), 1, ev)
         self.assertIn("alpha term_1 MANAGER", ev[0])
@@ -202,7 +202,7 @@ class Examples(WatchCase):
         git(self.repo, "worktree", "add", "-q", "-b", "task", wt1)
         with open(os.path.join(wt1, "agent_state.txt"), "w") as fh:
             fh.write("progress: half done\n")
-        self.pane("term_2", "task Helper", ["done editing", "maverick@host wt1 %"], path=wt1)
+        self.pane("term_2", "task Helper", ["done editing", "dana@host wt1 %"], path=wt1)
         ev = self.events(self.sweep())
         self.assertEqual(len(ev), 1, ev)
         self.assertIn("NO-REPORT", ev[0])

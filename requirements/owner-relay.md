@@ -14,7 +14,7 @@ Real data (H1), pc2 2026-11-24, read only, counts only. `~/.claude/projects`: 21
 | Word | Meaning |
 |---|---|
 | config home | a Claude config folder, in this order, each real path once: `$CLAUDE_CONFIG_DIR` (when set), `~/.claude`, every `~/Library/Application Support/orca/claude-profiles/*/home` (Orca profiles; the laptop's main manager runs in one) |
-| project folder | `<config home>/projects/<repo path, every character that is not A-Z a-z 0-9 turned into ->`. `/Users/maverick/auto-pipeline` → `-Users-maverick-auto-pipeline`; `/private/tmp/claude-502/x` → `-private-tmp-claude-502-x` (checked on all 214 folders on pc2) |
+| project folder | `<config home>/projects/<repo path, every character that is not A-Z a-z 0-9 turned into ->`. `/Users/dev/auto-pipeline` → `-Users-dev-auto-pipeline`; `/private/tmp/claude-502/x` → `-private-tmp-claude-502-x` (checked on all 214 folders on pc2) |
 | transcript | a `*.jsonl` file directly in a project folder. Sub folders (subagent transcripts) are not read |
 | normalise | Unicode NFC, every run of whitespace (space, tab, newline) becomes one space, both ends trimmed |
 | quote | the owner's words as the sender relays them, normalised |
@@ -30,9 +30,9 @@ Real data (H1), pc2 2026-11-24, read only, counts only. `~/.claude/projects`: 21
 
 | # | Rule | Example |
 |---|---|---|
-| A1 | Look in the project folder of the repo in every config home. A missing folder is skipped. The folder name comes from the repo path as given and from its real path when that is different | repo `/Users/maverick/auto-pipeline` on the laptop → `~/Library/Application Support/orca/claude-profiles/<id>/home/projects/-Users-maverick-auto-pipeline/*.jsonl` and `~/.claude/projects/-Users-maverick-auto-pipeline/*.jsonl` |
+| A1 | Look in the project folder of the repo in every config home. A missing folder is skipped. The folder name comes from the repo path as given and from its real path when that is different | repo `/Users/dev/auto-pipeline` on the laptop → `~/Library/Application Support/orca/claude-profiles/<id>/home/projects/-Users-dev-auto-pipeline/*.jsonl` and `~/.claude/projects/-Users-dev-auto-pipeline/*.jsonl` |
 | A2 | Read only transcripts changed inside the window (an older file cannot hold a prompt inside it), newest first. A line that is not valid JSON is skipped, the rest of the file is read | a file last changed 3 days ago → not opened |
-| A3 | Repo path: `~` expanded, a trailing `/` cut | `~/auto-pipeline/` → `/Users/maverick/auto-pipeline` |
+| A3 | Repo path: `~` expanded, a trailing `/` cut | `~/auto-pipeline/` → `/Users/dev/auto-pipeline` |
 | A4 | No project folder for the repo in any config home → `no transcript for <repo> on this machine (looked in: <homes>)` | |
 
 ## B. Which line is an owner prompt
@@ -62,7 +62,7 @@ Real data (H1), pc2 2026-11-24, read only, counts only. `~/.claude/projects`: 21
 | # | Rule | Example |
 |---|---|---|
 | D1 | `--machine` given and not this machine → `OWNER ORDER not verified: sender on another machine (<m>, this is <here>)`, exit 1, nothing read | header says `machine <laptop name>`, receiver on pc2 → refused |
-| D2 | Exactly one owner-prompt match inside the window → line 1 `OWNER ORDER verified <file> <minute>`, line 2 `match: "<snippet>"` (F2), exit 0. `$HOME` in the file path shows as `~` | `OWNER ORDER verified ~/.claude/projects/-Users-maverick-shop-app/1f3c….jsonl 2026-11-24 11:42` |
+| D2 | Exactly one owner-prompt match inside the window → line 1 `OWNER ORDER verified <file> <minute>`, line 2 `match: "<snippet>"` (F2), exit 0. `$HOME` in the file path shows as `~` | `OWNER ORDER verified ~/.claude/projects/-Users-dev-shop-app/1f3c….jsonl 2026-11-24 11:42` |
 | D3 | `--time` given: only matches at that minute count. `HH:MM` = that clock time on any day inside the window, a full date-time = that minute. Matches exist but none at that time → `not verified: no owner prompt at <time> (found at <minutes>)` | `--time 11:42`, only a match at 11:40 → `not verified: no owner prompt at 11:42 (found at 2026-11-24 11:40)` |
 | D4 | Several minutes left → `OWNER ORDER not verified: several owner prompts hold the quote, pass --time`, then one line per match, newest first: `  <file> <minute> "<snippet>"`; exit 1 | owner typed the same words at 11:40 and 11:42, no `--time` |
 | D5 | No owner-prompt match inside the window → the first reason that fits: (1) only owner prompts older than the window → `older than <h>h (newest <minute>)`; (2) found only in other kinds → `only in a <kind>[, <kind>] line (<file> <minute>)`, the newest hit shown; (3) nothing → `not found (paraphrased, or typed on another machine?)` | sender changed one word → `not found …` |
@@ -75,9 +75,9 @@ Real data (H1), pc2 2026-11-24, read only, counts only. `~/.claude/projects`: 21
 
 | # | Rule | Example |
 |---|---|---|
-| E1 | Repo default: the git toplevel of `$CLAUDE_PROJECT_DIR`, else of `$PWD`: the folder the session runs in | main manager in `/Users/maverick/auto-pipeline` |
+| E1 | Repo default: the git toplevel of `$CLAUDE_PROJECT_DIR`, else of `$PWD`: the folder the session runs in | main manager in `/Users/dev/auto-pipeline` |
 | E2 | Same search as verify (A, B, C) in its own repo's transcripts; several matches → the newest; its minute goes on the header. The sender never types the time by hand | |
-| E3 | Prints three lines: `OWNER ORDER [<model> <effort>] repo <folder> · machine <machine> · typed <minute>`, then `"<quote>"`, then `check: agent-owner-order.sh verify --repo <r> --machine <m> --time <minute> --quote <q>` (values shell-quoted), exit 0 | `OWNER ORDER [opus xhigh] repo /Users/maverick/auto-pipeline · machine Bryants-Mac-Mini-2 · typed 2026-11-24 11:42` |
+| E3 | Prints three lines: `OWNER ORDER [<model> <effort>] repo <folder> · machine <machine> · typed <minute>`, then `"<quote>"`, then `check: agent-owner-order.sh verify --repo <r> --machine <m> --time <minute> --quote <q>` (values shell-quoted), exit 0 | `OWNER ORDER [opus xhigh] repo /Users/dev/auto-pipeline · machine Bryants-Mac-Mini-2 · typed 2026-11-24 11:42` |
 | E4 | Model and effort: the YOU line logic (`agent_conf.py you main_manager <agent.conf> <session pid>`). Unknown → `[unknown unknown]`; the receiver's decider floor check then fails and it asks the owner | |
 | E5 | No owner-prompt match → `OWNER ORDER not found: <why>` (same reasons as C3, A4, D5), exit 1, no header: send a normal message instead | |
 | E6 | Then the sender's own brief follows (dispatch skill cross-repo block) | |

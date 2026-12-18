@@ -391,7 +391,7 @@ REAL = [
     "main | waiting hold since 2026-11-16 17:31: owner close case 2026-11-16: after one-watcher",
     "pc2-plugin-update | small | Update auto-pipeline user-scope plugin on pc2 from 0.23.1 to 0.35.0 (owner "
     "2026-11-17) when no shop-app task manager is working on pc2; running sessions keep their copy until restart | "
-    "est 5m | guess 5m | opened 2026-11-17 17:21 | by main | on maverick-pc2 | cross shop-app | waited 895m | "
+    "est 5m | guess 5m | opened 2026-11-17 17:21 | by main | on build-pc | cross shop-app | waited 895m | "
     "waiting hold since 2026-11-18 08:16: handed to v4-Manager 2026-11-18 (owner); its todo, its quiet point",
     "one-watcher | big | One watcher for every task manager (agent-watch.sh --all, pane + remote state file, LOST "
     "on exited pane, no signature filter) + agent-file.sh tell with receipt; heartbeats to file only. Fix 3 of 3 "

@@ -1,6 +1,6 @@
 # flaky-tests — requirements (rule text)
 
-Status: owner approved the batch 2026-11-30. Task `flaky-tests` (todo line, small, checks PR REVIEW, EXAMPLES TEST). Base 284da84 (origin/ap-main-maverick).
+Status: owner approved the batch 2026-11-30. Task `flaky-tests` (todo line, small, checks PR REVIEW, EXAMPLES TEST). Base 284da84 (origin/ap-main-dana).
 Source: agent_ideas.txt lines 13, 19, 21, 26, 27, 43, 57, 68 (2026-11-26 to 2026-11-27) and the reviewer's 2 nightly tests (2026-11-30).
 
 Rule (B5): a flaky test is made deterministic without weakening what it checks: a bound on wall time or memory peak that depends on the machine load becomes a count (process starts, calls, sleeps) or an event the test waits for; live data becomes a fixture; the interpreter's own writes are switched off.

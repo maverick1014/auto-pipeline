@@ -274,7 +274,7 @@ class TestExample8TaskManagerBrief(unittest.TestCase):
 
 class TestExample9NoPrivateValues(unittest.TestCase):
     BAD = [r"[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]{2,}", r"\d{10,}",
-           r"(?i)niagawan", r"(?i)\bv[34]\b", r"(?i)v[34]-(plus|office)", r"(?i)\bpos (lite|pro)\b", r"(?i)shiyawase"]
+           r"(?i)nia" r"gawan", r"(?i)\bv[34]\b", r"(?i)v[34]-(plus|office)", r"(?i)\bpos (lite|pro)\b", r"(?i)shiya" r"wase"]
 
     def test_new_files_exist(self):
         for rel in NEW_FILES:

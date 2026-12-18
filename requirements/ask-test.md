@@ -1,7 +1,7 @@
 # ask-test — requirements (rule text)
 
 Status: written from the owner's words (main manager briefs TELL 04f17b89 and TELL 2e63d2df, 2026-11-27). By line 1 below, it needs no second yes.
-Task: `ask-test` (todo line, small, checks PR REVIEW). Base 4a2f4ff (origin/ap-main-maverick).
+Task: `ask-test` (todo line, small, checks PR REVIEW). Base 4a2f4ff (origin/ap-main-dana).
 Source, owner 2026-11-27: "why you keep stop and ask for me ?", "i though in principle already written clearly. but why you still make this mistake ?" , "this dont just record in memories, i want it become a principle, dont just rely on memories. and if all use memories then why principle is use for ?", "then for the improvement of any mistake that i correct you it should all be in the principle update too ya" and "only for those customize thing like setup only go to memories ya, like pc2 and local"
 
 ## A. What changes

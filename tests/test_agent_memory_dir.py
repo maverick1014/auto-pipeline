@@ -255,8 +255,8 @@ class TestInit(MemDirCase):
 class TestSlug(unittest.TestCase):
     def test_slug_rule(self):
         # the real names seen in ~/.claude/projects: "/" and "." both become "-"
-        self.assertEqual(amd.slug("/Users/maverick/.orca/bots/lark"), "-Users-maverick--orca-bots-lark")
-        self.assertEqual(amd.slug("/Users/maverick/auto-pipeline"), "-Users-maverick-auto-pipeline")
+        self.assertEqual(amd.slug("/Users/dev/.orca/bots/lark"), "-Users-dev--orca-bots-lark")
+        self.assertEqual(amd.slug("/Users/dev/auto-pipeline"), "-Users-dev-auto-pipeline")
         self.assertEqual(amd.slug("/a/b_c d"), "-a-b-c-d")
 
     def test_slug_matches_a_real_project_dir_read_only(self):
@@ -264,7 +264,7 @@ class TestSlug(unittest.TestCase):
         if not os.path.isdir(proj):
             self.skipTest("no ~/.claude/projects here")
         names = os.listdir(proj)
-        known = [r for r in ("/Users/maverick/auto-pipeline", "/Users/maverick/.orca/bots/lark") if amd.slug(r) in names]
+        known = [r for r in ("/Users/dev/auto-pipeline", "/Users/dev/.orca/bots/lark") if amd.slug(r) in names]
         if not known:
             self.skipTest("none of the known repos has a project dir on this machine")
         self.assertTrue(known)

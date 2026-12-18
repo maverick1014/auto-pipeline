@@ -140,7 +140,7 @@ PRINCIPLES.md R3 gets one line: rubbish docs and outdated agent_* lines are list
 
 | Source | D docs | S state copies | S monitor file | M mocks | I ideas | T todo | W worktree lines |
 |---|---|---|---|---|---|---|---|
-| pc2 main checkout `/Users/maverick/auto-pipeline` (HEAD 8d584c1 = origin/main, read only; housekeep checks run on a scratch clone with pc2's agent files) | 0 | 0 (no archive on pc2) | 1 (2 lines, 50 days) | 24 listed, 1 kept (in use) | 0 | 1 (one-watcher, merged) | 0 |
+| pc2 main checkout `/Users/dev/auto-pipeline` (HEAD 8d584c1 = origin/main, read only; housekeep checks run on a scratch clone with pc2's agent files) | 0 | 0 (no archive on pc2) | 1 (2 lines, 50 days) | 24 listed, 1 kept (in use) | 0 | 1 (one-watcher, merged) | 0 |
 | laptop main checkout | not read: ignored files (state copies) live only there; the tracked files are the same as pc2 after a pull | | | | | | |
 | product-like layout (scratch, 21 files: docs/, CHANGELOG.md, CONTRIBUTING.md, LICENSE, .github/, node_modules/, packages/web/README.md, requirements.txt, stray notes) | 10 with `docs_keep` empty; 6 with `docs_keep=docs/,CHANGELOG.md` | — | — | 2 | — | — | — |
 

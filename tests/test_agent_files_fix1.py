@@ -384,13 +384,13 @@ class TestGAnInvalidRepoValueIsSaid(FilesCase):
 
 class TestHTheWayBackAfterANameChange(PairCase):
     def test_the_refusal_names_both_names_and_the_way_back(self):
-        self.put_line(todo_line("t", owner="Maverick"))
-        git(self.dir, "config", "user.name", "Maverick Lee")
+        self.put_line(todo_line("t", owner="Dana"))
+        git(self.dir, "config", "user.name", "Dana Lee")
         r = self.af("todo", "stage", "t", "brief", ok=False)
         self.assertEqual(r.returncode, 1)
-        line = [l for l in r.stderr.splitlines() if "belongs to Maverick" in l]
+        line = [l for l in r.stderr.splitlines() if "belongs to Dana" in l]
         self.assertEqual(len(line), 1, r.stderr)
-        self.assertIn("Maverick Lee", line[0])
+        self.assertIn("Dana Lee", line[0])
         self.assertIn("git user.name", line[0])
         self.assertIn("assign", line[0])
 

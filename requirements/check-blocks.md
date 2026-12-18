@@ -638,7 +638,7 @@ Quiz: Q25 and Q39 as tests/test_check_rules.py.
 
 ## 34. Owner 2026-11-25 15:5x (TELL 9976949a): the working branch is PER PERSON. Replaces "ap-main" everywhere in sections 28-33 by the person's branch
 
-- Several people in one repo would all use "ap-main" and their unapproved work would mix on origin. The working branch is per person: default name "ap-main-<name>", <name> = the person's git user name in lower case, only letters, digits and "-" (here: ap-main-maverick). The Configure item "Flow: Working branch" holds that form as its default; a fixed name stays allowed for a team that wants one shared branch.
+- Several people in one repo would all use "ap-main" and their unapproved work would mix on origin. The working branch is per person: default name "ap-main-<name>", <name> = the person's git user name in lower case, only letters, digits and "-" (here: ap-main-dana). The Configure item "Flow: Working branch" holds that form as its default; a fixed name stays allowed for a team that wants one shared branch.
 - The name is worked out ONCE per clone and stored; every brief names the branch; a task manager or deputy on another machine never derives it again (git user names differ between machines).
 - The branch is pushed to origin (other machines need it) and belongs to that person: the sweep never deletes it and nobody else merges into it.
 - Other people publish to the production branch meanwhile, so the production branch is merged into the working branch at the start of a batch and again before a publish, and the full suite runs on that result.

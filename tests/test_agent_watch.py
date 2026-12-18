@@ -101,7 +101,7 @@ else:
 
 TM = "term_tm1"
 SHELL = "term_sh1"
-ENV = "maverick-pc2"
+ENV = "build-pc"
 
 STATE_HEAD = (
     "[Opus 5.5 xhigh] Brief from the main manager: you are the task manager for \"feat\".\n"
@@ -2688,7 +2688,7 @@ class TestHeartbeatBeat(CarryCase):
         import agent_watch
         for n in (80, 110, 127):
             with self.subTest(path=n):
-                path = ("/home/maverick/orca/workspaces/" + "x" * 200)[:n - len("/agent_state.txt")]
+                path = ("/home/dev/orca/workspaces/" + "x" * 200)[:n - len("/agent_state.txt")]
                 cmd = agent_watch.remote_command(path)
                 self.assertEqual(len(path + "/agent_state.txt"), n)
                 self.assertLess(len(cmd), agent_watch.REMOTE_CMD_MAX)

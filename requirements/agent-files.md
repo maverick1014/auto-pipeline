@@ -5,7 +5,7 @@ Owner, 2026-11-26, his words:
 - On the finished-task records and the time estimate model: "this one i think default git will do, becaue is like a history. then we can know each of the person chanegs also."
 - "When multiple people use a repo ... normally the repo will define who is the one can merge the thing ... according to the task is created by who. example today i created a task in todo. then without me assign to others. they cannot do ya. except i set in the setting that the todo list and ideas can be change or take by anyone."
 - "for each of the record beside we add a bracket to write the owner name or the people who make this changes."
-- "1. For local confirm no issues at all. 2. ... the todo and ideas is at git ... if it setting is only the owner can do, then simple. others all block will do. elseif the user assigned another developer. example maverick assigned this task to king lun, so king lun can do this task. 3. what if the setting is anyone can do. then at the moment you take the task then you need to update the git status. so that it can be a cross collobrate space also. as long as the user pull from the base repo and know what is the latest status now."
+- "1. For local confirm no issues at all. 2. ... the todo and ideas is at git ... if it setting is only the owner can do, then simple. others all block will do. elseif the user assigned another developer. example dana assigned this task to king lun, so king lun can do this task. 3. what if the setting is anyone can do. then at the moment you take the task then you need to update the git status. so that it can be a cross collobrate space also. as long as the user pull from the base repo and know what is the latest status now."
 
 ## 1. Today (checked 2026-11-26)
 
@@ -91,12 +91,12 @@ One more fact in `agent_repo.conf`: `task_take = owner` (default) or `anyone`.
 - `task_files = ideas`: `idea add` puts a new commit on `ap-data`; `todo add` puts none.
 - The remote refuses the push of `ap-data`: `todo done` still succeeds and prints one line; the next write pushes both commits.
 - The cloud pack leaves `task_files = ideas,todo`.
-- Todo in git, `task_take = owner`: Maverick adds task t. In King Lun's clone a dispatch of t is refused and the line names Maverick. After Maverick runs `todo assign t "King Lun"` and King Lun pulls, it is allowed.
-- King Lun runs `todo assign t x` on Maverick's task: refused.
+- Todo in git, `task_take = owner`: Dana adds task t. In King Lun's clone a dispatch of t is refused and the line names Dana. After Dana runs `todo assign t "King Lun"` and King Lun pulls, it is allowed.
+- King Lun runs `todo assign t x` on Dana's task: refused.
 - `task_take = anyone`: A and B both run `todo take t` from the same state: one gets it, the other is told who took it.
 - A finishes task a while B finishes task b: after both pull, the finished-task file has both records and the todo has neither task.
 - Local todo: no command asks who you are.
-- The board shows `[Maverick]` beside a task; the ideas list beside an idea.
+- The board shows `[Dana]` beside a task; the ideas list beside an idea.
 
 ## 8. Not in this task
 
