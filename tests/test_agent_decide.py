@@ -902,6 +902,33 @@ class AskLanguage(HookCase):
         self.repo.set_conf("language", "ms")
         self.assertEqual(self.af("ask", QA, "--rec", "ok", ok=False).returncode, 0)
 
+    def test_an_exported_ask_lang_does_not_lift_the_setting(self):
+        self.env = {"AGENT_FAKE_NOW": NOW, "AGENT_ASK_LANG": "en"}
+        self.repo.set_conf("language", "zh")
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("write the question in Chinese", r.stderr)
+
+    def test_every_script_in_the_table_checks_its_own_range(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_decide
+        want = "be mk kk ky mn tg ps ckb sd ug sa mai bn as pa gu or ta te kn ml si my km lo ka hy am".split()
+        self.assertEqual([c for c in want if c not in agent_decide.SCRIPT], [])
+        for code, (rx, name, native) in agent_decide.SCRIPT.items():
+            first = next(chr(c) for c in range(0x80, 0x30000) if rx.match(chr(c)))
+            agent_decide.in_language(code, first + " ok", first)                      # in its script: filed
+            with self.assertRaises(agent_decide.Refuse, msg=code) as cm:
+                agent_decide.in_language(code, QA, QA)
+            self.assertIn("write the question in %s (%s)" % (name, native), str(cm.exception))
+
+    def test_a_latn_code_and_a_latin_language_are_never_checked(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
+        import agent_decide
+        for code in ("sr-Latn", "sr_latn", "zh-Latn", "ru-LATN", "ms", "en", "id", "vi", "fr", ""):
+            agent_decide.in_language(code, QA, QA)
+        with self.assertRaises(agent_decide.Refuse):
+            agent_decide.in_language("ZH_tw", QA, QA)                                 # case and _ do not hide it
+
     def test_the_escape_env_without_the_test_seam_does_not_open_the_rule(self):
         self.env = {"AGENT_FAKE_NOW": NOW, "AGENT_ASK_LANG_OFF": "1", "AGENT_TESTING": ""}
         r = self.af("ask", QA, "--rec", "ok", ok=False)

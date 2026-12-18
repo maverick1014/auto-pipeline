@@ -240,6 +240,7 @@ def lettered(opts):
 
 
 _CJK, _CYR, _ARA, _DEV = u"\u3400-\u9fff\uf900-\ufaff", u"\u0400-\u04ff", u"\u0600-\u06ff\u0750-\u077f", u"\u0900-\u097f"
+_BEN = u"\u0980-\u09ff"
 # Language code -> (script regex, English name, native name). Latin-script languages (en, ms, id, vi, fr, de, es ...) are
 # not in the table: a Latin question cannot be told from another Latin language, so they are never checked.
 SCRIPT = {code: (re.compile(u"[%s]" % chars), name, native) for code, chars, name, native in (
@@ -253,6 +254,34 @@ SCRIPT = {code: (re.compile(u"[%s]" % chars), name, native) for code, chars, nam
     ("th", u"\u0e00-\u0e7f", "Thai", u"\u0e44\u0e17\u0e22"),
     ("hi", _DEV, "Hindi", u"\u0939\u093f\u0928\u094d\u0926\u0940"), ("mr", _DEV, "Marathi", u"\u092e\u0930\u093e\u0920\u0940"), ("ne", _DEV, "Nepali", u"\u0928\u0947\u092a\u093e\u0932\u0940"),
     ("el", u"\u0370-\u03ff\u1f00-\u1fff", "Greek", u"\u0395\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac"),
+    ("be", _CYR, "Belarusian", u"\u0411\u0435\u043b\u0430\u0440\u0443\u0441\u043a\u0430\u044f"),
+    ("mk", _CYR, "Macedonian", u"\u041c\u0430\u043a\u0435\u0434\u043e\u043d\u0441\u043a\u0438"),
+    ("kk", _CYR, "Kazakh", u"\u049a\u0430\u0437\u0430\u049b\u0448\u0430"),
+    ("ky", _CYR, "Kyrgyz", u"\u041a\u044b\u0440\u0433\u044b\u0437\u0447\u0430"),
+    ("mn", _CYR, "Mongolian", u"\u041c\u043e\u043d\u0433\u043e\u043b"),
+    ("tg", _CYR, "Tajik", u"\u0422\u043e\u04b7\u0438\u043a\u04e3"),
+    ("ps", _ARA, "Pashto", u"\u067e\u069a\u062a\u0648"),
+    ("ckb", _ARA, "Central Kurdish", u"\u06a9\u0648\u0631\u062f\u06cc"),
+    ("sd", _ARA, "Sindhi", u"\u0633\u0646\u068c\u064a"),
+    ("ug", _ARA, "Uyghur", u"\u0626\u06c7\u064a\u063a\u06c7\u0631\u0686\u06d5"),
+    ("sa", _DEV, "Sanskrit", u"\u0938\u0902\u0938\u094d\u0915\u0943\u0924\u092e\u094d"),
+    ("mai", _DEV, "Maithili", u"\u092e\u0948\u0925\u093f\u0932\u0940"),
+    ("bn", _BEN, "Bengali", u"\u09ac\u09be\u0982\u09b2\u09be"),
+    ("as", _BEN, "Assamese", u"\u0985\u09b8\u09ae\u09c0\u09af\u09bc\u09be"),
+    ("pa", u"\u0a00-\u0a7f", "Punjabi", u"\u0a2a\u0a70\u0a1c\u0a3e\u0a2c\u0a40"),
+    ("gu", u"\u0a80-\u0aff", "Gujarati", u"\u0a97\u0ac1\u0a9c\u0ab0\u0abe\u0aa4\u0ac0"),
+    ("or", u"\u0b00-\u0b7f", "Odia", u"\u0b13\u0b21\u0b3c\u0b3f\u0b06"),
+    ("ta", u"\u0b80-\u0bff", "Tamil", u"\u0ba4\u0bae\u0bbf\u0bb4\u0bcd"),
+    ("te", u"\u0c00-\u0c7f", "Telugu", u"\u0c24\u0c46\u0c32\u0c41\u0c17\u0c41"),
+    ("kn", u"\u0c80-\u0cff", "Kannada", u"\u0c95\u0ca8\u0ccd\u0ca8\u0ca1"),
+    ("ml", u"\u0d00-\u0d7f", "Malayalam", u"\u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d02"),
+    ("si", u"\u0d80-\u0dff", "Sinhala", u"\u0dc3\u0dd2\u0d82\u0dc4\u0dbd"),
+    ("my", u"\u1000-\u109f", "Burmese", u"\u1019\u103c\u1014\u103a\u1019\u102c"),
+    ("km", u"\u1780-\u17ff", "Khmer", u"\u1781\u17d2\u1798\u17c2\u179a"),
+    ("lo", u"\u0e80-\u0eff", "Lao", u"\u0ea5\u0eb2\u0ea7"),
+    ("ka", u"\u10a0-\u10ff\u2d00-\u2d2f", "Georgian", u"\u10e5\u10d0\u10e0\u10d7\u10e3\u10da\u10d8"),
+    ("hy", u"\u0530-\u058f", "Armenian", u"\u0540\u0561\u0575\u0565\u0580\u0565\u0576"),
+    ("am", u"\u1200-\u137f", "Amharic", u"\u12a0\u121b\u122d\u129b"),
 )}
 
 
@@ -274,7 +303,8 @@ def in_language(lang, question, rec):
     script (SCRIPT: zh ja ko, Cyrillic, Arabic, Hebrew, Thai, Devanagari, Greek) needs a character of that script in each;
     code, paths and identifiers stay English. The code is xx or xx-yy, matched on its first part (zh-tw is zh). Latin-script
     languages (en, ms, id, vi, fr, de, es ...) cannot be told apart and are never checked."""
-    entry = SCRIPT.get((lang or "").split("-")[0])
+    parts = (lang or "").lower().replace("_", "-").split("-")
+    entry = None if "latn" in parts[1:] else SCRIPT.get(parts[0])      # sr-Latn and any -Latn code: Latin, never checked
     if entry and not lang_off():
         rx, name, native = entry
         for what, text in (("question", question), ("--rec", rec)):

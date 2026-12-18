@@ -24,7 +24,7 @@ IN=$(cat 2>/dev/null) || IN=""
   [ "$role" = main ] || [ -f "${HOME:-/nonexistent}/.auto-pipeline/ceo.json" ] || exit 0
   grep -q '^Q[0-9]* | open | ' "$STORE" 2>/dev/null || printf '%s' "$IN" | grep -q '"last_assistant_message"\|"transcript_path"' || exit 0
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh|zh-*) lang=zh;; *) lang=en;; esac
+  case "$(printf '%s' "$lang" | tr 'A-Z_' 'a-z-')" in zh|zh-*) lang=zh;; *) lang=en;; esac   # same rule as lang_ui in agent-file.sh
   AGENT_ASK_ROOT=$PROJECT_ROOT python3 "$PLUGIN_ROOT/bin/agent_decide.py" "$STORE" "$lang" "" hook "$role" "$PROJECT_GITDIR/agent_decide.seen" <<<"$IN"
 } 2>/dev/null
 exit 0
