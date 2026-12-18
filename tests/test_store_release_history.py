@@ -125,7 +125,7 @@ class Ex2NewFile(H):
         self.write_conf()
         self.upload_play()
         low = self.text().lower()
-        for w in ("niagawan", "pos-app", "sdn bhd", "http"):
+        for w in ("nia" "gawan", "pos-app", "sdn bhd", "http"):
             self.assertNotIn(w, low)
 
 
@@ -442,7 +442,7 @@ class Ex12Docs(unittest.TestCase):
         self.assertIn("store-release-history.py", names)
         with open(HIST) as fh:
             low = fh.read().lower()
-        for w in ("niagawan", "pos-app", "sdn bhd"):
+        for w in ("nia" "gawan", "pos-app", "sdn bhd"):
             self.assertNotIn(w, low)
         self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", low))
 

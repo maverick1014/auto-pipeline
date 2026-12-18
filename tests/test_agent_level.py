@@ -1141,7 +1141,7 @@ class TestRelatedBreadthFix1(BlocksCase):
 
     VITEST = "related_cmd=npx vitest run {tests}\n"
     PY = "related_cmd=pytest {tests}\n"
-    ROOT = {"package.json": '{"name": "niagawan-v4", "private": true}\n'}
+    ROOT = {"package.json": '{"name": "acme-v4", "private": true}\n'}
 
     def plan(self, before, after, conf=None, root=True):
         files = dict(self.ROOT) if root else {}
@@ -1273,7 +1273,7 @@ class TestRelatedBreadthFix1(BlocksCase):
                 self.assertNotIn(miss, got)
 
     def test_h_a_dependency_declared_in_the_root_manifest_only(self):
-        got = self.plan({"package.json": '{"name": "niagawan-v4", "private": true, "dependencies": {"@v4/shared": "workspace:*"}}\n',
+        got = self.plan({"package.json": '{"name": "acme-v4", "private": true, "dependencies": {"@v4/shared": "workspace:*"}}\n',
                          "packages/shared/package.json": '{"name": "@v4/shared"}\n',
                          "packages/shared/src/money.ts": "export const m = 1\n",
                          "apps/plus/package.json": '{"name": "plus"}\n',
@@ -1629,7 +1629,7 @@ class TestRelatedBreadthFix3(BlocksCase):
     quoted package name is a link only in an import context (W1)."""
 
     VITEST = "related_cmd=npx vitest run {tests}\n"
-    APPS = {"package.json": '{"name": "niagawan-v4", "private": true}\n',
+    APPS = {"package.json": '{"name": "acme-v4", "private": true}\n',
             "apps/plus/package.json": '{"name": "plus"}\n', "apps/plus-api/package.json": '{"name": "plus-api"}\n',
             "apps/plus-api/src/modules/sales/sales.service.ts": "throw new ApiError('sales.not_found')\n"}
     CHANGE = {"apps/plus-api/src/modules/sales/sales.service.ts": "throw new ApiError('sales.gone')\n"}

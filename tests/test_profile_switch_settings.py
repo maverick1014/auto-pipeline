@@ -50,8 +50,8 @@ class TestProfileSwitch(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_empty_new_profile_takes_the_old_value_with_its_source(self):
-        put(self.old, {"full_run_machine": "maverick-pc2"})
-        self.assertEqual(agent_conf.get("full_run_machine", self.env), "maverick-pc2")
+        put(self.old, {"full_run_machine": "build-pc"})
+        self.assertEqual(agent_conf.get("full_run_machine", self.env), "build-pc")
         self.assertEqual(agent_conf.source("full_run_machine", self.env), "profile aaaa1111")
         lines = agent_conf.warnings(self.env)
         self.assertEqual(len(lines), 1)
@@ -59,12 +59,12 @@ class TestProfileSwitch(unittest.TestCase):
                       "full_run_machine", lines[0])
 
     def test_script_get_shows_the_source(self):
-        put(self.old, {"full_run_machine": "maverick-pc2"})
+        put(self.old, {"full_run_machine": "build-pc"})
         env = dict(os.environ, **self.env)
         env.pop("CLAUDE_PLUGIN_OPTION_FULL_RUN_MACHINE", None)
         out = subprocess.run([os.path.join(BIN, "agent-settings.sh"), "get", "full_run_machine"],
                              capture_output=True, text=True, env=env).stdout.strip()
-        self.assertEqual(out, "maverick-pc2 (from profile aaaa1111)")
+        self.assertEqual(out, "build-pc (from profile aaaa1111)")
 
     def test_both_empty_default_and_no_line(self):
         self.assertEqual(agent_conf.source("full_run_machine", self.env), "default")
@@ -72,7 +72,7 @@ class TestProfileSwitch(unittest.TestCase):
         self.assertEqual(agent_conf.warnings(self.env), [])
 
     def test_current_profile_set_wins_and_no_line(self):
-        put(self.old, {"full_run_machine": "maverick-pc2"})
+        put(self.old, {"full_run_machine": "build-pc"})
         put(self.new, {"language": "zh"})
         self.assertEqual(agent_conf.source("full_run_machine", self.env), "default")
         self.assertEqual(agent_conf.get("language", self.env), "zh")

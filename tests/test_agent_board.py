@@ -1177,16 +1177,16 @@ NOW_NOV20_1231 = "2026-11-20 12:31"
 P = "/x/orca/workspaces/auto-pipeline/state-trim"
 
 
-WHERE_ST = "maverick-pc2, " + P
+WHERE_ST = "build-pc, " + P
 
 
 ST_RUN = ("state-trim | big | State file trim + auto clear at compact_clear_at | est 70m | guess 70m | level 4 | "
-          "opened 2026-11-20 11:20 | by main | on maverick-pc2 %s | started 2026-11-20 11:24 | waited 38m | "
+          "opened 2026-11-20 11:20 | by main | on build-pc %s | started 2026-11-20 11:24 | waited 38m | "
           "stage tests since 2026-11-20 12:21" % P)
 
 
 ST_REVIEW = ("state-trim | big | State file trim + auto clear at compact_clear_at | est 70m | guess 70m | level 4 | "
-             "opened 2026-11-20 11:20 | by main | on maverick-pc2 %s | started 2026-11-20 11:24 | waited 38m | "
+             "opened 2026-11-20 11:20 | by main | on build-pc %s | started 2026-11-20 11:24 | waited 38m | "
              "stage verify since 2026-11-20 12:10 | waiting review since 2026-11-20 12:26" % P)
 
 
@@ -1196,7 +1196,7 @@ V4 = ("shop-followups | small | Cross-repo asks to the shop-app Manager | est 5m
 
 
 PC2 = ("pc2-plugin-update | small | Update auto-pipeline user-scope plugin on pc2 | est 5m | guess 5m | "
-       "opened 2026-11-17 17:21 | by main | on maverick-pc2 | cross shop-app | waited 895m | "
+       "opened 2026-11-17 17:21 | by main | on build-pc | cross shop-app | waited 895m | "
        "waiting hold since 2026-11-18 08:16: pc2 空闲时更新 plugin | who v4-Manager")
 
 
@@ -1221,7 +1221,7 @@ REAL = [
     "main | waiting hold since 2026-11-16 17:31: owner close case 2026-11-16: after one-watcher",
     "pc2-plugin-update | small | Update auto-pipeline user-scope plugin on pc2 from 0.23.1 to 0.35.0 (owner "
     "2026-11-17) when no shop-app task manager is working on pc2; running sessions keep their copy until restart | "
-    "est 5m | guess 5m | opened 2026-11-17 17:21 | by main | on maverick-pc2 | cross shop-app | waited 895m | "
+    "est 5m | guess 5m | opened 2026-11-17 17:21 | by main | on build-pc | cross shop-app | waited 895m | "
     "waiting hold since 2026-11-18 08:16: handed to v4-Manager 2026-11-18 (owner); its todo, its quiet point",
     "one-watcher | big | One watcher for every task manager (agent-watch.sh --all, pane + remote state file, LOST "
     "on exited pane, no signature filter) + agent-file.sh tell with receipt; heartbeats to file only. Fix 3 of 3 "
@@ -1414,7 +1414,7 @@ class TestWaited(WaitCase):
         self.put(PC2)
         r = self.row(self.rows(now=NOW_NOV20_1231), task="pc2-plugin-update")
         self.assertEqual(r["Status"], "等待 v4-Manager · pc2 空闲时更新 plugin · 已等 2天19小时")
-        self.assertEqual(r["Where"], "maverick-pc2")
+        self.assertEqual(r["Where"], "build-pc")
         self.assertDash(r)
 
 

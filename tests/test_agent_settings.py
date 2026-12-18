@@ -858,15 +858,15 @@ class TestWorkingBranchName(unittest.TestCase):
         self.assertEqual(self.ac.WORKING_BRANCH_DEFAULT, "ap-main-<name>")
 
     def test_the_git_user_name_cleaned(self):
-        self.git("config", "user.name", "Maverick O'Neil  Jr.")
-        self.assertEqual(self.resolve(), "ap-main-maverick-o-neil-jr")
+        self.git("config", "user.name", "Dana O'Neil  Jr.")
+        self.assertEqual(self.resolve(), "ap-main-dana-o-neil-jr")
 
     def test_stored_once_per_clone(self):
-        self.git("config", "user.name", "Maverick")
-        self.assertEqual(self.resolve(), "ap-main-maverick")
-        self.assertEqual(self.git("config", "--local", "--get", "auto-pipeline.workingbranch"), "ap-main-maverick")
+        self.git("config", "user.name", "Dana")
+        self.assertEqual(self.resolve(), "ap-main-dana")
+        self.assertEqual(self.git("config", "--local", "--get", "auto-pipeline.workingbranch"), "ap-main-dana")
         self.git("config", "user.name", "Somebody Else")
-        self.assertEqual(self.resolve(), "ap-main-maverick", "never derived again")
+        self.assertEqual(self.resolve(), "ap-main-dana", "never derived again")
 
     def test_a_fixed_team_name(self):
         self.repo.set_conf("working_branch", "team-main")

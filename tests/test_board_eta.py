@@ -277,7 +277,7 @@ class TestRemotePathLimit(unittest.TestCase):
     def test_a_127_char_state_path_fits(self):
         sys.path.insert(0, tw.BIN)
         import agent_watch
-        path = ("/Users/maverick/orca/workspaces/" + "x" * 200)[:127 - len("/agent_state.txt")]
+        path = ("/Users/dev/orca/workspaces/" + "x" * 200)[:127 - len("/agent_state.txt")]
         self.assertEqual(len(path + "/agent_state.txt"), 127)
         cmd = agent_watch.remote_command(path)
         self.assertLess(len(cmd), agent_watch.REMOTE_CMD_MAX, cmd)

@@ -43,7 +43,7 @@ Place tree (cloud): the task files stay tracked in the tree, nothing extra is ig
 The name (section 3, TELL c4ec5b42) = `git config user.name` of the clone, trimmed, spaces kept ("King Lun"); git has
 none: the login name. ONE function (estimate-improve's agent_conf.user_name once merged; until then this contract).
 Stored and shown raw; two names are the same person when their cleaned forms are equal (lower case, every run of
-other characters one "-"), so a stored "maverick" matches "Maverick". A field value ends at the next " | ".
+other characters one "-"), so a stored "dana" matches "Dana". A field value ends at the next " | ".
   idea add      "<text> | <date> | by <name>"
   park add      "PARKED: ... | by <name>"        (the last field)
   todo line     " | owner <name>" (written by todo add, task estimate-improve), " | assignee <name>", " | taken <name>"
@@ -253,7 +253,7 @@ class FilesCase(ScriptCase):
     copy should already hold; what must not be copied (a file that names its own folder) goes in its setUp()."""
 
     script = "agent-file.sh"
-    name = "Maverick"
+    name = "Dana"
 
     uses_steps = False   # True: setUp notes the state of the copy, so once_from_pristine can tell it is untouched
 
@@ -603,7 +603,7 @@ class TestMoveRefusals(OldRepoCase):
 
 
 class TestTheMoveInTheOtherClone(OldRepoCase):
-    """Both clones track the agent files; Maverick moves and pushes; King Lun's move settles the pull."""
+    """Both clones track the agent files; Dana moves and pushes; King Lun's move settles the pull."""
 
     def build(self):
         super().build()
@@ -641,12 +641,12 @@ class TestFilesSet(FilesCase):
         self.commit_all()
 
     def test_sharing_the_ideas_puts_them_on_the_data_branch(self):
-        write(os.path.join(self.dir, "agent_ideas.txt"), "an idea | 2026-11-26 09:00 | by Maverick\n")
+        write(os.path.join(self.dir, "agent_ideas.txt"), "an idea | 2026-11-26 09:00 | by Dana\n")
         out = self.af("files", "set", "task_files", "ideas").stdout
         self.assertIn("agent_ideas.txt: in git", out)
         self.assertEqual(self.conf().get("task_files"), "ideas")
         self.assertIn("task_files=ideas", git(self.dir, "show", "HEAD:agent_repo.conf"))
-        self.assertEqual(data_file(self.dir, "agent_ideas.txt"), "an idea | 2026-11-26 09:00 | by Maverick\n")
+        self.assertEqual(data_file(self.dir, "agent_ideas.txt"), "an idea | 2026-11-26 09:00 | by Dana\n")
         self.assertIsNone(data_file(self.dir, "agent_todo.txt"))
         self.assertTrue(ignored(self.dir, "agent_ideas.txt"))
         self.assertEqual(porcelain(self.dir).strip(), "", porcelain(self.dir))
@@ -664,7 +664,7 @@ class TestFilesSet(FilesCase):
               todo_line("old") + "\n" + todo_line("kept", owner="King Lun") + "\n")
         self.af("files", "set", "task_files", "ideas,todo")
         lines = read(os.path.join(self.dir, "agent_todo.txt")).splitlines()
-        self.assertTrue(lines[0].endswith(" | owner Maverick"), lines[0])
+        self.assertTrue(lines[0].endswith(" | owner Dana"), lines[0])
         self.assertEqual(lines[1].count(" | owner "), 1, lines[1])
         self.assertIn(" | owner King Lun", lines[1])
         self.assertEqual(data_file(self.dir, "agent_todo.txt"), read(os.path.join(self.dir, "agent_todo.txt")))
@@ -730,7 +730,7 @@ class Ex3TodoDoneCommitsTheHistory(FilesCase):
         self.af("todo", "add", "t", "small", "the t task", "30")
         self.af("todo", "done", "t", "--work", "20", "--type", "script", "--lane", "fast")
         log = git(self.dir, "log", "--format=%an %s", DATA)
-        self.assertIn("Maverick", log)
+        self.assertIn("Dana", log)
         self.assertIn("todo done t", log)
 
 
@@ -874,12 +874,12 @@ class TestNamesOnIdeasAndQuestions(FilesCase):
     def test_an_idea_carries_the_name(self):
         self.af("idea", "add", "a named idea")
         self.assertEqual(read(os.path.join(self.dir, "agent_ideas.txt")),
-                         "a named idea | %s | by Maverick\n" % NOW)
+                         "a named idea | %s | by Dana\n" % NOW)
 
     def test_the_ideas_list_shows_the_name(self):
         self.af("idea", "add", "a named idea")
         out = self.af("idea", "list").stdout
-        self.assertIn("[Maverick]", out)
+        self.assertIn("[Dana]", out)
         self.assertIn("a named idea", out)
 
     def test_an_old_idea_shows_no_role_as_a_name(self):
@@ -896,14 +896,14 @@ class TestNamesOnIdeasAndQuestions(FilesCase):
         self.af("park", "add", "which DB for reports?")
         state = read(os.path.join(self.dir, "agent_state.txt"))
         line = [l for l in state.splitlines() if l.startswith("PARKED: which DB")][0]
-        self.assertTrue(line.endswith(" | by Maverick"), line)
+        self.assertTrue(line.endswith(" | by Dana"), line)
 
     def test_the_question_list_shows_the_name(self):
         self.af("park", "add", "which DB for reports?")
-        self.assertIn("[Maverick]", self.af("questions").stdout)
+        self.assertIn("[Dana]", self.af("questions").stdout)
         data = json.loads(self.af("questions", "--json").stdout)
         q = [x for x in data["questions"] if x["title"] == "which DB for reports?"][0]
-        self.assertEqual(q.get("by"), "Maverick")
+        self.assertEqual(q.get("by"), "Dana")
 
     def test_no_git_name_takes_the_login_name(self):
         # TELL c4ec5b42: git has no name -> the login name; no prompt, no refusal
@@ -918,18 +918,18 @@ class TestNamesOnIdeasAndQuestions(FilesCase):
         self.assertTrue(read(os.path.join(self.dir, "agent_ideas.txt")).endswith(" | by %s\n" % getpass.getuser()))
 
     def test_a_cleaned_name_is_the_same_person(self):
-        # an old stored 'maverick' matches 'Maverick' (TELL c4ec5b42); shown raw as stored
+        # an old stored 'dana' matches 'Dana' (TELL c4ec5b42); shown raw as stored
         write(os.path.join(self.dir, "agent_ideas.txt"), "x | 2026-11-26 09:00 | by King Lun\n")
         self.assertIn("[King Lun]", self.af("idea", "list").stdout)
 
 
 class Ex11TheBoardShowsTheOwner(FilesCase):
     def test_the_board_shows_the_owner_beside_the_task(self):
-        write(os.path.join(self.dir, "agent_todo.txt"), todo_line("t", owner="Maverick") + "\n")
+        write(os.path.join(self.dir, "agent_todo.txt"), todo_line("t", owner="Dana") + "\n")
         out = self.af("board", "--full").stdout     # board-simple: the owner suffix is in --full only
         row = [l for l in out.splitlines() if l.startswith("|") and " t " in l + " "]
         self.assertTrue(row, out)
-        self.assertIn("[Maverick]", row[0])
+        self.assertIn("[Dana]", row[0])
 
     def test_an_unnamed_task_shows_no_bracket(self):
         write(os.path.join(self.dir, "agent_todo.txt"), todo_line("t") + "\n")
@@ -958,7 +958,7 @@ class Ex10ALocalTodoNeverAsksWhoYouAre(FilesCase):
 
 
 class PairCase(FilesCase):
-    """Maverick's clone (self.dir) and King Lun's clone (self.b) of one bare repo, the todo and ideas in git."""
+    """Dana's clone (self.dir) and King Lun's clone (self.b) of one bare repo, the todo and ideas in git."""
 
     take = "owner"
     uses_steps = True
@@ -968,7 +968,7 @@ class PairCase(FilesCase):
 
     def build(self):
         super().build()
-        git(self.dir, "config", "user.email", "maverick@example.invalid")
+        git(self.dir, "config", "user.email", "dana@example.invalid")
         self.commit_all()
         self.make_remote()
         self.af("files", "set", "task_files", "ideas,todo")
@@ -995,7 +995,7 @@ class PairCase(FilesCase):
         return self.af("files", "sync", cwd=path)
 
     def put_line(self, line):
-        """A todo line written by hand into Maverick's working copy, synced to both clones (done once per process
+        """A todo line written by hand into Dana's working copy, synced to both clones (done once per process
         from the template state: a test that starts with it gets the folder the first one made)."""
         self.once_from_pristine(("put_line", line), lambda: self._put_line(line))
 
@@ -1053,10 +1053,10 @@ class TestTheSharedSetup(PairCase):
 class Ex6AssignOnlyByTheOwner(PairCase):
     def test_a_dispatch_of_his_task_is_refused_until_he_assigns_it(self):
         self.af("todo", "add", "t", "small", "the t task", "30")
-        self.assertIn(" | owner Maverick", self.line_of(self.dir, "t") or "")
+        self.assertIn(" | owner Dana", self.line_of(self.dir, "t") or "")
         r = self.dispatch(self.b, "t")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("t belongs to Maverick", r.stderr)
+        self.assertIn("t belongs to Dana", r.stderr)
         self.af("todo", "assign", "t", "King Lun")
         self.sync(self.b)
         self.assertIn(" | assignee King Lun", self.line_of(self.b, "t"))
@@ -1064,10 +1064,10 @@ class Ex6AssignOnlyByTheOwner(PairCase):
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_he_may_not_assign_her_task(self):
-        self.put_line(todo_line("t", owner="Maverick"))
+        self.put_line(todo_line("t", owner="Dana"))
         r = self.af("todo", "assign", "t", "x", cwd=self.b, ok=False)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("t belongs to Maverick; only the owner assigns", r.stderr)
+        self.assertIn("t belongs to Dana; only the owner assigns", r.stderr)
         self.assertNotIn("assignee", self.line_of(self.b, "t"))
 
 
@@ -1075,7 +1075,7 @@ class TestDesignDonePullsAndGates(PairCase):
     """design done / design cancel go through the same pull + who-may-work gate as todo stage."""
 
     def test_design_done_of_her_task_is_refused_like_todo_stage(self):
-        self.put_line(todo_line("t", owner="Maverick", extra=" | design"))
+        self.put_line(todo_line("t", owner="Dana", extra=" | design"))
         before = self.line_of(self.b, "t")
         stage = self.af("todo", "stage", "t", "brief", cwd=self.b, ok=False)
         for args in (("design", "done", "t"), ("design", "cancel", "t", "no longer needed")):
@@ -1086,7 +1086,7 @@ class TestDesignDonePullsAndGates(PairCase):
                 self.assertEqual(self.line_of(self.b, "t"), before)
 
     def test_design_done_pulls_the_newest_todo_first(self):
-        self.put_line(todo_line("t", owner="Maverick", extra=" | assignee King Lun | design"))
+        self.put_line(todo_line("t", owner="Dana", extra=" | assignee King Lun | design"))
         self.af("todo", "add", "fresh", "small", "a fresh task", "30")
         self.sync(self.dir)
         self.assertIsNone(self.line_of(self.b, "fresh"))
@@ -1095,7 +1095,7 @@ class TestDesignDonePullsAndGates(PairCase):
         self.assertIn(" | designed", self.line_of(self.b, "t"))
 
     def test_a_stale_assignment_is_refused_after_the_pull(self):
-        self.put_line(todo_line("t", owner="Maverick", extra=" | assignee King Lun | design"))
+        self.put_line(todo_line("t", owner="Dana", extra=" | assignee King Lun | design"))
         self.af("todo", "assign", "t", "Sam")
         self.assertIn("assignee King Lun", self.line_of(self.b, "t"))
         r = self.af("design", "done", "t", cwd=self.b, ok=False)
@@ -1106,39 +1106,39 @@ class TestDesignDonePullsAndGates(PairCase):
 
 class TestWhoMayWorkIt(PairCase):
     def test_stage_and_done_of_her_task_are_refused(self):
-        self.put_line(todo_line("t", owner="Maverick"))
+        self.put_line(todo_line("t", owner="Dana"))
         for args in (("todo", "stage", "t", "brief"), ("todo", "done", "t", "--work", "5")):
             with self.subTest(args=args):
                 r = self.af(*args, cwd=self.b, ok=False)
                 self.assertEqual(r.returncode, 1)
-                self.assertIn("t belongs to Maverick; ask them to assign it", r.stderr)
+                self.assertIn("t belongs to Dana; ask them to assign it", r.stderr)
         self.assertIsNotNone(self.line_of(self.b, "t"))
 
     def test_an_assigned_task_is_his_to_work(self):
-        self.put_line(todo_line("t", owner="Maverick", extra=" | assignee King Lun"))
+        self.put_line(todo_line("t", owner="Dana", extra=" | assignee King Lun"))
         self.af("todo", "stage", "t", "brief", cwd=self.b)
         r = self.af("todo", "stage", "t", "brief", ok=False)
         self.assertEqual(r.returncode, 1)
         self.assertIn("t is assigned to King Lun", r.stderr)
 
     def test_the_dispatch_reads_the_newest_todo(self):
-        self.put_line(todo_line("t", owner="Maverick"))
+        self.put_line(todo_line("t", owner="Dana"))
         self.af("todo", "assign", "t", "King Lun")
         r = self.dispatch(self.b, "t")
         self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_the_merge_gate_refuses_her_task(self):
-        self.put_line(todo_line("t", owner="Maverick", extra=" | checks PR REVIEW"))
+        self.put_line(todo_line("t", owner="Dana", extra=" | checks PR REVIEW"))
         r = self.af("checks", "gate", "t", "--dir", self.b, cwd=self.b, ok=False)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("t belongs to Maverick", r.stdout + r.stderr)
+        self.assertIn("t belongs to Dana", r.stdout + r.stderr)
 
     def test_approval_words_count_only_in_her_session(self):
-        self.put_line(todo_line("t", owner="Maverick"))
+        self.put_line(todo_line("t", owner="Dana"))
         r = self.af("todo", "target", "t", "production", "--owner-quote", "publish t when it is done",
                     "--means", "publish t to production", cwd=self.b, ok=False)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("t belongs to Maverick", r.stderr)
+        self.assertIn("t belongs to Dana", r.stderr)
         self.assertNotIn("target production", self.line_of(self.b, "t"))
 
     def test_an_unnamed_line_has_no_check(self):
@@ -1146,10 +1146,10 @@ class TestWhoMayWorkIt(PairCase):
         self.af("todo", "stage", "t", "brief", cwd=self.b)
 
     def test_take_needs_task_take_anyone(self):
-        self.put_line(todo_line("t", owner="Maverick"))
+        self.put_line(todo_line("t", owner="Dana"))
         r = self.af("todo", "take", "t", cwd=self.b, ok=False)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("ask Maverick to assign it", r.stderr)
+        self.assertIn("ask Dana to assign it", r.stderr)
 
     def test_next_reads_the_newest_todo(self):
         self.af("todo", "add", "fresh", "small", "a fresh task", "30")
@@ -1171,17 +1171,17 @@ class Ex8TakeWhenAnyoneMay(PairCase):
     take = "anyone"
 
     def test_the_second_taker_is_told_who_took_it(self):
-        self.put_line(todo_line("t", owner="Maverick"))
+        self.put_line(todo_line("t", owner="Dana"))
         self.assertIn("t is yours", self.af("todo", "take", "t").stdout)
-        self.assertIn(" | taken Maverick", self.remote_todo(), "todo take did not push at once")
+        self.assertIn(" | taken Dana", self.remote_todo(), "todo take did not push at once")
         r = self.af("todo", "take", "t", cwd=self.b, ok=False)
         self.assertEqual(r.returncode, 1)
-        self.assertIn("t was taken by Maverick", r.stderr)
+        self.assertIn("t was taken by Dana", r.stderr)
         self.assertNotIn("taken King Lun", self.line_of(self.b, "t"))
 
     def test_from_the_same_state_one_gets_it(self):
-        # King Lun's push meets the remote moved by Maverick's take in between (pre-push hook): sync, check again
-        self.put_line(todo_line("t", owner="Maverick"))
+        # King Lun's push meets the remote moved by Dana's take in between (pre-push hook): sync, check again
+        self.put_line(todo_line("t", owner="Dana"))
         hook = os.path.join(self.b, ".git", "hooks", "pre-push")
         mark = os.path.join(self.repo.base, "raced")
         write(hook, "#!/bin/sh\n[ -e '%s' ] && exit 0\ntouch '%s'\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n"
@@ -1191,13 +1191,13 @@ class Ex8TakeWhenAnyoneMay(PairCase):
         r = self.af("todo", "take", "t", cwd=self.b, ok=False)
         self.assertTrue(os.path.exists(mark), "the race hook never ran")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("t was taken by Maverick", r.stderr)
-        self.assertIn(" | taken Maverick", self.remote_todo())
+        self.assertIn("t was taken by Dana", r.stderr)
+        self.assertIn(" | taken Dana", self.remote_todo())
         self.assertNotIn("taken King Lun", self.remote_todo())
         self.assertNotIn("taken King Lun", self.line_of(self.b, "t"))
 
     def test_a_free_task_must_be_taken_before_it_is_worked(self):
-        self.put_line(todo_line("t", owner="Maverick"))
+        self.put_line(todo_line("t", owner="Dana"))
         r = self.dispatch(self.b, "t")
         self.assertEqual(r.returncode, 2)
         self.assertIn("t is free: take it first", r.stderr)
@@ -1207,19 +1207,19 @@ class Ex8TakeWhenAnyoneMay(PairCase):
 
 class ExBarNameTakenByAnother(PairCase):
     """script-speed FIX ORDER 1 item 1 (TELL dddf2dd3): a name holding " | " is no todo line, so it never reaches
-    the shared-todo check: King Lun cannot close Maverick's taken task t by naming it "t | small"."""
+    the shared-todo check: King Lun cannot close Dana's taken task t by naming it "t | small"."""
     take = "anyone"
 
     def test_a_bar_name_never_closes_a_task_another_took(self):
-        self.put_line(todo_line("t", owner="Maverick"))
+        self.put_line(todo_line("t", owner="Dana"))
         self.assertIn("t is yours", self.af("todo", "take", "t").stdout)
         self.sync(self.b)
         r = self.af("todo", "done", "t | small", "--work", "5", "--type", "script", "--lane", "fast",
                     cwd=self.b, ok=False)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("no todo line named: t | small", r.stderr)
-        self.assertIn(" | taken Maverick", self.line_of(self.b, "t") or "")
-        self.assertIn(" | taken Maverick", self.remote_todo())
+        self.assertIn(" | taken Dana", self.line_of(self.b, "t") or "")
+        self.assertIn(" | taken Dana", self.remote_todo())
 
 
 class Ex9TwoPeopleFinishAtOnce(PairCase):

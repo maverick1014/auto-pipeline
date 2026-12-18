@@ -5,12 +5,12 @@ belong to the task agent-files, which reads these two fields).
 
 CONTRACT
 
-N1  The name (fix order 1, main manager 2026-11-26: names like "Maverick" and "King Lun" stay as written):
+N1  The name (fix order 1, main manager 2026-11-26: names like "Dana" and "King Lun" stay as written):
     agent_conf.user_name(repo) = git config user.name of the clone (the folder the command runs in),
     trimmed, case and spaces kept; a "|" or a line break in it becomes a space; empty -> the login name;
     still empty -> "user". agent_conf.same_person(a, b): true when the cleaned forms are equal (lower case,
     every run of characters other than a-z and 0-9 one "-", no "-" at the ends), so an old stored
-    "maverick" is "Maverick". The working branch keeps the cleaned form (its <name> is unchanged).
+    "dana" is "Dana". The working branch keeps the cleaned form (its <name> is unchanged).
 N2  todo add writes the field " | owner <name>" right after the " | by <who>" field, the name raw (the field
     ends at the next " | "). The by field stays as it is.
 N3  todo done writes "by=<name>" (the name of the clone that runs todo done), raw, as the LAST key of the data
@@ -77,7 +77,7 @@ class TestTheName(OwnerCase):
 
     def test_n1_same_person(self):
         c = self.conf()
-        self.assertTrue(c.same_person("maverick", "Maverick"))
+        self.assertTrue(c.same_person("dana", "Dana"))
         self.assertTrue(c.same_person("King Lun", "king-lun"))
         self.assertFalse(c.same_person("King Lun", "King"))
         self.assertFalse(c.same_person("", "user"))

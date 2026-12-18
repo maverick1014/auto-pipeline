@@ -214,7 +214,7 @@ class TestTellWrongPane(TellSendCase):
 
     def test_12_a_running_terminal_that_is_not_claude_code_is_no_pane(self):
         t = self.task("alpha", echo=True, git=True, launch=False)
-        self.write(os.path.join(self.d, "echo", "term_alpha", "buf"), "maverick@pc2 wt % ls\nREADME.md\n$ \n")
+        self.write(os.path.join(self.d, "echo", "term_alpha", "buf"), "dana@pc2 wt % ls\nREADME.md\n$ \n")
         self.terminals([{"handle": "term_alpha", "title": "", "worktreePath": t["path"],
                          "orphaned": True, "connected": True}])
         r = self.tell("alpha", SIG + " hello")

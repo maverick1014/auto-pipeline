@@ -2168,7 +2168,7 @@ class TestUnusedPanes(SweepCase):
         super().setUp()
         self.wip, _ = self.worktree("wip")          # unmerged: the folder stays, its panes are judged
 
-    def pane(self, handle, path, minutes, preview="maverick@host wip %", agent=None, title=None):
+    def pane(self, handle, path, minutes, preview="dana@host wip %", agent=None, title=None):
         row = self.term(handle, path, agent=agent)
         row.update({"title": title or ("Terminal 1" if not agent else "✳ wip Task Manager"),
                     "lastOutputAt": ago_ms(minutes), "preview": preview})
@@ -2221,7 +2221,7 @@ class TestUnusedPanes(SweepCase):
         self.state(self.repo.dir, self.launch("k_l", task="wip", pane="t_launched"))
         with open(self.repo.path(".git", "agent_main.lock"), "w") as fh:
             fh.write("%d 2026-11-25 10:00 s-main t_main\n" % LIVE)
-        terms = [self.pane("t_used", self.wip, 40, preview="$ ls\nfile.txt\nmaverick@host wip %"),
+        terms = [self.pane("t_used", self.wip, 40, preview="$ ls\nfile.txt\ndana@host wip %"),
                  self.pane("t_launched", self.wip, 40, preview="", agent="claude"),
                  self.pane("t_helper", self.wip, 40, preview="", agent="claude",
                            title="◑ project Helper - Wip"),

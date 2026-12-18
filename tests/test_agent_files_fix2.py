@@ -113,7 +113,7 @@ class TestTheSavedCopiesAreSwept(KeptCase):
             os.utime(p, (old + n * 60, old + n * 60))
             names.append(p)
         young = os.path.join(self.kept_dir, "agent_ideas.txt.before-20260101-100000")
-        write(young, "an idea | 2026-01-01 10:00 | by Maverick\n")
+        write(young, "an idea | 2026-01-01 10:00 | by Dana\n")
         os.utime(young, (old, old))
         self.overwrite()
         self.af("todo", "add", "e2", "small", "the e2 task", "30")
