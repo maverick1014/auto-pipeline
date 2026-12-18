@@ -292,7 +292,7 @@ class TestCloseCaseSkillClean(unittest.TestCase):
         part = self.part_b()
         rows = [line for line in part.splitlines() if "--release" in line]
         self.assertEqual(len(rows), 1, rows)
-        self.assertIn("never run it yourself", rows[0])
+        self.assertIn("except the three cases of W10", rows[0])
         self.assertIn("hook", rows[0])
         self.assertLess(part.index("--clean"), part.index("--release"))
         self.assertEqual(rows[0], part.rstrip("\n").splitlines()[-1], "nothing comes after it")
@@ -3142,7 +3142,7 @@ class TestTheHookText(unittest.TestCase):
         out = self.part_b()
         self.assertLess(out.index("yes or no"), out.index("--release"))
         self.assertLess(out.index("--clean"), out.index("--release"))
-        self.assertIn("never run it yourself", out)
+        self.assertIn("except the three cases of W10", out)
 
 
 class TestSkillAndRule(unittest.TestCase):

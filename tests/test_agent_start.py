@@ -2470,7 +2470,7 @@ class TestTheHumanTypesIt(SeatCase):
         self.set_lock("%d 2026-09-30 10:00 sid-m -\n" % self.live())
         out = self.assertOk(self.start())
         self.assertIn(self.take_over_line(), out)
-        self.assertIn("never run it yourself", out)
+        self.assertIn("except the three cases of W10", out)
 
     def test_the_closed_notice_and_role_get_the_line(self):
         me = self.live()
@@ -2485,7 +2485,7 @@ class TestTheHumanTypesIt(SeatCase):
         for text in (notice, role):
             with self.subTest(text=text[:30]):
                 self.assertIn(self.take_over_line(), text)
-                self.assertIn("never run it yourself", text)
+                self.assertIn("except the three cases of W10", text)
 
     def test_the_whole_repo_close_case_gives_the_release_line(self):
         self.set_lock("%d 2026-09-30 10:00 sid-me -\n" % os.getpid())
@@ -2493,13 +2493,13 @@ class TestTheHumanTypesIt(SeatCase):
         self.assertOk(result)
         self.assertEqual(result.stdout.splitlines(), [self.release_line()])
         text = read("skills", "close-case", "SKILL.md")
-        self.assertIn("never run it yourself", text)
+        self.assertIn("except the three cases of W10", text)
 
     def test_the_skill_never_runs_it(self):
         part_b = read("skills", "close-case", "SKILL.md").split("## B.", 1)[1]
         rows = [line for line in part_b.splitlines() if "--release" in line]
         self.assertEqual(len(rows), 1, "one line, the other choice (tests/test_agent_start.py)")
-        self.assertIn("never run it yourself", rows[0])
+        self.assertIn("except the three cases of W10", rows[0])
         self.assertNotIn("${CLAUDE_PLUGIN_ROOT}/bin/agent-start.sh --release", part_b)
 
     def test_the_principles_say_the_human_types_it(self):

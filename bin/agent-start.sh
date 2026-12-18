@@ -1047,7 +1047,7 @@ print_role_and_project() {
     closed)   closed_lines "ROLE: closed.";;
     second)
       echo "ROLE: task manager, human-direct (W10, rules/roles.md). Main manager already running: $(holder_text)."
-      echo "Take over only when the human asks (the old main manager is then closed). The human types this line in this session; never run it yourself:"
+      echo "Take over only when the human asks (the old main manager is then closed). The human types it, except the three cases of W10:"
       echo "! $PLUGIN_ROOT/bin/agent-start.sh --take-over"
       announce_human_direct
       echo "Announced: line added to agent_worktree.txt. Send the main manager a direct message too if Orca is available."
