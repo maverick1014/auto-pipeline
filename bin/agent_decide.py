@@ -239,8 +239,21 @@ def lettered(opts):
     return out
 
 
-CJK = re.compile(u"[\u3400-\u9fff\uf900-\ufaff]")
-LANG_NAME = {"zh": "Chinese"}
+_CJK, _CYR, _ARA, _DEV = u"\u3400-\u9fff\uf900-\ufaff", u"\u0400-\u04ff", u"\u0600-\u06ff\u0750-\u077f", u"\u0900-\u097f"
+# Language code -> (script regex, English name, native name). Latin-script languages (en, ms, id, vi, fr, de, es ...) are
+# not in the table: a Latin question cannot be told from another Latin language, so they are never checked.
+SCRIPT = {code: (re.compile(u"[%s]" % chars), name, native) for code, chars, name, native in (
+    ("zh", _CJK, "Chinese", u"\u4e2d\u6587"),
+    ("ja", u"\u3040-\u30ff" + _CJK, "Japanese", u"\u65e5\u672c\u8a9e"),
+    ("ko", u"\uac00-\ud7af\u1100-\u11ff\u3130-\u318f", "Korean", u"\ud55c\uad6d\uc5b4"),
+    ("ru", _CYR, "Russian", u"\u0420\u0443\u0441\u0441\u043a\u0438\u0439"), ("uk", _CYR, "Ukrainian", u"\u0423\u043a\u0440\u0430\u0457\u043d\u0441\u044c\u043a\u0430"),
+    ("bg", _CYR, "Bulgarian", u"\u0411\u044a\u043b\u0433\u0430\u0440\u0441\u043a\u0438"), ("sr", _CYR, "Serbian", u"\u0421\u0440\u043f\u0441\u043a\u0438"),
+    ("ar", _ARA, "Arabic", u"\u0627\u0644\u0639\u0631\u0628\u064a\u0629"), ("fa", _ARA, "Persian", u"\u0641\u0627\u0631\u0633\u06cc"), ("ur", _ARA, "Urdu", u"\u0627\u0631\u062f\u0648"),
+    ("he", u"\u0590-\u05ff", "Hebrew", u"\u05e2\u05d1\u05e8\u05d9\u05ea"),
+    ("th", u"\u0e00-\u0e7f", "Thai", u"\u0e44\u0e17\u0e22"),
+    ("hi", _DEV, "Hindi", u"\u0939\u093f\u0928\u094d\u0926\u0940"), ("mr", _DEV, "Marathi", u"\u092e\u0930\u093e\u0920\u0940"), ("ne", _DEV, "Nepali", u"\u0928\u0947\u092a\u093e\u0932\u0940"),
+    ("el", u"\u0370-\u03ff\u1f00-\u1fff", "Greek", u"\u0395\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac"),
+)}
 
 
 def lang_off():
@@ -257,13 +270,17 @@ def lang_off():
 
 
 def in_language(lang, question, rec):
-    """The question and the recommendation are filed in the Language setting (owner 2026-12-18): zh needs a CJK character in
-    each; code, paths and identifiers stay English. en (and any other setting) is never checked."""
-    if lang == "zh" and not lang_off():
+    """The question and the recommendation are filed in the Language setting (owner 2026-12-18): a language with its own
+    script (SCRIPT: zh ja ko, Cyrillic, Arabic, Hebrew, Thai, Devanagari, Greek) needs a character of that script in each;
+    code, paths and identifiers stay English. The code is xx or xx-yy, matched on its first part (zh-tw is zh). Latin-script
+    languages (en, ms, id, vi, fr, de, es ...) cannot be told apart and are never checked."""
+    entry = SCRIPT.get((lang or "").split("-")[0])
+    if entry and not lang_off():
+        rx, name, native = entry
         for what, text in (("question", question), ("--rec", rec)):
-            if not CJK.search(text or ""):
-                raise Refuse("ask: the %s has no Chinese: write the question in %s (中文); code, paths and identifiers stay English"
-                             % (what, LANG_NAME[lang]))
+            if not rx.search(text or ""):
+                raise Refuse("ask: the %s has no %s: write the question in %s (%s); code, paths and identifiers stay English"
+                             % (what, name, name, native))
 
 
 def ask(path, now, question, rec, why="", opts=(), ev=""):
@@ -739,11 +756,12 @@ def main(argv):
         return 1
     store, lang, now, cmd = argv[:4]
     args = argv[4:]
+    code = os.environ.get("AGENT_ASK_LANG") or lang      # the raw Language setting (ask only); lang is zh or en for the text
     lang = "zh" if lang == "zh" else "en"
     try:
         if cmd == "ask" and len(args) >= 2:
             why, opts = (args[2] if len(args) > 2 else ""), args[3:]
-            in_language(lang, args[0], args[1])
+            in_language(code, args[0], args[1])
             res = ask(store, now, args[0], args[1], why, opts, os.environ.get("AGENT_ASK_EV", ""))
             print(res)
             ceo = via_ceo()

@@ -1735,7 +1735,8 @@ decide_run() {
   local sub=$1 lang rec="" q="" why="" ev="" opts=(); shift
   command -v python3 >/dev/null 2>&1 || refuse "$sub: python3 is needed and was not found"
   lang=$(setting language 2>/dev/null) || lang=en
-  case "$lang" in zh) ;; *) lang=en;; esac
+  ulang=$lang   # the raw Language setting: ask checks the question by its script
+  case "$lang" in zh|zh-*) lang=zh;; *) lang=en;; esac
   case "$sub" in
     ask)
       while [ $# -gt 0 ]; do
@@ -1748,7 +1749,7 @@ decide_run() {
         esac
       done
       [ -n "$q" ] && [ -n "$rec" ] || refuse "ask: usage: ask \"<question>\" [--opt \"<option>\"]... --rec \"<choice>\" [--why \"<reason>\"] [--ev \"<file and commit>\"]"
-      AGENT_ASK_EV=$ev AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
+      AGENT_ASK_EV=$ev AGENT_ASK_LANG=$ulang AGENT_ASK_ROOT=$PROJECT_ROOT AGENT_ASK_REPO=$(basename "$PROJECT_ROOT") python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" ask "$q" "$rec" "$why" ${opts[@]+"${opts[@]}"} || exit 1;;
     youdo)
       python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$lang" "$NOW" youdo "$@" || exit 1;;
     decide)
@@ -1799,7 +1800,7 @@ questions_run() {
       case " $* " in *" --json "*|*" --page "*) ;; *)
         if python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" en "$NOW" open 2>/dev/null; then
           printf '\nASKED (agent-file.sh ask):\n'
-          python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$(setting language 2>/dev/null | grep -x zh || echo en)" "$NOW" decide | tail -n +2
+          python3 "$AF_DIR/agent_decide.py" "$PROJECT_GITDIR/agent_ask.txt" "$(setting language 2>/dev/null | grep -xE 'zh(-..)?' >/dev/null && echo zh || echo en)" "$NOW" decide | tail -n +2
         fi;;
       esac;;
   esac

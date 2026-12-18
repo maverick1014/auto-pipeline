@@ -867,6 +867,41 @@ class AskLanguage(HookCase):
         self.assertIn("write the question in Chinese", r.stderr)
         self.assertEqual(self.decide(), [HEAD["zh"], NONE["zh"]])
 
+    def test_zh_tw_is_treated_as_zh(self):
+        self.repo.set_conf("language", "zh-tw")
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Chinese (中文)", r.stderr)
+        self.assertEqual(self.af("ask", "合併 PR 12 到 main?", "--rec", "同意", ok=False).returncode, 0)
+
+    def test_ja_and_english_is_refused_and_names_japanese(self):
+        self.repo.set_conf("language", "ja")
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("write the question in Japanese (日本語); code, paths and identifiers stay English", r.stderr)
+
+    def test_ja_and_japanese_is_filed(self):
+        self.repo.set_conf("language", "ja")
+        r = self.af("ask", "PR 12 を main にマージしますか?", "--rec", "はい", ok=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_ko_hangul_is_filed_and_english_refused(self):
+        self.repo.set_conf("language", "ko")
+        self.assertEqual(self.af("ask", "PR 12 를 main 에 병합할까요?", "--rec", "예", ok=False).returncode, 0)
+        r = self.af("ask", QB, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Korean (한국어)", r.stderr)
+
+    def test_ru_and_latin_is_refused(self):
+        self.repo.set_conf("language", "ru")
+        r = self.af("ask", QA, "--rec", "ok", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Russian (Русский)", r.stderr)
+
+    def test_a_latin_script_language_is_never_checked(self):
+        self.repo.set_conf("language", "ms")
+        self.assertEqual(self.af("ask", QA, "--rec", "ok", ok=False).returncode, 0)
+
     def test_the_escape_env_without_the_test_seam_does_not_open_the_rule(self):
         self.env = {"AGENT_FAKE_NOW": NOW, "AGENT_ASK_LANG_OFF": "1", "AGENT_TESTING": ""}
         r = self.af("ask", QA, "--rec", "ok", ok=False)
