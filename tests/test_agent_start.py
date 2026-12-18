@@ -2194,7 +2194,7 @@ class TestTakeOver(SeatCase):
         self.assertEqual(r.returncode, 1)
 
     def test_dead_holder_is_allowed_without_a_quote(self):
-        self.set_lock("%d 2026-09-30 10:00 sid-old -\n" % NOBODY)
+        self.set_lock("%s 2026-09-30 10:00 sid-old -\n" % NOBODY)
         self.assertOk(self.start("--take-over", pid=5151, sid="sid-new"))
         self.assertEqual(self.lock_words()[0], "5151")
 
