@@ -2510,8 +2510,9 @@ class TestTheHumanTypesIt(SeatCase):
         w13 = close[close.index("W13."):]
         self.assertIn("`! agent-start.sh --take-over`", w10)
         self.assertIn("`! agent-start.sh --release`", w13)
-        for rule in (w10, w13):
-            self.assertIn("never runs it", rule)
+        self.assertIn("never runs it, except as the next line says", w10)
+        self.assertIn("Exception: the main manager of that repo", w10)
+        self.assertIn("never runs it, except the three cases of W10", w13)
 
 
 ARCHIVE_RE = re.compile(r"^agent_state\.\d{4}-\d\d-\d\d-\d{6}\.txt$")
