@@ -1347,10 +1347,10 @@ KEYS = ("rail.none", "add.tip", "add.plus", "add.opening", "add.openingBare", "a
         "add.plain", "add.copy", "add.copied", "add.close")
 
 
-# Two repos: A = auto-pipeline (a governor and one task manager), B = v4-plus (nobody online). Both are here.
+# Two repos: A = auto-pipeline (a governor and one task manager), B = shop-app (nobody online). Both are here.
 DRIVER = r"""
 const V = __payload.view, A = V.territories.find(t => t.id === __payload.ta), B = V.territories.find(t => t.id === __payload.tb);
-A.name = 'auto-pipeline'; B.name = 'v4-plus'; A.here = true; B.here = true;
+A.name = 'auto-pipeline'; B.name = 'shop-app'; A.here = true; B.here = true;
 // city-office: the page reads names and here from the office view's repos; keep them in step with A and B
 const sync = () => { for (const t of [A, B]) { const r = V.repos.find(x => x.id === t.id); r.name = t.name;
   if ('here' in t) r.here = t.here; else delete r.here; } };
@@ -1377,16 +1377,16 @@ const closed = draw(new Map(), new Set([A.id, B.id]));
 out.closedA = sec(closed, A.id); out.closedB = sec(closed, B.id);
 // the button's states, in B
 const st = s => sec(draw(new Map([[B.id, s]])), B.id);
-out.opening = st({ s: 'opening', name: 'v4-plus Manager' });
+out.opening = st({ s: 'opening', name: 'shop-app Manager' });
 out.openingBare = st({ s: 'opening', name: '' });
 out.cap = st({ s: 'cap', ram: 86, cpu: 41, max: 80 });
 out.err = st({ s: 'err', why: 'Orca <b>broke</b>', retry: true });
 out.errNoRetry = st({ s: 'err', why: 'gone', retry: false });
-out.cmd = st({ s: 'cmd', cmd: "cd /r/v4-plus && claude --name 'v4-plus Manager' <x>" });
+out.cmd = st({ s: 'cmd', cmd: "cd /r/shop-app && claude --name 'shop-app Manager' <x>" });
 out.copied = st({ s: 'cmd', cmd: 'cd /r', copied: true });
 out.direct = addHtml(gB(), undefined);
 out.directIcon = addIconHtml(gB(), undefined);
-out.closedOpening = sec(draw(new Map([[B.id, { s: 'opening', name: 'v4-plus Manager' }]]), new Set([B.id])), B.id);
+out.closedOpening = sec(draw(new Map([[B.id, { s: 'opening', name: 'shop-app Manager' }]]), new Set([B.id])), B.id);
 // a repo that is not on this machine: the group stays, the button goes
 B.here = false;
 sync(); apply({ type: 'world', world: V });
@@ -1400,29 +1400,29 @@ sync(); apply({ type: 'world', world: V });
 const ans = (code, body, before) => { addState.clear(); if (before) addState.set(B.id, before);
   addAnswer(B.id, code, body); return addState.get(B.id) || null; };
 out.ans = {
-  opening: ans(200, { state: 'opening', name: 'v4-plus Manager', role: 'main' }, { s: 'opening', name: '' }),
-  openingAfterDone: ans(200, { state: 'opening', name: 'v4-plus Manager', role: 'main' }),
+  opening: ans(200, { state: 'opening', name: 'shop-app Manager', role: 'main' }, { s: 'opening', name: '' }),
+  openingAfterDone: ans(200, { state: 'opening', name: 'shop-app Manager', role: 'main' }),
   cap: ans(200, { state: 'cap', ram: 86, cpu: 41, max: 80 }),
-  plain: ans(200, { state: 'plain', name: 'v4-plus Manager', role: 'main', command: 'cd /r/v4-plus && claude' }),
+  plain: ans(200, { state: 'plain', name: 'shop-app Manager', role: 'main', command: 'cd /r/shop-app && claude' }),
   busy: ans(409, { error: 'busy' }),
-  busyKeeps: ans(409, { error: 'busy' }, { s: 'opening', name: 'v4-plus Helper' }),
-  gone: ans(409, { error: 'gone', folder: '/r/v4-plus' }),
+  busyKeeps: ans(409, { error: 'busy' }, { s: 'opening', name: 'shop-app Helper' }),
+  gone: ans(409, { error: 'gone', folder: '/r/shop-app' }),
   failed: ans(502, { error: 'failed', detail: 'orca: the app is not running' }),
   unknown: ans(404, { error: 'unknown' }),
   refused: ans(403, {}),
   none: ans(0, {}),
 };
-out.reasons = { gone: addReason({ error: 'gone', folder: '/r/v4-plus' }), failed: addReason({ error: 'failed', detail: 'orca: no' }),
-  other: addReason({}), tGone: i18n('add.errGone', { folder: '/r/v4-plus' }), tFailed: i18n('add.errFailed', { detail: 'orca: no' }),
+out.reasons = { gone: addReason({ error: 'gone', folder: '/r/shop-app' }), failed: addReason({ error: 'failed', detail: 'orca: no' }),
+  other: addReason({}), tGone: i18n('add.errGone', { folder: '/r/shop-app' }), tFailed: i18n('add.errFailed', { detail: 'orca: no' }),
   tOther: i18n('add.errOther'), tLate: i18n('add.errLate') };
 // the server's events
 addState.clear();
 const ev = {};
-apply({ type: 'adding', terr: B.id, state: 'opening', name: 'v4-plus Manager', role: 'main' });
+apply({ type: 'adding', terr: B.id, state: 'opening', name: 'shop-app Manager', role: 'main' });
 ev.opening = addState.get(B.id) || null;
 apply({ type: 'adding', terr: B.id, state: 'done' });
 ev.done = addState.has(B.id);
-apply({ type: 'adding', terr: B.id, state: 'opening', name: 'v4-plus Manager', role: 'main' });
+apply({ type: 'adding', terr: B.id, state: 'opening', name: 'shop-app Manager', role: 'main' });
 apply({ type: 'adding', terr: B.id, state: 'late' });
 ev.late = addState.get(B.id) || null;
 apply({ type: 'adding', terr: B.id, state: 'done' });
@@ -1467,11 +1467,11 @@ def i18n_failed(why):
 class TestEveryRepo(SimCase):
     def test_a_repo_with_nobody_keeps_its_group(self):
         self.assertEqual([(g["terr"], g["name"], g["rows"]) for g in self.r["groups"]],
-                         [(self.b, "2F · v4-plus", 0), (self.a, "1F · auto-pipeline", 2)])   # city-office: floors top first; subagents are no rows
+                         [(self.b, "2F · shop-app", 0), (self.a, "1F · auto-pipeline", 2)])   # city-office: floors top first; subagents are no rows
 
     def test_the_quiet_line(self):
         b = self.r["plainB"]
-        self.assertIsNotNone(b, "v4-plus has no section in the rail")
+        self.assertIsNotNone(b, "shop-app has no section in the rail")
         self.assertIn('<p class="rail-none">没人在线</p>', b)
         self.assertRegex(b, r'<span class="n">\s*0\s*</span>')
         self.assertNotIn("rail-none", self.r["plainA"], "auto-pipeline has people")
@@ -1505,8 +1505,8 @@ class TestButton(SimCase):
         self.assertEqual(self.r["plainA"].count("data-add="), 1)
         self.assertEqual(self.r["plainB"].count("data-add="), 1)
         self.assertIn(self.icon(self.a, "1F · auto-pipeline"), self.r["plainA"])
-        self.assertIn(self.icon(self.b, "2F · v4-plus"), self.r["plainB"])
-        self.assertEqual(self.r["directIcon"], self.icon(self.b, "2F · v4-plus"))
+        self.assertIn(self.icon(self.b, "2F · shop-app"), self.r["plainB"])
+        self.assertEqual(self.r["directIcon"], self.icon(self.b, "2F · shop-app"))
         self.assertEqual(self.r["direct"], "", "addHtml is the row of words: nothing to say, nothing drawn")
 
     def test_on_the_name_row_after_the_count(self):
@@ -1528,7 +1528,7 @@ class TestButton(SimCase):
         self.assertNotIn("＋", function_source("addIconHtml") or "")
 
     def test_adds_may_be_left_out(self):
-        self.assertIn(self.icon(self.b, "2F · v4-plus"), self.r["noAdds"] or "")
+        self.assertIn(self.icon(self.b, "2F · shop-app"), self.r["noAdds"] or "")
 
     def test_a_repo_that_is_not_on_this_machine_has_none(self):
         self.assertIs(self.r["notHere"]["add"], False)
@@ -1546,11 +1546,11 @@ class TestStates(SimCase):
     def test_opening(self):
         html = self.r["opening"]
         self.assertRegex(html, r'<button type="button" class="add-i" aria-disabled="true" title="加 agent" '
-                               r'aria-label="加 agent · 2F · v4-plus"><span class="spin"></span></button></div>',
+                               r'aria-label="加 agent · 2F · shop-app"><span class="spin"></span></button></div>',
                          "the + shows the spinner while it opens")
         self.assertIn('<p class="add-line" role="status">正在打开 Manager…</p>', html)
         self.assertNotIn("Manager</b>", html)
-        self.assertNotIn("v4-plus Manager", html, "the repo name is in the group head already")
+        self.assertNotIn("shop-app Manager", html, "the repo name is in the group head already")
         self.assertNotIn("data-add=", html, "one open at a time per repo: nothing to click while it opens")
         bare = self.r["openingBare"]
         self.assertIn('<p class="add-line" role="status">%s</p>' % self.r["text"]["add.openingBare"], bare)
@@ -1586,7 +1586,7 @@ class TestStates(SimCase):
         html = self.r["cmd"]
         self.assertIn('<div class="addbox cmd" role="status">', html)
         self.assertIn(self.r["text"]["add.plain"], html)
-        self.assertIn("<code>cd /r/v4-plus &amp;&amp; claude --name 'v4-plus Manager' &lt;x&gt;</code>", html)
+        self.assertIn("<code>cd /r/shop-app &amp;&amp; claude --name 'shop-app Manager' &lt;x&gt;</code>", html)
         self.assertRegex(html, r'<button[^>]*data-add-copy="%s"[^>]*>%s</button>' % (self.b, re.escape(self.r["text"]["add.copy"])))
         self.assertRegex(html, r'<button[^>]*data-add-no="%s"[^>]*>%s</button>' % (self.b, re.escape(self.r["text"]["add.close"])))
         self.assertNotRegex(html, r'data-add="')
@@ -1605,9 +1605,9 @@ class TestStates(SimCase):
 class TestAnswers(SimCase):
     def test_the_three_good_answers(self):
         ans = self.r["ans"]
-        self.assertEqual((ans["opening"]["s"], ans["opening"]["name"]), ("opening", "v4-plus Manager"))
+        self.assertEqual((ans["opening"]["s"], ans["opening"]["name"]), ("opening", "shop-app Manager"))
         self.assertEqual([ans["cap"][k] for k in ("s", "ram", "cpu", "max")], ["cap", 86, 41, 80])
-        self.assertEqual((ans["plain"]["s"], ans["plain"]["cmd"]), ("cmd", "cd /r/v4-plus && claude"))
+        self.assertEqual((ans["plain"]["s"], ans["plain"]["cmd"]), ("cmd", "cd /r/shop-app && claude"))
 
     def test_done_before_the_answer(self):
         """A fast session: the 'done' event beats the POST answer. The click set 'opening', 'done' removed it."""
@@ -1616,7 +1616,7 @@ class TestAnswers(SimCase):
     def test_busy_reads_as_opening(self):
         ans = self.r["ans"]
         self.assertEqual(ans["busy"]["s"], "opening")
-        self.assertEqual((ans["busyKeeps"]["s"], ans["busyKeeps"]["name"]), ("opening", "v4-plus Helper"))
+        self.assertEqual((ans["busyKeeps"]["s"], ans["busyKeeps"]["name"]), ("opening", "shop-app Helper"))
 
     def test_every_other_answer_is_an_error_line(self):
         ans, why = self.r["ans"], self.r["reasons"]
@@ -1632,7 +1632,7 @@ class TestAnswers(SimCase):
     def test_reasons_in_plain_words(self):
         why = self.r["reasons"]
         self.assertEqual((why["gone"], why["failed"], why["other"]), (why["tGone"], why["tFailed"], why["tOther"]))
-        self.assertIn("/r/v4-plus", why["gone"])
+        self.assertIn("/r/shop-app", why["gone"])
         self.assertIn("orca: no", why["failed"])
         self.assertTrue(why["other"] and why["other"] != "add.errOther")
 
@@ -1640,7 +1640,7 @@ class TestAnswers(SimCase):
 class TestEvents(SimCase):
     def test_opening_done_late(self):
         ev = self.r["ev"]
-        self.assertEqual((ev["opening"]["s"], ev["opening"]["name"]), ("opening", "v4-plus Manager"))
+        self.assertEqual((ev["opening"]["s"], ev["opening"]["name"]), ("opening", "shop-app Manager"))
         self.assertIs(ev["done"], False, "done: the button is a button again")
         self.assertEqual((ev["late"]["s"], ev["late"]["why"], bool(ev["late"].get("retry"))),
                          ("err", self.r["reasons"]["tLate"], False))
@@ -3679,38 +3679,38 @@ def decl(block, prop):
 
 DRIVER_rail_panel = r"""
 const V = __payload.view, A = V.territories.find(t => t.id === __payload.ta), B = V.territories.find(t => t.id === __payload.tb);
-A.name = 'v4-pospro'; B.name = 'v4-plus'; for (const t of [A, B]) Object.assign(V.repos.find(r => r.id === t.id), { name: t.name, here: t.here !== false });
+A.name = 'pos-app-next'; B.name = 'shop-app'; for (const t of [A, B]) Object.assign(V.repos.find(r => r.id === t.id), { name: t.name, here: t.here !== false });
 function buildLand(view){ officeState(view); }
 const ag = (id, label, task, terr, extra) => Object.assign({ id, role: 'task-manager', label, task, stuck: false, done: false,
   tools: {}, terr, lead: '', office: null, relay: '' }, extra || {});
 apply({ type: 'snapshot', world: V, gov: { state: 'busy', terr: A.id }, governors: 2, asks: [], shows: [],
   govs: [{ terr: A.id, state: 'busy' }, { terr: B.id, state: 'idle' }], agents: [
-  ag('s:hhhh0001', 'v4-pospro Helper', 'v4-pospro', A.id),
-  ag('s:pppp0002', 'session', 'v4-pospro', A.id),
-  ag('s:mmmm0003', 'v4-pospro Manager', 'v4-pospro', A.id),
-  ag('s:cccc0004', 'city-polish Task Manager', 'v4-pospro', A.id),
+  ag('s:hhhh0001', 'pos-app-next Helper', 'pos-app-next', A.id),
+  ag('s:pppp0002', 'session', 'pos-app-next', A.id),
+  ag('s:mmmm0003', 'pos-app-next Manager', 'pos-app-next', A.id),
+  ag('s:cccc0004', 'city-polish Task Manager', 'pos-app-next', A.id),
   ag('w5', 'worker', '小票打印', A.id, { role: 'worker' }),
   ag('s:rrrr0006', 'fast-lane-deputy', '按钮颜色', A.id, { role: 'fast-lane-deputy' }),
-  ag('s:aaaa1111', 'session', 'v4-plus', B.id),
-  ag('s:bbbb2222', 'session', 'v4-plus', B.id),
-  ag('s:xxxx0007', 'v4-plus', 'v4-plus', B.id),
-  ag('s:yyyy0008', 'v4-plus', '结账', B.id),
+  ag('s:aaaa1111', 'session', 'shop-app', B.id),
+  ag('s:bbbb2222', 'session', 'shop-app', B.id),
+  ag('s:xxxx0007', 'shop-app', 'shop-app', B.id),
+  ag('s:yyyy0008', 'shop-app', '结账', B.id),
   ag('w6', 'worker', 'picker-sticky-header Worker 1: product-p', A.id, { role: 'worker' }),
-  ag('w7', 'worker', 'v4-pospro Worker 2: rail', A.id, { role: 'worker' }),
+  ag('w7', 'worker', 'pos-app-next Worker 2: rail', A.id, { role: 'worker' }),
   ag('w8', 'worker', 'Worker 3: api', A.id, { role: 'worker' }),
   ag('w9', 'worker', 'fix: login', A.id, { role: 'worker' }),
   ag('w10', 'worker', 'city-polish Deputy', A.id, { role: 'worker' }),
 ]});
 byId('s:rrrr0006').state = 'resting';
 byId('s:hhhh0001').waiting = true;
-const rp = newCitizen('r:dev-ann:s:9', 'task-manager', 'v4-plus', B.id); rp.label = 'session'; rp.task = 'v4-plus';
+const rp = newCitizen('r:dev-ann:s:9', 'task-manager', 'shop-app', B.id); rp.label = 'session'; rp.task = 'shop-app';
 rp.remote = { who: 'Ann', device: 'lap', dev: 'dev-ann', rid: 'acme/plus', br: 'b' }; citizens.push(rp);
 const ids = ['s:hhhh0001', 's:pppp0002', 's:mmmm0003', 's:cccc0004', 'w5', 's:rrrr0006', 's:aaaa1111', 's:bbbb2222', 's:xxxx0007', 's:yyyy0008',
   'w6', 'w7', 'w8', 'w9', 'w10'];
 const names = {}, full = {}, facts = {};
 for (const id of ids) { names[id] = nameOf(byId(id)); full[id] = fullName(byId(id)); facts[id] = factsLine(byId(id)); }
-const short = [shortLabel('v4-pospro Helper', 'v4-pospro'), shortLabel('session', 'v4-plus'), shortLabel('v4-plus', 'v4-plus'),
-  shortLabel('v4-plusplus Helper', 'v4-plus'), shortLabel('auto-pipeline:worker', 'auto-pipeline'),
+const short = [shortLabel('pos-app-next Helper', 'pos-app-next'), shortLabel('session', 'shop-app'), shortLabel('shop-app', 'shop-app'),
+  shortLabel('shop-appx Helper', 'shop-app'), shortLabel('auto-pipeline:worker', 'auto-pipeline'),
   shortLabel('auto-pipeline · Manager', 'auto-pipeline'), shortLabel('app/api Worker', 'app'), shortLabel('Helper', ''),
   shortLabel('auto-pipeline Manager', 'auto-pipeline'), shortLabel('', 'x')];
 // doingText: a working session whose task is only the repo name shows the step alone
@@ -3785,7 +3785,7 @@ class TestShortNames(unittest.TestCase):
         cls.r = run_sim(DRIVER_rail_panel, payload_rail_panel(), SIM_REQUIRED_rail_panel)
 
     def test_short_label(self):
-        self.assertEqual(self.r["short"], ["Helper", "session", "", "v4-plusplus Helper", "worker", "Manager",
+        self.assertEqual(self.r["short"], ["Helper", "session", "", "shop-appx Helper", "worker", "Manager",
                                            "api Worker", "Helper", "Manager", ""])
 
     def test_names_inside_the_repo(self):
@@ -3795,7 +3795,7 @@ class TestShortNames(unittest.TestCase):
         self.assertEqual(n["s:mmmm0003"], "Manager")
         self.assertEqual(n["s:cccc0004"], "city-polish Task Manager", "a feature name is not the repo name")
         self.assertEqual(n["w5"], "worker · 小票打印")
-        self.assertEqual(n["s:xxxx0007"], "v4-plus", "nothing left: the label as it is")
+        self.assertEqual(n["s:xxxx0007"], "shop-app", "nothing left: the label as it is")
         self.assertEqual(n["s:yyyy0008"], "结账", "an empty label takes the task's place")
 
     def test_worker_names_drop_the_repeated_kind_and_feature(self):
@@ -3805,37 +3805,37 @@ class TestShortNames(unittest.TestCase):
         self.assertEqual(n["w8"], "Worker 3 · api")
         self.assertEqual(n["w9"], "worker · fix: login", "no <Kind> <n>: no change")
         self.assertEqual(n["w10"], "worker · city-polish Deputy")
-        self.assertEqual(f["w6"], "v4-pospro · picker-sticky-header Worker 1: product-p", "the full task in the subtitle only")
-        self.assertEqual(f["w7"], "v4-pospro · Worker 2: rail", "the repo once")
+        self.assertEqual(f["w6"], "pos-app-next · picker-sticky-header Worker 1: product-p", "the full task in the subtitle only")
+        self.assertEqual(f["w7"], "pos-app-next · Worker 2: rail", "the repo once")
 
     def test_twins_are_told_apart_only_inside_one_repo(self):
         n = self.r["names"]
         self.assertEqual([n["s:aaaa1111"], n["s:bbbb2222"]], ["session #1111", "session #2222"])
-        self.assertEqual(n["s:pppp0002"], "session", "v4-pospro's session is in another repo: no tag")
+        self.assertEqual(n["s:pppp0002"], "session", "pos-app-next's session is in another repo: no tag")
 
     def test_no_name_repeats_the_repo(self):
         for cid, name in self.r["names"].items():
             if cid in ("s:xxxx0007",):
                 continue
             with self.subTest(id=cid):
-                self.assertNotIn("v4-pospro", name)
-                self.assertNotIn("v4-plus", name)
+                self.assertNotIn("pos-app-next", name)
+                self.assertNotIn("shop-app", name)
 
     def test_full_name_for_the_log(self):
         f = self.r["full"]
-        self.assertEqual(f["s:hhhh0001"], "v4-pospro · Helper")
-        self.assertEqual(f["s:pppp0002"], "v4-pospro · session")
-        self.assertEqual([f["s:aaaa1111"], f["s:bbbb2222"]], ["v4-plus · session #1111", "v4-plus · session #2222"])
-        self.assertEqual(f["w5"], "v4-pospro · worker · 小票打印")
-        self.assertEqual(f["s:xxxx0007"], "v4-plus", "never the repo twice")
+        self.assertEqual(f["s:hhhh0001"], "pos-app-next · Helper")
+        self.assertEqual(f["s:pppp0002"], "pos-app-next · session")
+        self.assertEqual([f["s:aaaa1111"], f["s:bbbb2222"]], ["shop-app · session #1111", "shop-app · session #2222"])
+        self.assertEqual(f["w5"], "pos-app-next · worker · 小票打印")
+        self.assertEqual(f["s:xxxx0007"], "shop-app", "never the repo twice")
 
     def test_subtitle_names_the_repo_once(self):
         f = self.r["facts"]
-        self.assertEqual(f["s:hhhh0001"], "v4-pospro")
-        self.assertEqual(f["s:pppp0002"], "v4-pospro")
-        self.assertEqual(f["s:cccc0004"], "v4-pospro")
-        self.assertEqual(f["w5"], "v4-pospro", "the task is already in the name")
-        self.assertEqual(f["s:aaaa1111"], "v4-plus")
+        self.assertEqual(f["s:hhhh0001"], "pos-app-next")
+        self.assertEqual(f["s:pppp0002"], "pos-app-next")
+        self.assertEqual(f["s:cccc0004"], "pos-app-next")
+        self.assertEqual(f["w5"], "pos-app-next", "the task is already in the name")
+        self.assertEqual(f["s:aaaa1111"], "shop-app")
 
     def test_doing_line_never_shows_the_repo(self):
         self.assertEqual(self.r["doing"][0], "看文件")
@@ -4199,13 +4199,13 @@ class TestCssP5(unittest.TestCase):
 PAGE_DRIVER = r"""
 citizens.length = 0;
 const mk = (id, label, task, extra) => Object.assign({ id, label, task, gone: false }, extra || {});
-citizens.push(mk('s:aaaa1111', 'session', 'v4-plus'), mk('s:bbbb2222', 'session', 'v4-plus'),
-              mk('s:cccc3333', 'plus-manager', 'v4-plus'), mk('w9', 'worker', 'Slice A'));
+citizens.push(mk('s:aaaa1111', 'session', 'shop-app'), mk('s:bbbb2222', 'session', 'shop-app'),
+              mk('s:cccc3333', 'plus-manager', 'shop-app'), mk('w9', 'worker', 'Slice A'));
 const twins = [nameOf(citizens[0]), nameOf(citizens[1]), nameOf(citizens[2]), nameOf(citizens[3])];
 apply({ type: 'label', id: 's:bbbb2222', label: 'consignment' });
 const renamed = [nameOf(citizens[0]), nameOf(citizens[1]), citizens[1].label];
 apply({ type: 'label', id: 'nobody', label: 'x' });
-citizens.push(mk('s:dddd4444', 'plus-manager', 'v4-plus', { gone: true }));
+citizens.push(mk('s:dddd4444', 'plus-manager', 'shop-app', { gone: true }));
 const goneIgnored = nameOf(citizens[2]);
 __out = { twins, renamed, goneIgnored };
 """
@@ -4218,15 +4218,15 @@ class TestPageShowsTheName(unittest.TestCase):
         cls.out = run_sim(PAGE_DRIVER, {}, REQUIRED + ("nameOf",))
 
     def test_same_names_get_a_short_tell_apart_tag(self):
-        self.assertEqual(self.out["twins"], ["session · v4-plus #1111", "session · v4-plus #2222",
-                                             "plus-manager · v4-plus", "worker · Slice A"])
+        self.assertEqual(self.out["twins"], ["session · shop-app #1111", "session · shop-app #2222",
+                                             "plus-manager · shop-app", "worker · Slice A"])
 
     def test_a_label_event_renames_and_the_tag_goes(self):
-        self.assertEqual(self.out["renamed"], ["session · v4-plus", "consignment · v4-plus",
+        self.assertEqual(self.out["renamed"], ["session · shop-app", "consignment · shop-app",
                                                "consignment"])
 
     def test_gone_people_do_not_count(self):
-        self.assertEqual(self.out["goneIgnored"], "plus-manager · v4-plus")
+        self.assertEqual(self.out["goneIgnored"], "plus-manager · shop-app")
 
 
 GOV_JS_status = r"""
@@ -5407,7 +5407,7 @@ class TestDemoShowsItT1T3(unittest.TestCase):
     """#demo plays hand-overs and talks, so the look can be checked without real sessions."""
 
     def test_only_where_the_demo_draws_a_governor(self):
-        # owner-side check 2026-10-01 (headless #demo): a new person in v4-plus / pos-lite stood beside an
+        # owner-side check 2026-10-01 (headless #demo): a new person in shop-app / pos-lite stood beside an
         # empty hall and answered 👌 to nobody; the demo draws one governor, in govTerr (governorFigures)
         self.assertRegex(function_source("spawnDemo") or "", r"from:\s*terr === govTerr \? 'gov:'\s*\+\s*terr : ''")
 

@@ -1,9 +1,9 @@
 # phase-a-design-lane: a design lane for big tasks (Phase A), one flow for every repo
 
-Cross-repo task from v4-plus. Owner direction (typed in v4-plus, verified):
+Cross-repo task from shop-app. Owner direction (typed in shop-app, verified):
 - 2026-12-04 14:31: "we dont change the v4 flow first. we focus on improve the auto-pipeline on handling the phase A that part. so that it will be more details and stable. then after the auto-pipeline is all stable and really implemented in v4 then we only proceed to tidy up the v4."
 - 2026-12-04 14:42: "the main direction now is to let auto-pipeline know how to handle the phase A in v4, so that in the future we can let autopipeline handling all kind of the sitution. now we are combinig the both parties advantages and merge theminto 1 . then in auto-pipeline it will be easier to transfer to otehrs repo too."
-- Earlier (v4-plus): "Phase A will need to do the Mock alreayd. and not just describe it" / "for those can run parallel use the parallel way" / gate question count "it depends on the complexity".
+- Earlier (shop-app): "Phase A will need to do the Mock alreayd. and not just describe it" / "for those can run parallel use the parallel way" / gate question count "it depends on the complexity".
 
 Owner answers in this repo's main manager session (2026-12-04, numbered questions):
 1. D: one Design Helper session per design-lane task, not the main manager, not the task manager ("because of the manager i know is very busy"; the worktree task manager "cannot get to know the real ui").
@@ -14,9 +14,9 @@ Owner answers in this repo's main manager session (2026-12-04, numbered question
 6. B+: the same launched reviewer, security as its own block line, tool-triggered, fixed checklist.
 7. A, "only refer to the current repo only ya, not cross repo".
 8. A only: "dont use claude workflow".
-Also (in v4-plus): no accessibility-check output in a done checklist.
+Also (in shop-app): no accessibility-check output in a done checklist.
 
-Evidence from v4-plus real use (its brief; its parked plan is kept privately in this repo's git dir, phase-a-refs/): Gate questions per module 40, 50, 49, 43, then 111; front end and back end drifted on field names, found after merge (9ee0b42, 08b5c27 there); 42 text-only UI specs did not stop wrong UI; 17 tasks with a clickable mock the owner picked from went well; big tasks 104 min work vs 162 min waiting; accounting after architect forced re-design, so it moved beside the BA step.
+Evidence from shop-app real use (its brief; its parked plan is kept privately in this repo's git dir, phase-a-refs/): Gate questions per module 40, 50, 49, 43, then 111; front end and back end drifted on field names, found after merge (9ee0b42, 08b5c27 there); 42 text-only UI specs did not stop wrong UI; 17 tasks with a clickable mock the owner picked from went well; big tasks 104 min work vs 162 min waiting; accounting after architect forced re-design, so it moved beside the BA step.
 
 ## When the design lane runs
 
@@ -70,8 +70,8 @@ Fixed slot names: `brief`, `examples`, `mock`, `domain`, `architect`. Nothing el
 - The Claude Code Workflow tool (never).
 - A near-clone check across repos.
 - An accessibility-check step.
-- Changing v4-plus's own flow; v4-plus adopts this after the release (its manager decides with the owner).
+- Changing shop-app's own flow; shop-app adopts this after the release (its manager decides with the owner).
 
-## Contract for v4-plus (after the release)
+## Contract for shop-app (after the release)
 
 The released plugin version; the lane's steps and roles; the slot names and the `design.<slot>` keys; the `api_paths` / `ui_paths` facts; what a repo adds to adopt it (its agents per slot via /auto-pipeline:design-slots, the two path facts); the owner's decisions above.

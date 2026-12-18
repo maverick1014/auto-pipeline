@@ -74,7 +74,7 @@ class Example1NothingPrivate(unittest.TestCase):
             rel = os.path.relpath(path, ROOT)
             self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text), rel + ": email")
             self.assertIsNone(re.search(r"\d{10,}", text), rel + ": 10-digit id")
-            for word in ("niagawan", "pospro", "sdn bhd"):
+            for word in ("niagawan", "pos-app", "sdn bhd"):
                 self.assertNotIn(word, text.lower(), rel + ": " + word)
 
 

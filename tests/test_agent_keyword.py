@@ -151,7 +151,7 @@ if __name__ == "__main__":
 
 
 class TestDesignPlanSkill(unittest.TestCase):
-    """v4plus-issues row 12 (owner 2026-12-01): the design-plan skill, its keyword and its text."""
+    """shop-issues row 12 (owner 2026-12-01): the design-plan skill, its keyword and its text."""
 
     def skill(self):
         with open(os.path.join(HERE, "..", "skills", "design-plan", "SKILL.md")) as f:

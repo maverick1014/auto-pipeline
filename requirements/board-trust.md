@@ -21,7 +21,7 @@ Examples: now = 2026-11-20 16:50, real names of 2026-11-20 (transcripts on pc2, 
 | 1 | main → Agent `merge-deputy`, "state-trim Merge" (state-trim open) | `merge \| task state-trim \| state-trim Merge` | row `state-trim 合并` right under the state-trim row, 进行中, 已工作 since launch | SubagentStop with its agent id | allowed |
 | 2 | main → same, after `todo done state-trim` | nothing | - | - | **blocked**: `board guard: "state-trim Merge" names state-trim, which is not an open todo task. Run agent-file.sh todo add "state-trim" ... first, then launch again.` |
 | 3 | tm board-waiting (pc2) → Agent `worker`, "board-waiting Worker 1: board rows" | `worker \| task board-waiting \| board rows` in the worktree's agent_state.txt | `board-waiting 工人 1` under its row (`board --self` and the pc2 board); status line `board-waiting  ███░░  写代码  17:30 · 1 代理` | SubagentStop | allowed: own task |
-| 4 | tm board-trust → "state-trim Worker 1: trim engine" | `worker 1 \| task state-trim \| trim engine` | `state-trim 工人 1` under the state-trim row | SubagentStop | allowed, recorded under the task it names (changed 2026-11-23 after the dry-run, default taken: was **blocked**; 150 of 519 real v4-plus task manager launches name a batch, short or -2 task name) |
+| 4 | tm board-trust → "state-trim Worker 1: trim engine" | `worker 1 \| task state-trim \| trim engine` | `state-trim 工人 1` under the state-trim row | SubagentStop | allowed, recorded under the task it names (changed 2026-11-23 after the dry-run, default taken: was **blocked**; 150 of 519 real shop-app task manager launches name a batch, short or -2 task name) |
 | 5 | tm state-trim → `claude-code-guide`, "Check /goal command semantics" (free) | `guide \| task state-trim \| Check /goal command semantics` | `state-trim 指南` under its row | SubagentStop | allowed: a tm's free launch is its own task |
 | 6 | main → `Explore`, "Find hook payload fields" (free) | `explore \| task auto-pipeline Manager \| Find hook payload fields` | `auto-pipeline Manager 探查`, running group | SubagentStop | allowed: read-only types (Explore, Plan, claude-code-guide, web-fetch, statusline-setup) never need a task |
 | 7 | main → `general-purpose`, "Find hook payload fields" (free) | nothing | - | - | **blocked**: a type that can write (worker, deputies, general-purpose, claude, fork, any other) must name an open task (Q1) |
@@ -31,7 +31,7 @@ Examples: now = 2026-11-20 16:50, real names of 2026-11-20 (transcripts on pc2, 
 | 11 | main → `orca worktree create --name board-trust ...` | nothing (the task row shows 位置 already) | - | - | allowed if board-trust is open, else **blocked** |
 | 12 | main → `orca terminal create ... --title "auto-pipeline Helper"` (W10) | `helper-pane \| task auto-pipeline Helper` | `auto-pipeline Helper 窗格` | as 8 | allowed: a Helper pane needs no task |
 | 13 | free (Helper, plain session, a subagent) → anything | as 1-12, task from the parse, else the folder name | as 1-12 | as 1-12 | never blocked |
-| 14 | v4-plus tm → worker "W14 slice2 rules M26-M29" (real, city log) | `worker \| task <own>` | under its row | SubagentStop | allowed: free = own task (no breakage in other repos' task managers) |
+| 14 | shop-app tm → worker "W14 slice2 rules M26-M29" (real, city log) | `worker \| task <own>` | under its row | SubagentStop | allowed: free = own task (no breakage in other repos' task managers) |
 | 15 | main → Bash `grep -n "orca terminal create" skills/dispatch/SKILL.md`, a heredoc or `python3 - <<EOF` body that mentions orca | nothing | - | - | not a launch: only `orca` at a command position outside quotes and heredoc bodies counts |
 | 16 | the launching session crashes or ends | stays in the file | not shown (pid dead) | the next guard write in that folder deletes it | - |
 | 17 | launch refused by the user or another hook (no PostToolUse, no SubagentStart) | `... ` without agent id | not shown once 2 min old with no agent id / no pane handle | next guard write | - |
@@ -71,7 +71,7 @@ Hooks: PreToolUse `Agent|Task|Bash` (check + record), PostToolUse `Agent|Task|Ba
 1. Copies only, in a temp folder: every Agent tool_use and every Bash command with `orca` from `~/.claude/projects/*auto-pipeline*/*.jsonl` on pc2 (113 found today), with their tool results.
 2. A temp repo per launch: agent.conf, a todo copy holding the tasks open at that time (today's todo + agent_completed.txt done dates); role from the session folder (worktree → tm, main checkout → main). `CLAUDE_CONFIG_DIR` = temp.
 3. Pipe each Pre / Post / SubagentStop payload through the real hook. Report: allowed / blocked / recorded / not a launch, every block with why, and 3 full lifecycles (record shown, then gone).
-4. Extra, read only: the same count over the v4-plus transcripts (other repo, its task managers' real descriptions) to show the reach.
+4. Extra, read only: the same count over the shop-app transcripts (other repo, its task managers' real descriptions) to show the reach.
 
 ## E. Rollback plan
 
@@ -100,7 +100,7 @@ Panes opened by scripts (`agent-resume.sh`, city clicks) are not seen by the hoo
 
 | # | Change | Why |
 |---|---|---|
-| I1 | Rule 4: a task manager is never blocked. P1-P4/T1-T2 naming an open todo task (or its own) record under that task; any other name is a role label ("Code Reviewer", "Backend Worker 1") and records under the own task | dry-run: 150 of 519 real v4-plus task manager launches name a batch, short or -2 task name; review 3 |
+| I1 | Rule 4: a task manager is never blocked. P1-P4/T1-T2 naming an open todo task (or its own) record under that task; any other name is a role label ("Code Reviewer", "Backend Worker 1") and records under the own task | dry-run: 150 of 519 real shop-app task manager launches name a batch, short or -2 task name; review 3 |
 | I2 | A plain `worker` kind (type worker, no number) shows as `<task> 工人` / `<task> worker` | review 1: such records were never shown |
 | I3 | Pane with a handle and orca cannot answer (down, error, list cut by `truncated` or omitted hosts) → shown while the session pid lives; the guard prunes pane lines with a dead pid older than state_keep_hours | review 4, 14: ghost panes |
 | I4 | Status line: each task line counts its own live subagent records | review 8, spec C "of the task" |

@@ -90,7 +90,7 @@ def peer(text, dt):
                                       "content": "Another Claude session sent a message: " + text},
                  isMeta=True,
                  origin={"kind": "peer", "from": "uds:/tmp/cc-socks/1.sock", "verifiedPeerPid": 1,
-                         "name": "v4-plus Manager", "fromMode": "bypass", "body": text,
+                         "name": "shop-app Manager", "fromMode": "bypass", "body": text,
                          "verifiedLocal": True},
                  promptSource="system", turnOrigin="peer")
 
@@ -466,7 +466,7 @@ class TestKinds(OwnerOrderCase):
         self.assertIn("only in an agent-typed line", r)
 
     def test_h11_agent_typed_header_after_a_name(self):
-        self.only_in([owner("v4-plus Manager [Opus 5.5 xhigh] ANSWER " + QUOTE, ago(30))], "agent-typed line")
+        self.only_in([owner("shop-app Manager [Opus 5.5 xhigh] ANSWER " + QUOTE, ago(30))], "agent-typed line")
 
     def test_h11_agent_typed_header_with_a_role(self):
         self.only_in([owner("[main manager, Opus 5.5 xhigh] " + QUOTE, ago(30))], "agent-typed line")
@@ -1313,9 +1313,9 @@ class TestPromptIdAndManagerHeader(OwnerOrderCase):
         self.assertEqual(len(self.out_lines(self.verify(QUOTE))), 2)
 
     def test_another_managers_text_typed_through_the_input_is_never_owner_words(self):
-        for head in ("OWNER UPDATE for t from event-shiyawase Manager (Claude Opus 5.5, effort xhigh): ",
-                     "ANSWER from event-shiyawase Manager (Claude Opus 5.5, xhigh): ",
-                     "ANSWER from v4-plus Manager (Claude Sonnet 5.5, medium): "):
+        for head in ("OWNER UPDATE for t from event-site Manager (Claude Opus 5.5, effort xhigh): ",
+                     "ANSWER from event-site Manager (Claude Opus 5.5, xhigh): ",
+                     "ANSWER from shop-app Manager (Claude Sonnet 5.5, medium): "):
             with self.subTest(head=head):
                 self.write([owner(head + QUOTE, ago(30))])
                 self.assertReason(self.verify(), "agent-typed")
@@ -1346,7 +1346,7 @@ class TestPromptIdAndManagerHeader(OwnerOrderCase):
 # ================================================================== quote-lines (b): one numbered line of a longer prompt
 
 class TestNumberedLineAnswer(OwnerOrderCase):
-    """requirements/v4plus-issues.md row 11 (owner 2026-12-01, "2a"): a short quote also counts when it is one whole
+    """requirements/shop-issues.md row 11 (owner 2026-12-01, "2a"): a short quote also counts when it is one whole
     numbered line N of the prompt, the question N stands before it, and no other line starts with N."""
 
     ASKED = ("1. Rename the report? A. yes B. no\n2. Drop the old column? A. yes B. no\n"
@@ -1994,7 +1994,7 @@ class TestApprovalTail(OwnerOrderCase):
 class TestOnlyQuestionOne(OwnerOrderCase):
     """decide-reset (owner 2026-12-16): "1. ok" answers the only question of the message, whatever its number."""
 
-    Q33 = "33. v4-plus publish the listed batches? (Recommended: ok, publish at once)"
+    Q33 = "33. shop-app publish the listed batches? (Recommended: ok, publish at once)"
     Q34 = "34. Drop the old column? (Recommended: yes)"
 
     def one(self, asked, prompt="1. ok", quote="1. ok", question=Q33):
@@ -2104,7 +2104,7 @@ class TestMultiAnswerNoQuestion(OwnerOrderCase):
         self.assertVerified(r, path, dt)
 
     def test_a_lone_one_answers_the_only_item(self):
-        q33 = "33. v4-plus publish the listed batches? (Recommended: ok, publish at once)"
+        q33 = "33. shop-app publish the listed batches? (Recommended: ok, publish at once)"
         dt = ago(5)
         path = self.write([assistant("## To decide\n" + q33, ago(6)), owner("1. ok", dt)])
         r = self.verify("1. ok", "--with-id", "1")
@@ -2124,12 +2124,12 @@ class TestMultiAnswerNoQuestion(OwnerOrderCase):
 
 # ================================================================== owner-yes-friction (owner 2026-12-17)
 
-ITEM2_ZH = "2. v4-migration：staging 清除工具自动补写清除记录 — A 同意（试跑核对行数后合并，建议）/ B 不做"
-ITEM3_ZH = "3. v4-plus：报表导出加分页 — A 同意（先做小批，建议）/ B 不做"
+ITEM2_ZH = "2. data-migration：staging 清除工具自动补写清除记录 — A 同意（试跑核对行数后合并，建议）/ B 不做"
+ITEM3_ZH = "3. shop-app：报表导出加分页 — A 同意（先做小批，建议）/ B 不做"
 
 
 class TestOwnerYesFriction(OwnerOrderCase):
-    """Four refusals of one real yes (v4-plus transcript 22ddf22c, 16-17 Dec): the question two messages earlier, a
+    """Four refusals of one real yes (shop-app transcript 22ddf22c, 16-17 Dec): the question two messages earlier, a
     mid-turn queued_command record, an item repeated in every message, an item with （…，建议）and no ? mark."""
 
     def msgs(self, texts, last=5):
@@ -2159,7 +2159,7 @@ class TestOwnerYesFriction(OwnerOrderCase):
         self.assertIn("canonical: " + ITEM2_ZH, self.out_lines(r))
 
     def test_case3_the_same_item_with_other_words_in_two_messages_is_refused(self):
-        self.write(self.msgs([ITEM2_ZH, "2. v4-migration：清除工具改成手动 — A 同意（建议）/ B 不做"]) + [queued("2.ok", ago(3))])
+        self.write(self.msgs([ITEM2_ZH, "2. data-migration：清除工具改成手动 — A 同意（建议）/ B 不做"]) + [queued("2.ok", ago(3))])
         self.assertReason(self.verify("2.ok"), "item 2 is asked with different words: give --question")
 
     def test_case3_a_forged_new_message_inside_a_tool_result_is_refused(self):
@@ -2321,9 +2321,9 @@ class TestOwnerYesFriction(OwnerOrderCase):
                 self.assertReason(r, "item 2 has no '?' or 建议 marker")
 
     def test_a_bold_repo_group_inside_a_decide_section_needs_a_marker_on_its_item(self):
-        r, _, _ = self.answer("## 要你决定\n**v4-plus**\n1. Rename A / B\n2. Drop the table A / B", "2. A")
+        r, _, _ = self.answer("## 要你决定\n**shop-app**\n1. Rename A / B\n2. Drop the table A / B", "2. A")
         self.assertReason(r, "item 2 has no '?' or 建议 marker")
-        r, path, dt = self.answer("## 要你决定\n**v4-plus**\n1. Rename? A / B\n2. Drop the table A / B（建议）", "2. A")
+        r, path, dt = self.answer("## 要你决定\n**shop-app**\n1. Rename? A / B\n2. Drop the table A / B（建议）", "2. A")
         self.assertVerified(r, path, dt)
 
     def test_a_done_list_after_a_bold_label_is_not_credited(self):

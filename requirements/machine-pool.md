@@ -1,6 +1,6 @@
 # machine-pool: extra machines and the allocation skill
 
-Status: this doc only writes down the owner's words, relayed by the registered CEO (maverick-ai, pid 81535) on 2026-12-17.
+Status: this doc only writes down the owner's words, relayed by the registered CEO (notes-ai, pid 81535) on 2026-12-17.
 
 ## Owner words (typed 2026-12-17 in the CEO window)
 

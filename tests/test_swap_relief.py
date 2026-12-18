@@ -169,7 +169,7 @@ class TestDaemonStop(MockCase):
 
     def test_a_daemon_of_another_repo_born_in_the_window_is_kept(self):
         other, mine = self.sleeper(), self.sleeper()
-        self.log(other.pid, os.path.join(self.tmp, "home-shiyawase"))
+        self.log(other.pid, os.path.join(self.tmp, "home-site"))
         self.log(mine.pid, self.repo)
         rows = self.run_that_spawns([(other.pid, 1, "0.0", T0, GRADLE), (mine.pid, 1, "0.0", T0, GRADLE)])
         self.assertEqual([r["pid"] for r in rows], [mine.pid])

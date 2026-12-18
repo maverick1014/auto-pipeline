@@ -1190,13 +1190,13 @@ ST_REVIEW = ("state-trim | big | State file trim + auto clear at compact_clear_a
              "stage verify since 2026-11-20 12:10 | waiting review since 2026-11-20 12:26" % P)
 
 
-V4 = ("v4plus-followups | small | Cross-repo asks to the v4-plus Manager | est 5m | guess 5m | "
-      "opened 2026-11-16 15:46 | by main | cross v4-plus | "
+V4 = ("shop-followups | small | Cross-repo asks to the shop-app Manager | est 5m | guess 5m | "
+      "opened 2026-11-16 15:46 | by main | cross shop-app | "
       "waiting hold since 2026-11-16 15:47: 回复插件更新和同步脚本 | who v4-Manager")
 
 
 PC2 = ("pc2-plugin-update | small | Update auto-pipeline user-scope plugin on pc2 | est 5m | guess 5m | "
-       "opened 2026-11-17 17:21 | by main | on maverick-pc2 | cross v4-plus | waited 895m | "
+       "opened 2026-11-17 17:21 | by main | on maverick-pc2 | cross shop-app | waited 895m | "
        "waiting hold since 2026-11-18 08:16: pc2 空闲时更新 plugin | who v4-Manager")
 
 
@@ -1210,22 +1210,22 @@ BW = ("board-waiting | big | Board waiting status | est 39m | guess 40m | level 
 
 # pc2's real agent_todo.txt of 2026-11-20 (old lines: no who, no after, no started)
 REAL = [
-    "v4plus-followups | small | Cross-repo asks to the v4-plus Manager (owner 2A 4A 2026-11-16): update v4-plus "
+    "shop-followups | small | Cross-repo asks to the shop-app Manager (owner 2A 4A 2026-11-16): update shop-app "
     "project scope to plugin 0.34.1 + restart at a quiet point; consider the 15-min production sync as a plain "
-    "script (agent only on failure); idle v4-plus-sync sessions pile up | est 5m | guess 5m | opened 2026-11-16 "
-    "15:46 | by main | cross v4-plus | waiting hold since 2026-11-16 15:47: v4-Manager: not now, ledger rollout "
+    "script (agent only on failure); idle shop-sync sessions pile up | est 5m | guess 5m | opened 2026-11-16 "
+    "15:46 | by main | cross shop-app | waiting hold since 2026-11-16 15:47: v4-Manager: not now, ledger rollout "
     "final suite + staging; update after owner confirms in its chat; sync script = later task for owner",
-    "usage-track | big | Track tied repos (v4-plus first): housekeep prints a USAGE block per repo (plugin scope "
+    "usage-track | big | Track tied repos (shop-app first): housekeep prints a USAGE block per repo (plugin scope "
     "version, state file size, monitor alive, completed data gaps) at no agent cost, and flags the weekly deep "
     "audit as due (next 2026-11-23). Owner 3A 2026-11-16 | est 49m | guess 50m | opened 2026-11-16 17:31 | by "
     "main | waiting hold since 2026-11-16 17:31: owner close case 2026-11-16: after one-watcher",
     "pc2-plugin-update | small | Update auto-pipeline user-scope plugin on pc2 from 0.23.1 to 0.35.0 (owner "
-    "2026-11-17) when no v4-plus task manager is working on pc2; running sessions keep their copy until restart | "
-    "est 5m | guess 5m | opened 2026-11-17 17:21 | by main | on maverick-pc2 | cross v4-plus | waited 895m | "
+    "2026-11-17) when no shop-app task manager is working on pc2; running sessions keep their copy until restart | "
+    "est 5m | guess 5m | opened 2026-11-17 17:21 | by main | on maverick-pc2 | cross shop-app | waited 895m | "
     "waiting hold since 2026-11-18 08:16: handed to v4-Manager 2026-11-18 (owner); its todo, its quiet point",
     "one-watcher | big | One watcher for every task manager (agent-watch.sh --all, pane + remote state file, LOST "
     "on exited pane, no signature filter) + agent-file.sh tell with receipt; heartbeats to file only. Fix 3 of 3 "
-    "from the v4-plus audit (ideas 123-125, 141-142). PLUS owner 2026-11-17: at main manager start or resume, "
+    "from the shop-app audit (ideas 123-125, 141-142). PLUS owner 2026-11-17: at main manager start or resume, "
     "rebuild every watch from agent_worktree.txt (today only agent-monitor.sh restarts) | est 114m | guess 135m | "
     "level 3 | opened 2026-11-18 08:16 | by main | waiting hold since 2026-11-18 08:16: owner close case "
     "2026-11-18: next round, run in order, one at a time on pc2",
@@ -1506,7 +1506,7 @@ class TestWaitSort(WaitCase):
 
 
 class TestSimulation(WaitCase):
-    ORDER = ["state-trim", "v4plus-followups", "pc2-plugin-update", "owner-relay", "comment-shape",
+    ORDER = ["state-trim", "shop-followups", "pc2-plugin-update", "owner-relay", "comment-shape",
              "board-waiting", "usage-track", "one-watcher"]
 
     def test_the_board(self):
@@ -1514,7 +1514,7 @@ class TestSimulation(WaitCase):
         rows = self.rows(now=NOW_NOV20_1231)
         self.assertEqual([r["Task"] for r in rows], self.ORDER)
         got = {r["Task"]: r for r in rows}
-        self.assertEqual(got["v4plus-followups"]["Status"], "等待 v4-Manager · 回复插件更新和同步脚本 · 已等 3天20小时")
+        self.assertEqual(got["shop-followups"]["Status"], "等待 v4-Manager · 回复插件更新和同步脚本 · 已等 3天20小时")
         self.assertEqual(got["pc2-plugin-update"]["Status"], "等待 v4-Manager · pc2 空闲时更新 plugin · 已等 2天19小时")
         self.assertEqual(got["board-waiting"]["Status"], "排队 · 在 state-trim 之后")
         self.assertEqual(got["usage-track"]["Status"], "暂缓 · 你说合并监控之后再做 · 已等 3天19小时")
@@ -1522,7 +1522,7 @@ class TestSimulation(WaitCase):
         for name in ("owner-relay", "comment-shape"):
             self.assertEqual(got[name]["Status"], "未开始 · 闲置 56分钟")   # idle-task-flag
         self.assertEqual((got["owner-relay"]["Est"], got["comment-shape"]["Est"]), ("42m", "28m"))
-        for name in ("v4plus-followups", "pc2-plugin-update", "board-waiting", "usage-track", "one-watcher"):
+        for name in ("shop-followups", "pc2-plugin-update", "board-waiting", "usage-track", "one-watcher"):
             self.assertDash(got[name])
         self.assertEqual(got["board-waiting"]["Checks"], "level C")
         self.assertEqual(got["state-trim"]["Done by"], "13:12")
@@ -1531,7 +1531,7 @@ class TestSimulation(WaitCase):
         self.put(*FIXTURE_F)
         self.assertEqual(self.line(), "\n".join([
             name_col("state-trim") + "██░░░░░░░░  20%  写测试  13:12",
-            name_col("v4plus-followups") + "等待 v4-Manager · 已等 3天20小时",
+            name_col("shop-followups") + "等待 v4-Manager · 已等 3天20小时",
             name_col("pc2-plugin-update") + "等待 v4-Manager · 已等 2天19小时",
             name_col("owner-relay") + "未开始 · 闲置 56分钟",   # one-watcher K: an own row while there is room
             "+4 个任务"]))
@@ -1544,7 +1544,7 @@ class TestSimulation(WaitCase):
                          ["state-trim", "等待 你 · 合并前签字 · 已等 5分钟", "-", WHERE_ST, "level D", "-", "-", "-", "-"])
         self.assertEqual(self.line(), "\n".join([
             name_col("state-trim") + "等待 你 · 合并前签字 · 已等 5分钟",
-            name_col("v4plus-followups") + "等待 v4-Manager · 已等 3天20小时",
+            name_col("shop-followups") + "等待 v4-Manager · 已等 3天20小时",
             name_col("pc2-plugin-update") + "等待 v4-Manager · 已等 2天19小时",
             name_col("owner-relay") + "未开始 · 闲置 56分钟",   # one-watcher K: an own row while there is room
             "+4 个任务"]))
@@ -1558,7 +1558,7 @@ class TestSimulationEnglish(WaitCase):
         got = {r["Task"]: r["Status"] for r in self.rows(now=NOW_NOV20_1231)}
         self.assertEqual(got, {
             "state-trim": "running",
-            "v4plus-followups": "waiting v4-Manager · 回复插件更新和同步脚本 · waited 3d 20h",
+            "shop-followups": "waiting v4-Manager · 回复插件更新和同步脚本 · waited 3d 20h",
             "pc2-plugin-update": "waiting v4-Manager · pc2 空闲时更新 plugin · waited 2d 19h",
             "owner-relay": "not started · idle 56m",   # idle-task-flag
             "comment-shape": "not started · idle 56m",
@@ -1571,7 +1571,7 @@ class TestSimulationEnglish(WaitCase):
         self.put(*FIXTURE_F)
         self.assertEqual(self.line(), "\n".join([
             name_col("state-trim") + "██░░░░░░░░  20%  tests  13:12",
-            name_col("v4plus-followups") + "waiting v4-Manager · waited 3d 20h",
+            name_col("shop-followups") + "waiting v4-Manager · waited 3d 20h",
             name_col("pc2-plugin-update") + "waiting v4-Manager · waited 2d 19h",
             name_col("owner-relay") + "not started · idle 56m",   # one-watcher K
             "+4 tasks"]))
@@ -1596,7 +1596,7 @@ class TestOldLines(WaitCase):
         self.assertNotIn("Traceback", result.stderr)
         got = {r["Task"]: r["Status"] for r in self.table(result.stdout)}
         self.assertEqual(got, {
-            "v4plus-followups": "暂缓 · v4-Manager: not now, ledger rollout… · 已等 3天20小时",
+            "shop-followups": "暂缓 · v4-Manager: not now, ledger rollout… · 已等 3天20小时",
             "usage-track": "暂缓 · owner close case 2026-11-16: after… · 已等 3天19小时",
             "pc2-plugin-update": "暂缓 · handed to v4-Manager 2026-11-18… · 已等 2天19小时",
             "one-watcher": "暂缓 · owner close case 2026-11-18: next… · 已等 2天4小时",
@@ -1606,7 +1606,7 @@ class TestOldLines(WaitCase):
         # one-watcher K: 6 rows, 5 lines: 4 own rows by board order, the rest fold
         self.assertEqual(self.line(), "\n".join([
             name_col("owner-relay") + "未开始 · 闲置 56分钟", name_col("comment-shape") + "未开始 · 闲置 56分钟",
-            name_col("v4plus-followups") + "暂缓 · 已等 3天20小时", name_col("usage-track") + "暂缓 · 已等 3天19小时",
+            name_col("shop-followups") + "暂缓 · 已等 3天20小时", name_col("usage-track") + "暂缓 · 已等 3天19小时",
             "+2 个任务"]))
 
     def test_10_odd_lines_never_crash(self):

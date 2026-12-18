@@ -57,7 +57,7 @@ note: these look like the repo's own docs, not rubbish: add to agent_repo.conf t
 To remove: agent-cleanup.sh --files --yes <ids>|all|none. Nothing is removed without --yes.
 ```
 
-Nothing found: `=== clean-up files ===` then `nothing to clean`. Ids: kind letter + number, numbered in table order (files by path, lines by line number). The `kept_docs=` note shows only when `kept_docs` is not set and the scan found repo docs (folders named in CLAUDE.md/AGENTS.md or counted as kept). Owner order 2026-12-17 (the CEO's report: v4-plus accounting/bugs docs offered as rubbish): class D holds only the plugin's own `agent_` docs; every other doc is counted as kept ("N repo docs not written by the plugin | kept (in doubt, keep)"); `kept_docs` entries and the paths CLAUDE.md/AGENTS.md name are kept; a should-fix idea is a note, not a row. `agent-commission.md` is a business doc: never offered (only the `agent_` prefix counts).
+Nothing found: `=== clean-up files ===` then `nothing to clean`. Ids: kind letter + number, numbered in table order (files by path, lines by line number). The `kept_docs=` note shows only when `kept_docs` is not set and the scan found repo docs (folders named in CLAUDE.md/AGENTS.md or counted as kept). Owner order 2026-12-17 (the CEO's report: shop-app accounting/bugs docs offered as rubbish): class D holds only the plugin's own `agent_` docs; every other doc is counted as kept ("N repo docs not written by the plugin | kept (in doubt, keep)"); `kept_docs` entries and the paths CLAUDE.md/AGENTS.md name are kept; a should-fix idea is a note, not a row. `agent-commission.md` is a business doc: never offered (only the `agent_` prefix counts).
 
 ## B. What is listed (one row per candidate)
 
@@ -144,7 +144,7 @@ PRINCIPLES.md R3 gets one line: rubbish docs and outdated agent_* lines are list
 | laptop main checkout | not read: ignored files (state copies) live only there; the tracked files are the same as pc2 after a pull | | | | | | |
 | product-like layout (scratch, 21 files: docs/, CHANGELOG.md, CONTRIBUTING.md, LICENSE, .github/, node_modules/, packages/web/README.md, requirements.txt, stray notes) | 10 with `docs_keep` empty; 6 with `docs_keep=docs/,CHANGELOG.md` | — | — | 2 | — | — | — |
 
-The real product repos (v4-plus, v4-pospro) were not read: a repo never reads another repo.
+The real product repos (shop-app, pos-app-next) were not read: a repo never reads another repo.
 
 ## H. Decisions taken (defaults, owner may change)
 

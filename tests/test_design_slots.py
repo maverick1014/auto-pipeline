@@ -301,7 +301,7 @@ class ShippedFilesTest(unittest.TestCase):
             self.assertIsNone(re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", body), rel)
             self.assertIsNone(re.search(r"\d{10,}", body), rel)
             if rel in SHIPPED:  # this file names the words it looks for
-                for word in ("niagawan", "v4-plus", "v4-office", "posp", "shiyawase", "maverick"):
+                for word in ("niagawan", "shop-app", "office-app", "posp", "shiyawase", "maverick"):
                     self.assertNotIn(word, body.lower(), rel)
 
     def test_skill_has_frontmatter_and_names_slots(self):

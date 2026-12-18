@@ -1,13 +1,13 @@
 # release-sync-rerun: a sync of production into the working branch needs no new full run
 
-Cross-repo task from the v4-plus main manager. Owner order relayed and verified here (v4-plus transcript, typed 2026-12-03 12:23): "send to autopipeline manager to fix this issues. too waste of time". Same prompt: "why i though in autopipeline already fix this issues already, no need everytime main have chages then need torerun the full test ya."
+Cross-repo task from the shop-app main manager. Owner order relayed and verified here (shop-app transcript, typed 2026-12-03 12:23): "send to autopipeline manager to fix this issues. too waste of time". Same prompt: "why i though in autopipeline already fix this issues already, no need everytime main have chages then need torerun the full test ya."
 
-## The case (v4-plus, plugin 0.52.0, 2026-12-03)
+## The case (shop-app, plugin 0.52.0, 2026-12-03)
 
 1. Green full run on 4a58f00. Publish: production had gained PR #360 (code). `agent-promote.sh --sync` conflicted on PROJECT_STATUS.md only, so the sync waited. A hand merge (a7041a5) followed, then `--release-ok` wanted a new full run (26 min on pc2).
 2. Publish again: production had gained one commit, docs/AUTO_SYNC_LOG.md (18 lines). The sync merged it (ba2620f), then the publish refused: "the green run no longer covers the tip". Another 26-min full run.
 
-Every production deploy in v4-plus writes such a log commit, so a busy production branch can hold a publish for ever.
+Every production deploy in shop-app writes such a log commit, so a busy production branch can hold a publish for ever.
 
 ## History (the owner asked)
 
@@ -105,7 +105,7 @@ rules/branches.md, R8:
 
 rules/map.md: the sync re-run in the `agent-nightly.sh --rerun` line; `sync_union` with the repo facts. skills/merge/SKILL.md: the publish step follows `--release-ok`'s fix text.
 
-## v4-plus contract
+## shop-app contract
 
 - Plugin version: 0.53.0 (this repo's next release).
 - agent_repo.conf: add `sync_union=PROJECT_STATUS.md,docs/AUTO_SYNC_LOG.md` (their own list of files where keeping both sides is right). `related_cmd`, `rerun_cmd`, `guard_tests`, `related_not_run`: as set for fullrun-testonly-rerun. Nothing else.

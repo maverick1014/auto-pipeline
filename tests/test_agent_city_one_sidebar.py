@@ -211,11 +211,11 @@ class TestSelectHasNoCameraWords(unittest.TestCase):
 SIDE_REQUIRED = ("apply", "officeState", "railGroups", "sideHtml", "floorTag", "i18n", "byId")
 
 # Two repos (tests/citypage two_territory_view): A = auto-pipeline (an area manager, a task manager, a resting one),
-# B = v4-plus (nobody online). Both are on this machine (here), so both have the add control. The resting person is a
+# B = shop-app (nobody online). Both are on this machine (here), so both have the add control. The resting person is a
 # session (task-manager): a subagent role (fast-lane-deputy, worker...) never gets a rail row (railGroups skips isSub).
 SIDE_DRIVER = r"""
 const V = __payload.view, A = V.territories.find(t => t.id === __payload.ta), B = V.territories.find(t => t.id === __payload.tb);
-A.name = 'auto-pipeline'; B.name = 'v4-plus'; A.here = true; B.here = true;
+A.name = 'auto-pipeline'; B.name = 'shop-app'; A.here = true; B.here = true;
 for (const t of [A, B]) { const r = V.repos.find(x => x.id === t.id); r.name = t.name; r.here = true; }
 const ag = (id, label, task, terr, extra) => Object.assign({ id, role: 'task-manager', label, task, stuck: false, done: false,
   tools: {}, terr, lead: '', office: null, relay: '' }, extra || {});
@@ -230,7 +230,7 @@ out.openB = sideHtml(G, null, B.id, false, none, noAdds, none);
 out.outside = sideHtml(G, null, null, true, none, noAdds, none);
 out.sel = sideHtml(G, 's:tttt0001', A.id, false, none, noAdds, none);
 out.rest = sideHtml(G, null, A.id, false, new Set([A.id]), noAdds, none);
-out.opening = sideHtml(G, null, B.id, false, none, new Map([[B.id, { s: 'opening', name: 'v4-plus Manager' }]]), none);
+out.opening = sideHtml(G, null, B.id, false, none, new Map([[B.id, { s: 'opening', name: 'shop-app Manager' }]]), none);
 out.tagA = floorTag(A.id); out.tagB = floorTag(B.id);
 out.t = { none: i18n('rail.none'), add: i18n('add.tip'), outside: i18n('office.outside') };
 __out = out;

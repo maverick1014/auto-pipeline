@@ -1,4 +1,4 @@
-"""Tests of the repo-declared doc set in agent-cleanup.sh --files (task cleanup-keeps-repo-docs, v4-plus data-loss
+"""Tests of the repo-declared doc set in agent-cleanup.sh --files (task cleanup-keeps-repo-docs, shop-app data-loss
 report 2026-12-17): kept_docs, the paths CLAUDE.md names, the should-fix idea. One short docstring per example.
 """
 
@@ -37,7 +37,7 @@ class TestKeptDocs(FilesCase):
         self.commit_all()
 
     def test_1_documents_named_by_claude_md_are_never_rows(self):
-        """v4-plus layout + a CLAUDE.md naming them: no D row, a kept (repo rule) line with a count."""
+        """shop-app layout + a CLAUDE.md naming them: no D row, a kept (repo rule) line with a count."""
         self.plant()
         out = self.dry()
         whats = self.by_what(out)
@@ -48,7 +48,7 @@ class TestKeptDocs(FilesCase):
         self.assertEqual(kept["HANDOVER.md (1 docs)"], "kept (repo rule)")
 
     def test_1b_hidden_groups_hold_no_repo_doc(self):
-        """2994 hidden lines (v4-plus): 60 docs per folder never make a hidden group or any row (owner order 2026-12-17)."""
+        """2994 hidden lines (shop-app): 60 docs per folder never make a hidden group or any row (owner order 2026-12-17)."""
         for f in ("architecture", "changelog", "context", "docs", "qa"):
             for i in range(60):
                 self.write("%s/n%03d.md" % (f, i))

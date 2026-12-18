@@ -1,6 +1,6 @@
 # init-user-settings: init sets up the user-level permission settings
 
-Status: written from the owner's words, relayed by the registered CEO (maverick-ai, pid 81535) on 2026-12-17. The doc only writes them down.
+Status: written from the owner's words, relayed by the registered CEO (notes-ai, pid 81535) on 2026-12-17. The doc only writes them down.
 
 Why (CEO audit, 3 weeks, all repos): about 210 actions were blocked. The root causes all sit in user settings that init never touches:
 - defaultMode is not auto;

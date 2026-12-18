@@ -97,7 +97,7 @@ Groups, oldest first in each (a wait by its since, the rest as today):
 |---|---|---|
 | 9.1 | running with a stage (today's line) | `state-trim` padded to 24 columns, 2 spaces, bar, 2 spaces, stage word, 2 spaces, done by: `state-trim                ██░░░░░░░░  20%  写测试  13:12` |
 | 9.2 | waiting on the owner: keeps what (cut to 24) | `state-trim                等待 你 · 合并前签字 · 已等 5分钟` / en `state-trim                waiting you · sign off before merge · waited 5m` |
-| 9.3 | waiting on others: drops what | `v4plus-followups          等待 v4-Manager · 已等 3天20小时` / en `v4plus-followups          waiting v4-Manager · waited 3d 20h` |
+| 9.3 | waiting on others: drops what | `shop-followups          等待 v4-Manager · 已等 3天20小时` / en `shop-followups          waiting v4-Manager · waited 3d 20h` |
 | 9.4 | queue, hold without who, and not started lines (6.3, e.g. owner-relay, comment-shape) fold into one last line | `+5 排队/暂缓` / en `+5 queued/held` |
 | 9.5 | at most 5 lines in all, the fold line included (Q3): more than 5 → the first 4 by sort, the rest join the fold line | 7 running + 1 hold → 4 lines + `+4 排队/暂缓` |
 | 9.6 | nothing to fold, 5 lines or fewer | no fold line; nothing at all → prints nothing (today) |
@@ -115,7 +115,7 @@ The words and cells outside rules 1–10 stay as today: the what column (60 char
 | 任务 | 内容 | 状态 | 进度 | 位置 | 级别 | 估时 | 已工作 | 已等待 | 预计完成 |
 |---|---|---|---|---|---|---|---|---|---|
 | state-trim | State file trim + auto clear… | 进行中 | ██░░░░░░░░  20% | maverick-pc2, ~/orca/workspaces/auto-pipeline/state-trim | L4 | 1h 10m | 29m | 38m | 13:12 |
-| v4plus-followups | Cross-repo asks … | 等待 v4-Manager · 回复插件更新和同步脚本 · 已等 3天20小时 | - | - | - | - | - | - | - |
+| shop-followups | Cross-repo asks … | 等待 v4-Manager · 回复插件更新和同步脚本 · 已等 3天20小时 | - | - | - | - | - | - | - |
 | pc2-plugin-update | Update auto-pipeline … | 等待 v4-Manager · pc2 空闲时更新 plugin · 已等 2天19小时 | - | maverick-pc2 | - | - | - | - | - |
 | owner-relay | OWNER ORDER relay … | 未开始 | - | - | L3 | 42m | - | - | - |
 | comment-shape | agent-level.sh: a comment-only … | 未开始 | - | - | L3 | 28m | - | - | - |
@@ -129,18 +129,18 @@ Status line:
 
 ```
 state-trim                ██░░░░░░░░  20%  写测试  13:12
-v4plus-followups          等待 v4-Manager · 已等 3天20小时
+shop-followups          等待 v4-Manager · 已等 3天20小时
 pc2-plugin-update         等待 v4-Manager · 已等 2天19小时
 +5 排队/暂缓
 ```
 
-Owner moment (state-trim on review since 12:26, rule 1.3): first board row `| state-trim | … | 等待 你 · 合并前签字 · 已等 5分钟 | - | maverick-pc2, ~/orca/workspaces/auto-pipeline/state-trim | L4 | - | - | - | - |`; status line first line `state-trim                等待 你 · 合并前签字 · 已等 5分钟`, then v4plus-followups, pc2-plugin-update, `+5 排队/暂缓`.
+Owner moment (state-trim on review since 12:26, rule 1.3): first board row `| state-trim | … | 等待 你 · 合并前签字 · 已等 5分钟 | - | maverick-pc2, workspaces/auto-pipeline/state-trim | L4 | - | - | - | - |`; status line first line `state-trim                等待 你 · 合并前签字 · 已等 5分钟`, then shop-followups, pc2-plugin-update, `+5 排队/暂缓`.
 
 ### C2. Old lines (rule 10): pc2's real agent_todo.txt of 2026-11-20, unchanged
 
 | Task | Real fields | 状态 |
 |---|---|---|
-| v4plus-followups | `waiting hold since 2026-11-16 15:47: v4-Manager: not now, ledger rollout final suite + staging; …` (no who) | `暂缓 · v4-Manager: not now, ledger rollout… · 已等 3天20小时` |
+| shop-followups | `waiting hold since 2026-11-16 15:47: v4-Manager: not now, ledger rollout final suite + staging; …` (no who) | `暂缓 · v4-Manager: not now, ledger rollout… · 已等 3天20小时` |
 | usage-track | rule 2.3 | `暂缓 · owner close case 2026-11-16: after… · 已等 3天19小时` |
 | pc2-plugin-update | `waited 895m \| waiting hold since 2026-11-18 08:16: handed to v4-Manager 2026-11-18 (owner); …` | `暂缓 · handed to v4-Manager 2026-11-18… · 已等 2天19小时` (5.0: 895m ≥ 17:21 → 08:16) |
 | one-watcher | hold, no who | `暂缓 · owner close case 2026-11-18: next… · 已等 2天4小时` |

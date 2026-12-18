@@ -4,7 +4,7 @@ description: Plan or rethink a design from the real flow, then ask the owner num
 ---
 # /design-plan — plan from the flow, not from the owner's idea (owner 2026-12-01)
 
-Origin (v4-plus, typed 2026-11-30 15:06): "you dont consider my own idea first. You just base on the flow and think will do." and "then cannot make use the result of 25 nov as the prove that migration no problem ya. because that on is only migrate those company alreayd being verified as no problem"
+Origin (shop-app, typed 2026-11-30 15:06): "you dont consider my own idea first. You just base on the flow and think will do." and "then cannot make use the result of 25 nov as the prove that migration no problem ya. because that on is only migrate those company alreayd being verified as no problem"
 
 Words to the human: the Language setting.
 

@@ -2,7 +2,7 @@
 
 Owner decision 2026-12-10 (pick #224, option A): a fast-lane deputy (a subagent on the laptop) sends its test and type-check runs to the connected machine when that machine has room; the deputy stays on the laptop. The laptop runs it only when no connected machine has room or the remote path fails: one line says why, never silent.
 
-Why: the v4-plus report of 2026-12-10 (relayed the same day): on 7 Dec the laptop ran out of memory in v4-plus (OOM); deputies' test and tsc runs filled the laptop to 80% memory while the owner tested there.
+Why: the shop-app report of 2026-12-10 (relayed the same day): on 7 Dec the laptop ran out of memory in shop-app (OOM); deputies' test and tsc runs filled the laptop to 80% memory while the owner tested there.
 
 ## The rule
 
