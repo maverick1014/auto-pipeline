@@ -56,6 +56,10 @@ ALLOW_LINES = [
     "check-deputy subagents, and their merge, push, branch delete and cleanup steps.",
     "Owner authorized (auto-pipeline init): reading the auto-pipeline plugin's own installed files under "
     "<config dir>/plugins/cache/auto-pipeline/ (its scripts, rules and skills) to check how a step works. Read only.",
+    "Owner authorized (auto-pipeline init): the main manager of a repo running agent-start.sh --take-over or --release itself, "
+    "only when (a) the owner asks for it in this session, (b) the main-manager lock names a dead pid, or (c) the lock names a "
+    "duplicate copy of this same session. Never a worker, deputy, subagent, task manager or Helper, never a session that is not "
+    "that repo's main-manager seat, and never a live holder's seat without the owner's ask.",
     "Owner authorized (auto-pipeline init): the main manager, or the registered CEO, answering a permission prompt or question "
     "in a pane it launched itself (orca terminal send 1, 2 or arrow keys), only after reading the pane and checking that the "
     "command is within its task, and launching claude panes with --permission-mode auto or bypassPermissions. Never for a "

@@ -2477,6 +2477,9 @@ class TestTheHumanTypesIt(SeatCase):
         self.become_main(me)
         released = self.assertOk(self.start("--release", pid=me))
         self.assertIn(self.take_over_line(), released)
+        for words in ("owner asks", "dead pid", "duplicate copy", "worker"):
+            self.assertIn(words, released)
+        self.assertNotIn("never run it yourself", released)
         notice = self.prompt(pid=me)
         role = self.assertOk(self.start(pid=me, source="compact", sid="sid-c"))
         for text in (notice, role):

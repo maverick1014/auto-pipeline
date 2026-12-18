@@ -22,7 +22,8 @@ W10. Second session in the same repo
 - One main manager per repo. `agent-start.sh` keeps a lock in the shared git dir: pid, date, session id, terminal
 - Lock owner alive → this session is a task manager (human-direct). Never a second main manager
 - Its start text names the main manager: pid, `<repo> Manager`, terminal
-- Human wants this session as main manager → the human types `! agent-start.sh --take-over` (full path in the start text); the agent never runs it. The old one is told once, never main again by itself
+- Human wants this session as main manager → the human types `! agent-start.sh --take-over` (full path in the start text); the agent never runs it, except as the next line says. The old one is told once, never main again by itself
+- Exception: the main manager of that repo runs `--take-over` or `--release` itself only when (a) the owner asks for it in this session, (b) the lock names a dead pid, or (c) the lock names a duplicate copy of this same session. Never a live holder's seat without the owner's ask. Never a worker, deputy, subagent, task manager, Helper or any session that is not that repo's main-manager seat
 - Human-direct = only a session the human opened by hand. Agent-spawned agents are never human-direct. They run fully by agent, no human in the loop
 - A human-direct session keeps its protection only while the human alone drives it. Once it takes a task from the main manager or reports DONE to it, it runs `agent-file.sh helper-join "<task>"` and is a normal agent
 - The merge of its last open task closes its pane and removes its line, like a task manager; the close message names `claude --resume <session id>`
