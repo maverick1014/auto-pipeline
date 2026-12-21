@@ -189,6 +189,12 @@ class TestPartGaps(unittest.TestCase):
         for r in ("pass", "fail", "blk", "not"):
             self.assertTrue(decls_of(css, r"\.sp-tkey\s+i\.is-%s" % r), ".sp-tkey i.is-%s" % r)
 
+    def test_not_run_swatch_is_visible(self):
+        # task manager's 375 px look: the Not run swatch was pale on the pale canvas; it needs a strong edge or fill
+        d = decls_of(css_text(), r"\.sp-tkey\s+i\.is-not")
+        self.assertTrue(any(re.search(r"var\(--(line-strong|ink-muted|ink-faint|ink)\)", x) for x in d),
+                        ".sp-tkey i.is-not uses a strong edge or fill (--line-strong / --ink-muted)")
+
     def test_number_circle_and_tinted_panels(self):
         css = css_text()
         self.assertTrue(any("border-radius: 50%" in d for d in decls_of(css, r"\.sp-numc")), ".sp-numc circle")
