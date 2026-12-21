@@ -447,10 +447,6 @@ class TestDecisionsScript(BuildCase):
         self.assertIn("Dana Reyes", r["by"]["d1"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestTabsScript(unittest.TestCase):
     """parts/tabs.js on a fake page (tests/spec_page_tabs_harness.js): six sections, the last two
     too short to reach the top; lit = the index of the lit tab at each checkpoint."""
@@ -472,3 +468,7 @@ class TestTabsScript(unittest.TestCase):
 
     def test_a_clicked_short_section_stays_lit_until_the_reader_scrolls(self):
         self.assertEqual(self.run_case("click-short"), [4, 1])
+
+
+if __name__ == "__main__":
+    unittest.main()

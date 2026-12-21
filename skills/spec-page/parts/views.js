@@ -1,5 +1,5 @@
 <script>
-/* page tabs: Discussion | Mock. The tab is kept in the link (#spec) so a link can be shared */
+/* page tabs: Discussion | Mock. The tab is kept in the link (#mock) so a link can be shared */
 (() => {
   const btns = [...document.querySelectorAll('.views button')];
   if (!btns.length) return;
