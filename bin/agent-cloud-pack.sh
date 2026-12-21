@@ -302,6 +302,19 @@ if os.path.isdir(skills_dir):
         dst_skill = os.path.join(TARGET, ".claude", "skills", name, "SKILL.md")
         sync_transformed(src_skill, dst_skill,
                           ".claude/skills/%s/SKILL.md" % name, UPDATE)
+        # a skill with more than SKILL.md (build.sh, parts/, examples/) packs its
+        # whole folder: bytes and mode kept, same refresh rule as SKILL.md. Files
+        # only in the repo's copy are never removed.
+        src_root = os.path.join(skills_dir, name)
+        for dirpath, dirnames, filenames in os.walk(src_root):
+            dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
+            for fname in sorted(filenames):
+                if fname == ".DS_Store" or (dirpath == src_root and fname == "SKILL.md"):
+                    continue
+                rel = os.path.relpath(os.path.join(dirpath, fname), src_root)
+                sync_file(os.path.join(src_root, rel),
+                          os.path.join(TARGET, ".claude", "skills", name, rel),
+                          ".claude/skills/%s/%s" % (name, rel), UPDATE)
 
 # ---- agents ----
 agents_dir = os.path.join(SRC, "agents")
