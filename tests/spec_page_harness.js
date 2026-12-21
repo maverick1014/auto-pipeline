@@ -7,8 +7,12 @@
 //
 // Scenario: {"docs": {"<id>": {choice, note, by, at}},   decisions/ docs already saved
 //            "me": "<user id>", "profiles": {"<user id>": {name?}}}
+//            "actions": [{"click": "<selector>"} | {"input": "<selector>", "value": "<text>"}]   run in order after load
 // Prints one JSON object: by ({id: text of the card's .sp-dec-by}),
-// status ({id: text of the card's .sp-dec-status}), glance ({id: text of [data-sp-glance=id]}), msg (text of #sp-dec-msg).
+// status ({id: text of the card's .sp-dec-status}), glance ({id: text of [data-sp-glance=id]}), msg (text of #sp-dec-msg),
+// rows ({id of each tr with an id: hidden true/false}), scrolled (ids scrollIntoView was called on, in order),
+// hint ({text, hidden} of .sp-fhint, null when there is none).
+// Events bubble from the target through its parents to document and window (click, input).
 //
 // The stub DOM parses the page's markup (script, style and title bodies are
 // skipped) and innerHTML strings. Selectors: tag, #id, .class, [attr],
@@ -25,6 +29,16 @@ const scenario = JSON.parse(process.argv[3] || "{}");
 const VOID = new Set(["meta", "link", "br", "img", "input", "hr", "source", "wbr"]);
 const RAW = new Set(["script", "style", "title", "textarea"]);
 let activeElement = null;
+const scrolled = [];
+const docListeners = {}, winListeners = {};
+function dispatch(target, type) {
+  let stopped = false;
+  const ev = { type, target, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { stopped = true; } };
+  for (let n = target; n && !stopped; n = n.parentNode) { (n.listeners && n.listeners[type] || []).slice().forEach(f => f.call(n, ev)); }
+  if (!stopped) (docListeners[type] || []).slice().forEach(f => f(ev));
+  if (!stopped) (winListeners[type] || []).slice().forEach(f => f(ev));
+  return ev;
+}
 
 class Text {
   constructor(t) { this.nodeType = 3; this.data = t; this.parentNode = null; }
@@ -74,11 +88,12 @@ class El {
   removeEventListener() {}
   focus() { activeElement = this; }
   blur() { if (activeElement === this) activeElement = null; }
-  scrollIntoView() {}
+  scrollIntoView() { scrolled.push(this.id); }
+  click() { dispatch(this, "click"); }
   getBoundingClientRect() { return { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 }; }
   querySelectorAll(sel) { return queryAll(this, sel); }
   querySelector(sel) { return queryAll(this, sel)[0] || null; }
-  matches(sel) { return sel.split(",").some(s => matchChain(this, s.trim().split(/\s+/))); }
+  matches(sel) { return sel.split(",").some(s => matchChain(this, s.trim().replace(/\s*>\s*/g, " ").split(/\s+/))); }
   closest(sel) { let n = this; while (n && n.nodeType === 1) { if (n.matches(sel)) return n; n = n.parentNode; } return null; }
 }
 
@@ -111,6 +126,11 @@ function parseInto(root, src) {
 }
 
 function matchOne(el, sel) {
+  // :not(<simple>) is checked on its own; '>' is read as a descendant step (lenient)
+  const nots = [];
+  sel = sel.replace(/:not\(([^)]*)\)/g, (_, x) => { nots.push(x); return ""; });
+  if (nots.some(x => matchOne(el, x))) return false;
+  if (!sel) return nots.length > 0;
   const re = /([a-zA-Z][a-zA-Z0-9-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g;
   let m, any = false;
   while ((m = re.exec(sel))) {
@@ -145,7 +165,8 @@ const document = {
   querySelectorAll: s => doc.querySelectorAll(s),
   createElement: t => new El(t),
   createTextNode: t => new Text(t),
-  addEventListener() {},
+  addEventListener: (t, f) => { (docListeners[t] = docListeners[t] || []).push(f); },
+  removeEventListener() {},
 };
 
 // ---- the fake claude
@@ -169,7 +190,8 @@ const claude = { use: async n => (n === "db" ? db : n === "user" ? user : null) 
 const sandbox = {
   document, console, claude, Promise, Date, JSON, Math, Object, Array, Set, Map, String, Number, Proxy, Event: class { constructor(t) { this.type = t; } },
   setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-  addEventListener() {}, dispatchEvent() {}, scrollTo() {}, location: { hash: "" }, history: { replaceState() {} },
+  addEventListener: (t, f) => { (winListeners[t] = winListeners[t] || []).push(f); }, removeEventListener() {},
+  dispatchEvent: e => { (winListeners[e.type] || []).slice().forEach(f => f(e)); }, scrollTo() {}, scrollBy() {}, location: { hash: "" }, history: { replaceState() {} },
   IntersectionObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: f => f(),
   getComputedStyle: () => ({ getPropertyValue: () => "" }), matchMedia: () => ({ matches: false, addEventListener() {} }),
 };
@@ -183,9 +205,21 @@ for (const el of walk(doc, [])) {
 
 // let the async parts settle (no timer ever fires)
 let rounds = 0;
+let acted = false;
 const settle = () => {
   if (rounds++ < 50) return setImmediate(settle);
-  const out = { by: {}, status: {}, glance: {}, msg: (document.getElementById("sp-dec-msg") || { textContent: "" }).textContent, writes: writes.length };
+  if (!acted) {
+    acted = true;
+    for (const a of scenario.actions || []) {
+      if (a.click) { const el = document.querySelector(a.click); if (!el) { process.stderr.write("no element for " + a.click + "\n"); process.exit(3); } el.click(); }
+      if (a.input) { const el = document.querySelector(a.input); if (!el) { process.stderr.write("no element for " + a.input + "\n"); process.exit(3); } el.value = a.value; dispatch(el, "input"); }
+    }
+    rounds = 0; return setImmediate(settle);
+  }
+  const rows = {};
+  document.querySelectorAll("tr").forEach(tr => { if (tr.id) rows[tr.id] = tr.hidden; });
+  const h = document.querySelector(".sp-fhint");
+  const out = { rows, scrolled, hint: h ? { text: h.textContent, hidden: h.hidden } : null, by: {}, status: {}, glance: {}, msg: (document.getElementById("sp-dec-msg") || { textContent: "" }).textContent, writes: writes.length };
   document.querySelectorAll("[data-sp-glance]").forEach(g => { out.glance[g.getAttribute("data-sp-glance")] = g.textContent; });
   document.querySelectorAll(".sp-dec[data-id]").forEach(c => {
     const id = c.getAttribute("data-id");
