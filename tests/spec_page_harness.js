@@ -7,8 +7,8 @@
 //
 // Scenario: {"docs": {"<id>": {choice, note, by, at}},   decisions/ docs already saved
 //            "me": "<user id>", "profiles": {"<user id>": {name?}}}
-// Prints one JSON object: by ({id: text of the card's .dec-by}),
-// status ({id: text of the card's .dec-status}), msg (text of #dec-msg).
+// Prints one JSON object: by ({id: text of the card's .sp-dec-by}),
+// status ({id: text of the card's .sp-dec-status}), glance ({id: text of [data-sp-glance=id]}), msg (text of #sp-dec-msg).
 //
 // The stub DOM parses the page's markup (script, style and title bodies are
 // skipped) and innerHTML strings. Selectors: tag, #id, .class, [attr],
@@ -185,10 +185,11 @@ for (const el of walk(doc, [])) {
 let rounds = 0;
 const settle = () => {
   if (rounds++ < 50) return setImmediate(settle);
-  const out = { by: {}, status: {}, msg: (document.getElementById("dec-msg") || { textContent: "" }).textContent, writes: writes.length };
-  document.querySelectorAll(".dec[data-id]").forEach(c => {
+  const out = { by: {}, status: {}, glance: {}, msg: (document.getElementById("sp-dec-msg") || { textContent: "" }).textContent, writes: writes.length };
+  document.querySelectorAll("[data-sp-glance]").forEach(g => { out.glance[g.getAttribute("data-sp-glance")] = g.textContent; });
+  document.querySelectorAll(".sp-dec[data-id]").forEach(c => {
     const id = c.getAttribute("data-id");
-    const by = c.querySelector(".dec-by"), st = c.querySelector(".dec-status");
+    const by = c.querySelector(".sp-dec-by"), st = c.querySelector(".sp-dec-status");
     out.by[id] = by ? by.textContent : null;
     out.status[id] = st ? st.textContent : null;
   });

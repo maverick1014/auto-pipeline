@@ -1,5 +1,5 @@
 // Node harness for skills/spec-page/parts/tabs.js (tests/test_spec_page.py TestTabsScript).
-// A fake page: a sticky bar with one .toc of N links, N sections at fixed document tops,
+// A fake page: a sticky .sp-bar with one .sp-toc of N links, N sections at fixed document tops,
 // window scroll with a fake clock; scrollIntoView animates the scroll over 1.4 s in 100 ms steps
 // (a 'scroll' event each step, then 'scrollend'). Usage: node harness.js <tabs.js> <scenario>
 // Prints JSON {lit: [index of each lit link after each checkpoint]}.
@@ -30,7 +30,8 @@ const TOPS = [0, 800, 1600, 2400, 2700, 2900];   // the last two sections cannot
 const PAGE_H = 3200;                               // max scrollY = 2500
 const listeners = {};
 const fire = type => (listeners[type] || []).slice().forEach(fn => fn({ type }));
-const root = { scrollHeight: PAGE_H, clientHeight: VIEW_H, scrollTop: 0 };
+const rootVars = {};
+const root = { scrollHeight: PAGE_H, clientHeight: VIEW_H, scrollTop: 0, style: { setProperty: (k, v) => { rootVars[k] = v; } } };
 global.window = {
   innerHeight: VIEW_H, scrollY: 0, pageYOffset: 0,
   addEventListener: (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); },
@@ -74,19 +75,19 @@ const links = TOPS.map((_, i) => {
 const toc = { hidden: false, offsetLeft: 0, scrollLeft: 0, clientWidth: 375, querySelectorAll: () => links };
 const bar = {
   getBoundingClientRect: () => ({ height: BAR_H, top: 0 }),
-  querySelectorAll: sel => (sel === '.toc' ? [toc] : sel === '.toc a' ? links : []),
-  querySelector: sel => (sel === '.toc' ? toc : null),
+  querySelectorAll: sel => (sel === '.sp-toc' ? [toc] : sel === '.sp-toc a' ? links : []),
+  querySelector: sel => (sel === '.sp-toc' ? toc : null),
 };
 global.document = {
   documentElement: root, scrollingElement: root, body: root,
-  querySelector: sel => (sel === '.bar' ? bar : null),
+  querySelector: sel => (sel === '.sp-bar' ? bar : null),
   querySelectorAll: () => [],
   getElementById: id => secs.find(s => s.id === id) || null,
   addEventListener: () => {},
 };
 
 new Function(src)();
-const lit = () => links.findIndex(a => a.classList.contains('on'));
+const lit = () => links.findIndex(a => a.classList.contains('is-on'));
 const out = [];
 if (scenario === 'bottom') {            // the reader scrolls to the end
   userScroll(1000); advance(2000); out.push(lit());
@@ -103,4 +104,4 @@ if (scenario === 'bottom') {            // the reader scrolls to the end
   links[4].click(); advance(3000); out.push(lit());
   userScroll(1200); advance(2000); out.push(lit());
 }
-process.stdout.write(JSON.stringify({ lit: out }) + '\n');
+process.stdout.write(JSON.stringify({ lit: out, barH: rootVars['--sp-bar-h'] || null }) + '\n');

@@ -82,7 +82,7 @@ class TestQuestionPageLook(PageCase):
 
     def test_the_page_uses_the_frame_classes(self):
         _, html, _ = self.write_page()
-        for needle in ('<header class="head">', 'class="bar"', 'class="type sq-type"', 'class="tag"', "<main"):
+        for needle in ('<header class="sp-head">', 'class="sp-bar"', 'class="sp-type sq-type"', 'class="sp-tag"', "<main"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, html)
 
