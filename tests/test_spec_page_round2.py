@@ -570,7 +570,8 @@ class TestMinor(unittest.TestCase):
             self.assertIn(n, text, "SKILL.md does not name the role colour %s" % n)
 
     def test_skill_md_has_a_rule_for_a_page_with_no_resources(self):
-        self.assertIn("none needed", skill_md().lower())
+        # round 3 item 5: the approved rule wins, the section is there only when there is a resource
+        self.assertRegex(skill_md(), r"Resources needed[^\n]*only (when|if)")
 
     def test_cases_label_has_a_gap(self):
         for sel, decl in rules(css_text()):

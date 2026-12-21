@@ -1,9 +1,5 @@
 <style>
 /* test checklist: result tiles, per-area bars; the rows, filter and area bars are parts */
-.tc-head { border-bottom: 0; padding-bottom: 0; }
-.tc-key { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--ink-muted); }
-.tc-key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-.tc-k-pass { background: var(--success-mark); } .tc-k-fail { background: var(--danger-mark); } .tc-k-blk { background: var(--block); } .tc-k-not { background: var(--line-strong); }
 .tc-res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px 16px; }
 .tc-areas { display: grid; gap: 24px; }
 .tc-wait { white-space: normal; }
@@ -14,7 +10,7 @@
     <nav class="sp-toc" aria-label="Sections"><a href="#progress">Progress</a><a href="#resources">Resources</a><a href="#tests">Tests</a><a href="#next">Next</a></nav>
   </div>
 
-  <header class="sp-head tc-head">
+  <header class="sp-head is-noline">
     <div class="sp-chips">
       <span class="sp-type" data-type="test">Test checklist</span>
       <span class="sp-tag">Larkfield Bakery</span>
@@ -37,7 +33,7 @@
       <div class="sp-tile is-block"><span class="sp-tile-label">Blocked</span><b class="sp-tile-figure" id="sp-c-blk">0</b></div>
       <div class="sp-tile"><span class="sp-tile-label">Not run</span><b class="sp-tile-figure" id="sp-c-not">14</b></div>
     </div>
-    <div class="tc-key"><span><i class="tc-k-pass"></i>Pass</span><span><i class="tc-k-fail"></i>Fail</span><span><i class="tc-k-blk"></i>Blocked</span><span><i class="tc-k-not"></i>Not run</span></div>
+    <div class="sp-tkey"><span><i class="is-pass"></i>Pass</span><span><i class="is-fail"></i>Fail</span><span><i class="is-blk"></i>Blocked</span><span><i class="is-not"></i>Not run</span></div>
   </section>
 
   <section id="resources">

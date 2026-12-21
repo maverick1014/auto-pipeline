@@ -4,6 +4,7 @@
 (() => {
   /* Show changes: unchecked = html.is-plain, which hides the change markers */
   document.querySelectorAll('input[data-sp-show-changes]').forEach(cb => {
+    const sw = cb.closest('.sp-switch'); if (sw) sw.classList.add('is-change');
     const apply = () => document.documentElement.classList.toggle('is-plain', !cb.checked);
     cb.addEventListener('change', apply); apply();
   });

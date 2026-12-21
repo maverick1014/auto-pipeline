@@ -19,6 +19,7 @@ pre { max-width: 100%; overflow-x: auto; }
 
 /* header */
 .sp-head { display: grid; gap: 14px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+.sp-head.is-noline { border-bottom: 0; padding-bottom: 8px; }
 .sp-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .sp-type { display: inline-flex; align-items: center; gap: 7px; font: 600 12px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; padding: 7px 10px; border-radius: 6px; color: var(--brand-ink); background: var(--brand-tint); }
 .sp-type::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
@@ -97,6 +98,8 @@ section { display: grid; gap: 16px; scroll-margin-top: 76px; }
 .sp-eyebrow { font: 600 12px/1.4 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--brand-ink); }
 .sp-hint { font-size: 13px; color: var(--ink-muted); }
 .sp-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
+.sp-panel.is-yes { background: var(--success-tint); border-color: var(--success); }
+.sp-panel.is-no { background: var(--danger-tint); border-color: var(--danger); }
 
 /* tables: styled only through .sp-table; one line between rows (the top edge of each cell) */
 .sp-tablewrap { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
@@ -105,6 +108,7 @@ section { display: grid; gap: 16px; scroll-margin-top: 76px; }
 .sp-table td { padding: 12px 14px; border-top: 1px solid var(--line); vertical-align: top; }
 .sp-table td.is-n { font: 700 14px/1.5 var(--font-sans); color: var(--brand-ink); width: 36px; }
 .sp-table td.is-topic { font-weight: 600; white-space: nowrap; }
+.sp-table.is-wide { min-width: 560px; }
 .sp-why { display: block; margin-top: 4px; font-size: 13px; color: var(--ink-muted); }
 .sp-pill { display: inline-block; font: 600 11px/1 var(--font-sans); padding: 5px 8px; border-radius: 999px; white-space: nowrap; color: var(--ink-muted); background: var(--surface-sunk); }
 .sp-pill.is-wait { color: var(--warning); background: var(--warning-tint); }
@@ -218,10 +222,12 @@ ul.sp-points.is-small li::before { background: var(--ink-muted); width: 5px; hei
 .sp-mscreen { display: grid; gap: 14px; }
 .sp-mscreen .sp-eyebrow { display: flex; gap: 8px; align-items: center; }
 /* Mock tab: its settings sit in the tab bar (the bar has no section tabs there) */
-.sp-mock-ctl { align-items: center; gap: 10px 14px; }
+.sp-mock-ctl { flex-wrap: wrap; overflow-x: visible; align-items: center; gap: 10px 14px; }
 .sp-mock-ctl .sp-seg { flex: none; }
-.sp-mock-ctl .sp-switch, .sp-mock-ctl .sp-cases { flex: none; white-space: nowrap; flex-wrap: nowrap; }
-.sp-cases { display: inline-flex; align-items: center; gap: 8px; }
+.sp-mock-ctl .sp-switch { flex: none; white-space: nowrap; }
+.sp-mock-ctl .sp-cases { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 640px) { .sp-mock-ctl .sp-cases { flex: 1 1 100%; } }
+.sp-cases { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sp-cases button { font: 600 13px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
 .sp-cases button:hover { border-color: var(--brand); color: var(--brand-ink); }
 .sp-cases button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
@@ -231,12 +237,13 @@ ul.sp-points.is-small li::before { background: var(--ink-muted); width: 5px; hei
 .sp-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
 .sp-switch input { appearance: none; width: 36px; height: 20px; border-radius: 99px; background: var(--line-strong); position: relative; cursor: pointer; margin: 0; flex: none; }
 .sp-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); transition: left .15s; }
-.sp-switch input:checked { background: var(--change); } .sp-switch input:checked::after { left: 18px; }
+.sp-switch input:checked { background: var(--brand); } .sp-switch.is-change input:checked { background: var(--change); } .sp-switch input:checked::after { left: 18px; }
 @media (prefers-reduced-motion: reduce) { .sp-switch input::after { transition: none; } }
 
 /* Show changes: one marker, a rounded red dotted outline with its label above the top-left corner (never over right-aligned controls); the Show changes switch (views.js) adds is-plain to <html> to hide it */
 .sp-change { position: relative; border-radius: 10px; outline: 2px dotted var(--change); outline-offset: 3px; }
 .sp-change::after { content: attr(data-change); position: absolute; top: -10px; left: 8px; font: 700 9.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--surface); background: var(--change); padding: 3px 5px; border-radius: 4px; pointer-events: none; }
+.sp-change + .sp-change { margin-top: 14px; }
 html.is-plain .sp-change { outline: 0; }
 html.is-plain .sp-change::after { display: none; }
 
@@ -244,8 +251,7 @@ html.is-plain .sp-change::after { display: none; }
 @media (max-width: 700px) {
   .sp-bar { flex-wrap: wrap; row-gap: 8px; }
   .sp-bar .sp-toc { flex: 1 1 100%; }
-  .sp-tablewrap .sp-table { min-width: 560px; }
-  .sp-tablewrap .sp-table.is-stack, .sp-tablewrap .sp-table.sp-tests { min-width: 0; }
+  .sp-tablewrap .sp-table.is-wide { min-width: 560px; }
   .sp-facts { grid-template-columns: 1fr 1fr; }
   h1 { font-size: 28px; }
 }

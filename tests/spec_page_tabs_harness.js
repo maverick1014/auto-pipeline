@@ -3,6 +3,9 @@
 // window scroll with a fake clock; scrollIntoView animates the scroll over 1.4 s in 100 ms steps
 // (a 'scroll' event each step, then 'scrollend'). Usage: node harness.js <tabs.js> <scenario>
 // Prints JSON {lit: [index of each lit link after each checkpoint]}.
+// Scenarios centre-main / centre-plain: one .sp-diagram box 375 px wide holding an svg drawn 1200 px wide;
+// centre-main marks the main column on the svg (data-sp-main-x="300", px from the svg's left edge).
+// Prints also scrollLeft (the box's scrollLeft after load).
 'use strict';
 const fs = require('fs');
 const [, , file, scenario] = process.argv;
@@ -78,15 +81,32 @@ const bar = {
   querySelectorAll: sel => (sel === '.sp-toc' ? [toc] : sel === '.sp-toc a' ? links : []),
   querySelector: sel => (sel === '.sp-toc' ? toc : null),
 };
+const svgAttrs = scenario === 'centre-main' ? { 'data-sp-main-x': '300' } : {};
+const svg = {
+  tagName: 'svg', offsetLeft: 0, attrs: svgAttrs,
+  dataset: scenario === 'centre-main' ? { spMainX: '300' } : {},
+  getAttribute: k => (k in svgAttrs ? svgAttrs[k] : null),
+  hasAttribute: k => k in svgAttrs,
+  getBoundingClientRect: () => ({ left: 0 - box.scrollLeft, width: 1200, top: 0, height: 300 }),
+};
+const box = {
+  clientWidth: 375, scrollWidth: 1200, scrollLeft: 0, offsetLeft: 0, classList: classList(),
+  getBoundingClientRect: () => ({ left: 0, width: 375, top: 0, height: 300 }),
+  querySelector: sel => (/svg|data-sp-main-x/.test(sel) && (sel.indexOf('data-sp-main-x') < 0 || 'data-sp-main-x' in svgAttrs) ? svg : null),
+  querySelectorAll: sel => (/svg|data-sp-main-x/.test(sel) && (sel.indexOf('data-sp-main-x') < 0 || 'data-sp-main-x' in svgAttrs) ? [svg] : []),
+};
+const docListeners = {};
+const boxes = /^centre/.test(scenario || '') ? [box] : [];
 global.document = {
   documentElement: root, scrollingElement: root, body: root,
   querySelector: sel => (sel === '.sp-bar' ? bar : null),
-  querySelectorAll: () => [],
+  querySelectorAll: sel => (/sp-diagram|sp-figure/.test(sel) ? boxes : []),
   getElementById: id => secs.find(s => s.id === id) || null,
-  addEventListener: () => {},
+  addEventListener: (t, fn) => { (docListeners[t] = docListeners[t] || []).push(fn); },
 };
 
 new Function(src)();
+if (/^centre/.test(scenario || '')) { (docListeners.DOMContentLoaded || []).forEach(f => f({})); fire('load'); }
 const lit = () => links.findIndex(a => a.classList.contains('is-on'));
 const out = [];
 if (scenario === 'bottom') {            // the reader scrolls to the end
@@ -104,4 +124,4 @@ if (scenario === 'bottom') {            // the reader scrolls to the end
   links[4].click(); advance(3000); out.push(lit());
   userScroll(1200); advance(2000); out.push(lit());
 }
-process.stdout.write(JSON.stringify({ lit: out, barH: rootVars['--sp-bar-h'] || null }) + '\n');
+process.stdout.write(JSON.stringify({ lit: out, barH: rootVars['--sp-bar-h'] || null, scrollLeft: box.scrollLeft }) + '\n');
