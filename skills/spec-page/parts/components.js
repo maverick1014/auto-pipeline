@@ -193,6 +193,11 @@
     var vw = Math.ceil(maxX - minX + 8);
     svg.setAttribute('viewBox', (minX - 4) + ' -10 ' + vw + ' ' + (H + 10));
     svg.setAttribute('width', vw); svg.style.width = vw + 'px'; svg.style.minWidth = vw + 'px'; svg.style.maxWidth = 'none';
+    /* the main column = the column with most numbered boxes (else most boxes): its centre in px from the svg's left edge, for tabs.js to centre on */
+    var cnt = {}; o.nodes.forEach(function (n) { var k = n.no ? 'n' + n.col : 'b' + n.col; cnt[k] = (cnt[k] || 0) + 1; });
+    var best = -1, bestN = 0, pre = Object.keys(cnt).some(function (k) { return k[0] === 'n'; }) ? 'n' : 'b';
+    Object.keys(cnt).forEach(function (k) { var c = +k.slice(1); if (k[0] === pre && (cnt[k] > bestN || (cnt[k] === bestN && c < best))) { best = c; bestN = cnt[k]; } });
+    svg.setAttribute('data-sp-main-x', String(Math.round(best * CW + CW / 2 - (minX - 4))));
   }
 
   /* Sequence diagram. opts: {actors:[{id,label,role}], steps:[{from,to,label,reply?,note?}]} */

@@ -1,6 +1,6 @@
 <script>
 /* sticky section tabs: click scrolls the section to just under the bar; the tab of the section in view is lit.
-   needs: .sp-bar > .sp-toc > a (lit: is-on + aria-current); sets --sp-bar-h on <html>; centres a wide .sp-figure / .sp-diagram */
+   needs: .sp-bar > .sp-toc > a (lit: is-on + aria-current); sets --sp-bar-h on <html>; centres a wide .sp-figure / .sp-diagram (on svg[data-sp-main-x] when it has one) */
 (() => {
   const bar = document.querySelector('.sp-bar'); if (!bar) return;
   let toc, links, secs;
@@ -49,7 +49,14 @@
   window.addEventListener('viewchange', () => { setH(); pick(); onScroll(); });
   onScroll();
   /* a wide flow chart on a phone starts centred, not cut at the left */
-  const centre = () => document.querySelectorAll('.sp-figure, .sp-diagram').forEach(c => { if (c.scrollWidth > c.clientWidth) c.scrollLeft = (c.scrollWidth - c.clientWidth) / 2; });
+  const centre = () => document.querySelectorAll('.sp-figure, .sp-diagram').forEach(c => {
+    if (!(c.scrollWidth > c.clientWidth)) return;
+    const max = c.scrollWidth - c.clientWidth, svg = c.querySelector('svg[data-sp-main-x]'), mx = svg ? parseFloat(svg.getAttribute('data-sp-main-x')) : NaN;
+    if (isNaN(mx)) { c.scrollLeft = max / 2; return; }
+    /* the main column of a flow chart (data-sp-main-x, px from the svg's left edge) goes to the middle of the box */
+    const left = svg.getBoundingClientRect().left - c.getBoundingClientRect().left + c.scrollLeft;
+    c.scrollLeft = Math.min(max, Math.max(0, left + mx - c.clientWidth / 2));
+  });
   centre(); window.addEventListener('viewchange', centre);
   /* SpecUI.flow draws on DOMContentLoaded, after this runs: centre again once drawn */
   window.addEventListener('load', centre);
