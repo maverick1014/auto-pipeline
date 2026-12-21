@@ -2,13 +2,11 @@
 /* flow sample: classes prefixed fl- */
 .fl-diagram { padding: 16px; }
 .fl-steps { grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); }
-.fl-who { justify-self: start; }
-.fl-blk { font-size: 13px; font-weight: 600; color: var(--danger); }
+.fl-blk { color: var(--danger); }
 .sp-step.is-info .fl-blk { color: var(--info); }
 .fl-exs { display: grid; gap: 22px; }
 .fl-ex { display: grid; gap: 10px; scroll-margin-top: 76px; }
 .fl-ex h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.fl-no { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font: 700 13px/1 var(--font-mono); color: var(--surface); background: var(--role); flex: none; }
 .fl-hint { margin: 0; }
 .fl-ex tr.fl-total td { font-weight: 700; background: var(--surface-sunk); }
 .fl-ex tr.fl-total td.is-diff { background: var(--warning-tint); }
@@ -45,10 +43,10 @@
 
   <section id="flow">
     <div class="sp-sechead"><span class="sp-eyebrow">The flow</span><h2>How one pickup order moves</h2></div>
-    <div class="sp-role-legend">
-      <span class="sp-role sp-r-blue">Online customer</span>
-      <span class="sp-role sp-r-amber">Baker</span>
-      <span class="sp-role sp-r-teal">Shop staff</span>
+    <div class="sp-keyrow">
+      <span class="sp-key sp-r-blue"><i></i><b>Online customer</b><span>orders and collects</span></span>
+      <span class="sp-key sp-r-amber"><i></i><b>Baker</b><span>bakes the list</span></span>
+      <span class="sp-key sp-r-teal"><i></i><b>Shop staff</b><span>packs and hands over</span></span>
     </div>
     <div class="sp-panel fl-diagram"><div id="fl-diagram"></div></div>
     <ul class="sp-points is-small"><li>Orders are baked to the slot list, so the slot count decides the bake list</li><li>Each shop has its own slot limit per 15 minutes</li></ul>
@@ -66,13 +64,13 @@
   <section id="steps">
     <div class="sp-sechead"><span class="sp-eyebrow">Each step</span><h2>The seven steps</h2></div>
     <div class="sp-steps fl-steps">
-      <a class="sp-step sp-r-blue" href="#ex-1"><span class="sp-step-no">1</span><b>Order placed</b><span class="sp-step-what">Items, a shop and a 15-minute slot</span><span class="sp-who fl-who">Online customer</span><span class="fl-blk">Blocks until a slot is chosen</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step sp-r-blue" href="#ex-2"><span class="sp-step-no">2</span><b>Slot counted</b><span class="sp-step-what">The site counts the order against the shop's limit</span><span class="sp-who fl-who">Online customer</span><span class="fl-blk">Blocks if the slot is full</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step is-info sp-r-amber" href="#ex-3"><span class="sp-step-no">3</span><b>Bake list at 04:00</b><span class="sp-step-what">What the three shops need, per product</span><span class="sp-who fl-who">Baker</span><span class="fl-blk">Does not block</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step is-info sp-r-amber" href="#ex-4"><span class="sp-step-no">4</span><b>Baked</b><span class="sp-step-what">The Baker ticks off each line</span><span class="sp-who fl-who">Baker</span><span class="fl-blk">Missing item: refund line, not blocked</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step sp-r-teal" href="#ex-5"><span class="sp-step-no">5</span><b>Packed and labelled</b><span class="sp-step-what">Each order bagged with a name and slot label</span><span class="sp-who fl-who">Shop staff</span><span class="fl-blk">Blocks until every label is printed</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step is-info sp-r-teal" href="#ex-6"><span class="sp-step-no">6</span><b>Ready shelf</b><span class="sp-step-what">The bag waits on the shelf for its slot</span><span class="sp-who fl-who">Shop staff</span><span class="fl-blk">Does not block</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step is-info sp-r-blue" href="#ex-7"><span class="sp-step-no">7</span><b>Picked up</b><span class="sp-step-what">Collected, or left at close for the end-of-day sale</span><span class="sp-who fl-who">Online customer</span><span class="fl-blk">Not collected: end-of-day sale</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step sp-r-blue" href="#ex-1"><span class="sp-step-no">1</span><b>Order placed</b><span class="sp-step-what">Items, a shop and a 15-minute slot</span><span class="sp-role">Online customer</span><span class="sp-step-who fl-blk">Blocks until a slot is chosen</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step sp-r-blue" href="#ex-2"><span class="sp-step-no">2</span><b>Slot counted</b><span class="sp-step-what">The site counts the order against the shop's limit</span><span class="sp-role">Online customer</span><span class="sp-step-who fl-blk">Blocks if the slot is full</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info sp-r-amber" href="#ex-3"><span class="sp-step-no">3</span><b>Bake list at 04:00</b><span class="sp-step-what">What the three shops need, per product</span><span class="sp-role">Baker</span><span class="sp-step-who fl-blk">Does not block</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info sp-r-amber" href="#ex-4"><span class="sp-step-no">4</span><b>Baked</b><span class="sp-step-what">The Baker ticks off each line</span><span class="sp-role">Baker</span><span class="sp-step-who fl-blk">Missing item: refund line, not blocked</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step sp-r-teal" href="#ex-5"><span class="sp-step-no">5</span><b>Packed and labelled</b><span class="sp-step-what">Each order bagged with a name and slot label</span><span class="sp-role">Shop staff</span><span class="sp-step-who fl-blk">Blocks until every label is printed</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info sp-r-teal" href="#ex-6"><span class="sp-step-no">6</span><b>Ready shelf</b><span class="sp-step-what">The bag waits on the shelf for its slot</span><span class="sp-role">Shop staff</span><span class="sp-step-who fl-blk">Does not block</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info sp-r-blue" href="#ex-7"><span class="sp-step-no">7</span><b>Picked up</b><span class="sp-step-what">Collected, or left at close for the end-of-day sale</span><span class="sp-role">Online customer</span><span class="sp-step-who fl-blk">Not collected: end-of-day sale</span><span class="sp-step-go">See example →</span></a>
     </div>
   </section>
 
@@ -81,7 +79,7 @@
     <div class="fl-exs">
 
       <article class="fl-ex sp-r-blue" id="ex-1">
-        <h3><span class="fl-no">1</span>Order placed <span class="sp-who sp-r-blue">Online customer</span></h3>
+        <h3><span class="sp-numc">1</span>Order placed <span class="sp-who sp-r-blue">Online customer</span></h3>
         <p class="sp-hint fl-hint">Ana orders on the Larkfield app for Mill Street, Tuesday 22 Dec.</p>
         <div class="sp-tablewrap"><table class="sp-table">
           <thead><tr><th>Item</th><th class="is-num">Qty</th><th class="is-num">Price</th><th class="is-num">Line total</th></tr></thead>
@@ -96,9 +94,9 @@
       </article>
 
       <article class="fl-ex sp-r-blue" id="ex-2">
-        <h3><span class="fl-no">2</span>Slot counted <span class="sp-who sp-r-blue">Online customer</span></h3>
+        <h3><span class="sp-numc">2</span>Slot counted <span class="sp-who sp-r-blue">Online customer</span></h3>
         <p class="sp-hint fl-hint">Mill Street allows 8 orders per 15-minute slot. Three customers try on the same morning.</p>
-        <div class="sp-tablewrap"><table class="sp-table">
+        <div class="sp-tablewrap"><table class="sp-table is-wide">
           <thead><tr><th>Slot</th><th class="is-num">Limit</th><th class="is-num">Counted before</th><th class="is-num">This order</th><th class="is-num">Counted after</th><th>Result</th></tr></thead>
           <tbody>
             <tr><td class="is-key">08:00 to 08:15</td><td class="is-num">8</td><td class="is-num">5</td><td class="is-num">+1</td><td class="is-num">6</td><td class="is-left is-zero">Counted ✓</td></tr>
@@ -109,9 +107,9 @@
       </article>
 
       <article class="fl-ex sp-r-amber" id="ex-3">
-        <h3><span class="fl-no">3</span>Bake list at 04:00 <span class="sp-who sp-r-amber">Baker</span></h3>
+        <h3><span class="sp-numc">3</span>Bake list at 04:00 <span class="sp-who sp-r-amber">Baker</span></h3>
         <p class="sp-hint fl-hint">Tuesday 22 Dec, all counted orders, per shop.</p>
-        <div class="sp-tablewrap"><table class="sp-table">
+        <div class="sp-tablewrap"><table class="sp-table is-wide">
           <thead><tr><th>Product</th><th class="is-num">Mill Street</th><th class="is-num">Riverside</th><th class="is-num">Station Road</th><th class="is-num">Bake list</th></tr></thead>
           <tbody>
             <tr><td class="is-key">Sourdough loaf</td><td class="is-num">10</td><td class="is-num">8</td><td class="is-num">4</td><td class="is-num">22</td></tr>
@@ -126,10 +124,10 @@
       </article>
 
       <article class="fl-ex sp-r-amber" id="ex-4">
-        <h3><span class="fl-no">4</span>Baked <span class="sp-who sp-r-amber">Baker</span></h3>
+        <h3><span class="sp-numc">4</span>Baked <span class="sp-who sp-r-amber">Baker</span></h3>
         <p class="sp-hint fl-hint">The Baker compares what came out of the oven with the list.</p>
         <div class="sp-tkey"><span><i class="is-diff"></i>The difference (baked − list)</span><span><i class="is-clear"></i>What clears it</span><span>Left: <b>0 ✓</b> or a number, or blue when it does not block</span></div>
-        <div class="sp-tablewrap"><table class="sp-table">
+        <div class="sp-tablewrap"><table class="sp-table is-wide">
           <thead><tr><th>Product</th><th class="is-num">On the list</th><th class="is-num">Baked</th><th class="is-num is-diff">Difference</th><th class="is-clear">What clears it</th><th>Left</th></tr></thead>
           <tbody>
             <tr><td class="is-key">Sourdough loaf</td><td class="is-num">22</td><td class="is-num">22</td><td class="is-num is-diff">0</td><td class="is-clear">—</td><td class="is-left is-zero">0 ✓</td></tr>
@@ -144,10 +142,10 @@
       </article>
 
       <article class="fl-ex sp-r-teal" id="ex-5">
-        <h3><span class="fl-no">5</span>Packed and labelled <span class="sp-who sp-r-teal">Shop staff</span></h3>
+        <h3><span class="sp-numc">5</span>Packed and labelled <span class="sp-who sp-r-teal">Shop staff</span></h3>
         <p class="sp-hint fl-hint">Mill Street, 08:15 to 08:45 slots. An order moves to the shelf only when its labels match its lines.</p>
         <div class="sp-tkey"><span><i class="is-diff"></i>The difference (lines − labels)</span><span><i class="is-clear"></i>What clears it</span><span>Left: <b>0 ✓</b> or a number</span></div>
-        <div class="sp-tablewrap"><table class="sp-table">
+        <div class="sp-tablewrap"><table class="sp-table is-wide">
           <thead><tr><th>Order</th><th>Slot</th><th class="is-num">Lines packed</th><th class="is-num">Labels printed</th><th class="is-num is-diff">Difference</th><th class="is-clear">What clears it</th><th>Left</th></tr></thead>
           <tbody>
             <tr><td class="is-key">Ana</td><td>08:15</td><td class="is-num">3</td><td class="is-num">3</td><td class="is-num is-diff">0</td><td class="is-clear">—</td><td class="is-left is-zero">0 ✓</td></tr>
@@ -159,9 +157,9 @@
       </article>
 
       <article class="fl-ex sp-r-teal" id="ex-6">
-        <h3><span class="fl-no">6</span>Ready shelf <span class="sp-who sp-r-teal">Shop staff</span></h3>
+        <h3><span class="sp-numc">6</span>Ready shelf <span class="sp-who sp-r-teal">Shop staff</span></h3>
         <p class="sp-hint fl-hint">Mill Street shelf at 08:40.</p>
-        <div class="sp-tablewrap"><table class="sp-table">
+        <div class="sp-tablewrap"><table class="sp-table is-wide">
           <thead><tr><th>Order</th><th>Slot</th><th>Shelf spot</th><th>Ready since</th><th>Left on shelf</th></tr></thead>
           <tbody>
             <tr><td class="is-key">Ana</td><td>08:15</td><td>B2</td><td>07:40</td><td class="is-left is-info">Waiting · not blocked</td></tr>
@@ -173,10 +171,10 @@
       </article>
 
       <article class="fl-ex sp-r-blue" id="ex-7">
-        <h3><span class="fl-no">7</span>Picked up, or not collected by close <span class="sp-who sp-r-blue">Online customer</span></h3>
+        <h3><span class="sp-numc">7</span>Picked up, or not collected by close <span class="sp-who sp-r-blue">Online customer</span></h3>
         <p class="sp-hint fl-hint">Day count, Tuesday 22 Dec, items. What was not collected, and the spare, is sold at the end-of-day sale.</p>
         <div class="sp-tkey"><span><i class="is-diff"></i>The difference (baked − picked up)</span><span><i class="is-clear"></i>What clears it</span><span>Left: <b>0 ✓</b> or a number</span></div>
-        <div class="sp-tablewrap"><table class="sp-table">
+        <div class="sp-tablewrap"><table class="sp-table is-wide">
           <thead><tr><th>Shop</th><th class="is-num">Ordered</th><th class="is-num">Baked</th><th class="is-num">Picked up</th><th class="is-num is-diff">Difference</th><th class="is-clear">What clears it</th><th>Left</th></tr></thead>
           <tbody>
             <tr><td class="is-key">Mill Street</td><td class="is-num">28</td><td class="is-num">30</td><td class="is-num">27</td><td class="is-num is-diff">3</td><td class="is-clear">3 sold at the end-of-day sale</td><td class="is-left is-zero">0 ✓</td></tr>
