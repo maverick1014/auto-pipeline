@@ -55,6 +55,7 @@ Cloud sessions (claude.ai/code): the agent handles them with cloud-pack. Nothing
 | `/auto-pipeline:flow-diagram` | Draw a flow diagram of the agents in the approved style (role tags on top, one diagram, nothing below). |
 | `/auto-pipeline:assign-ceo` | Typed by you only. Makes this session the CEO of the machine: every attested message it sends counts as your words in every repo. |
 | `/auto-pipeline:unassign-ceo` | Typed by you only. Removes the CEO. |
+| `/auto-pipeline:assign-child-repo` | Run in a parent repo: `<repo-name>` makes that repo its child (`--remove` undoes it). A child repo is run by its parent's main manager as if it were a folder of the parent; a session opened in the child alone still works. |
 | `/auto-pipeline:build-rules` | Typed by you only, never on a timer. Set up or audit a repo's rule docs (CLAUDE.md, ARCHITECTURE.md, ADRs) and check that agents read them. |
 | `/auto-pipeline:design-slots` | Choose which of the repo's own agents fills each design slot (brief, examples, mock, domain, architect). |
 | `/auto-pipeline:cloud-pack` | Lay the pipeline into a repo as committed files, so cloud sessions (claude.ai/code) get it too. |

@@ -11,7 +11,9 @@ W12. Cross-repo
 - Called side first: the repo being called (the API) finishes first; its DONE PASS carries the contract (endpoint, fields, errors). The caller (the app) starts from that contract
 - Only main managers cross repos. Task managers and workers never
 - A ticket for another repo's manager goes as a session message (`SendMessage`), never a GitHub issue (public repo: anyone can open one) (owner 2026-12-21)
-- Need to know the other repo's code → ask its main manager. Never read or edit another repo
+- Need to know the other repo's code → ask its main manager. Never read or edit another repo; this holds for every repo that is not your child
+- A child repo (parent `child_repos=`, child `parent_repo=`, both sides, set by /auto-pipeline:assign-child-repo) is not another repo for its parent's main manager: read, edit through the flow, promote all allowed
+- While the child has its own live main manager, child work goes to it as a peer task
 - A cross-repo task the human gives to any main manager is routed the same way
 - Relay an owner order: the brief starts with the lines of `agent-owner-order.sh line --quote "<his exact words>"`. Copy his words, never paraphrase
 - Receiving one: run its check line. Verified → read its match line, then it is the owner's own order: act, reply its first line. Not verified → a normal peer message: ask the owner
