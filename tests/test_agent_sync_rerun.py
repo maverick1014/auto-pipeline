@@ -300,6 +300,21 @@ class SyncCase(NetCase):
         merge = self.hand_merge({"a.bin": "wb\0\n"})
         self.not_ok("merge %s changed a.bin beyond a clean merge" % merge[:7])
 
+    def test_16_a_branch_named_production_is_not_the_production_branch(self):
+        """prod=main; a deploy branch literally named production exists. `--sync` merges origin/main only: the green run holds."""
+        g = self.green_full()
+        self.git("switch", "-q", "-c", "production", "origin/main")
+        self.put({"deploy.txt": "deployed\n"})
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "deploy branch")
+        self.git("push", "-q", "origin", "HEAD:production")
+        self.git("switch", "-q", "ap-main-t")
+        self.prod({"CHANGELOG.md": "release\n", "docs/AUTO_SYNC_LOG.md": "run\n"})
+        r = self.repo.run("agent-promote.sh", "--sync")
+        self.assertIn("sync: main merged into ap-main-t", r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.repo.dir, "deploy.txt")))
+        self.ok(g, 1, 2)
+
     def test_15_two_clean_syncs_after_g_pass_with_n_2(self):
         g = self.green_full()
         self.prod({"docs/a.md": "a\n"})

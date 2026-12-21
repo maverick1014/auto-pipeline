@@ -50,14 +50,13 @@ def current_branch(root):
     return run(root, "symbolic-ref", "-q", "--short", "HEAD")[1]
 
 
-def dirty(root):
-    """The tracked changes of the checkout other than agent_*.txt (the board files); '' when none. Reads
-    `status --porcelain -z` exactly: NUL-separated entries, a rename or copy carries its source as the next entry."""
+def dirty_rows(root):
+    """[(XY, path)] of the tracked changes of the checkout other than agent_*.txt; see dirty()."""
     try:
         r = subprocess.run(["git", "-C", root, "status", "--porcelain", "-z", "--untracked-files=no"],
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
     except (OSError, subprocess.SubprocessError):
-        return ""
+        return []
     entries = r.stdout.decode("utf-8", "replace").split("\0")
     rows, i = [], 0
     while i < len(entries):
@@ -70,8 +69,14 @@ def dirty(root):
         path = e[3:]
         if re.match(r"^agent_[^/]*\.txt$", path):
             continue
-        rows.append(path)
-    return ", ".join(rows[:3])
+        rows.append((e[:2], path))
+    return rows
+
+
+def dirty(root):
+    """The tracked changes of the checkout other than agent_*.txt (the board files); '' when none. Reads
+    `status --porcelain -z` exactly: NUL-separated entries, a rename or copy carries its source as the next entry."""
+    return ", ".join(path for _, path in dirty_rows(root)[:3])
 
 
 def merge_in_progress(root):
@@ -363,9 +368,13 @@ def merge_production_in(root, wb, prod):
         return "waits", "the main checkout is on %s, not on %s" % (cur or "no branch", wb)
     if merge_in_progress(root):
         return "waits", "a merge is in progress in %s (not started by this run)" % root
-    d = dirty(root)
-    if d:
-        return "waits", "the main checkout has changes (%s)" % d
+    rows = dirty_rows(root)
+    if rows:                    # an edit the merge does not touch stays (git keeps it); a staged one or an overlap waits
+        _, so, _ = run(root, "diff", "--name-only", "refs/heads/%s...%s" % (wb, ref))
+        changed = set(so.splitlines())
+        hit = [path for xy, path in rows if xy[0] != " " or path in changed]
+        if hit:
+            return "waits", "the main checkout has changes the merge of %s would touch (%s)" % (ref, ", ".join(hit[:3]))
     rc, so, se = run(root, "merge", "--no-edit", ref)
     union = []
     if rc != 0:
@@ -386,6 +395,7 @@ def sync(root, wb, prod):
     """The C48 sync; returns (exit code, result kind)."""
     fetch(root)
     kind, info = merge_production_in(root, wb, prod)
+    sync.why = info
     if kind == "merged":
         out("sync: %s merged into %s (%s)" % (prod, wb, info))
         return 0, kind
@@ -436,9 +446,12 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
     if kind not in ("in", "merged"):                # release-sync-rerun E: after a sync the publish asks --release-ok below
         if run(root, "rev-parse", "--verify", "-q", ref + "^{commit}")[0] == 0 \
                 and not is_ancestor(root, ref, "refs/heads/" + wb):
-            out("refused: production is not in %s: merge production back into the working branch first" % wb)
+            short = ref[len("refs/remotes/"):]
+            out("refused: %s is not in %s: run agent-promote.sh --sync (it merges %s into %s)%s"
+                % (short, wb, short, wb, ("; the sync said: " + sync.why) if sync.why else ""))
         else:
-            out("refused: the sync did not finish; publish again when it does")
+            out("refused: the sync did not finish; run agent-promote.sh --sync, then publish again%s"
+                % (" (" + sync.why + ")" if sync.why else ""))
         return 1
     tip = run(root, "rev-parse", "refs/heads/" + wb)[1]          # the sha release_ok checks, and the one pushed (F8)
     skipped = None

@@ -2427,11 +2427,33 @@ def do_run(cwd, rerun=False):
     return 0
 
 
+def sync_first(root):
+    """The run lands on the tip a publish will use: origin/<production> is merged into the working branch first (the
+    same function as `agent-promote.sh --sync`). A wait or a conflict is one WARN line; the nightly starts anyway."""
+    try:
+        wb, prod = agent_conf.working_branch(root), agent_conf.production_branch(root)
+        if not wb or not prod:
+            return
+        import agent_promote
+        agent_promote.fetch(root)
+        if not git(root, "rev-parse", "--verify", "-q", "refs/remotes/origin/%s^{commit}" % prod):
+            return                                # no origin or no such branch: nothing to merge
+        kind, info = agent_promote.merge_production_in(root, wb, prod)
+    except Exception as exc:                      # the nightly gates nothing
+        print("NIGHTLY: WARN: the sync of production did not run (%s); run agent-promote.sh --sync" % exc)
+        return
+    if kind == "merged":
+        print("NIGHTLY: origin/%s merged into %s (%s) before the run" % (prod, wb, info))
+    elif kind in ("waits", "conflict"):
+        print("NIGHTLY: WARN: origin/%s is not in %s, the run starts anyway: %s; run agent-promote.sh --sync" % (prod, wb, info))
+
+
 def start(cwd, wait):
     root, gitdir = main_root(cwd), common_dir(cwd)
     if not full_cmd(root):
         print("NIGHTLY: no full_cmd in agent_repo.conf of %s, nothing to run" % root)
         return 0
+    sync_first(root)
     if wait:
         return do_run(cwd)
     mode, line = plan(root)

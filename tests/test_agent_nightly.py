@@ -42,6 +42,37 @@ class TestNightly(NetCase):
         with open(path) as fh:
             return fh.read().splitlines()
 
+    def test_start_merges_origin_production_into_the_working_branch_first(self):
+        self.git("switch", "-q", "-c", "ap-main-t")
+        self.git("switch", "-q", "-c", "other", "main")
+        self.put({"src/y.txt": "y\n"})
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "chore(release)")
+        self.git("push", "-q", "origin", "HEAD:main")
+        self.git("switch", "-q", "ap-main-t")
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("origin/main merged into ap-main-t", r.stdout)
+        self.assertEqual(self.status_file()["commit"], self.git("rev-parse", "HEAD"))
+        self.assertTrue(os.path.exists(os.path.join(self.repo.dir, "src", "y.txt")))
+
+    def test_start_warns_and_still_runs_when_the_sync_conflicts(self):
+        self.git("switch", "-q", "-c", "ap-main-t")
+        self.put({"src/x.txt": "wb side\n"})
+        self.git("commit", "-qam", "wb edit")
+        self.git("switch", "-q", "-c", "other", "main")
+        self.put({"src/x.txt": "prod side\n"})
+        self.git("commit", "-qam", "prod edit")
+        self.git("push", "-q", "origin", "HEAD:main")
+        self.git("switch", "-q", "ap-main-t")
+        before = self.git("rev-parse", "HEAD")
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 0, "the nightly gates nothing: " + r.stdout + r.stderr)
+        self.assertIn("NIGHTLY: WARN: origin/main is not in ap-main-t", r.stdout)
+        self.assertIn("agent-promote.sh --sync", r.stdout)
+        self.assertEqual(self.status_file()["commit"], before)
+        self.assertEqual(self.git("status", "--porcelain"), "")           # the merge was aborted
+
     def test_none_yet(self):
         r = self.nightly("--status")
         self.assertEqual(r.returncode, 0, r.stderr)
