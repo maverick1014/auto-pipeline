@@ -44,7 +44,7 @@ QUESTIONS_PAGE = os.path.join(ROOT, "bin", "agent-questions-page.html")
 BODIES = ("new-feature", "improvement", "flow", "owner-questions", "test-checklist", "reference-list")
 # page-made classes the samples used for a part's job (round 3 item 7, item 6)
 PAGE_MADE = (r"oq-chip", r"oq-(slots|cakes|lost|pay|roll)\b", r"rl-grp", r"rl-g-[a-z]+", r"tc-key", r"tc-k-[a-z]+",
-             r"fl-no\b", r"fl-who\b")
+             r"fl-no\b", r"fl-who\b", r"rl-num\b")
 
 
 def read(path):
@@ -375,6 +375,65 @@ class TestCheckKit(unittest.TestCase):
         self.assertIn("stub.js", text)
         self.assertRegex(text.lower(), r"full[- ]length")
         self.assertIn(".claude/skills/spec-page", text)
+
+
+# ---------------------------------------------------------------- PR REVIEW fix order d0bff594
+class TestNumberColumns(unittest.TestCase):
+    def test_number_header_right_without_mono(self):
+        css = css_text()
+        d = decls_of(css, r"\.sp-table\s+th\.is-num")
+        self.assertTrue(any(re.search(r"text-align:\s*right", x) for x in d), ".sp-table th.is-num right-aligned")
+        for x in decls_of(css, r"(\.sp-table\s+)?(th)?\.is-num"):
+            if "td" in x:
+                continue
+            self.assertNotIn("font-mono", x, "a header .is-num rule sets the mono font")
+        self.assertFalse(any("font-mono" in x for x in d), "th.is-num is not mono")
+
+    def test_number_cell_mono_right(self):
+        d = decls_of(css_text(), r"\.sp-table\s+td\.is-num")
+        self.assertTrue(any("font-mono" in x for x in d), "td.is-num mono")
+        self.assertTrue(any(re.search(r"text-align:\s*right", x) for x in d), "td.is-num right-aligned")
+
+    def test_number_cells_left_in_phone_cards(self):
+        m = media_blocks(css_text(), 640)
+        for pat in (r"\.sp-table\.is-stack\s+td\.is-num", r"table\.sp-ref\s+td\.is-num"):
+            with self.subTest(sel=pat):
+                d = decls_of(m, pat)
+                self.assertTrue(any(re.search(r"text-align:\s*left", x) for x in d), "%s left under 640 px" % pat)
+
+    def test_reference_sample_uses_is_num(self):
+        html = body("reference-list")
+        self.assertNotIn("rl-num", html)
+        self.assertRegex(html, r'<th class="is-num">Price</th>')
+        self.assertGreaterEqual(len(re.findall(r'<td class="is-num"', html)), 10)
+
+
+class TestFullLengthShotCommand(unittest.TestCase):
+    def test_skill_md_has_one_copy_paste_full_length_command(self):
+        text = skill_md()
+        blocks = re.findall(r"```[a-z]*\n(.*?)```", text, re.S)
+        hits = [b for b in blocks if "scrollHeight" in b and "--headless" in b and "--screenshot" in b
+                and re.search(r"--window-size=\d+,\$\{?\w+", b)]
+        self.assertTrue(hits, "a fenced command that measures scrollHeight, then screenshots at that height")
+        self.assertNotRegex(text, r"or open it once and note it")
+
+
+class TestRemovedRowExplanation(unittest.TestCase):
+    def test_css_keeps_the_explanation_unstruck(self):
+        d = decls_of(css_text(), r"\.sp-ref\s+tr\.is-removed\s+(span)?\.sp-why")
+        self.assertTrue(any(re.search(r"display:\s*inline-block", x) for x in d), "inline-block, so line-through does not pass in")
+        self.assertTrue(any(re.search(r"text-decoration:\s*none", x) for x in d))
+        self.assertNotIn("td:not(.sp-why)", css_text())
+
+    def test_reference_sample_shows_an_explained_removed_row(self):
+        rows = re.findall(r'<tr[^>]*class="[^"]*is-removed[^"]*"[^>]*>(.*?)</tr>', body("reference-list"), re.S)
+        self.assertTrue(any(re.search(r'<span class="sp-why">[^<]{3,}', r) for r in rows),
+                        "a removed row carries span.sp-why with text")
+
+    def test_skill_md_names_the_element(self):
+        text = skill_md()
+        self.assertIn("span.sp-why", text)
+        self.assertNotIn("explanation cell `.sp-why`", text)
 
 
 if __name__ == "__main__":
