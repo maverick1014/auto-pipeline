@@ -219,6 +219,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   table.sp-ref tr[hidden] { display: none; }
   table.sp-ref td { display: block; padding: 0; border: 0; }
   table.sp-ref td.is-num { text-align: left; }
+  table.sp-ref td.is-code, table.sp-ref td.is-num, .sp-table.is-stack td.is-num { white-space: normal; }
   .sp-ref tr.is-new td, .sp-ref tr.is-new td:first-child { background: none; box-shadow: none; }
   .sp-ref tr.is-new { background: var(--success-tint); box-shadow: inset 4px 0 0 var(--success-mark); }
   table.sp-ref td[data-label]::before { content: attr(data-label); display: inline-block; width: 100%; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
