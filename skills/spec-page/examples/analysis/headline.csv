@@ -1,0 +1,12 @@
+metric,value,label
+orders_total,4218,Online orders placed 1 to 20 December 2026
+late_total,612,Orders ready after their pickup slot
+late_pct,14.5,Late orders as a share of all online orders
+worst_shop,Station Road,Shop with the highest late share
+worst_shop_pct,18.6,Late share at the worst shop
+worst_shop_late,255,Late orders at the worst shop
+top_reason,Oven queue,Reason behind the most late orders
+top_reason_orders,214,Late orders caused by the oven queue
+missing_item_orders,108,Late orders caused by a missing item
+station_slot_limit,8,Orders allowed per slot at Station Road today
+fixes_live,2,Fixes live in all 3 shops

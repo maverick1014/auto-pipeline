@@ -1,0 +1,284 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="freeform">
+<style>
+.an { display: grid; gap: var(--cds-gap-xl); max-width: 1100px; margin: 0 auto; color: var(--color-fg); font-family: var(--font-anthropic-sans); }
+.an-head { display: grid; gap: var(--cds-gap-sm); }
+.an-eyebrow { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); letter-spacing: .04em; text-transform: uppercase; }
+.an-tag { padding: 2px 9px; border-radius: 999px; border: 1px solid var(--color-border-line); text-transform: none; letter-spacing: 0; }
+.an-title { margin: 0; font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 34px; line-height: 1.15; }
+.an-lede { margin: 0; font-size: 18px; line-height: 1.5; max-width: 62ch; }
+.an-lede b { font-variant-numeric: tabular-nums; }
+.an-ask { display: grid; gap: var(--cds-gap-xs); padding: var(--cds-pad-md) var(--cds-pad-lg); border-radius: var(--cds-radius); background: var(--color-panel); border: 1px solid var(--color-border-line); }
+.an-ask h2 { margin: 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-transform: uppercase; letter-spacing: .04em; }
+.an-ask ol { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+.an-sec { display: grid; gap: var(--cds-gap-md); min-width: 0; }
+.an-sec > h2 { margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
+.an-sub { margin: -6px 0 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-body); }
+.an-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--cds-gap-md); }
+.an-tile { display: grid; gap: 6px; align-content: start; padding: var(--cds-pad-lg); border-radius: var(--cds-radius); background: var(--color-panel); border: 1px solid var(--color-border-line); min-width: 0; }
+.an-tile .lbl { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.an-tile .big { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: 36px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.an-tile .sm { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+.an-tile.warn { border-color: var(--color-warn); }
+.an-tile.warn .tag { justify-self: start; font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); color: var(--color-warn); }
+.an-card { padding: var(--cds-pad-lg); border-radius: var(--cds-radius); background: var(--color-panel); border: 1px solid var(--color-border-line); min-width: 0; }
+.an-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin-bottom: var(--cds-gap-md); }
+.an-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.an-legend .k-top, .an-seg.top { background: var(--color-warn); }
+.an-legend .k-rest, .an-seg.rest { background: var(--color-fg-muted); }
+.an-bars { position: relative; display: grid; gap: 14px; min-height: 240px; }
+.an-row { display: grid; grid-template-columns: minmax(150px, 260px) 1fr minmax(120px, auto); gap: 6px 14px; align-items: center; }
+.an-row .nm { font-weight: var(--cds-font-weight-medium); line-height: 1.3; }
+.an-track { display: flex; gap: 2px; height: 22px; }
+.an-seg { height: 100%; border-radius: 4px; min-width: 4px; cursor: default; }
+.an-nums { font-size: var(--cds-font-size-body); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.an-nums .f { font-weight: var(--cds-font-weight-medium); }
+.an-nums .p { color: var(--color-fg-muted); }
+@media (max-width: 640px) { .an-row { grid-template-columns: 1fr; } .an-title { font-size: 28px; } }
+.an-tip { position: absolute; pointer-events: none; z-index: 2; padding: 6px 10px; border-radius: 8px; font-size: var(--cds-font-size-caption); background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); white-space: nowrap; }
+.an-tblw { overflow-x: auto; border-radius: var(--cds-radius); border: 1px solid var(--color-border-line); background: var(--color-panel); }
+.an-tbl { width: 100%; border-collapse: collapse; min-width: 760px; font-size: var(--cds-font-size-body); }
+.an-tbl th { text-align: left; font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); padding: 10px 12px; border-bottom: 1px solid var(--color-border-line); }
+.an-tbl td { padding: 12px; border-bottom: 1px solid var(--color-border-line); vertical-align: top; }
+.an-tbl tr:last-child td { border-bottom: 0; }
+.an-tbl td.wg { color: var(--color-fg-muted); max-width: 34ch; }
+.an-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); white-space: nowrap; border: 1px solid currentColor; }
+.an-chip.yes { color: var(--color-ok); } .an-chip.no { color: var(--color-bad); } .an-chip.part { color: var(--color-warn); }
+.an-tbl a { color: inherit; font-weight: var(--cds-font-weight-medium); }
+.an-decs { display: grid; gap: var(--cds-gap-md); }
+.an-prog { font-size: var(--cds-font-size-body); color: var(--color-fg-muted); }
+.an-dec { display: grid; gap: var(--cds-gap-sm); scroll-margin-top: 24px; }
+.an-dec .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.an-dec h3 { margin: 0; font-size: 17px; font-weight: var(--cds-font-weight-medium); }
+.an-dec .no { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--color-fg); color: var(--color-bg); }
+.an-pill { font-size: var(--cds-font-size-caption); font-weight: var(--cds-font-weight-medium); padding: 2px 9px; border-radius: 999px; border: 1px solid var(--color-border-line); color: var(--color-fg-muted); }
+.an-pill.approve { color: var(--color-ok); border-color: var(--color-ok); } .an-pill.reject { color: var(--color-bad); border-color: var(--color-bad); } .an-pill.hold, .an-pill.change { color: var(--color-warn); border-color: var(--color-warn); }
+.an-dec ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.45; }
+.an-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.an-choice { font: inherit; font-size: var(--cds-font-size-body); padding: 7px 12px; border-radius: 8px; border: 1px solid var(--color-border-line); background: var(--color-bg); color: var(--color-fg); cursor: pointer; }
+.an-choice b { margin-right: 4px; }
+.an-choice:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.an-choice[aria-pressed="true"][data-choice="approve"] { background: var(--color-ok); border-color: var(--color-ok); color: var(--color-bg); }
+.an-choice[aria-pressed="true"][data-choice="change"], .an-choice[aria-pressed="true"][data-choice="hold"] { background: var(--color-warn); border-color: var(--color-warn); color: var(--color-bg); }
+.an-choice[aria-pressed="true"][data-choice="reject"] { background: var(--color-bad); border-color: var(--color-bad); color: var(--color-bg); }
+.an-note { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--color-border-line); background: var(--color-bg); color: var(--color-fg); resize: vertical; }
+.an-by { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); min-height: 1em; }
+.an-msg { margin: 0; font-size: var(--cds-font-size-body); color: var(--color-bad); }
+.an-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.an-foot summary { cursor: pointer; font-weight: var(--cds-font-weight-medium); }
+.an-foot ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; color: var(--color-fg-muted); }
+</style>
+
+<div class="an">
+  <header class="an-head" id="top">
+    <p class="an-eyebrow"><span>Analysis report · Pickup Slot Booking · 1 to 20 December 2026</span><span class="an-tag">Sample · made-up data</span></p>
+    <h1 class="an-title">Why online orders are late</h1>
+    <p class="an-lede"><b data-draw="n-late" data-source="headline" data-field="value" data-where="metric=late_total">—</b> of <b data-draw="n-orders" data-source="headline" data-field="value" data-where="metric=orders_total">—</b> online orders were ready after their slot, mostly because the oven queue is too long at busy slots. <b data-draw="n-worst" data-source="headline" data-field="value" data-where="metric=worst_shop">—</b> is the worst of the 3 shops.</p>
+  </header>
+
+  <section class="an-ask" id="ask">
+    <h2>What we need from you</h2>
+    <ol><li>See which reasons cause the late orders</li><li>Answer the 2 decisions at the end</li></ol>
+  </section>
+
+  <section class="an-sec" id="numbers">
+    <h2>The numbers</h2>
+    <div class="an-tiles">
+      <div class="an-tile" id="tile-orders" data-embeddable><span class="lbl">Online orders</span><span class="big dash-skeleton" data-draw="t-orders" data-source="headline" data-field="value" data-where="metric=orders_total">—</span><span class="sm">Website and app, 1 to 20 December</span></div>
+      <div class="an-tile" id="tile-late" data-embeddable><span class="lbl">Orders ready late</span><span class="big dash-skeleton" data-draw="t-late" data-source="headline" data-field="value" data-where="metric=late_total">—</span><span class="sm">Ready after the 15-minute slot started</span></div>
+      <div class="an-tile" id="tile-pct" data-embeddable><span class="lbl">Late share</span><span class="big dash-skeleton" data-draw="t-pct" data-source="headline" data-field="value" data-where="metric=late_pct">—</span><span class="sm">All 3 shops together</span></div>
+      <div class="an-tile warn" id="tile-worst" data-embeddable><span class="lbl">Worst shop</span><span class="big dash-skeleton" data-draw="t-worst" data-source="headline" data-field="value" data-where="metric=worst_shop">—</span><span class="sm"><span data-draw="t-worstpct" data-source="headline" data-field="value" data-where="metric=worst_shop_pct">—</span> late · <span data-draw="t-worstn" data-source="headline" data-field="value" data-where="metric=worst_shop_late">—</span> orders</span><span class="tag">Waits for decision 1</span></div>
+    </div>
+  </section>
+
+  <section class="an-sec" id="by-reason">
+    <h2>How many late orders each reason causes</h2>
+    <p class="an-sub">Each bar is one reason. Orange is the biggest one.</p>
+    <div class="an-card" id="bars-card" data-embeddable>
+      <div class="an-legend"><span><i class="k-top"></i>Biggest reason</span><span><i class="k-rest"></i>Other reasons</span></div>
+      <div class="an-bars" data-draw="bars" data-source="reasons" role="list" aria-label="Late orders for each reason">—</div>
+    </div>
+  </section>
+
+  <section class="an-sec" id="status">
+    <h2>Where each fix stands</h2>
+    <p class="an-sub">Read left to right: we know the cause, we built a fix, the fix is live in the shops.</p>
+    <div class="an-tblw">
+      <table class="an-tbl" data-source="reasons" data-row-key="type">
+        <thead><tr><th data-field="reason">Reason</th><th data-field="what_goes_wrong">What goes wrong</th><th data-field="cause_found">Cause found</th><th data-field="fix_built">Fix built</th><th data-field="fix_live">Fix live</th><th data-field="next">Next</th></tr></thead>
+        <tbody data-draw="status"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="an-sec" id="decide">
+    <h2>2 decisions for you</h2>
+    <p class="an-sub">Pick A, B, C or D. Add a note when you pick B. <span class="an-prog" data-draw="dec-prog" data-source="decisions">—</span></p>
+    <p class="an-msg" id="msg-noedit" hidden>Not saved. Only editors of this page can answer.</p>
+    <p class="an-msg" id="msg-fail" hidden>Not saved. Try again.</p>
+    <div class="an-decs">
+      <article class="an-card an-dec" id="dec-1" data-dec="d1">
+        <div class="top"><span class="no">1</span><h3>Fewer orders per slot at Station Road</h3><span class="an-pill" data-draw="dec-status" data-dec="d1" data-source="decisions">—</span></div>
+        <ul>
+          <li>Station Road lets <b data-draw="n-limit" data-source="headline" data-field="value" data-where="metric=station_slot_limit">—</b> orders into each slot. The oven cannot keep up at busy slots.</li>
+          <li>Proposed: 6 orders per slot, for the 7am to 9am slots only</li>
+          <li>Some customers will see a slot as full and pick the next one</li>
+        </ul>
+        <div class="an-choices" role="group" aria-label="Answer for decision 1">
+          <button type="button" class="an-choice" data-choice="approve" aria-pressed="false"><b>A</b>Approve</button>
+          <button type="button" class="an-choice" data-choice="change" aria-pressed="false"><b>B</b>Change</button>
+          <button type="button" class="an-choice" data-choice="hold" aria-pressed="false"><b>C</b>On hold</button>
+          <button type="button" class="an-choice" data-choice="reject" aria-pressed="false"><b>D</b>Reject</button>
+        </div>
+        <label class="an-sr" for="note-d1">Note for decision 1</label>
+        <textarea class="an-note" id="note-d1" rows="2" placeholder="Note, or what should change"></textarea>
+        <span class="an-by" data-draw="dec-by" data-dec="d1" data-source="decisions">—</span>
+      </article>
+      <article class="an-card an-dec" id="dec-2" data-dec="d2">
+        <div class="top"><span class="no">2</span><h3>Hide sold-out items on the website</h3><span class="an-pill" data-draw="dec-status" data-dec="d2" data-source="decisions">—</span></div>
+        <ul>
+          <li><b data-draw="n-missing" data-source="headline" data-field="value" data-where="metric=missing_item_orders">—</b> late orders came from an item that sold out in the shop after the online order</li>
+          <li>Proposed: Shop staff mark an item sold out, and the website hides it within a minute</li>
+          <li>Proposed timing: before the Christmas rush</li>
+        </ul>
+        <div class="an-choices" role="group" aria-label="Answer for decision 2">
+          <button type="button" class="an-choice" data-choice="approve" aria-pressed="false"><b>A</b>Approve</button>
+          <button type="button" class="an-choice" data-choice="change" aria-pressed="false"><b>B</b>Change</button>
+          <button type="button" class="an-choice" data-choice="hold" aria-pressed="false"><b>C</b>On hold</button>
+          <button type="button" class="an-choice" data-choice="reject" aria-pressed="false"><b>D</b>Reject</button>
+        </div>
+        <label class="an-sr" for="note-d2">Note for decision 2</label>
+        <textarea class="an-note" id="note-d2" rows="2" placeholder="Note, or what should change"></textarea>
+        <span class="an-by" data-draw="dec-by" data-dec="d2" data-source="decisions">—</span>
+      </article>
+    </div>
+  </section>
+
+  <details class="an-foot" id="notes">
+    <summary>How to read this page</summary>
+    <ul>
+      <li>Late: the order was not ready when its 15-minute pickup slot started</li>
+      <li>Each late order has one main reason, so the bars add up to the late total</li>
+      <li>The shop's order system is the record. Answers on this page are not read by it</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+(function () {
+  const ok = (id) => { const d = dash.data(id); return d.status === 'ok' ? d : null; };
+  const hrow = (metric) => { const d = ok('headline'); return d ? d.data.find((x) => x.metric === metric) : null; };
+  const hv = (metric) => { const r = hrow(metric); return r ? +r.value : null; };
+  const hs = (metric) => { const r = hrow(metric); return r ? r.value : null; };
+  const n0 = d3.format(',');
+  const pct = (v) => d3.format('.1f')(v) + '%';
+  const txt = (s) => s;
+  const unmark = (el) => el.classList.remove('dash-skeleton');
+  const draw = (name, metric, get, fmt) => dash.draw(name, (el) => {
+    const v = get(metric);
+    el.textContent = v == null ? '—' : fmt(v);
+    if (dash.data('headline').status !== 'loading') unmark(el);
+  });
+  const numDraw = (name, metric, fmt) => draw(name, metric, hv, fmt);
+  const strDraw = (name, metric) => draw(name, metric, hs, txt);
+  numDraw('n-late', 'late_total', n0); numDraw('n-orders', 'orders_total', n0); strDraw('n-worst', 'worst_shop');
+  numDraw('t-orders', 'orders_total', n0); numDraw('t-late', 'late_total', n0); numDraw('t-pct', 'late_pct', pct);
+  strDraw('t-worst', 'worst_shop'); numDraw('t-worstpct', 'worst_shop_pct', pct); numDraw('t-worstn', 'worst_shop_late', n0);
+  numDraw('n-limit', 'station_slot_limit', n0); numDraw('n-missing', 'missing_item_orders', n0);
+
+  /* bars: one row per reason, late orders and share */
+  dash.draw('bars', (el) => {
+    const d = dash.data('reasons');
+    if (d.status !== 'ok') { el.textContent = d.status === 'error' ? 'This chart did not load.' : '—'; return; }
+    const rows = d.data.map((r) => ({ r, v: +r.late_orders || 0 }));
+    const max = d3.max(rows, (x) => x.v) || 1;
+    const total = d3.sum(rows, (x) => x.v) || 1;
+    el.replaceChildren();
+    const tip = document.createElement('div'); tip.className = 'an-tip'; tip.hidden = true;
+    const show = (ev, text) => { tip.textContent = text; tip.hidden = false; const b = el.getBoundingClientRect(); let x = ev.clientX - b.left + 12; if (x > b.width - 200) x = Math.max(0, x - 220); tip.style.left = x + 'px'; tip.style.top = (ev.clientY - b.top - 34) + 'px'; };
+    rows.forEach(({ r, v }) => {
+      const row = document.createElement('div'); row.className = 'an-row'; row.setAttribute('role', 'listitem');
+      const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = r.reason;
+      const track = document.createElement('div'); track.className = 'an-track';
+      if (v) {
+        const s = document.createElement('div'); s.className = 'an-seg ' + (v === max ? 'top' : 'rest'); s.style.width = (100 * v / max) + '%';
+        s.addEventListener('pointermove', (ev) => show(ev, r.reason + ': ' + n0(v) + ' late orders'));
+        s.addEventListener('pointerleave', () => { tip.hidden = true; });
+        track.append(s);
+      }
+      const nums = document.createElement('div'); nums.className = 'an-nums';
+      const f = document.createElement('span'); f.className = 'f'; f.dataset.source = 'reasons'; f.dataset.field = 'late_orders'; f.dataset.where = 'type=' + encodeURIComponent(r.type); f.textContent = n0(v);
+      const p = document.createElement('span'); p.className = 'p'; p.textContent = ' orders · ' + d3.format('.0%')(v / total);
+      nums.append(f, p);
+      row.append(nm, track, nums); el.append(row);
+    });
+    el.append(tip);
+  });
+
+  /* status table */
+  const kind = (t) => (/^yes|^\d/i.test(t) ? 'yes' : /^partly/i.test(t) ? 'part' : 'no');
+  const chip = (txt) => { const s = document.createElement('span'); const t = String(txt || ''); const k = kind(t); s.className = 'an-chip ' + k; s.textContent = (k === 'yes' ? '✓ ' : k === 'part' ? '◐ ' : '✗ ') + t; return s; };
+  dash.draw('status', (tb) => {
+    const d = dash.data('reasons');
+    tb.replaceChildren();
+    if (d.status !== 'ok') { const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 6; td.textContent = d.status === 'error' ? 'This table did not load.' : '—'; return; }
+    d.data.forEach((r) => {
+      const tr = tb.insertRow(); tr.dataset.key = encodeURIComponent(r.type);
+      const c1 = tr.insertCell(); c1.textContent = r.reason; c1.style.fontWeight = '600';
+      const c2 = tr.insertCell(); c2.className = 'wg'; c2.textContent = r.what_goes_wrong;
+      tr.insertCell().append(chip(r.cause_found)); tr.insertCell().append(chip(r.fix_built)); tr.insertCell().append(chip(r.fix_live));
+      const c6 = tr.insertCell(); const m = /^Your decision (\d)$/.exec(r.next || '');
+      if (m) { const a = document.createElement('a'); a.href = '#dec-' + m[1]; a.textContent = r.next; c6.append(a); } else c6.textContent = r.next;
+    });
+  });
+
+  /* decisions: saved rows data/decisions/<d1|d2> = {choice, note, by, at} */
+  const LABEL = { approve: 'Approved', change: 'Change asked', hold: 'On hold', reject: 'Rejected' };
+  const names = {};
+  const decRow = (id) => { const d = ok('decisions'); return d ? (d.data.find((x) => x.id === id) || {}) : {}; };
+  dash.draw('dec-status', (el) => { const r = decRow(el.dataset.dec); el.textContent = LABEL[r.choice] || 'Proposed'; el.className = 'an-pill ' + (r.choice || ''); });
+  dash.draw('dec-prog', (el) => { const d = ok('decisions'); const n = d ? d.data.filter((x) => ['d1', 'd2'].includes(x.id) && x.choice).length : 0; el.textContent = '· ' + n + ' of 2 answered'; });
+  dash.draw('dec-by', (el) => {
+    const r = decRow(el.dataset.dec);
+    if (!r.at || !(r.choice || r.note)) { el.textContent = ''; return; }
+    const when = new Date(r.at); const w = isNaN(when) ? '' : ' · ' + when.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    el.textContent = names[r.by] ? 'Answered by ' + names[r.by] + w : 'Answered' + w;
+  });
+  const loadNames = async () => {
+    const d = ok('decisions'); if (!d) return;
+    const ids = [...new Set(d.data.map((x) => x.by).filter((b) => b && !(b in names)))];
+    if (!ids.length) return;
+    try { const user = await claude.use('user'); if (!user || !user.profiles) return; const ps = await user.profiles(ids); ids.forEach((i) => { names[i] = (ps[i] && ps[i].name) || ''; }); dash.draw('dec-by'); } catch (e) { /* no name: the date only */ }
+  };
+  dash.onData(() => {
+    document.querySelectorAll('.an-dec').forEach((card) => {
+      const r = decRow(card.dataset.dec);
+      card.querySelectorAll('.an-choice').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.choice === r.choice)));
+      const note = card.querySelector('.an-note');
+      if (note && document.activeElement !== note && note.value !== (r.note || '')) note.value = r.note || '';
+    });
+    loadNames();
+  });
+  const msg = (which) => document.querySelectorAll('#msg-noedit, #msg-fail').forEach((p) => { p.hidden = p.id !== which; });
+  const save = async (id, patch) => {
+    try {
+      const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+      if (!db) { msg('msg-noedit'); return; }
+      const me = user && user.id ? await user.id() : '';
+      const cur = decRow(id);
+      await db.doc('data/decisions/' + id).set({ choice: cur.choice || '', note: cur.note || '', ...patch, by: me || '', at: new Date().toISOString() });
+      msg('');
+    } catch (e) { msg(e && (e.code === 'not_granted' || e.code === 'permission_denied') ? 'msg-noedit' : 'msg-fail'); }
+  };
+  document.querySelectorAll('.an-dec').forEach((card) => {
+    const id = card.dataset.dec;
+    card.querySelectorAll('.an-choice').forEach((b) => b.addEventListener('click', () => {
+      const cur = decRow(id).choice; const next = cur === b.dataset.choice ? '' : b.dataset.choice;
+      card.querySelectorAll('.an-choice').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.choice === next)));
+      save(id, { choice: next, note: (card.querySelector('.an-note') || {}).value || '' });
+    }));
+    const note = card.querySelector('.an-note');
+    if (note) note.addEventListener('change', () => save(id, { note: note.value }));
+  });
+})();
+</script>

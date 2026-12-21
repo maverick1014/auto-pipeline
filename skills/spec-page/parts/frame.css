@@ -210,6 +210,8 @@ main > .bar:first-child { margin-block: -16px 0; }
 .mock-ctl { align-items: center; gap: 10px 14px; }
 .mock-ctl .seg { flex: none; }
 .mock-ctl .sw-lbl, .mock-ctl .cases { flex: none; white-space: nowrap; flex-wrap: nowrap; }
+.mock-ctl .cases button { font: 600 13px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+.mock-ctl .cases button:hover { border-color: var(--brand); color: var(--brand-ink); }
 .mock-ctl .cases button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
 .seg { display: inline-flex; background: var(--surface-sunk); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
 .seg button { font: 600 13px/1 var(--font-sans); color: var(--ink-muted); background: none; border: 0; border-radius: 7px; padding: 8px 12px; cursor: pointer; }
