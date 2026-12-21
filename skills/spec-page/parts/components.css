@@ -221,6 +221,6 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   table.sp-ref td.is-num { text-align: left; }
   .sp-ref tr.is-new td, .sp-ref tr.is-new td:first-child { background: none; box-shadow: none; }
   .sp-ref tr.is-new { background: var(--success-tint); box-shadow: inset 4px 0 0 var(--success-mark); }
-  table.sp-ref td[data-label]::before { content: attr(data-label); display: block; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
+  table.sp-ref td[data-label]::before { content: attr(data-label); display: inline-block; width: 100%; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
   .sp-fsep { display: none; }
 }

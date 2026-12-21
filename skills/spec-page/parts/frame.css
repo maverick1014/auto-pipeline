@@ -222,10 +222,11 @@ ul.sp-points.is-small li::before { background: var(--ink-muted); width: 5px; hei
 .sp-mscreen { display: grid; gap: 14px; }
 .sp-mscreen .sp-eyebrow { display: flex; gap: 8px; align-items: center; }
 /* Mock tab: its settings sit in the tab bar (the bar has no section tabs there) */
-.sp-mock-ctl { align-items: center; gap: 10px 14px; }
+.sp-mock-ctl { flex-wrap: wrap; overflow-x: visible; align-items: center; gap: 10px 14px; }
 .sp-mock-ctl .sp-seg { flex: none; }
 .sp-mock-ctl .sp-switch { flex: none; white-space: nowrap; }
 .sp-mock-ctl .sp-cases { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 640px) { .sp-mock-ctl .sp-cases { flex: 1 1 100%; } }
 .sp-cases { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sp-cases button { font: 600 13px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
 .sp-cases button:hover { border-color: var(--brand); color: var(--brand-ink); }
