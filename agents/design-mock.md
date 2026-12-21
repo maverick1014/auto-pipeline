@@ -13,6 +13,7 @@ Do
 - Screenshot the closest real page (the brief names it) at desktop width. Never resize the window (it is the owner's). Phone view: in your own tab add a same-origin `<iframe>` of the page, 375px wide and 812px tall, with `javascript_tool`, and screenshot it; JavaScript only for that iframe, never to read or change data or submit anything. The frame refuses (X-Frame-Options, CSP) → say so in the report in one line and take the phone view from the repo's responsive styles. Start from it: same layout, components, theme; change only what the task changes. Never invent a page when one exists. None exists → follow the repo's current style, no question.
 - The task touches an existing page: take that page unchanged and show only the delta, marked (added or changed). No new layout. A row or column added to an existing table or list needs no mock: say so in the report and write none.
 - Follow the repo's UI standard when it has one (its docs, theme file, component folder).
+- An Artifact page made here follows the `spec-page` skill (type, frame, build); its rules live there only.
 - Write `mock/<task>-mock.html` as an Artifact page, publishable as it is:
   - no `<!doctype>`, `<html>`, `<head>`, `<body>` wrappers (the Artifact host adds them)
   - a `<title>` of 2 to 4 words
