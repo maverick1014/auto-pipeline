@@ -1101,15 +1101,15 @@ def get_question(opts):
     return question
 
 
-ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*(?:A\s?|a)[0-9]{1,2}(?![0-9A-Za-z])")
-ACTION_WHY = ("the quote starts with A<n>: it answers an item of the you-need-to-do section, never a decide question "
+ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*(?:TD\s?|td\s?|Td\s?|tD\s?|A\s?|a)[0-9]{1,2}(?![0-9A-Za-z])")
+ACTION_WHY = ("the quote starts with TD<n> (or the old A<n>): it answers an item of the you-need-to-do section, never a decide question "
               "(decide items are numbered 1, 2 ...)")
 
 
 def action_answer(quote, question):
-    """youdo-prefix (owner 2026-12-17): "A1 done" / "A1 ok" is the answer to action A1 (also "A 1 done", fullwidth "Ａ１").
-    An A1-led quote that names a question is never read as a yes to it, short or long (never decide item 1). A 3-digit
-    "A100 ok" is no action number and passes."""
+    """youdo-prefix (owner 2026-12-17): "TD1 done" / "TD1 ok" is the answer to action TD1 (also "td 1 done", fullwidth "ＴＤ１"; the old "A1 done" still counts, same index).
+    A TD1-led (or A1-led) quote that names a question is never read as a yes to it, short or long (never decide item 1). A 3-digit
+    "TD100 ok" / "A100 ok" is no action number and passes."""
     return question is not None and bool(ACTION_ANSWER.match(unicodedata.normalize("NFKC", quote)))
 
 

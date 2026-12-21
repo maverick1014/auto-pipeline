@@ -27,7 +27,7 @@ E2. Owner overrides
 - These win over E1
 - A failure is never hidden as a tangent, trimmed as a hedge, or put behind a partial success (never fail silently: PRINCIPLES.md, Never)
 - Tables and ledgers are not lists: the 5-item cap never cuts a record whose value is completeness
-- The you-need-to-do section (A1, A2) and the decide section (H3), in that order at the end, are never deleted by "one next action" or "no closers"
+- The you-need-to-do section (TD1, TD2) and the decide section (H3), in that order at the end, are never deleted by "one next action" or "no closers"
 - Language stays H2 (the Language setting)
 
 E3. Concise
