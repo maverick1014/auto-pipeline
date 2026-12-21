@@ -412,6 +412,10 @@ class TestFullLengthShotCommand(unittest.TestCase):
                 and re.search(r"--window-size=\d+,\$\{?\w+", b)]
         self.assertTrue(hits, "a fenced command that measures scrollHeight, then screenshots at that height")
         self.assertNotRegex(text, r"or open it once and note it")
+        # fix order 753a315d: measure after load (flow / chart parts draw on DOMContentLoaded, fonts later)
+        self.assertTrue(any(re.search(r"addEventListener\(\s*['\"]load['\"]|onload", b) for b in hits),
+                        "the block measures the height after the load event")
+        self.assertTrue(any('C="<chrome>"' in b for b in hits), 'the Chrome path is a C="<chrome>" placeholder')
 
 
 class TestRemovedRowExplanation(unittest.TestCase):
