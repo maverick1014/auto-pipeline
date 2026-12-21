@@ -552,7 +552,7 @@ class TestSync(PromoteCase):
         self.assertEqual(r.stdout.strip(), "sync: %s already has main" % self.wb)
 
     def test_sync_waits_on_a_dirty_checkout(self):
-        self.production_moves()
+        self.production_changes("src/a.py", "x = 3\n")     # the merge changes the file that is dirty
         self.put("src/a.py", "half done\n")
         r = self.pr("--sync")
         self.assertTrue(r.stdout.strip().startswith("sync waits: "), r.stdout)

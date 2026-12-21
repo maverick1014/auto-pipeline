@@ -309,7 +309,7 @@ class SyncCase(NetCase):
         self.git("commit", "-q", "-m", "deploy branch")
         self.git("push", "-q", "origin", "HEAD:production")
         self.git("switch", "-q", "ap-main-t")
-        self.prod({"CHANGELOG.md": "release\n", "docs/AUTO_SYNC_LOG.md": "run\n"})
+        self.prod({"src/Button.tsx": "export const B = 1\n", "docs/AUTO_SYNC_LOG.md": "run\n"})
         r = self.repo.run("agent-promote.sh", "--sync")
         self.assertIn("sync: main merged into ap-main-t", r.stdout + r.stderr)
         self.assertFalse(os.path.exists(os.path.join(self.repo.dir, "deploy.txt")))
