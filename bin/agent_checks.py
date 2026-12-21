@@ -1924,8 +1924,11 @@ def _cmd_gate(ctx, a):
         gather_lines(ctx, task, d)      # A10: promote's own gate finds the lines of a task with no worktree line
     opened = (field_of(f, "opened") or "") if f is not None else ""
     res = read_results(paths, task, opened, soon(ctx["now"]))
-    gd = common_dir(d) or common_dir(ctx["root"])
-    launches = [x for x in read_launches(gd, task) if not opened or x[2] >= opened]
+    # child-gate-launches: a task of a child repo is launched by the parent's main manager, whose guard records live in
+    # the root's git dir: read the --dir repo's records and the root's (once each), no third repo
+    launches = []
+    for gd in dict.fromkeys(g for g in (common_dir(d), common_dir(ctx["root"])) if g):
+        launches += [x for x in read_launches(gd, task) if (not opened or x[2] >= opened) and x not in launches]
     head = git_line(d, "rev-parse", "HEAD")
     own = own_commits(d, head, base)
     for p in (os.path.join(d, "agent_state.txt"), os.path.join(ctx["root"], "agent_state.txt")):
