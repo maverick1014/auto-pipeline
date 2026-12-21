@@ -8,9 +8,11 @@
                   named scripts in the given order; an unknown part is refused,
                   named, and no page is written
     brand colour  repo fact brand_color in agent_repo.conf of the git repo the
-                  build runs in: unset = the standard token blue, a hex = the
-                  page's accent token (the last --brand in the page), a bad value
-                  = one warning line naming the key, standard blue
+                  build runs in: unset = the standard token blue (page bytes as
+                  before), a hex = the page's accent token (the last --brand in the
+                  page) and the ink, tint and on-ink shades derived from it in light
+                  and dark, a bad value = one warning line naming the key, standard
+                  blue
     samples       one per type; six on the shared frame, rebuilt from
                   examples/src/<name>.body.html by the line in
                   examples/src/manifest.txt they are byte-equal to the shipped page;
@@ -23,6 +25,7 @@
                   tests/spec_page_harness.js)
 """
 
+import base64
 import json
 import os
 import re
@@ -42,6 +45,7 @@ BUILD = os.path.join(SKILL, "build.sh")
 PARTS = os.path.join(SKILL, "parts")
 EXAMPLES = os.path.join(SKILL, "examples")
 HARNESS = os.path.join(HERE, "spec_page_harness.js")
+TABS_HARNESS = os.path.join(HERE, "spec_page_tabs_harness.js")
 
 STANDARD_BLUE = "#2563eb"
 BRAND_MARK = "/* brand_color */"
@@ -50,10 +54,16 @@ TYPE_PARTS = {"new-feature": ("tabs", "views", "decisions"), "improvement": ("ta
               "flow": ("tabs",), "owner-questions": ("tabs", "decisions"), "test-checklist": ("tabs", "tests"),
               "reference-list": ("tabs",)}
 
-# the source company's words (requirements/spec-page.md Examples, plus the brief's keep-out list)
-KEEP_OUT = [r"niagawan", r"\bv3\b", r"v4[\s_-]*plus", r"pospro", r"#0072ae", r"#00aeff", r"#5cc4ff",
-            r"maverick", r"bryant", r"docs/ui_standards\.md", r"ui_standards", r"\bu-25\b",
-            r"rules-draft", r"lastchange"]
+# the source company's words (requirements/spec-page.md Examples, plus the brief's keep-out list):
+# regex patterns, one per line, stored encoded so this public file does not spell them out
+KEEP_OUT = base64.b64decode(
+    "bmlhZ2F3YW4KXGJ2M1xiCnY0W1xzXy1dKnBsdXMKcG9zcHJvCiMwMDcyYWUKIzAwYWVmZgojNWNjNGZmCm1hdmVyaWNrCmJy"
+    "eWFudApkb2NzL3VpX3N0YW5kYXJkc1wubWQKdWlfc3RhbmRhcmRzClxidS0yNVxiCnJ1bGVzLWRyYWZ0Cmxhc3RjaGFuZ2U="
+).decode("utf-8").splitlines()
+# the files of this task outside the skill folder that the keep-out list also covers
+KEEP_OUT_EXTRA = (os.path.join(ROOT, "requirements", "spec-page.md"), os.path.join(HERE, "spec_page_harness.js"),
+                  os.path.join(HERE, "spec_page_tabs_harness.js"), os.path.abspath(__file__))
+STANDARD_BRAND_SHADES = ("#1d4ed8", "#eff6ff", "#93c5fd", "#13213d", "#0b1a33")
 
 
 def read(path):
@@ -108,7 +118,7 @@ class TestKeepOut(unittest.TestCase):
 
     def test_no_source_company_word_in_the_whole_skill_folder(self):
         hits = []
-        for path in skill_files():
+        for path in skill_files() + list(KEEP_OUT_EXTRA):
             try:
                 text = read(path)
             except UnicodeDecodeError:
@@ -118,6 +128,24 @@ class TestKeepOut(unittest.TestCase):
                     if re.search(pat, line, re.I):
                         hits.append("%s:%d: %s" % (os.path.relpath(path, ROOT), n, pat))
         self.assertEqual(hits, [])
+
+    def test_keep_out_list_is_decoded(self):
+        self.assertGreaterEqual(len(KEEP_OUT), 10)
+        for pat in KEEP_OUT:
+            re.compile(pat)
+
+    def test_requirement_doc_names_no_private_artifact(self):
+        text = read(os.path.join(ROOT, "requirements", "spec-page.md"))
+        self.assertNotIn("claude.ai/artifact/", text)
+        self.assertEqual(re.findall(r"\b[A-Za-z0-9]{22}\b", text), [], "artifact id in the requirement doc")
+
+    def test_a_wide_table_keeps_its_hidden_labels_inside_its_scroll_box(self):
+        # .sr (visually hidden) is position:absolute; the .tbl scroll box must be its containing
+        # block, else the labels escape it and the page scrolls sideways at 375 px
+        css = re.sub(r"/\*.*?\*/", "", read(os.path.join(PARTS, "frame.css")), flags=re.S)
+        rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+        tbl = [body for sel, body in rules if ".tbl" in [x.strip() for x in sel.split(",")]]
+        self.assertTrue(any(re.search(r"position\s*:\s*relative", b) for b in tbl), "a .tbl rule sets position: relative")
 
     def test_frame_css_has_no_screen_styles_of_the_source_company(self):
         for name in os.listdir(PARTS):
@@ -172,6 +200,13 @@ class TestBuild(BuildCase):
         self.assertIn("sparkles", res.stderr)
         self.assertFalse(os.path.exists(self.out))
 
+    def test_a_part_named_twice_is_refused_and_named(self):
+        res = self.build("tabs", "decisions", "tabs")
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("tabs", res.stderr)
+        self.assertIn("twice", res.stderr)
+        self.assertFalse(os.path.exists(self.out))
+
     def test_missing_body_is_refused(self):
         os.remove(self.body)
         res = self.build("tabs")
@@ -208,6 +243,42 @@ class TestBrandColour(BuildCase):
         self.assertEqual(self.last_brand(page), "#1a7f5a")
         # the override comes after the dark theme tokens, so it wins in dark too
         self.assertGreater(page.find(BRAND_MARK), page.rfind('[data-theme="dark"]', 0, page.find(BRAND_MARK) + 1))
+
+    def brand_block(self, page):
+        at = page.find(BRAND_MARK)
+        self.assertGreater(at, 0)
+        return page[at:page.find("</style>", at)]
+
+    def values(self, block, name):
+        return [v.strip().lower() for v in re.findall(r"%s\s*:\s*([^;}]+)" % re.escape(name), block)]
+
+    def test_set_hex_also_sets_ink_tint_and_on_ink_in_light_and_dark(self):
+        cwd = self.git_repo("version=1\nbrand_color=#1A7F5A\n")
+        res = self.build("tabs", cwd=cwd)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        block = self.brand_block(read(self.out))
+        # light, the dark theme switch, and the dark system setting each get the shades
+        self.assertIn('[data-theme="dark"]', block)
+        self.assertRegex(block, r"@media\s*\(prefers-color-scheme:\s*dark\)")
+        for name in ("--brand-ink", "--brand-tint"):
+            vals = self.values(block, name)
+            self.assertGreaterEqual(len(vals), 3, name)
+            for v in vals:
+                self.assertIn("#1a7f5a", v, "%s is not derived from the brand: %s" % (name, v))
+            self.assertGreater(len(set(vals)), 1, "%s: light and dark are the same" % name)
+        self.assertGreaterEqual(len(self.values(block, "--on-brand-ink")), 1)
+        for shade in STANDARD_BRAND_SHADES:
+            self.assertNotIn(shade, block)
+
+    def test_on_brand_ink_is_white_on_a_dark_brand_and_dark_on_a_light_brand(self):
+        for hexval, ink in (("#1A7F5A", "#ffffff"), ("#FDE047", "#14202c")):
+            cwd = self.git_repo("version=1\nbrand_color=%s\n" % hexval)
+            res = self.build("tabs", cwd=cwd)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            vals = self.values(self.brand_block(read(self.out)), "--on-brand-ink")
+            self.assertTrue(vals, hexval)
+            self.assertEqual(set(vals), {ink}, hexval)
+            shutil.rmtree(os.path.join(self.tmp, "repo"))
 
     def test_last_value_of_a_repeated_key_wins(self):
         cwd = self.git_repo("version=1\nbrand_color=#111111\nbrand_color=#C2410C\n")
@@ -272,6 +343,9 @@ class TestSamples(unittest.TestCase):
     def test_test_checklist_has_no_facts_row_and_no_decisions(self):
         page = read(os.path.join(EXAMPLES, "src", "test-checklist.body.html"))
         self.assertNotIn('id="decisions"', page)
+        self.assertIsNone(re.search(r'class="[^"]*\bfacts\b', page), "the test checklist has no facts row")
+        for name in ("new-feature", "improvement", "flow", "owner-questions", "reference-list"):
+            self.assertRegex(read(os.path.join(EXAMPLES, "src", name + ".body.html")), r'class="[^"]*\bfacts\b', name)
 
     def test_analysis_report_is_a_data_layout_with_csv_sources(self):
         folder = os.path.join(EXAMPLES, "analysis")
@@ -287,6 +361,10 @@ class TestSamples(unittest.TestCase):
         for name in csvs:
             rows = read(os.path.join(folder, name + ".csv")).strip().splitlines()
             self.assertGreaterEqual(len(rows), 2, name)
+
+    def test_analysis_report_declares_utf8(self):
+        page = read(os.path.join(EXAMPLES, "analysis", "index.html"))
+        self.assertRegex(page[:300], r'(?i)<meta charset="utf-8">')
 
     def test_no_page_says_someone(self):
         for path in skill_files():
@@ -319,6 +397,19 @@ class TestSkillText(unittest.TestCase):
         for parts in (("skills", "design-lane", "SKILL.md"), ("skills", "design-plan", "SKILL.md"),
                       ("skills", "question", "SKILL.md"), ("agents", "design-mock.md")):
             self.assertIn("spec-page", read(os.path.join(ROOT, *parts)), "/".join(parts))
+
+    def test_design_lane_link_line_is_not_inside_the_numbered_steps(self):
+        lines = read(os.path.join(ROOT, "skills", "design-lane", "SKILL.md")).splitlines()
+        at = [i for i, l in enumerate(lines) if "`spec-page` skill" in l]
+        self.assertEqual(len(at), 1)
+        steps = [i for i, l in enumerate(lines) if re.match(r"\d+\. ", l)]
+        later = [i for i in steps if i > at[0]]
+        # above the list, or a sub-line of step 4 (the gate); never between two later steps
+        before = [i for i in steps if i < at[0]]
+        if before:
+            self.assertTrue(lines[before[-1]].startswith("4. "), "link line sits after step %s" % lines[before[-1]][:2])
+            self.assertTrue(lines[at[0]].startswith((" ", "\t")), "link line under step 4 is indented")
+        self.assertTrue(later, "link line is below the steps")
 
     def test_readme_lists_the_command(self):
         self.assertIn("`/auto-pipeline:spec-page`", read(os.path.join(ROOT, "README.md")))
@@ -358,3 +449,26 @@ class TestDecisionsScript(BuildCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTabsScript(unittest.TestCase):
+    """parts/tabs.js on a fake page (tests/spec_page_tabs_harness.js): six sections, the last two
+    too short to reach the top; lit = the index of the lit tab at each checkpoint."""
+
+    def run_case(self, scenario):
+        res = subprocess.run(["node", TABS_HARNESS, os.path.join(PARTS, "tabs.js"), scenario],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return json.loads(res.stdout)["lit"]
+
+    def test_scrolled_to_the_end_lights_the_last_tab(self):
+        self.assertEqual(self.run_case("bottom"), [1, 5])
+
+    def test_a_click_on_the_last_tab_lights_it_and_it_stays_lit(self):
+        self.assertEqual(self.run_case("click-last"), [5, 5])
+
+    def test_a_click_on_the_last_tab_at_the_end_of_the_page_lights_it(self):
+        self.assertEqual(self.run_case("click-last-at-end"), [5, 5])
+
+    def test_a_clicked_short_section_stays_lit_until_the_reader_scrolls(self):
+        self.assertEqual(self.run_case("click-short"), [4, 1])

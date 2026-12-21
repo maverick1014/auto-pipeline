@@ -10,7 +10,9 @@
   };
   pick();
   const gap = () => Math.ceil(bar.getBoundingClientRect().height) + 12;
-  let lockUntil = 0;
+  /* a click locks the light until its own scroll ends (scrollend, else 150 ms after the last scroll event; the 1.5 s cap only applies when no scroll starts) */
+  let locked = false, tEnd = 0, tCap = 0;
+  const unlock = () => { locked = false; clearTimeout(tEnd); clearTimeout(tCap); };
   const light = i => {
     links.forEach((a, j) => a.classList.toggle('on', j === i));
     const a = links[i]; if (!a) return;
@@ -21,19 +23,21 @@
     pick(); const i = links.indexOf(a), sec = secs[i]; if (!sec) return;
     e.preventDefault();
     sec.style.scrollMarginTop = gap() + 'px';
-    lockUntil = Date.now() + 1000;
+    unlock(); locked = true; tCap = setTimeout(unlock, 1500);
     light(i);
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     sec.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
   }));
   const onScroll = () => {
-    if (Date.now() < lockUntil) return;
+    if (locked) { clearTimeout(tCap); clearTimeout(tEnd); tEnd = setTimeout(unlock, 150); return; }
     const y = gap() + (window.innerHeight - gap()) * 0.3; let cur = 0;
     secs.forEach((s, i) => { if (s && s.getBoundingClientRect().top <= y) cur = i; });
-    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) cur = secs.length - 1;
+    const se = document.scrollingElement || document.documentElement;
+    if (window.innerHeight + window.scrollY >= se.scrollHeight - 4) cur = secs.length - 1;
     light(cur);
   };
   window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('scrollend', () => { if (locked) unlock(); });
   window.addEventListener('resize', onScroll);
   window.addEventListener('viewchange', () => { pick(); onScroll(); });
   onScroll();
