@@ -457,6 +457,14 @@ class TestRemovedCardLabels(unittest.TestCase):
         atomic = any(re.search(r"display:\s*inline-block|float:\s*(left|right)|position:\s*absolute", x) for x in d)
         self.assertTrue(atomic, "the reference card label is an atomic box (e.g. inline-block, width 100%%), so the strike does not pass in")
 
+    def test_card_values_wrap_under_their_label(self):
+        # fix order 5ee850dc: an inline-block label in a nowrap cell keeps the value on the label's line and clips it
+        m = media_blocks(css_text(), 640)
+        for pat in (r"table\.sp-ref\s+td\.is-code", r"table\.sp-ref\s+td\.is-num", r"\.sp-table\.is-stack\s+td\.is-num"):
+            with self.subTest(sel=pat):
+                d = decls_of(m, pat)
+                self.assertTrue(any(re.search(r"white-space:\s*normal", x) for x in d), "%s white-space: normal under 640 px" % pat)
+
 
 if __name__ == "__main__":
     unittest.main()
