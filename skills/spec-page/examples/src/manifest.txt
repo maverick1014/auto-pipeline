@@ -1,0 +1,7 @@
+# name | Title | parts (the six frame types; each sample is built from src/<name>.html)
+new-feature | Pickup Slot Booking | tabs views decisions components
+improvement | Allergen Labels Update | tabs views decisions components
+flow | Pickup Order Flow | tabs components
+owner-questions | Pickup Slot Questions | tabs decisions components
+test-checklist | Pickup Slot Tests | tabs tests components
+reference-list | Product Code List | tabs components

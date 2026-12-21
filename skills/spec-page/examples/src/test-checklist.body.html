@@ -1,0 +1,125 @@
+<style>
+/* test checklist: result tiles, per-area bars, rows with Pass / Fail / Blocked saved on the page */
+.head { border-bottom: 0; padding-bottom: 0; }
+.tc-key { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--ink-muted); }
+.tc-key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.tc-k-pass { background: var(--success-mark); } .tc-k-fail { background: var(--danger-mark); } .tc-k-blk { background: var(--block); } .tc-k-not { background: var(--line-strong); }
+.tc-res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px 16px; }
+.tc-filter { display: flex; flex-wrap: wrap; gap: 8px; }
+.tc-filter button { font: 600 13px/1 var(--font-sans); padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.tc-filter button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.tc-areas { display: grid; gap: 24px; }
+.tc-areas .area-head h3 { font-weight: 700; }
+.area-bar i.pass { background: var(--success-mark); } .area-bar i.fail { background: var(--danger-mark); } .area-bar i.blk { background: var(--block); }
+table.tests { min-width: 0; } table.tests td.n { width: 36px; } table.tests td.exp { color: var(--ink-muted); width: 32%; } table.tests td.rcell { width: 290px; }
+table.tests tr.r-pass td:first-child { box-shadow: inset 4px 0 0 var(--success-mark); }
+table.tests tr.r-fail td:first-child { box-shadow: inset 4px 0 0 var(--danger-mark); } table.tests tr.r-fail td { background: var(--danger-tint); }
+table.tests tr.r-blk td:first-child { box-shadow: inset 4px 0 0 var(--block); }
+.tc-wait { white-space: normal; }
+.rbtns { display: flex; gap: 4px; }
+.rbtn[data-r="pass"][aria-pressed="true"] { background: var(--success-tint); border-color: var(--success); color: var(--success); }
+.rbtn[data-r="fail"][aria-pressed="true"] { background: var(--danger-tint); border-color: var(--danger); color: var(--danger); }
+.rbtn[data-r="blk"][aria-pressed="true"] { background: var(--block-tint); border-color: var(--block); color: var(--block); }
+.rnote { margin-top: 6px; width: 100%; font: 400 13px/1.4 var(--font-sans); padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+table.tests td.when { width: 120px; white-space: nowrap; } td.when b { display: block; font: 600 14px/1.3 var(--font-sans); } td.when span { font-size: 12px; color: var(--ink-muted); } td.when .none { color: var(--ink-muted); font-weight: 400; }
+.tests tr[hidden], .area[hidden] { display: none; }
+@media (max-width: 640px) {
+  table.tests thead { display: none; }
+  .tbl table.tests { min-width: 0; }
+  table.tests tr { display: grid; grid-template-columns: 30px 1fr; gap: 4px 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  table.tests td { display: block; padding: 0; border: 0; width: auto !important; }
+  table.tests td.n { grid-row: span 4; box-shadow: none !important; padding-left: 4px; }
+  table.tests tr.r-pass { box-shadow: inset 4px 0 0 var(--success-mark); } table.tests tr.r-fail { box-shadow: inset 4px 0 0 var(--danger-mark); background: var(--danger-tint); } table.tests tr.r-fail td { background: none; } table.tests tr.r-blk { box-shadow: inset 4px 0 0 var(--block); }
+  table.tests td.exp::before { content: "Expect: "; font-weight: 600; }
+  table.tests td.when b, table.tests td.when span { display: inline; margin-right: 6px; }
+}
+</style>
+
+<main>
+  <div class="bar">
+    <nav class="toc" aria-label="Sections"><a href="#progress">Progress</a><a href="#resources">Resources</a><a href="#tests">Tests</a><a href="#next">Next</a></nav>
+  </div>
+
+  <header class="head">
+    <div class="chips">
+      <span class="sp-type" data-type="test">Test checklist</span>
+      <span class="tag">Larkfield Bakery</span>
+      <span class="tag">Pickup Slot Booking</span>
+      <span class="tag">21 Dec 2026</span>
+      <span class="tag">Sample · made-up data</span>
+    </div>
+    <h1>Pickup Slot Tests</h1>
+    <ul class="pts lede">
+      <li>For Shop staff testing on the Riverside shop tablet and a phone</li>
+      <li>Run the tests in order; press a result for each</li>
+    </ul>
+  </header>
+
+  <section id="progress">
+    <div class="sec-head"><span class="eyebrow">Progress</span><h2>Where testing stands</h2></div>
+    <div class="sp-tiles">
+      <div class="sp-tile is-ok"><span class="sp-tile-label">Pass</span><b class="sp-tile-figure" id="c-pass">0</b></div>
+      <div class="sp-tile is-bad"><span class="sp-tile-label">Fail</span><b class="sp-tile-figure" id="c-fail">0</b></div>
+      <div class="sp-tile is-block"><span class="sp-tile-label">Blocked</span><b class="sp-tile-figure" id="c-blk">0</b></div>
+      <div class="sp-tile"><span class="sp-tile-label">Not run</span><b class="sp-tile-figure" id="c-not">14</b></div>
+    </div>
+    <div class="tc-key"><span><i class="tc-k-pass"></i>Pass</span><span><i class="tc-k-fail"></i>Fail</span><span><i class="tc-k-blk"></i>Blocked</span><span><i class="tc-k-not"></i>Not run</span></div>
+  </section>
+
+  <section id="resources">
+    <div class="sec-head"><span class="eyebrow">Resources needed</span><h2>Needed before testing can start</h2></div>
+    <div class="tc-res-grid">
+      <article class="dec res"><span class="res-tag">Needs approval</span><div class="dec-head"><span class="dec-n">R1</span><h3>A test card for payments</h3></div>
+        <ul class="pts"><li>A card that pays in the Larkfield app without charging anyone</li><li>Blocks the 5 tests marked "Needs R1 test card"</li><li>Approved on the Pickup Slot Booking page, not here</li></ul></article>
+      <article class="dec res"><span class="res-tag">Needs approval</span><div class="dec-head"><span class="dec-n">R2</span><h3>The Riverside tablet</h3></div>
+        <ul class="pts"><li>The shop tablet for two quiet hours, with the new pickup list switched on</li><li>Blocks the 5 tests marked "Needs R2 tablet"</li><li>Approved on the Pickup Slot Booking page, not here</li></ul></article>
+    </div>
+  </section>
+
+  <section id="tests">
+    <div class="sec-head"><span class="eyebrow">Tests</span><h2>14 tests in 3 areas</h2></div>
+    <ul class="pts small"><li>"Needs R1 test card" and "Needs R2 tablet": run only after that resource is approved</li><li>Press a result to save it with today's date; press it again to clear it</li></ul>
+    <div class="tc-filter tfilter" role="group" aria-label="Show tests">
+      <button type="button" data-f="all" aria-pressed="true">All</button>
+      <button type="button" data-f="not" aria-pressed="false">Not run</button>
+      <button type="button" data-f="fail" aria-pressed="false">Fail</button>
+      <button type="button" data-f="noneed" aria-pressed="false">No card or tablet needed</button>
+    </div>
+    <p class="dec-msg" id="t-msg" hidden></p>
+    <div class="tc-areas areas">
+<div class="area" data-area="phone"><div class="area-head sp-area-head"><h3>Ordering on the phone</h3><span class="area-bar sp-area-bar" data-bar="phone"></span><span class="area-n sp-area-n" data-count="phone"></span></div>
+<div class="tbl"><table class="tests"><thead><tr><th>#</th><th>Do this</th><th>Expect</th><th>Result</th><th>Tested</th></tr></thead><tbody>
+<tr data-t="t1" data-need=""><td class="n">1</td><td>Open the Larkfield app on the phone, add a sourdough loaf, choose Riverside for pickup</td><td class="exp">Tomorrow's slots show in 15-minute steps</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t2" data-need="card"><td class="n">2</td><td>Pick the 10:15 slot and pay with the test card <span class="sp-need" title="Needs the test card (resource R1)">Needs R1 test card</span></td><td class="exp">The order is confirmed and shows "Pickup 10:15, Riverside"</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t3" data-need="card"><td class="n">3</td><td>Place more orders for the same slot until the shop's slot limit is reached <span class="sp-need" title="Needs the test card (resource R1)">Needs R1 test card</span></td><td class="exp">The slot shows Full and cannot be picked</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t4" data-need="card"><td class="n">4</td><td>Open My orders and change the pickup slot of the order <span class="sp-need" title="Needs the test card (resource R1)">Needs R1 test card</span></td><td class="exp">The new slot is shown and the old slot is free again</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t5" data-need="card"><td class="n">5</td><td>Cancel the order from My orders <span class="sp-need" title="Needs the test card (resource R1)">Needs R1 test card</span></td><td class="exp">The order shows Cancelled and its slot is free again</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+</tbody></table></div></div>
+<div class="area" data-area="tablet"><div class="area-head sp-area-head"><h3>Shop pickup list on the tablet</h3><span class="area-bar sp-area-bar" data-bar="tablet"></span><span class="area-n sp-area-n" data-count="tablet"></span></div>
+<div class="tbl"><table class="tests"><thead><tr><th>#</th><th>Do this</th><th>Expect</th><th>Result</th><th>Tested</th></tr></thead><tbody>
+<tr data-t="t6" data-need="tablet"><td class="n">6</td><td>Open the Pickup list on the Riverside tablet <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span></td><td class="exp">Today's orders are listed by slot, earliest first, with the customer's first name and items</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t7" data-need="tablet card"><td class="n">7</td><td>Place an order on the phone for the next slot <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span> <span class="sp-need" title="Needs the test card (resource R1)">Needs R1 test card</span></td><td class="exp">The new order shows on the tablet without reloading</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t8" data-need="tablet"><td class="n">8</td><td>Pack the order and press Ready <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span></td><td class="exp">The order moves to Ready and the customer's phone shows "Ready for pickup"</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t9" data-need="tablet"><td class="n">9</td><td>Hand the bag over and press Collected <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span></td><td class="exp">The order leaves the list and shows under Collected today</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t10" data-need="tablet wait"><td class="n">10</td><td>Leave an order uncollected after its slot has passed <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span> <span class="sp-need tc-wait">Waits on: what happens to an uncollected order</span></td><td class="exp">Waits for the answer to that question on the Pickup Slot Questions page</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+</tbody></table></div></div>
+<div class="area" data-area="cakes"><div class="area-head sp-area-head"><h3>Cakes and cut-off</h3><span class="area-bar sp-area-bar" data-bar="cakes"></span><span class="area-n sp-area-n" data-count="cakes"></span></div>
+<div class="tbl"><table class="tests"><thead><tr><th>#</th><th>Do this</th><th>Expect</th><th>Result</th><th>Tested</th></tr></thead><tbody>
+<tr data-t="t11" data-need=""><td class="n">11</td><td>Add a birthday cake to the basket</td><td class="exp">The cake is marked Pre-order and shows its earliest pickup day</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t12" data-need=""><td class="n">12</td><td>Order a sandwich for today after the shop's cut-off time</td><td class="exp">No slot is offered for today; the first slot offered is tomorrow</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t13" data-need=""><td class="n">13</td><td>Put a birthday cake and a butter croissant in one basket</td><td class="exp">The app asks for one pickup slot for the whole basket</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+<tr data-t="t14" data-need=""><td class="n">14</td><td>Change the pickup shop in the basket from Riverside to Mill Street</td><td class="exp">The slots reload for Mill Street and the chosen slot is cleared</td><td class="rcell"></td><td class="when"><b class="none">—</b></td></tr>
+</tbody></table></div></div>
+    </div>
+  </section>
+
+  <section id="next">
+    <div class="sec-head"><span class="eyebrow">Next</span><h2>After testing</h2></div>
+    <ol class="next"><li>Every Fail goes to the Baker and the shop manager with its note</li><li>The not-collected test waits for its answer on the Pickup Slot Questions page</li><li>All 14 pass: the pickup slots can go live in the three shops</li></ol>
+  </section>
+
+  <footer>
+    <span>Source: the Pickup Slot Booking spec (rules table, screens), 21 Dec 2026</span>
+    <span>Sample page of the Test checklist type. All data is made up.</span>
+  </footer>
+</main>

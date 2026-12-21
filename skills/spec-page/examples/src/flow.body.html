@@ -1,0 +1,234 @@
+<style>
+/* flow sample: classes prefixed fl- */
+.fl-a-blue { --role: var(--role-blue); --tint: var(--role-blue-tint); }
+.fl-a-amber { --role: var(--role-amber); --tint: var(--role-amber-tint); }
+.fl-a-teal { --role: var(--role-teal); --tint: var(--role-teal-tint); }
+.fl-diagram { padding: 16px; }
+.fl-steps { grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); }
+.fl-steps .sp-step-who { color: var(--role); background: var(--tint); }
+.fl-blk { font-size: 13px; font-weight: 600; color: var(--danger); }
+.sp-step.is-info .fl-blk { color: var(--info); }
+.fl-exs { display: grid; gap: 22px; }
+.fl-ex { display: grid; gap: 10px; scroll-margin-top: 76px; }
+.fl-ex h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fl-no { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font: 700 13px/1 var(--font-mono); color: var(--surface); background: var(--role); flex: none; }
+.fl-ex .note { margin: 0; }
+.fl-ex tr.is-total td { font-weight: 700; background: var(--surface-sunk); }
+.fl-ex tr.is-total td.is-diff { background: var(--warning-tint); }
+.fl-ex tr.is-total td.is-clear { background: var(--success-tint); }
+.fl-ex tr.is-total td.is-left { background: none; }
+.fl-ex .sp-table td.is-left { white-space: nowrap; }
+.fl-ex .sp-table td { min-width: 0; }
+</style>
+<main>
+  <div class="bar">
+    <nav class="toc" aria-label="Sections"><a href="#flow">Flow</a><a href="#colours">Colours</a><a href="#steps">7 steps</a><a href="#examples">Examples</a><a href="#next">Next</a></nav>
+  </div>
+  <header class="head">
+    <div class="chips">
+      <span class="type flow">Flow explanation</span>
+      <span class="tag">Larkfield Bakery</span>
+      <span class="tag">Pickup Slot Booking</span>
+      <span class="tag">21 Dec 2026</span>
+      <span class="tag">Sample · made-up data</span>
+    </div>
+    <h1>Pickup Order Flow</h1>
+    <ul class="pts lede">
+      <li>One online pickup order, from the click to the shelf</li>
+      <li>Three people touch it: the Online customer, the Baker and Shop staff</li>
+      <li>Seven steps; three can stop an order or a line</li>
+    </ul>
+    <dl class="facts">
+      <div><dt>For</dt><dd>Shop staff, Bakers, Shop manager</dd></div>
+      <div><dt>Status</dt><dd><span class="status info">For information</span></dd></div>
+      <div><dt>Pending decisions</dt><dd>None</dd></div>
+      <div><dt>Stage</dt><dd>Explains how it works today · 7 steps, 3 shops</dd></div>
+    </dl>
+  </header>
+
+  <section id="flow">
+    <div class="sec-head"><span class="eyebrow">The flow</span><h2>How one pickup order moves</h2></div>
+    <div class="sp-role-legend">
+      <span class="sp-role sp-r-blue">Online customer</span>
+      <span class="sp-role sp-r-amber">Baker</span>
+      <span class="sp-role sp-r-teal">Shop staff</span>
+    </div>
+    <div class="panel fl-diagram"><div id="fl-diagram"></div></div>
+    <ul class="pts small"><li>Orders are baked to the slot list, so the slot count decides the bake list</li><li>Each shop has its own slot limit per 15 minutes</li></ul>
+  </section>
+
+  <section id="colours">
+    <div class="sec-head"><span class="eyebrow">Colours</span><h2>What an order or a line can show</h2></div>
+    <div class="sp-states">
+      <div class="sp-state is-ok"><span class="sp-state-ic">✓</span><b>Slot open</b><span>The order counts against its 15-minute slot</span><em>Order goes on to the bake list</em></div>
+      <div class="sp-state is-bad"><span class="sp-state-ic">!</span><b>Slot full: order blocked</b><span>The customer picks another slot</span><em>Order blocked</em></div>
+      <div class="sp-state is-info"><span class="sp-state-ic">i</span><b>Missing item: refund line</b><span>The Baker could not bake one line; only that line is refunded</span><em>Rest of the order goes on: not blocked</em></div>
+    </div>
+  </section>
+
+  <section id="steps">
+    <div class="sec-head"><span class="eyebrow">Each step</span><h2>The seven steps</h2></div>
+    <div class="sp"><div class="sp-steps fl-steps">
+      <a class="sp-step fl-a-blue" href="#ex-1"><span class="sp-step-no">1</span><b>Order placed</b><span class="sp-step-what">Items, a shop and a 15-minute slot</span><span class="sp-step-who">Online customer</span><span class="fl-blk">Blocks until a slot is chosen</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step fl-a-blue" href="#ex-2"><span class="sp-step-no">2</span><b>Slot counted</b><span class="sp-step-what">The site counts the order against the shop's limit</span><span class="sp-step-who">Online customer</span><span class="fl-blk">Blocks if the slot is full</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info fl-a-amber" href="#ex-3"><span class="sp-step-no">3</span><b>Bake list at 04:00</b><span class="sp-step-what">What the three shops need, per product</span><span class="sp-step-who">Baker</span><span class="fl-blk">Does not block</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info fl-a-amber" href="#ex-4"><span class="sp-step-no">4</span><b>Baked</b><span class="sp-step-what">The Baker ticks off each line</span><span class="sp-step-who">Baker</span><span class="fl-blk">Missing item: refund line, not blocked</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step fl-a-teal" href="#ex-5"><span class="sp-step-no">5</span><b>Packed and labelled</b><span class="sp-step-what">Each order bagged with a name and slot label</span><span class="sp-step-who">Shop staff</span><span class="fl-blk">Blocks until every label is printed</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info fl-a-teal" href="#ex-6"><span class="sp-step-no">6</span><b>Ready shelf</b><span class="sp-step-what">The bag waits on the shelf for its slot</span><span class="sp-step-who">Shop staff</span><span class="fl-blk">Does not block</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info fl-a-blue" href="#ex-7"><span class="sp-step-no">7</span><b>Picked up</b><span class="sp-step-what">Collected, or left at close for the end-of-day sale</span><span class="sp-step-who">Online customer</span><span class="fl-blk">Not collected: end-of-day sale</span><span class="sp-step-go">See example →</span></a>
+    </div></div>
+  </section>
+
+  <section id="examples">
+    <div class="sec-head"><span class="eyebrow">Worked examples</span><h2>One example per step</h2></div>
+    <div class="fl-exs">
+
+      <article class="fl-ex fl-a-blue" id="ex-1">
+        <h3><span class="fl-no">1</span>Order placed <span class="who-chip r-blue">Online customer</span></h3>
+        <p class="note">Ana orders on the Larkfield app for Mill Street, Tuesday 22 Dec.</p>
+        <div class="sp-tablewrap"><table class="sp-table">
+          <thead><tr><th>Item</th><th class="is-num">Qty</th><th class="is-num">Price</th><th class="is-num">Line total</th></tr></thead>
+          <tbody>
+            <tr class="is-group"><td colspan="4">Pickup: Mill Street · slot 08:15 to 08:30</td></tr>
+            <tr><td class="is-key">Sourdough loaf</td><td class="is-num">2</td><td class="is-num">£4.20</td><td class="is-num">£8.40</td></tr>
+            <tr><td class="is-key">Butter croissant</td><td class="is-num">3</td><td class="is-num">£2.60</td><td class="is-num">£7.80</td></tr>
+            <tr><td class="is-key">Cinnamon bun</td><td class="is-num">1</td><td class="is-num">£3.00</td><td class="is-num">£3.00</td></tr>
+            <tr class="is-total"><td>Order total</td><td class="is-num">6</td><td class="is-num"></td><td class="is-num">£19.20</td></tr>
+          </tbody>
+        </table></div>
+      </article>
+
+      <article class="fl-ex fl-a-blue" id="ex-2">
+        <h3><span class="fl-no">2</span>Slot counted <span class="who-chip r-blue">Online customer</span></h3>
+        <p class="note">Mill Street allows 8 orders per 15-minute slot. Three customers try on the same morning.</p>
+        <div class="sp-tablewrap"><table class="sp-table">
+          <thead><tr><th>Slot</th><th class="is-num">Limit</th><th class="is-num">Counted before</th><th class="is-num">This order</th><th class="is-num">Counted after</th><th>Result</th></tr></thead>
+          <tbody>
+            <tr><td class="is-key">08:00 to 08:15</td><td class="is-num">8</td><td class="is-num">5</td><td class="is-num">+1</td><td class="is-num">6</td><td class="is-left is-zero">Counted ✓</td></tr>
+            <tr><td class="is-key">08:15 to 08:30</td><td class="is-num">8</td><td class="is-num">7</td><td class="is-num">+1</td><td class="is-num">8</td><td class="is-left is-zero">Counted ✓ · slot now full</td></tr>
+            <tr><td class="is-key">08:15 to 08:30</td><td class="is-num">8</td><td class="is-num">8</td><td class="is-num">+1</td><td class="is-num">8</td><td class="is-left">Slot full: order blocked</td></tr>
+          </tbody>
+        </table></div>
+      </article>
+
+      <article class="fl-ex fl-a-amber" id="ex-3">
+        <h3><span class="fl-no">3</span>Bake list at 04:00 <span class="who-chip r-amber">Baker</span></h3>
+        <p class="note">Tuesday 22 Dec, all counted orders, per shop.</p>
+        <div class="sp-tablewrap"><table class="sp-table">
+          <thead><tr><th>Product</th><th class="is-num">Mill Street</th><th class="is-num">Riverside</th><th class="is-num">Station Road</th><th class="is-num">Bake list</th></tr></thead>
+          <tbody>
+            <tr><td class="is-key">Sourdough loaf</td><td class="is-num">10</td><td class="is-num">8</td><td class="is-num">4</td><td class="is-num">22</td></tr>
+            <tr><td class="is-key">Seeded rye</td><td class="is-num">2</td><td class="is-num">3</td><td class="is-num">1</td><td class="is-num">6</td></tr>
+            <tr><td class="is-key">Butter croissant</td><td class="is-num">6</td><td class="is-num">5</td><td class="is-num">3</td><td class="is-num">14</td></tr>
+            <tr><td class="is-key">Almond croissant</td><td class="is-num">4</td><td class="is-num">3</td><td class="is-num">1</td><td class="is-num">8</td></tr>
+            <tr><td class="is-key">Cinnamon bun</td><td class="is-num">4</td><td class="is-num">2</td><td class="is-num">4</td><td class="is-num">10</td></tr>
+            <tr><td class="is-key">Sandwiches</td><td class="is-num">2</td><td class="is-num">1</td><td class="is-num">1</td><td class="is-num">4</td></tr>
+            <tr class="is-total"><td>All products</td><td class="is-num">28</td><td class="is-num">22</td><td class="is-num">14</td><td class="is-num">64</td></tr>
+          </tbody>
+        </table></div>
+      </article>
+
+      <article class="fl-ex fl-a-amber" id="ex-4">
+        <h3><span class="fl-no">4</span>Baked <span class="who-chip r-amber">Baker</span></h3>
+        <p class="note">The Baker compares what came out of the oven with the list.</p>
+        <div class="sp-tkey"><span><i class="is-diff"></i>The difference (baked − list)</span><span><i class="is-clear"></i>What clears it</span><span>Left: <b>0 ✓</b> or a number, or blue when it does not block</span></div>
+        <div class="sp-tablewrap"><table class="sp-table">
+          <thead><tr><th>Product</th><th class="is-num">On the list</th><th class="is-num">Baked</th><th class="is-num is-diff">Difference</th><th class="is-clear">What clears it</th><th>Left</th></tr></thead>
+          <tbody>
+            <tr><td class="is-key">Sourdough loaf</td><td class="is-num">22</td><td class="is-num">22</td><td class="is-num is-diff">0</td><td class="is-clear">—</td><td class="is-left is-zero">0 ✓</td></tr>
+            <tr><td class="is-key">Seeded rye</td><td class="is-num">6</td><td class="is-num">6</td><td class="is-num is-diff">0</td><td class="is-clear">—</td><td class="is-left is-zero">0 ✓</td></tr>
+            <tr><td class="is-key">Butter croissant</td><td class="is-num">14</td><td class="is-num">17</td><td class="is-num is-diff">+3</td><td class="is-clear">3 spare go on the shelf for walk-ins</td><td class="is-left is-info">3 spare · not blocked</td></tr>
+            <tr><td class="is-key">Almond croissant</td><td class="is-num">8</td><td class="is-num">7</td><td class="is-num is-diff">−1</td><td class="is-clear">1 line refunded (missing item)</td><td class="is-left is-zero">0 ✓ after refund</td></tr>
+            <tr><td class="is-key">Cinnamon bun</td><td class="is-num">10</td><td class="is-num">10</td><td class="is-num is-diff">0</td><td class="is-clear">—</td><td class="is-left is-zero">0 ✓</td></tr>
+            <tr><td class="is-key">Sandwiches</td><td class="is-num">4</td><td class="is-num">4</td><td class="is-num is-diff">0</td><td class="is-clear">—</td><td class="is-left is-zero">0 ✓</td></tr>
+            <tr class="is-total"><td>All products</td><td class="is-num">64</td><td class="is-num">66</td><td class="is-num is-diff">+2</td><td class="is-clear">+3 spare, −1 refunded</td><td class="is-left is-info">3 spare · not blocked</td></tr>
+          </tbody>
+        </table></div>
+      </article>
+
+      <article class="fl-ex fl-a-teal" id="ex-5">
+        <h3><span class="fl-no">5</span>Packed and labelled <span class="who-chip r-teal">Shop staff</span></h3>
+        <p class="note">Mill Street, 08:15 to 08:45 slots. An order moves to the shelf only when its labels match its lines.</p>
+        <div class="sp-tkey"><span><i class="is-diff"></i>The difference (lines − labels)</span><span><i class="is-clear"></i>What clears it</span><span>Left: <b>0 ✓</b> or a number</span></div>
+        <div class="sp-tablewrap"><table class="sp-table">
+          <thead><tr><th>Order</th><th>Slot</th><th class="is-num">Lines packed</th><th class="is-num">Labels printed</th><th class="is-num is-diff">Difference</th><th class="is-clear">What clears it</th><th>Left</th></tr></thead>
+          <tbody>
+            <tr><td class="is-key">Ana</td><td>08:15</td><td class="is-num">3</td><td class="is-num">3</td><td class="is-num is-diff">0</td><td class="is-clear">—</td><td class="is-left is-zero">0 ✓</td></tr>
+            <tr><td class="is-key">Joel</td><td>08:15</td><td class="is-num">4</td><td class="is-num">3</td><td class="is-num is-diff">1</td><td class="is-clear">Shop staff prints the missing label</td><td class="is-left">1 · blocked until printed</td></tr>
+            <tr><td class="is-key">Priya</td><td>08:30</td><td class="is-num">2</td><td class="is-num">2</td><td class="is-num is-diff">0</td><td class="is-clear">—</td><td class="is-left is-zero">0 ✓</td></tr>
+            <tr><td class="is-key">Tom</td><td>08:45</td><td class="is-num">5</td><td class="is-num">5</td><td class="is-num is-diff">0</td><td class="is-clear">—</td><td class="is-left is-zero">0 ✓</td></tr>
+          </tbody>
+        </table></div>
+      </article>
+
+      <article class="fl-ex fl-a-teal" id="ex-6">
+        <h3><span class="fl-no">6</span>Ready shelf <span class="who-chip r-teal">Shop staff</span></h3>
+        <p class="note">Mill Street shelf at 08:40.</p>
+        <div class="sp-tablewrap"><table class="sp-table">
+          <thead><tr><th>Order</th><th>Slot</th><th>Shelf spot</th><th>Ready since</th><th>Left on shelf</th></tr></thead>
+          <tbody>
+            <tr><td class="is-key">Ana</td><td>08:15</td><td>B2</td><td>07:40</td><td class="is-left is-info">Waiting · not blocked</td></tr>
+            <tr><td class="is-key">Joel</td><td>08:15</td><td>B3</td><td>07:55</td><td class="is-left is-info">Waiting · not blocked</td></tr>
+            <tr><td class="is-key">Priya</td><td>08:30</td><td>C1</td><td>07:50</td><td class="is-left is-zero">0 ✓ collected 08:34</td></tr>
+            <tr><td class="is-key">Tom</td><td>08:45</td><td>C2</td><td>08:20</td><td class="is-left is-info">Waiting · not blocked</td></tr>
+          </tbody>
+        </table></div>
+      </article>
+
+      <article class="fl-ex fl-a-blue" id="ex-7">
+        <h3><span class="fl-no">7</span>Picked up, or not collected by close <span class="who-chip r-blue">Online customer</span></h3>
+        <p class="note">Day count, Tuesday 22 Dec, items. What was not collected, and the spare, is sold at the end-of-day sale.</p>
+        <div class="sp-tkey"><span><i class="is-diff"></i>The difference (baked − picked up)</span><span><i class="is-clear"></i>What clears it</span><span>Left: <b>0 ✓</b> or a number</span></div>
+        <div class="sp-tablewrap"><table class="sp-table">
+          <thead><tr><th>Shop</th><th class="is-num">Ordered</th><th class="is-num">Baked</th><th class="is-num">Picked up</th><th class="is-num is-diff">Difference</th><th class="is-clear">What clears it</th><th>Left</th></tr></thead>
+          <tbody>
+            <tr><td class="is-key">Mill Street</td><td class="is-num">28</td><td class="is-num">30</td><td class="is-num">27</td><td class="is-num is-diff">3</td><td class="is-clear">3 sold at the end-of-day sale</td><td class="is-left is-zero">0 ✓</td></tr>
+            <tr><td class="is-key">Riverside</td><td class="is-num">22</td><td class="is-num">21</td><td class="is-num">20</td><td class="is-num is-diff">1</td><td class="is-clear">1 sold at the end-of-day sale</td><td class="is-left is-zero">0 ✓</td></tr>
+            <tr><td class="is-key">Station Road</td><td class="is-num">14</td><td class="is-num">15</td><td class="is-num">14</td><td class="is-num is-diff">1</td><td class="is-clear">1 sold at the end-of-day sale</td><td class="is-left is-zero">0 ✓</td></tr>
+            <tr class="is-total"><td>All shops</td><td class="is-num">64</td><td class="is-num">66</td><td class="is-num">61</td><td class="is-num is-diff">5</td><td class="is-clear">5 sold at the end-of-day sale</td><td class="is-left is-zero">0 ✓</td></tr>
+          </tbody>
+        </table></div>
+      </article>
+
+    </div>
+  </section>
+
+  <section id="next">
+    <div class="sec-head"><span class="eyebrow">Next</span><h2>How to use this page</h2></div>
+    <ol class="next">
+      <li>Shop staff and Bakers read the seven steps once.</li>
+      <li>A new starter follows one order through the examples.</li>
+      <li>The Shop manager checks the day count against the end-of-day sale each close.</li>
+    </ol>
+  </section>
+
+  <footer>
+    <span>Source: Larkfield Bakery slot list, bake sheet and day count for 22 Dec 2026. All names and numbers are made up.</span>
+    <span>Sample of the Flow explanation type.</span>
+  </footer>
+</main>
+<script>
+document.addEventListener('click', e => { const a = e.target.closest('a[href^="#"]'); if (!a || a.closest('.toc')) return; const el = document.getElementById(a.getAttribute('href').slice(1)); if (!el) return; e.preventDefault(); el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); try { history.replaceState(null, '', '#' + el.id); } catch (x) {} });
+/* the flow diagram is drawn when the components script has loaded (it follows this body) */
+window.addEventListener('DOMContentLoaded', () => {
+  SpecUI.flow(document.getElementById('fl-diagram'), {
+    label: 'Order placed, slot counted (a full slot blocks the order), bake list at 04:00, baked, packed and labelled, ready shelf, then picked up or not collected and sold at the end-of-day sale',
+    nodes: [
+      { id: 'o', col: 0, row: 0, no: '1', role: 'blue', title: 'Order placed', sub: 'Online customer' },
+      { id: 's', col: 1, row: 0, no: '2', role: 'blue', title: 'Slot counted', sub: 'Full slot: order blocked' },
+      { id: 'b', col: 2, row: 0, no: '3', role: 'amber', title: 'Bake list at 04:00', sub: 'Baker' },
+      { id: 'k', col: 3, row: 0, no: '4', role: 'amber', title: 'Baked', sub: 'Missing item: refund line' },
+      { id: 'p', col: 0, row: 1, no: '5', role: 'teal', title: 'Packed and labelled', sub: 'Shop staff' },
+      { id: 'r', col: 1, row: 1, no: '6', role: 'teal', title: 'Ready shelf', sub: 'Shop staff' },
+      { id: 'c', col: 2, row: 1, kind: 'decision', title: 'Collected?' },
+      { id: 'u', col: 3, row: 1, no: '7', role: 'blue', title: 'Picked up', sub: 'Online customer' },
+      { id: 'e', col: 2, row: 2, kind: 'end', role: 'teal', title: 'End-of-day sale', sub: 'Shop staff · left 0' }
+    ],
+    edges: [
+      { from: 'o', to: 's' }, { from: 's', to: 'b' }, { from: 'b', to: 'k' },
+      { from: 'k', to: 'p' }, { from: 'p', to: 'r' }, { from: 'r', to: 'c' },
+      { from: 'c', to: 'u', label: 'yes' }, { from: 'c', to: 'e', label: 'no, at close' }
+    ]
+  });
+});
+</script>
