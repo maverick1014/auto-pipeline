@@ -10,7 +10,7 @@ if HERE not in sys.path:
 
 from test_agent_decide import DO, HEAD, NONE, QA, QB, QC, HookCase  # noqa: E402
 
-ACT = {"zh": ["**A1.** 在终端输入这一行：", "   ! agent-ceo.sh register"], "en": ["**A1.** In the terminal, type this line:", "   ! agent-ceo.sh register"]}
+ACT = {"zh": ["**TD1.** 在终端输入这一行：", "   ! agent-ceo.sh register"], "en": ["**TD1.** In the terminal, type this line:", "   ! agent-ceo.sh register"]}
 
 
 class TestYouDo(HookCase):
@@ -92,9 +92,9 @@ class TestYouDo(HookCase):
     def test_youdo_prints_the_heading_and_none(self):
         self.assertEqual(self.af("youdo").stdout.splitlines(), [DO[self.lang], NONE[self.lang]])
 
-    def test_youdo_prints_given_items_with_the_a_prefix(self):
+    def test_youdo_prints_given_items_with_the_td_prefix(self):
         out = self.af("youdo", "Terminal: ! agent-ceo.sh register", "Click Yes").stdout.splitlines()
-        self.assertEqual(out, [DO[self.lang], "**A1.** Terminal: ! agent-ceo.sh register", "**A2.** Click Yes"])
+        self.assertEqual(out, [DO[self.lang], "**TD1.** Terminal: ! agent-ceo.sh register", "**TD2.** Click Yes"])
 
     def test_youdo_and_decide_share_no_number(self):
         for q in (QA, QB, QC):
@@ -103,12 +103,12 @@ class TestYouDo(HookCase):
         dec = self.af("decide").stdout.splitlines()[1:]
         do_nums = {l.split(".")[0].strip("*") for l in do}
         dec_nums = {l.split(".")[0].strip("*") for l in dec if l[:1].isdigit() or l.startswith("**")}
-        self.assertEqual(do_nums, {"A1", "A2"})
+        self.assertEqual(do_nums, {"TD1", "TD2"})
         self.assertTrue({"1", "2", "3"} <= dec_nums, dec_nums)
         self.assertFalse(do_nums & dec_nums)
 
     def test_a_hand_written_a_numbered_section_passes(self):
-        text = self.body(DO[self.lang], "**A1.** Click Yes in the window.", "**A2.** Paste the token.", "", HEAD[self.lang], NONE[self.lang])
+        text = self.body(DO[self.lang], "**TD1.** Click Yes in the window.", "**TD2.** Paste the token.", "", HEAD[self.lang], NONE[self.lang])
         self.assertEqual(self.stop(text), "")
         text = self.body(DO[self.lang], "A1. Click Yes in the window.", "- A2. Paste the token.", "", HEAD[self.lang], NONE[self.lang])
         self.assertEqual(self.stop(text), "")

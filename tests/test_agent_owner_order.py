@@ -2361,13 +2361,13 @@ class TestOwnerYesFriction(OwnerOrderCase):
 # ================================================================== youdo-prefix (owner 2026-12-17)
 
 class TestActionAnswerIsNoDecideAnswer(OwnerOrderCase):
-    """The you-need-to-do items are A1, A2 ...; the decide items 1, 2 ... "A1 done" answers the action, never decide item 1,
+    """The you-need-to-do items are TD1, TD2 ...; the decide items 1, 2 ... "TD1 done" (old "A1 done" too) answers the action, never decide item 1,
     and never counts as a yes to question 1. "1. ok" still answers decide item 1."""
 
     Q1 = "1. Rename the report column? A. yes B. no"
-    MSG = ("## You need to do\n**A1.** Click Yes in the window.\n**A2.** Paste the token.\n\n"
+    MSG = ("## You need to do\n**TD1.** Click Yes in the window.\n**TD2.** Paste the token.\n\n"
            "## To decide\n" + Q1 + "\n2. Publish the export fix? A. yes B. wait")
-    MSG_ZH = ("## 需要你做\n**A1.** 点击窗口里的 Yes。\n**A2.** 粘贴令牌。\n\n"
+    MSG_ZH = ("## 需要你做\n**TD1.** 点击窗口里的 Yes。\n**TD2.** 粘贴令牌。\n\n"
               "## 要你决定\n1. 重命名报表列？ A. 同意 B. 不做\n2. 发布导出修复？ A. 同意 B. 等")
 
     def run_it(self, msg, prompt, *extra):
@@ -2376,7 +2376,7 @@ class TestActionAnswerIsNoDecideAnswer(OwnerOrderCase):
 
     def test_a1_done_is_no_answer_to_item_one(self):
         for msg, q in ((self.MSG, self.Q1), (self.MSG_ZH, "1. 重命名报表列？ A. 同意 B. 不做")):
-            for prompt in ("A1 done", "A1 ok", "a1 done", "A1. done"):
+            for prompt in ("TD1 done", "TD1 ok", "td 1 done", "td1 done", "TD1. done", "A1 done", "A1 ok", "a1 done", "A1. done"):
                 r = self.run_it(msg, prompt, "--question", q)
                 self.assertReason(r, "you-need-to-do")
                 r = self.run_it(msg, prompt)
@@ -2388,6 +2388,16 @@ class TestActionAnswerIsNoDecideAnswer(OwnerOrderCase):
             r = self.verify("1. ok", "--with-id", "1")
             self.assertEqual(r.returncode, 0, r.stdout)
             self.assertIn("item: 1", self.out_lines(r))
+
+    def test_td1_ok_is_never_a_yes_to_question_one(self):
+        q = "1. Rename the report column? A. yes B. no"
+        for msg in (self.MSG, self.MSG_ZH):
+            for prompt in ("TD1 ok, 1. ok", "TD1 ok"):
+                self.write([assistant(msg, ago(6)), owner(prompt, ago(5))])
+                r = self.verify(prompt, "--with-id", "1", "--question", q)
+                self.assertEqual(r.returncode, 1, prompt)
+            self.write([assistant(msg, ago(6)), owner("1. ok", ago(5))])
+            self.assertEqual(self.verify("1. ok", "--with-id", "1").returncode, 0)
 
     def test_the_action_items_are_no_decide_items(self):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))
@@ -2402,12 +2412,13 @@ class TestActionAnswerForms(OwnerOrderCase):
     def test_forms(self):
         import agent_owner_order as oo
         q = "1. Rename the report column? A. yes B. no"
-        for t in ("A 1 done", "\uff21\uff11", "a1 done", "A1 done, I clicked Yes in the window as asked",
+        for t in ("TD1 done", "td 1 done", "TD 1 ok", "\uff34\uff24\uff11", "TD12 done and then I pasted the token", "A 1 done", "\uff21\uff11", "a1 done", "A1 done, I clicked Yes in the window as asked",
                   "A12 done and then I pasted the token into the field"):
             self.assertTrue(oo.action_answer(t, q), t)
-        for t in ("a 1 ok", "a 2 week delay is fine, go ahead", "A100 ok", "A100 ok and the rest is fine to publish now", "A1x ok", "1. ok"):
+        for t in ("TD100 ok", "TD1x ok", "TDX ok", "a 1 ok", "a 2 week delay is fine, go ahead", "A100 ok", "A100 ok and the rest is fine to publish now", "A1x ok", "1. ok"):
             self.assertFalse(oo.action_answer(t, q), t)
         self.assertFalse(oo.action_answer("A1 done", None))
+        self.assertFalse(oo.action_answer("TD1 done", None))
 
 
 class TestCeoRepoItems(OwnerOrderCase):
