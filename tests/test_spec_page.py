@@ -52,7 +52,7 @@ BRAND_MARK = "/* brand_color */"
 FRAME_TYPES = ("new-feature", "improvement", "flow", "owner-questions", "test-checklist", "reference-list")
 TYPE_PARTS = {"new-feature": ("tabs", "views", "decisions"), "improvement": ("tabs", "views", "decisions"),
               "flow": ("tabs",), "owner-questions": ("tabs", "decisions"), "test-checklist": ("tabs", "tests"),
-              "reference-list": ("tabs",)}
+              "reference-list": ("tabs", "find")}
 
 # the source company's words (requirements/spec-page.md Examples, plus the brief's keep-out list):
 # regex patterns, one per line, stored encoded so this public file does not spell them out
@@ -140,12 +140,12 @@ class TestKeepOut(unittest.TestCase):
         self.assertEqual(re.findall(r"\b[A-Za-z0-9]{22}\b", text), [], "artifact id in the requirement doc")
 
     def test_a_wide_table_keeps_its_hidden_labels_inside_its_scroll_box(self):
-        # .sr (visually hidden) is position:absolute; the .tbl scroll box must be its containing
+        # .sp-sr (visually hidden) is position:absolute; the .sp-tablewrap scroll box must be its containing
         # block, else the labels escape it and the page scrolls sideways at 375 px
-        css = re.sub(r"/\*.*?\*/", "", read(os.path.join(PARTS, "frame.css")), flags=re.S)
+        css = "\n".join(re.sub(r"/\*.*?\*/", "", read(os.path.join(PARTS, n)), flags=re.S) for n in ("frame.css", "components.css"))
         rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
-        tbl = [body for sel, body in rules if ".tbl" in [x.strip() for x in sel.split(",")]]
-        self.assertTrue(any(re.search(r"position\s*:\s*relative", b) for b in tbl), "a .tbl rule sets position: relative")
+        tbl = [body for sel, body in rules if ".sp-tablewrap" in [x.strip() for x in sel.split(",")]]
+        self.assertTrue(any(re.search(r"position\s*:\s*relative", b) for b in tbl), "a .sp-tablewrap rule sets position: relative")
 
     def test_frame_css_has_no_screen_styles_of_the_source_company(self):
         for name in os.listdir(PARTS):
@@ -338,14 +338,14 @@ class TestSamples(unittest.TestCase):
 
     def test_decision_pages_carry_decision_cards(self):
         for name in ("new-feature", "improvement", "owner-questions"):
-            self.assertRegex(read(os.path.join(EXAMPLES, name + ".html")), r'class="dec[ "][^>]*data-id=|data-id="[^"]+"[^>]*class="dec[ "]', name)
+            self.assertRegex(read(os.path.join(EXAMPLES, name + ".html")), r'class="sp-dec[ "][^>]*data-id=|data-id="[^"]+"[^>]*class="sp-dec[ "]', name)
 
     def test_test_checklist_has_no_facts_row_and_no_decisions(self):
         page = read(os.path.join(EXAMPLES, "src", "test-checklist.body.html"))
         self.assertNotIn('id="decisions"', page)
-        self.assertIsNone(re.search(r'class="[^"]*\bfacts\b', page), "the test checklist has no facts row")
+        self.assertIsNone(re.search(r'class="[^"]*\bsp-facts\b', page), "the test checklist has no facts row")
         for name in ("new-feature", "improvement", "flow", "owner-questions", "reference-list"):
-            self.assertRegex(read(os.path.join(EXAMPLES, "src", name + ".body.html")), r'class="[^"]*\bfacts\b', name)
+            self.assertRegex(read(os.path.join(EXAMPLES, "src", name + ".body.html")), r'class="[^"]*\bsp-facts\b', name)
 
     def test_analysis_report_is_a_data_layout_with_csv_sources(self):
         folder = os.path.join(EXAMPLES, "analysis")
@@ -416,9 +416,9 @@ class TestSkillText(unittest.TestCase):
 
 
 class TestDecisionsScript(BuildCase):
-    BODY = ('<main><section id="decisions"><p><span id="dec-prog"></span><span id="dec-bar"></span></p>'
-            '<p id="dec-msg"></p>'
-            '<div class="dec" data-id="d1"><span class="dec-n">1</span><span class="pill dec-status"></span></div>'
+    BODY = ('<main><section id="decisions"><p><span id="sp-dec-prog"></span><span class="sp-dec-bar"><i id="sp-dec-bar"></i></span></p>'
+            '<p id="sp-dec-msg"></p>'
+            '<div class="sp-dec" data-id="d1"><span class="sp-dec-n">1</span><span class="sp-pill sp-dec-status"></span></div>'
             '</section></main>\n')
 
     def run_page(self, profiles):
@@ -456,6 +456,12 @@ class TestTabsScript(unittest.TestCase):
                              capture_output=True, text=True, timeout=60)
         self.assertEqual(res.returncode, 0, res.stderr)
         return json.loads(res.stdout)["lit"]
+
+    def test_the_bar_height_is_a_css_variable(self):
+        res = subprocess.run(["node", TABS_HARNESS, os.path.join(PARTS, "tabs.js"), "bottom"],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout)["barH"], "48px")
 
     def test_scrolled_to_the_end_lights_the_last_tab(self):
         self.assertEqual(self.run_case("bottom"), [1, 5])

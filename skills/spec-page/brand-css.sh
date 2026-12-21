@@ -19,8 +19,10 @@ brand="$(printf '%s' "$val" | tr 'A-F' 'a-f')"
 h="${brand#\#}"
 if [ "${#h}" -eq 3 ]; then h="${h:0:1}${h:0:1}${h:1:1}${h:1:1}${h:2:1}${h:2:1}"; fi
 r=$((16#${h:0:2})); g=$((16#${h:2:2})); b=$((16#${h:4:2}))
+br=$(( (r*299 + g*587 + b*114) / 1000 ))
+if [ "$br" -ge 60 ]; then share=55; else share=35; fi
 if [ $(( (r*299 + g*587 + b*114) / 1000 )) -ge 150 ]; then on_ink="#14202c"; else on_ink="#ffffff"; fi
 printf '/* brand_color */\n:root:not(#sp-brand), :root:not(#sp-brand)[data-theme] { --brand: %s; --brand-ink: color-mix(in srgb, %s 80%%, #000); --brand-tint: color-mix(in srgb, %s 8%%, #fff); --on-brand-ink: %s; }\n' "$brand" "$brand" "$brand" "$on_ink"
-dark="--brand-ink: color-mix(in srgb, $brand 55%, #fff); --brand-tint: color-mix(in srgb, $brand 18%, #0f141b); --on-brand-ink: $on_ink;"
+dark="--brand-ink: color-mix(in srgb, $brand ${share}%, #fff); --brand-tint: color-mix(in srgb, $brand 18%, #0f141b); --on-brand-ink: $on_ink;"
 printf ':root:not(#sp-brand)[data-theme="dark"] { %s }\n' "$dark"
 printf '@media (prefers-color-scheme: dark) { :root:not(#sp-brand):not([data-theme="light"]) { %s } }\n' "$dark"

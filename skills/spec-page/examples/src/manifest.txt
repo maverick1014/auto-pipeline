@@ -1,7 +1,7 @@
-# name | Title | parts (the six frame types; each sample is built from src/<name>.html)
+# name | Title | parts (the six frame types; each sample is built from src/<name>.body.html)
 new-feature | Pickup Slot Booking | tabs views decisions components
-improvement | Allergen Labels Update | tabs views decisions components
+improvement | Allergen Labels Update | tabs views decisions
 flow | Pickup Order Flow | tabs components
-owner-questions | Pickup Slot Questions | tabs decisions components
-test-checklist | Pickup Slot Tests | tabs tests components
-reference-list | Product Code List | tabs components
+owner-questions | Pickup Slot Questions | tabs decisions
+test-checklist | Pickup Slot Tests | tabs tests
+reference-list | Product Code List | tabs find

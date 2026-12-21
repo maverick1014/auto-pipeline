@@ -48,6 +48,10 @@
   --role-green-tint: #e3f3ea;
   --role-rose: #b0397b;
   --role-rose-tint: #f9e6f0;
+  --role-olive: #5c6b0a;
+  --role-olive-tint: #eff2d6;
+  --role-slate: #475569;
+  --role-slate-tint: #e8ecf1;
   --chart-1: #2a78d6;
   --chart-2: #eb6834;
   --chart-3: #1baf7a;
@@ -96,6 +100,10 @@
   --role-green-tint: #12301f;
   --role-rose: #e58bba;
   --role-rose-tint: #381a2b;
+  --role-olive: #c3d26a;
+  --role-olive-tint: #26290f;
+  --role-slate: #aab6c6;
+  --role-slate-tint: #1e2530;
   --chart-1: #3987e5;
   --chart-2: #d95926;
   --chart-3: #199e70;
@@ -121,14 +129,14 @@
   --font-sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
-.display { font-family: var(--font-sans); font-size: 36px; line-height: 42px; font-weight: 700; letter-spacing: -0.01em; }
-.heading { font-family: var(--font-sans); font-size: 22px; line-height: 28px; font-weight: 600; }
-.subheading { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 600; }
-.body { font-family: var(--font-sans); font-size: 15px; line-height: 24px; font-weight: 400; }
-.small { font-family: var(--font-sans); font-size: 13px; line-height: 20px; font-weight: 400; }
-.label { font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; }
-.figure { font-family: var(--font-mono); font-size: 32px; line-height: 36px; font-weight: 500; }
-.code { font-family: var(--font-mono); font-size: 13px; line-height: 20px; font-weight: 400; }
+.sp-text-display { font-family: var(--font-sans); font-size: 36px; line-height: 42px; font-weight: 700; letter-spacing: -0.01em; }
+.sp-text-heading { font-family: var(--font-sans); font-size: 22px; line-height: 28px; font-weight: 600; }
+.sp-text-subheading { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 600; }
+.sp-text-body { font-family: var(--font-sans); font-size: 15px; line-height: 24px; font-weight: 400; }
+.sp-text-small { font-family: var(--font-sans); font-size: 13px; line-height: 20px; font-weight: 400; }
+.sp-text-label { font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; }
+.sp-text-figure { font-family: var(--font-mono); font-size: 32px; line-height: 36px; font-weight: 500; }
+.sp-text-code { font-family: var(--font-mono); font-size: 13px; line-height: 20px; font-weight: 400; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
@@ -169,6 +177,10 @@
     --role-green-tint: #12301f;
     --role-rose: #e58bba;
     --role-rose-tint: #381a2b;
+    --role-olive: #c3d26a;
+    --role-olive-tint: #26290f;
+    --role-slate: #aab6c6;
+    --role-slate-tint: #1e2530;
     --chart-1: #3987e5;
     --chart-2: #d95926;
     --chart-3: #199e70;
@@ -180,9 +192,10 @@
   }
 }
 
-/* spec-page frame: one column, 1240px, the same width on every tab. Header (type chip, title, one line, facts), the ask, in short, section chips, then the type's sections in a fixed order, decisions, next steps, sources. Colours, fonts and sizes come from tokens.css. */
+/* spec-page frame: one column, 1240px, the same width on every tab. Header (type chip, title, one line, facts), the ask, in short, section chips, then the type's sections in a fixed order, decisions, next steps, sources. Colours, fonts and sizes come from tokens.css. One class system: every class starts with sp-; modifiers are is-*. Bare element rules only for the page base (*, html, body, main, section, h1-h3, p, a, code, pre, img, svg, video, iframe). */
 * { box-sizing: border-box; }
-body { background: var(--canvas); color: var(--ink); font: 15px/1.6 var(--font-sans);
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--canvas); color: var(--ink); font: 15px/1.6 var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 56px; }
 main { max-width: 1240px; margin: 0 auto; display: grid; gap: 40px; }
 h1, h2, h3 { font-family: var(--font-sans); text-wrap: balance; margin: 0; }
@@ -190,328 +203,259 @@ h1 { font-size: clamp(28px, 5vw, 38px); line-height: 1.15; font-weight: 700; }
 h2 { font-size: 22px; line-height: 1.25; font-weight: 700; }
 h3 { font-size: 16px; line-height: 1.3; font-weight: 700; }
 p { margin: 0; }
-a { color: var(--brand); }
-code, .mono { font-family: var(--font-mono); font-size: 0.88em; }
-.muted { color: var(--ink-muted); }
-:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
-
-/* header */
-.head { display: grid; gap: 14px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.type { display: inline-flex; align-items: center; gap: 7px; font: 600 12px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; padding: 7px 10px; border-radius: 6px; }
-.type::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.type.new { color: var(--role-blue); background: var(--role-blue-tint); }
-.type.imp { color: var(--role-teal); background: var(--role-teal-tint); }
-.type.ana { color: var(--role-purple); background: var(--role-purple-tint); }
-.type.flow { color: var(--role-amber); background: var(--role-amber-tint); }
-.tag { font: 500 12px/1 var(--font-sans); color: var(--ink-muted); padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
-.lede { font-size: 17px; color: var(--ink); }
-.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 6px 0 0; }
-.facts div { background: var(--surface); padding: 10px 14px; min-width: 0; }
-.facts dt { font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
-.facts dd { margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
-.status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.status.wait { color: var(--warning); } .status.ok { color: var(--success); } .status.info { color: var(--info); }
-/* fixed page statuses: draft, wait, changes, approved, building, released, info, parked */
-.status.draft, .status.parked { color: var(--ink-muted); } .status.changes { color: var(--danger); } .status.approved { color: var(--success); }
-.status.building { color: var(--info); } .status.released { color: var(--success); font-weight: 700; }
-
-/* the ask */
-.ask { display: grid; gap: 14px; background: var(--brand-tint); border-radius: 12px; padding: 20px 22px; }
-.ask .label { font: 600 12px/1 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--brand); }
-.ask .do { font: 600 18px/1.4 var(--font-sans); }
-.ask blockquote { margin: 0; padding: 12px 14px; border-left: 3px solid var(--brand); background: var(--surface); border-radius: 0 8px 8px 0; font-size: 14px; }
-.ask blockquote cite { display: block; margin-top: 6px; font-style: normal; color: var(--ink-muted); font-size: 13px; }
-
-/* in short */
-.short { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
-.short div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
-.short b { font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
-
-/* sticky bar: page name + section tabs; click scrolls to the section */
-body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--canvas); }
-.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--canvas); box-shadow: 0 0 0 100vmax var(--canvas); clip-path: inset(0 -100vmax); border-bottom: 1px solid var(--line); padding-block: 10px; display: flex; align-items: center; gap: 14px; margin-block: -20px; }
-.bar .name { font: 700 15px/1.2 var(--font-sans); white-space: nowrap; flex: none; }
-.toc { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
-.toc::-webkit-scrollbar { display: none; }
-.toc a { font: 500 13px/1 var(--font-sans); text-decoration: none; color: var(--ink); padding: 8px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); white-space: nowrap; }
-.toc a:hover { border-color: var(--brand); color: var(--brand); }
-.toc a.on { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
-@media (max-width: 560px) { .bar .name { display: none; } }
-
-/* sections */
-section { display: grid; gap: 16px; scroll-margin-top: 76px; }
-.sec-head { display: grid; gap: 4px; }
-.eyebrow { font: 600 12px/1.4 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--brand); }
-.note { font-size: 13px; color: var(--ink-muted); }
-.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
-
-/* tables */
-.tbl { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th { text-align: left; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); background: var(--surface-sunk); padding: 10px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
-tr:last-child td { border-bottom: 0; }
-td.n { font: 700 14px/1.5 var(--font-sans); color: var(--brand); width: 36px; }
-td.topic { font-weight: 600; white-space: nowrap; }
-td .why { display: block; margin-top: 4px; font-size: 13px; color: var(--ink-muted); }
-.pill { display: inline-block; font: 600 11px/1 var(--font-sans); padding: 5px 8px; border-radius: 999px; white-space: nowrap; }
-.pill.wait { color: var(--warning); background: var(--warning-tint); }
-.pill.ok { color: var(--success); background: var(--success-tint); }
-.pill.bad { color: var(--danger); background: var(--danger-tint); }
-.pill.info { color: var(--info); background: var(--info-tint); }
-/* fixed decision statuses: proposed (wait), approved (ok), changed (info), hold */
-.pill.hold { color: var(--ink-muted); background: var(--surface-sunk); border: 1px solid var(--line); }
-
-/* flow strip */
-.fstrip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; counter-reset: f; }
-.fstrip div { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 14px; display: grid; gap: 2px; align-content: start; }
-.fstrip div::before { counter-increment: f; content: counter(f); font: 700 12px/22px var(--font-sans); width: 22px; height: 22px; border-radius: 50%; text-align: center; background: var(--brand-tint); color: var(--brand); margin-bottom: 6px; }
-.fstrip .who { font: 600 11px/1.4 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-muted); }
-.fstrip b { font-weight: 600; }
-.fstrip span:last-child { font-size: 13px; color: var(--ink-muted); }
-
-/* two lists side by side */
-.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-.pair ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
-.pair h3 { display: flex; gap: 8px; align-items: center; }
-
-/* next steps */
-ol.next { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 8px; }
-ol.next li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: baseline; }
-ol.next li::before { content: counter(s); font: 700 13px/26px var(--font-sans); width: 26px; height: 26px; text-align: center; border-radius: 50%; background: var(--surface-sunk); border: 1px solid var(--line); }
-
-/* point lists: the default for running text (owner prefers points over paragraphs) */
-ul.pts { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-ul.pts li { position: relative; padding-left: 18px; }
-ul.pts li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
-ul.pts.small { font-size: 13.5px; color: var(--ink-muted); gap: 4px; }
-ul.pts.small li::before { background: var(--ink-muted); width: 5px; height: 5px; }
-
-/* role colours: one per actor, used in the flow diagram and wherever that actor appears on the page */
-.r-blue { --role: var(--role-blue); --tint: var(--role-blue-tint); } .r-teal { --role: var(--role-teal); --tint: var(--role-teal-tint); }
-.r-purple { --role: var(--role-purple); --tint: var(--role-purple-tint); } .r-amber { --role: var(--role-amber); --tint: var(--role-amber-tint); }
-.r-green { --role: var(--role-green); --tint: var(--role-green-tint); } .r-rose { --role: var(--role-rose); --tint: var(--role-rose-tint); }
-.r-bad { --role: var(--danger); --tint: var(--danger-tint); }
-.legend { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 99px; background: var(--tint); border: 1px solid var(--role); font-size: 13.5px; }
-.chip i { width: 9px; height: 9px; border-radius: 50%; background: var(--role); }
-.chip b { color: var(--role); font-weight: 700; }
-.chip span { color: var(--ink-muted); }
-.who-chip { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--role); background: var(--tint); padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
-.who-chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--role); }
-
-/* flow diagram (same drawing rules as the flow-diagram skill) */
-.chart { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; }
-.chart svg { display: block; width: 100%; min-width: 640px; max-width: 900px; height: auto; margin: 0 auto; }
-.box rect { fill: var(--tint); stroke: var(--role); stroke-width: 1.5; }
-.box.bad rect, .box.wait rect { stroke-dasharray: 6 4; }
-.box circle { fill: var(--role); }
-.num { font: 700 11px var(--font-sans); fill: var(--surface); text-anchor: middle; }
-.t1 { font: 600 14px var(--font-sans); fill: var(--ink); }
-.t1 .rn { fill: var(--role); font-weight: 700; }
-.t2 { font: 400 12.5px var(--font-sans); fill: var(--ink-muted); }
-.dia polygon { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }
-.dia text { font: 600 13.5px var(--font-sans); fill: var(--ink); text-anchor: middle; }
-.ar { fill: none; stroke: var(--line-strong); stroke-width: 1.6; marker-end: url(#ah); }
-.ar.no { stroke: var(--danger); stroke-dasharray: 5 4; marker-end: url(#ahb); }
-.mk { fill: var(--line-strong); } .mkb { fill: var(--danger); }
-.lb { font: 600 12px var(--font-sans); fill: var(--ink-muted); }
-.lb.no { fill: var(--danger); }
-
-/* decisions you answer on the page: A approve, B change, C on hold, plus a note; saved for everyone */
-.dec-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
-.dec-prog { font-weight: 600; }
-.dec-bar { flex: 1 1 160px; height: 6px; border-radius: 99px; background: var(--surface-sunk); border: 1px solid var(--line); overflow: hidden; }
-.dec-bar i { display: block; height: 100%; width: 0; background: var(--success); transition: width .2s; }
-.dec-msg { font-size: 13px; color: var(--warning); background: var(--warning-tint); padding: 8px 12px; border-radius: 8px; }
-.decs { display: grid; gap: 12px; }
-.dec { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warning); border-radius: 12px; padding: 16px 18px; display: grid; gap: 10px; }
-.dec[data-choice="approve"] { border-left-color: var(--success); } .dec[data-choice="reject"] { border-left-color: var(--danger); opacity: .85; } .dec[data-choice="change"] { border-left-color: var(--info); } .dec[data-choice="hold"] { border-left-color: var(--ink-muted); }
-.dec-head { display: flex; align-items: center; gap: 10px; }
-.dec-n { font: 700 13px/28px var(--font-sans); width: 28px; height: 28px; text-align: center; border-radius: 50%; background: var(--brand-tint); color: var(--brand); flex: none; }
-.dec-head h3 { flex: 1; }
-.dec .why { display: block; margin-top: 6px; font-size: 13px; color: var(--ink-muted); }
-.dec-ans { display: grid; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--line); }
-.choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.choice { font: 500 13px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
-.choice b { font-family: var(--font-sans); color: var(--ink-muted); }
-.choice:hover:not(:disabled) { border-color: var(--brand); }
-.choice:disabled { opacity: .55; cursor: default; }
-.choice[data-choice="approve"][aria-pressed="true"] { background: var(--success-tint); border-color: var(--success); color: var(--success); }
-.choice[data-choice="change"][aria-pressed="true"] { background: var(--info-tint); border-color: var(--info); color: var(--info); }
-.choice[data-choice="hold"][aria-pressed="true"] { background: var(--surface-sunk); border-color: var(--ink-muted); color: var(--ink); }
-.choice[data-choice="reject"][aria-pressed="true"] { background: var(--danger-tint); border-color: var(--danger); color: var(--danger); }
-.choice[aria-pressed="true"] b { color: inherit; }
-.dec-ans textarea { width: 100%; font: 14px/1.5 var(--font-sans); color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; min-height: 40px; }
-.dec-ans textarea:disabled { opacity: .6; }
-.dec-by { font-size: 12.5px; color: var(--ink-muted); min-height: 1em; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-/* resources needed: things that must be approved or bought before work can go on; orange because they block */
-.res { border: 1px solid var(--block); border-left: 4px solid var(--block); background: linear-gradient(var(--block-tint), var(--block-tint)) top / 100% 56px no-repeat, var(--surface); position: relative; }
-.res .dec-n { background: var(--block); color: var(--surface); }
-.res-tag { position: absolute; top: -11px; right: 14px; font: 700 11px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--surface); background: var(--block); padding: 6px 9px; border-radius: 6px; }
-.res dl { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; font-size: 14px; }
-.res dt { color: var(--ink-muted); font-weight: 600; font-size: 13px; }
-.res dd { margin: 0; min-width: 0; }
-@media (max-width: 560px) { .res dl { grid-template-columns: 1fr; } }
-.res[data-choice="approve"] { border-color: var(--success); }
-
-footer { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--ink-muted); }
-
-
-/* page tabs: Discussion | Spec, inside the sticky bar */
-.views { display: inline-flex; flex: none; background: var(--surface-sunk); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
-.views button { font: 600 13px/1 var(--font-sans); color: var(--ink-muted); background: none; border: 0; border-radius: 7px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
-.views button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-.view { display: grid; gap: 40px; }
-.view[hidden] { display: none; }
-.toc[hidden] { display: none; }
-
-/* mock frame: a picture of a screen or a link to a live one; the page's own body draws what is inside */
-.mock { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 13px/1.45 var(--font-sans); }
-.mbar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--surface-sunk); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); min-width: 0; }
-.mbar i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); flex: none; }
-.mbar span { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mbody { padding: 16px; display: grid; gap: 10px; position: relative; overflow-x: auto; }
-.mock-empty { border: 2px dashed var(--line); border-radius: 12px; padding: 36px 20px; display: grid; gap: 4px; place-items: center; text-align: center; color: var(--ink-muted); background: var(--surface-sunk); }
-.mock-empty b { color: var(--ink); font-family: var(--font-sans); font-size: 16px; }
-.view.full { width: 100%; }
-.mockframe { width: 100%; height: 1200px; border: 0; display: block; }
-.open-mock { justify-self: start; font: 600 14px/1 var(--font-sans); color: var(--on-brand-ink); background: var(--brand); border: 0; border-radius: 10px; padding: 12px 16px; cursor: pointer; }
-.mock-hint { font-size: 13px; color: var(--ink-muted); align-self: center; }
-.subh { font: 600 12px/1.4 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); margin: 10px 0 0; }
-.mscreen { display: grid; gap: 14px; }
-.mscreen .eyebrow { display: flex; gap: 8px; align-items: center; }
-
-/* the tab bar sits at the very top; the mock toolbar sticks right under it */
-main > .bar:first-child { margin-block: -16px 0; }
-/* Mock tab: its settings sit in the tab bar (the bar has no section tabs there) */
-.mock-ctl { align-items: center; gap: 10px 14px; }
-.mock-ctl .seg { flex: none; }
-.mock-ctl .sw-lbl, .mock-ctl .cases { flex: none; white-space: nowrap; flex-wrap: nowrap; }
-.mock-ctl .cases button { font: 600 13px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
-.mock-ctl .cases button:hover { border-color: var(--brand); color: var(--brand-ink); }
-.mock-ctl .cases button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
-.seg { display: inline-flex; background: var(--surface-sunk); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
-.seg button { font: 600 13px/1 var(--font-sans); color: var(--ink-muted); background: none; border: 0; border-radius: 7px; padding: 8px 12px; cursor: pointer; }
-.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
-.sw-lbl { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
-.sw-lbl input { appearance: none; width: 36px; height: 20px; border-radius: 99px; background: var(--line-strong); position: relative; cursor: pointer; margin: 0; flex: none; }
-.sw-lbl input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); transition: left .15s; }
-.sw-lbl input:checked { background: var(--change); } .sw-lbl input:checked::after { left: 18px; }
-
-/* what is new on a mock: rounded red dotted outline + a small tag */
-.new-mark { position: relative; outline: 2px dotted var(--change); outline-offset: 3px; border-radius: 8px; }
-.newtag { position: absolute; top: -9px; right: -4px; font: 700 9.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--change); background: var(--surface); border: 1px solid var(--change); padding: 3px 5px; border-radius: 4px; }
-
-/* header facts: one row: For, Status, Pending decisions (open of total, blockers), Stage; the date sits in the tags above */
-.facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.facts dd .k-num { display: block; }
-.k-num { font: 700 18px/1.2 var(--font-sans); text-decoration: none; color: var(--ink); }
-a.k-num:hover { text-decoration: underline; }
-.k-num.blk { color: var(--block); } .k-num.pend { color: var(--warning); } .k-num.ok { color: var(--success); }
-.k-sub { display: block; font-size: 12px; color: var(--ink-muted); font-weight: 400; }
-.facts dd .k-num[hidden] { display: none; }
-.kpts { gap: 2px; }
-.kpts li::before { top: .7em; }
-.kpts li:has(.pend)::before { background: var(--warning); } .kpts li:has(.blk)::before { background: var(--block); } .kpts li:has(.ok)::before { background: var(--success); }
-.kpts .k-num { font-size: 16px; }
-.kpts li[hidden] { display: none; }
-
-/* phone width: the page never scrolls sideways; tables, diagrams and mocks scroll inside their own box */
-html { -webkit-text-size-adjust: 100%; }
-body { overflow-x: clip; }
-@media (max-width: 700px) {
-  .bar { flex-wrap: wrap; row-gap: 8px; }
-  .bar .toc { flex: 1 1 100%; }
-  .tbl table { min-width: 560px; }
-  .facts { grid-template-columns: 1fr 1fr; }
-  h1 { font-size: 28px; }
-}
-@media (max-width: 420px) { .facts { grid-template-columns: 1fr; } .views button { padding: 8px 10px; } }
-/* grid children may shrink, so a wide chart or table scrolls inside its own box instead of widening the page */
-main > *, .view > *, section > *, .pair > *, .panel > *, .roll > *, .decs > *, .dec > *, .mock > *, .mscreen > * { min-width: 0; }
-.chart, .tbl, .mock, .mbody { max-width: 100%; }
+a { color: var(--brand-ink); text-underline-offset: 2px; }
+code { font-family: var(--font-mono); font-size: 0.88em; }
+.sp-mono { font-family: var(--font-mono); font-size: 0.88em; }
+.sp-muted { color: var(--ink-muted); }
+:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
 img, svg, video, iframe { max-width: 100%; }
-.chart svg { max-width: none; }
 pre { max-width: 100%; overflow-x: auto; }
 
-/* Spec Pages components. Every colour, size and radius is a token from tokens.css. Class prefix: sp- */
-
-.sp { font-family: var(--font-sans); color: var(--ink); font-size: 15px; line-height: 24px; -webkit-font-smoothing: antialiased; }
-.sp *, .sp *::before, .sp *::after { box-sizing: border-box; }
-.sp :focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
-.sp h1, .sp h2, .sp h3 { margin: 0; text-wrap: balance; }
-.sp p { margin: 0; }
-.sp a { color: var(--brand-ink); text-underline-offset: 2px; }
-.sp code, .sp .sp-mono { font-family: var(--font-mono); font-size: 13px; }
-.sp-num { font-variant-numeric: tabular-nums; }
-
-/* point lists: points, not paragraphs */
-.sp-points { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-.sp-points > li { position: relative; padding-left: 18px; }
-.sp-points > li::before { content: ""; position: absolute; left: 2px; top: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
-.sp-points.is-small { font-size: 13px; line-height: 20px; color: var(--ink-muted); }
-.sp-points.is-small > li::before { top: 8px; width: 4px; height: 4px; background: var(--ink-muted); }
-
-/* card: white, rounded, shadow, no border */
-.sp-card { background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); padding: var(--space-5); min-width: 0; }
-@media (max-width: 640px) { .sp-card { padding: var(--space-4); } }
-
-/* ---------- frame ---------- */
-.sp-tabs { position: sticky; top: 0; z-index: 20; display: flex; gap: var(--space-2); align-items: center; overflow-x: auto; scrollbar-width: none;
-  padding: 10px 0; background: var(--canvas); border-bottom: 1px solid var(--line); }
-.sp-tabs::-webkit-scrollbar { display: none; }
-.sp .sp-tab { flex: none; font: 500 14px/1 var(--font-sans); color: var(--ink); text-decoration: none; padding: 9px 14px; border-radius: var(--radius-pill); }
-.sp-tab:hover { background: var(--surface-sunk); }
-.sp-tab[aria-current="true"] { background: var(--brand-ink); color: var(--on-brand-ink); }
-.sp-views { flex: none; display: inline-flex; padding: 3px; border-radius: var(--radius-pill); background: var(--surface); box-shadow: var(--shadow-card); margin-right: var(--space-2); }
-.sp-views button { font: 600 13px/1 var(--font-sans); border: 0; background: none; color: var(--ink-muted); padding: 8px 14px; border-radius: var(--radius-pill); cursor: pointer; }
-.sp-views button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
-
-.sp-head { display: grid; gap: var(--space-3); }
-.sp-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
-.sp-type { display: inline-flex; align-items: center; gap: 7px; font: 600 11px/1 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; padding: 7px 10px; border-radius: var(--radius-sm); color: var(--brand-ink); background: var(--brand-tint); }
-.sp-type::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+/* header */
+.sp-head { display: grid; gap: 14px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+.sp-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sp-type { display: inline-flex; align-items: center; gap: 7px; font: 600 12px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; padding: 7px 10px; border-radius: 6px; color: var(--brand-ink); background: var(--brand-tint); }
+.sp-type::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.sp-type[data-type="new"] { color: var(--role-blue); background: var(--role-blue-tint); }
 .sp-type[data-type="improvement"] { color: var(--role-teal); background: var(--role-teal-tint); }
 .sp-type[data-type="analysis"] { color: var(--role-purple); background: var(--role-purple-tint); }
 .sp-type[data-type="flow"] { color: var(--role-amber); background: var(--role-amber-tint); }
 .sp-type[data-type="questions"] { color: var(--warning); background: var(--warning-tint); }
 .sp-type[data-type="test"] { color: var(--success); background: var(--success-tint); }
 .sp-type[data-type="reference"] { color: var(--role-blue); background: var(--role-blue-tint); }
-.sp-tag { font: 500 12px/1 var(--font-sans); padding: 7px 10px; border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-muted); box-shadow: inset 0 0 0 1px var(--line); }
+.sp-tag { font: 500 12px/1 var(--font-sans); color: var(--ink-muted); padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.sp-lede { font-size: 17px; color: var(--ink); }
 .sp-title { font-size: clamp(28px, 4.6vw, 36px); line-height: 1.17; font-weight: 700; letter-spacing: -0.01em; }
-.sp-lede { font-size: 17px; line-height: 26px; }
 
-.sp-facts { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); overflow: hidden; }
-.sp-facts > div { padding: 14px var(--space-5); border-left: 1px solid var(--line); min-width: 0; }
-.sp-facts > div:first-child { border-left: 0; }
-.sp-facts dt { font: 600 11px/16px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); }
-.sp-facts dd { margin: 4px 0 0; font-weight: 500; }
-.sp-facts .is-open { color: var(--warning); font-weight: 600; } .sp-facts .is-done { color: var(--success); font-weight: 600; } .sp-facts .is-block { color: var(--block); font-weight: 600; }
-@media (max-width: 760px) { .sp-facts { grid-template-columns: 1fr 1fr; } .sp-facts > div:nth-child(3) { border-left: 0; } .sp-facts > div:nth-child(n+3) { border-top: 1px solid var(--line); } }
-@media (max-width: 420px) { .sp-facts { grid-template-columns: 1fr; } .sp-facts > div { border-left: 0; } .sp-facts > div + div { border-top: 1px solid var(--line); } }
+/* header facts: one row: For, Status, Pending decisions (open of total, blockers), Stage; the date sits in the tags above */
+.sp-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 6px 0 0; }
+.sp-facts div { background: var(--surface); padding: 10px 14px; min-width: 0; }
+.sp-facts dt { font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
+.sp-facts dd { margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
+.sp-facts dd .sp-k-num { display: block; }
+.sp-facts dd .sp-k-num[hidden] { display: none; }
+.sp-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.sp-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.sp-status.is-wait { color: var(--warning); } .sp-status.is-ok { color: var(--success); } .sp-status.is-info { color: var(--info); }
+/* fixed page statuses: draft, wait, changes, approved, building, released, info, parked */
+.sp-status.is-draft, .sp-status.is-parked { color: var(--ink-muted); } .sp-status.is-changes { color: var(--danger); } .sp-status.is-approved { color: var(--success); }
+.sp-status.is-building { color: var(--info); } .sp-status.is-released { color: var(--success); font-weight: 700; }
+.sp-k-num { font: 700 18px/1.2 var(--font-sans); text-decoration: none; color: var(--ink); }
+a.sp-k-num:hover { text-decoration: underline; }
+.sp-k-num.is-blk { color: var(--block); } .sp-k-num.is-pend { color: var(--warning); } .sp-k-num.is-ok { color: var(--success); }
+.sp-k-sub { display: block; font-size: 12px; color: var(--ink-muted); font-weight: 400; }
+.sp-kpts { gap: 2px; }
+.sp-kpts li::before { top: .7em; }
+.sp-kpts li:has(.is-pend)::before { background: var(--warning); } .sp-kpts li:has(.is-blk)::before { background: var(--block); } .sp-kpts li:has(.is-ok)::before { background: var(--success); }
+.sp-kpts .sp-k-num { font-size: 16px; }
+.sp-kpts li[hidden] { display: none; }
 
-.sp-ask { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-5); border-radius: var(--radius-xl); background: var(--brand-tint); }
-.sp-ask .sp-eyebrow { color: var(--brand-ink); }
-.sp-ask .sp-points > li { font-weight: 600; }
+/* the ask */
+.sp-ask { display: grid; gap: 14px; background: var(--brand-tint); border-radius: 12px; padding: 20px 22px; }
+.sp-ask .sp-ask-label { font: 600 12px/1 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--brand-ink); }
+.sp-ask .sp-ask-do { font: 600 18px/1.4 var(--font-sans); }
+.sp-ask .sp-points li { font-weight: 600; }
+.sp-ask blockquote { margin: 0; padding: 12px 14px; border-left: 3px solid var(--brand); background: var(--surface); border-radius: 0 8px 8px 0; font-size: 14px; }
+.sp-ask blockquote cite { display: block; margin-top: 6px; font-style: normal; color: var(--ink-muted); font-size: 13px; }
 
-.sp-sechead { display: grid; gap: 4px; margin-bottom: var(--space-4); }
-.sp-eyebrow { font: 600 11px/16px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--brand-ink); }
-.sp-sechead h2 { font-size: 22px; line-height: 28px; font-weight: 600; }
-.sp-sechead .sp-sub { color: var(--ink-muted); font-size: 14px; }
+/* in short */
+.sp-short { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.sp-short div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.sp-short b { font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
 
-/* ---------- badges ---------- */
-.sp-pill { display: inline-flex; align-items: center; gap: 6px; font: 600 12px/1 var(--font-sans); padding: 6px 10px; border-radius: var(--radius-pill); white-space: nowrap; color: var(--ink-muted); background: var(--surface-sunk); }
-.sp-pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.sp-pill.is-ok { color: var(--success); background: var(--success-tint); }
+/* sticky bar: page name + section tabs; click scrolls to the section. tabs.js sets --sp-bar-h (its height) on <html> */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--canvas); }
+.sp-bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--canvas); box-shadow: 0 0 0 100vmax var(--canvas); clip-path: inset(0 -100vmax); border-bottom: 1px solid var(--line); padding-block: 10px; display: flex; align-items: center; gap: 14px; margin-block: -20px; }
+.sp-bar-name { font: 700 15px/1.2 var(--font-sans); white-space: nowrap; flex: none; }
+.sp-toc { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.sp-toc::-webkit-scrollbar { display: none; }
+.sp-toc[hidden] { display: none; }
+.sp-toc a { font: 500 13px/1 var(--font-sans); text-decoration: none; color: var(--ink); padding: 8px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); white-space: nowrap; }
+.sp-toc a:hover { border-color: var(--brand); color: var(--brand-ink); }
+.sp-toc a.is-on, .sp-toc a[aria-current="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
+/* the tab bar sits at the very top; the mock toolbar sticks right under it */
+main > .sp-bar:first-child { margin-block: -16px 0; }
+
+/* page tabs: Discussion | Spec, inside the sticky bar */
+.sp-views { display: inline-flex; flex: none; background: var(--surface-sunk); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+.sp-views button { font: 600 13px/1 var(--font-sans); color: var(--ink-muted); background: none; border: 0; border-radius: 7px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+.sp-views button[aria-selected="true"], .sp-views button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.sp-view { display: grid; gap: 40px; }
+.sp-view[hidden] { display: none; }
+.sp-view.is-full { width: 100%; }
+
+/* sections */
+section { display: grid; gap: 16px; scroll-margin-top: 76px; }
+.sp-sechead { display: grid; gap: 4px; }
+.sp-sub { color: var(--ink-muted); font-size: 14px; }
+.sp-eyebrow { font: 600 12px/1.4 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--brand-ink); }
+.sp-hint { font-size: 13px; color: var(--ink-muted); }
+.sp-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
+
+/* tables: styled only through .sp-table; one line between rows (the top edge of each cell) */
+.sp-tablewrap { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.sp-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.sp-table th { text-align: left; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); background: var(--surface-sunk); padding: 10px 14px; white-space: nowrap; }
+.sp-table td { padding: 12px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+.sp-table td.is-n { font: 700 14px/1.5 var(--font-sans); color: var(--brand-ink); width: 36px; }
+.sp-table td.is-topic { font-weight: 600; white-space: nowrap; }
+.sp-why { display: block; margin-top: 4px; font-size: 13px; color: var(--ink-muted); }
+.sp-pill { display: inline-block; font: 600 11px/1 var(--font-sans); padding: 5px 8px; border-radius: 999px; white-space: nowrap; color: var(--ink-muted); background: var(--surface-sunk); }
 .sp-pill.is-wait { color: var(--warning); background: var(--warning-tint); }
+.sp-pill.is-ok { color: var(--success); background: var(--success-tint); }
 .sp-pill.is-bad { color: var(--danger); background: var(--danger-tint); }
 .sp-pill.is-info { color: var(--info); background: var(--info-tint); }
 .sp-pill.is-block { color: var(--block); background: var(--block-tint); }
+/* fixed decision statuses: proposed (wait), approved (ok), changed (info), hold */
+.sp-pill.is-hold { color: var(--ink-muted); background: var(--surface-sunk); border: 1px solid var(--line); }
+
+/* two lists side by side */
+.sp-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.sp-pair ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.sp-pair h3 { display: flex; gap: 8px; align-items: center; }
+
+/* next steps */
+ol.sp-next { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 8px; }
+ol.sp-next li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: baseline; }
+ol.sp-next li::before { content: counter(s); font: 700 13px/26px var(--font-sans); width: 26px; height: 26px; text-align: center; border-radius: 50%; background: var(--surface-sunk); border: 1px solid var(--line); }
+
+/* point lists: the default for running text (owner prefers points over paragraphs) */
+ul.sp-points { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+ul.sp-points li { position: relative; padding-left: 18px; }
+ul.sp-points li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+ul.sp-points.is-small { font-size: 13.5px; color: var(--ink-muted); gap: 4px; }
+ul.sp-points.is-small li::before { background: var(--ink-muted); width: 5px; height: 5px; }
+
+/* role key: one colour per actor, used in the flow diagram and wherever that actor appears on the page */
+.sp-keyrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.sp-key { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 99px; background: var(--tint); border: 1px solid var(--role); font-size: 13.5px; }
+.sp-key i { width: 9px; height: 9px; border-radius: 50%; background: var(--role); }
+.sp-key b { color: var(--role); font-weight: 700; }
+.sp-key span { color: var(--ink-muted); }
+.sp-who { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--role); background: var(--tint); padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
+.sp-who::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--role); }
+
+/* hand-drawn flow diagram (same drawing rules as the flow-diagram skill); tabs.js starts a wide one centred */
+.sp-figure { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; max-width: 100%; }
+.sp-figure svg { display: block; width: 100%; min-width: 640px; max-width: none; height: auto; margin: 0 auto; }
+.sp-fig-box rect { fill: var(--tint); stroke: var(--role); stroke-width: 1.5; }
+.sp-fig-box.is-bad rect, .sp-fig-box.is-wait rect { stroke-dasharray: 6 4; }
+.sp-fig-box circle { fill: var(--role); }
+.sp-fig-num { font: 700 11px var(--font-sans); fill: var(--surface); text-anchor: middle; }
+.sp-fig-t1 { font: 600 14px var(--font-sans); fill: var(--ink); }
+.sp-fig-t1 .sp-fig-rn { fill: var(--role); font-weight: 700; }
+.sp-fig-t2 { font: 400 12.5px var(--font-sans); fill: var(--ink-muted); }
+.sp-fig-dia polygon { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }
+.sp-fig-dia text { font: 600 13.5px var(--font-sans); fill: var(--ink); text-anchor: middle; }
+.sp-fig-ar { fill: none; stroke: var(--line-strong); stroke-width: 1.6; marker-end: url(#ah); }
+.sp-fig-ar.is-no { stroke: var(--danger); stroke-dasharray: 5 4; marker-end: url(#ahb); }
+.sp-fig-mk { fill: var(--line-strong); } .sp-fig-mkb { fill: var(--danger); }
+.sp-fig-lb { font: 600 12px var(--font-sans); fill: var(--ink-muted); }
+.sp-fig-lb.is-no { fill: var(--danger); }
+
+/* decisions you answer on the page: A approve, B change, C on hold, plus a note; saved for everyone */
+.sp-dec-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.sp-dec-top [id="sp-dec-prog"] { font-weight: 600; }
+.sp-dec-bar { flex: 1 1 160px; height: 6px; border-radius: 99px; background: var(--surface-sunk); border: 1px solid var(--line); overflow: hidden; }
+.sp-dec-bar i { display: block; height: 100%; width: 0; background: var(--success); transition: width .2s; }
+.sp-dec-top [id="sp-dec-msg"] { font-size: 13px; color: var(--warning); background: var(--warning-tint); padding: 8px 12px; border-radius: 8px; }
+.sp-dec-top [id="sp-dec-msg"]:empty, .sp-dec-top [id="sp-dec-msg"][hidden] { display: none; }
+.sp-decs { display: grid; gap: 12px; }
+.sp-dec { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warning); border-radius: 12px; padding: 16px 18px; display: grid; gap: 10px; }
+.sp-dec[data-choice="approve"] { border-left-color: var(--success); } .sp-dec[data-choice="reject"] { border-left-color: var(--danger); opacity: .85; } .sp-dec[data-choice="change"] { border-left-color: var(--info); } .sp-dec[data-choice="hold"] { border-left-color: var(--ink-muted); }
+.sp-dec-head { display: flex; align-items: center; gap: 10px; }
+.sp-dec-n { font: 700 13px/28px var(--font-sans); width: 28px; height: 28px; text-align: center; border-radius: 50%; background: var(--brand-tint); color: var(--brand-ink); flex: none; }
+.sp-dec-head h3 { flex: 1; }
+.sp-dec-status { flex: none; }
+.sp-dec .sp-why { margin-top: 6px; }
+.sp-dec-ans { display: grid; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.sp-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-choice { font: 500 13px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.sp-choice b { font-family: var(--font-sans); color: var(--ink-muted); }
+.sp-choice:hover:not(:disabled) { border-color: var(--brand); }
+.sp-choice:disabled { opacity: .55; cursor: default; }
+.sp-choice[data-choice="approve"][aria-pressed="true"], .sp-choice[aria-pressed="true"][data-choice="pass"] { background: var(--success-tint); border-color: var(--success); color: var(--success); }
+.sp-choice[data-choice="change"][aria-pressed="true"] { background: var(--info-tint); border-color: var(--info); color: var(--info); }
+.sp-choice[data-choice="hold"][aria-pressed="true"] { background: var(--surface-sunk); border-color: var(--ink-muted); color: var(--ink); }
+.sp-choice[data-choice="reject"][aria-pressed="true"], .sp-choice[aria-pressed="true"][data-choice="fail"] { background: var(--danger-tint); border-color: var(--danger); color: var(--danger); }
+.sp-choice[aria-pressed="true"][data-choice="blk"] { background: var(--block-tint); border-color: var(--block); color: var(--block); }
+.sp-choice[aria-pressed="true"] b { color: inherit; }
+.sp-note { width: 100%; font: 14px/1.5 var(--font-sans); color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; min-height: 40px; }
+.sp-note:disabled { opacity: .6; }
+.sp-dec-by { font-size: 12.5px; color: var(--ink-muted); min-height: 1em; }
+.sp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* resources needed: things that must be approved or bought before work can go on; orange because they block */
+.sp-dec.is-res { border: 1px solid var(--block); border-left: 4px solid var(--block); background: linear-gradient(var(--block-tint), var(--block-tint)) top / 100% 56px no-repeat, var(--surface); position: relative; }
+.sp-dec.is-res .sp-dec-n { background: var(--block); color: var(--surface); }
+.sp-res-tag { position: absolute; top: -11px; right: 14px; font: 700 11px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--surface); background: var(--block); padding: 6px 9px; border-radius: 6px; }
+.sp-dec.is-res dl { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; font-size: 14px; }
+.sp-dec.is-res dt { color: var(--ink-muted); font-weight: 600; font-size: 13px; }
+.sp-dec.is-res dd { margin: 0; min-width: 0; }
+@media (max-width: 560px) { .sp-dec.is-res dl { grid-template-columns: 1fr; } }
+.sp-dec.is-res[data-choice="approve"] { border-color: var(--success); }
+
+.sp-footer { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--ink-muted); }
+
+/* mock frame: a picture of a screen or a link to a live one; the page's own body draws what is inside */
+.sp-mock { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 13px/1.45 var(--font-sans); max-width: 100%; }
+.sp-mbar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--surface-sunk); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); min-width: 0; }
+.sp-mbar i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); flex: none; }
+.sp-mbar span { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-mbody { padding: 16px; display: grid; gap: 10px; position: relative; overflow-x: auto; max-width: 100%; }
+.sp-mock-empty { border: 2px dashed var(--line); border-radius: 12px; padding: 36px 20px; display: grid; gap: 4px; place-items: center; text-align: center; color: var(--ink-muted); background: var(--surface-sunk); }
+.sp-mock-empty b { color: var(--ink); font-family: var(--font-sans); font-size: 16px; }
+.sp-mockframe { width: 100%; height: 1200px; border: 0; display: block; }
+.sp-open-mock { justify-self: start; font: 600 14px/1 var(--font-sans); color: var(--on-brand-ink); background: var(--brand); border: 0; border-radius: 10px; padding: 12px 16px; cursor: pointer; }
+.sp-mock-hint { font-size: 13px; color: var(--ink-muted); align-self: center; }
+.sp-subh { font: 600 12px/1.4 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); margin: 10px 0 0; }
+.sp-mscreen { display: grid; gap: 14px; }
+.sp-mscreen .sp-eyebrow { display: flex; gap: 8px; align-items: center; }
+/* Mock tab: its settings sit in the tab bar (the bar has no section tabs there) */
+.sp-mock-ctl { align-items: center; gap: 10px 14px; }
+.sp-mock-ctl .sp-seg { flex: none; }
+.sp-mock-ctl .sp-switch, .sp-mock-ctl .sp-cases { flex: none; white-space: nowrap; flex-wrap: nowrap; }
+.sp-cases { display: inline-flex; align-items: center; gap: 8px; }
+.sp-cases button { font: 600 13px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+.sp-cases button:hover { border-color: var(--brand); color: var(--brand-ink); }
+.sp-cases button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
+.sp-seg { display: inline-flex; background: var(--surface-sunk); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+.sp-seg button { font: 600 13px/1 var(--font-sans); color: var(--ink-muted); background: none; border: 0; border-radius: 7px; padding: 8px 12px; cursor: pointer; }
+.sp-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.sp-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
+.sp-switch input { appearance: none; width: 36px; height: 20px; border-radius: 99px; background: var(--line-strong); position: relative; cursor: pointer; margin: 0; flex: none; }
+.sp-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); transition: left .15s; }
+.sp-switch input:checked { background: var(--change); } .sp-switch input:checked::after { left: 18px; }
+@media (prefers-reduced-motion: reduce) { .sp-switch input::after { transition: none; } }
+
+/* Show changes: one marker, a rounded red dotted outline with its label above the top-left corner (never over right-aligned controls); the Show changes switch (views.js) adds is-plain to <html> to hide it */
+.sp-change { position: relative; border-radius: 10px; outline: 2px dotted var(--change); outline-offset: 3px; }
+.sp-change::after { content: attr(data-change); position: absolute; top: -10px; left: 8px; font: 700 9.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--surface); background: var(--change); padding: 3px 5px; border-radius: 4px; pointer-events: none; }
+html.is-plain .sp-change { outline: 0; }
+html.is-plain .sp-change::after { display: none; }
+
+/* phone width: the page never scrolls sideways; tables, diagrams and mocks scroll inside their own box */
+@media (max-width: 700px) {
+  .sp-bar { flex-wrap: wrap; row-gap: 8px; }
+  .sp-bar .sp-toc { flex: 1 1 100%; }
+  .sp-tablewrap .sp-table { min-width: 560px; }
+  .sp-tablewrap .sp-table.is-stack, .sp-tablewrap .sp-table.sp-tests { min-width: 0; }
+  .sp-facts { grid-template-columns: 1fr 1fr; }
+  h1 { font-size: 28px; }
+}
+@media (max-width: 560px) { .sp-bar .sp-bar-name { display: none; } }
+@media (max-width: 420px) { .sp-facts { grid-template-columns: 1fr; } .sp-views button { padding: 8px 10px; } }
+/* grid children may shrink, so a wide chart or table scrolls inside its own box instead of widening the page */
+main > *, .sp-view > *, section > *, .sp-pair > *, .sp-panel > *, .sp-decs > *, .sp-dec > *, .sp-mock > *, .sp-mscreen > * { min-width: 0; }
+
+/* Spec Pages components. Every colour, size and radius is a token from tokens.css. Class prefix: sp- (modifiers is-*). The frame (header, bar, tables, decisions, mock) is in frame.css. */
+.sp-num { font-variant-numeric: tabular-nums; }
+
+/* card: white, rounded, shadow, no border */
+.sp-card { background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); padding: var(--space-5); min-width: 0; }
+@media (max-width: 640px) { .sp-card { padding: var(--space-4); } }
+
+/* ---------- badges ---------- */
 .sp-mark { display: inline-flex; align-items: center; gap: 5px; font: 600 12px/1 var(--font-sans); padding: 5px 9px; border-radius: var(--radius-pill); white-space: nowrap; box-shadow: inset 0 0 0 1px currentColor; }
 .sp-mark.is-yes { color: var(--success); } .sp-mark.is-part { color: var(--warning); } .sp-mark.is-no { color: var(--danger); }
 
@@ -548,18 +492,15 @@ pre { max-width: 100%; overflow-x: auto; }
 .sp-hbar .sp-hbar-name { font-weight: 500; line-height: 20px; }
 .sp-hbar .sp-hbar-name small { display: block; font-size: 12px; font-weight: 400; color: var(--ink-muted); }
 .sp-hbar .sp-track { display: flex; gap: 2px; height: 20px; }
-.sp-hbar .sp-seg { height: 100%; min-width: 3px; }
-.sp-hbar .sp-seg:first-child { border-radius: 4px 0 0 4px; } .sp-hbar .sp-seg:last-child { border-radius: 0 4px 4px 0; } .sp-hbar .sp-seg:only-child { border-radius: 4px; }
+.sp-hbar .sp-hbar-seg { height: 100%; min-width: 3px; }
+.sp-hbar .sp-hbar-seg:first-child { border-radius: 4px 0 0 4px; } .sp-hbar .sp-hbar-seg:last-child { border-radius: 0 4px 4px 0; } .sp-hbar .sp-hbar-seg:only-child { border-radius: 4px; }
 .sp-hbar .sp-hbar-nums { font: 500 13px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 640px) { .sp-hbar { grid-template-columns: 1fr; gap: 6px; } }
 .sp-tview { margin-top: var(--space-3); font-size: 13px; }
 .sp-tview summary { cursor: pointer; color: var(--brand-ink); font-weight: 500; }
 
-/* ---------- tables ---------- */
-.sp-tablewrap { background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); overflow-x: auto; }
-.sp-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
-.sp-table th { text-align: left; font: 600 11px/16px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); background: var(--surface-sunk); padding: 11px 14px; white-space: nowrap; }
-.sp-table td { padding: 13px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+
+/* ---------- table cell kinds (the table itself is in frame.css) ---------- */
 .sp-table .is-num { text-align: right; font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sp-table .is-key { font-weight: 600; }
 .sp-table .is-muted { color: var(--ink-muted); }
@@ -574,7 +515,7 @@ pre { max-width: 100%; overflow-x: auto; }
 
 /* ---------- flow steps and colour states ---------- */
 .sp-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-3); }
-.sp .sp-step { position: relative; display: grid; gap: 8px; align-content: start; padding: var(--space-4); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-card); color: var(--ink); text-decoration: none; overflow: hidden; }
+.sp-step { position: relative; display: grid; gap: 8px; align-content: start; padding: var(--space-4); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-card); color: var(--ink); text-decoration: none; overflow: hidden; }
 .sp-step::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--danger-mark); }
 .sp-step.is-info::before { background: var(--info); }
 .sp-step .sp-step-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 600 13px/1 var(--font-mono); color: var(--surface); background: var(--danger-mark); }
@@ -595,14 +536,16 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .sp-state.is-bad { background: var(--danger-tint); color: var(--danger); } .sp-state.is-bad .sp-state-ic { background: var(--danger); }
 .sp-state.is-info { background: var(--info-tint); color: var(--info); } .sp-state.is-info .sp-state-ic { background: var(--info); }
 
-/* ---------- diagrams (drawn by SpecUI.flow / SpecUI.sequence) ---------- */
+/* ---------- diagrams (drawn by SpecUI.flow / SpecUI.sequence): centred; a wide drawing keeps its width and scrolls in its box ---------- */
 .sp-diagram { overflow-x: auto; }
-.sp-diagram svg { display: block; overflow: visible; }
+.sp-diagram svg { display: block; overflow: visible; max-width: none; margin: 0 auto; }
 .sp-dg-box { stroke-width: 1.5; }
+.sp-dg-box.is-wait { stroke-dasharray: 6 4; }
 .sp-dg-title { font: 600 14px/1 var(--font-sans); fill: var(--ink); }
 .sp-dg-sub { font: 400 12px/1 var(--font-sans); fill: var(--ink-muted); }
 .sp-dg-tag { font: 600 10.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
 .sp-dg-edge { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.sp-dg-edge.is-wait { stroke-dasharray: 3 5; }
 .sp-dg-edge.is-back { stroke: var(--danger-mark); stroke-dasharray: 6 5; }
 .sp-dg-elabel { font: 600 12px/1 var(--font-sans); fill: var(--ink-muted); }
 .sp-dg-elabel.is-back { fill: var(--danger); }
@@ -615,11 +558,13 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .sp-dg-note { fill: var(--warning-tint); }
 .sp-dg-notetext { font: 500 12px/1 var(--font-sans); fill: var(--warning); }
 .sp-role-legend { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
-.sp-role { display: inline-flex; align-items: center; gap: 7px; font: 600 12px/1 var(--font-sans); padding: 7px 10px; border-radius: var(--radius-sm); color: var(--role, var(--ink)); background: var(--role-t, var(--surface-sunk)); }
+.sp-role { display: inline-flex; align-items: center; gap: 7px; font: 600 12px/1 var(--font-sans); padding: 7px 10px; border-radius: var(--radius-sm); color: var(--role, var(--ink)); background: var(--tint, var(--surface-sunk)); white-space: nowrap; }
 .sp-role::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
-.sp-r-blue { --role: var(--role-blue); --role-t: var(--role-blue-tint); } .sp-r-teal { --role: var(--role-teal); --role-t: var(--role-teal-tint); }
-.sp-r-purple { --role: var(--role-purple); --role-t: var(--role-purple-tint); } .sp-r-amber { --role: var(--role-amber); --role-t: var(--role-amber-tint); }
-.sp-r-green { --role: var(--role-green); --role-t: var(--role-green-tint); } .sp-r-rose { --role: var(--role-rose); --role-t: var(--role-rose-tint); }
+.sp-r-blue { --role: var(--role-blue); --tint: var(--role-blue-tint); } .sp-r-teal { --role: var(--role-teal); --tint: var(--role-teal-tint); }
+.sp-r-purple { --role: var(--role-purple); --tint: var(--role-purple-tint); } .sp-r-amber { --role: var(--role-amber); --tint: var(--role-amber-tint); }
+.sp-r-green { --role: var(--role-green); --tint: var(--role-green-tint); } .sp-r-rose { --role: var(--role-rose); --tint: var(--role-rose-tint); }
+.sp-r-olive { --role: var(--role-olive); --tint: var(--role-olive-tint); } .sp-r-slate { --role: var(--role-slate); --tint: var(--role-slate-tint); }
+.sp-r-bad { --role: var(--danger); --tint: var(--danger-tint); }
 
 /* ---------- option cards ---------- */
 .sp-optcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
@@ -633,64 +578,64 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .sp-optcard.is-rec { box-shadow: var(--shadow-card), inset 0 0 0 2px var(--success-mark); }
 .sp-rec { position: absolute; top: -10px; right: 16px; font: 700 10.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; padding: 5px 8px; border-radius: var(--radius-sm); color: var(--surface); background: var(--success); }
 
-/* ---------- resources ---------- */
-.sp-res { position: relative; background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card), inset 0 0 0 1.5px var(--block); overflow: hidden; }
-.sp-res .sp-res-head { display: flex; align-items: center; gap: 10px; padding: 14px var(--space-5); background: var(--block-tint); color: var(--block); }
-.sp-res .sp-res-head b { font-size: 16px; color: var(--ink); }
-.sp-res .sp-res-id { font: 600 12px/1 var(--font-mono); padding: 6px 8px; border-radius: var(--radius-sm); color: var(--surface); background: var(--block); }
-.sp-res .sp-res-tag { margin-left: auto; font: 700 10.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
-.sp-res dl { margin: 0; padding: var(--space-4) var(--space-5); display: grid; grid-template-columns: 120px 1fr; gap: 8px 16px; font-size: 14px; }
-.sp-res dt { color: var(--ink-muted); }
-.sp-res dd { margin: 0; }
-@media (max-width: 520px) { .sp-res dl { grid-template-columns: 1fr; gap: 2px; } .sp-res dd { margin-bottom: 8px; } }
-
-/* ---------- decisions ---------- */
-.sp-dec { display: grid; gap: var(--space-3); background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); padding: var(--space-5); }
-.sp-dec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.sp-dec-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 600 13px/1 var(--font-mono); background: var(--ink); color: var(--surface); flex: none; }
-.sp-dec h3 { font-size: 16px; line-height: 22px; font-weight: 600; flex: 1 1 200px; }
-.sp-dec[data-choice="approve"] { box-shadow: var(--shadow-card), inset 4px 0 0 var(--success-mark); }
-.sp-dec[data-choice="change"], .sp-dec[data-choice="hold"] { box-shadow: var(--shadow-card), inset 4px 0 0 var(--warning-mark); }
-.sp-dec[data-choice="reject"] { box-shadow: var(--shadow-card), inset 4px 0 0 var(--danger-mark); }
-.sp-choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.sp-choice { display: inline-flex; align-items: center; gap: 7px; font: 500 14px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 9px 13px; cursor: pointer; }
-.sp-choice b { font-family: var(--font-mono); font-weight: 600; color: var(--ink-muted); }
-.sp-choice:hover { background: var(--surface-sunk); }
-.sp-choice[aria-pressed="true"] b { color: inherit; }
-.sp-choice[aria-pressed="true"][data-choice="approve"], .sp-choice[aria-pressed="true"][data-choice="pass"] { color: var(--success); background: var(--success-tint); border-color: var(--success); }
-.sp-choice[aria-pressed="true"][data-choice="change"], .sp-choice[aria-pressed="true"][data-choice="hold"], .sp-choice[aria-pressed="true"][data-choice="blocked"] { color: var(--warning); background: var(--warning-tint); border-color: var(--warning); }
-.sp-choice[aria-pressed="true"][data-choice="reject"], .sp-choice[aria-pressed="true"][data-choice="fail"] { color: var(--danger); background: var(--danger-tint); border-color: var(--danger); }
-.sp-note { width: 100%; font: 400 14px/20px var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 9px 12px; resize: vertical; }
-.sp-note::placeholder { color: var(--ink-muted); }
-.sp-answered { font-size: 12px; color: var(--ink-muted); }
-
-/* ---------- option compare table ---------- */
+/* ---------- option compare table (owner questions): .sp-table.is-stack, a recommended row, cards on a phone ---------- */
 .sp-table tr.is-rec td { background: var(--success-tint); }
 .sp-table tr.is-rec td:first-child::after { content: "Recommended"; display: inline-block; margin-left: 8px; font: 700 10.5px/1 var(--font-sans); letter-spacing: .04em; color: var(--surface); background: var(--success); padding: 4px 7px; border-radius: var(--radius-pill); vertical-align: 1px; }
 .sp-y { color: var(--success); font-weight: 600; } .sp-x { color: var(--danger); font-weight: 600; }
+@media (max-width: 640px) {
+  .sp-table.is-stack thead { display: none; }
+  .sp-table.is-stack, .sp-table.is-stack tbody { display: block; }
+  .sp-table.is-stack tr { display: grid; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  .sp-table.is-stack td { display: block; padding: 0; border: 0; }
+  .sp-table.is-stack tr.is-rec { background: var(--success-tint); }
+  .sp-table.is-stack tr.is-rec td { background: none; }
+  .sp-table.is-stack td[data-label]::before { content: attr(data-label); display: block; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
+}
 
-/* ---------- test rows ---------- */
+/* ---------- before -> now cells ---------- */
+.sp-table td.is-before { text-decoration: line-through; color: var(--ink-muted); }
+.sp-table td.is-now { font-weight: 600; }
+.sp-arrow { color: var(--ink-muted); padding: 0 6px; white-space: nowrap; }
+
+/* ---------- test checklist: result tiles, per-area bars, rows with Pass / Fail / Blocked saved on the page ---------- */
+.sp-tfilter { display: flex; flex-wrap: wrap; gap: 8px; }
+.sp-tfilter button { font: 600 13px/1 var(--font-sans); padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.sp-tfilter button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.sp-area[hidden], .sp-tests tr[hidden] { display: none; }
 .sp-area-head { display: grid; grid-template-columns: minmax(0, 220px) 1fr auto; gap: 14px; align-items: center; margin-bottom: 10px; }
-.sp-area-head h3 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.sp-area-head h3 { font-size: 16px; line-height: 22px; font-weight: 700; }
 .sp-area-bar { display: flex; gap: 2px; height: 10px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-sunk); }
-.sp-area-bar i { height: 100%; } .sp-area-bar i.is-pass { background: var(--success-mark); } .sp-area-bar i.is-fail { background: var(--danger-mark); } .sp-area-bar i.is-blocked { background: var(--warning-mark); }
+.sp-area-bar i { height: 100%; } .sp-area-bar i.is-pass { background: var(--success-mark); } .sp-area-bar i.is-fail { background: var(--danger-mark); } .sp-area-bar i.is-blk { background: var(--block); }
 .sp-area-n { font: 500 13px/1 var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
-.sp-tests td.is-when b { display: block; font-weight: 600; white-space: nowrap; }
+.sp-tests td.is-n { width: 36px; }
+.sp-tests td.is-expect { color: var(--ink-muted); width: 32%; }
+.sp-tests td.is-rcell { width: 290px; }
+.sp-tests td.is-when { width: 120px; white-space: nowrap; }
+.sp-tests td.is-when b { display: block; font: 600 14px/1.3 var(--font-sans); white-space: nowrap; }
 .sp-tests td.is-when span { font-size: 12px; color: var(--ink-muted); }
+.sp-tests td.is-when .sp-none { color: var(--ink-muted); font-weight: 400; }
 .sp-tests tr.is-pass td:first-child { box-shadow: inset 4px 0 0 var(--success-mark); }
 .sp-tests tr.is-fail td { background: var(--danger-tint); } .sp-tests tr.is-fail td:first-child { box-shadow: inset 4px 0 0 var(--danger-mark); }
-.sp-tests tr.is-blocked td:first-child { box-shadow: inset 4px 0 0 var(--warning-mark); }
+.sp-tests tr.is-blk td:first-child { box-shadow: inset 4px 0 0 var(--block); }
+.sp-rbtns { display: flex; gap: 4px; }
+.sp-rbtn { flex: none; }
+.sp-rnote { margin-top: 6px; width: 100%; font: 400 13px/1.4 var(--font-sans); padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .sp-need { display: inline-block; margin-left: 6px; font: 600 11px/1 var(--font-sans); padding: 4px 7px; border-radius: var(--radius-sm); color: var(--block); background: var(--block-tint); white-space: nowrap; vertical-align: 1px; }
 @media (max-width: 640px) {
   .sp-area-head { grid-template-columns: 1fr auto; } .sp-area-head .sp-area-bar { grid-column: 1 / -1; grid-row: 2; }
-  .sp-tests thead { display: none; } .sp-tests tr { display: grid; grid-template-columns: 28px 1fr; gap: 4px 8px; padding: 12px; border-top: 1px solid var(--line); }
-  .sp-tests td { display: block; padding: 0; border: 0; } .sp-tests td:first-child { grid-row: span 4; box-shadow: none !important; }
+  .sp-tests thead { display: none; }
+  .sp-tests tr { display: grid; grid-template-columns: 30px 1fr; gap: 4px 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .sp-tests td { display: block; padding: 0; border: 0; width: auto !important; }
+  .sp-tests td:first-child { grid-row: span 4; box-shadow: none !important; padding-left: 4px; }
   .sp-tests tr.is-pass { box-shadow: inset 4px 0 0 var(--success-mark); } .sp-tests tr.is-fail { background: var(--danger-tint); box-shadow: inset 4px 0 0 var(--danger-mark); } .sp-tests tr.is-fail td { background: none; }
+  .sp-tests tr.is-blk { box-shadow: inset 4px 0 0 var(--block); }
   .sp-tests td.is-expect::before { content: "Expect: "; font-weight: 600; }
+  .sp-tests td.is-when b, .sp-tests td.is-when span { display: inline; margin-right: 6px; }
 }
 
 /* ---------- find bar + reference rows ---------- */
-.sp-find { display: grid; gap: 10px; padding: 10px 0; background: var(--canvas); }
+.sp-find { position: sticky; top: var(--sp-bar-h, 0px); z-index: 15; display: grid; gap: 10px; padding: 10px 0; background: var(--canvas); }
+
 .sp-search { width: 100%; font: 400 15px/1.3 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 11px 14px 11px 38px;
   background-image: radial-gradient(circle at 17px 50%, transparent 5px, var(--ink-muted) 5.5px, var(--ink-muted) 6.5px, transparent 7px); }
 .sp-fchips { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
@@ -701,28 +646,11 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .sp-fsep { width: 1px; height: 22px; background: var(--line); }
 .sp-found { font-size: 13px; color: var(--ink-muted); }
 .sp-ref td.is-code { font: 600 15px/20px var(--font-mono); color: var(--brand-ink); white-space: nowrap; }
+.sp-ref tr.is-new td { background: var(--success-tint); }
 .sp-ref tr.is-new td:first-child { box-shadow: inset 4px 0 0 var(--success-mark); }
-.sp-ref tr.is-removed td { color: var(--ink-muted); } .sp-ref tr.is-removed td.is-code { color: var(--ink-muted); text-decoration: line-through; }
-.sp-ref tr.is-removed .sp-moved { font-size: 12.5px; font-weight: 600; color: var(--danger); margin-left: 6px; }
+.sp-ref tr.is-removed td { color: var(--ink-muted); text-decoration: line-through; }
+.sp-moved { display: inline-block; font-size: 12.5px; font-weight: 600; color: var(--danger); margin-left: 6px; text-decoration: none; }
 .sp-newtag { display: inline-block; font: 600 11px/1 var(--font-sans); padding: 5px 8px; border-radius: var(--radius-sm); color: var(--success); background: var(--success-tint); white-space: nowrap; }
-
-/* ---------- mock frame ---------- */
-.sp-mock { background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); overflow: hidden; }
-.sp-mock-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: 10px var(--space-4); background: var(--surface-sunk); border-bottom: 1px solid var(--line); }
-.sp-mock-bar .sp-mock-name { font-weight: 600; font-size: 14px; margin-right: auto; }
-.sp-seg { display: inline-flex; padding: 3px; border-radius: var(--radius-md); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.sp-seg button { font: 600 13px/1 var(--font-sans); border: 0; background: none; color: var(--ink-muted); padding: 7px 12px; border-radius: 6px; cursor: pointer; }
-.sp-seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
-.sp-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; cursor: pointer; }
-.sp-switch input { appearance: none; width: 34px; height: 20px; border-radius: var(--radius-pill); background: var(--line-strong); position: relative; margin: 0; cursor: pointer; }
-.sp-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); transition: left .15s; }
-.sp-switch input:checked { background: var(--change); } .sp-switch input:checked::after { left: 16px; }
-@media (prefers-reduced-motion: reduce) { .sp-switch input::after { transition: none; } }
-.sp-mock-body { padding: var(--space-5); }
-.sp-change { position: relative; border-radius: 10px; outline: 2px dashed var(--change); outline-offset: 4px; }
-.sp-change::after { content: attr(data-change); position: absolute; top: -14px; right: 8px; font: 700 10px/1 var(--font-sans); letter-spacing: .06em; color: var(--surface); background: var(--change); padding: 4px 6px; border-radius: 4px; }
-.sp-mock.is-plain .sp-change { outline: 0; } .sp-mock.is-plain .sp-change::after { display: none; }
-.sp-empty { display: grid; place-items: center; min-height: 160px; border-radius: var(--radius-xl); border: 1.5px dashed var(--line-strong); color: var(--ink-muted); font-weight: 500; }
 
 </style>
 </head>
@@ -732,16 +660,16 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .nf-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .nf-slot { font: 600 13px/1 var(--font-sans); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .nf-slot small { display: block; margin-top: 3px; font: 500 11px/1 var(--font-sans); color: var(--ink-muted); }
-.nf-slot.free { background: var(--success-tint); border-color: var(--success); color: var(--success); }
-.nf-slot.few { background: var(--warning-tint); border-color: var(--warning); color: var(--warning); }
-.nf-slot.full { background: var(--surface-sunk); color: var(--ink-muted); text-decoration: line-through; }
-.nf-slot.pick { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
-.nf-slot.pick small { color: var(--on-brand-ink); }
+.nf-slot.nf-free { background: var(--success-tint); border-color: var(--success); color: var(--success); }
+.nf-slot.nf-few { background: var(--warning-tint); border-color: var(--warning); color: var(--warning); }
+.nf-slot.nf-full { background: var(--surface-sunk); color: var(--ink-muted); text-decoration: line-through; }
+.nf-slot.nf-pick { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
+.nf-slot.nf-pick small { color: var(--on-brand-ink); }
 .nf-panel-yes { background: var(--success-tint); border-color: transparent; } .nf-panel-yes h3 { color: var(--success); }
 .nf-panel-no { background: var(--danger-tint); border-color: transparent; } .nf-panel-no h3 { color: var(--danger); }
 .nf-panel-note { background: var(--surface-sunk); }
 .nf-chartbox { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; }
-.nf-chartbox .sp-chart { min-width: 420px; }
+.nf-chartbox > div { min-width: 420px; }
 
 /* mock: the app picture keeps light colours in both themes */
 .nf-app { --a-bg: #ffffff; --a-ink: #1f2328; --a-mut: #667085; --a-line: #e4e7ec; --a-sunk: #f6f4f1; --a-brand: #a8461b; --a-brand-tint: #fbece3; --a-free: #e6f5ea; --a-freeink: #17663a; --a-few: #fff3d0; --a-fewink: #7a5200; --a-full: #eeeeef;
@@ -756,32 +684,31 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .nf-day { font: 600 12.5px/1.2 Arial, sans-serif; border: 1px solid var(--a-line); background: var(--a-bg); color: var(--a-ink); border-radius: 8px; padding: 7px 10px; cursor: pointer; text-align: center; }
 .nf-day small { display: block; font-weight: 400; color: var(--a-mut); font-size: 11px; }
 .nf-day[aria-pressed="true"] { border-color: var(--a-brand); background: var(--a-brand-tint); color: var(--a-brand); }
-.nf-day.closed { color: var(--a-mut); background: var(--a-full); }
+.nf-day.nf-closed { color: var(--a-mut); background: var(--a-full); }
 .nf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
 .nf-s { font: 600 13px/1.1 Arial, sans-serif; border-radius: 8px; border: 1px solid var(--a-line); padding: 8px 4px; text-align: center; background: var(--a-free); color: var(--a-freeink); cursor: pointer; }
 .nf-s small { display: block; font-weight: 400; font-size: 10.5px; margin-top: 2px; }
-.nf-s.few { background: var(--a-few); color: var(--a-fewink); }
-.nf-s.full { background: var(--a-full); color: var(--a-mut); text-decoration: line-through; cursor: not-allowed; }
+.nf-s.nf-few { background: var(--a-few); color: var(--a-fewink); }
+.nf-s.nf-full { background: var(--a-full); color: var(--a-mut); text-decoration: line-through; cursor: not-allowed; }
 .nf-s[aria-pressed="true"] { background: var(--a-brand); border-color: var(--a-brand); color: #ffffff; }
 .nf-msg { background: var(--a-sunk); border-radius: 8px; padding: 10px 12px; color: var(--a-mut); }
 .nf-line { display: flex; justify-content: space-between; gap: 10px; }
 .nf-btn { font: 700 14px/1 Arial, sans-serif; border: 0; border-radius: 8px; padding: 12px 14px; background: var(--a-brand); color: #ffffff; cursor: pointer; }
 .nf-btn:disabled { background: #c9ccd1; cursor: not-allowed; }
-.nf-btn.small { padding: 7px 10px; font-size: 12px; }
-.nf-btn.ghost { background: var(--a-bg); color: var(--a-brand); border: 1px solid var(--a-brand); }
+.nf-btn.nf-small { padding: 7px 10px; font-size: 12px; }
+.nf-btn.nf-ghost { background: var(--a-bg); color: var(--a-brand); border: 1px solid var(--a-brand); }
 .nf-tw { overflow-x: auto; padding-top: 10px; }
 .nf-tw table { min-width: 560px; font-size: 13px; }
-.nf-app th { background: var(--a-sunk); color: var(--a-mut); border-bottom: 1px solid var(--a-line); }
-.nf-app td { border-bottom: 1px solid var(--a-line); }
+.nf-app .sp-table th { background: var(--a-sunk); color: var(--a-mut); border-bottom: 1px solid var(--a-line); }
+.nf-app .sp-table td { border-bottom: 1px solid var(--a-line); }
 .nf-app tr.nf-grp td { background: var(--a-brand-tint); font-weight: 700; color: var(--a-brand); }
-.nf-app tr.done td { color: var(--a-mut); }
+.nf-app tr.nf-done td { color: var(--a-mut); }
 .nf-tag { display: inline-block; font: 700 11px/1 Arial, sans-serif; padding: 4px 7px; border-radius: 99px; background: var(--a-sunk); color: var(--a-mut); }
-.nf-tag.late { background: #fde4e1; color: #a1281b; }
-.nf-tag.ok { background: var(--a-free); color: var(--a-freeink); }
+.nf-tag.nf-late { background: #fde4e1; color: #a1281b; }
+.nf-tag.nf-ok { background: var(--a-free); color: var(--a-freeink); }
 .nf-tiles3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .nf-tiles3 > div { border: 1px solid var(--a-line); border-radius: 8px; padding: 8px 10px; }
 .nf-tiles3 b { display: block; font-size: 20px; }
-.nf-chg:not(.new-mark) > .newtag { display: none; }
 #v-mock[data-ver="today"] .nf-new { display: none; }
 #v-mock[data-ver="new"] .nf-old { display: none; }
 .nf-stack { display: grid; gap: 10px; }
@@ -789,42 +716,42 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 </style>
 
 <main>
-  <div class="bar">
-    <div class="views" role="tablist" aria-label="Page"><button type="button" role="tab" id="tab-discussion" data-view="discussion" aria-selected="true">Discussion</button><button type="button" role="tab" id="tab-mock" data-view="mock" aria-selected="false">Mock</button></div>
-    <nav class="toc" data-view="discussion" aria-label="Discussion sections"><a href="#why">Why</a><a href="#looks">What it looks like</a><a href="#works">How it works</a><a href="#rules">Rules</a><a href="#parts">What changes</a><a href="#screens">Screens</a><a href="#later">Not in phase 1</a><a href="#resources">Resources</a><a href="#decisions">Decisions</a><a href="#next">Next</a></nav>
-    <div class="toc mock-ctl" id="mock-ctl" data-view="mock" aria-label="Mock settings" hidden>
-      <div class="seg" role="group" aria-label="Screen"><button type="button" id="sc-1" data-scr="1" aria-pressed="true">1 Checkout</button><button type="button" id="sc-2" data-scr="2" aria-pressed="false">2 Pickup list</button><button type="button" id="sc-3" data-scr="3" aria-pressed="false">3 Bake list</button></div>
-      <div class="seg" role="group" aria-label="Version"><button type="button" id="mt-today" data-ver="today" aria-pressed="false">Today</button><button type="button" id="mt-new" data-ver="new" aria-pressed="true">Proposed</button></div>
-      <label class="sw-lbl" for="mt-chg"><input type="checkbox" id="mt-chg" checked> Show changes</label>
+  <div class="sp-bar">
+    <div class="sp-views" role="tablist" aria-label="Page"><button type="button" role="tab" id="tab-discussion" data-view="discussion" aria-selected="true">Discussion</button><button type="button" role="tab" id="tab-mock" data-view="mock" aria-selected="false">Mock</button></div>
+    <nav class="sp-toc" data-view="discussion" aria-label="Discussion sections"><a href="#why">Why</a><a href="#looks">What it looks like</a><a href="#works">How it works</a><a href="#rules">Rules</a><a href="#parts">What changes</a><a href="#screens">Screens</a><a href="#later">Not in phase 1</a><a href="#resources">Resources</a><a href="#decisions">Decisions</a><a href="#next">Next</a></nav>
+    <div class="sp-toc sp-mock-ctl" id="mock-ctl" data-view="mock" aria-label="Mock settings" hidden>
+      <div class="sp-seg" role="group" aria-label="Screen"><button type="button" id="sc-1" data-scr="1" aria-pressed="true">1 Checkout</button><button type="button" id="sc-2" data-scr="2" aria-pressed="false">2 Pickup list</button><button type="button" id="sc-3" data-scr="3" aria-pressed="false">3 Bake list</button></div>
+      <div class="sp-seg" role="group" aria-label="Version"><button type="button" id="mt-today" data-ver="today" aria-pressed="false">Today</button><button type="button" id="mt-new" data-ver="new" aria-pressed="true">Proposed</button></div>
+      <label class="sp-switch"><input type="checkbox" data-sp-show-changes checked> Show changes</label>
     </div>
   </div>
-  <header class="head">
-    <div class="chips">
-      <span class="type new">New feature</span>
-      <span class="tag">Larkfield Bakery</span>
-      <span class="tag">Sample · made-up data</span>
-      <span class="tag">Website · app · till · bake list</span>
-      <span class="tag">18 Dec 2026</span>
+  <header class="sp-head">
+    <div class="sp-chips">
+      <span class="sp-type" data-type="new">New feature</span>
+      <span class="sp-tag">Larkfield Bakery</span>
+      <span class="sp-tag">Sample · made-up data</span>
+      <span class="sp-tag">Website · app · till · bake list</span>
+      <span class="sp-tag">18 Dec 2026</span>
     </div>
     <h1>Pickup Slot Booking</h1>
-    <ul class="pts lede">
+    <ul class="sp-points sp-lede">
       <li>An online customer picks a 15-minute pickup slot at checkout</li>
       <li>Each shop has a limit of orders per slot</li>
       <li>The bakehouse bakes to the slot list; the shop packs to it</li>
       <li>No more queues and orders that are not ready</li>
     </ul>
-    <dl class="facts">
+    <dl class="sp-facts">
       <div><dt>For</dt><dd>Priya</dd></div>
-      <div><dt>Status</dt><dd><span class="status wait">Waiting for review</span></dd></div>
-      <div><dt>Pending decisions</dt><dd><ul class="pts kpts"><li><a class="k-num" id="k-pend" href="#decisions">…</a></li><li hidden><a class="k-num blk" id="k-block" href="#resources"></a></li></ul></dd></div>
+      <div><dt>Status</dt><dd><span class="sp-status is-wait">Waiting for review</span></dd></div>
+      <div><dt>Pending decisions</dt><dd><ul class="sp-points sp-kpts"><li><a class="sp-k-num is-pend" id="sp-k-pend" href="#decisions">…</a></li><li hidden><a class="sp-k-num is-blk" id="sp-k-block" href="#resources"></a></li></ul></dd></div>
       <div><dt>Stage</dt><dd>Discussion open · Mock: 3 of 3 screens</dd></div>
     </dl>
   </header>
 
-  <div class="view" id="v-discussion">
-  <section class="ask" aria-label="What we need from you">
-    <span class="label">What we need from you</span>
-    <ul class="pts do">
+  <div class="sp-view" id="v-discussion">
+  <section class="sp-ask" aria-label="What we need from you">
+    <span class="sp-ask-label">What we need from you</span>
+    <ul class="sp-points sp-ask-do">
       <li>Go through the 4 decisions and 3 questions</li>
       <li>Approve the 2 resources (they block the shop roll-out)</li>
       <li>Nothing is built until you approve</li>
@@ -833,7 +760,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   </section>
 
   <section id="why">
-    <div class="sec-head"><span class="eyebrow">Why</span><h2>Saturday mornings are the problem</h2></div>
+    <div class="sp-sechead"><span class="sp-eyebrow">Why</span><h2>Saturday mornings are the problem</h2></div>
     <div class="sp-tiles">
       <div class="sp-tile is-wait"><span class="sp-tile-label">Average wait at the counter</span><span class="sp-tile-figure">11 min</span><span class="sp-tile-meta">Mill Street, 8 to 9 am, Nov 2026</span></div>
       <div class="sp-tile is-bad"><span class="sp-tile-label">Online orders not ready on arrival</span><span class="sp-tile-figure">14%</span><span class="sp-tile-meta">87 of 620 orders, Nov 2026</span></div>
@@ -841,16 +768,16 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
       <div class="sp-tile"><span class="sp-tile-label">Bake list changed after 6 am</span><span class="sp-tile-figure">3 / week</span><span class="sp-tile-meta">Baker re-bakes at the bakehouse</span></div>
     </div>
     <div class="nf-chartbox"><div id="nf-chart" role="img" aria-label="Online pickups by hour on an average Saturday: 6 at 7, 18 at 8, 38 at 9, 29 at 10, 17 at 11, 9 at 12, 5 at 1"></div></div>
-    <ul class="pts small"><li>Online pickups by hour, average Saturday, Nov 2026, all shops</li><li>Customers arrive in a rush at 9; the bake list has no time in it</li></ul>
+    <ul class="sp-points is-small"><li>Online pickups by hour, average Saturday, Nov 2026, all shops</li><li>Customers arrive in a rush at 9; the bake list has no time in it</li></ul>
   </section>
 
   <section id="looks">
-    <div class="sec-head"><span class="eyebrow">What it looks like</span><h2>A row of 15-minute slots at checkout</h2></div>
-    <div class="panel">
+    <div class="sp-sechead"><span class="sp-eyebrow">What it looks like</span><h2>A row of 15-minute slots at checkout</h2></div>
+    <div class="sp-panel">
       <div class="nf-chips" role="img" aria-label="Slots from 09:00: 09:00 free, 09:15 two left, 09:30 full, 09:45 free, 10:00 free, 10:15 selected, 10:30 free, 10:45 full">
-        <span class="nf-slot free">09:00<small>free</small></span><span class="nf-slot few">09:15<small>2 left</small></span><span class="nf-slot full">09:30<small>full</small></span><span class="nf-slot free">09:45<small>free</small></span><span class="nf-slot free">10:00<small>free</small></span><span class="nf-slot pick">10:15<small>your pick</small></span><span class="nf-slot free">10:30<small>free</small></span><span class="nf-slot full">10:45<small>full</small></span>
+        <span class="nf-slot nf-free">09:00<small>free</small></span><span class="nf-slot nf-few">09:15<small>2 left</small></span><span class="nf-slot nf-full">09:30<small>full</small></span><span class="nf-slot nf-free">09:45<small>free</small></span><span class="nf-slot nf-free">10:00<small>free</small></span><span class="nf-slot nf-pick">10:15<small>your pick</small></span><span class="nf-slot nf-free">10:30<small>free</small></span><span class="nf-slot nf-full">10:45<small>full</small></span>
       </div>
-      <ul class="pts small">
+      <ul class="sp-points is-small">
         <li>Green: free. Yellow: two or fewer left. Grey, struck: full, cannot be picked</li>
         <li>The customer picks a shop, a day, then a slot; the same picker is in the app</li>
         <li>The confirmation says: "Pickup Sat 19 Dec, 10:15, Mill Street"</li>
@@ -860,47 +787,47 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   </section>
 
   <section id="works">
-    <div class="sec-head"><span class="eyebrow">How it works</span><h2>From checkout to hand-over</h2></div>
-    <div class="legend">
-      <span class="chip r-blue"><i></i><b>Online customer</b><span>picks</span></span>
-      <span class="chip r-teal"><i></i><b>Website / app</b><span>checks and confirms</span></span>
-      <span class="chip r-amber"><i></i><b>Bakehouse</b><span>bakes to the list</span></span>
-      <span class="chip r-purple"><i></i><b>Shop till</b><span>pickup list</span></span>
-      <span class="chip r-green"><i></i><b>Shop staff</b><span>hand over</span></span>
+    <div class="sp-sechead"><span class="sp-eyebrow">How it works</span><h2>From checkout to hand-over</h2></div>
+    <div class="sp-keyrow">
+      <span class="sp-key sp-r-blue"><i></i><b>Online customer</b><span>picks</span></span>
+      <span class="sp-key sp-r-teal"><i></i><b>Website / app</b><span>checks and confirms</span></span>
+      <span class="sp-key sp-r-amber"><i></i><b>Bakehouse</b><span>bakes to the list</span></span>
+      <span class="sp-key sp-r-purple"><i></i><b>Shop till</b><span>pickup list</span></span>
+      <span class="sp-key sp-r-green"><i></i><b>Shop staff</b><span>hand over</span></span>
     </div>
-    <div class="chart">
+    <div class="sp-figure">
       <svg viewBox="0 0 900 624" role="img" aria-label="The customer picks a slot; the website checks whether it is free; if full the customer picks another; if free the order is confirmed and the slot count goes up; the bakehouse bakes to the slot list; the shop till shows the pickup list by slot; shop staff hand over the order">
         <defs>
-          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
-          <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mkb" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sp-fig-mk" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sp-fig-mkb" d="M0,0 L10,5 L0,10 z"/></marker>
         </defs>
-        <g class="box r-blue"><rect x="300" y="20" width="300" height="64" rx="10"/><circle cx="322" cy="52" r="12"/><text class="num" x="322" y="56">1</text>
-          <text class="t1" x="344" y="47"><tspan class="rn">Online customer</tspan> · Picks a slot</text><text class="t2" x="344" y="69">Shop, day, 15-minute slot</text></g>
-        <path class="ar" d="M450,84 V112"/>
-        <g class="dia"><polygon points="330,170 450,114 570,170 450,226"/><text x="450" y="175">Slot free?</text></g>
-        <path class="ar" d="M450,226 V254"/><text class="lb" x="462" y="246">yes</text>
-        <path class="ar no" d="M570,170 H648"/><text class="lb no" x="590" y="160">no</text>
-        <g class="box r-bad bad"><rect x="650" y="138" width="220" height="64" rx="10"/>
-          <text class="t1" x="668" y="165"><tspan class="rn">Website</tspan> · Slot is full</text><text class="t2" x="668" y="187">Shows the next free slot</text></g>
-        <path class="ar no" d="M760,138 V52 H602"/><text class="lb no" x="770" y="100">pick again</text>
-        <g class="box r-teal"><rect x="300" y="256" width="300" height="64" rx="10"/><circle cx="322" cy="288" r="12"/><text class="num" x="322" y="292">2</text>
-          <text class="t1" x="344" y="283"><tspan class="rn">Website / app</tspan> · Confirm</text><text class="t2" x="344" y="305">Slot count +1, text message sent</text></g>
-        <path class="ar" d="M450,320 V348"/>
-        <g class="box r-amber"><rect x="300" y="350" width="300" height="64" rx="10"/><circle cx="322" cy="382" r="12"/><text class="num" x="322" y="386">3</text>
-          <text class="t1" x="344" y="377"><tspan class="rn">Bakehouse</tspan> · Bake to the list</text><text class="t2" x="344" y="399">Products by slot, locked 60 min before</text></g>
-        <path class="ar" d="M450,414 V442"/>
-        <g class="box r-purple"><rect x="300" y="444" width="300" height="64" rx="10"/><circle cx="322" cy="476" r="12"/><text class="num" x="322" y="480">4</text>
-          <text class="t1" x="344" y="471"><tspan class="rn">Shop till</tspan> · Pickup list</text><text class="t2" x="344" y="493">Orders sorted by slot, packed ahead</text></g>
-        <path class="ar" d="M450,508 V536"/>
-        <g class="box r-green"><rect x="300" y="538" width="300" height="64" rx="10"/><circle cx="322" cy="570" r="12"/><text class="num" x="322" y="574">5</text>
-          <text class="t1" x="344" y="565"><tspan class="rn">Shop staff</tspan> · Hand over</text><text class="t2" x="344" y="587">Name or number, mark collected</text></g>
+        <g class="sp-fig-box sp-r-blue"><rect x="300" y="20" width="300" height="64" rx="10"/><circle cx="322" cy="52" r="12"/><text class="sp-fig-num" x="322" y="56">1</text>
+          <text class="sp-fig-t1" x="344" y="47"><tspan class="sp-fig-rn">Online customer</tspan> · Picks a slot</text><text class="sp-fig-t2" x="344" y="69">Shop, day, 15-minute slot</text></g>
+        <path class="sp-fig-ar" d="M450,84 V112"/>
+        <g class="sp-fig-dia"><polygon points="330,170 450,114 570,170 450,226"/><text x="450" y="175">Slot free?</text></g>
+        <path class="sp-fig-ar" d="M450,226 V254"/><text class="sp-fig-lb" x="462" y="246">yes</text>
+        <path class="sp-fig-ar is-no" d="M570,170 H648"/><text class="sp-fig-lb is-no" x="590" y="160">no</text>
+        <g class="sp-fig-box sp-r-bad is-bad"><rect x="650" y="138" width="220" height="64" rx="10"/>
+          <text class="sp-fig-t1" x="668" y="165"><tspan class="sp-fig-rn">Website</tspan> · Slot is full</text><text class="sp-fig-t2" x="668" y="187">Shows the next free slot</text></g>
+        <path class="sp-fig-ar is-no" d="M760,138 V52 H602"/><text class="sp-fig-lb is-no" x="770" y="100">pick again</text>
+        <g class="sp-fig-box sp-r-teal"><rect x="300" y="256" width="300" height="64" rx="10"/><circle cx="322" cy="288" r="12"/><text class="sp-fig-num" x="322" y="292">2</text>
+          <text class="sp-fig-t1" x="344" y="283"><tspan class="sp-fig-rn">Website / app</tspan> · Confirm</text><text class="sp-fig-t2" x="344" y="305">Slot count +1, text message sent</text></g>
+        <path class="sp-fig-ar" d="M450,320 V348"/>
+        <g class="sp-fig-box sp-r-amber"><rect x="300" y="350" width="300" height="64" rx="10"/><circle cx="322" cy="382" r="12"/><text class="sp-fig-num" x="322" y="386">3</text>
+          <text class="sp-fig-t1" x="344" y="377"><tspan class="sp-fig-rn">Bakehouse</tspan> · Bake to the list</text><text class="sp-fig-t2" x="344" y="399">Products by slot, locked 60 min before</text></g>
+        <path class="sp-fig-ar" d="M450,414 V442"/>
+        <g class="sp-fig-box sp-r-purple"><rect x="300" y="444" width="300" height="64" rx="10"/><circle cx="322" cy="476" r="12"/><text class="sp-fig-num" x="322" y="480">4</text>
+          <text class="sp-fig-t1" x="344" y="471"><tspan class="sp-fig-rn">Shop till</tspan> · Pickup list</text><text class="sp-fig-t2" x="344" y="493">Orders sorted by slot, packed ahead</text></g>
+        <path class="sp-fig-ar" d="M450,508 V536"/>
+        <g class="sp-fig-box sp-r-green"><rect x="300" y="538" width="300" height="64" rx="10"/><circle cx="322" cy="570" r="12"/><text class="sp-fig-num" x="322" y="574">5</text>
+          <text class="sp-fig-t1" x="344" y="565"><tspan class="sp-fig-rn">Shop staff</tspan> · Hand over</text><text class="sp-fig-t2" x="344" y="587">Name or number, mark collected</text></g>
       </svg>
     </div>
   </section>
 
   <section id="rules">
-    <div class="sec-head"><span class="eyebrow">Rules and edge cases</span><h2>What the slot picker does when</h2></div>
-    <div class="tbl"><table>
+    <div class="sp-sechead"><span class="sp-eyebrow">Rules and edge cases</span><h2>What the slot picker does when</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
       <thead><tr><th>Case</th><th>Example</th><th>What happens</th></tr></thead>
       <tbody>
         <tr><td>Slot full</td><td>Mill Street, Sat 09:30, 8 of 8 booked</td><td>The slot is grey and cannot be picked; the next free slot is suggested</td></tr>
@@ -911,41 +838,41 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
         <tr><td>Customer is late</td><td>Slot 10:15, arrives 10:50</td><td>Open question S2</td></tr>
       </tbody>
     </table></div>
-    <ul class="pts small"><li>These rows become the first tests, written before the code</li><li>Numbers (limit, cut-off, 48 h) are the proposals in the decisions below</li></ul>
+    <ul class="sp-points is-small"><li>These rows become the first tests, written before the code</li><li>Numbers (limit, cut-off, 48 h) are the proposals in the decisions below</li></ul>
   </section>
 
   <section id="parts">
-    <div class="sec-head"><span class="eyebrow">What changes</span><h2>What each app changes</h2></div>
-    <div class="tbl"><table>
+    <div class="sp-sechead"><span class="sp-eyebrow">What changes</span><h2>What each app changes</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
       <thead><tr><th>App</th><th>Change</th></tr></thead>
       <tbody>
-        <tr><td><span class="who-chip r-teal">Website</span></td><td><ul class="pts"><li>Pickup step in checkout: shop, day, slot</li><li>Slot count per shop and slot; the limit is read from the shop settings</li><li>Confirmation page and email show the slot</li></ul></td></tr>
-        <tr><td><span class="who-chip r-teal">Larkfield app</span></td><td><ul class="pts"><li>The same pickup step, stacked for a phone</li><li>"Your pickup" card on the orders screen with the slot time</li><li>Reminder text 30 minutes before the slot</li></ul></td></tr>
-        <tr><td><span class="who-chip r-purple">Shop till</span></td><td><ul class="pts"><li>Online pickups list sorted by slot, with "n of limit booked"</li><li>Late marker after the slot; "Mark collected"</li><li>Shop settings: slot limit, closed days</li></ul></td></tr>
-        <tr><td><span class="who-chip r-amber">Bakehouse bake list</span></td><td><ul class="pts"><li>New columns: what is needed before 8, 8 to 9, 9 to 10, later</li><li>List locks 60 minutes before the first slot of each window</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Website</span></td><td><ul class="sp-points"><li>Pickup step in checkout: shop, day, slot</li><li>Slot count per shop and slot; the limit is read from the shop settings</li><li>Confirmation page and email show the slot</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Larkfield app</span></td><td><ul class="sp-points"><li>The same pickup step, stacked for a phone</li><li>"Your pickup" card on the orders screen with the slot time</li><li>Reminder text 30 minutes before the slot</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop till</span></td><td><ul class="sp-points"><li>Online pickups list sorted by slot, with "n of limit booked"</li><li>Late marker after the slot; "Mark collected"</li><li>Shop settings: slot limit, closed days</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-amber">Bakehouse bake list</span></td><td><ul class="sp-points"><li>New columns: what is needed before 8, 8 to 9, 9 to 10, later</li><li>List locks 60 minutes before the first slot of each window</li></ul></td></tr>
       </tbody>
     </table></div>
   </section>
 
   <section id="screens">
-    <div class="sec-head"><span class="eyebrow">Screens</span><h2>3 screens change · all mocked</h2></div>
-    <div class="tbl"><table>
+    <div class="sp-sechead"><span class="sp-eyebrow">Screens</span><h2>3 screens change · all mocked</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
       <thead><tr><th>App</th><th>Screen</th><th>What changes</th><th>Mock</th></tr></thead>
       <tbody>
-        <tr><td><span class="who-chip r-teal">Website</span></td><td>Checkout › Pickup</td><td>Day strip and slot grid under the shop choice</td><td><span class="pill ok">Screen 1</span></td></tr>
-        <tr><td><span class="who-chip r-teal">App</span></td><td>Checkout › Pickup</td><td>Same picker as the website, stacked on a phone</td><td><span class="pill ok">Screen 1</span></td></tr>
-        <tr><td><span class="who-chip r-purple">Shop till</span></td><td>Online pickups</td><td>Slot column, grouped by slot, late and collected marks</td><td><span class="pill ok">Screen 2</span></td></tr>
-        <tr><td><span class="who-chip r-amber">Bakehouse</span></td><td>Bake list</td><td>Quantities split by pickup window</td><td><span class="pill ok">Screen 3</span></td></tr>
-        <tr><td><span class="who-chip r-teal">Website</span></td><td>Order confirmation</td><td>No new screen: one more line, the slot</td><td><span class="pill hold">Not needed</span></td></tr>
-        <tr><td><span class="who-chip r-purple">Shop till</span></td><td>Shop settings</td><td>No new screen: two more fields in the existing page</td><td><span class="pill hold">Not needed</span></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Website</span></td><td>Checkout › Pickup</td><td>Day strip and slot grid under the shop choice</td><td><span class="sp-pill is-ok">Screen 1</span></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">App</span></td><td>Checkout › Pickup</td><td>Same picker as the website, stacked on a phone</td><td><span class="sp-pill is-ok">Screen 1</span></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop till</span></td><td>Online pickups</td><td>Slot column, grouped by slot, late and collected marks</td><td><span class="sp-pill is-ok">Screen 2</span></td></tr>
+        <tr><td><span class="sp-who sp-r-amber">Bakehouse</span></td><td>Bake list</td><td>Quantities split by pickup window</td><td><span class="sp-pill is-ok">Screen 3</span></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Website</span></td><td>Order confirmation</td><td>No new screen: one more line, the slot</td><td><span class="sp-pill is-hold">Not needed</span></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop till</span></td><td>Shop settings</td><td>No new screen: two more fields in the existing page</td><td><span class="sp-pill is-hold">Not needed</span></td></tr>
       </tbody>
     </table></div>
-    <ul class="pts small"><li>A mock is drawn only for a screen whose layout changes</li></ul>
+    <ul class="sp-points is-small"><li>A mock is drawn only for a screen whose layout changes</li></ul>
   </section>
 
   <section id="later">
-    <div class="sec-head"><span class="eyebrow">Not in phase 1</span><h2>Ideas we parked</h2></div>
-    <div class="tbl"><table>
+    <div class="sp-sechead"><span class="sp-eyebrow">Not in phase 1</span><h2>Ideas we parked</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
       <thead><tr><th>Idea</th><th>Who would want it</th></tr></thead>
       <tbody>
         <tr><td>Slots for home delivery</td><td>Delivery driver, online customers</td></tr>
@@ -958,12 +885,12 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   </section>
 
   <section id="resources">
-    <div class="sec-head"><span class="eyebrow">Resources needed</span><h2>To approve before we can go on</h2></div>
-    <ul class="pts small"><li>Each item blocks the work until it is approved</li><li>Answer it here like a decision</li></ul>
-    <div class="decs">
-      <article class="dec res" data-id="r1">
-        <span class="res-tag">Needs approval</span>
-        <div class="dec-head"><span class="dec-n">R1</span><h3>A label printer for each shop (3)</h3><span class="pill dec-status wait">Proposed</span></div>
+    <div class="sp-sechead"><span class="sp-eyebrow">Resources needed</span><h2>To approve before we can go on</h2></div>
+    <ul class="sp-points is-small"><li>Each item blocks the work until it is approved</li><li>Answer it here like a decision</li></ul>
+    <div class="sp-decs">
+      <article class="sp-dec is-res" data-id="r1">
+        <span class="sp-res-tag">Needs approval</span>
+        <div class="sp-dec-head"><span class="sp-dec-n">R1</span><h3>A label printer for each shop (3)</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
         <dl>
           <dt>What</dt><dd>One small label printer and a roll of labels at Mill Street, Riverside and Station Road</dd>
           <dt>Why</dt><dd>Each bag gets a label with the name and the slot time; staff pack ahead and find it at hand-over</dd>
@@ -971,9 +898,9 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
           <dt>Cost</dt><dd>About £140 each, £420 in all (quote to confirm)</dd>
         </dl>
       </article>
-      <article class="dec res" data-id="r2">
-        <span class="res-tag">Needs approval</span>
-        <div class="dec-head"><span class="dec-n">R2</span><h3>Text message credit</h3><span class="pill dec-status wait">Proposed</span></div>
+      <article class="sp-dec is-res" data-id="r2">
+        <span class="sp-res-tag">Needs approval</span>
+        <div class="sp-dec-head"><span class="sp-dec-n">R2</span><h3>Text message credit</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
         <dl>
           <dt>What</dt><dd>About 2,000 texts a month: confirmation and a reminder 30 minutes before the slot</dd>
           <dt>Why</dt><dd>Fewer missed pickups; customers without the app still get the time</dd>
@@ -985,46 +912,46 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   </section>
 
   <section id="decisions">
-    <div class="sec-head"><span class="eyebrow">For your approval</span><h2>4 decisions · 3 spec questions</h2></div>
-    <div class="dec-top"><span class="dec-prog" id="dec-prog">0 of 7 answered</span><span class="dec-bar"><i id="dec-bar"></i></span></div>
-    <ul class="pts small"><li>Answer each one here: A approve, B change (write what), C on hold, D reject (not wanted)</li><li>Answers are saved on this page for everyone who opens it</li></ul>
-    <p class="dec-msg" id="dec-msg" hidden></p>
-    <div class="decs">
-      <article class="dec" data-id="d1">
-        <div class="dec-head"><span class="dec-n">1</span><h3>Slot length</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>15-minute slots, from opening until 30 minutes before closing</li></ul><span class="why">It matches how the bakehouse batches the ovens.</span></div>
+    <div class="sp-sechead"><span class="sp-eyebrow">For your approval</span><h2>4 decisions · 3 spec questions</h2></div>
+    <div class="sp-dec-top"><span id="sp-dec-prog">0 of 7 answered</span><span class="sp-dec-bar"><i id="sp-dec-bar"></i></span><p id="sp-dec-msg" hidden></p></div>
+    <ul class="sp-points is-small"><li>Answer each one here: A approve, B change (write what), C on hold, D reject (not wanted)</li><li>Answers are saved on this page for everyone who opens it</li></ul>
+    
+    <div class="sp-decs">
+      <article class="sp-dec" data-id="d1">
+        <div class="sp-dec-head"><span class="sp-dec-n">1</span><h3>Slot length</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>15-minute slots, from opening until 30 minutes before closing</li></ul><span class="sp-why">It matches how the bakehouse batches the ovens.</span></div>
       </article>
-      <article class="dec" data-id="d2">
-        <div class="dec-head"><span class="dec-n">2</span><h3>Orders per slot</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>Mill Street 8, Riverside 6, Station Road 5</li><li>Shop manager can change it in the shop settings</li></ul><span class="why">Mill Street has two staff at the counter at 8 am; the others have one.</span></div>
+      <article class="sp-dec" data-id="d2">
+        <div class="sp-dec-head"><span class="sp-dec-n">2</span><h3>Orders per slot</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Mill Street 8, Riverside 6, Station Road 5</li><li>Shop manager can change it in the shop settings</li></ul><span class="sp-why">Mill Street has two staff at the counter at 8 am; the others have one.</span></div>
       </article>
-      <article class="dec" data-id="d3">
-        <div class="dec-head"><span class="dec-n">3</span><h3>Cut-off</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>A slot closes 60 minutes before it starts</li><li>Same rule for every product but cakes</li></ul><span class="why">The bakehouse locks the list 60 minutes ahead.</span></div>
+      <article class="sp-dec" data-id="d3">
+        <div class="sp-dec-head"><span class="sp-dec-n">3</span><h3>Cut-off</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>A slot closes 60 minutes before it starts</li><li>Same rule for every product but cakes</li></ul><span class="sp-why">The bakehouse locks the list 60 minutes ahead.</span></div>
       </article>
-      <article class="dec" data-id="d4">
-        <div class="dec-head"><span class="dec-n">4</span><h3>Birthday cakes</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>First slot is 48 hours after the order</li><li>A basket with a cake follows the cake's first slot</li></ul><span class="why">Cakes are decorated the day before.</span></div>
+      <article class="sp-dec" data-id="d4">
+        <div class="sp-dec-head"><span class="sp-dec-n">4</span><h3>Birthday cakes</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>First slot is 48 hours after the order</li><li>A basket with a cake follows the cake's first slot</li></ul><span class="sp-why">Cakes are decorated the day before.</span></div>
       </article>
-      <h3 class="subh">Spec questions</h3>
-      <article class="dec spec-q" data-id="s1">
-        <div class="dec-head"><span class="dec-n">S1</span><h3>Change the slot after ordering?</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>Proposal: yes, from the confirmation link, until the cut-off; the old slot is freed</li></ul></div>
+      <h3 class="sp-subh">Spec questions</h3>
+      <article class="sp-dec" data-id="s1">
+        <div class="sp-dec-head"><span class="sp-dec-n">S1</span><h3>Change the slot after ordering?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Proposal: yes, from the confirmation link, until the cut-off; the old slot is freed</li></ul></div>
       </article>
-      <article class="dec spec-q" data-id="s2">
-        <div class="dec-head"><span class="dec-n">S2</span><h3>Customer arrives late</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>Proposal: the order is held 30 minutes after the slot, marked "Late" on the till, then Shop staff decide</li></ul></div>
+      <article class="sp-dec" data-id="s2">
+        <div class="sp-dec-head"><span class="sp-dec-n">S2</span><h3>Customer arrives late</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Proposal: the order is held 30 minutes after the slot, marked "Late" on the till, then Shop staff decide</li></ul></div>
       </article>
-      <article class="dec spec-q" data-id="s3">
-        <div class="dec-head"><span class="dec-n">S3</span><h3>Who sets closed days?</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>Proposal: Shop manager in the till settings; 25 and 26 Dec closed for all 3 shops</li></ul></div>
+      <article class="sp-dec" data-id="s3">
+        <div class="sp-dec-head"><span class="sp-dec-n">S3</span><h3>Who sets closed days?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Proposal: Shop manager in the till settings; 25 and 26 Dec closed for all 3 shops</li></ul></div>
       </article>
     </div>
   </section>
 
   <section id="next">
-    <div class="sec-head"><span class="eyebrow">Next</span><h2>After your review</h2></div>
-    <ol class="next">
+    <div class="sp-sechead"><span class="sp-eyebrow">Next</span><h2>After your review</h2></div>
+    <ol class="sp-next">
       <li>We walk through this page with you; you approve or change the decisions</li>
       <li>You approve the 2 resources</li>
       <li>We write the tests from the rules table</li>
@@ -1034,12 +961,12 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   </section>
   </div>
 
-  <div class="view full" id="v-mock" data-ver="new" hidden>
-    <section class="mscreen" id="ms-1" data-screen="1">
-      <div class="sec-head"><span class="eyebrow"><span class="who-chip r-teal">Website · app</span> Screen 1</span><h2>Checkout › Pickup</h2></div>
-      <div class="mock">
-        <div class="mbar"><i></i><i></i><i></i><span>larkfield-bakery.example/checkout</span></div>
-        <div class="mbody">
+  <div class="sp-view is-full" id="v-mock" data-ver="new" hidden>
+    <section class="sp-mscreen" id="ms-1" data-screen="1">
+      <div class="sp-sechead"><span class="sp-eyebrow"><span class="sp-who sp-r-teal">Website · app</span> Screen 1</span><h2>Checkout › Pickup</h2></div>
+      <div class="sp-mock">
+        <div class="sp-mbar"><i></i><i></i><i></i><span>larkfield-bakery.example/checkout</span></div>
+        <div class="sp-mbody">
           <div class="nf-app">
             <div class="nf-line"><span class="nf-brand">Larkfield Bakery</span><span class="nf-sub">Checkout · step 2 of 3</span></div>
             <div class="nf-co">
@@ -1047,8 +974,8 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
                 <h4>Pickup</h4>
                 <div class="nf-sel">Shop: Mill Street, 14 Mill Street</div>
                 <div class="nf-old nf-msg">We text you when your order is ready, usually in 30 to 40 minutes.</div>
-                <div class="nf-new nf-chg nf-stack">
-                  <span class="newtag">New</span>
+                <div class="nf-new sp-change nf-stack" data-change="NEW">
+                  
                   <div class="nf-days" id="nf-days" role="group" aria-label="Pickup day"></div>
                   <div class="nf-grid" id="nf-grid" role="group" aria-label="Pickup time"></div>
                   <div class="nf-msg" id="nf-closed" hidden>Closed on this day. Pick another day.</div>
@@ -1060,52 +987,52 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
                 <div class="nf-line"><span>1 × Sourdough loaf</span><span>£4.20</span></div>
                 <div class="nf-line"><span>4 × Butter croissant</span><span>£10.00</span></div>
                 <div class="nf-line"><b>Total</b><b>£14.20</b></div>
-                <div class="nf-new nf-chg nf-stack"><span class="newtag">New</span><div class="nf-msg" id="nf-sum">Pickup: choose a time</div></div>
+                <div class="nf-new sp-change nf-stack" data-change="NEW"><div class="nf-msg" id="nf-sum">Pickup: choose a time</div></div>
                 <button type="button" class="nf-btn" id="nf-pay">Place order</button>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <ul class="pts small"><li>Today: no time; the shop texts when ready</li><li>Proposed: pick a day and a slot; full slots cannot be picked; the order button waits for a slot</li></ul>
+      <ul class="sp-points is-small"><li>Today: no time; the shop texts when ready</li><li>Proposed: pick a day and a slot; full slots cannot be picked; the order button waits for a slot</li></ul>
     </section>
 
-    <section class="mscreen" id="ms-2" data-screen="2" hidden>
-      <div class="sec-head"><span class="eyebrow"><span class="who-chip r-purple">Shop till</span> Screen 2</span><h2>Online pickups</h2></div>
-      <div class="mock">
-        <div class="mbar"><i></i><i></i><i></i><span>Till · Mill Street · Online pickups</span></div>
-        <div class="mbody">
+    <section class="sp-mscreen" id="ms-2" data-screen="2" hidden>
+      <div class="sp-sechead"><span class="sp-eyebrow"><span class="sp-who sp-r-purple">Shop till</span> Screen 2</span><h2>Online pickups</h2></div>
+      <div class="sp-mock">
+        <div class="sp-mbar"><i></i><i></i><i></i><span>Till · Mill Street · Online pickups</span></div>
+        <div class="sp-mbody">
           <div class="nf-app">
             <div class="nf-line"><h4>Online pickups · Sat 19 Dec</h4><span class="nf-sub">Mill Street</span></div>
-            <div class="nf-new nf-chg nf-tiles3"><span class="newtag">New</span>
+            <div class="nf-new sp-change nf-tiles3" data-change="NEW">
               <div><span class="nf-sub">Next slot</span><b>09:15</b></div><div><span class="nf-sub">Booked in that slot</span><b>5 of 8</b></div><div><span class="nf-sub">Late now</span><b>1</b></div>
             </div>
-            <div class="nf-tw"><table>
-              <thead><tr><th class="nf-new nf-chg">Slot<span class="newtag">New</span></th><th>Order</th><th>Customer</th><th>Items</th><th class="nf-old">Placed</th><th>Status</th><th></th></tr></thead>
+            <div class="nf-tw"><table class="sp-table">
+              <thead><tr><th class="nf-new sp-change" data-change="NEW">Slot</th><th>Order</th><th>Customer</th><th>Items</th><th class="nf-old">Placed</th><th>Status</th><th></th></tr></thead>
               <tbody id="nf-pick">
                 <tr class="nf-grp nf-new"><td colspan="7">09:00 · 2 of 8 booked</td></tr>
-                <tr class="done"><td class="nf-new">09:00</td><td>#4821</td><td>Ana</td><td>2 × Butter croissant, 1 × Seeded rye</td><td class="nf-old">08:12</td><td><span class="nf-tag ok">Collected</span></td><td></td></tr>
-                <tr><td class="nf-new">09:00</td><td>#4824</td><td>Joel</td><td>1 × Cinnamon bun, 1 × Sandwich</td><td class="nf-old">08:20</td><td><span class="nf-old nf-tag">Packing</span><span class="nf-new nf-tag late">Late</span></td><td><button type="button" class="nf-btn small" data-collect>Mark collected</button></td></tr>
+                <tr class="nf-done"><td class="nf-new">09:00</td><td>#4821</td><td>Ana</td><td>2 × Butter croissant, 1 × Seeded rye</td><td class="nf-old">08:12</td><td><span class="nf-tag nf-ok">Collected</span></td><td></td></tr>
+                <tr><td class="nf-new">09:00</td><td>#4824</td><td>Joel</td><td>1 × Cinnamon bun, 1 × Sandwich</td><td class="nf-old">08:20</td><td><span class="nf-old nf-tag">Packing</span><span class="nf-new nf-tag nf-late">Late</span></td><td><button type="button" class="nf-btn nf-small" data-collect>Mark collected</button></td></tr>
                 <tr class="nf-grp nf-new"><td colspan="7">09:15 · 5 of 8 booked</td></tr>
-                <tr><td class="nf-new">09:15</td><td>#4826</td><td>Priya</td><td>1 × Birthday cake</td><td class="nf-old">Fri 10:05</td><td><span class="nf-tag">Packed</span></td><td><button type="button" class="nf-btn small" data-collect>Mark collected</button></td></tr>
-                <tr><td class="nf-new">09:15</td><td>#4829</td><td>Sam</td><td>6 × Almond croissant</td><td class="nf-old">08:31</td><td><span class="nf-tag">Packing</span></td><td><button type="button" class="nf-btn small" data-collect>Mark collected</button></td></tr>
+                <tr><td class="nf-new">09:15</td><td>#4826</td><td>Priya</td><td>1 × Birthday cake</td><td class="nf-old">Fri 10:05</td><td><span class="nf-tag">Packed</span></td><td><button type="button" class="nf-btn nf-small" data-collect>Mark collected</button></td></tr>
+                <tr><td class="nf-new">09:15</td><td>#4829</td><td>Sam</td><td>6 × Almond croissant</td><td class="nf-old">08:31</td><td><span class="nf-tag">Packing</span></td><td><button type="button" class="nf-btn nf-small" data-collect>Mark collected</button></td></tr>
               </tbody>
             </table></div>
           </div>
         </div>
       </div>
-      <ul class="pts small"><li>Today: one list by time placed, no pickup time</li><li>Proposed: grouped by slot with "n of limit booked"; Late after the slot; staff mark collected</li></ul>
+      <ul class="sp-points is-small"><li>Today: one list by time placed, no pickup time</li><li>Proposed: grouped by slot with "n of limit booked"; Late after the slot; staff mark collected</li></ul>
     </section>
 
-    <section class="mscreen" id="ms-3" data-screen="3" hidden>
-      <div class="sec-head"><span class="eyebrow"><span class="who-chip r-amber">Bakehouse</span> Screen 3</span><h2>Bake list</h2></div>
-      <div class="mock">
-        <div class="mbar"><i></i><i></i><i></i><span>Bakehouse · Bake list · all shops</span></div>
-        <div class="mbody">
+    <section class="sp-mscreen" id="ms-3" data-screen="3" hidden>
+      <div class="sp-sechead"><span class="sp-eyebrow"><span class="sp-who sp-r-amber">Bakehouse</span> Screen 3</span><h2>Bake list</h2></div>
+      <div class="sp-mock">
+        <div class="sp-mbar"><i></i><i></i><i></i><span>Bakehouse · Bake list · all shops</span></div>
+        <div class="sp-mbody">
           <div class="nf-app">
             <div class="nf-line"><h4>Bake list · Sat 19 Dec</h4><span class="nf-sub">Mill Street, Riverside, Station Road</span></div>
-            <div class="nf-tw"><table>
-              <thead><tr><th>Product</th><th>Total online</th><th class="nf-new nf-chg">Before 8<span class="newtag">New</span></th><th class="nf-new">8 to 9</th><th class="nf-new">9 to 10</th><th class="nf-new">10 or later</th></tr></thead>
+            <div class="nf-tw"><table class="sp-table">
+              <thead><tr><th>Product</th><th>Total online</th><th class="nf-new sp-change" data-change="NEW">Before 8</th><th class="nf-new">8 to 9</th><th class="nf-new">9 to 10</th><th class="nf-new">10 or later</th></tr></thead>
               <tbody>
                 <tr><td>Sourdough loaf</td><td>64</td><td class="nf-new">10</td><td class="nf-new">22</td><td class="nf-new">20</td><td class="nf-new">12</td></tr>
                 <tr><td>Seeded rye</td><td>28</td><td class="nf-new">4</td><td class="nf-new">10</td><td class="nf-new">9</td><td class="nf-new">5</td></tr>
@@ -1120,7 +1047,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
           </div>
         </div>
       </div>
-      <ul class="pts small"><li>Today: one total per product for the day, the baker guesses the timing</li><li>Proposed: the total is split by pickup window, so ovens are loaded to the slot list</li></ul>
+      <ul class="sp-points is-small"><li>Today: one total per product for the day, the baker guesses the timing</li><li>Proposed: the total is split by pickup window, so ovens are loaded to the slot list</li></ul>
     </section>
   </div>
 </main>
@@ -1133,19 +1060,16 @@ window.addEventListener('DOMContentLoaded', () => {
 /* Mock tab: screen switcher, Today / Proposed, Show changes, a working slot picker */
 (() => {
   const root = document.getElementById('v-mock'); if (!root) return;
-  const scrBtns = [...document.querySelectorAll('#mock-ctl [data-scr]')], verBtns = [...document.querySelectorAll('#mock-ctl [data-ver]')], chg = document.getElementById('mt-chg');
+  const scrBtns = [...document.querySelectorAll('#mock-ctl [data-scr]')], verBtns = [...document.querySelectorAll('#mock-ctl [data-ver]')];
   const st = { scr: '1', ver: 'new' };
   const apply = () => {
     root.dataset.ver = st.ver;
-    root.querySelectorAll('.mscreen').forEach(s => { s.hidden = s.dataset.screen !== st.scr; });
+    root.querySelectorAll('.sp-mscreen').forEach(s => { s.hidden = s.dataset.screen !== st.scr; });
     scrBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scr === st.scr)));
     verBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ver === st.ver)));
-    const on = st.ver === 'new' && chg.checked;
-    root.querySelectorAll('.nf-chg').forEach(e => e.classList.toggle('new-mark', on));
   };
   scrBtns.forEach(b => b.addEventListener('click', () => { st.scr = b.dataset.scr; apply(); }));
   verBtns.forEach(b => b.addEventListener('click', () => { st.ver = b.dataset.ver; apply(); }));
-  chg.addEventListener('change', apply);
 
   /* slot picker (screen 1) */
   const days = [['Sat', '19 Dec', 0], ['Sun', '20 Dec', 0], ['Mon', '21 Dec', 0], ['Tue', '22 Dec', 0], ['Fri', '25 Dec', 1]];
@@ -1154,7 +1078,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const draw = () => {
     daysEl.replaceChildren();
     days.forEach((d, i) => {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-day' + (d[2] ? ' closed' : '');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-day' + (d[2] ? ' nf-closed' : '');
       b.setAttribute('aria-pressed', String(i === day));
       b.innerHTML = d[0] + '<small>' + d[1] + (d[2] ? ' · Closed' : '') + '</small>';
       b.addEventListener('click', () => { day = i; slot = ''; draw(); });
@@ -1163,9 +1087,9 @@ window.addEventListener('DOMContentLoaded', () => {
     grid.replaceChildren(); closed.hidden = !days[day][2]; grid.hidden = !!days[day][2];
     if (!days[day][2]) for (let i = 0; i < 13; i++) {
       const m = 480 + i * 15, t = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-      const n = (i * 7 + day * 3) % 11, cls = (n === 0 || n === 5) ? 'full' : n === 3 ? 'few' : '';
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-s ' + cls; b.disabled = cls === 'full';
-      b.innerHTML = t + '<small>' + (cls === 'full' ? 'Full' : cls === 'few' ? '2 left' : 'Free') + '</small>';
+      const n = (i * 7 + day * 3) % 11, cls = (n === 0 || n === 5) ? 'nf-full' : n === 3 ? 'nf-few' : '';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-s ' + cls; b.disabled = cls === 'nf-full';
+      b.innerHTML = t + '<small>' + (cls === 'nf-full' ? 'Full' : cls === 'nf-few' ? '2 left' : 'Free') + '</small>';
       b.setAttribute('aria-pressed', String(t === slot));
       b.addEventListener('click', () => { slot = t; draw(); });
       grid.appendChild(b);
@@ -1176,34 +1100,41 @@ window.addEventListener('DOMContentLoaded', () => {
   verBtns.forEach(b => b.addEventListener('click', draw));
   /* collect buttons (screen 2) */
   root.querySelectorAll('[data-collect]').forEach(b => b.addEventListener('click', () => {
-    const tr = b.closest('tr'); tr.classList.add('done'); tr.children[5].innerHTML = '<span class="nf-tag ok">Collected</span>'; b.remove();
+    const tr = b.closest('tr'); tr.classList.add('nf-done'); tr.children[5].innerHTML = '<span class="nf-tag nf-ok">Collected</span>'; b.remove();
   }));
   draw(); apply();
 })();
 </script>
 
 <script>
-/* sticky section tabs: click scrolls the section to just under the bar; the tab of the section in view is lit */
+/* sticky section tabs: click scrolls the section to just under the bar; the tab of the section in view is lit.
+   needs: .sp-bar > .sp-toc > a (lit: is-on + aria-current); sets --sp-bar-h on <html>; centres a wide .sp-figure / .sp-diagram */
 (() => {
-  const bar = document.querySelector('.bar'); if (!bar) return;
+  const bar = document.querySelector('.sp-bar'); if (!bar) return;
   let toc, links, secs;
   const pick = () => {
-    toc = [...bar.querySelectorAll('.toc')].find(t => !t.hidden) || bar.querySelector('.toc');
+    toc = [...bar.querySelectorAll('.sp-toc')].find(t => !t.hidden) || bar.querySelector('.sp-toc');
     links = [...toc.querySelectorAll('a')];
     secs = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
   };
   pick();
+  /* the bar height, for anything that sticks flush under it (the find bar) */
+  const setH = () => document.documentElement.style.setProperty('--sp-bar-h', Math.round(bar.getBoundingClientRect().height) + 'px');
+  setH();
   const gap = () => Math.ceil(bar.getBoundingClientRect().height) + 12;
   /* a click locks the light until its own scroll ends (scrollend, else 150 ms after the last scroll event; the 1.5 s cap only applies when no scroll starts) */
   let locked = false, tEnd = 0, tCap = 0;
   const unlock = () => { locked = false; clearTimeout(tEnd); clearTimeout(tCap); };
   const light = i => {
-    links.forEach((a, j) => a.classList.toggle('on', j === i));
+    links.forEach((a, j) => {
+      a.classList.toggle('is-on', j === i);
+      if (a.setAttribute) { if (j === i) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); }
+    });
     const a = links[i]; if (!a) return;
     const l = a.offsetLeft - toc.offsetLeft;
     if (l < toc.scrollLeft || l + a.offsetWidth > toc.scrollLeft + toc.clientWidth) toc.scrollLeft = Math.max(0, l - 8);
   };
-  bar.querySelectorAll('.toc a').forEach(a => a.addEventListener('click', e => {
+  bar.querySelectorAll('.sp-toc a').forEach(a => a.addEventListener('click', e => {
     pick(); const i = links.indexOf(a), sec = secs[i]; if (!sec) return;
     e.preventDefault();
     sec.style.scrollMarginTop = gap() + 'px';
@@ -1222,40 +1153,49 @@ window.addEventListener('DOMContentLoaded', () => {
   };
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('scrollend', () => { if (locked) unlock(); });
-  window.addEventListener('resize', onScroll);
-  window.addEventListener('viewchange', () => { pick(); onScroll(); });
+  window.addEventListener('resize', () => { setH(); onScroll(); });
+  window.addEventListener('viewchange', () => { setH(); pick(); onScroll(); });
   onScroll();
   /* a wide flow chart on a phone starts centred, not cut at the left */
-  const centre = () => document.querySelectorAll('.chart').forEach(c => { if (c.scrollWidth > c.clientWidth) c.scrollLeft = (c.scrollWidth - c.clientWidth) / 2; });
+  const centre = () => document.querySelectorAll('.sp-figure, .sp-diagram').forEach(c => { if (c.scrollWidth > c.clientWidth) c.scrollLeft = (c.scrollWidth - c.clientWidth) / 2; });
   centre(); window.addEventListener('viewchange', centre);
+  /* SpecUI.flow draws on DOMContentLoaded, after this runs: centre again once drawn */
+  window.addEventListener('load', centre);
+  if (document.addEventListener) document.addEventListener('DOMContentLoaded', centre);
 })();
 </script>
 
 <script>
-/* page tabs: Discussion | Mock. The tab is kept in the link (#mock) so a link can be shared */
+/* page tabs: Discussion | Mock. The tab is kept in the link (#mock) so a link can be shared; also the Show changes switch.
+   needs: .sp-views button[data-view], .sp-view#v-<name>, .sp-toc[data-view], [data-open-view], .sp-bar, input[data-sp-show-changes] */
 (() => {
-  const btns = [...document.querySelectorAll('.views button')];
+  /* Show changes: unchecked = html.is-plain, which hides the change markers */
+  document.querySelectorAll('input[data-sp-show-changes]').forEach(cb => {
+    const apply = () => document.documentElement.classList.toggle('is-plain', !cb.checked);
+    cb.addEventListener('change', apply); apply();
+  });
+  const btns = [...document.querySelectorAll('.sp-views button[data-view]')];
   if (!btns.length) return;
   const show = name => {
     btns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === name)));
-    document.querySelectorAll('.view').forEach(v => { v.hidden = v.id !== 'v-' + name; });
-    document.querySelectorAll('.toc[data-view]').forEach(t => { t.hidden = t.dataset.view !== name; });
+    document.querySelectorAll('.sp-view').forEach(v => { v.hidden = v.id !== 'v-' + name; });
+    document.querySelectorAll('.sp-toc[data-view]').forEach(t => { t.hidden = t.dataset.view !== name; });
     window.dispatchEvent(new Event('viewchange'));
   };
   document.querySelectorAll('[data-open-view]').forEach(b => b.addEventListener('click', () => { const t = btns.find(x => x.dataset.view === b.dataset.openView); if (t) t.click(); }));
   btns.forEach(b => b.addEventListener('click', () => {
     show(b.dataset.view);
     try { history.replaceState(null, '', '#' + b.dataset.view); } catch (e) {}
-    const top = document.querySelector('.bar'); if (top) window.scrollTo({ top: Math.max(0, top.offsetTop - 8) });
+    const top = document.querySelector('.sp-bar'); if (top) window.scrollTo({ top: Math.max(0, top.offsetTop - 8) });
   }));
   const names = btns.map(b => b.dataset.view);
   const fromHash = () => { const h = location.hash.slice(1); if (!h || names.includes(h)) show(names.includes(h) ? h : names[0]); };
   document.addEventListener('click', e => {
-    const a = e.target.closest('a[href^="#"]'); if (!a || a.closest('.toc')) return;
+    const a = e.target.closest('a[href^="#"]'); if (!a || a.closest('.sp-toc')) return;
     const el = document.getElementById(a.getAttribute('href').slice(1)); if (!el) return;
     e.preventDefault();
-    const vw = el.closest('.view'); if (vw && vw.hidden) { const t = btns.find(x => 'v-' + x.dataset.view === vw.id); if (t) t.click(); }
-    const bar = document.querySelector('.bar');
+    const vw = el.closest('.sp-view'); if (vw && vw.hidden) { const t = btns.find(x => 'v-' + x.dataset.view === vw.id); if (t) t.click(); }
+    const bar = document.querySelector('.sp-bar');
     el.style.scrollMarginTop = ((bar ? bar.getBoundingClientRect().height : 0) + 12) + 'px';
     el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   });
@@ -1265,52 +1205,56 @@ window.addEventListener('DOMContentLoaded', () => {
 </script>
 
 <script>
-/* decisions answered on the page; one db document per decision: decisions/<id> = {choice, note, by, at} */
+/* decisions answered on the page; one db document per decision: decisions/<id> = {choice, note, by, at}
+   needs: .sp-dec[data-id] (.is-res) > .sp-dec-n, .sp-dec-status; #sp-dec-prog, #sp-dec-bar, #sp-dec-msg, #sp-k-pend, #sp-k-block; [data-sp-glance="<id>"] */
 (async () => {
-  const cards = [...document.querySelectorAll('.dec[data-id]')];
+  const cards = [...document.querySelectorAll('.sp-dec[data-id]')];
   if (!cards.length) return;
-  const LABEL = { approve: ['Approved', 'ok'], change: ['Changed', 'info'], hold: ['On hold', 'hold'], reject: ['Rejected', 'bad'] };
+  const LABEL = { approve: ['Approved', 'sp-pill sp-dec-status is-ok'], change: ['Changed', 'sp-pill sp-dec-status is-info'], hold: ['On hold', 'sp-pill sp-dec-status is-hold'], reject: ['Rejected', 'sp-pill sp-dec-status is-bad'] };
   const state = {}, names = {}, busy = {}, pending = {}, timers = {};
-  const prog = document.getElementById('dec-prog'), bar = document.getElementById('dec-bar'), msg = document.getElementById('dec-msg');
+  const prog = document.getElementById('sp-dec-prog'), bar = document.getElementById('sp-dec-bar'), msg = document.getElementById('sp-dec-msg');
   const say = t => { msg.textContent = t || ''; msg.hidden = !t; };
   const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
 
   cards.forEach(card => {
-    const id = card.dataset.id, n = card.querySelector('.dec-n').textContent;
-    const ans = document.createElement('div'); ans.className = 'dec-ans';
-    ans.innerHTML = `<div class="choices" role="group" aria-label="Answer for decision ${n}">
-      <button type="button" class="choice" id="${id}-a" data-choice="approve" aria-pressed="false" disabled><b>A</b> Approve</button>
-      <button type="button" class="choice" id="${id}-b" data-choice="change" aria-pressed="false" disabled><b>B</b> Change</button>
-      <button type="button" class="choice" id="${id}-c" data-choice="hold" aria-pressed="false" disabled><b>C</b> On hold</button>
-      <button type="button" class="choice" id="${id}-d" data-choice="reject" aria-pressed="false" disabled><b>D</b> Reject</button></div>
-      <label class="sr" for="note-${id}">Note for decision ${n}</label>
-      <textarea id="note-${id}" rows="2" placeholder="Note, or what should change" disabled></textarea>
-      <span class="dec-by"></span>`;
+    const id = card.dataset.id, n = card.querySelector('.sp-dec-n').textContent;
+    const ans = document.createElement('div'); ans.className = 'sp-dec-ans';
+    ans.innerHTML = `<div class="sp-choices" role="group" aria-label="Answer for decision ${n}">
+      <button type="button" class="sp-choice" id="${id}-a" data-choice="approve" aria-pressed="false" disabled><b>A</b> Approve</button>
+      <button type="button" class="sp-choice" id="${id}-b" data-choice="change" aria-pressed="false" disabled><b>B</b> Change</button>
+      <button type="button" class="sp-choice" id="${id}-c" data-choice="hold" aria-pressed="false" disabled><b>C</b> On hold</button>
+      <button type="button" class="sp-choice" id="${id}-d" data-choice="reject" aria-pressed="false" disabled><b>D</b> Reject</button></div>
+      <label class="sp-sr" for="note-${id}">Note for decision ${n}</label>
+      <textarea class="sp-note" id="note-${id}" rows="2" placeholder="Note, or what should change" disabled></textarea>
+      <span class="sp-dec-by"></span>`;
     card.appendChild(ans);
   });
 
   const render = id => {
     const card = cards.find(c => c.dataset.id === id), d = state[id] || {};
-    const [txt, cls] = LABEL[d.choice] || ['Proposed', 'wait'];
-    const pill = card.querySelector('.dec-status'); pill.textContent = txt; pill.className = 'pill dec-status ' + cls;
+    const [txt, cls] = LABEL[d.choice] || ['Proposed', 'sp-pill sp-dec-status is-wait'];
+    const pill = card.querySelector('.sp-dec-status'); pill.textContent = txt; pill.className = cls;
     card.dataset.choice = d.choice || '';
-    card.querySelectorAll('.choice').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.choice === d.choice)));
-    const note = card.querySelector('textarea');
+    card.querySelectorAll('.sp-choice').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.choice === d.choice)));
+    const note = card.querySelector('textarea.sp-note');
     if (document.activeElement !== note && note.value !== (d.note || '')) note.value = d.note || '';
     const who = d.byName || (d.by ? (names[d.by] || '') : '');
-    card.querySelector('.dec-by').textContent = d.at && (d.choice || d.note) ? (who ? `Answered by ${who} · ${when(d.at)}` : `Answered · ${when(d.at)}`) : '';
+    card.querySelector('.sp-dec-by').textContent = d.at && (d.choice || d.note) ? (who ? `Answered by ${who} · ${when(d.at)}` : `Answered · ${when(d.at)}`) : '';
+    /* the same answer, live, in "At a glance" */
+    const glance = d.choice ? txt + (d.note ? ' - ' + d.note : '') : '—';
+    document.querySelectorAll('[data-sp-glance]').forEach(g => { if (g.getAttribute('data-sp-glance') === id) g.textContent = glance; });
   };
   const progress = () => {
-    const decs = cards.filter(c => c.closest('#decisions')), done = decs.filter(c => (state[c.dataset.id] || {}).choice).length;
+    const decs = cards.filter(c => !c.classList.contains('is-res')), done = decs.filter(c => (state[c.dataset.id] || {}).choice).length;
     if (prog) prog.textContent = `${done} of ${decs.length} answered`; if (bar) bar.style.width = (decs.length ? 100 * done / decs.length : 0) + '%';
   };
   const counters = () => {
-    const res = cards.filter(c => c.classList.contains('res')), qs = cards.filter(c => !c.classList.contains('res'));
+    const res = cards.filter(c => c.classList.contains('is-res')), qs = cards.filter(c => !c.classList.contains('is-res'));
     const pend = qs.filter(c => !(state[c.dataset.id] || {}).choice).length;
     const blk = res.filter(c => (state[c.dataset.id] || {}).choice !== 'approve').length;
-    const kp = document.getElementById('k-pend'), kb = document.getElementById('k-block');
-    if (kp) { kp.textContent = pend + ' Open of ' + qs.length; kp.className = 'k-num ' + (pend ? 'pend' : 'ok'); }
-    if (kb) { kb.textContent = blk + (blk === 1 ? ' Blocker' : ' Blockers'); kb.className = 'k-num blk'; (kb.closest('li') || kb).hidden = !blk; }
+    const kp = document.getElementById('sp-k-pend'), kb = document.getElementById('sp-k-block');
+    if (kp) { kp.textContent = pend + ' Open of ' + qs.length; kp.className = pend ? 'sp-k-num is-pend' : 'sp-k-num is-ok'; }
+    if (kb) { kb.textContent = blk + (blk === 1 ? ' Blocker' : ' Blockers'); kb.className = 'sp-k-num is-blk'; (kb.closest('li') || kb).hidden = !blk; }
   };
   const all = () => { cards.forEach(c => render(c.dataset.id)); progress(); counters(); };
   all();
@@ -1343,8 +1287,8 @@ window.addEventListener('DOMContentLoaded', () => {
   };
 
   cards.forEach(card => {
-    const id = card.dataset.id, note = card.querySelector('textarea');
-    card.querySelectorAll('.choice').forEach(b => b.addEventListener('click', () => {
+    const id = card.dataset.id, note = card.querySelector('textarea.sp-note');
+    card.querySelectorAll('.sp-choice').forEach(b => b.addEventListener('click', () => {
       const cur = (state[id] || {}).choice, next = cur === b.dataset.choice ? '' : b.dataset.choice;
       save(id, { choice: next, note: note.value });
       if (next === 'change' && !note.value) note.focus();
@@ -1356,7 +1300,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   db.collection('decisions').onSnapshot(snap => {
     clearTimeout(slow); say('');
-    document.querySelectorAll('.dec .choice, .dec textarea').forEach(el => { el.disabled = false; });
+    document.querySelectorAll('.sp-dec .sp-choice, .sp-dec textarea.sp-note').forEach(el => { el.disabled = false; });
     snap.docChanges().forEach(ch => {
       if (ch.type === 'removed') delete state[ch.doc.id];
       else if (!busy[ch.doc.id]) state[ch.doc.id] = Object.assign({}, ch.doc.data());
@@ -1373,7 +1317,7 @@ window.addEventListener('DOMContentLoaded', () => {
 (function () {
   var NS = 'http://www.w3.org/2000/svg';
   var SERIES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
-  var ROLE = { blue: 'role-blue', teal: 'role-teal', purple: 'role-purple', amber: 'role-amber', green: 'role-green', rose: 'role-rose', ink: 'ink' };
+  var ROLE = { blue: 'role-blue', teal: 'role-teal', purple: 'role-purple', amber: 'role-amber', green: 'role-green', rose: 'role-rose', olive: 'role-olive', slate: 'role-slate', ink: 'ink' };
 
   function el(tag, attrs, parent) {
     var n = document.createElementNS(NS, tag);
@@ -1449,7 +1393,7 @@ window.addEventListener('DOMContentLoaded', () => {
       var tr = h('div', 'sp-track', null, row);
       r.values.forEach(function (v, i) {
         if (!v) return;
-        var s = h('div', 'sp-seg', null, tr); s.style.width = (100 * v / max) + '%'; s.style.background = seriesColor(o.series[i], i);
+        var s = h('div', 'sp-hbar-seg', null, tr); s.style.width = (100 * v / max) + '%'; s.style.background = seriesColor(o.series[i], i);
         s.addEventListener('pointermove', function (ev) { tip.show(ev, [r.label, o.series[i].name + ': ' + fmt(v, o.format)]); });
         s.addEventListener('pointerleave', tip.hide);
       });
@@ -1515,7 +1459,8 @@ window.addEventListener('DOMContentLoaded', () => {
     tableView(host, [''].concat(o.series.map(function (s) { return s.name; })), o.x.map(function (lab, i) { return [lab].concat(o.series.map(function (s) { return fmt(s.values[i], o.format); })); }));
   }
 
-  /* Flow diagram on a grid. opts: {cols, nodes:[{id,col,row,title,sub?,role?,kind?:'box'|'decision'|'end',no?}], edges:[{from,to,label?,back?}]} */
+  /* Flow diagram on a grid. opts: {cols, nodes:[{id,col,row,title,sub?,role?,kind?:'box'|'decision'|'end'|'wait',no?}], edges:[{from,to,label?,back?,wait?}]}
+     kind 'wait' = a dashed box (waiting on something); wait: true = a dashed arrow. The svg keeps its drawn width (the .sp-diagram box scrolls, text never shrinks); labels stay inside the viewBox. */
   function flow(host, o) {
     host.replaceChildren(); host.classList.add('sp-diagram');
     /* boxes size to their longest line, so text never runs out of a box */
@@ -1526,17 +1471,21 @@ window.addEventListener('DOMContentLoaded', () => {
     var cols = Math.max.apply(null, o.nodes.map(function (n) { return n.col; })) + 1, rows = Math.max.apply(null, o.nodes.map(function (n) { return n.row; })) + 1;
     var W = cols * CW, H = rows * RH;
     var svg = el('svg', { viewBox: '-20 -10 ' + (W + 40) + ' ' + (H + 10), width: W + 40, role: 'img', 'aria-label': o.label || 'Flow diagram' }, host);
+    var minX = -20, maxX = W + 20;
+    /* a label's rough width (13px text); keeps the viewBox wide enough that nothing is clipped */
+    var reach = function (x, label, anchor) { var w = label.length * 7.5 + 8; if (anchor === 'middle') { minX = Math.min(minX, x - w / 2); maxX = Math.max(maxX, x + w / 2); } else { maxX = Math.max(maxX, x + w); } };
     var defs = el('defs', {}, svg);
     [['a', 'var(--line-strong)'], ['b', 'var(--danger-mark)']].forEach(function (d) { var mk = el('marker', { id: 'sp-ar-' + d[0], viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs); el('path', { d: 'M0,0L10,5L0,10z' }, mk).style.fill = d[1]; });
     var at = {}; o.nodes.forEach(function (n) { at[n.id] = { x: n.col * CW + CW / 2, y: n.row * RH + RH / 2, n: n }; });
     var ge = el('g', {}, svg), gn = el('g', {}, svg);
     o.edges.forEach(function (e) {
       var a = at[e.from], b = at[e.to], hw = function (p) { return p.n.kind === 'decision' ? 46 : BW / 2; }, hh = function (p) { return p.n.kind === 'decision' ? 36 : BH / 2; }, d, lx, ly;
-      if (e.back) { var side = Math.max(a.x, b.x) + Math.max(hw(a), hw(b)) + 34; d = 'M' + (a.x + hw(a)) + ',' + a.y + 'H' + side + 'V' + b.y + 'H' + (b.x + hw(b) + 4); lx = side + 6; ly = (a.y + b.y) / 2; }
+      if (e.back) { var side = Math.max(a.x, b.x) + Math.max(hw(a), hw(b)) + 34; d = 'M' + (a.x + hw(a)) + ',' + a.y + 'H' + side + 'V' + b.y + 'H' + (b.x + hw(b) + 4); lx = side + 6; ly = (a.y + b.y) / 2; maxX = Math.max(maxX, side + 12); }
       else if (a.y === b.y) { var dir = b.x > a.x ? 1 : -1; d = 'M' + (a.x + dir * hw(a)) + ',' + a.y + 'H' + (b.x - dir * (hw(b) + 4)); lx = (a.x + b.x) / 2; ly = a.y - 12; }
       else { var y1 = a.y + hh(a), y2 = b.y - hh(b) - 4, my = (y1 + y2) / 2; d = 'M' + a.x + ',' + y1 + 'V' + my + 'H' + b.x + 'V' + y2; lx = (a.x === b.x ? a.x + 8 : b.x + 8); ly = my + (a.x === b.x ? 0 : 12); }
-      el('path', { d: d, 'class': 'sp-dg-edge' + (e.back ? ' is-back' : ''), 'marker-end': 'url(#sp-ar-' + (e.back ? 'b' : 'a') + ')' }, ge);
-      if (e.label) txt(ge, lx, ly, e.label, 'sp-dg-elabel' + (e.back ? ' is-back' : ''), e.back ? 'start' : (a.y === b.y ? 'middle' : 'start'));
+      var ecls = e.back ? (e.wait ? 'sp-dg-edge is-back is-wait' : 'sp-dg-edge is-back') : (e.wait ? 'sp-dg-edge is-wait' : 'sp-dg-edge');
+      el('path', { d: d, 'class': ecls, 'marker-end': 'url(#sp-ar-' + (e.back ? 'b' : 'a') + ')' }, ge);
+      if (e.label) { var anc = e.back ? 'start' : (a.y === b.y ? 'middle' : 'start'); txt(ge, lx, ly, e.label, 'sp-dg-elabel' + (e.back ? ' is-back' : ''), anc); reach(lx, e.label, anc); }
     });
     o.nodes.forEach(function (n) {
       var p = at[n.id], role = ROLE[n.role] || 'role-blue', g = el('g', {}, gn);
@@ -1545,13 +1494,17 @@ window.addEventListener('DOMContentLoaded', () => {
         dm.style.fill = 'var(--surface)'; dm.style.stroke = 'var(--ink-muted)'; txt(g, p.x, p.y, n.title, 'sp-dg-title', 'middle'); return;
       }
       var r = n.kind === 'end' ? BH / 2 : 10;
-      var bx = el('rect', { x: p.x - BW / 2, y: p.y - BH / 2, width: BW, height: BH, rx: r, 'class': 'sp-dg-box' }, g);
+      var bx = el('rect', { x: p.x - BW / 2, y: p.y - BH / 2, width: BW, height: BH, rx: r, 'class': n.kind === 'wait' ? 'sp-dg-box is-wait' : 'sp-dg-box' }, g);
       bx.style.fill = 'var(--' + role + '-tint)'; bx.style.stroke = 'var(--' + role + ')';
       var tx = p.x - BW / 2 + 14;
       if (n.no) { var c = el('circle', { cx: tx + 9, cy: p.y - (n.sub ? 9 : 0), r: 10 }, g); c.style.fill = 'var(--' + role + ')'; txt(g, tx + 9, p.y - (n.sub ? 9 : 0) + 0.5, n.no, 'sp-dg-num', 'middle'); tx += 26; }
       txt(g, tx, p.y - (n.sub ? 9 : 0), n.title, 'sp-dg-title');
       if (n.sub) txt(g, tx, p.y + 12, n.sub, 'sp-dg-sub');
     });
+    /* the drawn size is kept as a px width: the box scrolls instead of the text shrinking */
+    var vw = Math.ceil(maxX - minX + 8);
+    svg.setAttribute('viewBox', (minX - 4) + ' -10 ' + vw + ' ' + (H + 10));
+    svg.setAttribute('width', vw); svg.style.width = vw + 'px'; svg.style.minWidth = vw + 'px'; svg.style.maxWidth = 'none';
   }
 
   /* Sequence diagram. opts: {actors:[{id,label,role}], steps:[{from,to,label,reply?,note?}]} */
