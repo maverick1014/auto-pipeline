@@ -283,6 +283,22 @@ class Ctx:
     def file(self, name):
         return os.path.join(self.main, name)
 
+    def for_repo(self, repo):
+        """The Ctx of another repo's files (a child repo's task): this one when repo is its main folder. It reads
+        git, not the environment, so CLAUDE_PROJECT_DIR does not pull it back. One per repo, kept here."""
+        if not repo or same_path(repo, self.main):
+            return self
+        cache = self.__dict__.setdefault("_repo_ctxs", {})
+        key = norm(repo)
+        if key not in cache:
+            c = Ctx.__new__(Ctx)
+            c.cwd = c.main = key
+            gd = run_git(["rev-parse", "--path-format=absolute", "--git-common-dir"], key).strip()
+            c.gitdir = gd or os.path.join(key, ".auto-pipeline")
+            c.status_path = os.path.join(c.gitdir, "agent_watch.json")
+            cache[key] = c
+        return cache[key]
+
     def git_worktrees(self):
         paths = []
         for line in run_git(["worktree", "list", "--porcelain"], self.main).splitlines():
@@ -297,11 +313,42 @@ def read_lines(path):
 
 
 class Target:
-    def __init__(self, name, path, machine=""):
+    def __init__(self, name, path, machine="", repo=""):
         self.name, self.path, self.machine = name, path, machine
+        self.repo = repo        # the main folder of the repo whose files hold this task
+
+
+def child_repos(ctx):
+    """[(name, path)] of the both-sided child repos of ctx.main (agent_child.children); any doubt: none."""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        old = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            if here not in sys.path:
+                sys.path.insert(0, here)
+            import agent_child
+        finally:
+            sys.dont_write_bytecode = old
+        return agent_child.children(ctx.main)
+    except Exception:
+        return []
 
 
 def read_targets(ctx):
+    """The targets of this repo (read_own_targets), then those of each child repo, read the same way from the
+    child's own files. A name an earlier repo has is not added twice."""
+    targets = read_own_targets(ctx)
+    names = {t.name for t in targets}
+    for _name, path in child_repos(ctx):
+        for t in read_own_targets(ctx.for_repo(path)):
+            if t.name not in names:
+                names.add(t.name)
+                targets.append(t)
+    return targets
+
+
+def read_own_targets(ctx):
     """A1: [Target] in order: worktree lines (working, final), then todo lines with an `on` field."""
     todo_on = {}
     todo_names = []
@@ -327,14 +374,14 @@ def read_targets(ctx):
             continue
         wt_names.add(name)
         if status in ("working", "final"):
-            targets.append(Target(name, path, todo_on.get(name, ("", ""))[0]))
+            targets.append(Target(name, path, todo_on.get(name, ("", ""))[0], ctx.main))
     for name in todo_names:
         if name in wt_names or name not in todo_on:
             continue
         machine, path = todo_on[name]
         if machine and path:
             wt_names.add(name)
-            targets.append(Target(name, path, machine))
+            targets.append(Target(name, path, machine, ctx.main))
     return targets
 
 
@@ -383,6 +430,7 @@ def record_live(rec):
 
 def locate(ctx, target):
     """A3: ("", None) local, (env, None) remote, (None, why) not watched."""
+    ctx = ctx.for_repo(target.repo)
     if os.path.isdir(target.path):
         return "", None
     recs = [r for r in launch_records(ctx, target.name)
@@ -395,6 +443,7 @@ def locate(ctx, target):
 
 def resolve_tm(ctx, target, env, skip=()):
     """A4: the TM pane handle or None. Newest live tm-pane record, else the terminal list."""
+    ctx = ctx.for_repo(target.repo)
     recs = [r for r in launch_records(ctx, target.name)
             if r["kind"] == "tm-pane" and r["env"] == (env or "") and r["pane"] and r["pane"] not in skip
             and record_live(r)]
@@ -438,6 +487,7 @@ def helper_pane(ctx, target, env, skip=()):
 
 def resolve_shell(ctx, target, env, tm_handle="", skip=()):
     """A5: the shell pane handle (remote only) or None."""
+    ctx = ctx.for_repo(target.repo)
     recs = [r for r in launch_records(ctx, target.name)
             if r["kind"] == "shell-pane" and r["env"] == env and r["pane"] and r["pane"] not in skip]
     if recs:
@@ -608,6 +658,7 @@ class Obs:
 class Task:
     def __init__(self, target):
         self.name, self.path, self.machine = target.name, target.path, target.machine
+        self.repo = target.repo
         self.env = ""
         self.pane = self.shell = ""
         self.listed_pane = self.listed_shell = ""
@@ -894,20 +945,20 @@ class Engine:
         o.since = (hit.group(6) or "")[:10] + " " + (hit.group(6) or "")[10:] if hit.group(6) else ""
         return o
 
-    def run_todo(self, args):
-        """agent-file.sh todo <args> in the main repo -> (ok, first line of the message)."""
+    def run_todo(self, args, repo=""):
+        """agent-file.sh todo <args> in the main repo (or the repo of a child task) -> (ok, first line of the message)."""
         cmd = [os.path.join(HERE, "agent-file.sh"), "todo"] + args
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, cwd=self.ctx.main, timeout=60,
+            r = subprocess.run(cmd, capture_output=True, text=True, cwd=repo or self.ctx.main, timeout=60,
                                stdin=subprocess.DEVNULL)
             ok, msg = r.returncode == 0, (r.stderr or r.stdout)
         except (OSError, subprocess.SubprocessError) as e:
             ok, msg = False, str(e)
         return ok, (msg.strip().splitlines() or [""])[0][:150]
 
-    def main_stage_since(self, name):
+    def main_stage_since(self, name, repo=""):
         """board-eta: the "since" of the todo line's stage when it is e2e or merge (the main manager's own), else None."""
-        for line in read_lines(self.ctx.file("agent_todo.txt")):
+        for line in read_lines(self.ctx.for_repo(repo).file("agent_todo.txt")):
             parts = line.split(" | ")
             if parts[0].strip() == name:
                 for f in parts[1:]:
@@ -920,7 +971,7 @@ class Engine:
         """The newest STAGE, HEARTBEAT or STEP line of the task goes into the main repo's todo line (the main repo
         is the brain): its stage by todo stage, a heartbeat's "<m>m <text>" by todo beat.
         board-eta: while the todo stage is e2e or merge, only a STAGE line newer than it is carried (a new round)."""
-        held = self.main_stage_since(t.name)
+        held = self.main_stage_since(t.name, t.repo)
         forced = held is not None and bool(since) and since > held
         if held is not None and not forced:
             return
@@ -930,14 +981,14 @@ class Engine:
             keep = len(old) == 2 and stage == old[0] and not forced
             if not keep:
                 t.laststage, t.lastbeat = stage, ""
-                ok, msg = self.run_todo(["stage", t.name] + stage.split()[:2])
+                ok, msg = self.run_todo(["stage", t.name] + stage.split()[:2], t.repo)
                 if ok:
                     out("%s stage %s: %s" % (hhmm(), t.name, stage))
                 else:
                     out("%s stage %s: not carried (%s)" % (hhmm(), t.name, msg))
         if beat and beat != t.lastbeat:
             t.lastbeat = beat
-            ok, msg = self.run_todo(["beat", t.name, beat])
+            ok, msg = self.run_todo(["beat", t.name, beat], t.repo)
             if ok:
                 out("%s beat %s: %s" % (hhmm(), t.name, beat))
             else:
@@ -1131,7 +1182,7 @@ class Engine:
                 t.stall_reason, t.stall_screen, t.stall_fp = reason, screen, fp
                 said = prompt_flag(o.lines, t.prompt_since, now) if reason == "blocked on prompt" else reason
                 if reason == "blocked on prompt":
-                    said += " -> " + prompt_advice(pane_is_managers(self.ctx, t.name))
+                    said += " -> " + prompt_advice(pane_is_managers(self.ctx.for_repo(t.repo), t.name))
                 events.append(("WATCH STALL %s: %s" % (t.name, said), o.lines[-15:]))
         if waiting:
             return "waiting"
@@ -1161,7 +1212,7 @@ class Engine:
             kind = re.sub(r"^\[[^\]]*\] ", "", line)
             if not (OPEN_WAKE.match(line) or kind.startswith("DONE FAIL")
                     or (kind.startswith("DONE PASS")
-                                                  and not self.pass_handled(t.name, p.get("at"), self.task_head(t)))):
+                                                  and not self.pass_handled(t.name, p.get("at"), self.task_head(t), t.repo))):
                 return
             p["reminded"] = True
             mins = max(1, int((time.time() - float(p.get("at") or 0)) / 60))
@@ -1175,12 +1226,13 @@ class Engine:
         except (OSError, ValueError, subprocess.SubprocessError):
             return ""
 
-    def pass_handled(self, name, since=None, head=""):
+    def pass_handled(self, name, since=None, head="", repo=""):
         """A DONE PASS the manager is working on: the todo line is gone, at stage e2e or merge, or a CHECK line is filed.
         With `since` (the epoch of the pending wake) only a CHECK line dated at or after that minute counts, or one for
         the current `head`: an old round's CHECK lines never hide a fix round's new DONE PASS."""
         found = False
-        for line in read_lines(self.ctx.file("agent_todo.txt")):
+        ctx = self.ctx.for_repo(repo)
+        for line in read_lines(ctx.file("agent_todo.txt")):
             parts = line.split(" | ")
             if parts[0].strip() == name:
                 found = True
@@ -1189,7 +1241,7 @@ class Engine:
         if not found:
             return True
         prefix = "CHECK %s " % name
-        for l in read_lines(self.ctx.file("agent_state.txt")):
+        for l in read_lines(ctx.file("agent_state.txt")):
             if not l.lstrip().startswith(prefix):
                 continue
             if since is None:
@@ -1812,6 +1864,7 @@ def is_idle_prompt(lines):
 def resolve_tm_cached(ctx, t, env):
     """The TM pane of a task: a LAUNCH record first, else the listed one (kept until it is gone). R3b: a pane
     reported LOST counts as gone; it is the answer only when nothing else is found."""
+    ctx = ctx.for_repo(t.repo)
     skip = t.gone | t.lost
     recs = [r for r in launch_records(ctx, t.name)
             if r["kind"] == "tm-pane" and r["env"] == (env or "") and r["pane"] and r["pane"] not in skip
@@ -1829,6 +1882,7 @@ def resolve_tm_cached(ctx, t, env):
 
 
 def resolve_shell_cached(ctx, t, env, tm_handle):
+    ctx = ctx.for_repo(t.repo)
     recs = [r for r in launch_records(ctx, t.name)
             if r["kind"] == "shell-pane" and r["env"] == env and r["pane"] and r["pane"] not in t.gone]
     if recs:
@@ -1872,6 +1926,7 @@ def tell_find_tm(ctx, target, env, skip=()):
     """T1: the TM pane handle or None. (1) a LAUNCH tm-pane record whose pane is still there, whatever its pid
     says; (2) resolve_tm (live-pid record, title, the one Claude pane); (3) the worktree's terminals (orphaned but
     connected ones count): a handle of a LAUNCH record, else the only terminal that is not a shell pane."""
+    ctx = ctx.for_repo(target.repo)
     recs = [r for r in launch_records(ctx, target.name)
             if r["kind"] == "tm-pane" and r["env"] == (env or "") and r["pane"] and r["pane"] not in skip]
     for r in reversed(recs):
@@ -1902,6 +1957,7 @@ def looks_like_claude(env, handle):
 
 def tell_locate(ctx, target):
     """T1: locate(), else the machine of a LAUNCH tm-pane record whose pane is there (its pid may be dead)."""
+    ctx = ctx.for_repo(target.repo)
     env, why = locate(ctx, target)
     if env is not None or os.path.isdir(target.path):
         return env, why
@@ -1914,16 +1970,17 @@ def tell_locate(ctx, target):
 def tell_where(ctx, task):
     """The Target of the task's todo `on <machine> <path>` field (set by `todo where`), else None. It is the task's
     current worktree: it wins over an older worktree line, status entry or LAUNCH record."""
-    for line in read_lines(ctx.file("agent_todo.txt")):
-        parts = line.split(" | ")
-        if parts[0].strip() != task:
-            continue
-        for f in parts[3:]:
-            if f.startswith("on "):
-                machine, _, path = f[3:].strip().partition(" ")
-                if machine.strip() and path.strip():
-                    return Target(task, path.strip(), machine.strip())
-        return None
+    for rctx in [ctx] + [ctx.for_repo(p) for _n, p in child_repos(ctx)]:
+        for line in read_lines(rctx.file("agent_todo.txt")):
+            parts = line.split(" | ")
+            if parts[0].strip() != task:
+                continue
+            for f in parts[3:]:
+                if f.startswith("on "):
+                    machine, _, path = f[3:].strip().partition(" ")
+                    if machine.strip() and path.strip():
+                        return Target(task, path.strip(), machine.strip(), rctx.main)
+            return None
     return None
 
 
@@ -1940,7 +1997,7 @@ def tell_resolve(ctx, task):
         entry = None                                    # an older place: `todo where` names the current worktree
     if isinstance(entry, dict) and entry.get("pane") and entry.get("path"):
         path, env, pane = str(entry["path"]), str(entry.get("env") or ""), str(entry["pane"])
-        target = Target(task, path, env)
+        target = Target(task, path, env, next((t.repo for t in read_targets(ctx) if t.name == task), ctx.main))
         shell = str(entry.get("shell") or "")
         if pane_gone(env, pane):                        # R15: a gone or exited pane: A3-A5 once more
             target = next((t for t in read_targets(ctx) if t.name == task), target)

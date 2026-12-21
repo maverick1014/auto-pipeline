@@ -97,7 +97,7 @@ main { grid-template-columns: minmax(0, 1fr); } main, section { min-width: 0; } 
 <main>
   <header style="display:grid;gap:10px">
     <h1>Agent 关系图</h1>
-    <p>每个 repo 的 <b>main manager</b> 按规模分派：一个人能做完的走<b>快速通道</b>，多个部分或新页面走<b>完整通道</b>。两条通道都要过<b>合并门槛</b>，结果再一路报回给你。你下指令的方式有两种，点下面切换看区别。</p>
+    <p>每个 repo 的 <b>main manager</b> 按规模分派：一个人能做完的走<b>快速通道</b>，多个部分或新页面走<b>完整通道</b>。两条通道都要过<b>合并门槛</b>，结果再一路报回给你。子 repo（<code>/auto-pipeline:assign-child-repo</code>）由父 repo 的 main manager 一起管理。你下指令的方式有两种，点下面切换看区别。</p>
     <div class="seg" role="group" aria-label="切换模式">
       <button type="button" id="b-ceo" data-set="ceo" aria-pressed="true">有 CEO</button>
       <button type="button" id="b-normal" data-set="normal" aria-pressed="false">普通</button>

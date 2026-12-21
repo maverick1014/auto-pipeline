@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""agent_child.py: the parent-child repo facts (requirements/child-repo.md) and the assign/remove script behind
+/auto-pipeline:assign-child-repo. Python 3.9 stdlib.
+
+Facts: the parent's agent_repo.conf has child_repos=<name>:<abs path>[,...], the child's has parent_repo=<abs path>.
+A pair counts only when both sides name each other.
+
+API: children(root), parent_of(root), problems(root), lock_pid(root).
+CLI: agent_child.py parent-of <root> | children <root> | <repo-name> | --remove <repo-name> (assign, cwd in the parent).
+One refusal = one line, exit 1, nothing changes."""
+
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+import agent_conf  # noqa: E402
+
+CONF = "agent_repo.conf"
+
+
+class Refuse(Exception):
+    pass
+
+
+def git(root, *args):
+    """(returncode, stdout) of git in root."""
+    try:
+        r = subprocess.run(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+    return r.returncode, r.stdout.strip()
+
+
+def main_worktree(folder):
+    """The main worktree of the repo that holds FOLDER; FOLDER itself when git does not know it."""
+    code, text = git(folder, "worktree", "list", "--porcelain")
+    if code == 0:
+        for line in text.splitlines():
+            if line.startswith("worktree "):
+                return line[len("worktree "):]
+    return folder
+
+
+def values(root):
+    """{key: last value} of <main worktree of root>/agent_repo.conf; {} when unreadable."""
+    found = {}
+    try:
+        with open(os.path.join(main_worktree(root), CONF), encoding="utf-8", errors="replace") as fh:
+            for line in fh.read().splitlines():
+                if line.strip().startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                found[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return found
+
+
+def norm(path):
+    return os.path.realpath(path.rstrip("/") or "/")
+
+
+def entries(root):
+    """[(name, path)] of the child_repos= of root, as written."""
+    out = []
+    for item in values(root).get("child_repos", "").split(","):
+        name, sep, path = item.strip().partition(":")
+        if sep and name.strip() and path.strip():
+            out.append((name.strip(), path.strip().rstrip("/") or "/"))
+    return out
+
+
+def raw_parent(root):
+    return values(root).get("parent_repo", "").rstrip("/")
+
+
+def names(a, b):
+    """True when path A and path B are the same repo (the same main worktree)."""
+    return norm(main_worktree(a)) == norm(main_worktree(b)) if os.path.isdir(a) and os.path.isdir(b) \
+        else norm(a) == norm(b)
+
+
+def children(root):
+    """[(name, path)] of the children of root that name root back."""
+    return [(n, p) for n, p in entries(root) if raw_parent(p) and names(raw_parent(p), root)]
+
+
+def parent_of(root):
+    """The parent repo path of root when that parent names root back, else ''."""
+    parent = raw_parent(root)
+    if parent and any(names(p, root) for _, p in entries(parent)):
+        return parent
+    return ""
+
+
+def problems(root):
+    """One line per one-sided claim, naming the missing side."""
+    out = []
+    for name, path in entries(root):
+        if not (raw_parent(path) and names(raw_parent(path), root)):
+            out.append("child %s of %s: %s must say parent_repo=%s" % (name, root, os.path.join(path, CONF), root))
+    parent = raw_parent(root)
+    if parent and not any(names(p, root) for _, p in entries(parent)):
+        out.append("parent %s of %s: %s must list %s in child_repos=" % (parent, root, os.path.join(parent, CONF), root))
+    return out
+
+
+def lock_pid(root):
+    """The live pid in <git common dir>/agent_main.lock (first word), else None."""
+    code, gd = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if code != 0 or not gd:
+        return None
+    try:
+        with open(os.path.join(gd, "agent_main.lock"), encoding="utf-8", errors="replace") as fh:
+            pid = int(fh.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    try:
+        os.kill(pid, 0)
+    except PermissionError:
+        return pid
+    except OSError:
+        return None
+    return pid
+
+
+# ------------------------------------------------------------------ assign / remove
+
+def find_child(parent, name):
+    """The main checkout of the repo called NAME: the sibling folder, else `orca repo list`; None when not found."""
+    sibling = os.path.join(os.path.dirname(parent), name)
+    if os.path.isdir(sibling) and git(sibling, "rev-parse", "--git-dir")[0] == 0:
+        return main_worktree(sibling)
+    try:
+        r = subprocess.run(["orca", "repo", "list", "--json"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                           universal_newlines=True, timeout=60)
+        for repo in json.loads(r.stdout)["result"]["repos"]:
+            path = str(repo.get("path", ""))
+            if path and os.path.basename(path.rstrip("/")).lower() == name.lower() and os.path.isdir(path):
+                return main_worktree(path)
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def check_ready(root):
+    """Refuse when the conf is dirty or the checkout is off its working branch."""
+    code, dirty = git(root, "status", "--porcelain", "--", CONF)
+    if code == 0 and dirty:
+        raise Refuse("%s has uncommitted changes in %s: commit or undo them first" % (root, CONF))
+    want = agent_conf.working_branch(root)
+    now = git(root, "symbolic-ref", "--short", "-q", "HEAD")[1]
+    if not want or now != want:
+        raise Refuse("%s is on %s, not on its working branch %s: switch to it first"
+                     % (root, now or "no branch", want or "(none stored)"))
+
+
+def read_conf(root):
+    try:
+        with open(os.path.join(root, CONF), encoding="utf-8") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def set_key(root, key, value):
+    """Write key=value into root's conf: the last line of the key is replaced, else appended; value None drops the
+    key's lines. Returns the whole line written ('' when dropped)."""
+    lines = read_conf(root).splitlines()
+    idx = [i for i, l in enumerate(lines) if "=" in l and not l.strip().startswith("#") and l.split("=", 1)[0].strip() == key]
+    if value is None:
+        lines = [l for i, l in enumerate(lines) if i not in idx]
+        line = ""
+    else:
+        line = "%s=%s" % (key, value)
+        if idx:
+            lines[idx[-1]] = line
+            lines = [l for i, l in enumerate(lines) if i not in idx[:-1]]
+        else:
+            lines.append(line)
+    with open(os.path.join(root, CONF), "w", encoding="utf-8") as fh:
+        fh.write("".join(l + "\n" for l in lines))
+    return line
+
+
+def commit(root, message):
+    for args in (("add", CONF), ("commit", "-q", "-m", message, "--", CONF)):
+        code, _ = git(root, *args)
+        if code != 0:
+            raise Refuse("git %s failed in %s" % (args[0], root))
+
+
+def parent_main():
+    code, top = git(os.getcwd(), "rev-parse", "--show-toplevel")
+    if code != 0:
+        raise Refuse("not inside a git repo: run it in the parent repo")
+    return main_worktree(top)
+
+
+def assign(name):
+    parent = parent_main()
+    child = find_child(parent, name)
+    if not child:
+        raise Refuse("no repo named %s: not a sibling folder of %s and not in orca repo list" % (name, parent))
+    if norm(child) == norm(parent):
+        raise Refuse("%s is this repo: a repo cannot be its own child" % name)
+    other = raw_parent(child)
+    if other and not names(other, parent):
+        raise Refuse("%s already has parent_repo=%s: a child has one parent" % (name, other))
+    if values(child).get("child_repos"):
+        raise Refuse("%s has child_repos= itself: no grandchildren, one level only" % name)
+    if values(parent).get("parent_repo"):
+        raise Refuse("%s has parent_repo= itself: it is a child, one level only" % parent)
+    if any(n == name and names(p, child) for n, p in children(parent)):
+        print("already a child: %s of %s" % (name, parent))
+        return 0
+    for root in (parent, child):
+        check_ready(root)
+    kept = [(n, p) for n, p in entries(parent) if n != name]
+    line = set_key(parent, "child_repos", ",".join("%s:%s" % (n, p) for n, p in kept + [(name, child)]))
+    back = set_key(child, "parent_repo", parent)
+    label = os.path.basename(parent)
+    commit(parent, "child-repo: assign %s as a child of %s" % (name, label))
+    commit(child, "child-repo: assign %s as a child of %s" % (name, label))
+    print(line)
+    print(back)
+    print("committed only: push the working branch of %s and of %s" % (parent, child))
+    return 0
+
+
+def remove(name):
+    parent = parent_main()
+    kept = [(n, p) for n, p in entries(parent) if n != name]
+    mine = [p for n, p in entries(parent) if n == name]
+    if not mine:
+        raise Refuse("%s is not in child_repos= of %s" % (name, parent))
+    child = main_worktree(mine[-1]) if os.path.isdir(mine[-1]) else ""
+    touch_child = bool(child) and raw_parent(child) != "" and names(raw_parent(child), parent)
+    check_ready(parent)
+    if touch_child:
+        check_ready(child)
+    set_key(parent, "child_repos", ",".join("%s:%s" % kv for kv in kept) if kept else None)
+    commit(parent, "child-repo: remove %s" % name)
+    if touch_child:
+        set_key(child, "parent_repo", None)
+        commit(child, "child-repo: remove %s" % name)
+    print("removed %s from the children of %s" % (name, parent))
+    print("committed only: push the working branch of %s%s" % (parent, " and of %s" % child if touch_child else ""))
+    return 0
+
+
+def main(argv):
+    try:
+        if len(argv) == 2 and argv[0] == "parent-of":
+            print(parent_of(argv[1]))
+            return 0
+        if len(argv) == 2 and argv[0] == "children":
+            for n, p in children(argv[1]):
+                print("%s\t%s" % (n, p))
+            return 0
+        if len(argv) == 2 and argv[0] == "--remove":
+            return remove(argv[1])
+        if len(argv) == 1 and not argv[0].startswith("-"):
+            return assign(argv[0])
+    except Refuse as exc:
+        sys.stderr.write("%s\n" % exc)
+        return 1
+    sys.stderr.write("usage: agent-child-repo.sh <repo-name> | --remove <repo-name>\n")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

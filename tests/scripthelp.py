@@ -120,6 +120,7 @@ COPY_BIN = [
     "agent-test-run.sh",     # check-blocks section 15: light or heavy by measured weight
     "agent-room.sh",         # check-blocks section 24: the memory gate and the reservation list
     "agent-allocate.sh", "agent_allocate.py",   # machine-pool: the queue waiter
+    "agent-child-repo.sh", "agent_child.py",    # child-repo: the parent-child facts, assign and remove
     "agent-promote.sh", "agent_promote.py",      # check-blocks section 28: production only on the owner's yes, from green
     "agent_state.py",        # state-trim: state add / state trim
     "agent_followup.py",     # follow-up-todo: FOLLOW-UP lines of requirements/*.md (todo done, todo followups)
@@ -204,6 +205,7 @@ case "${1:-} ${2:-}" in
   "worktree ps")
     if [ -n "$env" ]; then answer ps.json; else cat "$ORCA_STUB_PS"; fi;;
   "worktree list") answer list.json;;
+  "repo list") answer repos.json;;
   "environment list") answer envs.json;;
   "terminal list") answer terminals.json;;
   "terminal create") answer create.json;;

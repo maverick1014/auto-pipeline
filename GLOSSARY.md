@@ -27,6 +27,8 @@ _Avoid_: Helper (that is a human-direct session)
 **Helper**: the name of a human-direct session: `<repo> Helper - <Task Name>`. The "Helper model" setting is a different thing: the model of workers and deputies.
 _Avoid_: Helper for a worker or deputy
 **Peer**: the main manager of another repo, found as `<other repo folder> Manager` in ListAgents.
+**Parent repo**: a repo whose main manager also runs its child repos; it lists each as `child_repos=<name>:<path>` in `agent_repo.conf` (set by /auto-pipeline:assign-child-repo).
+**Child repo**: a repo run by its parent's main manager as if it were a folder of the parent (`parent_repo=<path>` in its `agent_repo.conf`); it keeps its own todo, state and conf, and its own live main manager wins its seat. One parent only, no children of its own.
 **CEO**: the main-manager chat the owner registered with /auto-pipeline:assign-ceo (one per machine); it sits above the repo managers; every attested message it sends counts as owner words in every repo, as a cross-session message (SendMessage) (`rules/ceo.md`).
 
 ## Work units

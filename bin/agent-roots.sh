@@ -32,7 +32,8 @@
 #                         or the lock is ours) | closed (this session was released
 #                         or replaced, and the lock is not ours) | second (a live
 #                         main manager holds the lock) | takeover (the lock's pid
-#                         is dead). From the lock: lpid, lsince ("<date> <time>"),
+#                         is dead; a child repo whose own lock is dead or absent is main
+#                         for its parent's live lock pid). From the lock: lpid, lsince ("<date> <time>"),
 #                         lsid, lterm (empty when the lock has a "-"). From the
 #                         closed list, role closed only: cwhy (released|replaced),
 #                         cwhen. One copy of the logic, for agent-start.sh,
@@ -227,6 +228,19 @@ human_direct_here() {
   return 1
 }
 
+# _ap_child_seat: role takeover -> main when this repo names a parent (both sides) whose live lock pid is ours
+_ap_child_seat() {
+  local _par _gc _pl
+  grep -q 'parent_repo=' "$PROJECT_ROOT/agent_repo.conf" 2>/dev/null || return 0
+  _par=$(python3 "$PLUGIN_ROOT/bin/agent_child.py" parent-of "$PROJECT_ROOT" 2>/dev/null) || return 0
+  [ -n "$_par" ] || return 0
+  _gc=$(git -C "$_par" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  [ -f "$_gc/agent_main.lock" ] || return 0
+  read -r _pl _ < "$_gc/agent_main.lock" 2>/dev/null || true
+  if [ -n "$_pl" ] && [ "$_pl" = "$ME" ] && kill -0 "$_pl" 2>/dev/null; then role=main; fi
+  return 0
+}
+
 role_read() {
   local _d _t _p _row _l _f _n
   LOCK="$PROJECT_GITDIR/agent_main.lock"; CLOSED="$PROJECT_GITDIR/agent_main.closed"
@@ -268,7 +282,7 @@ role_read() {
       read -r _p cwhy _d _t <<<"$_row"
       cwhen="${_d:-}${_t:+ $_t}"
     elif [ -f "$LOCK" ]; then
-      if kill -0 "$lpid" 2>/dev/null; then role=second; else role=takeover; fi
+      if kill -0 "$lpid" 2>/dev/null; then role=second; else role=takeover; _ap_child_seat; fi
     fi
   fi
   return 0

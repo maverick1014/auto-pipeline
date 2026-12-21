@@ -7,7 +7,7 @@ description: Show the todo board: one table of every open task, wait on the owne
 Words to the human: the Language setting. A spawned worker, deputy or reviewer never runs this: do nothing.
 
 1. Your role, from the `YOU:` line of your start text:
-   - main manager (`<repo> Manager`): the board of the whole repo, `BOARD=""`.
+   - main manager (`<repo> Manager`): the board of the whole repo, `BOARD=""`; it also shows each child repo's rows, marked `[<child>]`.
    - task manager, or a human-direct Helper, or a session with no live main manager: the board of your own task and its workers only, `BOARD=" --self"`.
 2. Run this one command from the project folder, nothing else (no agent, no other file read):
    `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh board$BOARD`
