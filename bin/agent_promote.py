@@ -313,6 +313,56 @@ def release_at(root, prod, sha):
         remove_worktree(root, wt)
 
 
+# ------------------------------------------------------------------ paired publish (child-repo behaviour 5)
+
+def paired_plans(root, given):
+    """({child: plan}, '') when the --paired values fit the repo's children, else ({}, the one refusal line)."""
+    import agent_child
+    bad = agent_child.problems(root)
+    if bad:
+        return {}, "refused: " + bad[0]
+    kids = agent_child.children(root)
+    names = [n for n, _ in kids]
+    if given and not kids:
+        return {}, "refused: --paired given, but %s has no child repo (nothing to pair)" % os.path.basename(root)
+    plans = {}
+    for item in given or []:
+        name, sep, plan = item.partition(":")
+        name, plan = name.strip(), plan.strip()
+        if name not in names:
+            return {}, "refused: --paired names %s, which is not a child repo of %s (children: %s)" % (
+                name or "nothing", os.path.basename(root), ", ".join(names))
+        if not plan:
+            return {}, "refused: --paired \"%s\" has an empty plan" % name
+        if re.match(r"none\b", plan) and not re.fullmatch(r"none\s*\(\s*\S[^)]*\)", plan):
+            return {}, "refused: --paired \"%s: none\" needs a reason: none (<why>)" % name
+        if name in plans:
+            return {}, "refused: --paired names %s twice" % name
+        plans[name] = plan
+    for name in names:
+        if name not in plans:
+            return {}, ('refused: promote: %s has child repo %s: add --paired "%s: <plan>" (its re-vendor deploy) '
+                        'or --paired "%s: none (<why>)"' % (os.path.basename(root), name, name, name))
+    return plans, ""
+
+
+def child_lines(root, plans):
+    """The CHILD TASK lines, one per child in file order."""
+    import agent_child
+    lines = []
+    for name, path in agent_child.children(root):
+        plan = plans.get(name, "")
+        if re.match(r"none\b", plan):
+            lines.append("CHILD TASK %s: %s" % (name, plan))
+        else:
+            lines.append('CHILD TASK %s: cd %s && agent-file.sh todo add "%s-paired-%s" big "%s" <est>'
+                         % (name, path, name, PUBLISHED["sha"], plan.replace('"', "'")))
+    return lines
+
+
+PUBLISHED = {"sha": ""}          # the short sha of what a publish or direct merge pushed; reset at the start of main()
+
+
 # ------------------------------------------------------------------ sync (C48)
 
 def union_resolve(root, wb):
@@ -505,6 +555,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
     subject = run(root, "log", "-1", "--format=%s", tip)[1]
     out("promote: %s -> %s (%s)" % (prod, tip[:7], subject))
     out(agent_conf.deploy_line(prod, agent_conf.deploy_branch(root)))
+    PUBLISHED["sha"] = tip[:7]
     return release_at(root, prod, tip)
 
 
@@ -657,6 +708,7 @@ def direct(root, wb, prod, task, branch, results=None):
         store_record(root, task, prod, sha, words)
         out("promote: %s -> %s (%s)" % (task, prod, sha[:7]))
         out(agent_conf.deploy_line(prod, agent_conf.deploy_branch(root)))
+        PUBLISHED["sha"] = sha[:7]
         follow_local(root, prod, sha)
         where = checked_out(root, prod)
         if where:
@@ -756,8 +808,8 @@ def deploy(root, pre, dep, quote, when, means, question=None, relayed=None, lead
 
 # ------------------------------------------------------------------ main
 
-USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] [--skip-full-run-quote \"<words>\" [--skip-time <t>] [--skip-question \"<q>\"] [--skip-relayed-from <folder>]] | --task \"<task>\" --branch <branch> "
-         "[--target <prerelease branch>] [--results <file>] | --sync | --deploy --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file>]\n")
+USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] [--skip-full-run-quote \"<words>\" [--skip-time <t>] [--skip-question \"<q>\"] [--skip-relayed-from <folder>]] [--paired \"<child>: <plan>|none (<why>)\"]... | --task \"<task>\" --branch <branch> "
+         "[--target <prerelease branch>] [--results <file>] [--paired \"<child>: <plan>|none (<why>)\"]... | --sync | --deploy --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file>]\n")
 
 
 def parse(argv):
@@ -771,6 +823,9 @@ def parse(argv):
             opts["sync"] = True
         elif a == "--deploy":
             opts["deploy"] = True
+        elif a == "--paired" and i + 1 < len(argv):
+            opts.setdefault("paired", []).append(argv[i + 1])
+            i += 1
         elif a in names and i + 1 < len(argv):
             opts[names[a]] = argv[i + 1]
             i += 1
@@ -781,6 +836,7 @@ def parse(argv):
 
 
 def main(argv):
+    PUBLISHED["sha"] = ""
     opts = parse(argv)
     if opts and opts.get("deploy"):
         if set(opts) - {"deploy", "quote", "means", "question", "time", "relayed", "leader"}:
@@ -882,6 +938,12 @@ def main(argv):
             out("refused: deploy needs the owner's verified yes: --owner-quote \"<words>\" --means \"<action>\"")
             return 1
         return deploy(root, prod, dep, quote, opts.get("time"), means, question, relayed, leader)
+    plans = {}
+    if not opts.get("sync"):
+        plans, why = paired_plans(root, opts.get("paired"))
+        if why:
+            out(why)
+            return 1
     if "task" in opts:
         why = target_refusal(prod, dep, opts.get("target"))
         if why:
@@ -890,10 +952,15 @@ def main(argv):
     if opts.get("sync"):
         return sync(root, wb, prod)[0]
     if "task" in opts:
-        return direct(root, wb, prod, opts["task"], opts["branch"],
+        code = direct(root, wb, prod, opts["task"], opts["branch"],
                       os.path.abspath(opts["results"]) if opts.get("results") else None)
-    return publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, leader, skip,
-                   skip_when, skip_question, skip_relayed)
+    else:
+        code = publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, leader, skip,
+                       skip_when, skip_question, skip_relayed)
+    if PUBLISHED["sha"]:
+        for line in child_lines(root, plans):
+            out(line)
+    return code
 
 
 if __name__ == "__main__":
