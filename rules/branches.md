@@ -44,7 +44,8 @@ R8 (branches, the net, release)
 - The working branch is per person (<name> = the git user name in lower case, only letters, digits and "-"): worked out once per clone and stored, pushed to origin
 - A task manager or deputy on another machine never derives it again (git user names differ between machines); every brief names the branch
 - It belongs to that person: the sweep never deletes it, nobody else merges into it
-- Other people publish to the production branch meanwhile: it is merged into the working branch at the start of a batch and again before a publish. The back-merge is `agent-promote.sh --sync` only: it merges `origin/<production branch>` (repo fact), never a branch that is merely named production. `agent-nightly.sh --start` syncs first
+- Other people publish to the production branch meanwhile: it is merged into the working branch at the start of a batch and again before a publish (`agent-promote.sh --sync`; `agent-nightly.sh --start` syncs first)
+- The back-merge is `agent-promote.sh --sync` only: it merges `origin/<production branch>`, never a branch merely named production
 - An unrelated tracked edit in the main checkout does not stop the sync; an edit in a file the merge changes does (the sync names it)
 - After a sync the publish needs no new full run when every merge of production since the green run is clean (no conflict outside documents); a conflict resolved by hand in any other file -> the full run
 - A sync conflict only in files of the repo fact `sync_union` keeps both sides' lines (working branch first); any other conflict: the sync waits

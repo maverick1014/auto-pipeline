@@ -232,6 +232,7 @@ class SyncCase(NetCase):
         self.not_ok("the last nightly ran on")
 
     def test_10b_two_merge_bases_are_refused(self):
+        self.green_full()                       # first: --start now syncs origin/main in before it runs
         self.commit({"wb-a.txt": "a\n"}, "a1")
         a1 = self.git("rev-parse", "HEAD")
         self.prod({"prod-b.txt": "b\n"})
@@ -240,7 +241,6 @@ class SyncCase(NetCase):
         self.git("merge", "-q", "--no-edit", a1)
         self.git("push", "-q", "origin", "HEAD:main")
         self.git("switch", "-q", "ap-main-t")
-        self.green_full()
         self.git("merge", "-q", "--no-edit", "origin/main")
         self.assertEqual(len(self.git("merge-base", "--all", "HEAD^1", "HEAD^2").split()), 2)
         self.not_ok("the last nightly ran on")
