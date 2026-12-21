@@ -9,6 +9,7 @@ S1. Settings
 - A profile switch leaves Configure empty: an empty profile reads the newest sibling Orca profile's (then `~/.claude`'s) known, non-secret settings, read only, shown as "(from profile <id8>)" with one start line; set them in Configure to keep them
 - Configure holds the 29 settings
 - Repo facts (core paths, guard tests, test commands, edges, real-data access) live in the committed `agent_repo.conf` at the main repo root, not in Configure (R8)
+- Repo facts `child_repos=<name>:<abs path>[,...]` (parent) and `parent_repo=<abs path>` (child): set by `/auto-pipeline:assign-child-repo`, both sides must name each other
 - Two more repo facts, globs: `api_paths` (a diff touching one plans SECURITY) and `ui_paths` (with `api_paths` in one diff, plans CONTRACT CHECK); empty, neither
 - Optional repo fact `doc_folders` (comma-separated folders or globs of the repo's own docs, e.g. `changelog,qa,docs`): clean-up never lists a file under them; empty = the docs rule alone
 - Optional repo fact `kept_docs` (comma-separated folders or globs): docs the repo requires; clean-up shows them as kept (repo rule), never as rows

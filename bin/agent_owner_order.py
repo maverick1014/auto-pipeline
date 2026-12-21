@@ -1101,15 +1101,15 @@ def get_question(opts):
     return question
 
 
-ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*(?:A\s?|a)[0-9]{1,2}(?![0-9A-Za-z])")
-ACTION_WHY = ("the quote starts with A<n>: it answers an item of the you-need-to-do section, never a decide question "
+ACTION_ANSWER = re.compile(r"[\s(（\[【#*_`>-]*(?:TD\s?|td\s?|Td\s?|tD\s?|A\s?|a)[0-9]{1,2}(?![0-9A-Za-z])")
+ACTION_WHY = ("the quote starts with TD<n> (or the old A<n>): it answers an item of the you-need-to-do section, never a decide question "
               "(decide items are numbered 1, 2 ...)")
 
 
 def action_answer(quote, question):
-    """youdo-prefix (owner 2026-12-17): "A1 done" / "A1 ok" is the answer to action A1 (also "A 1 done", fullwidth "Ａ１").
-    An A1-led quote that names a question is never read as a yes to it, short or long (never decide item 1). A 3-digit
-    "A100 ok" is no action number and passes."""
+    """youdo-prefix (owner 2026-12-17): "TD1 done" / "TD1 ok" is the answer to action TD1 (also "td 1 done", fullwidth "ＴＤ１"; the old "A1 done" still counts, same index).
+    A TD1-led (or A1-led) quote that names a question is never read as a yes to it, short or long (never decide item 1). A 3-digit
+    "TD100 ok" / "A100 ok" is no action number and passes."""
     return question is not None and bool(ACTION_ANSWER.match(unicodedata.normalize("NFKC", quote)))
 
 
@@ -1536,6 +1536,55 @@ def line_cmd(cwd, pid, argv):
 CLEAR_TEXTS = ("AUTO CLEAR:", "/clear", "/goal ", "CLEARED:")
 
 
+def session_transcripts(repo, session):
+    """The transcript files <session>.jsonl of a repo: its project folders, else every project folder (F9)."""
+    wanted = session + ".jsonl"
+    folders = project_folders(repo)
+    if not any(os.path.isfile(os.path.join(d, wanted)) for d in folders):
+        # a session started in a subfolder lives in another project folder: look in every one (F9)
+        for home in config_homes():
+            folders += [os.path.dirname(x) for x in
+                        glob.glob(os.path.join(glob.escape(home), "projects", "*", glob.escape(wanted)))]
+    return [os.path.join(d, wanted) for d in folders]
+
+
+def goal_open(cwd, argv):
+    """goal-open --session <id> [--repo <folder>]: 'open' exit 0, 'none' exit 1, unreadable 'unknown' exit 2. Read only."""
+    opts = parse_args(argv, ("--session", "--repo"))
+    if "--session" not in opts:
+        raise Usage("goal-open needs --session")
+    repo = (clean_repo(os.path.abspath(os.path.expanduser(opts["--repo"])))
+            if "--repo" in opts else git_toplevel(cwd))
+    state, readable = "none", 0
+    for path in session_transcripts(repo, opts["--session"]):
+        try:
+            fh = open(path, "r", encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        readable += 1
+        with fh:
+            for raw in fh:
+                try:
+                    obj = json.loads(raw)
+                except Exception:
+                    continue
+                if not isinstance(obj, dict):
+                    continue
+                if obj.get("type") == "attachment":
+                    att = obj.get("attachment")
+                    if isinstance(att, dict) and att.get("type") == "goal_status":
+                        state = "none" if att.get("met") is not False else "open"
+                elif obj.get("type") == "user":
+                    text, _, has_result = content_parts(obj.get("message"))
+                    if not has_result and "<command-name>/clear</command-name>" in text:
+                        state = "none"
+    if not readable:
+        print("unknown: no transcript for session %s" % opts["--session"])
+        return 2
+    print(state)
+    return 0 if state == "open" else 1
+
+
 def human_quiet(cwd, argv):
     """human-quiet --session <id> --minutes <n> [--repo <folder>]: exit 0 'quiet' or 1 'typed <time>'. Read only."""
     opts = parse_args(argv, ("--session", "--minutes", "--repo"))
@@ -1555,16 +1604,9 @@ def human_quiet(cwd, argv):
         except ValueError:
             pass
     newest = None
-    wanted = opts["--session"] + ".jsonl"
-    folders = project_folders(repo)
-    if not any(os.path.isfile(os.path.join(d, wanted)) for d in folders):
-        # a session started in a subfolder lives in another project folder: look in every one (F9)
-        for home in config_homes():
-            folders += [os.path.dirname(x) for x in
-                        glob.glob(os.path.join(glob.escape(home), "projects", "*", glob.escape(wanted)))]
+    paths = session_transcripts(repo, opts["--session"])
     readable = 0
-    for d in folders:
-        path = os.path.join(d, opts["--session"] + ".jsonl")
+    for path in paths:
         try:
             fh = open(path, "r", encoding="utf-8", errors="replace")
         except OSError:
@@ -1613,6 +1655,8 @@ def main(argv):
             return verify(rest)
         if command == "human-quiet":
             return human_quiet(cwd, rest)
+        if command == "goal-open":
+            return goal_open(cwd, rest)
         if command == "line":
             return line_cmd(cwd, pid or str(os.getppid()), rest)
         raise Usage("unknown command: %s" % command)

@@ -5,9 +5,10 @@
 #       publish: verify the words, sync (production into the working branch), the last nightly must be green on the working
 #       branch tip, production must be an ancestor; then push the tip to origin/<production>, the local production ref follows,
 #       the checkout stays on the working branch; the release build (bin/agent-release.sh --push) runs right after.
+#       --paired "<child>: <plan>" (once per child repo; or "<child>: none (<why>)"): a repo with child_repos refuses to publish without it; prints a CHILD TASK line per child after.
 #       --skip-full-run-quote "<words>": when the nightly is not ok, his separate verified words skip the full run for this publish, for this commit only;
 #         the skip words may have their own [--skip-time <t>] [--skip-question "<q>"] [--skip-relayed-from <folder>] (each optional, each only narrows);
-#   agent-promote.sh --task "<task>" --branch <branch> [--results <file>]
+#   agent-promote.sh --task "<task>" --branch <branch> [--results <file>] [--paired "<child>: <plan>"]...
 #       the direct path: first the task's CHECK lines are gathered from its worktree (agent_worktree.txt);
 #       --results <file> (a task on another machine: the CHECK lines of its REPORT) goes on to the gate; the words are the ones stored at `todo add --target production --owner-quote` (no quote here);
 #       the gate runs first (agent-file.sh checks gate), nothing is pushed on GATE REFUSED; then <branch> is merged (--no-ff) into origin/<production> in a short-lived worktree and pushed, the

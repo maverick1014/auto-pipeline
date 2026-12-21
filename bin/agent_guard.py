@@ -679,7 +679,20 @@ def find_role(payload, ctx):
         if first and first[0].isdigit() and ctx["pid"] is not None and int(first[0]) == ctx["pid"] \
                 and alive(int(first[0])):
             return "main"
+        if first and first[0].isdigit() and alive(int(first[0])):
+            return "free"        # another session holds this repo's seat: it wins
     except OSError:
+        pass
+    # a child repo with no live seat of its own: the parent's main manager is its main manager (child-repo)
+    try:
+        with open(os.path.join(ctx["main"], "agent_repo.conf"), encoding="utf-8", errors="replace") as fh:
+            named = "parent_repo=" in fh.read()
+        if named and ctx["pid"] is not None:
+            child = child_module()
+            parent = child.parent_of(ctx["main"])
+            if parent and child.lock_pid(parent) == ctx["pid"]:
+                return "main"
+    except Exception:
         pass
     return "free"
 
@@ -737,6 +750,41 @@ def share_module():
         sys.dont_write_bytecode = old
 
 
+def child_module():
+    here = os.path.dirname(os.path.abspath(__file__))
+    old = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import agent_child
+        return agent_child
+    finally:
+        sys.dont_write_bytecode = old
+
+
+def child_task(ctx, task, desc):
+    """A task that is not on this board: look on each child board. None when no child board has it, else
+    (block, ) with block None (allowed, checked against that board) or the refusal text."""
+    try:
+        if not task or "child_repos=" not in open(os.path.join(ctx["main"], "agent_repo.conf"),
+                                                  encoding="utf-8", errors="replace").read():
+            return None
+        child = child_module()
+        for name, path in child.children(ctx["main"]):
+            opens, _ = read_todo(path)
+            if not opens or task not in opens:
+                continue
+            pid = child.lock_pid(path)
+            if pid is not None and pid != ctx["pid"]:
+                return ('board guard: "%s" names %s, a task of child repo %s, whose own main manager (pid %s) is '
+                        'live: send it there as a peer task.' % (q(desc), task, name, pid),)
+            return (work_block(dict(ctx, main=path), task),)
+    except Exception:
+        return None
+    return None
+
+
 def share_pull(main):
     """A shared todo: the newest data first (quiet, short timeout, a failure = the local file)."""
     try:
@@ -790,9 +838,16 @@ def decide_agent(ctx, desc, stype):
         if pd[0] in opens:
             return Decision(pd[1], pd[0], pd[2], block=work_block(ctx, pd[0]))
         if not ro:
+            ct = child_task(ctx, pd[0], pd[2])
+            if ct:
+                return Decision(pd[1], pd[0], pd[2], block=ct[0])
             return Decision(pd[1], pd[0], pd[2], block=not_open_msg(desc, pd[0]))
     elif first in opens:
         return Decision(kind_t, first, desc, block=work_block(ctx, first))
+    elif not ro:
+        ct = child_task(ctx, first, desc)
+        if ct:
+            return Decision(kind_t, first, desc, block=ct[0])
     if ro:
         return Decision(kind_t, "%s Manager" % folder_name, desc)
     return Decision(kind_t, "%s Manager" % folder_name, desc,
@@ -853,10 +908,17 @@ def decide_pane(ctx, title):
             return Decision(kind, task, title, block=work_block(ctx, task))
         if unknown:
             return Decision(kind, task, title)
+        ct = child_task(ctx, task, title)
+        if ct:
+            return Decision(kind, task, title, block=ct[0])
         return Decision(kind, task, title, block='board guard: pane "%s" names %s, which is not an open todo task. '
                         'Run agent-file.sh todo add "%s" ... first.' % (q(title), task, task))
     if src == "T4" and task in opens:
         return Decision("pane", task, title, block=work_block(ctx, task))
+    if src == "T4" and not unknown:
+        ct = child_task(ctx, task, title)
+        if ct:
+            return Decision("pane", task, title, block=ct[0])
     if unknown:
         return Decision("pane", "%s Manager" % main_name, title)
     return Decision("pane", folder_name, title,
@@ -872,6 +934,9 @@ def decide_worktree(ctx, name):
         return Decision("", "", "", warn="board guard: cannot read agent_todo.txt (%s); allowed" % why)
     if name in opens:
         return Decision("", "", "")
+    ct = child_task(ctx, name, name)
+    if ct:
+        return Decision("", "", "", block=ct[0])
     return Decision("", "", "", block='board guard: worktree "%s" is not an open todo task. Run agent-file.sh todo '
                                       'add "%s" ... first.' % (q(name), name))
 
