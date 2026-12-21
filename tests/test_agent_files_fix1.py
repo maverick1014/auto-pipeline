@@ -248,7 +248,11 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
             agent_share.net(root, "fetch", "origin")
             agent_share.net(root, "push", "origin", mult=3)
             agent_share.run_bytes(root, "show", "HEAD")
-        self.assertEqual(seen, [("net", 1), ("net", 3), ("run_bytes", 1)])
+        # network calls get the override; the local call (show) does not: it has its own generous deadline
+        self.assertEqual([x for x in seen if x[0] == "net"], [("net", 1), ("net", 3)])
+        local = [x for x in seen if x[0] == "run_bytes"]
+        self.assertEqual(local, [("run_bytes", agent_share.LOCAL_TIMEOUT_S)])
+        self.assertGreaterEqual(agent_share.LOCAL_TIMEOUT_S, 60)
 
     def test_one_timeout_then_the_network_is_skipped(self):
         # the proof does not depend on how fast the machine is (it was a 5 s wall limit): the hanging remote is
@@ -280,6 +284,30 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
 
 
 # ---------------------------------------------------------------- E
+
+
+class TestDBLocalGitIsNotTimedLikeTheNetwork(FilesCase):
+    """share-local-git-timeout: a local git call (show, hash-object) slower than AGENT_SHARE_TIMEOUT still works."""
+
+    def build(self):
+        super().build()
+        self.commit_all()
+        self.af("files", "set", "task_files", "ideas")
+        self.slow = os.path.join(self.repo.base, "slowgit")
+        os.makedirs(self.slow, exist_ok=True)
+        real = subprocess.run(["which", "git"], capture_output=True, text=True).stdout.strip()
+        # git -C <root> <sub> ...: show and hash-object take 2 s, more than the 1 s network timeout
+        write(os.path.join(self.slow, "git"),
+              '#!/bin/sh\ncase "$3" in show|hash-object) sleep 2;; esac\nexec "%s" "$@"\n' % real)
+        os.chmod(os.path.join(self.slow, "git"), 0o755)
+
+    def test_a_slow_local_call_still_makes_the_commit(self):
+        before = tip(self.dir)
+        env = {"AGENT_SHARE_TIMEOUT": "1", "PATH": self.slow + os.pathsep + self.repo._path()}
+        self.af("idea", "add", "a slow-disk idea", env=env)
+        after = tip(self.dir)
+        self.assertNotEqual(before, after)
+        self.assertIn("a slow-disk idea", data_file(self.dir, "agent_ideas.txt") or "")
 
 
 class TestEKeptCopies(FilesCase):
