@@ -124,11 +124,19 @@ def run(root, *args, input=None, timeout=None, env=None):
     return Res(r.returncode, r.stdout.decode("utf-8", "replace"), r.stderr.decode("utf-8", "replace"))
 
 
+LOCAL_TIMEOUT_S = 120   # a local git call (show, hash-object) never touches the network: a hang guard, not a speed limit
+
+
 def run_bytes(root, *args, input=None, env=None):
+    """A LOCAL git call (bytes out, None on failure). It has its own generous deadline, never timeout_s() (network)."""
     try:
         r = subprocess.run(["git", "-C", root] + list(args), input=input, capture_output=True,
-                           env=env or base_env(), timeout=timeout_s())
-    except (subprocess.TimeoutExpired, OSError):
+                           env=env or base_env(), timeout=LOCAL_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        say("ap-data: local git %s did not finish in %d s; nothing was written by it" % (args[0], LOCAL_TIMEOUT_S))
+        return None
+    except OSError as exc:
+        say("ap-data: local git %s could not run: %s" % (args[0], exc))
         return None
     return r.stdout if r.returncode == 0 else None
 
