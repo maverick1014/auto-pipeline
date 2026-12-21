@@ -633,14 +633,16 @@ class TestStartInChild(tg.GuardCase):
         return os.path.join(gitdir(self.pair.child), "agent_main.lock")
 
     def test_parent_pid_with_no_child_lock_writes_none(self):
-        self.start_in_child(LIVE)
+        r = self.start_in_child(LIVE)
+        self.assertIn("ROLE: main manager", r.stdout)
         self.assertFalse(os.path.exists(self.lock_path()))
 
     def test_parent_pid_with_dead_child_lock_leaves_it_unchanged(self):
         put_lock(self.pair.child, tg.dead_pid())
         with open(self.lock_path()) as fh:
             before = fh.read()
-        self.start_in_child(LIVE)
+        r = self.start_in_child(LIVE)
+        self.assertIn("ROLE: main manager", r.stdout)
         with open(self.lock_path()) as fh:
             self.assertEqual(fh.read(), before)
 
