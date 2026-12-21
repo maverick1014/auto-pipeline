@@ -31,6 +31,12 @@ class LostWake(AllCase):
                 p.kill()
             except OSError:
                 pass
+            try:
+                p.wait(timeout=30)              # reap it: no "subprocess still running" ResourceWarning
+                if p.stdout:
+                    p.stdout.close()
+            except (OSError, subprocess.SubprocessError):
+                pass
         try:
             pid = self.status().get("pid")
             if isinstance(pid, int) and pid != os.getpid():
@@ -73,7 +79,19 @@ class LostWake(AllCase):
         p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "agent_watch.py", "--all",
                               "--follow"])
         self.procs.append(p)
+        # under load the child may still show the test runner's own command line (fork before exec): the watch
+        # tells a follower by that command line, so wait until it shows the follower's
+        self.wait_cmd(p.pid, "--follow")
         return p
+
+    def wait_cmd(self, pid, text, secs=60):
+        end = time.time() + secs
+        while time.time() < end:
+            args = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True).stdout
+            if text in args:
+                return
+            time.sleep(0.05)
+        self.fail("process %d never showed %r in its command line" % (pid, text))
 
     def seed(self):
         self.write_status({"pid": os.getpid(), "started": "2026-11-30 10:00", "sweep": "2026-11-30 10:00",
@@ -177,7 +195,8 @@ class LostWake(AllCase):
         st["pid"] = stub.pid
         self.write_status(st)
         os.kill(watch.pid, signal.SIGTERM)
-        time.sleep(1.0)
+        # the watch answers the stop by taking the status file back: wait for that, not a fixed second
+        self.wait_status_pid(watch.pid, secs=60)
         self.assertIsNone(watch.poll(), "the watch must keep running")
         self.append("alpha", "DONE PASS alpha")
         text = watch.communicate(timeout=60)[0]
