@@ -1352,23 +1352,35 @@ class Engine:
 
     # ---- the room wake: a queued task that `agent-file.sh next` would start, said once
 
+    def room_ctxs(self):
+        """[Ctx] of this repo, then of each both-sided child repo (agent_child.children): the room's files."""
+        return [self.ctx] + [self.ctx.for_repo(path) for _n, path in child_repos(self.ctx)]
+
     def todo_names(self):
-        """{name: True when its todo line is at stage merge} of the open todo lines."""
+        """{name: True when its todo line is at stage merge} of the open todo lines, own and child repos."""
         names = {}
-        for line in read_lines(self.ctx.file("agent_todo.txt")):
-            parts = line.split(" | ")
-            name = parts[0].strip()
-            if name and not name.startswith("#"):
-                names[name] = any(re.match(r"stage merge\b", f.strip()) for f in parts[1:])
+        for rctx in self.room_ctxs():
+            for line in read_lines(rctx.file("agent_todo.txt")):
+                parts = line.split(" | ")
+                name = parts[0].strip()
+                if name and not name.startswith("#") and name not in names:
+                    names[name] = any(re.match(r"stage merge\b", f.strip()) for f in parts[1:])
         return names
 
-    def queued_names(self):
-        """The names of the open todo lines with an open queue wait."""
+    def queued_in(self, rctx):
+        """The names of the open todo lines of one repo with an open queue wait."""
         names = []
-        for line in read_lines(self.ctx.file("agent_todo.txt")):
+        for line in read_lines(rctx.file("agent_todo.txt")):
             parts = line.split(" | ")
             if parts[0].strip() and any(f.startswith("waiting queue ") or f == "waiting queue" for f in parts[3:]):
                 names.append(parts[0].strip())
+        return names
+
+    def queued_names(self):
+        """The names of the open todo lines with an open queue wait, own and child repos."""
+        names = []
+        for rctx in self.room_ctxs():
+            names += [n for n in self.queued_in(rctx) if n not in names]
         return names
 
     def check_slots(self, events):
@@ -1378,17 +1390,21 @@ class Engine:
             if not queued:
                 return
             script = os.path.join(HERE, "agent-file.sh")
-            r = subprocess.run([script, "next"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL, universal_newlines=True, cwd=self.ctx.main, timeout=60)
-            if r.returncode != 0:
-                return
-            for line in r.stdout.splitlines():
-                if not line.startswith("START "):
+            for rctx in self.room_ctxs():
+                mine = self.queued_in(rctx)
+                if not mine:
                     continue
-                name = line[6:].split(" | ")[0].strip()
-                if name in queued and name not in self.slots:
-                    self.slots.append(name)
-                    events.append(("WATCH ROOM %s: can start (run agent-file.sh next)" % name, None))
+                r = subprocess.run([script, "next"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, universal_newlines=True, cwd=rctx.main, timeout=60)
+                if r.returncode != 0:
+                    continue
+                for line in r.stdout.splitlines():
+                    if not line.startswith("START "):
+                        continue
+                    name = line[6:].split(" | ")[0].strip()
+                    if name in mine and name not in self.slots:
+                        self.slots.append(name)
+                        events.append(("WATCH ROOM %s: can start (run agent-file.sh next)" % name, None))
         except Exception:
             return
 
@@ -1414,20 +1430,23 @@ class Engine:
                     if isinstance(e, dict) and same_path(e.get("path"), ctx.main) and e.get("repoId"):
                         self.repo_id = str(e["repoId"])
                         break
-        mine_paths = ctx.git_worktrees() + [ctx.main]
+        room = self.room_ctxs()
+        mine_paths = [ctx.main]
         known = set()
-        for line in read_lines(ctx.file("agent_worktree.txt")):
-            p = line.split(" | ")[0].strip()
-            if p:
-                known.add(p)
-                known.add(norm(p))
-        for line in read_lines(ctx.file("agent_todo.txt")):
-            for f in line.split(" | ")[3:]:
-                if f.startswith("on "):
-                    p = f[3:].strip().partition(" ")[2].strip()
-                    if p:
-                        known.add(p)
-                        known.add(norm(p))
+        for rctx in room:
+            mine_paths += rctx.git_worktrees() + [rctx.main]
+            for line in read_lines(rctx.file("agent_worktree.txt")):
+                p = line.split(" | ")[0].strip()
+                if p:
+                    known.add(p)
+                    known.add(norm(p))
+            for line in read_lines(rctx.file("agent_todo.txt")):
+                for f in line.split(" | ")[3:]:
+                    if f.startswith("on "):
+                        p = f[3:].strip().partition(" ")[2].strip()
+                        if p:
+                            known.add(p)
+                            known.add(norm(p))
         found = []
         for t in terms:
             path = str(t.get("worktreePath") or "")
@@ -1436,7 +1455,7 @@ class Engine:
             mine = mine or any(under(path, m) for m in mine_paths)
             if not mine or t.get("agentIdentity") != "claude" or not path:
                 continue
-            if same_path(path, ctx.main) or path in known or norm(path) in known:
+            if any(same_path(path, r.main) for r in room) or path in known or norm(path) in known:
                 continue
             found.append({"path": path, "title": str(t.get("title") or ""), "handle": str(t.get("handle") or "")})
         self.orphans = found
@@ -1527,7 +1546,7 @@ class Engine:
         if any(t.watched for t in self.tasks.values()):
             return False
         opened = 0
-        for line in read_lines(self.ctx.file("agent_todo.txt")):
+        for line in [l for rctx in self.room_ctxs() for l in read_lines(rctx.file("agent_todo.txt"))]:
             parts = line.split(" | ")
             if not parts[0].strip() or parts[0].strip().startswith("#"):
                 continue

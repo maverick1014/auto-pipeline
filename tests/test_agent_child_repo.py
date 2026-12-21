@@ -325,6 +325,89 @@ class TestWatchTargetsChild(ScriptCase):
         self.assertEqual([t for t in self.targets(self.pair.parent) if t.name == "kid-task"], [])
 
 
+class TestWatchRoomChild(ScriptCase):
+    """Behaviour 4, the room-wide readers: open-todo wake, queue-slot wake, idle sweep and orphan scan also read
+    every child repo's files; a repo without children reads only its own."""
+
+    def setUp(self):
+        super().setUp()
+        self.w = load(self.repo.plugin_bin, "agent_watch")
+
+    def engine(self, cwd):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("AP_ROOTS_") and k != "CLAUDE_PROJECT_DIR"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            ctx = self.w.Ctx(cwd)
+        return self.w.Engine(ctx, 0, 1, 1)
+
+    def put(self, root, text):
+        with open(os.path.join(root, "agent_todo.txt"), "w") as fh:
+            fh.write(text)
+
+    def test_todo_names_include_the_child_line(self):
+        p = Pair(self.repo)
+        self.put(p.parent, todo_line("home-task") + "\n")
+        p.child_todo("kid-task")
+        self.assertEqual(sorted(self.engine(p.parent).todo_names()), ["home-task", "kid-task"])
+
+    def test_queued_child_line_wakes_the_parent_watch(self):
+        p = Pair(self.repo)
+        self.put(p.child, todo_line("kid-task") + " | waiting queue\n")
+        eng = self.engine(p.parent)
+        self.assertEqual(eng.queued_names(), ["kid-task"])
+        calls = []
+
+        def fake_run(cmd, **kw):
+            if cmd[0] == "git":
+                return real(cmd, **kw)
+            calls.append(kw.get("cwd"))
+            return subprocess.CompletedProcess(cmd, 0, "START kid-task | x\n", "")
+        events = []
+        real = subprocess.run
+        with mock.patch.object(self.w.subprocess, "run", fake_run):
+            eng.check_slots(events)
+        self.assertEqual([e[0] for e in events], ["WATCH ROOM kid-task: can start (run agent-file.sh next)"])
+        self.assertEqual([os.path.realpath(c) for c in calls], [os.path.realpath(p.child)])
+
+    def test_idle_sweep_waits_for_a_child_line_without_an_owner_wait(self):
+        p = Pair(self.repo)
+        self.put(p.parent, todo_line("home-task") + " | waiting review since 2026-12-21 10:00\n")
+        eng = self.engine(p.parent)
+        self.assertTrue(eng.idle_sweep())
+        p.child_todo("kid-task")                      # a child line with no wait: the room is not idle
+        self.assertFalse(eng.idle_sweep())
+
+    def test_idle_sweep_counts_a_child_owner_wait(self):
+        p = Pair(self.repo)
+        self.put(p.child, todo_line("kid-task") + " | waiting review since 2026-12-21 10:00\n")
+        self.assertTrue(self.engine(p.parent).idle_sweep())
+
+    def test_child_orphan_is_found_and_a_child_task_pane_is_not(self):
+        p = Pair(self.repo)
+        orph = os.path.join(p.child, "wt_orphan")
+        known = os.path.join(p.child, "wt_known")
+        os.mkdir(orph)
+        os.mkdir(known)
+        with open(os.path.join(p.child, "agent_worktree.txt"), "w") as fh:
+            fh.write("%s | kid-task | working | since 2026-12-21 10:00\n" % known)
+        terms = [{"worktreePath": orph, "title": "o", "handle": "h1", "agentIdentity": "claude", "worktreeId": "z::1"},
+                 {"worktreePath": known, "title": "k", "handle": "h2", "agentIdentity": "claude", "worktreeId": "z::2"},
+                 {"worktreePath": p.child, "title": "m", "handle": "h3", "agentIdentity": "claude", "worktreeId": "z::3"}]
+        eng = self.engine(p.parent)
+        eng.repo_id = "none"
+        reply = self.w.Reply(True, {"result": {"terminals": terms}})
+        with mock.patch.object(self.w, "orca", lambda *a, **k: reply), \
+                mock.patch.object(self.w.Ctx, "git_worktrees", lambda s: [s.main, orph, known] if s.main == p.child else [s.main]):
+            eng.scan_orphans()
+        self.assertEqual([o["path"] for o in eng.orphans], [orph])
+
+    def test_no_children_reads_only_own_files(self):
+        self.put(self.repo.dir, todo_line("home-task") + " | waiting queue\n")
+        eng = self.engine(self.repo.dir)
+        self.assertEqual(list(eng.todo_names()), ["home-task"])
+        self.assertEqual(eng.queued_names(), ["home-task"])
+        self.assertFalse(eng.idle_sweep())
+
+
 # ------------------------------------------------------------------ promote
 
 class TestPromotePaired(tp.PromoteCase):
