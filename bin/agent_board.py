@@ -93,6 +93,22 @@ def load_forecast():
         sys.dont_write_bytecode = old
 
 
+def load_child():
+    """The sibling module agent_child (the parent-child facts), None when it cannot be loaded."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    old = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import agent_child
+        return agent_child
+    except Exception:
+        return None
+    finally:
+        sys.dont_write_bytecode = old
+
+
 def conf_get(key, default):
     """One setting or constant from agent_conf; DEFAULT when agent_conf cannot be loaded or read."""
     try:
@@ -506,6 +522,7 @@ class Board:
         self.lang = "zh" if args.lang == "zh" else "en"
         self.host = args.host
         self.self_mode = args.self_mode
+        self.with_children = False      # only the board table (build(children=True)) lists a child's rows
         self.full = bool(getattr(args, "full", False))
         self.extra = {}         # row seq -> {"pct", "slip", "done"}: what the default (short) board shows of a todo row
         self.home = os.path.expanduser("~")
@@ -1098,6 +1115,45 @@ class Board:
         if self.w_on and self.w_live:
             for path in self.w_orphans:
                 self.notes.append(ORPHAN_NOTE[self.lang] % path)
+        if self.with_children:
+            self.child_rows()
+
+    def child_rows(self):
+        """child-repo: after its own rows, each child's open todo lines as `[<child>] <task>` rows. Rows only: they
+        never enter todo_rows or idle (no agent folds into them, no other reader sees them)."""
+        mod = load_child()
+        try:
+            kids = mod.children(self.root) if mod else []
+        except Exception:
+            kids = []
+        for name, path in kids:
+            try:
+                if not os.path.isdir(path):
+                    raise OSError(path)
+                wt_lines = [l.split(" | ") for l in read_lines(os.path.join(path, "agent_worktree.txt")) if l.strip()]
+                lines = read_lines(os.path.join(path, "agent_todo.txt"))
+            except Exception:
+                self.notes.append(("子仓库不可读，未列：%s" if self.lang == "zh" else
+                                   "child repo not readable, not listed: %s") % name)
+                continue
+            for line in lines:
+                if not line.strip():
+                    continue
+                t = self.parse_todo(line)
+                if not t["name"]:
+                    continue
+                seen_todo, seen_idle = t["name"] in self.todo_rows, t["name"] in self.idle
+                self.todo_row(t, wt_lines)
+                if not seen_todo:
+                    self.todo_rows.pop(t["name"], None)
+                if not seen_idle:
+                    self.idle.pop(t["name"], None)
+                key, cells, info = self.rows[-1]
+                label = "[%s] %s" % (name, t["name"] + (" [%s]" % t["owner"] if t["owner"] else ""))
+                cells = list(cells)
+                cells[0] = cell(label)
+                self.plain[key[-1]] = "[%s] %s" % (name, t["name"])
+                self.rows[-1] = (key, cells, None)
 
     def own_view(self):
         folder = self.state_dir
@@ -1233,12 +1289,13 @@ class Board:
         return "\n".join(out) + "\n"
 
 
-def build(args, now=None, records=True, deploy=True):
+def build(args, now=None, records=True, deploy=True, children=False):
     """One fresh Board for these args (now: "YYYY-MM-DD HH:MM", else args.now). records=False: no LAUNCH rows (and
     no orca call). deploy=False: no deploy note (the statusline shows no notes, so it spends no git calls on it)."""
     if now is not None:
         args = argparse.Namespace(**dict(vars(args), now=now))
     board = Board(args)
+    board.with_children = children and not args.self_mode
     if args.self_mode:
         board.own_view()
     else:
@@ -1758,7 +1815,7 @@ def main():
         if args.watch < 1:
             p.error("--watch takes a whole number of seconds from 1")
         sys.exit(watch(args, args.watch))
-    sys.stdout.write(build(args).render())
+    sys.stdout.write(build(args, children=True).render())
 
 
 if __name__ == "__main__":
