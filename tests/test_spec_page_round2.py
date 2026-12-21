@@ -178,6 +178,12 @@ class TestB1AnalysisStore(unittest.TestCase):
 
 # ---------------------------------------------------------------- B2, B3
 class TestB2OneClassSystem(unittest.TestCase):
+    def test_skill_md_says_the_decision_progress_sits_in_sp_dec_top(self):
+        # #sp-dec-msg and #sp-dec-prog are styled only inside .sp-dec-top
+        line = [l for l in skill_md().splitlines() if "#sp-dec-msg" in l]
+        self.assertTrue(line)
+        self.assertTrue(any(re.search(r"inside\s+`?\.sp-dec-top", l) for l in line), "say #sp-dec-msg / #sp-dec-prog sit inside .sp-dec-top")
+
     def test_every_js_part_exists(self):
         for name in JS_PARTS:
             self.assertTrue(os.path.isfile(os.path.join(PARTS, name + ".js")), name)
@@ -241,6 +247,9 @@ class TestB3TestRows(unittest.TestCase):
             self.assertRegex(css, r"\.sp-choice\[aria-pressed=\"true\"\]\[data-choice=\"%s\"\]|\[data-choice=\"%s\"\]\[aria-pressed=\"true\"\]" % (r, r),
                              "pressed button %s" % r)
         self.assertRegex(css, r"td\.is-when\b")
+        # the not-run dash is muted: tests.js gives it the class the css styles
+        self.assertIn("'sp-none'", js_part("tests"))
+        self.assertIn("sp-none", styled)
         js = js_part("tests")
         self.assertNotIn("'r-' +", js)
         self.assertNotIn("data-r", js.replace("data-rr", ""))
@@ -276,7 +285,10 @@ class TestDarkBrandText(unittest.TestCase):
                 self.fail("%s uses --brand as text (%s): use --brand-ink" % (sel, m.group(0)))
 
     def test_dark_brand_ink_reads_on_the_canvas_and_on_the_ask_tint(self):
-        for brand in ("#1d4ed8", "#0f766e", "#2563eb", "#7c3aed", "#b45309", "#111827"):
+        # the review found very dark brands under 4.5:1 (#000000, #000080, #0b0b45); the corners of the RGB cube too
+        for brand in ("#1d4ed8", "#0f766e", "#2563eb", "#7c3aed", "#b45309", "#111827", "#000000", "#000080",
+                      "#0b0b45", "#000040", "#100000", "#001000", "#202020", "#400040", "#004000", "#800000",
+                      "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#00ffff", "#ff00ff", "#ffffff", "#808080"):
             with self.subTest(brand=brand):
                 line = self.brand_dark(brand)
                 toks = dict(re.findall(r"--([\w-]+):\s*([^;]+);", line))
@@ -475,6 +487,14 @@ class TestGlanceAnswer(unittest.TestCase):
 
 # ---------------------------------------------------------------- 12
 class TestFlowDiagram(unittest.TestCase):
+    def test_a_flow_drawn_after_load_starts_centred(self):
+        # SpecUI.flow draws on DOMContentLoaded, after tabs.js ran its centre(): centre again then, or flow centres itself
+        tabs, comp = js_part("tabs"), js_part("components")
+        tabs_late = re.search(r"addEventListener\(\s*['\"](DOMContentLoaded|load)['\"]\s*,\s*centre", tabs)
+        flow_self = re.search(r"scrollLeft\s*=", comp)
+        self.assertTrue(tabs_late or flow_self, "nothing centres a flow drawn after tabs.js ran")
+
+
     def test_waiting_style_and_centred(self):
         css = strip_comments(css_text())
         self.assertRegex(css, r"\.sp-dg-box\.is-wait\s*\{[^}]*stroke-dasharray")
@@ -534,6 +554,20 @@ class TestMinor(unittest.TestCase):
         styled = styled_classes()
         for n in set(re.findall(r"--role-([a-z]+):", blocks[0])):
             self.assertIn("sp-r-" + n, styled, n)
+
+    def test_every_role_colour_has_a_specui_role(self):
+        # SpecUI.flow / sequence map an unknown role to blue silently: every --role-<name> needs a ROLE entry
+        tokens = strip_comments(read(os.path.join(PARTS, "tokens.css")))
+        names = set(re.findall(r"--role-([a-z]+):", tokens))
+        m = re.search(r"var ROLE = \{([^}]*)\}", js_part("components"))
+        self.assertTrue(m, "no ROLE map in components.js")
+        role = dict(re.findall(r"(\w+):\s*'([\w-]+)'", m.group(1)))
+        for n in sorted(names):
+            with self.subTest(role=n):
+                self.assertEqual(role.get(n), "role-" + n)
+        text = skill_md()
+        for n in sorted(names):
+            self.assertIn(n, text, "SKILL.md does not name the role colour %s" % n)
 
     def test_skill_md_has_a_rule_for_a_page_with_no_resources(self):
         self.assertIn("none needed", skill_md().lower())
