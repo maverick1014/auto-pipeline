@@ -321,6 +321,10 @@ class Target:
 def child_repos(ctx):
     """[(name, path)] of the both-sided child repos of ctx.main (agent_child.children); any doubt: none."""
     try:
+        # a repo whose conf names no child_repos has none: no git call to find out (tell asks git once)
+        with open(os.path.join(ctx.main, "agent_repo.conf"), encoding="utf-8", errors="replace") as fh:
+            if "child_repos=" not in fh.read():
+                return []
         here = os.path.dirname(os.path.abspath(__file__))
         old = sys.dont_write_bytecode
         sys.dont_write_bytecode = True

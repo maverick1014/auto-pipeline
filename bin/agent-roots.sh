@@ -230,8 +230,12 @@ human_direct_here() {
 
 # _ap_child_seat: role takeover -> main when this repo names a parent (both sides) whose live lock pid is ours
 _ap_child_seat() {
-  local _par _gc _pl
-  grep -q 'parent_repo=' "$PROJECT_ROOT/agent_repo.conf" 2>/dev/null || return 0
+  local _par _gc _pl _l _has=""
+  # no new process for a repo without a parent (the speed tests count starts)
+  while IFS= read -r _l || [ -n "$_l" ]; do
+    case "$_l" in *parent_repo=*) _has=1; break;; esac
+  done 2>/dev/null <"$PROJECT_ROOT/agent_repo.conf"
+  [ -n "$_has" ] || return 0
   _par=$(python3 "$PLUGIN_ROOT/bin/agent_child.py" parent-of "$PROJECT_ROOT" 2>/dev/null) || return 0
   [ -n "$_par" ] || return 0
   _gc=$(git -C "$_par" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
