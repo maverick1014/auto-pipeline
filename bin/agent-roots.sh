@@ -237,7 +237,7 @@ _ap_child_seat() {
   _gc=$(git -C "$_par" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
   [ -f "$_gc/agent_main.lock" ] || return 0
   read -r _pl _ < "$_gc/agent_main.lock" 2>/dev/null || true
-  if [ -n "$_pl" ] && [ "$_pl" = "$ME" ] && kill -0 "$_pl" 2>/dev/null; then role=main; fi
+  if [ -n "$_pl" ] && [ "$_pl" = "$ME" ] && kill -0 "$_pl" 2>/dev/null; then role=main; child_seat=1; fi
   return 0
 }
 
@@ -245,7 +245,7 @@ role_read() {
   local _d _t _p _row _l _f _n
   LOCK="$PROJECT_GITDIR/agent_main.lock"; CLOSED="$PROJECT_GITDIR/agent_main.closed"
   ME=$(agent_pid)
-  role=main; lpid=""; lsince=""; lsid=""; lterm=""; cwhy=""; cwhen=""
+  role=main; child_seat=""; lpid=""; lsince=""; lsid=""; lterm=""; cwhy=""; cwhen=""
   if [ -f "$LOCK" ]; then
     read -r lpid _d _t lsid lterm < "$LOCK" 2>/dev/null || true
     lsince="${_d:-}${_t:+ $_t}"
@@ -283,6 +283,7 @@ role_read() {
       cwhen="${_d:-}${_t:+ $_t}"
     elif [ -f "$LOCK" ]; then
       if kill -0 "$lpid" 2>/dev/null; then role=second; else role=takeover; _ap_child_seat; fi
+    else _ap_child_seat
     fi
   fi
   return 0
