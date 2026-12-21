@@ -142,6 +142,8 @@ COPY_PLUGIN = [
     "GLOSSARY.md",     # md-slim-principles: beside the core
     "NOTICE.md",
     "rules",           # md-slim-principles: the 22 rule files (a folder: copied whole)
+    "skills/spec-page/parts",          # question-page-reskin: the question page is built from the spec-page parts
+    "skills/spec-page/brand-css.sh",    # ... and the brand colour rule (the folder first, then the file)
 ]
 
 # Per-project files. No agent.conf: a test starts from the Configure defaults.
