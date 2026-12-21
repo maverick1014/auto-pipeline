@@ -47,7 +47,7 @@ Order:
 3. **Facts row**, one row: For · Status · Pending decisions ("N Open of M", plus "N Blocker" in orange only when above 0) · Stage. Test checklist has no facts row; reference list uses Covers · As of · counts · Source.
 4. **What we need from you**, only on a page that needs a decision: New feature and Improvement always, any other type only when it has open questions. Test results are not decisions.
 5. The type's sections (§5).
-6. **Resources needed**: orange cards, "Needs approval" tag; things to buy or approve first. Answered like a decision; unapproved = a Blocker.
+6. **Resources needed**: orange cards, "Needs approval" tag; things to buy or approve first. Answered like a decision; unapproved = a Blocker. A page with no resources keeps the section with one line: "None needed".
 7. **Decisions**, answered on the page: **A Approve · B Change · C On hold · D Reject** + a note, saved for everyone.
 8. Next steps (numbered), sources.
 
@@ -59,33 +59,72 @@ Order:
 **New feature**: one page, two tabs, **Discussion | Mock** (never two pages).
 - Discussion: why · what it looks like · how it works (flow diagram, `flow-diagram` skill style) · rules table (the cases that become the first tests) · what each app changes · screens table (mocked / no new screen) · not in phase 1 · resources · decisions + "Spec questions".
 - Mock: every changed screen as an interactive full page; a screen switcher, Today / Proposed and Show changes in the top bar.
+- Change marker (one only): `.sp-change[data-change="NEW|CHANGED"]`, rounded red dotted outline, its label from the attribute. Switch: `<label class="sp-switch"><input type="checkbox" data-sp-show-changes checked> Show changes</label>`. The `views` part drives it (unchecked adds `is-plain` to `<html>`); no page script.
 
 **Improvement**: same two tabs. Start from the real page today; the Mock tab is the full page (sidebar included), interactive, Today / Proposed. Every change has a rounded red dotted outline labelled NEW / CHANGED, switched by "Show changes". A change asked for during review becomes a new decision, not a silent edit.
 
 **Analysis report**: Claude's **Data** artifact type (`Artifact` quickstart, intent "other"), not the frame. Data in CSV files; the page reads them so every number shows its source. Order: one-sentence answer → what we need from you (if it has decisions) → 4 number tiles → one bar chart (one row per item, numbers printed) → a status table (✓ / ◐ / ✗) → decisions → "How to read this page" folded at the foot. Leave out any chart the reader needs the source document to understand.
+- Data-type datasets, written out so a builder never guesses:
 
-**Flow explanation**: flow diagram → a colour legend as whole tinted cards (label, one line, the effect, e.g. "Go Live: blocked") → steps as small tiles (number, name, who acts, blocks or not, "See example →") → one worked example per step, **always a table**, full width. In a table that explains a sum, tint the difference column yellow and what clears it green; the "Left" column has no tint, its text green 0 ✓ / red / blue. No equation blocks.
+| Doc | Holds | Shape |
+|---|---|---|
+| `dash/meta` | the dashboard | `{title, lang?}` (`lang` = page language, English if left out) |
+| `datasets/<id>` | one dataset | `{title, description?, source, updated?, fixed?}` |
+| `datasets/headline` | the number tiles and figures in the text | CSV file: `source: {kind: 'file', url: '/_blob/<id>', name, format: 'csv'}` + `updated: {at: <ISO time with Z>, by}` on every file write; columns `metric,value,label`, one row per number |
+| `datasets/reasons` | the bar chart and the status table | CSV file (same source shape), one row per item: key, name, what goes wrong, the count, ✓ / ◐ / ✗ columns, next step |
+| `datasets/decisions` | the saved answers | `{title, source: {kind: 'store', path: 'data/team/decisions'}}`; one doc per decision `data/team/decisions/<id>` = `{choice, note, by, at}` |
+| `files/index.html` | the page itself | `{text}`; it reads datasets with `dash.data(id)` and marks numbers with `data-source` / `data-field` / `data-where` |
+
+- A store path is a collection: 3 segments (`data/<group>/<name>`), never 2. A 2-segment path is a document and the write fails ("Not saved. Try again").
+
+**Flow explanation**: flow diagram (`SpecUI.flow`: node `kind: 'wait'` = dashed waiting box, edge `wait: true` = dashed arrow; centred, scrolls in its box at 375 px) → a colour legend as whole tinted cards (label, one line, the effect, e.g. "Go Live: blocked") → steps as small tiles (number, name, who acts, blocks or not, "See example →") → one worked example per step, **always a table**, full width. In a table that explains a sum, tint the difference column yellow and what clears it green; the "Left" column has no tint, its text green 0 ✓ / red / blue. No equation blocks.
 
 **Owner questions**: "At a glance" table (#, question, topic, recommendation, live answer) → cards grouped by topic: the question, 1-2 why points, options as a compare table with the recommended row green. A = take the recommendation. Anything that cannot be undone still waits for a yes in chat.
+- Live answer cell: `<td data-sp-glance="<id>">` (the `decisions` part fills it: status word, " - note", "—" when unanswered).
+- Option table: `table.sp-table.is-stack` with `td[data-label]` (a card per row under 640 px); recommended row `tr.is-rec`.
 
 **Test checklist**: for a person on the real device only (agent tests stay in the written spec). No ask, no facts row, no line under the header. Progress tiles (Pass, Fail, Blocked, Not run) → resources needed → tests by area, each with a progress bar. Row: # · Do this · Expect · Result (Pass / Fail / Blocked + note, same buttons as decisions) · Tested (date + name). A case the spec has not settled says "Waits on <question>". Script: the `tests` part.
+- Filter keys: `.sp-tfilter button[data-f]` with `all`, `not`, `fail`, `noneed` (no resource needed).
 
 **Reference list**: generated from one source file, named on the page. Find bar (search, a chip per group with its count, toggles such as "Show removed"), flush under the tabs → the full table, key first and bold; new rows green; removed rows hidden by default, struck through, "→ now <replacement>" → "Changes since the last version": Before (struck) → Now.
+- Script: the `find` part. The find bar `.sp-find` is sticky, flush under the tabs. New rows `tr.is-new` green; removed rows `tr.is-removed`.
+- "Changes since the last version": a Before → Now table: `td.is-before`, `.sp-arrow`, `td.is-now`.
 
 ## 6. Build
 
 ```bash
-${CLAUDE_PLUGIN_ROOT}/skills/spec-page/build.sh "<Title>" body.html out.html tabs [views] [decisions] [tests] [components]
+${CLAUDE_PLUGIN_ROOT}/skills/spec-page/build.sh "<Title>" body.html out.html tabs [views] [decisions] [tests] [find] [components]
 ```
 
-- Every page gets `tokens.css` + `frame.css` + `components.css` (in `parts/`). The js parts: `tabs` always; `views` for Discussion | Mock; `decisions` for A/B/C/D cards (`.dec[data-id]`); `tests` for a test checklist; `components` = the `window.SpecUI` drawing helpers. An unknown part is refused.
-- `body.html` holds the page's own `<style>` (prefix new classes), `<main>`, and its own scripts.
+- Every page gets `tokens.css` + `frame.css` + `components.css` (in `parts/`). The js parts: `tabs` always; `views` for Discussion | Mock; `decisions` for A/B/C/D cards; `tests` for a test checklist; `find` for a reference list; `components` only when the page calls `SpecUI`. An unknown part is refused.
+- `body.html` holds the page's own `<style>`, `<main>`, and its own scripts.
 - Title: a 2-4 word name (`<title>`).
-- Components (`sp-` classes, `parts/components.css` + `components.js`), pick per situation: stat tiles, bar / column / line charts, data table, status matrix, flow and sequence diagrams, step tiles, state / option / resource / decision cards, option table, test rows, find bar, mock frame, page header, facts row, ask panel, section tabs, badges.
+- One class system: the `sp-` prefix, modifiers `is-*` (on an element that has an `sp-` class). No wrapper class is needed. A page's own classes use its own short prefix (e.g. `nf-`), never `sp-`.
+- Role colours: 8, `.sp-r-<name>` (each sets `--role` and `--tint`).
+- Components (`parts/components.css` + `components.js`), pick per situation: stat tiles, bar / column / line charts, data table, status matrix, flow and sequence diagrams, step tiles, state / option / resource / decision cards, option table, test rows, find bar, mock frame, page header, facts row, ask panel, section tabs, badges. `SpecUI` helpers: `barChart`, `columnChart`, `lineChart`, `flow`, `sequence`, `pickGroup`, `tooltip`.
+
+### Parts and the names they need
+
+Use these names exactly; the part finds and styles the page by them.
+
+| Part | Classes, ids, data attributes |
+|---|---|
+| `tabs` | `.sp-bar` `.sp-bar-name` `.sp-toc` `a.is-on` (+ `aria-current`); sets `--sp-bar-h` (bar height) on `<html>`; centres a wide `.sp-figure` / `.sp-diagram` |
+| `views` | `.sp-views` `.sp-view` (`#v-<name>`) `.sp-toc[data-view]` `[data-open-view]` `[data-sp-show-changes]` `.sp-switch` `.sp-change[data-change]` `is-plain` |
+| `decisions` | `.sp-decs` `.sp-dec[data-id]` `.sp-dec.is-res` `.sp-dec-head` `.sp-dec-n` `.sp-dec-status` `.sp-dec-ans` `.sp-choices` `.sp-choice[data-choice]` `.sp-note` `.sp-dec-by` `.sp-sr` `.sp-res-tag` `.sp-dec-top` `.sp-dec-bar` `#sp-dec-prog` `#sp-dec-bar` `#sp-dec-msg` `#sp-k-pend` `#sp-k-block` `.sp-k-num` `.sp-pill` `[data-sp-glance]` |
+| `tests` | `.sp-tests` `tr[data-t]` `td.is-n` `td.is-rcell` `td.is-when` `td.is-expect` `.sp-rbtns` `.sp-rbtn` `.sp-choice` `.sp-rnote` `tr.is-pass/is-fail/is-blk` `.sp-area` `.sp-area-head` `.sp-area-bar` `.sp-area-n` `#sp-c-pass` `#sp-c-fail` `#sp-c-blk` `#sp-c-not` `#sp-t-msg` `.sp-tfilter` `[data-f]` `[data-need]` |
+| `find` | `.sp-find` `.sp-search` `.sp-fchips` `.sp-fchip` `[data-group]` `[data-toggle]` `.sp-fsep` `.sp-found` `.sp-ref` `tr.is-new` `tr.is-removed` `.sp-moved` `.sp-newtag` |
+| `components` | `window.SpecUI`: `barChart` `columnChart` `lineChart` `flow` `sequence` `pickGroup` `tooltip` (it draws its own `sp-` pieces) |
 
 ## 7. Check, then publish
 
-1. Render at 1300 px and 375 px, light and dark, with headless Chrome inside an iframe, and look at each. For a page that saves answers, load it once with a stub `window.claude` that returns sample rows.
+1. Render with headless Chrome, not the Chrome extension: the extension cannot load claude.ai, and a built page is a local file anyway. Render at 1300 px and at 375 px, light and dark, and look at each.
+   - 1300 px: `"<chrome>" --headless --screenshot=/tmp/shot.png --window-size=1300,2000 file://<path>/<page>.html` (add `--force-dark-mode` for dark).
+   - 375 px: `--window-size=375,...` lays the page out wider than 375 px. Put the page in an `<iframe>` 375 px wide inside a small wrapper page, then screenshot the wrapper: `<iframe src="<page>.html" style="width:375px;height:2000px;border:0">`, then `"<chrome>" --headless --screenshot=/tmp/shot-375.png --window-size=420,2000 file://<path>/wrap.html`.
+   - Dark theme: set the theme in the page, or pass the dark flag as above.
+   - For a page that saves answers, load it once with a stub `window.claude` that returns sample rows.
 2. Publish with the Artifact tool. A page that saves answers declares `capabilities: {db: {}, user: {scopes: ["profile"]}}` so it can show who answered; with no name it shows only the date, never "Someone".
 3. Pages are private; never share one unless the owner asks.
 4. Read answers with `ArtifactData` (`decisions`, `results` collections) when the owner says they answered.
+
+Taken class names: the `sp-` prefix and every name in the parts table above. A page's own classes use its own prefix (e.g. `nf-`).

@@ -81,7 +81,7 @@
       var tr = h('div', 'sp-track', null, row);
       r.values.forEach(function (v, i) {
         if (!v) return;
-        var s = h('div', 'sp-seg', null, tr); s.style.width = (100 * v / max) + '%'; s.style.background = seriesColor(o.series[i], i);
+        var s = h('div', 'sp-hbar-seg', null, tr); s.style.width = (100 * v / max) + '%'; s.style.background = seriesColor(o.series[i], i);
         s.addEventListener('pointermove', function (ev) { tip.show(ev, [r.label, o.series[i].name + ': ' + fmt(v, o.format)]); });
         s.addEventListener('pointerleave', tip.hide);
       });
@@ -147,7 +147,8 @@
     tableView(host, [''].concat(o.series.map(function (s) { return s.name; })), o.x.map(function (lab, i) { return [lab].concat(o.series.map(function (s) { return fmt(s.values[i], o.format); })); }));
   }
 
-  /* Flow diagram on a grid. opts: {cols, nodes:[{id,col,row,title,sub?,role?,kind?:'box'|'decision'|'end',no?}], edges:[{from,to,label?,back?}]} */
+  /* Flow diagram on a grid. opts: {cols, nodes:[{id,col,row,title,sub?,role?,kind?:'box'|'decision'|'end'|'wait',no?}], edges:[{from,to,label?,back?,wait?}]}
+     kind 'wait' = a dashed box (waiting on something); wait: true = a dashed arrow. The svg keeps its drawn width (the .sp-diagram box scrolls, text never shrinks); labels stay inside the viewBox. */
   function flow(host, o) {
     host.replaceChildren(); host.classList.add('sp-diagram');
     /* boxes size to their longest line, so text never runs out of a box */
@@ -158,17 +159,21 @@
     var cols = Math.max.apply(null, o.nodes.map(function (n) { return n.col; })) + 1, rows = Math.max.apply(null, o.nodes.map(function (n) { return n.row; })) + 1;
     var W = cols * CW, H = rows * RH;
     var svg = el('svg', { viewBox: '-20 -10 ' + (W + 40) + ' ' + (H + 10), width: W + 40, role: 'img', 'aria-label': o.label || 'Flow diagram' }, host);
+    var minX = -20, maxX = W + 20;
+    /* a label's rough width (13px text); keeps the viewBox wide enough that nothing is clipped */
+    var reach = function (x, label, anchor) { var w = label.length * 7.5 + 8; if (anchor === 'middle') { minX = Math.min(minX, x - w / 2); maxX = Math.max(maxX, x + w / 2); } else { maxX = Math.max(maxX, x + w); } };
     var defs = el('defs', {}, svg);
     [['a', 'var(--line-strong)'], ['b', 'var(--danger-mark)']].forEach(function (d) { var mk = el('marker', { id: 'sp-ar-' + d[0], viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs); el('path', { d: 'M0,0L10,5L0,10z' }, mk).style.fill = d[1]; });
     var at = {}; o.nodes.forEach(function (n) { at[n.id] = { x: n.col * CW + CW / 2, y: n.row * RH + RH / 2, n: n }; });
     var ge = el('g', {}, svg), gn = el('g', {}, svg);
     o.edges.forEach(function (e) {
       var a = at[e.from], b = at[e.to], hw = function (p) { return p.n.kind === 'decision' ? 46 : BW / 2; }, hh = function (p) { return p.n.kind === 'decision' ? 36 : BH / 2; }, d, lx, ly;
-      if (e.back) { var side = Math.max(a.x, b.x) + Math.max(hw(a), hw(b)) + 34; d = 'M' + (a.x + hw(a)) + ',' + a.y + 'H' + side + 'V' + b.y + 'H' + (b.x + hw(b) + 4); lx = side + 6; ly = (a.y + b.y) / 2; }
+      if (e.back) { var side = Math.max(a.x, b.x) + Math.max(hw(a), hw(b)) + 34; d = 'M' + (a.x + hw(a)) + ',' + a.y + 'H' + side + 'V' + b.y + 'H' + (b.x + hw(b) + 4); lx = side + 6; ly = (a.y + b.y) / 2; maxX = Math.max(maxX, side + 12); }
       else if (a.y === b.y) { var dir = b.x > a.x ? 1 : -1; d = 'M' + (a.x + dir * hw(a)) + ',' + a.y + 'H' + (b.x - dir * (hw(b) + 4)); lx = (a.x + b.x) / 2; ly = a.y - 12; }
       else { var y1 = a.y + hh(a), y2 = b.y - hh(b) - 4, my = (y1 + y2) / 2; d = 'M' + a.x + ',' + y1 + 'V' + my + 'H' + b.x + 'V' + y2; lx = (a.x === b.x ? a.x + 8 : b.x + 8); ly = my + (a.x === b.x ? 0 : 12); }
-      el('path', { d: d, 'class': 'sp-dg-edge' + (e.back ? ' is-back' : ''), 'marker-end': 'url(#sp-ar-' + (e.back ? 'b' : 'a') + ')' }, ge);
-      if (e.label) txt(ge, lx, ly, e.label, 'sp-dg-elabel' + (e.back ? ' is-back' : ''), e.back ? 'start' : (a.y === b.y ? 'middle' : 'start'));
+      var ecls = e.back ? (e.wait ? 'sp-dg-edge is-back is-wait' : 'sp-dg-edge is-back') : (e.wait ? 'sp-dg-edge is-wait' : 'sp-dg-edge');
+      el('path', { d: d, 'class': ecls, 'marker-end': 'url(#sp-ar-' + (e.back ? 'b' : 'a') + ')' }, ge);
+      if (e.label) { var anc = e.back ? 'start' : (a.y === b.y ? 'middle' : 'start'); txt(ge, lx, ly, e.label, 'sp-dg-elabel' + (e.back ? ' is-back' : ''), anc); reach(lx, e.label, anc); }
     });
     o.nodes.forEach(function (n) {
       var p = at[n.id], role = ROLE[n.role] || 'role-blue', g = el('g', {}, gn);
@@ -177,13 +182,17 @@
         dm.style.fill = 'var(--surface)'; dm.style.stroke = 'var(--ink-muted)'; txt(g, p.x, p.y, n.title, 'sp-dg-title', 'middle'); return;
       }
       var r = n.kind === 'end' ? BH / 2 : 10;
-      var bx = el('rect', { x: p.x - BW / 2, y: p.y - BH / 2, width: BW, height: BH, rx: r, 'class': 'sp-dg-box' }, g);
+      var bx = el('rect', { x: p.x - BW / 2, y: p.y - BH / 2, width: BW, height: BH, rx: r, 'class': n.kind === 'wait' ? 'sp-dg-box is-wait' : 'sp-dg-box' }, g);
       bx.style.fill = 'var(--' + role + '-tint)'; bx.style.stroke = 'var(--' + role + ')';
       var tx = p.x - BW / 2 + 14;
       if (n.no) { var c = el('circle', { cx: tx + 9, cy: p.y - (n.sub ? 9 : 0), r: 10 }, g); c.style.fill = 'var(--' + role + ')'; txt(g, tx + 9, p.y - (n.sub ? 9 : 0) + 0.5, n.no, 'sp-dg-num', 'middle'); tx += 26; }
       txt(g, tx, p.y - (n.sub ? 9 : 0), n.title, 'sp-dg-title');
       if (n.sub) txt(g, tx, p.y + 12, n.sub, 'sp-dg-sub');
     });
+    /* the drawn size is kept as a px width: the box scrolls instead of the text shrinking */
+    var vw = Math.ceil(maxX - minX + 8);
+    svg.setAttribute('viewBox', (minX - 4) + ' -10 ' + vw + ' ' + (H + 10));
+    svg.setAttribute('width', vw); svg.style.width = vw + 'px'; svg.style.minWidth = vw + 'px'; svg.style.maxWidth = 'none';
   }
 
   /* Sequence diagram. opts: {actors:[{id,label,role}], steps:[{from,to,label,reply?,note?}]} */

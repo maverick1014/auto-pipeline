@@ -233,7 +233,7 @@
     });
   });
 
-  /* decisions: saved rows data/decisions/<d1|d2> = {choice, note, by, at} */
+  /* decisions: saved rows data/team/decisions/<d1|d2> = {choice, note, by, at} */
   const LABEL = { approve: 'Approved', change: 'Change asked', hold: 'On hold', reject: 'Rejected' };
   const names = {};
   const decRow = (id) => { const d = ok('decisions'); return d ? (d.data.find((x) => x.id === id) || {}) : {}; };
@@ -267,7 +267,7 @@
       if (!db) { msg('msg-noedit'); return; }
       const me = user && user.id ? await user.id() : '';
       const cur = decRow(id);
-      await db.doc('data/decisions/' + id).set({ choice: cur.choice || '', note: cur.note || '', ...patch, by: me || '', at: new Date().toISOString() });
+      await db.doc('data/team/decisions/' + id).set({ choice: cur.choice || '', note: cur.note || '', ...patch, by: me || '', at: new Date().toISOString() });
       msg('');
     } catch (e) { msg(e && (e.code === 'not_granted' || e.code === 'permission_denied') ? 'msg-noedit' : 'msg-fail'); }
   };

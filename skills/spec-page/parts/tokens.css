@@ -37,6 +37,10 @@
   --role-green-tint: #e3f3ea;
   --role-rose: #b0397b;
   --role-rose-tint: #f9e6f0;
+  --role-olive: #5c6b0a;
+  --role-olive-tint: #eff2d6;
+  --role-slate: #475569;
+  --role-slate-tint: #e8ecf1;
   --chart-1: #2a78d6;
   --chart-2: #eb6834;
   --chart-3: #1baf7a;
@@ -85,6 +89,10 @@
   --role-green-tint: #12301f;
   --role-rose: #e58bba;
   --role-rose-tint: #381a2b;
+  --role-olive: #c3d26a;
+  --role-olive-tint: #26290f;
+  --role-slate: #aab6c6;
+  --role-slate-tint: #1e2530;
   --chart-1: #3987e5;
   --chart-2: #d95926;
   --chart-3: #199e70;
@@ -110,14 +118,14 @@
   --font-sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
-.display { font-family: var(--font-sans); font-size: 36px; line-height: 42px; font-weight: 700; letter-spacing: -0.01em; }
-.heading { font-family: var(--font-sans); font-size: 22px; line-height: 28px; font-weight: 600; }
-.subheading { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 600; }
-.body { font-family: var(--font-sans); font-size: 15px; line-height: 24px; font-weight: 400; }
-.small { font-family: var(--font-sans); font-size: 13px; line-height: 20px; font-weight: 400; }
-.label { font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; }
-.figure { font-family: var(--font-mono); font-size: 32px; line-height: 36px; font-weight: 500; }
-.code { font-family: var(--font-mono); font-size: 13px; line-height: 20px; font-weight: 400; }
+.sp-text-display { font-family: var(--font-sans); font-size: 36px; line-height: 42px; font-weight: 700; letter-spacing: -0.01em; }
+.sp-text-heading { font-family: var(--font-sans); font-size: 22px; line-height: 28px; font-weight: 600; }
+.sp-text-subheading { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 600; }
+.sp-text-body { font-family: var(--font-sans); font-size: 15px; line-height: 24px; font-weight: 400; }
+.sp-text-small { font-family: var(--font-sans); font-size: 13px; line-height: 20px; font-weight: 400; }
+.sp-text-label { font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; }
+.sp-text-figure { font-family: var(--font-mono); font-size: 32px; line-height: 36px; font-weight: 500; }
+.sp-text-code { font-family: var(--font-mono); font-size: 13px; line-height: 20px; font-weight: 400; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
@@ -158,6 +166,10 @@
     --role-green-tint: #12301f;
     --role-rose: #e58bba;
     --role-rose-tint: #381a2b;
+    --role-olive: #c3d26a;
+    --role-olive-tint: #26290f;
+    --role-slate: #aab6c6;
+    --role-slate-tint: #1e2530;
     --chart-1: #3987e5;
     --chart-2: #d95926;
     --chart-3: #199e70;
