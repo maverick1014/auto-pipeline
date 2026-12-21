@@ -89,7 +89,7 @@ Order:
 - Filter keys: `.sp-tfilter button[data-f]` with `all`, `not`, `fail`, `noneed` (no resource needed).
 
 **Reference list**: generated from one source file, named on the page. Find bar (search, a chip per group with its count, toggles such as "Show removed"), flush under the tabs → the full table, key first and bold; new rows green; removed rows hidden by default, struck through, "→ now <replacement>" → "Changes since the last version": Before (struck) → Now.
-- Script: the `find` part. The find bar `.sp-find` is sticky, flush under the tabs (under 640 px it is not sticky and the rows are cards, each cell `td[data-label]`). Toggles: `data-toggle="removed"` (Show removed) and `data-toggle="new"` ("New on <date>"); a search that matches only removed rows shows `.sp-fhint` ("matches only in removed rows" + a Show them button); the moved-to link shows its hidden target and scrolls to it. A removed row keeps its explanation cell `.sp-why` unstruck. New rows `tr.is-new` green; removed rows `tr.is-removed`.
+- Script: the `find` part. The find bar `.sp-find` is sticky, flush under the tabs (under 640 px it is not sticky and the rows are cards, each cell `td[data-label]`). Toggles: `data-toggle="removed"` (Show removed) and `data-toggle="new"` ("New on <date>"); a search that matches only removed rows shows `.sp-fhint` ("matches only in removed rows" + a Show them button); the moved-to link shows its hidden target and scrolls to it. A removed row explains itself with a `span.sp-why` inside a cell (e.g. the Product cell); the span is not struck. New rows `tr.is-new` green; removed rows `tr.is-removed`.
 - "Changes since the last version": a Before → Now table: `td.is-before`, `.sp-arrow`, `td.is-now`.
 
 ## 6. Build
@@ -139,7 +139,13 @@ Every `sp-` class a sample or the questions page uses is styled by one of these;
    - 1300 px: `"<chrome>" --headless --screenshot=/tmp/shot.png --window-size=1300,2000 file://<path>/<page>.html` (add `--force-dark-mode` for dark).
    - 375 px: `--window-size=375,...` lays the page out wider than 375 px. Put the page in an `<iframe>` 375 px wide inside a small wrapper page, then screenshot the wrapper: `<iframe src="<page>.html" style="width:375px;height:2000px;border:0">`, then `"<chrome>" --headless --screenshot=/tmp/shot-375.png --window-size=420,2000 file://<path>/wrap.html`.
    - Dark theme: set the theme in the page, or pass the dark flag as above.
-   - Full-length shot: a fixed `--window-size` height cuts a long page. Read the page's height (`document.documentElement.scrollHeight`, e.g. `--dump-dom` with a one-line script, or open it once and note it) and pass it as the window height, so the screenshot is the full length of the page.
+   - Full-length shot: a fixed `--window-size` height cuts a long page. Copy-paste this: it reads the page's `scrollHeight` (a temp copy writes it into the title; `--dump-dom` prints it), then screenshots at that height.
+     ```sh
+     C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; P=<path>/<page>.html; M=$(mktemp -d)/m.html
+     { cat "$P"; echo '<script>document.title=document.documentElement.scrollHeight</script>'; } > "$M"
+     H=$("$C" --headless --window-size=1300,800 --virtual-time-budget=2000 --dump-dom "file://$M" 2>/dev/null | grep -o '<title>[0-9]*' | grep -o '[0-9]*')
+     "$C" --headless --screenshot=/tmp/shot.png --window-size=1300,$H "file://$P"
+     ```
    - For a page that saves answers: `skills/spec-page/stub.js` is a local stub of the host calls the parts use (`window.claude.use('db')` and `'user'`, with sample rows). In a check copy of the page, load it in a `<script>` before the parts; never publish that copy.
    - The skill path is `${CLAUDE_PLUGIN_ROOT}/skills/spec-page`; in the cloud pack (`${CLAUDE_PLUGIN_ROOT}` unset) it is `.claude/skills/spec-page`.
 2. Publish with the Artifact tool. A page that saves answers declares `capabilities: {db: {}, user: {scopes: ["profile"]}}` so it can show who answered; with no name it shows only the date, never "Someone".

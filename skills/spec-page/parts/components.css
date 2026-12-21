@@ -51,6 +51,7 @@
 
 
 /* ---------- table cell kinds (the table itself is in frame.css) ---------- */
+.sp-table th.is-num { text-align: right; }
 .sp-table td.is-num { text-align: right; font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sp-table .is-key { font-weight: 600; }
 .sp-table .is-muted { color: var(--ink-muted); }
@@ -138,6 +139,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   .sp-table.is-stack, .sp-table.is-stack tbody { display: block; }
   .sp-table.is-stack tr { display: grid; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); }
   .sp-table.is-stack td { display: block; padding: 0; border: 0; }
+  .sp-table.is-stack td.is-num { text-align: left; }
   .sp-table.is-stack tr.is-rec { background: var(--success-tint); }
   .sp-table.is-stack tr.is-rec td { background: none; }
   .sp-table.is-stack td[data-label]::before { content: attr(data-label); display: block; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
@@ -204,7 +206,8 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .sp-ref td.is-code { font: 600 15px/20px var(--font-mono); color: var(--brand-ink); white-space: nowrap; }
 .sp-ref tr.is-new td { background: var(--success-tint); }
 .sp-ref tr.is-new td:first-child { box-shadow: inset 4px 0 0 var(--success-mark); }
-.sp-ref tr.is-removed td { color: var(--ink-muted); } .sp-ref tr.is-removed td:not(.sp-why) { text-decoration: line-through; }
+.sp-ref tr.is-removed td { color: var(--ink-muted); text-decoration: line-through; }
+.sp-ref tr.is-removed .sp-why { display: inline-block; width: 100%; margin-top: 4px; font-size: 13px; text-decoration: none; }
 .sp-ref tr.is-removed .sp-moved { display: inline-block; text-decoration: none; }
 .sp-moved { display: inline-block; font-size: 12.5px; font-weight: 600; color: var(--danger); margin-left: 6px; text-decoration: none; }
 .sp-newtag { display: inline-block; font: 600 11px/1 var(--font-sans); padding: 5px 8px; border-radius: var(--radius-sm); color: var(--success); background: var(--success-tint); white-space: nowrap; }
@@ -215,6 +218,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   table.sp-ref tr { display: grid; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); }
   table.sp-ref tr[hidden] { display: none; }
   table.sp-ref td { display: block; padding: 0; border: 0; }
+  table.sp-ref td.is-num { text-align: left; }
   .sp-ref tr.is-new td, .sp-ref tr.is-new td:first-child { background: none; box-shadow: none; }
   .sp-ref tr.is-new { background: var(--success-tint); box-shadow: inset 4px 0 0 var(--success-mark); }
   table.sp-ref td[data-label]::before { content: attr(data-label); display: block; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
