@@ -36,24 +36,8 @@ for s in "$@"; do
   fi
 done
 
-# brand colour from the repo's agent_repo.conf
-brand=""
-root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-if [ -n "$root" ] && [ -f "$root/agent_repo.conf" ]; then
-  raw="$(grep -E '^[[:space:]]*brand_color[[:space:]]*=' "$root/agent_repo.conf" | tail -n 1 || true)"
-  if [ -n "$raw" ]; then
-    val="$(printf '%s' "${raw#*=}" | tr -d '\r' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-    if printf '%s' "$val" | grep -Eq '^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'; then
-      brand="$(printf '%s' "$val" | tr 'A-F' 'a-f')"
-      h="${brand#\#}"
-      if [ "${#h}" -eq 3 ]; then h="${h:0:1}${h:0:1}${h:1:1}${h:1:1}${h:2:1}${h:2:1}"; fi
-      r=$((16#${h:0:2})); g=$((16#${h:2:2})); b=$((16#${h:4:2}))
-      if [ $(( (r*299 + g*587 + b*114) / 1000 )) -ge 150 ]; then on_ink="#14202c"; else on_ink="#ffffff"; fi
-    else
-      echo "build.sh: brand_color in $root/agent_repo.conf is not a hex colour (#rrggbb); using the standard blue" >&2
-    fi
-  fi
-fi
+# brand colour block (empty when unset or invalid): see brand-css.sh
+brandcss="$("$(dirname "$0")/brand-css.sh")"
 
 esc="$(printf '%s' "$title" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g')"
 tmp="$(mktemp "$out.XXXXXX")"
@@ -67,12 +51,7 @@ trap 'rm -f "$tmp"' EXIT
   cat "$P/tokens.css"; printf '\n'
   cat "$P/frame.css"; printf '\n'
   cat "$P/components.css"; printf '\n'
-  if [ -n "$brand" ]; then
-    printf '/* brand_color */\n:root:not(#sp-brand), :root:not(#sp-brand)[data-theme] { --brand: %s; --brand-ink: color-mix(in srgb, %s 80%%, #000); --brand-tint: color-mix(in srgb, %s 8%%, #fff); --on-brand-ink: %s; }\n' "$brand" "$brand" "$brand" "$on_ink"
-    dark="--brand-ink: color-mix(in srgb, $brand 55%, #fff); --brand-tint: color-mix(in srgb, $brand 18%, #0f141b); --on-brand-ink: $on_ink;"
-    printf ':root:not(#sp-brand)[data-theme="dark"] { %s }\n' "$dark"
-    printf '@media (prefers-color-scheme: dark) { :root:not(#sp-brand):not([data-theme="light"]) { %s } }\n' "$dark"
-  fi
+  if [ -n "$brandcss" ]; then printf '%s\n' "$brandcss"; fi
   printf '</style>\n</head>\n<body>\n'
   cat "$body"; printf '\n'
   for s in "$@"; do cat "$P/$s.js"; printf '\n'; done
