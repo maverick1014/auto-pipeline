@@ -20,6 +20,7 @@ A child repo behaves as if it were a folder inside its parent: the parent's main
 5. Paired publish: a parent promote is refused while a child exists, unless `--paired "<child>: <plan>"` names each child's re-vendor deploy or `--paired "<child>: none (<why>)"`; after the publish it prints the child task line to open
 6. Rules: the cross-repo rule says a child repo is not "another repo" for its parent's manager (read, edit through the flow, promote all allowed); the never-read-another-repo line still holds for every non-child repo
 7. Setup skill `/auto-pipeline:assign-child-repo <repo-name>`, run in the parent: finds the child's main checkout by name (sibling folder, then `orca repo list`), refuses a missing repo, a repo already a child of another parent, a child that has children, or a dirty agent_repo.conf; writes both facts, commits each agent_repo.conf on its repo's working branch, prints both lines. `--remove <repo-name>` undoes it. Mechanical, a script behind the skill
+8. Docs: README.md, guide/README.md, GLOSSARY.md (parent repo, child repo), rules/map.md and rules/setup.md updated in the same branch (owner 2026-12-21: "you remember to update the doc also ya")
 
 ## Out of scope
 - More than one level (a child of a child), a child shared by two parents: refused
