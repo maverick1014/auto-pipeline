@@ -517,7 +517,7 @@ main > *, .sp-view > *, section > *, .sp-pair > *, .sp-panel > *, .sp-decs > *, 
 .sp-tkey { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--ink-muted); margin-bottom: var(--space-3); }
 .sp-tkey i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; box-shadow: inset 0 0 0 1px var(--line); }
 .sp-tkey i.is-diff { background: var(--warning-tint); } .sp-tkey i.is-clear { background: var(--success-tint); }
-.sp-tkey i.is-pass { background: var(--success-mark); } .sp-tkey i.is-fail { background: var(--danger-mark); } .sp-tkey i.is-blk { background: var(--block); } .sp-tkey i.is-not { background: var(--surface-sunk); }
+.sp-tkey i.is-pass { background: var(--success-mark); } .sp-tkey i.is-fail { background: var(--danger-mark); } .sp-tkey i.is-blk { background: var(--block); } .sp-tkey i.is-not { background: var(--surface-sunk); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
 
 /* ---------- flow steps and colour states ---------- */
 .sp-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-3); }
