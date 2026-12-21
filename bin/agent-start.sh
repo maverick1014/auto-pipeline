@@ -1066,8 +1066,8 @@ print_role_and_project() {
         report_how="Report to it with SendMessage."
       fi
       echo "ROLE: $AGENT_ROLE (spawned by an agent, not human-direct). Main manager: \"$REPO Manager\" (not listed by that name: the \"$REPO-<xx>\" row; pid $(lock_first_field)). $report_how";;
-    main)     lock_write "$NOW"; echo "ROLE: main manager (lock: pid $ME). Address: /rename $REPO Manager or claude --name"; print_ceo_line;;
-    takeover) lock_write "$NOW"; echo "ROLE: main manager. Previous main manager (pid $lpid, since $lsince) is dead. Run recovery (S7). Address: /rename $REPO Manager or claude --name"; print_ceo_line;;
+    main)     [ -n "${child_seat:-}" ] || lock_write "$NOW"; echo "ROLE: main manager (lock: pid $ME). Address: /rename $REPO Manager or claude --name"; print_ceo_line;;
+    takeover) [ -n "${child_seat:-}" ] || lock_write "$NOW"; echo "ROLE: main manager. Previous main manager (pid $lpid, since $lsince) is dead. Run recovery (S7). Address: /rename $REPO Manager or claude --name"; print_ceo_line;;
     closed)   closed_lines "ROLE: closed.";;
     second)
       echo "ROLE: task manager, human-direct (W10, rules/roles.md). Main manager already running: $(holder_text)."

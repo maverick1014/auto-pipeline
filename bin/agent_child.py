@@ -196,6 +196,34 @@ def commit(root, message):
             raise Refuse("git %s failed in %s" % (args[0], root))
 
 
+def head(root):
+    return git(root, "rev-parse", "-q", "--verify", "HEAD")[1]
+
+
+def write_commit_all(steps):
+    """steps: [(root, side, key, value, message)]. Write and commit one side, then the next. A failure restores what
+    this run wrote: the failed side's conf is checked out again; an earlier side's commit is undone only while it is
+    still that repo's HEAD. Raises one Refuse line naming the side that failed. Returns the lines written."""
+    made = []
+    lines = []
+    for root, side, key, value, message in steps:
+        before = head(root)
+        try:
+            lines.append(set_key(root, key, value))
+            commit(root, message)
+        except Refuse as exc:
+            git(root, "reset", "-q", "HEAD", "--", CONF)
+            git(root, "checkout", "--", CONF)
+            for r, prev, now in reversed(made):
+                if head(r) == now:
+                    git(r, "reset", "-q", "--soft", prev)
+                    git(r, "reset", "-q", "HEAD", "--", CONF)
+                    git(r, "checkout", "--", CONF)
+            raise Refuse("refused: the commit on the %s side failed (%s), nothing was kept: %s" % (side, root, exc))
+        made.append((root, before, head(root)))
+    return lines
+
+
 def parent_main():
     code, top = git(os.getcwd(), "rev-parse", "--show-toplevel")
     if code != 0:
@@ -223,11 +251,11 @@ def assign(name):
     for root in (parent, child):
         check_ready(root)
     kept = [(n, p) for n, p in entries(parent) if n != name]
-    line = set_key(parent, "child_repos", ",".join("%s:%s" % (n, p) for n, p in kept + [(name, child)]))
-    back = set_key(child, "parent_repo", parent)
     label = os.path.basename(parent)
-    commit(parent, "child-repo: assign %s as a child of %s" % (name, label))
-    commit(child, "child-repo: assign %s as a child of %s" % (name, label))
+    msg = "child-repo: assign %s as a child of %s" % (name, label)
+    line, back = write_commit_all([
+        (parent, "parent", "child_repos", ",".join("%s:%s" % (n, p) for n, p in kept + [(name, child)]), msg),
+        (child, "child", "parent_repo", parent, msg)])
     print(line)
     print(back)
     print("committed only: push the working branch of %s and of %s" % (parent, child))
@@ -245,11 +273,11 @@ def remove(name):
     check_ready(parent)
     if touch_child:
         check_ready(child)
-    set_key(parent, "child_repos", ",".join("%s:%s" % kv for kv in kept) if kept else None)
-    commit(parent, "child-repo: remove %s" % name)
+    msg = "child-repo: remove %s" % name
+    steps = [(parent, "parent", "child_repos", ",".join("%s:%s" % kv for kv in kept) if kept else None, msg)]
     if touch_child:
-        set_key(child, "parent_repo", None)
-        commit(child, "child-repo: remove %s" % name)
+        steps.append((child, "child", "parent_repo", None, msg))
+    write_commit_all(steps)
     print("removed %s from the children of %s" % (name, parent))
     print("committed only: push the working branch of %s%s" % (parent, " and of %s" % child if touch_child else ""))
     return 0

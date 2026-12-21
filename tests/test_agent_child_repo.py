@@ -622,6 +622,56 @@ class TestAssign(ScriptCase):
         r = self.run_assign("--remove", CHILD)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
+    # ---- hardening: one side at a time, a failure restores what this run wrote
+
+    def block_commits(self, root):
+        hook = os.path.join(gitdir(root), "hooks", "pre-commit")
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        with open(hook, "w") as fh:
+            fh.write("#!/bin/sh\nexit 1\n")
+        os.chmod(hook, 0o755)
+
+    def assert_one_refusal(self, r, side):
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        lines = [l for l in (r.stdout + r.stderr).splitlines() if l.strip()]
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("%s side" % side, lines[0])
+
+    def test_failed_parent_commit_leaves_both_confs_clean(self):
+        kid = self.child()
+        self.block_commits(self.parent)
+        before = (git(self.parent, "rev-parse", "HEAD"), git(kid, "rev-parse", "HEAD"))
+        r = self.run_assign(CHILD)
+        self.assert_one_refusal(r, "parent")
+        for root in (self.parent, kid):
+            self.assertEqual(git(root, "status", "--short"), "")
+            self.assertNotIn("_repo", read_conf(root))
+        self.assertEqual(before, (git(self.parent, "rev-parse", "HEAD"), git(kid, "rev-parse", "HEAD")))
+
+    def test_failed_child_commit_undoes_the_parent_commit(self):
+        kid = self.child()
+        self.block_commits(kid)
+        before = git(self.parent, "rev-parse", "HEAD")
+        r = self.run_assign(CHILD)
+        self.assert_one_refusal(r, "child")
+        for root in (self.parent, kid):
+            self.assertEqual(git(root, "status", "--short"), "")
+            self.assertNotIn("_repo", read_conf(root))
+        self.assertEqual(git(self.parent, "rev-parse", "HEAD"), before)
+
+    def test_failed_remove_keeps_both_sides_as_they_were(self):
+        kid = self.child()
+        self.assertOk(self.run_assign(CHILD))
+        self.block_commits(kid)
+        heads = (git(self.parent, "rev-parse", "HEAD"), git(kid, "rev-parse", "HEAD"))
+        r = self.run_assign("--remove", CHILD)
+        self.assert_one_refusal(r, "child")
+        self.assertIn("child_repos=", read_conf(self.parent))
+        self.assertIn("parent_repo=", read_conf(kid))
+        for root in (self.parent, kid):
+            self.assertEqual(git(root, "status", "--short"), "")
+        self.assertEqual(heads, (git(self.parent, "rev-parse", "HEAD"), git(kid, "rev-parse", "HEAD")))
+
 
 # ------------------------------------------------------------------ rules and skill
 
@@ -647,6 +697,44 @@ class TestRulesAndSkill(unittest.TestCase):
         text = self.read("bin", "agent_conf.py")
         self.assertIn('"child_repos"', text)
         self.assertIn('"parent_repo"', text)
+
+
+# ------------------------------------------------------------------ start in a child
+
+class TestStartInChild(tg.GuardCase):
+    """agent-start run in a child by the parent's live pid does not write that pid into the child's lock."""
+
+    def setUp(self):
+        super().setUp()
+        self.pair = Pair(self.repo)
+        put_lock(self.pair.parent, LIVE)
+
+    def start_in_child(self, pid):
+        return self.repo.run("agent-start.sh", cwd=self.pair.child, env={"CLAUDE_PID": str(pid)})
+
+    def lock_path(self):
+        return os.path.join(gitdir(self.pair.child), "agent_main.lock")
+
+    def test_parent_pid_with_no_child_lock_writes_none(self):
+        r = self.start_in_child(LIVE)
+        self.assertIn("ROLE: main manager", r.stdout)
+        self.assertFalse(os.path.exists(self.lock_path()))
+
+    def test_parent_pid_with_dead_child_lock_leaves_it_unchanged(self):
+        put_lock(self.pair.child, tg.dead_pid())
+        with open(self.lock_path()) as fh:
+            before = fh.read()
+        r = self.start_in_child(LIVE)
+        self.assertIn("ROLE: main manager", r.stdout)
+        with open(self.lock_path()) as fh:
+            self.assertEqual(fh.read(), before)
+
+    def test_a_normal_child_session_takes_the_seat(self):
+        pid = other_live_pid()
+        r = self.start_in_child(pid)
+        self.assertIn("ROLE: main manager", r.stdout)
+        with open(self.lock_path()) as fh:
+            self.assertEqual(fh.read().split()[0], str(pid))
 
 
 if __name__ == "__main__":
