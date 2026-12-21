@@ -806,7 +806,12 @@ class TestRealRepo(unittest.TestCase):
         refs = lambda: subprocess.run(
             ["git", "-C", ROOT, "for-each-ref", "--format=%(refname) %(objectname)"],
             capture_output=True, text=True).stdout
-        before = refs()
+        # only the refs a release would write: other tests and runs on the same machine move other refs of this
+        # repo (temp run refs, remotes, branches), and a long, loaded run makes that window wide
+        release_refs = lambda: [l for l in refs().splitlines()
+                                if l.split()[0] in ("refs/heads/release", "refs/remotes/origin/release")
+                                or l.startswith("refs/tags/")]
+        before = release_refs()
         home = tempfile.mkdtemp(prefix="agent_release_home_")
         self.addCleanup(shutil.rmtree, home, True)
         env = dict(os.environ, HOME=home, GIT_CONFIG_NOSYSTEM="1")
@@ -824,7 +829,7 @@ class TestRealRepo(unittest.TestCase):
                                             capture_output=True, text=True, env=env).stdout
         clone_before = clone_refs()
         r = subprocess.run([os.path.join(clone, "bin", "agent-release.sh"), "--dry-run"], cwd=clone,
-                           capture_output=True, text=True, env=env, timeout=180)
+                           capture_output=True, text=True, env=env, timeout=900)   # a deadline for a hang, not a speed limit
         self.assertIn("release tip: none", r.stdout)
         real_repo_verdict(self, r, clone)
         self.assertEqual(clone_refs(), clone_before, "--dry-run wrote a ref in the clone")
@@ -843,7 +848,7 @@ class TestRealRepo(unittest.TestCase):
             self.assertNotIn(name, SHIP)
             ignored = subprocess.run(["git", "-C", ROOT, "check-ignore", "-q", name])
             self.assertEqual(ignored.returncode, 0, "%s is not git-ignored" % name)
-        self.assertEqual(refs(), before, "--dry-run wrote a ref in this repo")
+        self.assertEqual(release_refs(), before, "--dry-run wrote a ref in this repo")
 
 
 class TestBetweenReleaseAndBump(Fixture):

@@ -193,8 +193,16 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
         self.hang_log = os.path.join(self.repo.base, "hang_calls.log")
         for key in ("uploadpack", "receivepack"):
             git(self.dir, "config", "remote.origin.%s" % key,
-                "echo %s >> '%s'; sleep 60; git-%s" % (key, self.hang_log, key.replace("pack", "-pack")))
+                "echo %s >> '%s'; sleep 600; git-%s" % (key, self.hang_log, key.replace("pack", "-pack")))
         self.env = {"AGENT_SHARE_TIMEOUT": "3"}
+
+    def slow_af(self, *args):
+        # same as af, with a 600 s process deadline (the helper's default is 90 s: a loaded machine can pass it)
+        r = self.repo.run("agent-file.sh", *args, cwd=self.dir, env=dict({"AGENT_FAKE_NOW": NOW}, **self.env),
+                          timeout=600)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertOk(r)
+        return r
 
     def hang_calls(self):
         return read(self.hang_log).split() if os.path.exists(self.hang_log) else []
@@ -255,13 +263,14 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
         # called exactly once by the first command (one timeout, not two), and not at all by the second
         # (the network is skipped), whatever the time each took
         began = time.time()
-        r1 = self.af("idea", "add", "first", env=self.env)
+        r1 = self.slow_af("idea", "add", "first")
         # the 3 s timeout cut the call: it came back before the 60 s hang ended (fullrun-fix-1217: 3 s timeout, not 1 s,
         # and 55 s, so six parallel runs on a loaded machine cannot fail it; the call count below is the exact proof of one timeout)
-        self.assertLess(time.time() - began, 55, r1.stdout + r1.stderr)
+        # load-proof: the hang is 600 s, the bound 300 s: only a call that was never cut can reach it
+        self.assertLess(time.time() - began, 300, r1.stdout + r1.stderr)
         self.assertEqual(len(self.hang_calls()), 1, "one call, one timeout: %s %s" % (r1.stdout, r1.stderr))
         self.assertTrue(os.path.exists(os.path.join(git_dir(self.dir), "agent_share_offline")))
-        r2 = self.af("idea", "add", "second", env=self.env)
+        r2 = self.slow_af("idea", "add", "second")
         self.assertEqual(len(self.hang_calls()), 1, "the network was not skipped: %s %s" % (r2.stdout, r2.stderr))
         said = [l for l in (r2.stdout + r2.stderr).splitlines() if "ap-data" in l]
         self.assertEqual(len(said), 1, r2.stdout + r2.stderr)
