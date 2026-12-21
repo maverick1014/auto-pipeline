@@ -436,5 +436,27 @@ class TestRemovedRowExplanation(unittest.TestCase):
         self.assertNotIn("explanation cell `.sp-why`", text)
 
 
+# ---------------------------------------------------------------- UI CHECK fix order 08d8f9d9
+class TestMockControlsOnPhone(unittest.TestCase):
+    def test_mock_bar_wraps(self):
+        d = decls_of(css_text(), r"(\.sp-toc)?\.sp-mock-ctl")
+        self.assertTrue(any(re.search(r"flex-wrap:\s*wrap", x) for x in d), ".sp-mock-ctl flex-wrap: wrap")
+
+    def test_try_a_case_takes_its_own_row_under_640(self):
+        d = decls_of(media_blocks(css_text(), 640), r"(\.sp-mock-ctl\s+)?\.sp-cases")
+        self.assertTrue(any(re.search(r"flex(-basis)?:[^;]*\b100%|width:\s*100%", x) for x in d),
+                        ".sp-cases takes a full row under 640 px")
+
+
+class TestRemovedCardLabels(unittest.TestCase):
+    def test_card_labels_of_removed_rows_are_not_struck(self):
+        # line-through passes into a ::before that is block or inline; only an atomic box (inline-block,
+        # float, absolute) or a cell that is not struck keeps the label clean
+        m = media_blocks(css_text(), 640)
+        d = decls_of(m, r"(table)?\.sp-ref(\s+tr\.is-removed)?\s+td(\[data-label\])?::before")
+        atomic = any(re.search(r"display:\s*inline-block|float:\s*(left|right)|position:\s*absolute", x) for x in d)
+        self.assertTrue(atomic, "the reference card label is an atomic box (e.g. inline-block, width 100%%), so the strike does not pass in")
+
+
 if __name__ == "__main__":
     unittest.main()
