@@ -8,6 +8,7 @@ rules set no width a 375 px phone cannot hold.
 import json
 import os
 import re
+import shutil
 import sys
 import unittest
 
@@ -64,6 +65,14 @@ class TestQuestionPageLook(PageCase):
         self.brand("blue")
         _, html, _ = self.write_page()
         self.assertNotIn("/* brand_color */", html)
+
+    def test_the_cloud_pack_layout_finds_the_parts(self):
+        # cloud pack: bin at <repo>/.claude/auto-pipeline/bin, skills at <repo>/.claude/skills
+        shutil.move(os.path.join(self.repo.plugin, "skills"), os.path.join(self.repo.base, "skills"))
+        self.assertFalse(os.path.exists(os.path.join(self.repo.plugin, "skills")))
+        _, html, _ = self.write_page()
+        self.assertIn(part("tokens.css"), html)
+        self.assertNotIn("__SP_", html)
 
     def test_the_data_slot_is_filled_and_no_slot_is_left(self):
         _, html, _ = self.write_page()

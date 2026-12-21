@@ -439,7 +439,11 @@ def cmd_list(c, args):
 def fill_spec_parts(c, tpl):
     """The page looks like the spec-page owner-questions type: its head, tokens, frame and components are read from
     skills/spec-page/parts (one copy), plus the brand colour from the repo's agent_repo.conf (brand-css.sh, the rule build.sh uses)."""
-    sp = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "spec-page")
+    here = os.path.dirname(os.path.abspath(__file__))
+    # plugin layout: <plugin>/bin + <plugin>/skills; cloud pack: <repo>/.claude/auto-pipeline/bin + <repo>/.claude/skills
+    cands = [os.path.join(here, "..", "skills", "spec-page"), os.path.join(here, "..", "..", "skills", "spec-page")]
+    sp = next((d for d in cands if os.path.isfile(os.path.join(d, "parts", "tokens.css"))), cands[0])
+    sp = os.path.normpath(sp)
     parts = {}
     for name in ("head.html", "tokens.css", "frame.css", "components.css"):
         text = read_text(os.path.join(sp, "parts", name))
