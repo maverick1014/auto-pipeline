@@ -782,6 +782,48 @@ class TestUpdate(PackCase):
         self.assertEqual(snapshot(self.target), before)
 
 
+class TestSkillFolders(PackCase):
+    """cloud-pack-spec-page: a skill with more than SKILL.md packs its whole folder."""
+
+    def skill(self, *parts):
+        return self.t(".claude", "skills", *parts)
+
+    def test_spec_page_packs_whole_with_executable_build(self):
+        self.assertOk(self.pack())
+        build = self.skill("spec-page", "build.sh")
+        self.assertTrue(os.path.isfile(build))
+        self.assertTrue(os.access(build, os.X_OK))
+        for parts in (("parts", "tokens.css"), ("examples", "new-feature.html"),
+                      ("examples", "src", "manifest.txt"),
+                      ("examples", "analysis", "index.html")):
+            with self.subTest(parts=parts):
+                self.assertEqual(read_bytes(self.skill("spec-page", *parts)),
+                                 read_bytes(self.s("skills", "spec-page", *parts)))
+
+    def test_a_skill_with_only_skill_md_packs_as_before(self):
+        self.assertOk(self.pack())
+        self.assertEqual(os.listdir(self.skill("dispatch")), ["SKILL.md"])
+
+    def test_update_refreshes_a_part_and_keeps_the_users_skill(self):
+        self.assertOk(self.pack())
+        write_text(self.skill("mine", "SKILL.md"), "mine\n")
+        write_text(self.skill("mine", "extra.txt"), "mine too\n")
+        with open(self.s("skills", "spec-page", "parts", "tokens.css"), "a") as fh:
+            fh.write("/* newer */\n")
+        self.set_source_version("9.9.9")
+        self.assertOk(self.pack("--update"))
+        self.assertEqual(read_bytes(self.skill("spec-page", "parts", "tokens.css")),
+                         read_bytes(self.s("skills", "spec-page", "parts", "tokens.css")))
+        self.assertTrue(os.access(self.skill("spec-page", "build.sh"), os.X_OK))
+        self.assertEqual(read_text(self.skill("mine", "extra.txt")), "mine too\n")
+        self.assertEqual(read_text(self.skill("mine", "SKILL.md")), "mine\n")
+
+    def test_init_and_cloud_pack_still_skipped(self):
+        self.assertOk(self.pack())
+        for name in NOT_PACKED_SKILLS:
+            self.assertFalse(os.path.exists(self.skill(name)))
+
+
 class TestRunsFromThePack(PackCase):
     def setUp(self):
         super().setUp()
