@@ -106,6 +106,12 @@ class WatchCase(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         return res.stdout
 
+    def seam(self, env):
+        """The claude pid test seam, as sweep() sets it: a long-running watch needs it too."""
+        env["AGENT_TESTING"] = "1"
+        env["AGENT_FAKE_CLAUDE_PID"] = env["CLAUDE_PID"]
+        return env
+
     def events(self, out):
         return [l for l in out.splitlines() if l.startswith("EVENT ")]
 
@@ -323,6 +329,7 @@ class FixOrder(WatchCase):
         env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, CLAUDE_PID=str(self.holder.pid), AGENT_CEO_WATCH_SLICE_S="0.2",
                    PATH=self.bin + os.pathsep + os.environ["PATH"])
         env.pop("CLAUDE_CONFIG_DIR", None)
+        self.seam(env)
         a = subprocess.Popen(["bash", SCRIPT], stdout=subprocess.PIPE, text=True, env=env)
         self.addCleanup(a.wait)
         self.addCleanup(a.kill)
@@ -347,6 +354,7 @@ class FixOrder(WatchCase):
         env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, CLAUDE_PID=str(self.holder.pid), AGENT_CEO_WATCH_SLICE_S="0.2",
                    PATH=self.bin + os.pathsep + os.environ["PATH"])
         env.pop("CLAUDE_CONFIG_DIR", None)
+        self.seam(env)
         a = subprocess.Popen(["bash", SCRIPT], stdout=subprocess.PIPE, text=True, env=env)
         self.addCleanup(a.wait)
         self.addCleanup(a.kill)
@@ -388,6 +396,7 @@ class FixOrder(WatchCase):
         env = dict(os.environ, HOME=self.home, ORCA_STUB=self.stub, CLAUDE_PID=str(self.holder.pid),
                    AGENT_CEO_WATCH_SLICE_S="0.2", PATH=self.bin + os.pathsep + os.environ["PATH"])
         env.pop("CLAUDE_CONFIG_DIR", None)
+        self.seam(env)
         a = subprocess.Popen(["bash", SCRIPT], stdout=subprocess.PIPE, text=True, env=env)
         self.addCleanup(a.wait)
         self.addCleanup(a.kill)
