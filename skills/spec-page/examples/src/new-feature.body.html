@@ -3,16 +3,16 @@
 .nf-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .nf-slot { font: 600 13px/1 var(--font-sans); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .nf-slot small { display: block; margin-top: 3px; font: 500 11px/1 var(--font-sans); color: var(--ink-muted); }
-.nf-slot.free { background: var(--success-tint); border-color: var(--success); color: var(--success); }
-.nf-slot.few { background: var(--warning-tint); border-color: var(--warning); color: var(--warning); }
-.nf-slot.full { background: var(--surface-sunk); color: var(--ink-muted); text-decoration: line-through; }
-.nf-slot.pick { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
-.nf-slot.pick small { color: var(--on-brand-ink); }
+.nf-slot.nf-free { background: var(--success-tint); border-color: var(--success); color: var(--success); }
+.nf-slot.nf-few { background: var(--warning-tint); border-color: var(--warning); color: var(--warning); }
+.nf-slot.nf-full { background: var(--surface-sunk); color: var(--ink-muted); text-decoration: line-through; }
+.nf-slot.nf-pick { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
+.nf-slot.nf-pick small { color: var(--on-brand-ink); }
 .nf-panel-yes { background: var(--success-tint); border-color: transparent; } .nf-panel-yes h3 { color: var(--success); }
 .nf-panel-no { background: var(--danger-tint); border-color: transparent; } .nf-panel-no h3 { color: var(--danger); }
 .nf-panel-note { background: var(--surface-sunk); }
 .nf-chartbox { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; }
-.nf-chartbox .sp-chart { min-width: 420px; }
+.nf-chartbox > div { min-width: 420px; }
 
 /* mock: the app picture keeps light colours in both themes */
 .nf-app { --a-bg: #ffffff; --a-ink: #1f2328; --a-mut: #667085; --a-line: #e4e7ec; --a-sunk: #f6f4f1; --a-brand: #a8461b; --a-brand-tint: #fbece3; --a-free: #e6f5ea; --a-freeink: #17663a; --a-few: #fff3d0; --a-fewink: #7a5200; --a-full: #eeeeef;
@@ -27,32 +27,31 @@
 .nf-day { font: 600 12.5px/1.2 Arial, sans-serif; border: 1px solid var(--a-line); background: var(--a-bg); color: var(--a-ink); border-radius: 8px; padding: 7px 10px; cursor: pointer; text-align: center; }
 .nf-day small { display: block; font-weight: 400; color: var(--a-mut); font-size: 11px; }
 .nf-day[aria-pressed="true"] { border-color: var(--a-brand); background: var(--a-brand-tint); color: var(--a-brand); }
-.nf-day.closed { color: var(--a-mut); background: var(--a-full); }
+.nf-day.nf-closed { color: var(--a-mut); background: var(--a-full); }
 .nf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
 .nf-s { font: 600 13px/1.1 Arial, sans-serif; border-radius: 8px; border: 1px solid var(--a-line); padding: 8px 4px; text-align: center; background: var(--a-free); color: var(--a-freeink); cursor: pointer; }
 .nf-s small { display: block; font-weight: 400; font-size: 10.5px; margin-top: 2px; }
-.nf-s.few { background: var(--a-few); color: var(--a-fewink); }
-.nf-s.full { background: var(--a-full); color: var(--a-mut); text-decoration: line-through; cursor: not-allowed; }
+.nf-s.nf-few { background: var(--a-few); color: var(--a-fewink); }
+.nf-s.nf-full { background: var(--a-full); color: var(--a-mut); text-decoration: line-through; cursor: not-allowed; }
 .nf-s[aria-pressed="true"] { background: var(--a-brand); border-color: var(--a-brand); color: #ffffff; }
 .nf-msg { background: var(--a-sunk); border-radius: 8px; padding: 10px 12px; color: var(--a-mut); }
 .nf-line { display: flex; justify-content: space-between; gap: 10px; }
 .nf-btn { font: 700 14px/1 Arial, sans-serif; border: 0; border-radius: 8px; padding: 12px 14px; background: var(--a-brand); color: #ffffff; cursor: pointer; }
 .nf-btn:disabled { background: #c9ccd1; cursor: not-allowed; }
-.nf-btn.small { padding: 7px 10px; font-size: 12px; }
-.nf-btn.ghost { background: var(--a-bg); color: var(--a-brand); border: 1px solid var(--a-brand); }
+.nf-btn.nf-small { padding: 7px 10px; font-size: 12px; }
+.nf-btn.nf-ghost { background: var(--a-bg); color: var(--a-brand); border: 1px solid var(--a-brand); }
 .nf-tw { overflow-x: auto; padding-top: 10px; }
 .nf-tw table { min-width: 560px; font-size: 13px; }
-.nf-app th { background: var(--a-sunk); color: var(--a-mut); border-bottom: 1px solid var(--a-line); }
-.nf-app td { border-bottom: 1px solid var(--a-line); }
+.nf-app .sp-table th { background: var(--a-sunk); color: var(--a-mut); border-bottom: 1px solid var(--a-line); }
+.nf-app .sp-table td { border-bottom: 1px solid var(--a-line); }
 .nf-app tr.nf-grp td { background: var(--a-brand-tint); font-weight: 700; color: var(--a-brand); }
-.nf-app tr.done td { color: var(--a-mut); }
+.nf-app tr.nf-done td { color: var(--a-mut); }
 .nf-tag { display: inline-block; font: 700 11px/1 Arial, sans-serif; padding: 4px 7px; border-radius: 99px; background: var(--a-sunk); color: var(--a-mut); }
-.nf-tag.late { background: #fde4e1; color: #a1281b; }
-.nf-tag.ok { background: var(--a-free); color: var(--a-freeink); }
+.nf-tag.nf-late { background: #fde4e1; color: #a1281b; }
+.nf-tag.nf-ok { background: var(--a-free); color: var(--a-freeink); }
 .nf-tiles3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .nf-tiles3 > div { border: 1px solid var(--a-line); border-radius: 8px; padding: 8px 10px; }
 .nf-tiles3 b { display: block; font-size: 20px; }
-.nf-chg:not(.new-mark) > .newtag { display: none; }
 #v-mock[data-ver="today"] .nf-new { display: none; }
 #v-mock[data-ver="new"] .nf-old { display: none; }
 .nf-stack { display: grid; gap: 10px; }
@@ -60,42 +59,42 @@
 </style>
 
 <main>
-  <div class="bar">
-    <div class="views" role="tablist" aria-label="Page"><button type="button" role="tab" id="tab-discussion" data-view="discussion" aria-selected="true">Discussion</button><button type="button" role="tab" id="tab-mock" data-view="mock" aria-selected="false">Mock</button></div>
-    <nav class="toc" data-view="discussion" aria-label="Discussion sections"><a href="#why">Why</a><a href="#looks">What it looks like</a><a href="#works">How it works</a><a href="#rules">Rules</a><a href="#parts">What changes</a><a href="#screens">Screens</a><a href="#later">Not in phase 1</a><a href="#resources">Resources</a><a href="#decisions">Decisions</a><a href="#next">Next</a></nav>
-    <div class="toc mock-ctl" id="mock-ctl" data-view="mock" aria-label="Mock settings" hidden>
-      <div class="seg" role="group" aria-label="Screen"><button type="button" id="sc-1" data-scr="1" aria-pressed="true">1 Checkout</button><button type="button" id="sc-2" data-scr="2" aria-pressed="false">2 Pickup list</button><button type="button" id="sc-3" data-scr="3" aria-pressed="false">3 Bake list</button></div>
-      <div class="seg" role="group" aria-label="Version"><button type="button" id="mt-today" data-ver="today" aria-pressed="false">Today</button><button type="button" id="mt-new" data-ver="new" aria-pressed="true">Proposed</button></div>
-      <label class="sw-lbl" for="mt-chg"><input type="checkbox" id="mt-chg" checked> Show changes</label>
+  <div class="sp-bar">
+    <div class="sp-views" role="tablist" aria-label="Page"><button type="button" role="tab" id="tab-discussion" data-view="discussion" aria-selected="true">Discussion</button><button type="button" role="tab" id="tab-mock" data-view="mock" aria-selected="false">Mock</button></div>
+    <nav class="sp-toc" data-view="discussion" aria-label="Discussion sections"><a href="#why">Why</a><a href="#looks">What it looks like</a><a href="#works">How it works</a><a href="#rules">Rules</a><a href="#parts">What changes</a><a href="#screens">Screens</a><a href="#later">Not in phase 1</a><a href="#resources">Resources</a><a href="#decisions">Decisions</a><a href="#next">Next</a></nav>
+    <div class="sp-toc sp-mock-ctl" id="mock-ctl" data-view="mock" aria-label="Mock settings" hidden>
+      <div class="sp-seg" role="group" aria-label="Screen"><button type="button" id="sc-1" data-scr="1" aria-pressed="true">1 Checkout</button><button type="button" id="sc-2" data-scr="2" aria-pressed="false">2 Pickup list</button><button type="button" id="sc-3" data-scr="3" aria-pressed="false">3 Bake list</button></div>
+      <div class="sp-seg" role="group" aria-label="Version"><button type="button" id="mt-today" data-ver="today" aria-pressed="false">Today</button><button type="button" id="mt-new" data-ver="new" aria-pressed="true">Proposed</button></div>
+      <label class="sp-switch"><input type="checkbox" data-sp-show-changes checked> Show changes</label>
     </div>
   </div>
-  <header class="head">
-    <div class="chips">
-      <span class="type new">New feature</span>
-      <span class="tag">Larkfield Bakery</span>
-      <span class="tag">Sample · made-up data</span>
-      <span class="tag">Website · app · till · bake list</span>
-      <span class="tag">18 Dec 2026</span>
+  <header class="sp-head">
+    <div class="sp-chips">
+      <span class="sp-type" data-type="new">New feature</span>
+      <span class="sp-tag">Larkfield Bakery</span>
+      <span class="sp-tag">Sample · made-up data</span>
+      <span class="sp-tag">Website · app · till · bake list</span>
+      <span class="sp-tag">18 Dec 2026</span>
     </div>
     <h1>Pickup Slot Booking</h1>
-    <ul class="pts lede">
+    <ul class="sp-points sp-lede">
       <li>An online customer picks a 15-minute pickup slot at checkout</li>
       <li>Each shop has a limit of orders per slot</li>
       <li>The bakehouse bakes to the slot list; the shop packs to it</li>
       <li>No more queues and orders that are not ready</li>
     </ul>
-    <dl class="facts">
+    <dl class="sp-facts">
       <div><dt>For</dt><dd>Priya</dd></div>
-      <div><dt>Status</dt><dd><span class="status wait">Waiting for review</span></dd></div>
-      <div><dt>Pending decisions</dt><dd><ul class="pts kpts"><li><a class="k-num" id="k-pend" href="#decisions">…</a></li><li hidden><a class="k-num blk" id="k-block" href="#resources"></a></li></ul></dd></div>
+      <div><dt>Status</dt><dd><span class="sp-status is-wait">Waiting for review</span></dd></div>
+      <div><dt>Pending decisions</dt><dd><ul class="sp-points sp-kpts"><li><a class="sp-k-num is-pend" id="sp-k-pend" href="#decisions">…</a></li><li hidden><a class="sp-k-num is-blk" id="sp-k-block" href="#resources"></a></li></ul></dd></div>
       <div><dt>Stage</dt><dd>Discussion open · Mock: 3 of 3 screens</dd></div>
     </dl>
   </header>
 
-  <div class="view" id="v-discussion">
-  <section class="ask" aria-label="What we need from you">
-    <span class="label">What we need from you</span>
-    <ul class="pts do">
+  <div class="sp-view" id="v-discussion">
+  <section class="sp-ask" aria-label="What we need from you">
+    <span class="sp-ask-label">What we need from you</span>
+    <ul class="sp-points sp-ask-do">
       <li>Go through the 4 decisions and 3 questions</li>
       <li>Approve the 2 resources (they block the shop roll-out)</li>
       <li>Nothing is built until you approve</li>
@@ -104,7 +103,7 @@
   </section>
 
   <section id="why">
-    <div class="sec-head"><span class="eyebrow">Why</span><h2>Saturday mornings are the problem</h2></div>
+    <div class="sp-sechead"><span class="sp-eyebrow">Why</span><h2>Saturday mornings are the problem</h2></div>
     <div class="sp-tiles">
       <div class="sp-tile is-wait"><span class="sp-tile-label">Average wait at the counter</span><span class="sp-tile-figure">11 min</span><span class="sp-tile-meta">Mill Street, 8 to 9 am, Nov 2026</span></div>
       <div class="sp-tile is-bad"><span class="sp-tile-label">Online orders not ready on arrival</span><span class="sp-tile-figure">14%</span><span class="sp-tile-meta">87 of 620 orders, Nov 2026</span></div>
@@ -112,16 +111,16 @@
       <div class="sp-tile"><span class="sp-tile-label">Bake list changed after 6 am</span><span class="sp-tile-figure">3 / week</span><span class="sp-tile-meta">Baker re-bakes at the bakehouse</span></div>
     </div>
     <div class="nf-chartbox"><div id="nf-chart" role="img" aria-label="Online pickups by hour on an average Saturday: 6 at 7, 18 at 8, 38 at 9, 29 at 10, 17 at 11, 9 at 12, 5 at 1"></div></div>
-    <ul class="pts small"><li>Online pickups by hour, average Saturday, Nov 2026, all shops</li><li>Customers arrive in a rush at 9; the bake list has no time in it</li></ul>
+    <ul class="sp-points is-small"><li>Online pickups by hour, average Saturday, Nov 2026, all shops</li><li>Customers arrive in a rush at 9; the bake list has no time in it</li></ul>
   </section>
 
   <section id="looks">
-    <div class="sec-head"><span class="eyebrow">What it looks like</span><h2>A row of 15-minute slots at checkout</h2></div>
-    <div class="panel">
+    <div class="sp-sechead"><span class="sp-eyebrow">What it looks like</span><h2>A row of 15-minute slots at checkout</h2></div>
+    <div class="sp-panel">
       <div class="nf-chips" role="img" aria-label="Slots from 09:00: 09:00 free, 09:15 two left, 09:30 full, 09:45 free, 10:00 free, 10:15 selected, 10:30 free, 10:45 full">
-        <span class="nf-slot free">09:00<small>free</small></span><span class="nf-slot few">09:15<small>2 left</small></span><span class="nf-slot full">09:30<small>full</small></span><span class="nf-slot free">09:45<small>free</small></span><span class="nf-slot free">10:00<small>free</small></span><span class="nf-slot pick">10:15<small>your pick</small></span><span class="nf-slot free">10:30<small>free</small></span><span class="nf-slot full">10:45<small>full</small></span>
+        <span class="nf-slot nf-free">09:00<small>free</small></span><span class="nf-slot nf-few">09:15<small>2 left</small></span><span class="nf-slot nf-full">09:30<small>full</small></span><span class="nf-slot nf-free">09:45<small>free</small></span><span class="nf-slot nf-free">10:00<small>free</small></span><span class="nf-slot nf-pick">10:15<small>your pick</small></span><span class="nf-slot nf-free">10:30<small>free</small></span><span class="nf-slot nf-full">10:45<small>full</small></span>
       </div>
-      <ul class="pts small">
+      <ul class="sp-points is-small">
         <li>Green: free. Yellow: two or fewer left. Grey, struck: full, cannot be picked</li>
         <li>The customer picks a shop, a day, then a slot; the same picker is in the app</li>
         <li>The confirmation says: "Pickup Sat 19 Dec, 10:15, Mill Street"</li>
@@ -131,47 +130,47 @@
   </section>
 
   <section id="works">
-    <div class="sec-head"><span class="eyebrow">How it works</span><h2>From checkout to hand-over</h2></div>
-    <div class="legend">
-      <span class="chip r-blue"><i></i><b>Online customer</b><span>picks</span></span>
-      <span class="chip r-teal"><i></i><b>Website / app</b><span>checks and confirms</span></span>
-      <span class="chip r-amber"><i></i><b>Bakehouse</b><span>bakes to the list</span></span>
-      <span class="chip r-purple"><i></i><b>Shop till</b><span>pickup list</span></span>
-      <span class="chip r-green"><i></i><b>Shop staff</b><span>hand over</span></span>
+    <div class="sp-sechead"><span class="sp-eyebrow">How it works</span><h2>From checkout to hand-over</h2></div>
+    <div class="sp-keyrow">
+      <span class="sp-key sp-r-blue"><i></i><b>Online customer</b><span>picks</span></span>
+      <span class="sp-key sp-r-teal"><i></i><b>Website / app</b><span>checks and confirms</span></span>
+      <span class="sp-key sp-r-amber"><i></i><b>Bakehouse</b><span>bakes to the list</span></span>
+      <span class="sp-key sp-r-purple"><i></i><b>Shop till</b><span>pickup list</span></span>
+      <span class="sp-key sp-r-green"><i></i><b>Shop staff</b><span>hand over</span></span>
     </div>
-    <div class="chart">
+    <div class="sp-figure">
       <svg viewBox="0 0 900 624" role="img" aria-label="The customer picks a slot; the website checks whether it is free; if full the customer picks another; if free the order is confirmed and the slot count goes up; the bakehouse bakes to the slot list; the shop till shows the pickup list by slot; shop staff hand over the order">
         <defs>
-          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mk" d="M0,0 L10,5 L0,10 z"/></marker>
-          <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="mkb" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sp-fig-mk" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sp-fig-mkb" d="M0,0 L10,5 L0,10 z"/></marker>
         </defs>
-        <g class="box r-blue"><rect x="300" y="20" width="300" height="64" rx="10"/><circle cx="322" cy="52" r="12"/><text class="num" x="322" y="56">1</text>
-          <text class="t1" x="344" y="47"><tspan class="rn">Online customer</tspan> · Picks a slot</text><text class="t2" x="344" y="69">Shop, day, 15-minute slot</text></g>
-        <path class="ar" d="M450,84 V112"/>
-        <g class="dia"><polygon points="330,170 450,114 570,170 450,226"/><text x="450" y="175">Slot free?</text></g>
-        <path class="ar" d="M450,226 V254"/><text class="lb" x="462" y="246">yes</text>
-        <path class="ar no" d="M570,170 H648"/><text class="lb no" x="590" y="160">no</text>
-        <g class="box r-bad bad"><rect x="650" y="138" width="220" height="64" rx="10"/>
-          <text class="t1" x="668" y="165"><tspan class="rn">Website</tspan> · Slot is full</text><text class="t2" x="668" y="187">Shows the next free slot</text></g>
-        <path class="ar no" d="M760,138 V52 H602"/><text class="lb no" x="770" y="100">pick again</text>
-        <g class="box r-teal"><rect x="300" y="256" width="300" height="64" rx="10"/><circle cx="322" cy="288" r="12"/><text class="num" x="322" y="292">2</text>
-          <text class="t1" x="344" y="283"><tspan class="rn">Website / app</tspan> · Confirm</text><text class="t2" x="344" y="305">Slot count +1, text message sent</text></g>
-        <path class="ar" d="M450,320 V348"/>
-        <g class="box r-amber"><rect x="300" y="350" width="300" height="64" rx="10"/><circle cx="322" cy="382" r="12"/><text class="num" x="322" y="386">3</text>
-          <text class="t1" x="344" y="377"><tspan class="rn">Bakehouse</tspan> · Bake to the list</text><text class="t2" x="344" y="399">Products by slot, locked 60 min before</text></g>
-        <path class="ar" d="M450,414 V442"/>
-        <g class="box r-purple"><rect x="300" y="444" width="300" height="64" rx="10"/><circle cx="322" cy="476" r="12"/><text class="num" x="322" y="480">4</text>
-          <text class="t1" x="344" y="471"><tspan class="rn">Shop till</tspan> · Pickup list</text><text class="t2" x="344" y="493">Orders sorted by slot, packed ahead</text></g>
-        <path class="ar" d="M450,508 V536"/>
-        <g class="box r-green"><rect x="300" y="538" width="300" height="64" rx="10"/><circle cx="322" cy="570" r="12"/><text class="num" x="322" y="574">5</text>
-          <text class="t1" x="344" y="565"><tspan class="rn">Shop staff</tspan> · Hand over</text><text class="t2" x="344" y="587">Name or number, mark collected</text></g>
+        <g class="sp-fig-box sp-r-blue"><rect x="300" y="20" width="300" height="64" rx="10"/><circle cx="322" cy="52" r="12"/><text class="sp-fig-num" x="322" y="56">1</text>
+          <text class="sp-fig-t1" x="344" y="47"><tspan class="sp-fig-rn">Online customer</tspan> · Picks a slot</text><text class="sp-fig-t2" x="344" y="69">Shop, day, 15-minute slot</text></g>
+        <path class="sp-fig-ar" d="M450,84 V112"/>
+        <g class="sp-fig-dia"><polygon points="330,170 450,114 570,170 450,226"/><text x="450" y="175">Slot free?</text></g>
+        <path class="sp-fig-ar" d="M450,226 V254"/><text class="sp-fig-lb" x="462" y="246">yes</text>
+        <path class="sp-fig-ar is-no" d="M570,170 H648"/><text class="sp-fig-lb is-no" x="590" y="160">no</text>
+        <g class="sp-fig-box sp-r-bad is-bad"><rect x="650" y="138" width="220" height="64" rx="10"/>
+          <text class="sp-fig-t1" x="668" y="165"><tspan class="sp-fig-rn">Website</tspan> · Slot is full</text><text class="sp-fig-t2" x="668" y="187">Shows the next free slot</text></g>
+        <path class="sp-fig-ar is-no" d="M760,138 V52 H602"/><text class="sp-fig-lb is-no" x="770" y="100">pick again</text>
+        <g class="sp-fig-box sp-r-teal"><rect x="300" y="256" width="300" height="64" rx="10"/><circle cx="322" cy="288" r="12"/><text class="sp-fig-num" x="322" y="292">2</text>
+          <text class="sp-fig-t1" x="344" y="283"><tspan class="sp-fig-rn">Website / app</tspan> · Confirm</text><text class="sp-fig-t2" x="344" y="305">Slot count +1, text message sent</text></g>
+        <path class="sp-fig-ar" d="M450,320 V348"/>
+        <g class="sp-fig-box sp-r-amber"><rect x="300" y="350" width="300" height="64" rx="10"/><circle cx="322" cy="382" r="12"/><text class="sp-fig-num" x="322" y="386">3</text>
+          <text class="sp-fig-t1" x="344" y="377"><tspan class="sp-fig-rn">Bakehouse</tspan> · Bake to the list</text><text class="sp-fig-t2" x="344" y="399">Products by slot, locked 60 min before</text></g>
+        <path class="sp-fig-ar" d="M450,414 V442"/>
+        <g class="sp-fig-box sp-r-purple"><rect x="300" y="444" width="300" height="64" rx="10"/><circle cx="322" cy="476" r="12"/><text class="sp-fig-num" x="322" y="480">4</text>
+          <text class="sp-fig-t1" x="344" y="471"><tspan class="sp-fig-rn">Shop till</tspan> · Pickup list</text><text class="sp-fig-t2" x="344" y="493">Orders sorted by slot, packed ahead</text></g>
+        <path class="sp-fig-ar" d="M450,508 V536"/>
+        <g class="sp-fig-box sp-r-green"><rect x="300" y="538" width="300" height="64" rx="10"/><circle cx="322" cy="570" r="12"/><text class="sp-fig-num" x="322" y="574">5</text>
+          <text class="sp-fig-t1" x="344" y="565"><tspan class="sp-fig-rn">Shop staff</tspan> · Hand over</text><text class="sp-fig-t2" x="344" y="587">Name or number, mark collected</text></g>
       </svg>
     </div>
   </section>
 
   <section id="rules">
-    <div class="sec-head"><span class="eyebrow">Rules and edge cases</span><h2>What the slot picker does when</h2></div>
-    <div class="tbl"><table>
+    <div class="sp-sechead"><span class="sp-eyebrow">Rules and edge cases</span><h2>What the slot picker does when</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
       <thead><tr><th>Case</th><th>Example</th><th>What happens</th></tr></thead>
       <tbody>
         <tr><td>Slot full</td><td>Mill Street, Sat 09:30, 8 of 8 booked</td><td>The slot is grey and cannot be picked; the next free slot is suggested</td></tr>
@@ -182,41 +181,41 @@
         <tr><td>Customer is late</td><td>Slot 10:15, arrives 10:50</td><td>Open question S2</td></tr>
       </tbody>
     </table></div>
-    <ul class="pts small"><li>These rows become the first tests, written before the code</li><li>Numbers (limit, cut-off, 48 h) are the proposals in the decisions below</li></ul>
+    <ul class="sp-points is-small"><li>These rows become the first tests, written before the code</li><li>Numbers (limit, cut-off, 48 h) are the proposals in the decisions below</li></ul>
   </section>
 
   <section id="parts">
-    <div class="sec-head"><span class="eyebrow">What changes</span><h2>What each app changes</h2></div>
-    <div class="tbl"><table>
+    <div class="sp-sechead"><span class="sp-eyebrow">What changes</span><h2>What each app changes</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
       <thead><tr><th>App</th><th>Change</th></tr></thead>
       <tbody>
-        <tr><td><span class="who-chip r-teal">Website</span></td><td><ul class="pts"><li>Pickup step in checkout: shop, day, slot</li><li>Slot count per shop and slot; the limit is read from the shop settings</li><li>Confirmation page and email show the slot</li></ul></td></tr>
-        <tr><td><span class="who-chip r-teal">Larkfield app</span></td><td><ul class="pts"><li>The same pickup step, stacked for a phone</li><li>"Your pickup" card on the orders screen with the slot time</li><li>Reminder text 30 minutes before the slot</li></ul></td></tr>
-        <tr><td><span class="who-chip r-purple">Shop till</span></td><td><ul class="pts"><li>Online pickups list sorted by slot, with "n of limit booked"</li><li>Late marker after the slot; "Mark collected"</li><li>Shop settings: slot limit, closed days</li></ul></td></tr>
-        <tr><td><span class="who-chip r-amber">Bakehouse bake list</span></td><td><ul class="pts"><li>New columns: what is needed before 8, 8 to 9, 9 to 10, later</li><li>List locks 60 minutes before the first slot of each window</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Website</span></td><td><ul class="sp-points"><li>Pickup step in checkout: shop, day, slot</li><li>Slot count per shop and slot; the limit is read from the shop settings</li><li>Confirmation page and email show the slot</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Larkfield app</span></td><td><ul class="sp-points"><li>The same pickup step, stacked for a phone</li><li>"Your pickup" card on the orders screen with the slot time</li><li>Reminder text 30 minutes before the slot</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop till</span></td><td><ul class="sp-points"><li>Online pickups list sorted by slot, with "n of limit booked"</li><li>Late marker after the slot; "Mark collected"</li><li>Shop settings: slot limit, closed days</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-amber">Bakehouse bake list</span></td><td><ul class="sp-points"><li>New columns: what is needed before 8, 8 to 9, 9 to 10, later</li><li>List locks 60 minutes before the first slot of each window</li></ul></td></tr>
       </tbody>
     </table></div>
   </section>
 
   <section id="screens">
-    <div class="sec-head"><span class="eyebrow">Screens</span><h2>3 screens change · all mocked</h2></div>
-    <div class="tbl"><table>
+    <div class="sp-sechead"><span class="sp-eyebrow">Screens</span><h2>3 screens change · all mocked</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
       <thead><tr><th>App</th><th>Screen</th><th>What changes</th><th>Mock</th></tr></thead>
       <tbody>
-        <tr><td><span class="who-chip r-teal">Website</span></td><td>Checkout › Pickup</td><td>Day strip and slot grid under the shop choice</td><td><span class="pill ok">Screen 1</span></td></tr>
-        <tr><td><span class="who-chip r-teal">App</span></td><td>Checkout › Pickup</td><td>Same picker as the website, stacked on a phone</td><td><span class="pill ok">Screen 1</span></td></tr>
-        <tr><td><span class="who-chip r-purple">Shop till</span></td><td>Online pickups</td><td>Slot column, grouped by slot, late and collected marks</td><td><span class="pill ok">Screen 2</span></td></tr>
-        <tr><td><span class="who-chip r-amber">Bakehouse</span></td><td>Bake list</td><td>Quantities split by pickup window</td><td><span class="pill ok">Screen 3</span></td></tr>
-        <tr><td><span class="who-chip r-teal">Website</span></td><td>Order confirmation</td><td>No new screen: one more line, the slot</td><td><span class="pill hold">Not needed</span></td></tr>
-        <tr><td><span class="who-chip r-purple">Shop till</span></td><td>Shop settings</td><td>No new screen: two more fields in the existing page</td><td><span class="pill hold">Not needed</span></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Website</span></td><td>Checkout › Pickup</td><td>Day strip and slot grid under the shop choice</td><td><span class="sp-pill is-ok">Screen 1</span></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">App</span></td><td>Checkout › Pickup</td><td>Same picker as the website, stacked on a phone</td><td><span class="sp-pill is-ok">Screen 1</span></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop till</span></td><td>Online pickups</td><td>Slot column, grouped by slot, late and collected marks</td><td><span class="sp-pill is-ok">Screen 2</span></td></tr>
+        <tr><td><span class="sp-who sp-r-amber">Bakehouse</span></td><td>Bake list</td><td>Quantities split by pickup window</td><td><span class="sp-pill is-ok">Screen 3</span></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Website</span></td><td>Order confirmation</td><td>No new screen: one more line, the slot</td><td><span class="sp-pill is-hold">Not needed</span></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop till</span></td><td>Shop settings</td><td>No new screen: two more fields in the existing page</td><td><span class="sp-pill is-hold">Not needed</span></td></tr>
       </tbody>
     </table></div>
-    <ul class="pts small"><li>A mock is drawn only for a screen whose layout changes</li></ul>
+    <ul class="sp-points is-small"><li>A mock is drawn only for a screen whose layout changes</li></ul>
   </section>
 
   <section id="later">
-    <div class="sec-head"><span class="eyebrow">Not in phase 1</span><h2>Ideas we parked</h2></div>
-    <div class="tbl"><table>
+    <div class="sp-sechead"><span class="sp-eyebrow">Not in phase 1</span><h2>Ideas we parked</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
       <thead><tr><th>Idea</th><th>Who would want it</th></tr></thead>
       <tbody>
         <tr><td>Slots for home delivery</td><td>Delivery driver, online customers</td></tr>
@@ -229,12 +228,12 @@
   </section>
 
   <section id="resources">
-    <div class="sec-head"><span class="eyebrow">Resources needed</span><h2>To approve before we can go on</h2></div>
-    <ul class="pts small"><li>Each item blocks the work until it is approved</li><li>Answer it here like a decision</li></ul>
-    <div class="decs">
-      <article class="dec res" data-id="r1">
-        <span class="res-tag">Needs approval</span>
-        <div class="dec-head"><span class="dec-n">R1</span><h3>A label printer for each shop (3)</h3><span class="pill dec-status wait">Proposed</span></div>
+    <div class="sp-sechead"><span class="sp-eyebrow">Resources needed</span><h2>To approve before we can go on</h2></div>
+    <ul class="sp-points is-small"><li>Each item blocks the work until it is approved</li><li>Answer it here like a decision</li></ul>
+    <div class="sp-decs">
+      <article class="sp-dec is-res" data-id="r1">
+        <span class="sp-res-tag">Needs approval</span>
+        <div class="sp-dec-head"><span class="sp-dec-n">R1</span><h3>A label printer for each shop (3)</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
         <dl>
           <dt>What</dt><dd>One small label printer and a roll of labels at Mill Street, Riverside and Station Road</dd>
           <dt>Why</dt><dd>Each bag gets a label with the name and the slot time; staff pack ahead and find it at hand-over</dd>
@@ -242,9 +241,9 @@
           <dt>Cost</dt><dd>About £140 each, £420 in all (quote to confirm)</dd>
         </dl>
       </article>
-      <article class="dec res" data-id="r2">
-        <span class="res-tag">Needs approval</span>
-        <div class="dec-head"><span class="dec-n">R2</span><h3>Text message credit</h3><span class="pill dec-status wait">Proposed</span></div>
+      <article class="sp-dec is-res" data-id="r2">
+        <span class="sp-res-tag">Needs approval</span>
+        <div class="sp-dec-head"><span class="sp-dec-n">R2</span><h3>Text message credit</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
         <dl>
           <dt>What</dt><dd>About 2,000 texts a month: confirmation and a reminder 30 minutes before the slot</dd>
           <dt>Why</dt><dd>Fewer missed pickups; customers without the app still get the time</dd>
@@ -256,46 +255,46 @@
   </section>
 
   <section id="decisions">
-    <div class="sec-head"><span class="eyebrow">For your approval</span><h2>4 decisions · 3 spec questions</h2></div>
-    <div class="dec-top"><span class="dec-prog" id="dec-prog">0 of 7 answered</span><span class="dec-bar"><i id="dec-bar"></i></span></div>
-    <ul class="pts small"><li>Answer each one here: A approve, B change (write what), C on hold, D reject (not wanted)</li><li>Answers are saved on this page for everyone who opens it</li></ul>
-    <p class="dec-msg" id="dec-msg" hidden></p>
-    <div class="decs">
-      <article class="dec" data-id="d1">
-        <div class="dec-head"><span class="dec-n">1</span><h3>Slot length</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>15-minute slots, from opening until 30 minutes before closing</li></ul><span class="why">It matches how the bakehouse batches the ovens.</span></div>
+    <div class="sp-sechead"><span class="sp-eyebrow">For your approval</span><h2>4 decisions · 3 spec questions</h2></div>
+    <div class="sp-dec-top"><span id="sp-dec-prog">0 of 7 answered</span><span class="sp-dec-bar"><i id="sp-dec-bar"></i></span><p id="sp-dec-msg" hidden></p></div>
+    <ul class="sp-points is-small"><li>Answer each one here: A approve, B change (write what), C on hold, D reject (not wanted)</li><li>Answers are saved on this page for everyone who opens it</li></ul>
+    
+    <div class="sp-decs">
+      <article class="sp-dec" data-id="d1">
+        <div class="sp-dec-head"><span class="sp-dec-n">1</span><h3>Slot length</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>15-minute slots, from opening until 30 minutes before closing</li></ul><span class="sp-why">It matches how the bakehouse batches the ovens.</span></div>
       </article>
-      <article class="dec" data-id="d2">
-        <div class="dec-head"><span class="dec-n">2</span><h3>Orders per slot</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>Mill Street 8, Riverside 6, Station Road 5</li><li>Shop manager can change it in the shop settings</li></ul><span class="why">Mill Street has two staff at the counter at 8 am; the others have one.</span></div>
+      <article class="sp-dec" data-id="d2">
+        <div class="sp-dec-head"><span class="sp-dec-n">2</span><h3>Orders per slot</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Mill Street 8, Riverside 6, Station Road 5</li><li>Shop manager can change it in the shop settings</li></ul><span class="sp-why">Mill Street has two staff at the counter at 8 am; the others have one.</span></div>
       </article>
-      <article class="dec" data-id="d3">
-        <div class="dec-head"><span class="dec-n">3</span><h3>Cut-off</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>A slot closes 60 minutes before it starts</li><li>Same rule for every product but cakes</li></ul><span class="why">The bakehouse locks the list 60 minutes ahead.</span></div>
+      <article class="sp-dec" data-id="d3">
+        <div class="sp-dec-head"><span class="sp-dec-n">3</span><h3>Cut-off</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>A slot closes 60 minutes before it starts</li><li>Same rule for every product but cakes</li></ul><span class="sp-why">The bakehouse locks the list 60 minutes ahead.</span></div>
       </article>
-      <article class="dec" data-id="d4">
-        <div class="dec-head"><span class="dec-n">4</span><h3>Birthday cakes</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>First slot is 48 hours after the order</li><li>A basket with a cake follows the cake's first slot</li></ul><span class="why">Cakes are decorated the day before.</span></div>
+      <article class="sp-dec" data-id="d4">
+        <div class="sp-dec-head"><span class="sp-dec-n">4</span><h3>Birthday cakes</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>First slot is 48 hours after the order</li><li>A basket with a cake follows the cake's first slot</li></ul><span class="sp-why">Cakes are decorated the day before.</span></div>
       </article>
-      <h3 class="subh">Spec questions</h3>
-      <article class="dec spec-q" data-id="s1">
-        <div class="dec-head"><span class="dec-n">S1</span><h3>Change the slot after ordering?</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>Proposal: yes, from the confirmation link, until the cut-off; the old slot is freed</li></ul></div>
+      <h3 class="sp-subh">Spec questions</h3>
+      <article class="sp-dec" data-id="s1">
+        <div class="sp-dec-head"><span class="sp-dec-n">S1</span><h3>Change the slot after ordering?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Proposal: yes, from the confirmation link, until the cut-off; the old slot is freed</li></ul></div>
       </article>
-      <article class="dec spec-q" data-id="s2">
-        <div class="dec-head"><span class="dec-n">S2</span><h3>Customer arrives late</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>Proposal: the order is held 30 minutes after the slot, marked "Late" on the till, then Shop staff decide</li></ul></div>
+      <article class="sp-dec" data-id="s2">
+        <div class="sp-dec-head"><span class="sp-dec-n">S2</span><h3>Customer arrives late</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Proposal: the order is held 30 minutes after the slot, marked "Late" on the till, then Shop staff decide</li></ul></div>
       </article>
-      <article class="dec spec-q" data-id="s3">
-        <div class="dec-head"><span class="dec-n">S3</span><h3>Who sets closed days?</h3><span class="pill dec-status wait">Proposed</span></div>
-        <div><ul class="pts"><li>Proposal: Shop manager in the till settings; 25 and 26 Dec closed for all 3 shops</li></ul></div>
+      <article class="sp-dec" data-id="s3">
+        <div class="sp-dec-head"><span class="sp-dec-n">S3</span><h3>Who sets closed days?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Proposal: Shop manager in the till settings; 25 and 26 Dec closed for all 3 shops</li></ul></div>
       </article>
     </div>
   </section>
 
   <section id="next">
-    <div class="sec-head"><span class="eyebrow">Next</span><h2>After your review</h2></div>
-    <ol class="next">
+    <div class="sp-sechead"><span class="sp-eyebrow">Next</span><h2>After your review</h2></div>
+    <ol class="sp-next">
       <li>We walk through this page with you; you approve or change the decisions</li>
       <li>You approve the 2 resources</li>
       <li>We write the tests from the rules table</li>
@@ -305,12 +304,12 @@
   </section>
   </div>
 
-  <div class="view full" id="v-mock" data-ver="new" hidden>
-    <section class="mscreen" id="ms-1" data-screen="1">
-      <div class="sec-head"><span class="eyebrow"><span class="who-chip r-teal">Website · app</span> Screen 1</span><h2>Checkout › Pickup</h2></div>
-      <div class="mock">
-        <div class="mbar"><i></i><i></i><i></i><span>larkfield-bakery.example/checkout</span></div>
-        <div class="mbody">
+  <div class="sp-view is-full" id="v-mock" data-ver="new" hidden>
+    <section class="sp-mscreen" id="ms-1" data-screen="1">
+      <div class="sp-sechead"><span class="sp-eyebrow"><span class="sp-who sp-r-teal">Website · app</span> Screen 1</span><h2>Checkout › Pickup</h2></div>
+      <div class="sp-mock">
+        <div class="sp-mbar"><i></i><i></i><i></i><span>larkfield-bakery.example/checkout</span></div>
+        <div class="sp-mbody">
           <div class="nf-app">
             <div class="nf-line"><span class="nf-brand">Larkfield Bakery</span><span class="nf-sub">Checkout · step 2 of 3</span></div>
             <div class="nf-co">
@@ -318,8 +317,8 @@
                 <h4>Pickup</h4>
                 <div class="nf-sel">Shop: Mill Street, 14 Mill Street</div>
                 <div class="nf-old nf-msg">We text you when your order is ready, usually in 30 to 40 minutes.</div>
-                <div class="nf-new nf-chg nf-stack">
-                  <span class="newtag">New</span>
+                <div class="nf-new sp-change nf-stack" data-change="NEW">
+                  
                   <div class="nf-days" id="nf-days" role="group" aria-label="Pickup day"></div>
                   <div class="nf-grid" id="nf-grid" role="group" aria-label="Pickup time"></div>
                   <div class="nf-msg" id="nf-closed" hidden>Closed on this day. Pick another day.</div>
@@ -331,52 +330,52 @@
                 <div class="nf-line"><span>1 × Sourdough loaf</span><span>£4.20</span></div>
                 <div class="nf-line"><span>4 × Butter croissant</span><span>£10.00</span></div>
                 <div class="nf-line"><b>Total</b><b>£14.20</b></div>
-                <div class="nf-new nf-chg nf-stack"><span class="newtag">New</span><div class="nf-msg" id="nf-sum">Pickup: choose a time</div></div>
+                <div class="nf-new sp-change nf-stack" data-change="NEW"><div class="nf-msg" id="nf-sum">Pickup: choose a time</div></div>
                 <button type="button" class="nf-btn" id="nf-pay">Place order</button>
               </div>
             </div>
           </div>
         </div>
       </div>
-      <ul class="pts small"><li>Today: no time; the shop texts when ready</li><li>Proposed: pick a day and a slot; full slots cannot be picked; the order button waits for a slot</li></ul>
+      <ul class="sp-points is-small"><li>Today: no time; the shop texts when ready</li><li>Proposed: pick a day and a slot; full slots cannot be picked; the order button waits for a slot</li></ul>
     </section>
 
-    <section class="mscreen" id="ms-2" data-screen="2" hidden>
-      <div class="sec-head"><span class="eyebrow"><span class="who-chip r-purple">Shop till</span> Screen 2</span><h2>Online pickups</h2></div>
-      <div class="mock">
-        <div class="mbar"><i></i><i></i><i></i><span>Till · Mill Street · Online pickups</span></div>
-        <div class="mbody">
+    <section class="sp-mscreen" id="ms-2" data-screen="2" hidden>
+      <div class="sp-sechead"><span class="sp-eyebrow"><span class="sp-who sp-r-purple">Shop till</span> Screen 2</span><h2>Online pickups</h2></div>
+      <div class="sp-mock">
+        <div class="sp-mbar"><i></i><i></i><i></i><span>Till · Mill Street · Online pickups</span></div>
+        <div class="sp-mbody">
           <div class="nf-app">
             <div class="nf-line"><h4>Online pickups · Sat 19 Dec</h4><span class="nf-sub">Mill Street</span></div>
-            <div class="nf-new nf-chg nf-tiles3"><span class="newtag">New</span>
+            <div class="nf-new sp-change nf-tiles3" data-change="NEW">
               <div><span class="nf-sub">Next slot</span><b>09:15</b></div><div><span class="nf-sub">Booked in that slot</span><b>5 of 8</b></div><div><span class="nf-sub">Late now</span><b>1</b></div>
             </div>
-            <div class="nf-tw"><table>
-              <thead><tr><th class="nf-new nf-chg">Slot<span class="newtag">New</span></th><th>Order</th><th>Customer</th><th>Items</th><th class="nf-old">Placed</th><th>Status</th><th></th></tr></thead>
+            <div class="nf-tw"><table class="sp-table">
+              <thead><tr><th class="nf-new sp-change" data-change="NEW">Slot</th><th>Order</th><th>Customer</th><th>Items</th><th class="nf-old">Placed</th><th>Status</th><th></th></tr></thead>
               <tbody id="nf-pick">
                 <tr class="nf-grp nf-new"><td colspan="7">09:00 · 2 of 8 booked</td></tr>
-                <tr class="done"><td class="nf-new">09:00</td><td>#4821</td><td>Ana</td><td>2 × Butter croissant, 1 × Seeded rye</td><td class="nf-old">08:12</td><td><span class="nf-tag ok">Collected</span></td><td></td></tr>
-                <tr><td class="nf-new">09:00</td><td>#4824</td><td>Joel</td><td>1 × Cinnamon bun, 1 × Sandwich</td><td class="nf-old">08:20</td><td><span class="nf-old nf-tag">Packing</span><span class="nf-new nf-tag late">Late</span></td><td><button type="button" class="nf-btn small" data-collect>Mark collected</button></td></tr>
+                <tr class="nf-done"><td class="nf-new">09:00</td><td>#4821</td><td>Ana</td><td>2 × Butter croissant, 1 × Seeded rye</td><td class="nf-old">08:12</td><td><span class="nf-tag nf-ok">Collected</span></td><td></td></tr>
+                <tr><td class="nf-new">09:00</td><td>#4824</td><td>Joel</td><td>1 × Cinnamon bun, 1 × Sandwich</td><td class="nf-old">08:20</td><td><span class="nf-old nf-tag">Packing</span><span class="nf-new nf-tag nf-late">Late</span></td><td><button type="button" class="nf-btn nf-small" data-collect>Mark collected</button></td></tr>
                 <tr class="nf-grp nf-new"><td colspan="7">09:15 · 5 of 8 booked</td></tr>
-                <tr><td class="nf-new">09:15</td><td>#4826</td><td>Priya</td><td>1 × Birthday cake</td><td class="nf-old">Fri 10:05</td><td><span class="nf-tag">Packed</span></td><td><button type="button" class="nf-btn small" data-collect>Mark collected</button></td></tr>
-                <tr><td class="nf-new">09:15</td><td>#4829</td><td>Sam</td><td>6 × Almond croissant</td><td class="nf-old">08:31</td><td><span class="nf-tag">Packing</span></td><td><button type="button" class="nf-btn small" data-collect>Mark collected</button></td></tr>
+                <tr><td class="nf-new">09:15</td><td>#4826</td><td>Priya</td><td>1 × Birthday cake</td><td class="nf-old">Fri 10:05</td><td><span class="nf-tag">Packed</span></td><td><button type="button" class="nf-btn nf-small" data-collect>Mark collected</button></td></tr>
+                <tr><td class="nf-new">09:15</td><td>#4829</td><td>Sam</td><td>6 × Almond croissant</td><td class="nf-old">08:31</td><td><span class="nf-tag">Packing</span></td><td><button type="button" class="nf-btn nf-small" data-collect>Mark collected</button></td></tr>
               </tbody>
             </table></div>
           </div>
         </div>
       </div>
-      <ul class="pts small"><li>Today: one list by time placed, no pickup time</li><li>Proposed: grouped by slot with "n of limit booked"; Late after the slot; staff mark collected</li></ul>
+      <ul class="sp-points is-small"><li>Today: one list by time placed, no pickup time</li><li>Proposed: grouped by slot with "n of limit booked"; Late after the slot; staff mark collected</li></ul>
     </section>
 
-    <section class="mscreen" id="ms-3" data-screen="3" hidden>
-      <div class="sec-head"><span class="eyebrow"><span class="who-chip r-amber">Bakehouse</span> Screen 3</span><h2>Bake list</h2></div>
-      <div class="mock">
-        <div class="mbar"><i></i><i></i><i></i><span>Bakehouse · Bake list · all shops</span></div>
-        <div class="mbody">
+    <section class="sp-mscreen" id="ms-3" data-screen="3" hidden>
+      <div class="sp-sechead"><span class="sp-eyebrow"><span class="sp-who sp-r-amber">Bakehouse</span> Screen 3</span><h2>Bake list</h2></div>
+      <div class="sp-mock">
+        <div class="sp-mbar"><i></i><i></i><i></i><span>Bakehouse · Bake list · all shops</span></div>
+        <div class="sp-mbody">
           <div class="nf-app">
             <div class="nf-line"><h4>Bake list · Sat 19 Dec</h4><span class="nf-sub">Mill Street, Riverside, Station Road</span></div>
-            <div class="nf-tw"><table>
-              <thead><tr><th>Product</th><th>Total online</th><th class="nf-new nf-chg">Before 8<span class="newtag">New</span></th><th class="nf-new">8 to 9</th><th class="nf-new">9 to 10</th><th class="nf-new">10 or later</th></tr></thead>
+            <div class="nf-tw"><table class="sp-table">
+              <thead><tr><th>Product</th><th>Total online</th><th class="nf-new sp-change" data-change="NEW">Before 8</th><th class="nf-new">8 to 9</th><th class="nf-new">9 to 10</th><th class="nf-new">10 or later</th></tr></thead>
               <tbody>
                 <tr><td>Sourdough loaf</td><td>64</td><td class="nf-new">10</td><td class="nf-new">22</td><td class="nf-new">20</td><td class="nf-new">12</td></tr>
                 <tr><td>Seeded rye</td><td>28</td><td class="nf-new">4</td><td class="nf-new">10</td><td class="nf-new">9</td><td class="nf-new">5</td></tr>
@@ -391,7 +390,7 @@
           </div>
         </div>
       </div>
-      <ul class="pts small"><li>Today: one total per product for the day, the baker guesses the timing</li><li>Proposed: the total is split by pickup window, so ovens are loaded to the slot list</li></ul>
+      <ul class="sp-points is-small"><li>Today: one total per product for the day, the baker guesses the timing</li><li>Proposed: the total is split by pickup window, so ovens are loaded to the slot list</li></ul>
     </section>
   </div>
 </main>
@@ -404,19 +403,16 @@ window.addEventListener('DOMContentLoaded', () => {
 /* Mock tab: screen switcher, Today / Proposed, Show changes, a working slot picker */
 (() => {
   const root = document.getElementById('v-mock'); if (!root) return;
-  const scrBtns = [...document.querySelectorAll('#mock-ctl [data-scr]')], verBtns = [...document.querySelectorAll('#mock-ctl [data-ver]')], chg = document.getElementById('mt-chg');
+  const scrBtns = [...document.querySelectorAll('#mock-ctl [data-scr]')], verBtns = [...document.querySelectorAll('#mock-ctl [data-ver]')];
   const st = { scr: '1', ver: 'new' };
   const apply = () => {
     root.dataset.ver = st.ver;
-    root.querySelectorAll('.mscreen').forEach(s => { s.hidden = s.dataset.screen !== st.scr; });
+    root.querySelectorAll('.sp-mscreen').forEach(s => { s.hidden = s.dataset.screen !== st.scr; });
     scrBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scr === st.scr)));
     verBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ver === st.ver)));
-    const on = st.ver === 'new' && chg.checked;
-    root.querySelectorAll('.nf-chg').forEach(e => e.classList.toggle('new-mark', on));
   };
   scrBtns.forEach(b => b.addEventListener('click', () => { st.scr = b.dataset.scr; apply(); }));
   verBtns.forEach(b => b.addEventListener('click', () => { st.ver = b.dataset.ver; apply(); }));
-  chg.addEventListener('change', apply);
 
   /* slot picker (screen 1) */
   const days = [['Sat', '19 Dec', 0], ['Sun', '20 Dec', 0], ['Mon', '21 Dec', 0], ['Tue', '22 Dec', 0], ['Fri', '25 Dec', 1]];
@@ -425,7 +421,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const draw = () => {
     daysEl.replaceChildren();
     days.forEach((d, i) => {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-day' + (d[2] ? ' closed' : '');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-day' + (d[2] ? ' nf-closed' : '');
       b.setAttribute('aria-pressed', String(i === day));
       b.innerHTML = d[0] + '<small>' + d[1] + (d[2] ? ' · Closed' : '') + '</small>';
       b.addEventListener('click', () => { day = i; slot = ''; draw(); });
@@ -434,9 +430,9 @@ window.addEventListener('DOMContentLoaded', () => {
     grid.replaceChildren(); closed.hidden = !days[day][2]; grid.hidden = !!days[day][2];
     if (!days[day][2]) for (let i = 0; i < 13; i++) {
       const m = 480 + i * 15, t = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-      const n = (i * 7 + day * 3) % 11, cls = (n === 0 || n === 5) ? 'full' : n === 3 ? 'few' : '';
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-s ' + cls; b.disabled = cls === 'full';
-      b.innerHTML = t + '<small>' + (cls === 'full' ? 'Full' : cls === 'few' ? '2 left' : 'Free') + '</small>';
+      const n = (i * 7 + day * 3) % 11, cls = (n === 0 || n === 5) ? 'nf-full' : n === 3 ? 'nf-few' : '';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-s ' + cls; b.disabled = cls === 'nf-full';
+      b.innerHTML = t + '<small>' + (cls === 'nf-full' ? 'Full' : cls === 'nf-few' ? '2 left' : 'Free') + '</small>';
       b.setAttribute('aria-pressed', String(t === slot));
       b.addEventListener('click', () => { slot = t; draw(); });
       grid.appendChild(b);
@@ -447,7 +443,7 @@ window.addEventListener('DOMContentLoaded', () => {
   verBtns.forEach(b => b.addEventListener('click', draw));
   /* collect buttons (screen 2) */
   root.querySelectorAll('[data-collect]').forEach(b => b.addEventListener('click', () => {
-    const tr = b.closest('tr'); tr.classList.add('done'); tr.children[5].innerHTML = '<span class="nf-tag ok">Collected</span>'; b.remove();
+    const tr = b.closest('tr'); tr.classList.add('nf-done'); tr.children[5].innerHTML = '<span class="nf-tag nf-ok">Collected</span>'; b.remove();
   }));
   draw(); apply();
 })();

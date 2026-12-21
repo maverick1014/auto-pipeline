@@ -1,9 +1,5 @@
 <style>
-/* reference list: find bar, the full code table, changes since the last version */
-.type.rl-ref { color: var(--info); background: var(--info-tint); }
-.rl-find { top: var(--rl-barh, 58px); z-index: 4; }
-@media (min-width: 701px) { .rl-find { position: sticky; } }
-.rl-tog-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+/* reference list: the find bar, rows and Before/Now cells are parts; only the group chips and column widths are this page's */
 .rl-tbl table { min-width: 920px; }
 .rl-tbl td.rl-nm { font-weight: 600; min-width: 200px; }
 .rl-tbl td.rl-al { font-size: 13px; min-width: 190px; }
@@ -16,160 +12,114 @@
 .rl-g-cake { --role: var(--role-purple); --tint: var(--role-purple-tint); }
 .rl-g-sand { --role: var(--role-green); --tint: var(--role-green-tint); }
 .rl-g-drink { --role: var(--role-blue); --tint: var(--role-blue-tint); }
-.sp-ref tr.is-new td { background: var(--success-tint); }
-.sp-ref tr.is-removed td { background: var(--surface-sunk); }
-.sp-ref tr.rl-hit td { background: var(--brand-tint); }
-.sp-ref td.is-code { font-weight: 700; }
 .rl-chg table { min-width: 640px; }
 .rl-chg th.rl-was { color: var(--danger); } .rl-chg th.rl-now { color: var(--success); }
-.rl-chg td.rl-was { color: var(--ink-muted); width: 42%; }
-.rl-chg td.rl-arr { width: 36px; text-align: center; font-weight: 700; color: var(--ink-muted); }
-.rl-chg td.rl-now { background: var(--success-tint); font-weight: 500; }
+.rl-chg td.is-before { width: 42%; }
+.rl-chg td.rl-arr { width: 36px; text-align: center; }
+.rl-chg td.is-now { background: var(--success-tint); }
 .rl-chg th.rl-arr { padding: 0; }
 </style>
 
 <main>
-  <div class="bar">
-    <span class="name">Product Code List</span>
-    <nav class="toc" aria-label="Sections"><a href="#find">Find a code</a><a href="#changes">Changes</a></nav>
+  <div class="sp-bar">
+    <span class="sp-bar-name">Product Code List</span>
+    <nav class="sp-toc" aria-label="Sections"><a href="#find">Find a code</a><a href="#changes">Changes</a></nav>
   </div>
 
-  <header class="head">
-    <div class="chips">
-      <span class="type rl-ref">Reference list</span>
-      <span class="tag">Larkfield Bakery</span>
-      <span class="tag">Product codes</span>
-      <span class="tag">18 Dec 2026</span>
-      <span class="tag">Sample · made-up data</span>
+  <header class="sp-head">
+    <div class="sp-chips">
+      <span class="sp-type" data-type="reference">Reference list</span>
+      <span class="sp-tag">Larkfield Bakery</span>
+      <span class="sp-tag">Product codes</span>
+      <span class="sp-tag">18 Dec 2026</span>
+      <span class="sp-tag">Sample · made-up data</span>
     </div>
     <h1>Product Code List</h1>
-    <ul class="pts lede">
+    <ul class="sp-points sp-lede">
       <li>Every product code Larkfield sells, in the shops and online</li>
       <li>Code, product, group, allergens, price and how long before it can be picked up</li>
     </ul>
-    <dl class="facts">
+    <dl class="sp-facts">
       <div><dt>Covers</dt><dd>All 3 shops, the website and the Larkfield app</dd></div>
       <div><dt>As of</dt><dd>18 Dec 2026</dd></div>
-      <div><dt>Codes</dt><dd><ul class="pts kpts"><li>39 in use</li><li>5 new on 14 Dec</li><li>4 removed</li></ul></dd></div>
+      <div><dt>Codes</dt><dd><ul class="sp-points sp-kpts"><li>39 in use</li><li>5 new on 14 Dec</li><li>4 removed</li></ul></dd></div>
       <div><dt>Source</dt><dd><code>products.csv</code> (the till export)</dd></div>
     </dl>
   </header>
 
   <section id="find">
-    <div class="sec-head"><span class="eyebrow">Find a code</span><h2>39 codes in use</h2></div>
-    <div class="sp-find rl-find">
-      <label class="sr" for="q">Search product codes</label>
+    <div class="sp-sechead"><span class="sp-eyebrow">Find a code</span><h2>39 codes in use</h2></div>
+    <div class="sp-find">
+      <label class="sp-sr" for="q">Search product codes</label>
       <input class="sp-search" id="q" type="search" placeholder="Search a code, a product or an allergen" autocomplete="off">
       <div class="sp-fchips" role="group" aria-label="Filter by group">
-        <button type="button" class="sp-fchip" data-f="all" aria-pressed="true">All <b>39</b></button><button type="button" class="sp-fchip" data-f="bread" aria-pressed="false">Bread <b>9</b></button><button type="button" class="sp-fchip" data-f="pastry" aria-pressed="false">Pastry <b>9</b></button><button type="button" class="sp-fchip" data-f="cake" aria-pressed="false">Cakes <b>6</b></button><button type="button" class="sp-fchip" data-f="sand" aria-pressed="false">Sandwiches <b>7</b></button><button type="button" class="sp-fchip" data-f="drink" aria-pressed="false">Drinks <b>8</b></button>
+        <button type="button" class="sp-fchip" data-group="all" aria-pressed="true">All <b>39</b></button><button type="button" class="sp-fchip" data-group="bread" aria-pressed="false">Bread <b>9</b></button><button type="button" class="sp-fchip" data-group="pastry" aria-pressed="false">Pastry <b>9</b></button><button type="button" class="sp-fchip" data-group="cake" aria-pressed="false">Cakes <b>6</b></button><button type="button" class="sp-fchip" data-group="sand" aria-pressed="false">Sandwiches <b>7</b></button><button type="button" class="sp-fchip" data-group="drink" aria-pressed="false">Drinks <b>8</b></button>
         <span class="sp-fsep" aria-hidden="true"></span>
-        <button type="button" class="sp-fchip is-toggle" id="t-new" aria-pressed="false">New on 14 Dec <b>5</b></button>
-        <button type="button" class="sp-fchip is-toggle" id="t-gone" aria-pressed="false">Show removed <b>4</b></button>
+        <button type="button" class="sp-fchip is-toggle" data-toggle="removed" aria-pressed="false">Show removed <b>4</b></button>
       </div>
-      <span class="sp-found" id="found" aria-live="polite"></span>
+      <span class="sp-found" aria-live="polite"></span>
     </div>
-    <div class="tbl rl-tbl"><table class="sp-ref">
+    <div class="sp-tablewrap rl-tbl"><table class="sp-table sp-ref">
       <thead><tr><th>Code</th><th>Product</th><th>Group</th><th>Allergens</th><th class="rl-num">Price</th><th>Pickup lead time</th></tr></thead>
       <tbody>
-<tr id="p-br-101" class="" data-g="bread" data-s="br-101 sourdough loaf bread gluten (wheat) "><td class="is-code">BR-101</td><td class="rl-nm">Sourdough loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£4.00</td><td>Next slot</td></tr>
-<tr id="p-br-102" class="" data-g="bread" data-s="br-102 sourdough half loaf bread gluten (wheat) "><td class="is-code">BR-102</td><td class="rl-nm">Sourdough half loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£2.30</td><td>Next slot</td></tr>
-<tr id="p-br-103" class="" data-g="bread" data-s="br-103 seeded rye bread gluten (rye, wheat), sesame "><td class="is-code">BR-103</td><td class="rl-nm">Seeded rye</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (rye, wheat), sesame</td><td class="rl-num">£4.20</td><td>Next slot</td></tr>
-<tr id="p-br-104" class="" data-g="bread" data-s="br-104 white tin loaf bread gluten (wheat), soya "><td class="is-code">BR-104</td><td class="rl-nm">White tin loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat), soya</td><td class="rl-num">£2.80</td><td>Next slot</td></tr>
-<tr id="p-br-105" class="" data-g="bread" data-s="br-105 wholemeal tin loaf bread gluten (wheat) "><td class="is-code">BR-105</td><td class="rl-nm">Wholemeal tin loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£3.10</td><td>Next slot</td></tr>
-<tr id="p-br-106" class="" data-g="bread" data-s="br-106 baguette bread gluten (wheat) "><td class="is-code">BR-106</td><td class="rl-nm">Baguette</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£1.90</td><td>Next slot</td></tr>
-<tr id="p-br-107" class="" data-g="bread" data-s="br-107 ciabatta bread gluten (wheat) "><td class="is-code">BR-107</td><td class="rl-nm">Ciabatta</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£2.40</td><td>Next slot</td></tr>
-<tr id="p-br-108" class="" data-g="bread" data-s="br-108 walnut and raisin loaf bread gluten (wheat), nuts (walnut) "><td class="is-code">BR-108</td><td class="rl-nm">Walnut and raisin loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat), nuts (walnut)</td><td class="rl-num">£4.60</td><td>2 hours</td></tr>
-<tr id="p-br-110" class="is-new" data-g="bread" data-s="br-110 spelt loaf bread gluten (spelt) "><td class="is-code">BR-110</td><td class="rl-nm">Spelt loaf <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (spelt)</td><td class="rl-num">£4.80</td><td>Next slot</td></tr>
-<tr id="p-pa-201" class="" data-g="pastry" data-s="pa-201 butter croissant pastry gluten (wheat), milk, egg "><td class="is-code">PA-201</td><td class="rl-nm">Butter croissant</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.20</td><td>Next slot</td></tr>
-<tr id="p-pa-202" class="" data-g="pastry" data-s="pa-202 pain au chocolat pastry gluten (wheat), milk, egg, soya "><td class="is-code">PA-202</td><td class="rl-nm">Pain au chocolat</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£2.50</td><td>Next slot</td></tr>
-<tr id="p-pa-203" class="" data-g="pastry" data-s="pa-203 almond croissant pastry gluten (wheat), milk, egg, nuts (almond) "><td class="is-code">PA-203</td><td class="rl-nm">Almond croissant</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg, nuts (almond)</td><td class="rl-num">£2.90</td><td>Next slot</td></tr>
-<tr id="p-pa-204" class="" data-g="pastry" data-s="pa-204 cinnamon bun pastry gluten (wheat), milk, egg "><td class="is-code">PA-204</td><td class="rl-nm">Cinnamon bun</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.60</td><td>Next slot</td></tr>
-<tr id="p-pa-206" class="" data-g="pastry" data-s="pa-206 danish pastry pastry gluten (wheat), milk, egg "><td class="is-code">PA-206</td><td class="rl-nm">Danish pastry</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.70</td><td>Next slot</td></tr>
-<tr id="p-pa-207" class="" data-g="pastry" data-s="pa-207 cheese twist pastry gluten (wheat), milk "><td class="is-code">PA-207</td><td class="rl-nm">Cheese twist</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk</td><td class="rl-num">£2.30</td><td>Next slot</td></tr>
-<tr id="p-pa-208" class="" data-g="pastry" data-s="pa-208 custard tart pastry gluten (wheat), milk, egg "><td class="is-code">PA-208</td><td class="rl-nm">Custard tart</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.80</td><td>2 hours</td></tr>
-<tr id="p-pa-209" class="is-new" data-g="pastry" data-s="pa-209 mince pie pastry gluten (wheat), milk, sulphites "><td class="is-code">PA-209</td><td class="rl-nm">Mince pie <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, sulphites</td><td class="rl-num">£1.80</td><td>Next slot</td></tr>
-<tr id="p-pa-210" class="is-new" data-g="pastry" data-s="pa-210 stollen slice pastry gluten (wheat), milk, nuts (almond) "><td class="is-code">PA-210</td><td class="rl-nm">Stollen slice <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, nuts (almond)</td><td class="rl-num">£3.20</td><td>2 hours</td></tr>
-<tr id="p-ck-301" class="" data-g="cake" data-s="ck-301 birthday cake, 6 inch cakes gluten (wheat), milk, egg, soya "><td class="is-code">CK-301</td><td class="rl-nm">Birthday cake, 6 inch</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£24.00</td><td>48 hours</td></tr>
-<tr id="p-ck-302" class="" data-g="cake" data-s="ck-302 birthday cake, 8 inch cakes gluten (wheat), milk, egg, soya "><td class="is-code">CK-302</td><td class="rl-nm">Birthday cake, 8 inch</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£32.00</td><td>48 hours</td></tr>
-<tr id="p-ck-303" class="" data-g="cake" data-s="ck-303 carrot cake slice cakes gluten (wheat), milk, egg, nuts (walnut) "><td class="is-code">CK-303</td><td class="rl-nm">Carrot cake slice</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, nuts (walnut)</td><td class="rl-num">£3.60</td><td>Next slot</td></tr>
-<tr id="p-ck-304" class="" data-g="cake" data-s="ck-304 lemon drizzle slice cakes gluten (wheat), milk, egg "><td class="is-code">CK-304</td><td class="rl-nm">Lemon drizzle slice</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£3.20</td><td>Next slot</td></tr>
-<tr id="p-ck-305" class="" data-g="cake" data-s="ck-305 chocolate brownie cakes gluten (wheat), milk, egg, soya "><td class="is-code">CK-305</td><td class="rl-nm">Chocolate brownie</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£2.90</td><td>Next slot</td></tr>
-<tr id="p-ck-306" class="is-new" data-g="cake" data-s="ck-306 yule log cakes gluten (wheat), milk, egg, soya "><td class="is-code">CK-306</td><td class="rl-nm">Yule log <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£18.00</td><td>Day before, 4 pm</td></tr>
-<tr id="p-sw-401" class="" data-g="sand" data-s="sw-401 ham and cheese baguette sandwiches gluten (wheat), milk, mustard "><td class="is-code">SW-401</td><td class="rl-nm">Ham and cheese baguette</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), milk, mustard</td><td class="rl-num">£5.20</td><td>1 hour</td></tr>
-<tr id="p-sw-402" class="" data-g="sand" data-s="sw-402 egg and cress roll sandwiches gluten (wheat), egg, mustard "><td class="is-code">SW-402</td><td class="rl-nm">Egg and cress roll</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), egg, mustard</td><td class="rl-num">£4.40</td><td>1 hour</td></tr>
-<tr id="p-sw-403" class="" data-g="sand" data-s="sw-403 tuna mayo sandwich sandwiches gluten (wheat), egg, fish, mustard "><td class="is-code">SW-403</td><td class="rl-nm">Tuna mayo sandwich</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), egg, fish, mustard</td><td class="rl-num">£4.90</td><td>1 hour</td></tr>
-<tr id="p-sw-404" class="" data-g="sand" data-s="sw-404 roast vegetable ciabatta sandwiches gluten (wheat), sesame, celery "><td class="is-code">SW-404</td><td class="rl-nm">Roast vegetable ciabatta</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), sesame, celery</td><td class="rl-num">£5.10</td><td>1 hour</td></tr>
-<tr id="p-sw-405" class="" data-g="sand" data-s="sw-405 cheese and pickle roll sandwiches gluten (wheat), milk, mustard, sulphites "><td class="is-code">SW-405</td><td class="rl-nm">Cheese and pickle roll</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), milk, mustard, sulphites</td><td class="rl-num">£4.30</td><td>1 hour</td></tr>
-<tr id="p-sw-406" class="" data-g="sand" data-s="sw-406 chicken and bacon sandwich sandwiches gluten (wheat), egg, mustard "><td class="is-code">SW-406</td><td class="rl-nm">Chicken and bacon sandwich</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), egg, mustard</td><td class="rl-num">£5.40</td><td>1 hour</td></tr>
-<tr id="p-sw-407" class="" data-g="sand" data-s="sw-407 sausage roll sandwiches gluten (wheat), milk, egg "><td class="is-code">SW-407</td><td class="rl-nm">Sausage roll</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.60</td><td>Next slot</td></tr>
-<tr id="p-dr-501" class="" data-g="drink" data-s="dr-501 filter coffee drinks none "><td class="is-code">DR-501</td><td class="rl-nm">Filter coffee</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al"><span class="muted">None</span></td><td class="rl-num">£2.20</td><td>Next slot</td></tr>
-<tr id="p-dr-502" class="" data-g="drink" data-s="dr-502 flat white drinks milk "><td class="is-code">DR-502</td><td class="rl-nm">Flat white</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al">Milk</td><td class="rl-num">£3.10</td><td>Next slot</td></tr>
-<tr id="p-dr-503" class="" data-g="drink" data-s="dr-503 hot chocolate drinks milk, soya "><td class="is-code">DR-503</td><td class="rl-nm">Hot chocolate</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al">Milk, soya</td><td class="rl-num">£3.40</td><td>Next slot</td></tr>
-<tr id="p-dr-504" class="" data-g="drink" data-s="dr-504 pot of tea drinks none "><td class="is-code">DR-504</td><td class="rl-nm">Pot of tea</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al"><span class="muted">None</span></td><td class="rl-num">£2.60</td><td>Next slot</td></tr>
-<tr id="p-dr-505" class="" data-g="drink" data-s="dr-505 orange juice drinks none "><td class="is-code">DR-505</td><td class="rl-nm">Orange juice</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al"><span class="muted">None</span></td><td class="rl-num">£2.80</td><td>Next slot</td></tr>
-<tr id="p-dr-506" class="is-new" data-g="drink" data-s="dr-506 mulled apple juice drinks sulphites "><td class="is-code">DR-506</td><td class="rl-nm">Mulled apple juice <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al">Sulphites</td><td class="rl-num">£3.00</td><td>Next slot</td></tr>
-<tr id="p-dr-507" class="" data-g="drink" data-s="dr-507 oat flat white drinks gluten (oats) "><td class="is-code">DR-507</td><td class="rl-nm">Oat flat white</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al">Gluten (oats)</td><td class="rl-num">£3.30</td><td>Next slot</td></tr>
-<tr id="p-dr-508" class="" data-g="drink" data-s="dr-508 sparkling water drinks none "><td class="is-code">DR-508</td><td class="rl-nm">Sparkling water</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al"><span class="muted">None</span></td><td class="rl-num">£1.60</td><td>Next slot</td></tr>
-<tr id="p-br-109" class="is-removed" data-g="bread" data-s="br-109 seeded rye, small bread gluten (wheat) removed now br-103 seeded rye"><td class="is-code"><s>BR-109</s></td><td class="rl-nm">Seeded rye, small <span class="sp-moved">→ now <a href="#p-br-103" data-jump="br-103">BR-103 Seeded rye</a></span></td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£1.80</td><td>—</td></tr>
-<tr id="p-pa-205" class="is-removed" data-g="pastry" data-s="pa-205 cinnamon swirl pastry gluten (wheat) removed now pa-204 cinnamon bun"><td class="is-code"><s>PA-205</s></td><td class="rl-nm">Cinnamon swirl <span class="sp-moved">→ now <a href="#p-pa-204" data-jump="pa-204">PA-204 Cinnamon bun</a></span></td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£2.40</td><td>—</td></tr>
-<tr id="p-ck-307" class="is-removed" data-g="cake" data-s="ck-307 birthday cake, 10 inch cakes gluten (wheat), milk, egg removed no replacement"><td class="is-code"><s>CK-307</s></td><td class="rl-nm">Birthday cake, 10 inch <span class="sp-moved">removed, no replacement</span></td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£40.00</td><td>—</td></tr>
-<tr id="p-sw-408" class="is-removed" data-g="sand" data-s="sw-408 cheese and pickle baguette sandwiches gluten (wheat) removed now sw-405 cheese and pickle roll"><td class="is-code"><s>SW-408</s></td><td class="rl-nm">Cheese and pickle baguette <span class="sp-moved">→ now <a href="#p-sw-405" data-jump="sw-405">SW-405 Cheese and pickle roll</a></span></td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£4.60</td><td>—</td></tr>
+<tr id="p-br-101" data-group="bread"><td class="is-code">BR-101</td><td class="rl-nm">Sourdough loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£4.00</td><td>Next slot</td></tr>
+<tr id="p-br-102" data-group="bread"><td class="is-code">BR-102</td><td class="rl-nm">Sourdough half loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£2.30</td><td>Next slot</td></tr>
+<tr id="p-br-103" data-group="bread"><td class="is-code">BR-103</td><td class="rl-nm">Seeded rye</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (rye, wheat), sesame</td><td class="rl-num">£4.20</td><td>Next slot</td></tr>
+<tr id="p-br-104" data-group="bread"><td class="is-code">BR-104</td><td class="rl-nm">White tin loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat), soya</td><td class="rl-num">£2.80</td><td>Next slot</td></tr>
+<tr id="p-br-105" data-group="bread"><td class="is-code">BR-105</td><td class="rl-nm">Wholemeal tin loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£3.10</td><td>Next slot</td></tr>
+<tr id="p-br-106" data-group="bread"><td class="is-code">BR-106</td><td class="rl-nm">Baguette</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£1.90</td><td>Next slot</td></tr>
+<tr id="p-br-107" data-group="bread"><td class="is-code">BR-107</td><td class="rl-nm">Ciabatta</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£2.40</td><td>Next slot</td></tr>
+<tr id="p-br-108" data-group="bread"><td class="is-code">BR-108</td><td class="rl-nm">Walnut and raisin loaf</td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat), nuts (walnut)</td><td class="rl-num">£4.60</td><td>2 hours</td></tr>
+<tr id="p-br-110" class="is-new" data-group="bread"><td class="is-code">BR-110</td><td class="rl-nm">Spelt loaf <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (spelt)</td><td class="rl-num">£4.80</td><td>Next slot</td></tr>
+<tr id="p-pa-201" data-group="pastry"><td class="is-code">PA-201</td><td class="rl-nm">Butter croissant</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.20</td><td>Next slot</td></tr>
+<tr id="p-pa-202" data-group="pastry"><td class="is-code">PA-202</td><td class="rl-nm">Pain au chocolat</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£2.50</td><td>Next slot</td></tr>
+<tr id="p-pa-203" data-group="pastry"><td class="is-code">PA-203</td><td class="rl-nm">Almond croissant</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg, nuts (almond)</td><td class="rl-num">£2.90</td><td>Next slot</td></tr>
+<tr id="p-pa-204" data-group="pastry"><td class="is-code">PA-204</td><td class="rl-nm">Cinnamon bun</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.60</td><td>Next slot</td></tr>
+<tr id="p-pa-206" data-group="pastry"><td class="is-code">PA-206</td><td class="rl-nm">Danish pastry</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.70</td><td>Next slot</td></tr>
+<tr id="p-pa-207" data-group="pastry"><td class="is-code">PA-207</td><td class="rl-nm">Cheese twist</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk</td><td class="rl-num">£2.30</td><td>Next slot</td></tr>
+<tr id="p-pa-208" data-group="pastry"><td class="is-code">PA-208</td><td class="rl-nm">Custard tart</td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.80</td><td>2 hours</td></tr>
+<tr id="p-pa-209" class="is-new" data-group="pastry"><td class="is-code">PA-209</td><td class="rl-nm">Mince pie <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, sulphites</td><td class="rl-num">£1.80</td><td>Next slot</td></tr>
+<tr id="p-pa-210" class="is-new" data-group="pastry"><td class="is-code">PA-210</td><td class="rl-nm">Stollen slice <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat), milk, nuts (almond)</td><td class="rl-num">£3.20</td><td>2 hours</td></tr>
+<tr id="p-ck-301" data-group="cake"><td class="is-code">CK-301</td><td class="rl-nm">Birthday cake, 6 inch</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£24.00</td><td>48 hours</td></tr>
+<tr id="p-ck-302" data-group="cake"><td class="is-code">CK-302</td><td class="rl-nm">Birthday cake, 8 inch</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£32.00</td><td>48 hours</td></tr>
+<tr id="p-ck-303" data-group="cake"><td class="is-code">CK-303</td><td class="rl-nm">Carrot cake slice</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, nuts (walnut)</td><td class="rl-num">£3.60</td><td>Next slot</td></tr>
+<tr id="p-ck-304" data-group="cake"><td class="is-code">CK-304</td><td class="rl-nm">Lemon drizzle slice</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£3.20</td><td>Next slot</td></tr>
+<tr id="p-ck-305" data-group="cake"><td class="is-code">CK-305</td><td class="rl-nm">Chocolate brownie</td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£2.90</td><td>Next slot</td></tr>
+<tr id="p-ck-306" class="is-new" data-group="cake"><td class="is-code">CK-306</td><td class="rl-nm">Yule log <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg, soya</td><td class="rl-num">£18.00</td><td>Day before, 4 pm</td></tr>
+<tr id="p-sw-401" data-group="sand"><td class="is-code">SW-401</td><td class="rl-nm">Ham and cheese baguette</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), milk, mustard</td><td class="rl-num">£5.20</td><td>1 hour</td></tr>
+<tr id="p-sw-402" data-group="sand"><td class="is-code">SW-402</td><td class="rl-nm">Egg and cress roll</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), egg, mustard</td><td class="rl-num">£4.40</td><td>1 hour</td></tr>
+<tr id="p-sw-403" data-group="sand"><td class="is-code">SW-403</td><td class="rl-nm">Tuna mayo sandwich</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), egg, fish, mustard</td><td class="rl-num">£4.90</td><td>1 hour</td></tr>
+<tr id="p-sw-404" data-group="sand"><td class="is-code">SW-404</td><td class="rl-nm">Roast vegetable ciabatta</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), sesame, celery</td><td class="rl-num">£5.10</td><td>1 hour</td></tr>
+<tr id="p-sw-405" data-group="sand"><td class="is-code">SW-405</td><td class="rl-nm">Cheese and pickle roll</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), milk, mustard, sulphites</td><td class="rl-num">£4.30</td><td>1 hour</td></tr>
+<tr id="p-sw-406" data-group="sand"><td class="is-code">SW-406</td><td class="rl-nm">Chicken and bacon sandwich</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), egg, mustard</td><td class="rl-num">£5.40</td><td>1 hour</td></tr>
+<tr id="p-sw-407" data-group="sand"><td class="is-code">SW-407</td><td class="rl-nm">Sausage roll</td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£2.60</td><td>Next slot</td></tr>
+<tr id="p-dr-501" data-group="drink"><td class="is-code">DR-501</td><td class="rl-nm">Filter coffee</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al"><span class="sp-muted">None</span></td><td class="rl-num">£2.20</td><td>Next slot</td></tr>
+<tr id="p-dr-502" data-group="drink"><td class="is-code">DR-502</td><td class="rl-nm">Flat white</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al">Milk</td><td class="rl-num">£3.10</td><td>Next slot</td></tr>
+<tr id="p-dr-503" data-group="drink"><td class="is-code">DR-503</td><td class="rl-nm">Hot chocolate</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al">Milk, soya</td><td class="rl-num">£3.40</td><td>Next slot</td></tr>
+<tr id="p-dr-504" data-group="drink"><td class="is-code">DR-504</td><td class="rl-nm">Pot of tea</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al"><span class="sp-muted">None</span></td><td class="rl-num">£2.60</td><td>Next slot</td></tr>
+<tr id="p-dr-505" data-group="drink"><td class="is-code">DR-505</td><td class="rl-nm">Orange juice</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al"><span class="sp-muted">None</span></td><td class="rl-num">£2.80</td><td>Next slot</td></tr>
+<tr id="p-dr-506" class="is-new" data-group="drink"><td class="is-code">DR-506</td><td class="rl-nm">Mulled apple juice <span class="sp-newtag">New 14 Dec</span></td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al">Sulphites</td><td class="rl-num">£3.00</td><td>Next slot</td></tr>
+<tr id="p-dr-507" data-group="drink"><td class="is-code">DR-507</td><td class="rl-nm">Oat flat white</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al">Gluten (oats)</td><td class="rl-num">£3.30</td><td>Next slot</td></tr>
+<tr id="p-dr-508" data-group="drink"><td class="is-code">DR-508</td><td class="rl-nm">Sparkling water</td><td><span class="rl-grp rl-g-drink">Drinks</span></td><td class="rl-al"><span class="sp-muted">None</span></td><td class="rl-num">£1.60</td><td>Next slot</td></tr>
+<tr id="p-br-109" class="is-removed" data-group="bread"><td class="is-code"><s>BR-109</s></td><td class="rl-nm">Seeded rye, small <span class="sp-moved">→ now <a href="#p-br-103">BR-103 Seeded rye</a></span></td><td><span class="rl-grp rl-g-bread">Bread</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£1.80</td><td>—</td></tr>
+<tr id="p-pa-205" class="is-removed" data-group="pastry"><td class="is-code"><s>PA-205</s></td><td class="rl-nm">Cinnamon swirl <span class="sp-moved">→ now <a href="#p-pa-204">PA-204 Cinnamon bun</a></span></td><td><span class="rl-grp rl-g-pastry">Pastry</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£2.40</td><td>—</td></tr>
+<tr id="p-ck-307" class="is-removed" data-group="cake"><td class="is-code"><s>CK-307</s></td><td class="rl-nm">Birthday cake, 10 inch <span class="sp-moved">removed, no replacement</span></td><td><span class="rl-grp rl-g-cake">Cakes</span></td><td class="rl-al">Gluten (wheat), milk, egg</td><td class="rl-num">£40.00</td><td>—</td></tr>
+<tr id="p-sw-408" class="is-removed" data-group="sand"><td class="is-code"><s>SW-408</s></td><td class="rl-nm">Cheese and pickle baguette <span class="sp-moved">→ now <a href="#p-sw-405">SW-405 Cheese and pickle roll</a></span></td><td><span class="rl-grp rl-g-sand">Sandwiches</span></td><td class="rl-al">Gluten (wheat)</td><td class="rl-num">£4.60</td><td>—</td></tr>
       </tbody>
     </table></div>
-    <p class="note">Lead time is the time between ordering and the first slot a customer can pick. "Next slot" means baked that day and ready in the next 15-minute slot.</p>
+    <p class="sp-hint">Lead time is the time between ordering and the first slot a customer can pick. "Next slot" means baked that day and ready in the next 15-minute slot.</p>
   </section>
 
   <section id="changes">
-    <div class="sec-head"><span class="eyebrow">Changes since the last version</span><h2>What changed since 4 Dec</h2></div>
-    <div class="tbl rl-chg"><table>
+    <div class="sp-sechead"><span class="sp-eyebrow">Changes since the last version</span><h2>What changed since 4 Dec</h2></div>
+    <div class="sp-tablewrap rl-chg"><table class="sp-table">
       <thead><tr><th class="rl-was">Before</th><th class="rl-arr"></th><th class="rl-now">Now</th></tr></thead>
-      <tbody><tr><td class="rl-was"><s>Sourdough loaf BR-101 at £3.80</s></td><td class="rl-arr">→</td><td class="rl-now">Sourdough loaf BR-101 at £4.00, from 14 Dec</td></tr><tr><td class="rl-was"><s>Almond croissant PA-203: gluten, milk, egg</s></td><td class="rl-arr">→</td><td class="rl-now">Almond croissant PA-203: gluten, milk, egg and nuts (almond)</td></tr><tr><td class="rl-was"><s>Birthday cake (6 and 8 inch) lead time: 24 hours</s></td><td class="rl-arr">→</td><td class="rl-now">Birthday cake lead time: 48 hours (CK-301, CK-302)</td></tr><tr><td class="rl-was"><s>Seeded rye, small BR-109; Cinnamon swirl PA-205; Cheese and pickle baguette SW-408 on sale</s></td><td class="rl-arr">→</td><td class="rl-now">Removed. Their replacements are BR-103, PA-204 and SW-405</td></tr><tr><td class="rl-was"><s>Birthday cake, 10 inch CK-307 on sale</s></td><td class="rl-arr">→</td><td class="rl-now">Removed: no replacement (the 8 inch is the largest)</td></tr><tr><td class="rl-was"><s>No seasonal codes</s></td><td class="rl-arr">→</td><td class="rl-now">5 new codes: BR-110, PA-209, PA-210, CK-306, DR-506</td></tr></tbody>
+      <tbody><tr><td class="is-before">Sourdough loaf BR-101 at £3.80</td><td class="rl-arr"><span class="sp-arrow">→</span></td><td class="is-now">Sourdough loaf BR-101 at £4.00, from 14 Dec</td></tr><tr><td class="is-before">Almond croissant PA-203: gluten, milk, egg</td><td class="rl-arr"><span class="sp-arrow">→</span></td><td class="is-now">Almond croissant PA-203: gluten, milk, egg and nuts (almond)</td></tr><tr><td class="is-before">Birthday cake (6 and 8 inch) lead time: 24 hours</td><td class="rl-arr"><span class="sp-arrow">→</span></td><td class="is-now">Birthday cake lead time: 48 hours (CK-301, CK-302)</td></tr><tr><td class="is-before">Seeded rye, small BR-109; Cinnamon swirl PA-205; Cheese and pickle baguette SW-408 on sale</td><td class="rl-arr"><span class="sp-arrow">→</span></td><td class="is-now">Removed. Their replacements are BR-103, PA-204 and SW-405</td></tr><tr><td class="is-before">Birthday cake, 10 inch CK-307 on sale</td><td class="rl-arr"><span class="sp-arrow">→</span></td><td class="is-now">Removed: no replacement (the 8 inch is the largest)</td></tr><tr><td class="is-before">No seasonal codes</td><td class="rl-arr"><span class="sp-arrow">→</span></td><td class="is-now">5 new codes: BR-110, PA-209, PA-210, CK-306, DR-506</td></tr></tbody>
     </table></div>
   </section>
 
-  <footer>
+  <footer class="sp-footer">
     <span>Source: <code>products.csv</code>, exported from the till on 18 Dec 2026. One row per product code; nothing is added by hand.</span>
     <span>Sample page of the Reference list type. All data is made up.</span>
   </footer>
 </main>
-
-<script>
-/* search + group filter + toggles; a "→ now" link jumps to the code that took the job */
-(() => {
-  const rows = [...document.querySelectorAll('table.sp-ref tbody tr')];
-  const q = document.getElementById('q'), found = document.getElementById('found');
-  const tNew = document.getElementById('t-new'), tGone = document.getElementById('t-gone');
-  const on = b => b.getAttribute('aria-pressed') === 'true';
-  let grp = 'all';
-  const run = () => {
-    const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    let n = 0;
-    rows.forEach(tr => {
-      const gone = tr.classList.contains('is-removed');
-      const ok = (grp === 'all' || tr.dataset.g === grp)
-        && (on(tGone) || !gone)
-        && (!on(tNew) || tr.classList.contains('is-new'))
-        && words.every(w => tr.dataset.s.includes(w));
-      tr.hidden = !ok; if (ok) n++;
-    });
-    found.textContent = n + (n === 1 ? ' code shown' : ' codes shown');
-  };
-  const chips = [...document.querySelectorAll('.sp-fchip[data-f]')];
-  chips.forEach(b => b.addEventListener('click', () => {
-    grp = b.dataset.f; chips.forEach(x => x.setAttribute('aria-pressed', String(x === b))); run();
-  }));
-  [tNew, tGone].forEach(b => b.addEventListener('click', () => { b.setAttribute('aria-pressed', String(!on(b))); run(); }));
-  q.addEventListener('input', run);
-  document.querySelectorAll('[data-jump]').forEach(a => a.addEventListener('click', e => {
-    e.preventDefault(); q.value = ''; grp = 'all';
-    chips.forEach(x => x.setAttribute('aria-pressed', String(x.dataset.f === 'all'))); run();
-    const tr = document.getElementById('p-' + a.dataset.jump); if (!tr) return;
-    tr.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    tr.classList.add('rl-hit'); setTimeout(() => tr.classList.remove('rl-hit'), 1600);
-  }));
-  /* the find bar sits flush under the sticky tabs, whatever their height */
-  const bar = document.querySelector('.bar'), fit = () => { if (bar) document.documentElement.style.setProperty('--rl-barh', Math.round(bar.getBoundingClientRect().height + 10) + 'px'); };
-  fit(); addEventListener('resize', fit);
-  run();
-})();
-</script>

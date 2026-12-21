@@ -1,6 +1,5 @@
 <style>
 /* owner questions: glance table, one card per question, options as a compare table */
-.oq-type { color: var(--warning); background: var(--warning-tint); }
 .oq-glance td a { color: var(--ink); font-weight: 600; text-decoration: none; }
 .oq-glance td a:hover { text-decoration: underline; }
 .oq-glance td.oq-st { white-space: nowrap; }
@@ -13,127 +12,115 @@
 .oq-grp { display: grid; gap: 14px; }
 .oq-grp > h3 { margin: 6px 0 0; }
 .oq-why { margin: 2px 0 8px; }
-.oq-opts td.o { font-weight: 600; white-space: nowrap; }
-.oq-opts tr.rec td { background: var(--success-tint); }
-.oq-opts tr.rec td.o::after { content: "Recommended"; display: inline-block; margin-left: 8px; font: 700 10.5px/1 var(--font-sans); letter-spacing: .04em; color: var(--on-brand-ink); background: var(--success-mark); padding: 4px 7px; border-radius: 999px; vertical-align: 1px; }
-.oq-opts .y { color: var(--success); font-weight: 600; }
-.oq-opts .x { color: var(--danger); font-weight: 600; }
+.oq-tbl { margin-top: 4px; }
 .oq-note { background: var(--block-tint); border-left: 4px solid var(--block); border-radius: 8px; padding: 12px 16px; color: var(--ink); font-weight: 600; }
-.dec .tbl { margin-top: 4px; }
-.dec .tbl table { min-width: 0; }
 @media (max-width: 640px) {
   .oq-glance th:nth-child(3), .oq-glance td:nth-child(3) { display: none; }
-  .oq-opts thead { display: none; }
-  .oq-opts tr { display: grid; gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-  .oq-opts tr:last-child { border-bottom: 0; }
-  .oq-opts tr.rec { background: var(--success-tint); }
-  .oq-opts td { display: block; padding: 0; border: 0; background: none !important; }
-  .oq-opts td[data-l]::before { content: attr(data-l) ": "; color: var(--ink-muted); font-weight: 400; }
 }
 </style>
 
 <main>
-  <div class="bar">
-    <nav class="toc" aria-label="Sections"><a href="#glance">All questions</a><a href="#decisions">Answer</a><a href="#next">Next</a></nav>
+  <div class="sp-bar">
+    <nav class="sp-toc" aria-label="Sections"><a href="#glance">All questions</a><a href="#decisions">Answer</a><a href="#next">Next</a></nav>
   </div>
 
-  <header class="head">
-    <div class="chips">
-      <span class="type oq-type">Owner questions</span>
-      <span class="tag">Larkfield Bakery</span>
-      <span class="tag">Pickup slots</span>
-      <span class="tag">21 Dec 2026</span>
-      <span class="tag">Sample · made-up data</span>
+  <header class="sp-head">
+    <div class="sp-chips">
+      <span class="sp-type" data-type="questions">Owner questions</span>
+      <span class="sp-tag">Larkfield Bakery</span>
+      <span class="sp-tag">Pickup slots</span>
+      <span class="sp-tag">21 Dec 2026</span>
+      <span class="sp-tag">Sample · made-up data</span>
     </div>
     <h1>Pickup slots: open questions</h1>
-    <ul class="pts lede">
+    <ul class="sp-points sp-lede">
       <li>6 choices that wait on the owner before pickup slot booking is built</li>
     </ul>
-    <dl class="facts">
+    <dl class="sp-facts">
       <div><dt>For</dt><dd>Larkfield owner</dd></div>
-      <div><dt>Status</dt><dd><span class="status wait">Waiting for review</span></dd></div>
-      <div><dt>Pending decisions</dt><dd><ul class="pts kpts"><li><a class="k-num" id="k-pend" href="#decisions">…</a></li></ul></dd></div>
+      <div><dt>Status</dt><dd><span class="sp-status is-wait">Waiting for review</span></dd></div>
+      <div><dt>Pending decisions</dt><dd><ul class="sp-points sp-kpts"><li><a class="sp-k-num" id="sp-k-pend" href="#decisions">…</a></li></ul></dd></div>
       <div><dt>Stage</dt><dd>Planning · before build</dd></div>
     </dl>
   </header>
 
-  <section class="ask" aria-label="What we need from you">
-    <span class="label">What we need from you</span>
-    <ul class="pts do"><li>Answer each question: A takes the recommendation, B changes it (write how), C on hold, D reject</li><li>The green row in each table is the recommendation</li></ul>
+  <section class="sp-ask" aria-label="What we need from you">
+    <span class="sp-ask-label">What we need from you</span>
+    <ul class="sp-points sp-ask-do"><li>Answer each question: A takes the recommendation, B changes it (write how), C on hold, D reject</li><li>The green row in each table is the recommendation</li></ul>
     <p class="oq-note">Anything that cannot be undone still waits for a yes in chat, even after you answer here.</p>
   </section>
 
   <section id="glance">
-    <div class="sec-head"><span class="eyebrow">At a glance</span><h2>6 questions</h2></div>
-    <div class="tbl"><table class="oq-glance">
+    <div class="sp-sechead"><span class="sp-eyebrow">At a glance</span><h2>6 questions</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table oq-glance">
       <thead><tr><th>#</th><th>Question</th><th>Topic</th><th>Recommendation</th><th>Answer</th></tr></thead>
       <tbody>
-        <tr><td class="n">1</td><td><a href="#q1">How long is one pickup slot?</a></td><td><span class="oq-chip oq-slots">Slots</span></td><td>15 minutes</td><td class="oq-st" data-mirror="q1">Proposed</td></tr>
-        <tr><td class="n">2</td><td><a href="#q2">How many orders can one shop take per slot?</a></td><td><span class="oq-chip oq-slots">Slots</span></td><td>Same limit, 8 per slot</td><td class="oq-st" data-mirror="q2">Proposed</td></tr>
-        <tr><td class="n">3</td><td><a href="#q3">How early must a birthday cake be ordered?</a></td><td><span class="oq-chip oq-cakes">Cakes</span></td><td>48 hours</td><td class="oq-st" data-mirror="q3">Proposed</td></tr>
-        <tr><td class="n">4</td><td><a href="#q4">What happens to an order nobody collects by closing time?</a></td><td><span class="oq-chip oq-lost">Not collected</span></td><td>Keep till next morning</td><td class="oq-st" data-mirror="q4">Proposed</td></tr>
-        <tr><td class="n">5</td><td><a href="#q5">Do customers pay online only, or also in the shop?</a></td><td><span class="oq-chip oq-pay">Payments</span></td><td>Online only</td><td class="oq-st" data-mirror="q5">Proposed</td></tr>
-        <tr><td class="n">6</td><td><a href="#q6">Do all 3 shops start at once, or Riverside first?</a></td><td><span class="oq-chip oq-roll">Rollout</span></td><td>Riverside first</td><td class="oq-st" data-mirror="q6">Proposed</td></tr>
+        <tr><td class="is-n">1</td><td><a href="#q1">How long is one pickup slot?</a></td><td><span class="oq-chip oq-slots">Slots</span></td><td>15 minutes</td><td class="oq-st" data-sp-glance="q1">—</td></tr>
+        <tr><td class="is-n">2</td><td><a href="#q2">How many orders can one shop take per slot?</a></td><td><span class="oq-chip oq-slots">Slots</span></td><td>Same limit, 8 per slot</td><td class="oq-st" data-sp-glance="q2">—</td></tr>
+        <tr><td class="is-n">3</td><td><a href="#q3">How early must a birthday cake be ordered?</a></td><td><span class="oq-chip oq-cakes">Cakes</span></td><td>48 hours</td><td class="oq-st" data-sp-glance="q3">—</td></tr>
+        <tr><td class="is-n">4</td><td><a href="#q4">What happens to an order nobody collects by closing time?</a></td><td><span class="oq-chip oq-lost">Not collected</span></td><td>Keep till next morning</td><td class="oq-st" data-sp-glance="q4">—</td></tr>
+        <tr><td class="is-n">5</td><td><a href="#q5">Do customers pay online only, or also in the shop?</a></td><td><span class="oq-chip oq-pay">Payments</span></td><td>Online only</td><td class="oq-st" data-sp-glance="q5">—</td></tr>
+        <tr><td class="is-n">6</td><td><a href="#q6">Do all 3 shops start at once, or Riverside first?</a></td><td><span class="oq-chip oq-roll">Rollout</span></td><td>Riverside first</td><td class="oq-st" data-sp-glance="q6">—</td></tr>
       </tbody>
     </table></div>
   </section>
 
   <section id="decisions">
-    <div class="sec-head"><span class="eyebrow">For your decision</span><h2>Answer here</h2></div>
-    <div class="dec-top"><span class="dec-prog" id="dec-prog">0 of 6 answered</span><span class="dec-bar"><i id="dec-bar"></i></span></div>
-    <p class="dec-msg" id="dec-msg" hidden></p>
-    <div class="decs">
+    <div class="sp-sechead"><span class="sp-eyebrow">For your decision</span><h2>Answer here</h2></div>
+    <div class="sp-dec-top"><span id="sp-dec-prog">0 of 6 answered</span><span class="sp-dec-bar"><i id="sp-dec-bar"></i></span></div>
+    <p id="sp-dec-msg" hidden></p>
+    <div class="sp-decs">
 
       <div class="oq-grp"><h3><span class="oq-chip oq-slots">Slots</span></h3>
-      <article class="dec" id="q1" data-id="q1"><div class="dec-head"><span class="dec-n">1</span><h3>How long is one pickup slot?</h3><span class="pill dec-status wait">Proposed</span></div><div>
-        <ul class="pts oq-why"><li>The slot length sets how many slots a shop shows per day</li><li>The bakehouse bakes to the slot list, so it also sets the baking rhythm</li></ul>
-        <div class="tbl"><table class="oq-opts"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
-          <tr class="rec"><td class="o">15 minutes</td><td>Customers pick a 15-minute window; about 40 slots on a 10-hour day</td><td class="y">✓ Yes</td></tr>
-          <tr><td class="o">30 minutes</td><td>Half as many slots; busy windows fill faster</td><td class="y">✓ Yes</td></tr>
+      <article class="sp-dec" id="q1" data-id="q1"><div class="sp-dec-head"><span class="sp-dec-n">1</span><h3>How long is one pickup slot?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div><div>
+        <ul class="sp-points oq-why"><li>The slot length sets how many slots a shop shows per day</li><li>The bakehouse bakes to the slot list, so it also sets the baking rhythm</li></ul>
+        <div class="sp-tablewrap oq-tbl"><table class="sp-table is-stack"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
+          <tr class="is-rec"><td class="is-key" data-label="Option">15 minutes</td><td data-label="What happens">Customers pick a 15-minute window; about 40 slots on a 10-hour day</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
+          <tr><td class="is-key" data-label="Option">30 minutes</td><td data-label="What happens">Half as many slots; busy windows fill faster</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
         </tbody></table></div></div></article>
-      <article class="dec" id="q2" data-id="q2"><div class="dec-head"><span class="dec-n">2</span><h3>How many orders can one shop take per slot?</h3><span class="pill dec-status wait">Proposed</span></div><div>
-        <ul class="pts oq-why"><li>Too high and Shop staff cannot pack in time</li><li>Too low and online customers see &quot;full&quot; while the shop is quiet</li></ul>
-        <div class="tbl"><table class="oq-opts"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
-          <tr class="rec"><td class="o">Same limit, 8 per slot</td><td>All 3 shops share one limit; easy to explain and to change</td><td class="y">✓ Yes</td></tr>
-          <tr><td class="o">Limit per shop</td><td>Mill Street 8, Riverside 6, Station Road 5; each Shop manager sets it</td><td class="y">✓ Yes</td></tr>
-          <tr><td class="o">No limit</td><td>Slots never fill; the morning queue at the counter grows</td><td class="y">✓ Yes</td></tr>
+      <article class="sp-dec" id="q2" data-id="q2"><div class="sp-dec-head"><span class="sp-dec-n">2</span><h3>How many orders can one shop take per slot?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div><div>
+        <ul class="sp-points oq-why"><li>Too high and Shop staff cannot pack in time</li><li>Too low and online customers see &quot;full&quot; while the shop is quiet</li></ul>
+        <div class="sp-tablewrap oq-tbl"><table class="sp-table is-stack"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
+          <tr class="is-rec"><td class="is-key" data-label="Option">Same limit, 8 per slot</td><td data-label="What happens">All 3 shops share one limit; easy to explain and to change</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
+          <tr><td class="is-key" data-label="Option">Limit per shop</td><td data-label="What happens">Mill Street 8, Riverside 6, Station Road 5; each Shop manager sets it</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
+          <tr><td class="is-key" data-label="Option">No limit</td><td data-label="What happens">Slots never fill; the morning queue at the counter grows</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
         </tbody></table></div></div></article>
       </div>
 
       <div class="oq-grp"><h3><span class="oq-chip oq-cakes">Cakes</span></h3>
-      <article class="dec" id="q3" data-id="q3"><div class="dec-head"><span class="dec-n">3</span><h3>How early must a birthday cake be ordered?</h3><span class="pill dec-status wait">Proposed</span></div><div>
-        <ul class="pts oq-why"><li>The Baker needs time to plan the sponge, filling and decoration</li><li>A longer lead time means fewer last-minute orders</li></ul>
-        <div class="tbl"><table class="oq-opts"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
-          <tr class="rec"><td class="o">48 hours</td><td>Order by Tuesday 10:00 for a Thursday 10:00 pickup</td><td class="y">✓ Yes</td></tr>
-          <tr><td class="o">72 hours</td><td>Safer for the Baker; some customers cannot book a weekend cake in time</td><td class="y">✓ Yes</td></tr>
+      <article class="sp-dec" id="q3" data-id="q3"><div class="sp-dec-head"><span class="sp-dec-n">3</span><h3>How early must a birthday cake be ordered?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div><div>
+        <ul class="sp-points oq-why"><li>The Baker needs time to plan the sponge, filling and decoration</li><li>A longer lead time means fewer last-minute orders</li></ul>
+        <div class="sp-tablewrap oq-tbl"><table class="sp-table is-stack"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
+          <tr class="is-rec"><td class="is-key" data-label="Option">48 hours</td><td data-label="What happens">Order by Tuesday 10:00 for a Thursday 10:00 pickup</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
+          <tr><td class="is-key" data-label="Option">72 hours</td><td data-label="What happens">Safer for the Baker; some customers cannot book a weekend cake in time</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
         </tbody></table></div></div></article>
       </div>
 
       <div class="oq-grp"><h3><span class="oq-chip oq-lost">Not collected</span></h3>
-      <article class="dec" id="q4" data-id="q4"><div class="dec-head"><span class="dec-n">4</span><h3>What happens to an order nobody collects by closing time?</h3><span class="pill dec-status wait">Proposed</span></div><div>
-        <ul class="pts oq-why"><li>Bread and pastries do not keep for the next day</li><li>Priya in Riverside asked for a clear rule for Shop staff</li></ul>
-        <div class="tbl"><table class="oq-opts"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
-          <tr class="rec"><td class="o">Keep till next morning</td><td>Shop staff hold the order; the customer gets a message and can collect until 10:00; no refund</td><td class="x">✗ No</td></tr>
-          <tr><td class="o">Refund and re-sell</td><td>Order is cancelled at close; the goods go on the shelf and the customer is refunded</td><td class="x">✗ No</td></tr>
-          <tr><td class="o">Charge and discard</td><td>Order is binned at close; no message</td><td class="x">✗ No</td></tr>
+      <article class="sp-dec" id="q4" data-id="q4"><div class="sp-dec-head"><span class="sp-dec-n">4</span><h3>What happens to an order nobody collects by closing time?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div><div>
+        <ul class="sp-points oq-why"><li>Bread and pastries do not keep for the next day</li><li>Priya in Riverside asked for a clear rule for Shop staff</li></ul>
+        <div class="sp-tablewrap oq-tbl"><table class="sp-table is-stack"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
+          <tr class="is-rec"><td class="is-key" data-label="Option">Keep till next morning</td><td data-label="What happens">Shop staff hold the order; the customer gets a message and can collect until 10:00; no refund</td><td class="sp-x" data-label="Can undo">✗ No</td></tr>
+          <tr><td class="is-key" data-label="Option">Refund and re-sell</td><td data-label="What happens">Order is cancelled at close; the goods go on the shelf and the customer is refunded</td><td class="sp-x" data-label="Can undo">✗ No</td></tr>
+          <tr><td class="is-key" data-label="Option">Charge and discard</td><td data-label="What happens">Order is binned at close; no message</td><td class="sp-x" data-label="Can undo">✗ No</td></tr>
         </tbody></table></div></div></article>
       </div>
 
       <div class="oq-grp"><h3><span class="oq-chip oq-pay">Payments</span></h3>
-      <article class="dec" id="q5" data-id="q5"><div class="dec-head"><span class="dec-n">5</span><h3>Do customers pay online only, or also in the shop?</h3><span class="pill dec-status wait">Proposed</span></div><div>
-        <ul class="pts oq-why"><li>Pay in shop means an order that is never collected costs the bakery money</li><li>Pay online means a card or app payment for every order</li></ul>
-        <div class="tbl"><table class="oq-opts"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
-          <tr class="rec"><td class="o">Online only</td><td>The order is paid when booked; the slot is held for sure</td><td class="y">✓ Yes</td></tr>
-          <tr><td class="o">Online or in the shop</td><td>The customer can choose to pay at the counter; no-shows are not paid</td><td class="y">✓ Yes</td></tr>
+      <article class="sp-dec" id="q5" data-id="q5"><div class="sp-dec-head"><span class="sp-dec-n">5</span><h3>Do customers pay online only, or also in the shop?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div><div>
+        <ul class="sp-points oq-why"><li>Pay in shop means an order that is never collected costs the bakery money</li><li>Pay online means a card or app payment for every order</li></ul>
+        <div class="sp-tablewrap oq-tbl"><table class="sp-table is-stack"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
+          <tr class="is-rec"><td class="is-key" data-label="Option">Online only</td><td data-label="What happens">The order is paid when booked; the slot is held for sure</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
+          <tr><td class="is-key" data-label="Option">Online or in the shop</td><td data-label="What happens">The customer can choose to pay at the counter; no-shows are not paid</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
         </tbody></table></div></div></article>
       </div>
 
       <div class="oq-grp"><h3><span class="oq-chip oq-roll">Rollout</span></h3>
-      <article class="dec" id="q6" data-id="q6"><div class="dec-head"><span class="dec-n">6</span><h3>Do all 3 shops start at once, or Riverside first?</h3><span class="pill dec-status wait">Proposed</span></div><div>
-        <ul class="pts oq-why"><li>Riverside is the busiest shop and has the largest online share</li><li>A first shop shows problems before the other two are affected</li></ul>
-        <div class="tbl"><table class="oq-opts"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
-          <tr class="rec"><td class="o">Riverside first</td><td>Two weeks in Riverside; then Mill Street and Station Road</td><td class="y">✓ Yes</td></tr>
-          <tr><td class="o">All 3 at once</td><td>Every shop starts on the same day; one round of staff training</td><td class="x">✗ No</td></tr>
+      <article class="sp-dec" id="q6" data-id="q6"><div class="sp-dec-head"><span class="sp-dec-n">6</span><h3>Do all 3 shops start at once, or Riverside first?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div><div>
+        <ul class="sp-points oq-why"><li>Riverside is the busiest shop and has the largest online share</li><li>A first shop shows problems before the other two are affected</li></ul>
+        <div class="sp-tablewrap oq-tbl"><table class="sp-table is-stack"><thead><tr><th>Option</th><th>What happens</th><th>Can undo</th></tr></thead><tbody>
+          <tr class="is-rec"><td class="is-key" data-label="Option">Riverside first</td><td data-label="What happens">Two weeks in Riverside; then Mill Street and Station Road</td><td class="sp-y" data-label="Can undo">✓ Yes</td></tr>
+          <tr><td class="is-key" data-label="Option">All 3 at once</td><td data-label="What happens">Every shop starts on the same day; one round of staff training</td><td class="sp-x" data-label="Can undo">✗ No</td></tr>
         </tbody></table></div></div></article>
       </div>
 
@@ -141,25 +128,12 @@
   </section>
 
   <section id="next">
-    <div class="sec-head"><span class="eyebrow">Next</span><h2>After your answers</h2></div>
-    <ol class="next"><li>The answers are read from this page</li><li>Each answer goes into the pickup slot spec</li><li>A step that cannot be undone, such as the rollout date or the not-collected rule, waits for a final yes in chat</li></ol>
+    <div class="sp-sechead"><span class="sp-eyebrow">Next</span><h2>After your answers</h2></div>
+    <ol class="sp-next"><li>The answers are read from this page</li><li>Each answer goes into the pickup slot spec</li><li>A step that cannot be undone, such as the rollout date or the not-collected rule, waits for a final yes in chat</li></ol>
   </section>
 
-  <footer>
+  <footer class="sp-footer">
     <span>Source: the open points of the pickup slot discussion, December 2026 (made-up data)</span>
     <span>Sample page of the Owner questions type.</span>
   </footer>
 </main>
-
-<script>
-/* mirror each card's answer into the glance table; label option cells for the phone layout */
-(() => {
-  document.querySelectorAll('table.oq-opts').forEach(t => { const h = [...t.querySelectorAll('thead th')].map(th => th.textContent); t.querySelectorAll('tbody tr').forEach(tr => [...tr.cells].forEach((td, i) => { if (i) td.setAttribute('data-l', h[i]); })); });
-  const sync = () => document.querySelectorAll('[data-mirror]').forEach(td => {
-    const p = document.querySelector('.dec[data-id="' + td.dataset.mirror + '"] .dec-status');
-    if (p) { td.replaceChildren(p.cloneNode(true)); }
-  });
-  sync();
-  document.querySelectorAll('.dec .dec-status').forEach(p => new MutationObserver(sync).observe(p, { childList: true, characterData: true, subtree: true, attributes: true }));
-})();
-</script>
