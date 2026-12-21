@@ -2444,7 +2444,7 @@ def sync_first(root):
         return
     if kind == "merged":
         print("NIGHTLY: origin/%s merged into %s (%s) before the run" % (prod, wb, info))
-    elif kind in ("waits", "conflict"):
+    elif kind == "conflict" or (kind == "waits" and not info.startswith("no ")):   # "no branch" / "no origin/x": nothing to sync
         print("NIGHTLY: WARN: origin/%s is not in %s, the run starts anyway: %s; run agent-promote.sh --sync" % (prod, wb, info))
 
 
