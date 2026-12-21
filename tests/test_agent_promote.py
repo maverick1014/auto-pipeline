@@ -552,12 +552,48 @@ class TestSync(PromoteCase):
         self.assertEqual(r.stdout.strip(), "sync: %s already has main" % self.wb)
 
     def test_sync_waits_on_a_dirty_checkout(self):
-        self.production_moves()
+        self.production_changes("src/a.py", "x = 3\n")     # the merge changes the file that is dirty
         self.put("src/a.py", "half done\n")
         r = self.pr("--sync")
         self.assertTrue(r.stdout.strip().startswith("sync waits: "), r.stdout)
         with open(os.path.join(self.repo.dir, "src", "a.py")) as fh:
             self.assertEqual(fh.read(), "half done\n")
+
+    def production_changes(self, rel, body):
+        self.git("switch", "-q", "-c", "other-" + rel.replace("/", "-"), "main")
+        self.put(rel, body)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "another person's publish")
+        self.git("push", "-q", "origin", "HEAD:main")
+        self.git("switch", "-q", self.wb)
+
+    def test_sync_merges_when_the_dirty_path_is_not_in_the_merge(self):
+        self.production_moves()                               # changes other.txt only
+        self.put("src/a.py", "half done\n")                   # a tracked edit the merge does not touch
+        r = self.pr("--sync")
+        self.assertTrue(r.stdout.startswith("sync: main merged into %s (" % self.wb), r.stdout)
+        with open(os.path.join(self.repo.dir, "src", "a.py")) as fh:
+            self.assertEqual(fh.read(), "half done\n")        # git kept it
+        self.git("fetch", "-q", "origin")
+        self.assertEqual(self.git("rev-parse", "origin/" + self.wb), self.git("rev-parse", "HEAD"))
+
+    def test_sync_waits_naming_a_dirty_path_the_merge_changes(self):
+        self.production_changes("src/a.py", "x = 3\n")
+        self.put("src/a.py", "half done\n")
+        r = self.pr("--sync")
+        self.assertTrue(r.stdout.startswith("sync waits: "), r.stdout)
+        self.assertIn("src/a.py", r.stdout)
+        with open(os.path.join(self.repo.dir, "src", "a.py")) as fh:
+            self.assertEqual(fh.read(), "half done\n")
+
+    def test_the_publish_refusal_names_the_remote_branch_and_the_sync_command(self):
+        self.production_changes("src/a.py", "x = 3\n")
+        self.put("src/a.py", "half done\n")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("refused: origin/main is not in %s: run agent-promote.sh --sync" % self.wb, r.stdout)
+        self.assertIn("src/a.py", r.stdout)                    # the sync's reason is on the same line
+        self.assertNotIn("merge production back", r.stdout)
 
     def test_a_publish_syncs_first(self):
         self.production_moves()

@@ -234,16 +234,19 @@ class SyncCase(NetCase):
     def test_10b_two_merge_bases_are_refused(self):
         self.commit({"wb-a.txt": "a\n"}, "a1")
         a1 = self.git("rev-parse", "HEAD")
+        self.green_full()                       # after a1: origin/main is already in, so the start's sync is a no-op
         self.prod({"prod-b.txt": "b\n"})
         self.git("merge", "-q", "--no-edit", "origin/main")
         self.git("switch", "-q", "-c", "pm", "origin/main")
         self.git("merge", "-q", "--no-edit", a1)
         self.git("push", "-q", "origin", "HEAD:main")
         self.git("switch", "-q", "ap-main-t")
-        self.green_full()
         self.git("merge", "-q", "--no-edit", "origin/main")
         self.assertEqual(len(self.git("merge-base", "--all", "HEAD^1", "HEAD^2").split()), 2)
-        self.not_ok("the last nightly ran on")
+        self.not_ok("the last nightly ran on")            # the refusal prints no why; the guard itself is asserted below
+        res = subprocess.run([sys.executable, "-c", "import sys, agent_nightly as n; print(n.sync_step(sys.argv[1], sys.argv[2], 'main'))",
+                              self.repo.dir, self.git("rev-parse", "HEAD")], cwd=self.repo.plugin_bin, capture_output=True, text=True)
+        self.assertIn("has 2 merge bases", res.stdout, res.stdout + res.stderr)
 
     def test_11_a_version_only_bump_between_g_and_the_sync_is_a_chain_step(self):
         g = self.green_full()
@@ -299,6 +302,21 @@ class SyncCase(NetCase):
         self.prod({"a.bin": "prod\0\n"})
         merge = self.hand_merge({"a.bin": "wb\0\n"})
         self.not_ok("merge %s changed a.bin beyond a clean merge" % merge[:7])
+
+    def test_16_a_branch_named_production_is_not_the_production_branch(self):
+        """prod=main; a deploy branch literally named production exists. `--sync` merges origin/main only: the green run holds."""
+        g = self.green_full()
+        self.git("switch", "-q", "-c", "production", "origin/main")
+        self.put({"deploy.txt": "deployed\n"})
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "deploy branch")
+        self.git("push", "-q", "origin", "HEAD:production")
+        self.git("switch", "-q", "ap-main-t")
+        self.prod({"src/Button.tsx": "export const B = 1\n", "docs/AUTO_SYNC_LOG.md": "run\n"})
+        r = self.repo.run("agent-promote.sh", "--sync")
+        self.assertIn("sync: main merged into ap-main-t", r.stdout + r.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.repo.dir, "deploy.txt")))
+        self.ok(g, 1, 2)
 
     def test_15_two_clean_syncs_after_g_pass_with_n_2(self):
         g = self.green_full()
