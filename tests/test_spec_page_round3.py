@@ -253,7 +253,8 @@ class TestSmaller(unittest.TestCase):
         for s in selectors(css_text()):
             if "is-num" in s and "sp-table" in s:
                 with self.subTest(sel=s):
-                    self.assertRegex(s, r"\btd\.is-num\b", "%r also hits headers and text cells" % s)
+                    # a number header may be aligned (th.is-num, fix order d0bff594); a bare .is-num hits text cells
+                    self.assertRegex(s, r"\b(td|th)\.is-num\b", "%r also hits text cells" % s)
 
     def test_switch_on_is_brand_and_change_red_only_for_show_changes(self):
         css = css_text()
@@ -266,12 +267,7 @@ class TestSmaller(unittest.TestCase):
 
     def test_removed_row_explanation_not_struck(self):
         css = strip_comments(css_text())
-        for sel, decl in rules(css):
-            if "is-removed" in sel and "line-through" in decl:
-                for s in sel.split(","):
-                    if "is-removed" in s:
-                        with self.subTest(sel=s):
-                            self.assertIn(":not(.sp-why)", s, "%r strikes the explanation cell" % s)
+        # the explanation is span.sp-why made inline-block (TestRemovedRowExplanation), not a cell left out
         moved = decls_of(css, r"\.sp-ref\s+tr\.is-removed\s+\.sp-moved|\.sp-moved")
         self.assertTrue(any(re.search(r"display:\s*inline-block", d) and re.search(r"text-decoration:\s*none", d) for d in moved),
                         ".sp-moved sits in a struck cell: inline-block + text-decoration: none keeps it unstruck")
