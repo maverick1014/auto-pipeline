@@ -3280,3 +3280,53 @@ class TestChecksPull(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@only_own
+class TestChildRepoGateLaunches(GateBase):
+    """child-gate-launches: the parent's main manager launched the deputy and the reviewer (records in the parent's git
+    dir); the branch lives in a child repo worktree. The gate run from the parent with --dir in the child reads the
+    launch records of the --dir repo AND of the root, never of a third repo."""
+
+    def setUp(self):
+        super().setUp()
+        os.remove(os.path.join(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip(),
+                               "agent_launches.jsonl"))
+        self.child = os.path.join(self.repo.base, "kid")
+        subprocess.run(["git", "clone", "-q", self.origin, self.child], check=True, capture_output=True)
+        subprocess.run(["git", "-C", self.child, "checkout", "-q", "feat"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", self.child, "fetch", "-q", self.repo.dir, "tag", "base"], check=True,
+                       capture_output=True)
+        with open(os.path.join(self.repo.dir, "agent_repo.conf"), "a") as fh:
+            fh.write("child_repos=kid:%s\n" % self.child)
+        with open(os.path.join(self.child, "agent_repo.conf"), "w") as fh:
+            fh.write("parent_repo=%s\n" % self.repo.dir)
+        with open(os.path.join(self.child, ".git", "info", "exclude"), "a") as fh:
+            fh.write("agent_repo.conf\n")
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+
+    def child_gate(self):
+        return self.gate("--branch", "feat", dirpath=self.child)
+
+    def test_launches_recorded_in_the_parent_only_keep_the_fast_lane(self):
+        deputy_launched(self.repo.dir, "t")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "auto-pipeline Manager", "--evidence", "read it")
+        r = self.child_gate()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE PASS t")
+
+    def test_a_reviewer_launched_in_the_parent_only_is_accepted(self):
+        main_launched(self.repo.dir, "t")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "read it")
+        r = self.child_gate()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_launches_only_in_an_unrelated_third_repo_still_refuse(self):
+        third = os.path.join(self.repo.base, "third")
+        os.mkdir(third)
+        subprocess.run(["git", "init", "-q", third], check=True, capture_output=True)
+        main_launched(third, "t")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "read it")
+        r = self.child_gate()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("PR REVIEW: no reviewer launched by the main manager for t, not accepted", r.stdout.splitlines())
