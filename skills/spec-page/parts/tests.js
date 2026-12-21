@@ -28,7 +28,7 @@
       tr.className = ROW[r] || '';
       tr.querySelectorAll('.sp-rbtn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.choice === r)));
       const note = tr.querySelector('input.sp-rnote'); if (document.activeElement !== note && note.value !== (d.note || '')) note.value = d.note || '';
-      const w = tr.querySelector('td.is-when'); if (d.at && r) { const b = document.createElement('b'), s = document.createElement('span'); b.textContent = day(d.at); s.textContent = names[d.by] || ''; w.replaceChildren(...(s.textContent ? [b, s] : [b])); if (!last || d.at > last) last = d.at; } else { const b = document.createElement('b'); b.textContent = '—'; w.replaceChildren(b); }
+      const w = tr.querySelector('td.is-when'); if (d.at && r) { const b = document.createElement('b'), s = document.createElement('span'); b.textContent = day(d.at); s.textContent = names[d.by] || ''; w.replaceChildren(...(s.textContent ? [b, s] : [b])); if (!last || d.at > last) last = d.at; } else { const b = document.createElement('b'); b.textContent = '—'; b.className = 'sp-none'; w.replaceChildren(b); }
       tr.hidden = !(filter === 'all' || (filter === 'not' && !r) || (filter === 'fail' && r === 'fail') || (filter === 'noneed' && !tr.dataset.need));
     });
     ['pass', 'fail', 'blk', 'not'].forEach(k => { document.getElementById(COUNT[k]).textContent = c[k]; });

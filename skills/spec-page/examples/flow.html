@@ -940,6 +940,9 @@ window.addEventListener('DOMContentLoaded', () => {
   /* a wide flow chart on a phone starts centred, not cut at the left */
   const centre = () => document.querySelectorAll('.sp-figure, .sp-diagram').forEach(c => { if (c.scrollWidth > c.clientWidth) c.scrollLeft = (c.scrollWidth - c.clientWidth) / 2; });
   centre(); window.addEventListener('viewchange', centre);
+  /* SpecUI.flow draws on DOMContentLoaded, after this runs: centre again once drawn */
+  window.addEventListener('load', centre);
+  if (document.addEventListener) document.addEventListener('DOMContentLoaded', centre);
 })();
 </script>
 
@@ -950,7 +953,7 @@ window.addEventListener('DOMContentLoaded', () => {
 (function () {
   var NS = 'http://www.w3.org/2000/svg';
   var SERIES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
-  var ROLE = { blue: 'role-blue', teal: 'role-teal', purple: 'role-purple', amber: 'role-amber', green: 'role-green', rose: 'role-rose', ink: 'ink' };
+  var ROLE = { blue: 'role-blue', teal: 'role-teal', purple: 'role-purple', amber: 'role-amber', green: 'role-green', rose: 'role-rose', olive: 'role-olive', slate: 'role-slate', ink: 'ink' };
 
   function el(tag, attrs, parent) {
     var n = document.createElementNS(NS, tag);

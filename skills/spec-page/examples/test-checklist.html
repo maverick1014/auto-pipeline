@@ -808,6 +808,9 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   /* a wide flow chart on a phone starts centred, not cut at the left */
   const centre = () => document.querySelectorAll('.sp-figure, .sp-diagram').forEach(c => { if (c.scrollWidth > c.clientWidth) c.scrollLeft = (c.scrollWidth - c.clientWidth) / 2; });
   centre(); window.addEventListener('viewchange', centre);
+  /* SpecUI.flow draws on DOMContentLoaded, after this runs: centre again once drawn */
+  window.addEventListener('load', centre);
+  if (document.addEventListener) document.addEventListener('DOMContentLoaded', centre);
 })();
 </script>
 
@@ -841,7 +844,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
       tr.className = ROW[r] || '';
       tr.querySelectorAll('.sp-rbtn').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.choice === r)));
       const note = tr.querySelector('input.sp-rnote'); if (document.activeElement !== note && note.value !== (d.note || '')) note.value = d.note || '';
-      const w = tr.querySelector('td.is-when'); if (d.at && r) { const b = document.createElement('b'), s = document.createElement('span'); b.textContent = day(d.at); s.textContent = names[d.by] || ''; w.replaceChildren(...(s.textContent ? [b, s] : [b])); if (!last || d.at > last) last = d.at; } else { const b = document.createElement('b'); b.textContent = '—'; w.replaceChildren(b); }
+      const w = tr.querySelector('td.is-when'); if (d.at && r) { const b = document.createElement('b'), s = document.createElement('span'); b.textContent = day(d.at); s.textContent = names[d.by] || ''; w.replaceChildren(...(s.textContent ? [b, s] : [b])); if (!last || d.at > last) last = d.at; } else { const b = document.createElement('b'); b.textContent = '—'; b.className = 'sp-none'; w.replaceChildren(b); }
       tr.hidden = !(filter === 'all' || (filter === 'not' && !r) || (filter === 'fail' && r === 'fail') || (filter === 'noneed' && !tr.dataset.need));
     });
     ['pass', 'fail', 'blk', 'not'].forEach(k => { document.getElementById(COUNT[k]).textContent = c[k]; });

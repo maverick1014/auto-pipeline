@@ -5,7 +5,7 @@
 (function () {
   var NS = 'http://www.w3.org/2000/svg';
   var SERIES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
-  var ROLE = { blue: 'role-blue', teal: 'role-teal', purple: 'role-purple', amber: 'role-amber', green: 'role-green', rose: 'role-rose', ink: 'ink' };
+  var ROLE = { blue: 'role-blue', teal: 'role-teal', purple: 'role-purple', amber: 'role-amber', green: 'role-green', rose: 'role-rose', olive: 'role-olive', slate: 'role-slate', ink: 'ink' };
 
   function el(tag, attrs, parent) {
     var n = document.createElementNS(NS, tag);

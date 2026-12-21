@@ -848,6 +848,9 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
   /* a wide flow chart on a phone starts centred, not cut at the left */
   const centre = () => document.querySelectorAll('.sp-figure, .sp-diagram').forEach(c => { if (c.scrollWidth > c.clientWidth) c.scrollLeft = (c.scrollWidth - c.clientWidth) / 2; });
   centre(); window.addEventListener('viewchange', centre);
+  /* SpecUI.flow draws on DOMContentLoaded, after this runs: centre again once drawn */
+  window.addEventListener('load', centre);
+  if (document.addEventListener) document.addEventListener('DOMContentLoaded', centre);
 })();
 </script>
 

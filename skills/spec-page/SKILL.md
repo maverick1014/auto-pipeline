@@ -100,7 +100,7 @@ ${CLAUDE_PLUGIN_ROOT}/skills/spec-page/build.sh "<Title>" body.html out.html tab
 - `body.html` holds the page's own `<style>`, `<main>`, and its own scripts.
 - Title: a 2-4 word name (`<title>`).
 - One class system: the `sp-` prefix, modifiers `is-*` (on an element that has an `sp-` class). No wrapper class is needed. A page's own classes use its own short prefix (e.g. `nf-`), never `sp-`.
-- Role colours: 8, `.sp-r-<name>` (each sets `--role` and `--tint`).
+- Role colours: 8 (blue, teal, purple, amber, green, rose, olive, slate), `.sp-r-<name>` (each sets `--role` and `--tint`).
 - Components (`parts/components.css` + `components.js`), pick per situation: stat tiles, bar / column / line charts, data table, status matrix, flow and sequence diagrams, step tiles, state / option / resource / decision cards, option table, test rows, find bar, mock frame, page header, facts row, ask panel, section tabs, badges. `SpecUI` helpers: `barChart`, `columnChart`, `lineChart`, `flow`, `sequence`, `pickGroup`, `tooltip`.
 
 ### Parts and the names they need
@@ -111,8 +111,8 @@ Use these names exactly; the part finds and styles the page by them.
 |---|---|
 | `tabs` | `.sp-bar` `.sp-bar-name` `.sp-toc` `a.is-on` (+ `aria-current`); sets `--sp-bar-h` (bar height) on `<html>`; centres a wide `.sp-figure` / `.sp-diagram` |
 | `views` | `.sp-views` `.sp-view` (`#v-<name>`) `.sp-toc[data-view]` `[data-open-view]` `[data-sp-show-changes]` `.sp-switch` `.sp-change[data-change]` `is-plain` |
-| `decisions` | `.sp-decs` `.sp-dec[data-id]` `.sp-dec.is-res` `.sp-dec-head` `.sp-dec-n` `.sp-dec-status` `.sp-dec-ans` `.sp-choices` `.sp-choice[data-choice]` `.sp-note` `.sp-dec-by` `.sp-sr` `.sp-res-tag` `.sp-dec-top` `.sp-dec-bar` `#sp-dec-prog` `#sp-dec-bar` `#sp-dec-msg` `#sp-k-pend` `#sp-k-block` `.sp-k-num` `.sp-pill` `[data-sp-glance]` |
-| `tests` | `.sp-tests` `tr[data-t]` `td.is-n` `td.is-rcell` `td.is-when` `td.is-expect` `.sp-rbtns` `.sp-rbtn` `.sp-choice` `.sp-rnote` `tr.is-pass/is-fail/is-blk` `.sp-area` `.sp-area-head` `.sp-area-bar` `.sp-area-n` `#sp-c-pass` `#sp-c-fail` `#sp-c-blk` `#sp-c-not` `#sp-t-msg` `.sp-tfilter` `[data-f]` `[data-need]` |
+| `decisions` | `.sp-decs` `.sp-dec[data-id]` `.sp-dec.is-res` `.sp-dec-head` `.sp-dec-n` `.sp-dec-status` `.sp-dec-ans` `.sp-choices` `.sp-choice[data-choice]` `.sp-note` `.sp-dec-by` `.sp-sr` `.sp-res-tag` `.sp-dec-top` `.sp-dec-bar` `#sp-dec-prog` `#sp-dec-bar` `#sp-dec-msg` (`#sp-dec-prog` and `#sp-dec-msg` sit inside `.sp-dec-top`) `#sp-k-pend` `#sp-k-block` `.sp-k-num` `.sp-pill` `[data-sp-glance]` |
+| `tests` | `.sp-tests` `tr[data-t]` `td.is-n` `td.is-rcell` `td.is-when` `.sp-none` `td.is-expect` `.sp-rbtns` `.sp-rbtn` `.sp-choice` `.sp-rnote` `tr.is-pass/is-fail/is-blk` `.sp-area` `.sp-area-head` `.sp-area-bar` `.sp-area-n` `#sp-c-pass` `#sp-c-fail` `#sp-c-blk` `#sp-c-not` `#sp-t-msg` `.sp-tfilter` `[data-f]` `[data-need]` |
 | `find` | `.sp-find` `.sp-search` `.sp-fchips` `.sp-fchip` `[data-group]` `[data-toggle]` `.sp-fsep` `.sp-found` `.sp-ref` `tr.is-new` `tr.is-removed` `.sp-moved` `.sp-newtag` |
 | `components` | `window.SpecUI`: `barChart` `columnChart` `lineChart` `flow` `sequence` `pickGroup` `tooltip` (it draws its own `sp-` pieces) |
 
