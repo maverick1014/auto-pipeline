@@ -39,7 +39,7 @@ Goal unchanged: a builder makes any of the 7 types from SKILL.md + parts alone; 
 | SpecUI.flow output | svg carries `data-sp-main-x`; tabs.js centre() reads it |
 | every class/id used in the 6 samples and the questions page | defined in a part and named in SKILL.md's parts table (no `oq-`, `rl-` or other page-made class for a part's job) |
 | SKILL.md | no "None needed"; names `.sp-head.is-noline`, `.sp-tkey` swatches, `.sp-numc`, `.sp-step-who`, `.sp-panel.is-yes/.is-no`, `.sp-need`, `viewchange`, `stub.js`, the cloud-pack path; one legend system |
-| `.sp-table .is-num` selector | matches only `td` |
+| `.sp-table .is-num` rules | mono only on `td.is-num`; `th.is-num` only right-aligns |
 | find.js harness: hidden moved-to target | link click shows the row and scrolls to it |
 | find.js harness: search matching only removed rows | hint shown; New toggle filters to `tr.is-new` |
 | removed row | `.sp-why` / explanation cell not struck |
