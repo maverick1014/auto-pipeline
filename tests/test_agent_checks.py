@@ -3385,16 +3385,29 @@ class TestChecksPull(Case):
 class TestExamplesRedProof(Case):
     """examples-red-proof: an EXAMPLES TEST pass is filed only with proof of a red run (or an explicit no-red)."""
 
+    def head(self):
+        return subprocess.run(["git", "-C", self.repo.dir, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+    def tmpfile(self):
+        path = os.path.join(self.repo.base, "red-result.txt")
+        with open(path, "w") as fh:
+            fh.write("3 failed\n")
+        return path
+
     def file(self, evidence, verdict="pass", block="EXAMPLES TEST"):
         return self.af("check", "t", block, verdict, "--by", "t Deputy", "--evidence", evidence)
 
     def refuses(self, evidence):
         r = self.file(evidence)
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 1, evidence + "\n" + r.stdout + r.stderr)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
         self.assertIn("EXAMPLES TEST", r.stderr)
         self.assertIn("red", r.stderr)
         self.assertNotIn("CHECK t EXAMPLES TEST", self.state())
+
+    def accepts(self, evidence):
+        self.ok("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", evidence)
+        self.assertIn("| " + evidence + " |", self.state())
 
     def test_pass_without_red_proof_is_refused_and_says_what_is_missing(self):
         r = self.file("all green")
@@ -3403,32 +3416,60 @@ class TestExamplesRedProof(Case):
             self.assertIn(word, r.stderr)
         self.assertNotIn("CHECK t EXAMPLES TEST", self.state())
 
-    def test_red_word_alone_or_without_sha_or_path_is_refused(self):
-        for ev in ("red", "red at the start", "was red before", "tests were red: 3 failed", "red xyz"):
+    def test_words_that_only_look_like_proof_are_refused(self):
+        for ev in ("red", "red at the start", "was red before", "tests were red: 3 failed", "red xyz",
+                   "red: 3/3 failed", "tests red n/a", "red and/or green", "went red w/o reason", "red 1.0/2.0",
+                   "red e.g./i.e.", "red 0000000", "red 20261222", "red defaced", "red-run /no/such/file",
+                   "red abc/def", "red-run tests/no-such-file.log"):
             with self.subTest(ev=ev):
                 self.refuses(ev)
 
-    def test_empty_no_red_is_refused(self):
-        for ev in ("no-red:", "no-red:  ", "no-red: x"):
+    def test_a_sha_that_is_no_commit_of_this_repo_is_refused(self):
+        self.refuses("red at 1a2b3c4: 3 failed")
+        self.refuses("red 1a2b3c4d5e")
+
+    def test_no_red_needs_five_non_space_characters_of_reason(self):
+        for ev in ("no-red:", "no-red:  ", "no-red: x", "no-red:x    ", "no-red: a b c  "):
             with self.subTest(ev=ev):
                 self.refuses(ev)
 
-    def test_red_at_a_sha_is_filed_and_kept_in_the_line(self):
-        for ev in ("red at 1a2b3c4: 3 failed", "red 1a2b3c4d5e", "red-run 1a2b3c4: 2 failed", "Red at 56A1163B: 1 failed"):
+    def test_red_at_a_real_sha_is_filed_and_kept_in_the_line(self):
+        sha = self.head()
+        for ev in ("red at %s: 3 failed" % sha[:9], "red %s" % sha, "red-run %s: 2 failed" % sha[:7],
+                   "RED AT %s: 1 failed" % sha[:8].upper()):
             with self.subTest(ev=ev):
-                self.ok("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", ev)
-                self.assertIn("| " + ev + " |", self.state())
+                self.accepts(ev)
 
-    def test_red_run_file_path_is_filed(self):
-        for ev in ("red-run /tmp/x/red.txt", "red-run tests/red-result.log", "red /tmp/x/red.txt: 4 failed"):
+    def test_evidence_in_quotes_or_brackets_is_accepted(self):
+        sha = self.head()
+        for ev in ('"red %s"' % sha, "[red %s]" % sha, "(red at %s: 3 failed)" % sha[:9]):
             with self.subTest(ev=ev):
-                self.ok("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", ev)
-                self.assertIn("| " + ev + " |", self.state())
+                self.accepts(ev)
+
+    def test_red_run_existing_file_is_filed(self):
+        path = self.tmpfile()
+        for ev in ("red-run " + path, "red %s: 4 failed" % path, "red-run " + path + ", 3 failed"):
+            with self.subTest(ev=ev):
+                self.accepts(ev)
+
+    def test_a_relative_path_is_taken_from_the_repo(self):
+        with open(os.path.join(self.repo.dir, "red.log"), "w") as fh:
+            fh.write("x\n")
+        self.accepts("red-run red.log")
+        self.accepts("red-run ./red.log")
+
+    def test_a_home_path_is_accepted_when_the_file_exists(self):
+        home = os.path.join(self.repo.base, "home")
+        os.makedirs(home, exist_ok=True)
+        with open(os.path.join(home, "a.txt"), "w") as fh:
+            fh.write("x\n")
+        r = self.af("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", "red ~/a.txt",
+                    env={"HOME": home})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_no_red_with_a_reason_is_filed_and_stays_visible(self):
-        ev = "no-red: regression guard, already green before the change"
-        self.ok("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", ev)
-        self.assertIn("| " + ev + " |", self.state())
+        self.accepts("no-red: guard was green already")
+        self.accepts("no-red: regression guard, already green before the change")
 
     def test_a_fail_line_and_other_blocks_need_no_red_proof(self):
         self.ok("check", "t", "EXAMPLES TEST", "fail", "--by", "t Deputy", "--evidence", "3 tests still fail")
