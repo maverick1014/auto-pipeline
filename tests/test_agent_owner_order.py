@@ -1183,6 +1183,36 @@ class TestAnswerLetter(OwnerOrderCase):
                 self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
                 self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
 
+    ROUND9_SHORT_NO = ("(1) no", "#1 wait", "Q1. no", "(1) C", "1- B", "item 1: B", "**1.** B", "1\u3002B", "\u30101\u3011B", "#1 B",
+                       "(1)B", "Q1. B")
+    ROUND9_LOWER = ("(1) b keep it as is, do not publish please", "(1)b keep it as is, do not publish please",
+                    "#1b keep it as is, do not publish please", "Q1b keep it as is, do not publish please",
+                    "1-b keep it as is, do not publish please", "1\u3002b keep it as is, do not publish please",
+                    "(1) c keep it as is, do not publish", "1 . B keep it as is, do not publish please",
+                    "1 ) B keep it as is, do not publish", "1 . B, keep it as is, do not publish")
+
+    def test_round9_a_short_answer_led_by_any_number_form_follows_the_short_rule(self):
+        for quote in self.ROUND9_SHORT_NO:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+        for quote in ("(1) A", "#1 ok", "Q1. \u597d", "\u30101\u3011A"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    def test_round9_a_lower_case_letter_after_a_number_form_is_a_letter(self):
+        for quote in self.ROUND9_LOWER:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round9_a_bulleted_second_line_with_the_same_number_counts(self):
+        for bullet in ("\u2022", "\u00b7", "\u25e6", "\u25aa", "\u2023"):
+            with self.subTest(bullet=bullet):
+                prompt = "1. yes publish it straight to production\n" + bullet + " 1. no wait, review first"
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
+                self.assertReason(self.verify(prompt.splitlines()[0], "--question", PUBLISH_Q))
+
     def test_a_long_yes_with_wait_for_the_others_still_passes(self):
         item2 = TWO_Q.splitlines()[1]
         self.accepted(item2, "2. publish direct after done, others wait for my review", item2)
