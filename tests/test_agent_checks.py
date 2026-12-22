@@ -883,6 +883,13 @@ class TestBounceKeptCopy(GateBase):
         return os.path.join(gd, "agent-files-kept", "agent_todo.txt")
 
     def refused_gate(self):
+        names = ["agent_todo.txt", "agent_ideas.txt", "agent_worktree.txt", "agent_completed.txt", "agent_estimate.txt"]
+        with open(os.path.join(self.repo.dir, ".gitignore"), "a") as fh:      # a moved repo: kept copies are in use
+            fh.write("\n" + "\n".join(names) + "\n")
+        self.git("rm", "-r", "--cached", "-q", "--ignore-unmatch", *names)
+        self.git("add", ".gitignore")
+        self.git("commit", "-q", "-m", "moved", "--allow-empty")
+        self.git("push", "-q", "origin", "HEAD")
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", "ok")    # the builder's own pass
         r = self.gate()
