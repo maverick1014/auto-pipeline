@@ -4016,3 +4016,51 @@ class TestReviewDocs(BlocksCase):
         r = self.run_case({"apps/web/p.ts": "a()\n", "docs/UI_STANDARDS.md": "# ui\n"},
                           {"apps/web/p.ts": "b()\n"}, conf=self.CONF + "ui_standard=docs/UI_STANDARDS.md\n")
         self.assertEqual(self.lines(r, "WARNING: ui_standard"), [])
+
+
+class TestDbCopyFacts(BlocksCase):
+    """db-check-copy: the repo facts db_copy and db_runbook name the copy and the runbook DB CHECK uses."""
+
+    MIG = ({"db/migrations/0001.sql": "CREATE TABLE o (id int);\n"},
+           {"db/migrations/0002.sql": "ALTER TABLE o ADD COLUMN note text;\n"})
+
+    def lines(self, r):
+        return [l for l in r.stdout.splitlines() if l.startswith("DB CHECK: ")]
+
+    def conf_of(self, text):
+        sys.path.insert(0, BIN)
+        import agent_conf
+        d = tempfile.mkdtemp(prefix="dbcopy_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write(text)
+        return agent_conf.repo_conf(d)
+
+    def test_facts_parse(self):
+        conf, notes = self.conf_of("db_copy=STAGING_DATABASE_URL\ndb_runbook=docs/PROD_MIGRATION_RUNBOOK.md\n")
+        self.assertEqual((conf.get("db_copy"), conf.get("db_runbook")),
+                         ("STAGING_DATABASE_URL", "docs/PROD_MIGRATION_RUNBOOK.md"))
+        self.assertEqual(notes, [])
+
+    def test_a_connection_string_is_refused_never_echoed(self):
+        conf, notes = self.conf_of("db_copy=postgres://user:hunter2@host/db\n")
+        self.assertNotIn("db_copy", conf)
+        self.assertTrue(notes)
+        self.assertNotIn("hunter2", "\n".join(notes))
+
+    def test_migration_diff_prints_copy_and_runbook(self):
+        r = self.run_case(*self.MIG, conf="db_copy=STAGING_DATABASE_URL\ndb_runbook=docs/PROD_MIGRATION_RUNBOOK.md\n")
+        self.assertIn("DB CHECK: copy STAGING_DATABASE_URL, runbook docs/PROD_MIGRATION_RUNBOOK.md", self.lines(r))
+
+    def test_unset_prints_the_no_fact_line(self):
+        r = self.run_case(*self.MIG, conf="")
+        self.assertIn("DB CHECK: no db_copy fact; ask the main manager, never invent a copy", self.lines(r))
+
+    def test_no_migration_no_line(self):
+        r = self.run_case({"a.txt": "x\n"}, {"a.txt": "y\n"}, conf="db_copy=STAGING\n")
+        self.assertEqual(self.lines(r), [])
+
+    def test_no_secret_value_in_output(self):
+        secret = "hunter2" + "-value"
+        r = self.run_case(*self.MIG, conf="db_copy=postgres://u:%s@h/d\n" % secret)
+        self.assertNotIn(secret, r.stdout + r.stderr)

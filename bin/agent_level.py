@@ -82,7 +82,7 @@ NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "ru
 CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "prerelease_branch", "core_paths", "level3_paths", "level4_paths",
                     "guard_tests", "api_paths", "ui_paths", "contract_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
                     "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos",
-                    "sync_union", "scan_marks", "protect_branches", "deploy_branch", "related_not_run", "ui_standard", "review_docs")
+                    "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard", "review_docs")
 CONF_UNSAFE_PARTS = ("skip",)
 CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader")
 
@@ -1372,7 +1372,24 @@ def is_ci(path):
         (parts[0] == ".circleci" and len(parts) > 1)
 
 
+def real_data_now(top):
+    """The name (never a value) detect_real_data finds now, else "". Never raises."""
+    try:
+        import agent_repo_init
+        found = agent_repo_init.detect_real_data(main_root(top))
+        return "" if found == "none" else found
+    except Exception:
+        return ""
+
+
+def is_build_output(path):
+    """__pycache__ folders and *.pyc files: Python build output, never a file of the check (audit-small-gaps d)."""
+    return "__pycache__" in path.split("/") or path.endswith((".pyc", ".pyo"))
+
+
 def is_rule(path):
+    if is_build_output(path):
+        return False
     if os.path.basename(path) in RULE_NAMES:
         return True
     parts = path.split("/")
@@ -2647,7 +2664,7 @@ def run(argv):
         i += 2
     for item in git(top, "ls-files", "--others", "--exclude-standard", "-z").stdout.split(b"\0"):
         path = text_of(item)
-        if path and not path.endswith("/") and path not in changed:
+        if path and not path.endswith("/") and path not in changed and not is_build_output(path):
             changed[path] = "A"
 
     repo = Repo(top, mb, conf)
@@ -2705,6 +2722,12 @@ def run(argv):
         groups = groups_for(repo, changed, kinds)
         notes.extend(repo.warns)
 
+    if of("code") and not conf.get("groups") and not of("deps", "ci"):
+        notes.append("MODULE TESTS: no group lines in agent_repo.conf, cannot plan")   # audit-small-gaps b
+    if str(conf.get("real_data", "")).strip() == "none":
+        found = real_data_now(top)
+        if found:
+            notes.append("REAL DATA: a read-only source is now found (%s); set real_data=%s in agent_repo.conf" % (found, found))
     guard = []
     if of("code", "style", "text", "rule"):
         if not guard_listed:
@@ -2728,6 +2751,11 @@ def run(argv):
             signs.append(("DB CHECK", [p for p, _ in yes]))
         else:
             triggered["DB CHECK"] = "%s | owner signs: no (adds only)" % ", ".join(db)
+        if conf.get("db_copy"):
+            extra.setdefault("DB CHECK", []).append("DB CHECK: copy %s%s" % (
+                conf["db_copy"], ", runbook " + conf["db_runbook"] if conf.get("db_runbook") else ""))
+        else:
+            extra.setdefault("DB CHECK", []).append("DB CHECK: no db_copy fact; ask the main manager, never invent a copy")
     if of("data-script"):
         triggered["DATA CHECK"] = ", ".join(of("data-script"))
         signs.append(("DATA CHECK", of("data-script")))
