@@ -5,6 +5,7 @@ import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+OKF = "ok " + os.path.join(HERE, "test_agent_checks.py")      # evidence that names a test file that exists
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "bin"))
@@ -176,7 +177,7 @@ class TestPromoteDocsOnly(tp.PromoteCase):
         self.git("fetch", "-q", "origin")
         sha = self.git("rev-parse", "origin/" + branch)
         for block in ("PR REVIEW", "DIFF SCAN"):         # the blocks a document change still needs
-            r = self.af("check", task, block, "pass", "--by", task + " Reviewer", "--evidence", "ok tests/test_x.py", "--commit", sha)
+            r = self.af("check", task, block, "pass", "--by", task + " Reviewer", "--evidence", OKF, "--commit", sha)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_task_of_a_docs_only_branch_merges_with_no_full_run_and_no_test_block(self):

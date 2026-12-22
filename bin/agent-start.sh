@@ -1152,6 +1152,10 @@ print_compact_lines() {
   cn=$(( $(cat "$CF" 2>/dev/null || echo 0) + 1 ))
   echo "$cn" > "$CF"
   echo "COMPACTED $cn time(s) this session. Continue from agent_state.txt, not from memory (S8)."
+  # watch-rearm: a watch from before the compact may be a plain pid that wakes no one; restart it as a harness task
+  if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; }; then
+    echo "WATCH: restart the watch now with Bash run_in_background: $PLUGIN_ROOT/bin/agent-watch.sh --all (never start it with &; a watch from before the compact may wake nobody)."
+  fi
   at=$(conf_int compact_clear_at 2)
   if [ "$at" -eq 0 ]; then
     [ "$cn" -ge 2 ] && echo "LIMIT: compacted $cn times. Write agent_state.txt, end this session, restart from the file (S8, S2)."

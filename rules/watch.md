@@ -22,6 +22,7 @@ W15. Watch
   - The shells on screen stop excusing it when the state file is quiet over 4 x watch_quiet_min, or the pane shows "Compacted while idle"
 - A task manager that reads a `TELL <sha8>` block writes `ACK <sha8>` into its agent_state.txt (tell judges delivery by it)
 - Long text to a task manager: `agent-file.sh tell <task> "<msg>"` (the block goes into its file, one pointer line to its pane, receipt checked)
+- After a compact or clear restart the watch with run_in_background; never start the watch with `&` (a live pid wakes no one)
 - Start and resume print the `agent-watch.sh --all` command when no watch runs
 - The board says `not confirmed <n>m` when a task is not watched or has been quiet
 - A stall → nudge once, wait 10 min, then salvage (commit what is there) and redispatch

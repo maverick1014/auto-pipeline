@@ -25,6 +25,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 
+TESTF = os.path.join(ROOT, "tests", "test_agent_checks.py")     # a test file that exists, named in RELATED TESTS evidence
+OKF = "ok " + TESTF
+
+
 def only_own(cls):
     own = set(vars(cls))
     for name in dir(cls):
@@ -336,6 +340,8 @@ REAL_SHELL = {
     "TestTodoTarget.test_r2_a_working_target_becomes_production",
     "TestTodoTarget.test_s1_it_prints_the_next_step",
     "TestTodoTarget.test_r2_refusals_change_nothing",
+    "TestBounceKeptCopy.test_a_refused_gate_keeps_the_kept_copy_current",
+    "TestBounceKeptCopy.test_a_hand_edit_still_warns_once",
 }
 
 
@@ -477,11 +483,18 @@ class GateBase(Case):
     def passes(self, *blocks, cwd=None):
         for b in blocks:
             self.ok("check", "t", b, "pass", "--by", "tm", "--evidence",
-                    "ok tests/test_x.py" if b == "RELATED TESTS" else "ok", cwd=cwd)
+                    OKF if b == "RELATED TESTS" else "ok", cwd=cwd)
 
 
 class TestRelatedTestsNames(GateBase):
-    """related-tests-names: a RELATED TESTS pass names the test files that ran (a count alone is refused)."""
+    """related-tests-names: a RELATED TESTS pass names test files that exist (a count alone is refused)."""
+
+    def mk(self, *rels):
+        for rel in rels:
+            path = os.path.join(self.repo.dir, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as fh:
+                fh.write("# test\n")
 
     def file(self, *extra, evidence="128 tests OK"):
         args = ["check", "t", "RELATED TESTS", "pass", "--by", "tm"]
@@ -489,19 +502,54 @@ class TestRelatedTestsNames(GateBase):
             args += ["--evidence", evidence]
         return self.af(*args, *extra)
 
-    def test_counts_only_is_refused_with_a_clear_one_line_message(self):
-        r = self.file()
+    def filed(self, evidence):
+        r = self.file(evidence=evidence)
+        self.assertEqual(r.returncode, 0, evidence + "\n" + r.stdout + r.stderr)
+
+    def refused_line(self, r):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+
+    def test_counts_only_is_refused_with_a_clear_one_line_message(self):
+        r = self.file()
+        self.refused_line(r)
         self.assertIn("RELATED TESTS", r.stderr)
         self.assertIn("test files", r.stderr)
         self.assertIn("--tests-file", r.stderr)
 
     def test_a_pass_with_file_names_in_the_evidence_is_filed(self):
-        r = self.file(evidence="128 OK: tests/test_agent_checks.py tests/test_agent_level.py")
+        self.mk("tests/test_agent_checks.py", "tests/test_agent_level.py")
+        self.filed("128 OK: tests/test_agent_checks.py tests/test_agent_level.py")
+
+    def test_a_named_file_that_does_not_exist_is_refused(self):
+        r = self.file(evidence="128 OK: tests/test_nowhere.py")
+        self.refused_line(r)
+        self.assertIn("tests/test_nowhere.py", r.stderr)
+        self.assertIn("exist", r.stderr)
+
+    def test_other_name_forms_are_accepted_when_the_file_exists(self):
+        self.mk("tests/test_a.py", "tests/test_b.py", "tests/test_c.py", "tests/test_d.py", "tests/test_e.py", "web/app.test.js")
+        absolute = os.path.join(self.repo.dir, "tests", "test_a.py")
+        for ev in (absolute + " OK",
+                   "test_b OK",                                     # a run2 module name
+                   "test_b.py OK",
+                   "tests.test_c OK",                               # a dotted name
+                   "tests.test_c.TestX.test_y OK",
+                   "tests/test_d.py::TestA::test_b passed",         # a pytest node id
+                   "tests/test_e.py:120 failed once",               # name:line
+                   "web/app.test.js (12 passed)"):
+            with self.subTest(evidence=ev):
+                self.filed(ev)
+
+    def test_a_home_path_is_accepted(self):
+        home = os.path.join(self.repo.dir, "home")
+        self.mk("home/tests/test_h.py")
+        r = self.af("check", "t", "RELATED TESTS", "pass", "--by", "tm", "--evidence", "~/tests/test_h.py OK",
+                    env={"HOME": home})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_a_pass_with_a_list_file_writes_its_path_into_the_line(self):
+        self.mk("tests/test_agent_checks.py", "tests/test_agent_level.py")
         path = os.path.join(self.repo.dir, "ran_tests.txt")
         with open(path, "w") as fh:
             fh.write("tests/test_agent_checks.py\ntests/test_agent_level.py\n")
@@ -511,6 +559,15 @@ class TestRelatedTestsNames(GateBase):
         line = [l for l in text.splitlines() if "RELATED TESTS" in l][0]
         self.assertIn("tests list: " + path, line)
 
+    def test_a_list_file_entry_that_does_not_exist_is_refused(self):
+        self.mk("tests/test_agent_checks.py")
+        path = os.path.join(self.repo.dir, "ran_tests.txt")
+        with open(path, "w") as fh:
+            fh.write("tests/test_agent_checks.py\ntests/test_nowhere.py\n")
+        r = self.file("--tests-file", path)
+        self.refused_line(r)
+        self.assertIn("tests/test_nowhere.py", r.stderr)
+
     def test_a_missing_or_nameless_list_file_is_refused(self):
         r = self.file("--tests-file", os.path.join(self.repo.dir, "nope.txt"))
         self.assertEqual(r.returncode, 1, r.stdout)
@@ -518,20 +575,27 @@ class TestRelatedTestsNames(GateBase):
         with open(path, "w") as fh:
             fh.write("128 tests OK\n")
         r = self.file("--tests-file", path)
-        self.assertEqual(r.returncode, 1, r.stdout)
-        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.refused_line(r)
 
     def test_a_fail_line_and_other_blocks_need_no_names(self):
         r = self.af("check", "t", "RELATED TESTS", "fail", "--by", "tm", "--evidence", "3 failed")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        r = self.af("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+        r = self.af("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_test_run_prints_a_ready_list_of_the_files_in_its_command(self):
+    def test_test_run_prints_a_ready_list_of_the_existing_files_in_its_command(self):
+        self.mk("tests/test_agent_checks.py", "tests/test_agent_level.py", "tests/run2.py")
         r = self.repo.run("agent-test-run.sh", "--key", "k", "--local-only", "--", "echo",
-                          "tests/test_agent_checks.py", "-k", "foo", "tests/test_agent_level.py")
+                          "tests/test_agent_checks.py", "-k", "foo", "tests/test_agent_level.py", "tests/test_gone.py", "tests/run2.py")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("TEST FILES k: tests/test_agent_checks.py tests/test_agent_level.py", r.stdout.splitlines())
+
+    def test_test_run_prints_the_files_of_a_run2_module_command_too(self):
+        self.mk("tests/test_agent_checks.py", "tests/test_agent_level.py", "tests/run2.py")
+        r = self.repo.run("agent-test-run.sh", "--key", "k", "--local-only", "--", "echo",
+                          "python3", "tests/run2.py", "--full-env", "test_agent_checks", "test_agent_level.py", "tests.test_agent_level")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("TEST FILES k: test_agent_checks test_agent_level.py tests.test_agent_level", r.stdout.splitlines())
 
 
 class TestGate(GateBase):
@@ -559,7 +623,7 @@ class TestGate(GateBase):
 
     def test_the_last_line_of_a_block_wins(self):
         self.passes("DIFF SCAN", "RELATED TESTS", "PR REVIEW")
-        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", OKF)
         self.ok("check", "t", "BUILD", "fail", "--by", "check deputy", "--evidence", "lint red")
         r = self.gate()
         self.assertEqual(r.returncode, 1)
@@ -568,7 +632,7 @@ class TestGate(GateBase):
 
     def test_another_tasks_lines_do_not_count(self):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW"):
-            self.ok("check", "other", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+            self.ok("check", "other", b, "pass", "--by", "tm", "--evidence", OKF)
         self.assertEqual(self.gate().returncode, 1)
 
     def test_a_signing_block_plans_owner_sign(self):
@@ -664,7 +728,7 @@ class TestGate(GateBase):
         wt = os.path.join(self.repo.base, "wt_g")
         self.git("worktree", "add", "-q", "-b", "feat-g", wt, "feat")
         self.passes("DIFF SCAN", "BUILD", cwd=wt)
-        self.ok("check", "other", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py", cwd=wt)
+        self.ok("check", "other", "BUILD", "pass", "--by", "tm", "--evidence", OKF, cwd=wt)
         r = self.ok("checks", "gather", "t", "--dir", wt)
         self.assertEqual(r.stdout.strip(), "checks gather: t 2 lines")
         main = self.state()
@@ -778,7 +842,7 @@ class TestGate(GateBase):
                 "--owner-quote", "p can go live after done", "--means", "publish p to production")
         main_launched(self.repo.dir, "p")
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW"):
-            self.ok("check", "p", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+            self.ok("check", "p", b, "pass", "--by", "tm", "--evidence", OKF)
         r = self.af("checks", "gate", "p", "--dir", self.repo.dir)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -787,7 +851,7 @@ class TestGate(GateBase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         main_launched(self.repo.dir, "ghost")                       # section 44 F2
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW"):
-            self.ok("check", "ghost", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+            self.ok("check", "ghost", b, "pass", "--by", "tm", "--evidence", OKF)
         r = self.af("checks", "gate", "ghost", "--dir", self.repo.dir, "--base", "base", "--checks", "PR REVIEW")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -802,7 +866,7 @@ class TestGate(GateBase):
         # section 21: the PR-style review is the main check of every task, planned by the tool
         self.ok("todo", "add", "plain", "small", "x", "5")
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "plain", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+            self.ok("check", "plain", b, "pass", "--by", "tm", "--evidence", OKF)
         r = self.af("checks", "gate", "plain", "--dir", self.repo.dir, "--base", "base")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED plain: PR REVIEW missing")
@@ -832,7 +896,7 @@ class TestGate(GateBase):
     def test_the_builder_may_pass_the_tool_blocks(self):
         self.ok("todo", "builder", "t", "t Deputy")
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "t", b, "pass", "--by", "t Deputy", "--evidence", "ok tests/test_x.py")
+            self.ok("check", "t", b, "pass", "--by", "t Deputy", "--evidence", OKF)
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "check deputy", "--evidence", "read it")
         self.assertEqual(self.gate().returncode, 0)
 
@@ -897,7 +961,7 @@ class TestBounceRecord(GateBase):
 
     def test_a_problem_the_gate_finds_itself_is_one_gate_bounce_per_head(self):
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
-        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", "ok tests/test_x.py")    # the builder's own pass
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", OKF)    # the builder's own pass
         for _ in range(2):
             r = self.gate()
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
@@ -927,6 +991,45 @@ class TestBounceRecord(GateBase):
 
 
 @only_own
+class TestBounceKeptCopy(GateBase):
+    """gate-bounce-kept-copy: a refused run (exit 1) that wrote agent_todo.txt refreshes the kept copy, so the next
+    agent-file.sh call prints no "changed outside the scripts" warning; a real hand edit still warns."""
+
+    def kept(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        return os.path.join(gd, "agent-files-kept", "agent_todo.txt")
+
+    def refused_gate(self):
+        names = ["agent_todo.txt", "agent_ideas.txt", "agent_worktree.txt", "agent_completed.txt", "agent_estimate.txt"]
+        with open(os.path.join(self.repo.dir, ".gitignore"), "a") as fh:      # a moved repo: kept copies are in use
+            fh.write("\n" + "\n".join(names) + "\n")
+        self.git("rm", "-r", "--cached", "-q", "--ignore-unmatch", *names)
+        self.git("add", ".gitignore")
+        self.git("commit", "-q", "-m", "moved", "--allow-empty")
+        self.git("push", "-q", "origin", "HEAD")
+        self.ok("todo", "add", "u", "small", "another task", "5")      # a script write: the kept copy exists now
+        self.assertTrue(os.path.exists(self.kept()))
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", "ok")    # the builder's own pass
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("gate=1", self.todo())
+
+    def test_a_refused_gate_keeps_the_kept_copy_current(self):
+        self.refused_gate()
+        r = self.af("idea", "list")
+        self.assertNotIn("changed outside the scripts", r.stdout + r.stderr)
+        with open(self.kept()) as fh:
+            self.assertEqual(fh.read(), self.todo())
+
+    def test_a_hand_edit_still_warns_once(self):
+        self.refused_gate()
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write("by hand | small | x | opened 2026-11-26 09:00 | by main\n")
+        r = self.af("idea", "list")
+        self.assertEqual((r.stdout + r.stderr).count("changed outside the scripts"), 1, r.stdout + r.stderr)
+
+
 class TestGateBaseUnswitched(TestGate):
     """The default base when the main checkout is not switched to the working branch yet (section 33 F1, S6)."""
 
@@ -1134,7 +1237,7 @@ class Gate(TestGate):
     def all_pass_but(self, *missing, task="t"):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
             if b not in missing:
-                self.ok("check", task, b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+                self.ok("check", task, b, "pass", "--by", "tm", "--evidence", OKF)
         if "PR REVIEW" not in missing:
             self.ok("check", task, "PR REVIEW", "pass", "--by", task + " Review", "--evidence", "read it")
 
@@ -1552,7 +1655,7 @@ class TestF2Launches(TestGate):
         self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_the_fake_clock_only_in_tests(self):
-        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py",
+        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", OKF,
                 env={"AGENT_TESTING": "", "AGENT_FAKE_NOW": "2030-01-01 00:00"})
         last = [l for l in self.state().splitlines() if l.startswith("CHECK t BUILD")][-1]
         self.assertNotIn("2030-01-01", last)
@@ -1786,7 +1889,7 @@ class TestFastLaneGate(TestGate):
         # gate-self-check example 4 (rule 4)
         self.ok("todo", "builder", "t", "main")
         main_launched(self.repo.dir, "t")
-        self.ok("check", "t", "DIFF SCAN", "pass", "--by", "auto-pipeline Manager", "--evidence", "ok tests/test_x.py")
+        self.ok("check", "t", "DIFF SCAN", "pass", "--by", "auto-pipeline Manager", "--evidence", OKF)
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "read it")
         r = self.gate()
         self.assertEqual(r.returncode, 1, r.stdout)
@@ -1795,7 +1898,7 @@ class TestFastLaneGate(TestGate):
     def test_a_task_the_main_manager_built_refuses_its_own_db_check(self):
         self.ok("todo", "builder", "t", "main")
         main_launched(self.repo.dir, "t")
-        self.ok("check", "t", "DB CHECK", "pass", "--by", "auto-pipeline Manager", "--evidence", "ok tests/test_x.py")
+        self.ok("check", "t", "DB CHECK", "pass", "--by", "auto-pipeline Manager", "--evidence", OKF)
         r = self.gate("--checks", "DB CHECK")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("DB CHECK: pass by the builder (auto-pipeline Manager), not accepted", r.stdout.splitlines())
@@ -1803,7 +1906,7 @@ class TestFastLaneGate(TestGate):
     def test_a_repo_manager_builder_counts_as_the_main_manager(self):
         self.ok("todo", "builder", "t", "auto-pipeline Manager")
         main_launched(self.repo.dir, "t")
-        self.ok("check", "t", "DIFF SCAN", "pass", "--by", "auto-pipeline Manager", "--evidence", "ok tests/test_x.py")
+        self.ok("check", "t", "DIFF SCAN", "pass", "--by", "auto-pipeline Manager", "--evidence", OKF)
         r = self.gate()
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("DIFF SCAN: pass by the builder (auto-pipeline Manager), not accepted", r.stdout.splitlines())
@@ -1920,7 +2023,7 @@ class TestF5Tie(TestGate):
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
         env = {"AGENT_FAKE_NOW": minute()}
         self.ok("check", "t", "PR REVIEW", "fail", "--by", "t Reviewer", "--evidence", "broken", env=env)
-        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "ok tests/test_x.py", env=env)
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", OKF, env=env)
         self.assertEqual(self.gate().returncode, 1)
 
 
@@ -1945,8 +2048,8 @@ class TestF11Removals(TestGate):
         self.ok("todo", "add", "t2", "small", "x", "10")
         main_launched(self.repo.dir, "t2")
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "t2", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
-        self.ok("check", "t2", "PR REVIEW", "pass", "--by", "t2 Reviewer", "--evidence", "ok tests/test_x.py")
+            self.ok("check", "t2", b, "pass", "--by", "tm", "--evidence", OKF)
+        self.ok("check", "t2", "PR REVIEW", "pass", "--by", "t2 Reviewer", "--evidence", OKF)
         r = self.af("checks", "gate", "t2", "--dir", self.repo.dir, "--base", "base")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("EXAMPLES TEST: missing", r.stdout.splitlines())
@@ -1969,7 +2072,7 @@ class TestA1AnotherCheckout(TestGate):
 
     def lines_from_the_main_checkout(self, *extra):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py", *extra)
+            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", OKF, *extra)
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Review", "--evidence", "read it", *extra)
 
     def test_without_commit_it_is_refused_and_names_both(self):
@@ -2177,7 +2280,7 @@ class TestApprovalRecords(ApprovalCase):
                 r = self.af("todo", "add", "w", "small", "x", "10", *extra)
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertNotIn("w | ", self.todo())
-        r = self.af("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py", "--means", "x")
+        r = self.af("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", OKF, "--means", "x")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
     def test_a3_bad_values_are_refused(self):
@@ -2223,7 +2326,7 @@ class TestApprovalPrinted(ApprovalCase):
 
     def all_pass(self, task="t"):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", task, b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+            self.ok("check", task, b, "pass", "--by", "tm", "--evidence", OKF)
         self.ok("check", task, "PR REVIEW", "pass", "--by", task + " Review", "--evidence", "read it")
 
     def test_a8_the_gate_prints_the_removal_and_the_sign(self):
@@ -2303,7 +2406,7 @@ class TestTodoTarget(ApprovalCase):
 
     def test_r2_the_line_keeps_its_instance(self):
         self.ok("todo", "stage", "t", "workers")
-        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", OKF)
         before = self.fields("t")
         r = self.target("--owner-quote", "the footer one can go live", "--means", "publish t (the footer fix) to production")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -2323,7 +2426,7 @@ class TestTodoTarget(ApprovalCase):
 
     def test_r2_the_check_lines_still_count(self):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", OKF)
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Review", "--evidence", "read it")
         self.ok("todo", "target", "t", "production", "--owner-quote", "2. need to publish direct after done",
                 "--means", "publish task 2 (t) to production")
@@ -3435,6 +3538,101 @@ class TestChecksPull(Case):
         self.remote_state(self.LONG + "\n")
         self.env.update({"FAKE_ORCA_BADTERM": "1", "AGENT_PULL_WAIT_S": "1"})
         self.one_line_refusal(self.pull(), "no answer")
+
+
+class TestExamplesRedProof(Case):
+    """examples-red-proof: an EXAMPLES TEST pass is filed only with proof of a red run (or an explicit no-red)."""
+
+    def head(self):
+        return subprocess.run(["git", "-C", self.repo.dir, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+    def tmpfile(self):
+        path = os.path.join(self.repo.base, "red-result.txt")
+        with open(path, "w") as fh:
+            fh.write("3 failed\n")
+        return path
+
+    def file(self, evidence, verdict="pass", block="EXAMPLES TEST"):
+        return self.af("check", "t", block, verdict, "--by", "t Deputy", "--evidence", evidence)
+
+    def refuses(self, evidence):
+        r = self.file(evidence)
+        self.assertEqual(r.returncode, 1, evidence + "\n" + r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn("EXAMPLES TEST", r.stderr)
+        self.assertIn("red", r.stderr)
+        self.assertNotIn("CHECK t EXAMPLES TEST", self.state())
+
+    def accepts(self, evidence):
+        self.ok("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", evidence)
+        self.assertIn("| " + evidence + " |", self.state())
+
+    def test_pass_without_red_proof_is_refused_and_says_what_is_missing(self):
+        r = self.file("all green")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        for word in ("red <sha>", "red-run <path>", "no-red: <why>"):
+            self.assertIn(word, r.stderr)
+        self.assertNotIn("CHECK t EXAMPLES TEST", self.state())
+
+    def test_words_that_only_look_like_proof_are_refused(self):
+        for ev in ("red", "red at the start", "was red before", "tests were red: 3 failed", "red xyz",
+                   "red: 3/3 failed", "tests red n/a", "red and/or green", "went red w/o reason", "red 1.0/2.0",
+                   "red e.g./i.e.", "red 0000000", "red 20261222", "red defaced", "red-run /no/such/file",
+                   "red abc/def", "red-run tests/no-such-file.log"):
+            with self.subTest(ev=ev):
+                self.refuses(ev)
+
+    def test_a_sha_that_is_no_commit_of_this_repo_is_refused(self):
+        self.refuses("red at 1a2b3c4: 3 failed")
+        self.refuses("red 1a2b3c4d5e")
+
+    def test_no_red_needs_five_non_space_characters_of_reason(self):
+        for ev in ("no-red:", "no-red:  ", "no-red: x", "no-red:x    ", "no-red: a b c  "):
+            with self.subTest(ev=ev):
+                self.refuses(ev)
+
+    def test_red_at_a_real_sha_is_filed_and_kept_in_the_line(self):
+        sha = self.head()
+        for ev in ("red at %s: 3 failed" % sha[:9], "red %s" % sha, "red-run %s: 2 failed" % sha[:7],
+                   "RED AT %s: 1 failed" % sha[:8].upper()):
+            with self.subTest(ev=ev):
+                self.accepts(ev)
+
+    def test_evidence_in_quotes_or_brackets_is_accepted(self):
+        sha = self.head()
+        for ev in ('"red %s"' % sha, "[red %s]" % sha, "(red at %s: 3 failed)" % sha[:9]):
+            with self.subTest(ev=ev):
+                self.accepts(ev)
+
+    def test_red_run_existing_file_is_filed(self):
+        path = self.tmpfile()
+        for ev in ("red-run " + path, "red %s: 4 failed" % path, "red-run " + path + ", 3 failed"):
+            with self.subTest(ev=ev):
+                self.accepts(ev)
+
+    def test_a_relative_path_is_taken_from_the_repo(self):
+        with open(os.path.join(self.repo.dir, "red.log"), "w") as fh:
+            fh.write("x\n")
+        self.accepts("red-run red.log")
+        self.accepts("red-run ./red.log")
+
+    def test_a_home_path_is_accepted_when_the_file_exists(self):
+        home = os.path.join(self.repo.base, "home")
+        os.makedirs(home, exist_ok=True)
+        with open(os.path.join(home, "a.txt"), "w") as fh:
+            fh.write("x\n")
+        r = self.af("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", "red ~/a.txt",
+                    env={"HOME": home})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_no_red_with_a_reason_is_filed_and_stays_visible(self):
+        self.accepts("no-red: guard was green already")
+        self.accepts("no-red: regression guard, already green before the change")
+
+    def test_a_fail_line_and_other_blocks_need_no_red_proof(self):
+        self.ok("check", "t", "EXAMPLES TEST", "fail", "--by", "t Deputy", "--evidence", "3 tests still fail")
+        self.ok("check", "t", "BUILD", "pass", "--by", "t Deputy", "--evidence", "ok")
+        self.ok("check", "t", "RELATED TESTS", "pass", "--by", "t Deputy", "--evidence", "all green " + TESTF)
 
 
 if __name__ == "__main__":

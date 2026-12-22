@@ -59,7 +59,8 @@ BLOCKS = [
        "the reviewer checks, as its own result line, that the front end uses the shared response types "
        "(or the same field names and types as the API)"),
     _b("EXAMPLES TEST", "brief", "behaviour or logic changes",
-       "failing tests first, written from the examples in the requirement doc; they cover the fitting "
+       "failing tests first, written from the examples in the requirement doc, red run kept (the pass line "
+       "names it: red <sha>, red-run <path>, or no-red: <why>); they cover the fitting "
        "lines of the repo's edge list. Money and permission rules: the owner approves the examples "
        "before code"),
     _b("FLOW CHECK", "brief", "what a user does changes",

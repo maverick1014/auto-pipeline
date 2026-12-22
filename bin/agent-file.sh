@@ -375,7 +375,7 @@ kept_start() {   # restore a missing working copy from its kept copy; say (never
   snap_of KEPT_SNAP $AF_FIVE
   return 0
 }
-kept_end() {     # a run that ended 0 copies each of the five files it changed to its kept copy
+kept_end() {     # a run, whatever its exit code (a refusal can write too), copies each of the five files it changed to its kept copy
   local f l now=""
   [ -n "$KEPT_DIR" ] || return 0
   [ -d "$KEPT_DIR" ] || mkdir -p "$KEPT_DIR" 2>/dev/null || return 0
@@ -428,8 +428,8 @@ SHARE_COMMITS=1
 share_exit() {
   local rc=$?
   trap - EXIT
+  kept_end   # also after a refusal (exit 1): a refused gate or failed check has written bounce fields into agent_todo.txt
   if [ "$rc" -eq 0 ]; then
-    kept_end
     if [ "$SHARE_COMMITS" = 1 ]; then
       share_snap
       if [ -n "$SHARE_SNAP$SHARE_NOW" ] && [ "$SHARE_NOW" != "$SHARE_SNAP" ]; then

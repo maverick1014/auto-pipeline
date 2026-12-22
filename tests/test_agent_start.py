@@ -543,6 +543,15 @@ class TestCompactPath(SharedRepoMixin, StartCase):
         out = self.assertOk(self.compact())
         self.assertIn("COMPACTED 1 time(s) this session", out)
 
+    def test_a_main_manager_is_told_to_restart_the_watch_in_the_background(self):
+        out = self.assertOk(self.compact())
+        self.assertIn("restart the watch now with Bash run_in_background: %s/bin/agent-watch.sh --all"
+                      % self.repo.plugin, out)
+
+    def test_a_task_manager_is_not_told_to_restart_a_watch(self):
+        out = self.assertOk(self.compact(env={"AGENT_ROLE": "task-manager"}))
+        self.assertNotIn("restart the watch now", out)
+
     def test_it_keeps_the_roots_line(self):
         out = self.assertOk(self.compact())
         self.assertIn("PROJECT: %s | PLUGIN: %s"

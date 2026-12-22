@@ -608,6 +608,16 @@ class TestWaiterWaitsForTheHuman(ClearCase):
         self.assertOk(self.waiter(env=self.env()))
         self.assertEqual(self.sends(), [SAVE, "/clear", CONT])
 
+    def test_a_main_manager_gets_the_watch_restart_step_in_the_continue_prompt(self):
+        # watch-rearm: a watch from before the clear cannot wake the new context; restart it as a harness background task
+        self.t.write([oo.owner("ok go", ago(40))])
+        self.assertOk(self.repo.run("agent-autoclear.sh", HANDLE, "s1", env=self.env(), timeout=60))
+        sends = self.sends()
+        self.assertEqual(sends[:2], [SAVE, "/clear"])
+        self.assertTrue(sends[2].startswith(CONT), sends[2])
+        self.assertIn("restart the watch now with Bash run_in_background:", sends[2])
+        self.assertIn(os.path.join(self.repo.plugin, "bin", "agent-watch.sh") + " --all", sends[2])
+
     def test_agents_and_notifications_do_not_hold_it(self):
         # a task manager nobody types into is cleared as today
         self.t.write([oo.notification("worker done", ago(3)), tell_pointer(ago(2)), oo.peer("PASS", ago(1))])
@@ -634,7 +644,9 @@ class TestWaiterWaitsForTheHuman(ClearCase):
         # the talk ends: 40 minutes later the newest human prompt is old (the fake clock stands still)
         self.t.write([oo.owner("no wait, I am not done", ago(40))])
         self.assertTrue(self.wait_for(lambda: proc.poll() is not None, 30), self.sends())
-        self.assertEqual(self.sends(), [SAVE, SAVE, "/clear", CONT], "back to the save prompt first")
+        sends = self.sends()
+        self.assertEqual(sends[:3], [SAVE, SAVE, "/clear"], "back to the save prompt first")
+        self.assertTrue(sends[3].startswith(CONT) and "run_in_background" in sends[3], sends)
         self.assertEqual(self.state_lines()[-1], "AUTO CLEAR done | %s" % NOW)
 
 
@@ -758,7 +770,9 @@ class TestC13GateAgainAfterAWait(TestWaiterWaitsForTheHuman):
         self.t.write([oo.owner("ok go", ago(40))])
         r = self.repo.run("agent-autoclear.sh", HANDLE, "s1", env=self.env(), timeout=60)
         self.assertOk(r)
-        self.assertEqual(self.sends(), [SAVE, "/clear", CONT])
+        sends = self.sends()   # a main manager's continue prompt also carries the watch restart step
+        self.assertEqual(sends[:2], [SAVE, "/clear"])
+        self.assertTrue(sends[2].startswith(CONT) and "run_in_background" in sends[2], sends)
 
 
 class TestC13PinnedOrder(ClearCase):
