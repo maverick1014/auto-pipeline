@@ -886,7 +886,7 @@ def testrun(argv):
     LOCK_ASKED[:] = [lock] if lock else []
     try:        # related-tests-names: a ready list of the test files this command runs, for the RELATED TESTS check line
         from agent_checks import test_file_names
-        names = test_file_names(" ".join(cmd))
+        names = test_file_names(" ".join(cmd), [git(os.getcwd(), "rev-parse", "--show-toplevel") or os.getcwd(), os.getcwd()])
         if names:
             print("TEST FILES %s: %s" % (key, " ".join(names)))
             sys.stdout.flush()
