@@ -4510,3 +4510,28 @@ class ResumeReportBlock(unittest.TestCase):
                 text = read("skills", name, "SKILL.md")
                 self.assertIn(self.NEEDLE, text)
                 self.assertIn("never relies on a second handback", text)
+
+
+class SpecEdgeReviewText(unittest.TestCase):
+    """spec-edge-review (owner 2026-12-22): permission, approval or gate logic gets its rule and edge
+    examples in the requirement doc, reviewed BEFORE any code; those examples become the failing tests."""
+
+    def test_checks_names_the_spec_review_and_how_it_is_recognised(self):
+        text = read("rules", "checks.md")
+        self.assertIn("spec review", text)
+        self.assertIn("odd spellings", text)
+        self.assertIn("bin/agent_owner_order.py", text)
+        self.assertIn("who may approve", text)
+
+    def test_routing_dispatch_order(self):
+        text = read("rules", "routing.md")
+        self.assertIn("spec + edge list", text)
+        self.assertIn("reviewer spec review", text)
+
+    def test_dispatch_skill_step(self):
+        text = read("skills", "dispatch", "SKILL.md")
+        self.assertIn("spec review", text)
+        self.assertIn("edge examples", text)
+
+    def test_deputy_agent_waits_for_the_reviewed_spec(self):
+        self.assertIn("spec review", read("agents", "fast-lane-deputy.md"))
