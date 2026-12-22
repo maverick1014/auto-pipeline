@@ -367,7 +367,7 @@ kept_start() {   # restore a missing working copy from its kept copy; say (never
       case "${1:-}:${2:-}" in files:restore) continue;; esac
       if kept_readonly "$@"; then
         echo "WARNING: $ROOT/$f differs from its kept copy $k (changed outside the scripts); left as it is" >&2
-        KEPT_DIFF="$KEPT_DIFF$f "   # if this run writes it after all (a refused gate, check fail), kept_end saves the old kept copy first
+        KEPT_DIFF="$KEPT_DIFF$f=$(cksum < "$k" 2>/dev/null | tr -d ' ') "   # (file=cksum of the kept copy) if this run writes it after all (a refused gate, check fail), kept_end saves the old kept copy first
       else
         kept_save "$f" "$@"
       fi
@@ -377,7 +377,7 @@ kept_start() {   # restore a missing working copy from its kept copy; say (never
   return 0
 }
 kept_end() {     # a run, whatever its exit code (a refusal can write too), copies each of the five files it changed to its kept copy
-  local f l now=""
+  local f l c now=""
   [ -n "$KEPT_DIR" ] || return 0
   [ -d "$KEPT_DIR" ] || mkdir -p "$KEPT_DIR" 2>/dev/null || return 0
   snap_of now $AF_FIVE
@@ -385,7 +385,9 @@ kept_end() {     # a run, whatever its exit code (a refusal can write too), copi
     [ -n "$l" ] || continue
     case $'\n'"$KEPT_SNAP"$'\n' in *$'\n'"$l"$'\n'*) continue;; esac
     f=${l##*/}
-    case "$KEPT_DIFF" in *" $f "*) [ -f "$KEPT_DIR/$f" ] && kept_save "$f";; esac   # a hand edit, then a run that wrote: keep the old kept copy first
+    # a hand edit, then a run that wrote: keep the old kept copy first, unless a parallel run already moved it since start
+    case "$KEPT_DIFF" in *" $f="*) c=${KEPT_DIFF#*" $f="}; c=${c%% *}
+      [ -f "$KEPT_DIR/$f" ] && [ "$(cksum < "$KEPT_DIR/$f" 2>/dev/null | tr -d ' ')" = "$c" ] && kept_save "$f";; esac
     cp -p "$ROOT/$f" "$KEPT_DIR/$f.tmp.$$" 2>/dev/null && mv "$KEPT_DIR/$f.tmp.$$" "$KEPT_DIR/$f"
   done <<< "$now"
   return 0
