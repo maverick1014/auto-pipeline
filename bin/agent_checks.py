@@ -1009,6 +1009,31 @@ def cmd_todo_bounce(ctx, a):
     print("todo bounce: %s (by %s)" % (task, source))
 
 
+TEST_FILE = re.compile(r"^(?:[\w.@+-]+/)*[\w.@+-]*(?:test|spec)[\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,4}$|^(?:[\w.@+-]+/)*__tests__/[\w.@+-]+\.[A-Za-z][A-Za-z0-9]{0,4}$", re.I)
+
+
+def test_file_names(text):
+    """The test file names in a text (a word with an extension whose file name holds test or spec), in order, once each."""
+    found = []
+    for w in re.split(r"[\s,;]+", text):
+        w = w.strip("()[]{}\"'`:")
+        if TEST_FILE.match(w) and w not in found:
+            found.append(w)
+    return found
+
+
+def tests_file_names(path):
+    """The names listed in a --tests-file, or a refusal text."""
+    try:
+        with open(path, errors="replace") as fh:
+            names = test_file_names(fh.read())
+    except OSError:
+        return None, "check: --tests-file %s cannot be read" % path
+    if not names:
+        return None, "check: --tests-file %s names no test file" % path
+    return names, ""
+
+
 def cmd_check(ctx, a):
     if len(a) < 3:
         raise Refuse("check: usage: check \"<task>\" \"<BLOCK>\" pass|fail --by <who> --evidence \"<text>\"")
@@ -1021,11 +1046,25 @@ def cmd_check(ctx, a):
         raise Refuse("check: the result is pass or fail (got: %s)" % verdict)
     opts, i = {}, 0
     while i < len(rest):
-        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--relayed-by-leader") and i + 1 < len(rest):
+        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--relayed-by-leader", "--tests-file") and i + 1 < len(rest):
             opts[rest[i]] = rest[i + 1]
             i += 2
         else:
             raise Refuse("check: unknown or incomplete option: %s" % rest[i])
+    related = block == "RELATED TESTS" and verdict == "pass"
+    if "--tests-file" in opts and not related:
+        raise Refuse("check: --tests-file belongs to a RELATED TESTS pass only")
+    if related:       # related-tests-names: the line names the test files that ran, in the evidence or in a list file
+        listed = opts.get("--tests-file")
+        if listed:
+            _, why = tests_file_names(listed)
+            if why:
+                raise Refuse(why)
+            opts["--evidence"] = (opts.get("--evidence", "").strip() + " | " if opts.get("--evidence", "").strip() else "") \
+                + "tests list: " + listed
+        elif not test_file_names(opts.get("--evidence", "")):
+            raise Refuse("check: a RELATED TESTS pass names the test files that ran: put their names in --evidence "
+                         "(agent-test-run.sh prints a TEST FILES line to paste) or give --tests-file <list file>; a count alone is refused")
     sign_pass = block == SIGN and verdict == "pass"
     if sign_pass:
         if not opts.get("--owner-quote", "").strip():

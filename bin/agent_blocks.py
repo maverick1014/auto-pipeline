@@ -31,7 +31,8 @@ BLOCKS = [
     _b("RELATED TESTS", "tool", "code, text or rule files changed",
        "only the LIGHT tests (measured) that import or name the changed files. Style-only change of a "
        "shared component: the component's own tests. Rule text: the tests that name the changed section. "
-       "A heavy one goes to the release run or the nightly"),
+       "A heavy one goes to the release run or the nightly. The pass line names the test files run "
+       "(--evidence or --tests-file), a count alone is refused"),
     _b("MODULE TESTS", "tool",
        "code used by other modules changed, or dependencies, lockfile, CI or test config changed",
        "the tests of every module that uses the changed code, light module groups only; a dependency, "

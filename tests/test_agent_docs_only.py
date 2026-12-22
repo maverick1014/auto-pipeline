@@ -176,7 +176,7 @@ class TestPromoteDocsOnly(tp.PromoteCase):
         self.git("fetch", "-q", "origin")
         sha = self.git("rev-parse", "origin/" + branch)
         for block in ("PR REVIEW", "DIFF SCAN"):         # the blocks a document change still needs
-            r = self.af("check", task, block, "pass", "--by", task + " Reviewer", "--evidence", "ok", "--commit", sha)
+            r = self.af("check", task, block, "pass", "--by", task + " Reviewer", "--evidence", "ok tests/test_x.py", "--commit", sha)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_task_of_a_docs_only_branch_merges_with_no_full_run_and_no_test_block(self):

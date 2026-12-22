@@ -225,7 +225,7 @@ class PromoteCase(ScriptCase):
         for block in ("PR REVIEW", "DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS",
                       "CORE REVIEW", "EXAMPLES TEST"):
             r = self.af("check", task, block, "pass", "--by", task + " Reviewer",
-                              "--evidence", "ok", "--commit", sha)
+                              "--evidence", "ok tests/test_x.py", "--commit", sha)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def promote(self, *extra):
@@ -947,7 +947,7 @@ class TestW1PromoteSeesTheTasksLines(PromoteCase):
         head = subprocess.run(["git", "-C", wt, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         for block in ("PR REVIEW", "DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS", "CORE REVIEW",
                       "EXAMPLES TEST"):
-            r = self.af("check", "p1", block, "pass", "--by", "p1 Review", "--evidence", "ok",
+            r = self.af("check", "p1", block, "pass", "--by", "p1 Review", "--evidence", "ok tests/test_x.py",
                               "--commit", head, cwd=wt)                     # written in the task's worktree
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         r = self.pr("--task", "p1", "--branch", "p1")
@@ -976,11 +976,11 @@ class TestA10FastLaneProduction(PromoteCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         head = subprocess.run(["git", "-C", wt, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         for block in ("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS", "EXAMPLES TEST"):
-            self.af("check", "u1", block, "pass", "--by", "u1 Deputy", "--evidence", "ok",
+            self.af("check", "u1", block, "pass", "--by", "u1 Deputy", "--evidence", "ok tests/test_x.py",
                           "--commit", head, cwd=wt)                     # the deputy's lines, in its worktree
         tcr.main_launched(self.repo.dir, "u1")
         for block in ("PR REVIEW", "CORE REVIEW"):
-            self.af("check", "u1", block, "pass", "--by", "u1 Review", "--evidence", "ok",
+            self.af("check", "u1", block, "pass", "--by", "u1 Review", "--evidence", "ok tests/test_x.py",
                           "--commit", head)                              # the reviewer, from the main checkout
         r = self.af("checks", "gate", "u1", "--dir", wt, "--branch", "u1",
                           "--base", "origin/main")                       # /merge step 4

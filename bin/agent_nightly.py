@@ -884,6 +884,14 @@ def testrun(argv):
         return 2
     raw = list(cmd)
     LOCK_ASKED[:] = [lock] if lock else []
+    try:        # related-tests-names: a ready list of the test files this command runs, for the RELATED TESTS check line
+        from agent_checks import test_file_names
+        names = test_file_names(" ".join(cmd))
+        if names:
+            print("TEST FILES %s: %s" % (key, " ".join(names)))
+            sys.stdout.flush()
+    except Exception:
+        pass
     top = git(os.getcwd(), "rev-parse", "--show-toplevel") or os.getcwd()
     conf = os.path.join(top, "agent_repo.conf")
     gitdir = common_dir(os.getcwd())

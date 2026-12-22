@@ -524,7 +524,7 @@ class TestRelatedTestsNames(GateBase):
     def test_a_fail_line_and_other_blocks_need_no_names(self):
         r = self.af("check", "t", "RELATED TESTS", "fail", "--by", "tm", "--evidence", "3 failed")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        r = self.af("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok")
+        r = self.af("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_test_run_prints_a_ready_list_of_the_files_in_its_command(self):
@@ -559,7 +559,7 @@ class TestGate(GateBase):
 
     def test_the_last_line_of_a_block_wins(self):
         self.passes("DIFF SCAN", "RELATED TESTS", "PR REVIEW")
-        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok")
+        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         self.ok("check", "t", "BUILD", "fail", "--by", "check deputy", "--evidence", "lint red")
         r = self.gate()
         self.assertEqual(r.returncode, 1)
@@ -568,7 +568,7 @@ class TestGate(GateBase):
 
     def test_another_tasks_lines_do_not_count(self):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW"):
-            self.ok("check", "other", b, "pass", "--by", "tm", "--evidence", "ok")
+            self.ok("check", "other", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         self.assertEqual(self.gate().returncode, 1)
 
     def test_a_signing_block_plans_owner_sign(self):
@@ -664,7 +664,7 @@ class TestGate(GateBase):
         wt = os.path.join(self.repo.base, "wt_g")
         self.git("worktree", "add", "-q", "-b", "feat-g", wt, "feat")
         self.passes("DIFF SCAN", "BUILD", cwd=wt)
-        self.ok("check", "other", "BUILD", "pass", "--by", "tm", "--evidence", "ok", cwd=wt)
+        self.ok("check", "other", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py", cwd=wt)
         r = self.ok("checks", "gather", "t", "--dir", wt)
         self.assertEqual(r.stdout.strip(), "checks gather: t 2 lines")
         main = self.state()
@@ -778,7 +778,7 @@ class TestGate(GateBase):
                 "--owner-quote", "p can go live after done", "--means", "publish p to production")
         main_launched(self.repo.dir, "p")
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW"):
-            self.ok("check", "p", b, "pass", "--by", "tm", "--evidence", "ok")
+            self.ok("check", "p", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         r = self.af("checks", "gate", "p", "--dir", self.repo.dir)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -787,7 +787,7 @@ class TestGate(GateBase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         main_launched(self.repo.dir, "ghost")                       # section 44 F2
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW"):
-            self.ok("check", "ghost", b, "pass", "--by", "tm", "--evidence", "ok")
+            self.ok("check", "ghost", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         r = self.af("checks", "gate", "ghost", "--dir", self.repo.dir, "--base", "base", "--checks", "PR REVIEW")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -802,7 +802,7 @@ class TestGate(GateBase):
         # section 21: the PR-style review is the main check of every task, planned by the tool
         self.ok("todo", "add", "plain", "small", "x", "5")
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "plain", b, "pass", "--by", "tm", "--evidence", "ok")
+            self.ok("check", "plain", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         r = self.af("checks", "gate", "plain", "--dir", self.repo.dir, "--base", "base")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED plain: PR REVIEW missing")
@@ -832,7 +832,7 @@ class TestGate(GateBase):
     def test_the_builder_may_pass_the_tool_blocks(self):
         self.ok("todo", "builder", "t", "t Deputy")
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "t", b, "pass", "--by", "t Deputy", "--evidence", "ok")
+            self.ok("check", "t", b, "pass", "--by", "t Deputy", "--evidence", "ok tests/test_x.py")
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "check deputy", "--evidence", "read it")
         self.assertEqual(self.gate().returncode, 0)
 
@@ -897,7 +897,7 @@ class TestBounceRecord(GateBase):
 
     def test_a_problem_the_gate_finds_itself_is_one_gate_bounce_per_head(self):
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
-        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", "ok")    # the builder's own pass
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", "ok tests/test_x.py")    # the builder's own pass
         for _ in range(2):
             r = self.gate()
             self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
@@ -1134,7 +1134,7 @@ class Gate(TestGate):
     def all_pass_but(self, *missing, task="t"):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
             if b not in missing:
-                self.ok("check", task, b, "pass", "--by", "tm", "--evidence", "ok")
+                self.ok("check", task, b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         if "PR REVIEW" not in missing:
             self.ok("check", task, "PR REVIEW", "pass", "--by", task + " Review", "--evidence", "read it")
 
@@ -1552,7 +1552,7 @@ class TestF2Launches(TestGate):
         self.assertEqual(r.returncode, 0, r.stdout)
 
     def test_the_fake_clock_only_in_tests(self):
-        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok",
+        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py",
                 env={"AGENT_TESTING": "", "AGENT_FAKE_NOW": "2030-01-01 00:00"})
         last = [l for l in self.state().splitlines() if l.startswith("CHECK t BUILD")][-1]
         self.assertNotIn("2030-01-01", last)
@@ -1786,7 +1786,7 @@ class TestFastLaneGate(TestGate):
         # gate-self-check example 4 (rule 4)
         self.ok("todo", "builder", "t", "main")
         main_launched(self.repo.dir, "t")
-        self.ok("check", "t", "DIFF SCAN", "pass", "--by", "auto-pipeline Manager", "--evidence", "ok")
+        self.ok("check", "t", "DIFF SCAN", "pass", "--by", "auto-pipeline Manager", "--evidence", "ok tests/test_x.py")
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "read it")
         r = self.gate()
         self.assertEqual(r.returncode, 1, r.stdout)
@@ -1795,7 +1795,7 @@ class TestFastLaneGate(TestGate):
     def test_a_task_the_main_manager_built_refuses_its_own_db_check(self):
         self.ok("todo", "builder", "t", "main")
         main_launched(self.repo.dir, "t")
-        self.ok("check", "t", "DB CHECK", "pass", "--by", "auto-pipeline Manager", "--evidence", "ok")
+        self.ok("check", "t", "DB CHECK", "pass", "--by", "auto-pipeline Manager", "--evidence", "ok tests/test_x.py")
         r = self.gate("--checks", "DB CHECK")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("DB CHECK: pass by the builder (auto-pipeline Manager), not accepted", r.stdout.splitlines())
@@ -1803,7 +1803,7 @@ class TestFastLaneGate(TestGate):
     def test_a_repo_manager_builder_counts_as_the_main_manager(self):
         self.ok("todo", "builder", "t", "auto-pipeline Manager")
         main_launched(self.repo.dir, "t")
-        self.ok("check", "t", "DIFF SCAN", "pass", "--by", "auto-pipeline Manager", "--evidence", "ok")
+        self.ok("check", "t", "DIFF SCAN", "pass", "--by", "auto-pipeline Manager", "--evidence", "ok tests/test_x.py")
         r = self.gate()
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("DIFF SCAN: pass by the builder (auto-pipeline Manager), not accepted", r.stdout.splitlines())
@@ -1920,7 +1920,7 @@ class TestF5Tie(TestGate):
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
         env = {"AGENT_FAKE_NOW": minute()}
         self.ok("check", "t", "PR REVIEW", "fail", "--by", "t Reviewer", "--evidence", "broken", env=env)
-        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "ok", env=env)
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Reviewer", "--evidence", "ok tests/test_x.py", env=env)
         self.assertEqual(self.gate().returncode, 1)
 
 
@@ -1945,8 +1945,8 @@ class TestF11Removals(TestGate):
         self.ok("todo", "add", "t2", "small", "x", "10")
         main_launched(self.repo.dir, "t2")
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "t2", b, "pass", "--by", "tm", "--evidence", "ok")
-        self.ok("check", "t2", "PR REVIEW", "pass", "--by", "t2 Reviewer", "--evidence", "ok")
+            self.ok("check", "t2", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
+        self.ok("check", "t2", "PR REVIEW", "pass", "--by", "t2 Reviewer", "--evidence", "ok tests/test_x.py")
         r = self.af("checks", "gate", "t2", "--dir", self.repo.dir, "--base", "base")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("EXAMPLES TEST: missing", r.stdout.splitlines())
@@ -1969,7 +1969,7 @@ class TestA1AnotherCheckout(TestGate):
 
     def lines_from_the_main_checkout(self, *extra):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", "ok", *extra)
+            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py", *extra)
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Review", "--evidence", "read it", *extra)
 
     def test_without_commit_it_is_refused_and_names_both(self):
@@ -2177,7 +2177,7 @@ class TestApprovalRecords(ApprovalCase):
                 r = self.af("todo", "add", "w", "small", "x", "10", *extra)
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertNotIn("w | ", self.todo())
-        r = self.af("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok", "--means", "x")
+        r = self.af("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py", "--means", "x")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
     def test_a3_bad_values_are_refused(self):
@@ -2223,7 +2223,7 @@ class TestApprovalPrinted(ApprovalCase):
 
     def all_pass(self, task="t"):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", task, b, "pass", "--by", "tm", "--evidence", "ok")
+            self.ok("check", task, b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         self.ok("check", task, "PR REVIEW", "pass", "--by", task + " Review", "--evidence", "read it")
 
     def test_a8_the_gate_prints_the_removal_and_the_sign(self):
@@ -2303,7 +2303,7 @@ class TestTodoTarget(ApprovalCase):
 
     def test_r2_the_line_keeps_its_instance(self):
         self.ok("todo", "stage", "t", "workers")
-        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok")
+        self.ok("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         before = self.fields("t")
         r = self.target("--owner-quote", "the footer one can go live", "--means", "publish t (the footer fix) to production")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -2323,7 +2323,7 @@ class TestTodoTarget(ApprovalCase):
 
     def test_r2_the_check_lines_still_count(self):
         for b in ("DIFF SCAN", "BUILD", "RELATED TESTS"):
-            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", "ok")
+            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", "ok tests/test_x.py")
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Review", "--evidence", "read it")
         self.ok("todo", "target", "t", "production", "--owner-quote", "2. need to publish direct after done",
                 "--means", "publish task 2 (t) to production")
