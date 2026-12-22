@@ -1248,7 +1248,7 @@ class TestSchema(unittest.TestCase):
 
     def test_pickers(self):
         by = {s["key"]: s for s in agent_conf.SETTINGS}
-        self.assertEqual(by["runtime"]["options"], ["auto", "orca", "plain", "cloud"])
+        self.assertEqual(by["runtime"]["options"], ["auto", "orca", "terminal", "plain", "cloud"])
         self.assertIn("auto", by["permission_mode"]["options"])
         self.assertIn("bypassPermissions", by["permission_mode"]["options"])
         for key in ("main_manager", "task_manager"):

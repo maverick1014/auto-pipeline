@@ -40,7 +40,7 @@ REPO_KEYS = ("level3_paths", "level4_paths")
 CORE_LINE = "core paths of this repo: agent_repo.conf"
 PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"]
 WORKING_BRANCH_DEFAULT = "ap-main-<name>"
-RUNTIME_VALUES = ["auto", "orca", "plain", "cloud"]
+RUNTIME_VALUES = ["auto", "orca", "terminal", "plain", "cloud"]
 EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"]
 MANAGER_PICKS = ["opus-5.6:high", "opus-5.6:xhigh"]
 HELPER_PICKS = ["sonnet-5.6:medium", "sonnet-5.6:low", "sonnet-5.6:high", "opus-5.6:medium"]
@@ -64,7 +64,7 @@ SETTINGS = [
     _s("language", "Basic: Language", "string", "en",
        "Language to talk to you in, e.g. en, zh, ms. Code, file names and rule text stay English."),
     _s("runtime", "Basic: Runtime", "string", "auto",
-       "How this machine runs agents. auto works it out, orca uses Orca terminals, plain and cloud use subagents only.",
+       "How this machine runs agents. auto works it out, orca uses Orca terminals, terminal uses macOS Terminal.app windows, plain and cloud use subagents only.",
        options=RUNTIME_VALUES),
     _s("auto_update", "Basic: Auto update", "boolean", True,
        "Install a newer auto-pipeline by itself at the next start. Off: you run claude plugin update yourself."),

@@ -150,7 +150,7 @@ fi
 # The kind: pinned by the caller (AGENT_RUNTIME, as agent-resume.sh does) is free; otherwise
 # agent_cleanup.py works it out itself (--kind auto), so no python3 start is spent here on the setting.
 case "${AGENT_RUNTIME:-}" in
-  orca|plain|cloud) KIND=$AGENT_RUNTIME;;
+  orca|terminal|plain|cloud) KIND=$AGENT_RUNTIME;;
   *) KIND=auto;;
 esac
 args=(--root "$ROOT" --plugin "$PLUGIN" --kind "$KIND")

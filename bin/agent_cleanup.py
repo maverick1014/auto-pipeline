@@ -1473,7 +1473,7 @@ def resolve_kind(plugin):
     setting, then CLAUDE_CODE_REMOTE, then the orca probe), worked out here so the caller spends no
     python3 start on the setting. Only the probe is a call (agent-runtime.sh probe: it polls and cuts off
     at 3 seconds, one retry)."""
-    pinned = ("orca", "plain", "cloud")
+    pinned = ("orca", "terminal", "plain", "cloud")
     value = os.environ.get("AGENT_RUNTIME", "")
     if value in pinned:
         return value
@@ -1486,7 +1486,13 @@ def resolve_kind(plugin):
     if os.environ.get("CLAUDE_CODE_REMOTE", "") == "true":
         return "cloud"
     res = run([os.path.join(plugin, "bin", "agent-runtime.sh"), "probe"], timeout=30)
-    return "orca" if res.out.strip() == "orca" else "plain"
+    if res.out.strip() == "orca":
+        return "orca"
+    # same rule as agent-runtime.sh runtime_kind: no orca, macOS, Terminal.app -> terminal
+    osname = os.environ.get("AGENT_RUNTIME_OS") or os.uname()[0]
+    if osname == "Darwin" and os.environ.get("TERM_PROGRAM", "") == "Apple_Terminal":
+        return "terminal"
+    return "plain"
 
 
 def main(argv):
@@ -1524,6 +1530,8 @@ def main(argv):
         sweep.note("internal error (%s)" % type(exc).__name__)
     for line in sweep.render():
         sys.stdout.write(line + "\n")
+    if kind == "terminal" and not short:
+        sys.stdout.write("terminal mode: Terminal windows are closed by hand (bin/agent-runtime.sh close <window id>)\n")
     sys.stdout.flush()
     return 0
 
