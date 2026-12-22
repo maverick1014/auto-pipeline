@@ -7,8 +7,8 @@ pluginConfigs["auto-pipeline@auto-pipeline"].options.<key>. The ONE shared sourc
 (<...>/claude-profiles/<id>/home) reads its own Configure only and never touches the root). Order of a read: the root, then this
 profile's Configure value, then the hook env CLAUDE_PLUGIN_OPTION_<KEY>, then the default in SETTINGS. A profile value
 changed in that profile's Configure since the last sync (stamp file <config dir>/auto-pipeline-sync.json) AND first seen
-by the plugin after the root's last change of the key (never the file mtime; an old value is stale; a tie keeps the
-root; a loser is said once, the other profiles are told) wins the
+by the plugin after the root's last change of the key (never the file mtime; 2+ keys back to old values at once is a
+restore from an older copy and is held; a tie keeps the root; a loser is said once, the other profiles are told) wins the
 read and is copied to the root at the next session start by sync_root(). A key a profile lacks (a wipe) is read from
 the root, never synced back as removed. LOCAL_ONLY and secret-like keys never go through the root. A stored value
 that fails its check gives the next source and one warning line (warnings()).
