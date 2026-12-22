@@ -1213,6 +1213,28 @@ class TestAnswerLetter(OwnerOrderCase):
                 self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
                 self.assertReason(self.verify(prompt.splitlines()[0], "--question", PUBLISH_Q))
 
+    def test_round10_a_short_answer_for_a_number_nobody_asked_is_refused(self):
+        for quote in ("9 no", "3 ok", "3 \u597d", "(3) ok", "#3 A", "Q3. ok", "\u2462 ok"):
+            with self.subTest(quote=quote, q="P"):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+        for quote in ("(3) ok", "3 ok", "9 no"):
+            with self.subTest(quote=quote, q="item1 of two"):
+                self.write([assistant(TWO_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", TWO_Q.splitlines()[0]))
+
+    def test_round10_a_circled_fullwidth_or_zero_width_number_follows_the_short_rule(self):
+        for quote in ("\u2460 no", "\uff11 no", "\u200b1 no"):
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round10_short_and_long_yeses_still_pass(self):
+        for quote in ("1A", "1 ok", "\uff11\uff21", "(1) A", "#1 ok", "Q1. \u597d", "\u30101\u3011A", "1. ok", "1 \u597d", "1a",
+                      "\u2460 ok", "1 please publish it now thanks", "(1) ok go ahead and publish it now please"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
     def test_a_long_yes_with_wait_for_the_others_still_passes(self):
         item2 = TWO_Q.splitlines()[1]
         self.accepted(item2, "2. publish direct after done, others wait for my review", item2)
