@@ -627,22 +627,11 @@ def pure_letter_run(quote):
     return bool(ns) and (not rest or rest[0] in "-\u2014\u2013:\uff1a")
 
 
-ANSWER_WORDS = ("please", "wait", "hold", "later", "stop", "kindly", "thanks")
-
-
 def long_numbered(quote):
-    """The forms a long (20 characters or more) answer is checked by number: "N." and N-plus-letter. The no-dot "N word"
-    form is not (it reads "24h delay is fine", "2 more days is fine") unless it says no, wait, but or another option
-    (owner-answer-letter: "1 wait, I want to review it first" must be refused by its number)."""
-    if LINE_NUMBER.match(quote) or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)):
-        return True
-    m = NODOT_NUMBER.match(quote)
-    if not m:
-        return False
-    first = LONG_FIRST.match(unicodedata.normalize("NFKC", quote))
-    if first and first.group(1).lower() in ANSWER_WORDS:     # "1 wait ...", "1 please publish ..." answer item 1 ("2 more days" does not)
-        return True
-    return bool(long_blocker(quote, int(m.group(1)), False))
+    """The forms a long (20 characters or more) answer is checked by number: "N.", "N word" and N-plus-letter, so the
+    position check (his whole numbered line, an asked item N) applies. No word of the answer is read: a long answer is his own
+    sentence and its meaning is the main manager's --means (owner 2026-12-22)."""
+    return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote) or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
 
 
 LETTER_WHY = "the answer chooses option "
@@ -673,44 +662,6 @@ PLAIN_YES = re.compile(r"\s*([0-9]+)\s*[.):\u3001\uff0e\uff09\uff1a]?\s*" + YES_
 DOT_ANY = re.compile(r"\s*([0-9]+)\s*[.):\u3001\uff0e\uff09\uff1a]\s*([A-Za-z])(?![0-9A-Za-z])(.*)", re.S)
 STRAY_LETTER = re.compile(r"(?<![0-9A-Za-z])([B-Hb-h])(?![0-9A-Za-z])")
 NOT_YES_WHY = "the answer is not a plain ok or the letter A for item "
-
-
-LONG_YES_HEAD = re.compile(r"\s*[0-9]+\s*[.):\u3001\uff0e\uff09\uff1a]?\s*(?:(?:(?-i:A)|ok|okay|yes|y|proceed|publish|approve|sure)(?![A-Za-z0-9])"
-                           r"|go(?=\s+ahead(?![A-Za-z]))|a(?=[.,;:!\u3001\uff0c\uff1b\u3002\uff01)-]|\s*$)"
-                           r"|\u597d|\u53ef\u4ee5|\u540c\u610f|\u884c|\u53d1\u5e03)", re.I)
-LONG_NEG = re.compile(r"(?<![A-Za-z])(?:no|not|[A-Za-z]+n't|dont|do\s+not|never\s+mind|never|nope|nah|cancel|rather|stop"
-                      r"|wait\s+until|hold\s+off|postpone|after\s+(?:my\s+review|i\s+review))(?![A-Za-z])"
-                      r"|\u4e0d\u8981|\u4e0d\u7528|\u522b|\u7b97\u4e86|\u5148\u4e0d|\u6682\u65f6\u4e0d|\u7b49\u6211|\u5148\u7b49|\u665a\u70b9", re.I)
-LONG_FIRST = re.compile(r"\s*[0-9]+\s*[.):\u3001\uff0e\uff09\uff1a]?\s*([A-Za-z']+|\S)")
-LONG_BUT = re.compile(r"(?<![A-Za-z])(but|however)(?![A-Za-z])|\u4f46\u662f|\u4f46|\u4e0d\u8fc7", re.I)
-LONG_CHOICE = re.compile(r"(?i:(?<![A-Za-z])(?:option|choose|chose|choice|pick|go\s+with|take)|\u9009\u62e9|\u9009)\s*([B-Ha-h])(?![0-9A-Za-z])"
-                         r"|(?<![0-9A-Za-z])([B-Hb-h])(?![0-9A-Za-z])")
-
-
-def long_blocker(quote, n, strict=True):
-    """owner-answer-letter, fail closed: what keeps a long (20 characters or more) numbered answer from being a yes, or None:
-    a chosen letter other than A, a negation word anywhere, another option letter, a but/however/\u4f46, and (strict) a first word
-    after the number that is not on the yes list (LONG_YES_HEAD). wait/hold/later are only blocked as the first word.
-    -> (word shown, is a letter[, full reason])."""
-    text = unicodedata.normalize("NFKC", quote).replace("\u2019", "'")
-    letter = letter_choice(text, n)
-    if letter:
-        return letter, True
-    neg = LONG_NEG.search(text)
-    if neg:
-        return neg.group(0), False
-    c = LONG_CHOICE.search(text)
-    if c:
-        return (c.group(1) or c.group(2)).upper(), True
-    b = LONG_BUT.search(text)
-    if b:
-        return b.group(0), False
-    if strict:
-        if not LONG_YES_HEAD.match(text):
-            first = LONG_FIRST.match(text)
-            word = first.group(1) if first else ""
-            return word, False, "its first word \"%s\" is not a plain yes" % word
-    return None
 
 
 def short_yes(quote, n):
@@ -774,12 +725,7 @@ def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stam
     if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
         yes, letter = short_yes(quote, n)     # a short answer: the accept list, nothing else is a yes
     else:
-        found = long_blocker(quote, n)     # a long answer is his own sentence; a no, wait, but or another option is no yes
-        if found and not found[1]:
-            why = found[2] if len(found) > 2 else "it says \"%s\"" % found[0]
-            return "fail", n, "%s%d: %s; only A or a plain ok approves it (nothing else counts as a yes)" % (
-                NOT_YES_WHY, n, why), None
-        letter, yes = (found[0] if found else None), True
+        letter, yes = letter_choice(quote, n), True     # a long answer: only a letter run ("1B ...") is read; its words are --means
     if not yes or letter:
         if letter:
             return "fail", n, "%s%s for item %d: only A or a plain ok approves it (a different letter is a choice, not a yes)" % (
@@ -977,30 +923,28 @@ def quote_lines(prompt, quote):
 
 
 def long_fallthrough(quote, question, prompt=None):
-    """owner-answer-letter, fail closed: judge the owner's WHOLE line, not the part the agent quoted. A long quote that starts
-    with an item number (any form) and was not read as a verified numbered answer is no yes when long_blocker names a word in
-    the line that holds it. The first-word check applies when the line starts with the number and the question carries its
-    own number ("2 more days is fine, publish" under an unnumbered question stays plain). -> (n, reason) or None."""
+    """owner-answer-letter: a long quote that starts with an item number (any form: "(1)", "#1", "Q1.", "1-", circled, CJK,
+    zero-width marks) is verified only as his WHOLE line: when the line of his prompt that holds it is longer than the quote,
+    the quote is a trimmed part and is refused. No word is read. -> (n, reason) or None."""
     quote = normalise(clean_text(quote))
     if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
         return None
     lead = item_lead(quote)
     if not lead:
         return None
-    numbered_q = bool(question) and bool(item_lead(clean_text(question).lstrip()))
     for line in quote_lines(prompt, quote):
-        own = item_lead(line)
-        n, rest = own if own else (lead[0], line)
-        found = long_blocker("%d %s" % (n, rest), n, numbered_q and bool(own))
-        if found:
-            why = found[2] if len(found) > 2 else ("the answer chooses option %s" % found[0] if found[1] else "it says \"%s\"" % found[0])
-            return n, "%s%d: %s; only A or a plain ok approves it (nothing else counts as a yes)" % (NOT_YES_WHY, n, why)
+        if line != quote:
+            return lead[0], "%d: the quote is only part of his line; it must be his whole numbered line" % lead[0]
     return None
 
 
 def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=None):
     """-> (kind, cause or None, claim) for an owner hit on the numbered path; claim = (canonical text, item id) or None."""
     got = numbered_verdict(prompt, snip, quote, question, before, records, stamps)
+    if got is None and width(quote) >= conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS) and item_lead(clean_text(quote)) \
+            and item_lead(clean_text(question or "").lstrip()):
+        n = item_lead(clean_text(quote))[0]     # the question is numbered and has no asked item N: nothing to answer
+        return "longer", (n, "%d: this question asks no item %d; a numbered answer must be for an item it asks" % (n, n)), None
     if got is None:     # not numbered (the no-dot form with no counting item N): a plain answer, whole prompt only
         return ("longer" if snip != quote and numbered_start(quote) else kind), None, None
     state, n, why, canon = got
