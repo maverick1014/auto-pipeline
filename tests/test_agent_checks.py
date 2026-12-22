@@ -1029,6 +1029,41 @@ class TestBounceKeptCopy(GateBase):
         r = self.af("idea", "list")
         self.assertEqual((r.stdout + r.stderr).count("changed outside the scripts"), 1, r.stdout + r.stderr)
 
+    def saved(self):
+        import glob
+        return glob.glob(self.kept() + ".before-*")
+
+    def hand_edit(self):
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write("by hand | small | x | opened 2026-11-26 09:00 | by main\n")
+
+    def test_a_hand_edit_then_a_refused_gate_keeps_the_old_kept_copy(self):
+        """kept-readonly-writes: the refused gate writes bounce fields; the kept copy is first saved as .before-, so
+        files restore gives back the content from before the hand edit."""
+        self.refused_gate()
+        with open(self.kept()) as fh:
+            pre = fh.read()
+        self.hand_edit()
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        saved = self.saved()
+        self.assertEqual(len(saved), 1, r.stdout + r.stderr)
+        with open(saved[0]) as fh:
+            self.assertEqual(fh.read(), pre)
+        self.assertIn("agent-file.sh files restore agent_todo.txt", r.stdout + r.stderr)
+        self.af("files", "restore", "agent_todo.txt")
+        self.assertEqual(self.todo(), pre)
+
+    def test_a_hand_edit_then_a_read_only_command_only_warns(self):
+        """kept-readonly-writes: a command that writes nothing saves no .before- copy and leaves the file alone."""
+        self.refused_gate()
+        self.hand_edit()
+        edited = self.todo()
+        r = self.af("idea", "list")
+        self.assertIn("left as it is", r.stdout + r.stderr)
+        self.assertEqual(self.saved(), [])
+        self.assertEqual(self.todo(), edited)
+
 
 class TestGateBaseUnswitched(TestGate):
     """The default base when the main checkout is not switched to the working branch yet (section 33 F1, S6)."""
