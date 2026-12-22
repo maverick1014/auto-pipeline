@@ -2897,7 +2897,7 @@ class TestUserConfig(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertEqual(config[key]["default"], value)
 
-    def test_runtime_offers_the_five_choices(self):
+    def test_runtime_offers_the_four_choices(self):
         self.assertEqual(self.config()["runtime"]["options"],
                          ["auto", "orca", "terminal", "plain", "cloud"])
 
