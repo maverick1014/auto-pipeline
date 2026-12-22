@@ -738,6 +738,11 @@ def sync_root(env=None):
             lines += _told_lines(env, root, times, wins, stamp)
         who = _profile_id8(env)
         held = [(k, root_after[k]) for k in restored if k in root_after and root_after[k] != options[k]]
+        local = [(k, options[k]) for k in restored if k not in root_after]
+        if local:
+            lines.append("SETTINGS: profile %s looks restored from an older copy: these values were NOT synced and stay "
+                         "in this profile only (%s). To share one, run: %s take <key>"
+                         % (who, ", ".join("%s=%s" % (k, text(v)) for k, v in local), _settings_script()))
         if held:
             lines.append("SETTINGS: profile %s looks restored from an older copy (%d keys went back at once): these "
                          "values were NOT synced and this profile now uses the ~/.claude values (%s). To keep one of "
@@ -800,8 +805,8 @@ def take_root(keys, env=None):
             failed = _write_json_atomic(root_path, data)
             if failed:
                 return ["SETTINGS: %s cannot be written (%s), nothing taken" % (display_path(root_path), failed)]
-            _write_json_atomic(os.path.join(os.path.dirname(root_path), ROOT_TIMES_FILE),
-                               {"times": new_times, "hist": rhist})
+            side = os.path.join(os.path.dirname(root_path), ROOT_TIMES_FILE)
+            times_failed = _write_json_atomic(side, {"times": new_times, "hist": rhist})
             stamp = _read_stamp(env)
             new = {part: dict(stamp[part]) for part in stamp}
             for k in keys:
@@ -812,9 +817,22 @@ def take_root(keys, env=None):
                 _write_json_atomic(os.path.join(config_dir(env), STAMP_FILE), new)
         finally:
             _unlock_root(fd)
-        return ["SETTINGS: %s taken from profile %s to ~/.claude" % (k, who) for k in keys]
+        out = ["SETTINGS: %s taken from profile %s to ~/.claude" % (k, who) for k in keys]
+        if times_failed:
+            out.append("SETTINGS: %s cannot be written (%s), change times not recorded"
+                       % (display_path(side), times_failed))
+        return out
     except Exception:
         return ["SETTINGS: take failed, nothing changed"]
+
+
+def _cmd_take(keys):
+    """Print take_root's lines; exit 1 unless every key was taken."""
+    import sys
+    lines = take_root(keys)
+    for line in lines:
+        sys.stdout.write(line + "\n")
+    return 0 if lines and all(" taken from profile " in l or "change times not recorded" in l for l in lines) else 1
 
 
 def _upgraded(key, raw):
@@ -1781,9 +1799,9 @@ def main(argv):
     if argv == ["sync-root"]:
         return _cmd_lines(sync_root)
     if len(argv) == 2 and argv[0] == "sync-root" and argv[1] == "--take":
-        return _cmd_lines(lambda: take_root([]))
+        return _cmd_take([])
     if len(argv) == 3 and argv[0] == "sync-root" and argv[1] == "--take":
-        return _cmd_lines(lambda: take_root(argv[2].split(",")))
+        return _cmd_take(argv[2].split(","))
     if argv == ["upgrade-models"]:
         return _cmd_lines(upgrade_models)
     if len(argv) == 2 and argv[0] == "migrate":

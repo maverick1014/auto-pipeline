@@ -410,6 +410,73 @@ class TestRound2(Base):
             self.assertIn("cannot be taken", lines[0])
         self.assertEqual(self.root_options(), {"max_usage_percent": 90, "language": "ms"})
 
+    def test_a_restore_of_keys_the_root_lacks_is_told_too(self):
+        self.held_profile_synced()
+        root = self.load(self.dot)
+        root["pluginConfigs"][PID]["options"] = {}               # the root lost both keys by a hand edit
+        with open(os.path.join(self.dot, "settings.json"), "w") as fh:
+            json.dump(root, fh)
+        self.two(A, max_usage_percent=50, language="zh")          # the profile file goes back to older values
+        lines = agent_conf.sync_root(self.env(A))
+        self.assertEqual(lines, [
+            "SETTINGS: profile aaaa1111 looks restored from an older copy: these values were NOT synced and stay in "
+            "this profile only (max_usage_percent=50, language=zh). To share one, run: "
+            + agent_conf._settings_script() + " take <key>"])
+        self.assertEqual(agent_conf.take_root(["language"], self.env(A)),
+                         ["SETTINGS: language taken from profile aaaa1111 to ~/.claude"])
+        self.assertEqual(self.root_options(), {"language": "zh"})
+
+    def held_profile_synced(self):
+        self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
+        self.put(self.pdir(A), {"max_usage_percent": 50, "language": "zh"})
+        agent_conf.sync_root(self.env(A))
+        self.two(A, max_usage_percent=90, language="ms")
+        agent_conf.sync_root(self.env(A))
+
+    def run_take(self, *args, name=A):
+        env = dict(self.env(name))
+        return subprocess.run(["bash", os.path.join(BIN, "agent-settings.sh"), "take"] + list(args), env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+
+    def test_wrapper_take_syncs_two_keys_and_exits_0(self):
+        self.held_profile()
+        r = self.run_take("language,max_usage_percent")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(r.stdout.split("\n")[:-1]), [
+            "SETTINGS: language taken from profile aaaa1111 to ~/.claude",
+            "SETTINGS: max_usage_percent taken from profile aaaa1111 to ~/.claude"])
+        self.assertEqual(self.root_options(), {"max_usage_percent": 50, "language": "zh"})
+
+    def test_wrapper_take_with_no_or_two_arguments_is_usage_and_exit_2(self):
+        self.held_profile()
+        for args in ((), ("language", "max_usage_percent")):
+            r = self.run_take(*args)
+            self.assertEqual(r.returncode, 2)
+            self.assertIn("agent-settings.sh", r.stderr)
+        self.assertEqual(self.root_options(), {"max_usage_percent": 90, "language": "ms"})
+
+    def test_wrapper_take_refuses_an_injection_shaped_or_secret_key_and_exits_non_zero(self):
+        self.held_profile()
+        mark = os.path.join(self.tmp, "ran")
+        for arg in ("language;touch %s" % mark, "$(touch %s)" % mark, "`touch %s`" % mark, "api_token", "private_names"):
+            r = self.run_take(arg)
+            self.assertNotEqual(r.returncode, 0, arg)
+            self.assertIn("cannot be taken", r.stdout)
+        self.assertFalse(os.path.exists(mark))
+        self.assertEqual(self.root_options(), {"max_usage_percent": 90, "language": "ms"})
+
+    def test_take_with_no_valid_value_exits_non_zero_and_a_failed_times_write_is_told(self):
+        self.held_profile()
+        self.assertNotEqual(self.run_take("auto_update").returncode, 0)    # the profile holds no value for it
+        side = os.path.join(self.dot, agent_conf.ROOT_TIMES_FILE)
+        os.makedirs(side, exist_ok=True) if not os.path.exists(side) else None
+        if os.path.isfile(side):
+            os.remove(side)
+            os.makedirs(side)                                              # the times file cannot be written
+        lines = agent_conf.take_root(["language"], self.env(A))
+        self.assertTrue(any("change times not recorded" in l for l in lines), lines)
+        self.assertEqual(self.root_options()["language"], "zh")
+
     def test_a_restore_is_held_even_for_a_profile_that_never_held_the_old_values(self):
         self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
         self.put(self.pdir(A), {"max_usage_percent": 50, "language": "zh"})
