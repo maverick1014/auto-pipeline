@@ -1009,6 +1009,67 @@ def cmd_todo_bounce(ctx, a):
     print("todo bounce: %s (by %s)" % (task, source))
 
 
+TEST_FILE = re.compile(r"^(?:~?/)?(?:[\w.@+-]+/)*[\w.@+-]*(?:test|spec)[\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,4}$"
+                       r"|^(?:~?/)?(?:[\w.@+-]+/)*__tests__/[\w.@+-]+\.[A-Za-z][A-Za-z0-9]{0,4}$", re.I)
+TEST_MODULE = re.compile(r"(?i)^test_\w+$|^\w+_test$")
+DOTTED = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
+
+
+def test_name_paths(word):
+    """(name as typed, the paths it can mean) for a word shaped like a test file name, else None. Forms: a path
+    (absolute, home-relative or relative; name:line and pytest node ids lose their tail), a run2 module name, a dotted name."""
+    w = word.strip("()[]{}\"'`,;").rstrip(":.")
+    w = re.sub(r"::.*$", "", w)
+    w = re.sub(r"(?::\d+)+$", "", w)
+    if TEST_FILE.match(w):
+        return w, [w] if w[0] in "/~" or "/" in w else [w, "tests/" + w]
+    if TEST_MODULE.match(w):
+        return w, ["tests/%s.py" % w, "test/%s.py" % w, "%s.py" % w]
+    if DOTTED.match(w) and any(re.match(r"(?i)^tests?$|^test_|_test$", part) for part in w.split(".")):
+        parts = w.split(".")
+        return w, ["/".join(parts[:n]) + ".py" for n in range(len(parts), 0, -1)]
+    return None
+
+
+def test_files(text, folders):
+    """(found, missing): the test file names in a text, in order, once each; found = the file exists (absolute, home-relative,
+    or under one of the folders), missing = shaped like a test file name but no such file."""
+    found, missing, seen = [], [], set()
+    for word in re.split(r"[\s,;|]+", text):
+        got = test_name_paths(word)
+        if not got or got[0] in seen:
+            continue
+        seen.add(got[0])
+        name, paths = got
+        ok = False
+        for path in paths:
+            path = os.path.expanduser(path)
+            if os.path.isfile(path) if os.path.isabs(path) else any(os.path.isfile(os.path.join(f, path)) for f in folders if f):
+                ok = True
+                break
+        (found if ok else missing).append(name)
+    return found, missing
+
+
+def test_file_names(text, folders=()):
+    """The existing test file names in a text (test_files)."""
+    return test_files(text, list(folders))[0]
+
+
+def tests_file_names(path, folders=()):
+    """The names listed in a --tests-file, or a refusal text."""
+    try:
+        with open(os.path.expanduser(path), errors="replace") as fh:
+            found, missing = test_files(fh.read(), folders)
+    except OSError:
+        return None, "check: --tests-file %s cannot be read" % path
+    if missing:
+        return None, "check: --tests-file %s names test files that do not exist: %s" % (path, " ".join(missing))
+    if not found:
+        return None, "check: --tests-file %s names no test file" % path
+    return found, ""
+
+
 RED_LEAD = r"(?:^|[\s(,;|\"'\[])"
 RED_CAND = re.compile(r"(?i)" + RED_LEAD + r"red(?:-run)?(?:\s+at)?[\s:]+([^\s\"'\])]+)")
 NO_RED = re.compile(r"(?i)" + RED_LEAD + r"no-red:(.*)")
@@ -1050,11 +1111,29 @@ def cmd_check(ctx, a):
         raise Refuse("check: the result is pass or fail (got: %s)" % verdict)
     opts, i = {}, 0
     while i < len(rest):
-        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--relayed-by-leader") and i + 1 < len(rest):
+        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--relayed-by-leader", "--tests-file") and i + 1 < len(rest):
             opts[rest[i]] = rest[i + 1]
             i += 2
         else:
             raise Refuse("check: unknown or incomplete option: %s" % rest[i])
+    related = block == "RELATED TESTS" and verdict == "pass"
+    if "--tests-file" in opts and not related:
+        raise Refuse("check: --tests-file belongs to a RELATED TESTS pass only")
+    if related:       # related-tests-names: the line names the test files that ran, in the evidence or in a list file
+        listed = opts.get("--tests-file")
+        folders = [ctx["state"], ctx["root"], os.getcwd()]
+        if listed:
+            _, why = tests_file_names(listed, folders)
+            if why:
+                raise Refuse(why)
+            opts["--evidence"] = (opts.get("--evidence", "").strip() + " | " if opts.get("--evidence", "").strip() else "") \
+                + "tests list: " + listed
+        elif test_files(opts.get("--evidence", ""), folders)[1]:
+            raise Refuse("check: a RELATED TESTS pass names test files that do not exist: %s"
+                         % " ".join(test_files(opts.get("--evidence", ""), folders)[1]))
+        elif not test_files(opts.get("--evidence", ""), folders)[0]:
+            raise Refuse("check: a RELATED TESTS pass names the test files that ran: put their names in --evidence "
+                         "(agent-test-run.sh prints a TEST FILES line to paste) or give --tests-file <list file>; a count alone is refused")
     sign_pass = block == SIGN and verdict == "pass"
     if sign_pass:
         if not opts.get("--owner-quote", "").strip():
