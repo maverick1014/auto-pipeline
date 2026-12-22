@@ -3,9 +3,11 @@
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
 pluginConfigs["auto-pipeline@auto-pipeline"].options.<key>. The ONE shared source is the root,
-~/.claude/settings.json (the profile of a Terminal session IS the root). Order of a read: the root, then this
+~/.claude/settings.json (the profile of a Terminal session IS the root; a config dir that is not an Orca profile home
+(<...>/claude-profiles/<id>/home) reads its own Configure only and never touches the root). Order of a read: the root, then this
 profile's Configure value, then the hook env CLAUDE_PLUGIN_OPTION_<KEY>, then the default in SETTINGS. A profile value
-changed in that profile's Configure since the last sync (stamp file <config dir>/auto-pipeline-sync.json) wins the
+changed in that profile's Configure since the last sync (stamp file <config dir>/auto-pipeline-sync.json) AND newer than
+the root's last change of the key (newest change wins, a tie keeps the root, a loser is said once) wins the
 read and is copied to the root at the next session start by sync_root(). A key a profile lacks (a wipe) is read from
 the root, never synced back as removed. LOCAL_ONLY and secret-like keys never go through the root. A stored value
 that fails its check gives the next source and one warning line (warnings()).
@@ -428,12 +430,17 @@ def root_dir(env=None):
 
 
 def _root_path(env):
-    """settings.json of the root, or None when this config dir IS the root (Terminal) or there is no root."""
+    """settings.json of the root, or None: this config dir IS the root (Terminal), is not an Orca profile home
+    (<...>/claude-profiles/<id>/home: a plain or test config dir reads its own Configure only and never writes
+    the root), or there is no root."""
     root = root_dir(env)
     if not root:
         return None
     try:
-        if os.path.realpath(config_dir(env)) == os.path.realpath(root):
+        cur = os.path.realpath(config_dir(env))
+        if cur == os.path.realpath(root):
+            return None
+        if os.path.basename(cur) != "home" or os.path.basename(os.path.dirname(os.path.dirname(cur))) != "claude-profiles":
             return None
     except Exception:
         return None
@@ -473,18 +480,99 @@ def _write_json_atomic(path, data):
     return None
 
 
-def _pending(env, options, root):
-    """{key: raw} of the profile values changed in this profile's Configure since the last sync (valid, shared, and
-    different from the root). A key the profile lacks is never here: a wipe is not a deletion."""
+ROOT_TIMES_FILE = "auto-pipeline-root-sync.json"
+ROOT_LOCK_FILE = "auto-pipeline-root-sync.lock"
+LOCK_WAIT_SEC = 5.0
+
+
+def _mtime(path):
+    try:
+        return os.path.getmtime(os.path.realpath(path))
+    except OSError:
+        return 0.0
+
+
+def _root_times(root_dir_path):
+    """{key: {"v": value, "t": epoch}}: when each key was last written into the root by a sync; {} on any problem."""
+    try:
+        with open(os.path.join(root_dir_path, ROOT_TIMES_FILE), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        times = data.get("times") if isinstance(data, dict) else None
+        return times if isinstance(times, dict) else {}
+    except Exception:
+        return {}
+
+
+def _root_changed_at(key, root, times, root_mtime):
+    """When KEY last changed in the root: the sync record while the root still holds that value, else the root file's
+    mtime (someone edited it since)."""
+    rec = times.get(key)
+    if isinstance(rec, dict) and rec.get("v") == root.get(key) and isinstance(rec.get("t"), (int, float)):
+        return rec["t"]
+    return root_mtime
+
+
+def _decide(env, options, root, times, root_mtime):
+    """({key: raw} the profile wins, [(key, raw, root raw)] the profile loses). Only a shared, valid profile value that
+    changed since the last sync (the stamp) and differs from the root counts. It wins when the root lacks the key, or
+    when this profile's settings.json is strictly newer than the root's last change of the key; a tie or an unstamped
+    value keeps the root. A key the profile lacks is never here: a wipe is not a deletion."""
     stamp = _read_stamp(env)
-    out = {}
+    pm = _mtime(os.path.join(config_dir(env), "settings.json"))
+    wins, losers = {}, []
     for key, raw in options.items():
         if not _shared(key) or _check(BY_KEY[key], _upgraded(key, raw))[1] is not None:
             continue
-        changed = (raw != stamp[key]) if key in stamp else (key not in root)
-        if changed and root.get(key) != raw:
-            out[key] = raw
-    return out
+        if key in stamp and raw == stamp[key]:
+            continue
+        if key not in root:
+            wins[key] = raw
+        elif root[key] != raw:
+            if key in stamp and pm > _root_changed_at(key, root, times, root_mtime):
+                wins[key] = raw
+            else:
+                losers.append((key, raw, root[key]))
+    return wins, losers
+
+
+def _root_view(root_path):
+    """(root options, times, root mtime) of the root file; read only."""
+    return _read_options_at(root_path), _root_times(os.path.dirname(root_path)), _mtime(root_path)
+
+
+def _lock_root(dir_path):
+    """An exclusive flock on the lock file next to the root, waiting at most LOCK_WAIT_SEC; the fd, or None."""
+    try:
+        import fcntl
+        import time
+        fd = os.open(os.path.join(dir_path, ROOT_LOCK_FILE), os.O_RDWR | os.O_CREAT, 0o600)
+    except Exception:
+        return None
+    deadline = time.time() + LOCK_WAIT_SEC
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except Exception:
+            if time.time() >= deadline:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+                return None
+            time.sleep(0.05)
+
+
+def _unlock_root(fd):
+    try:
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except Exception:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
 
 
 def _profile_id8(env):
@@ -493,10 +581,23 @@ def _profile_id8(env):
     return name[:8]
 
 
+def _load_root(root_path):
+    """The root file's JSON dict ({} when it does not exist yet), or None when it cannot be used."""
+    try:
+        with open(root_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else None
+    except FileNotFoundError:
+        return {} if os.path.isdir(os.path.dirname(root_path)) else None
+    except Exception:
+        return None
+
+
 def sync_root(env=None):
-    """Copy the profile Configure values changed since the last sync into the root (~/.claude/settings.json), then
-    stamp the profile's values. Only auto-pipeline options are written; every other key of the root is kept. Never
-    deletes a root key, never writes the profile's settings.json. Returns the lines to print. Never raises."""
+    """Copy the profile Configure values that changed since the last sync AND are newer than the root's value into the
+    root (the newest change wins, a tie keeps the root), then stamp the profile's values. Only auto-pipeline options are
+    written, under a lock next to the root; every other key is kept. Never deletes a root key, never writes the
+    profile's settings.json. A profile value that differs and loses is said once. Returns the lines. Never raises."""
     try:
         env = dict(os.environ if env is None else env)
         root_path = _root_path(env)
@@ -505,36 +606,48 @@ def sync_root(env=None):
         options, problem = _read_options(env)
         if problem or not options:
             return []
-        try:
-            with open(root_path, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-            if not isinstance(data, dict):
-                return []
-        except FileNotFoundError:
-            data = {}
-            if not os.path.isdir(os.path.dirname(root_path)):
-                return []
-        except Exception:
+        if _load_root(root_path) is None:
             return []
-        root = _read_options_at(root_path)
-        copy = _pending(env, options, root)
+        root, times, rmt = _root_view(root_path)
+        wins, losers = _decide(env, options, root, times, rmt)
         lines = []
-        if copy:
-            configs = data.setdefault("pluginConfigs", {})
-            plugin = configs.get(PLUGIN_ID) if isinstance(configs, dict) else None
-            if not isinstance(configs, dict) or (plugin is not None and not isinstance(plugin, dict)):
-                return []
-            plugin = configs.setdefault(PLUGIN_ID, {})
-            opts = plugin.get("options")
-            if not isinstance(opts, dict):
-                opts = plugin["options"] = {}
-            opts.update(copy)
-            failed = _write_json_atomic(root_path, data)
-            if failed:
-                return ["SETTINGS: %s cannot be written (%s), profile values kept"
-                        % (display_path(root_path), failed)]
-            who = _profile_id8(env)
-            lines = ["SETTINGS: synced %s from profile %s to ~/.claude" % (k, who) for k in copy]
+        if wins:
+            fd = _lock_root(os.path.dirname(root_path))
+            if fd is None:
+                return ["SETTINGS: ~/.claude is locked by another session (or cannot be locked), sync skipped, "
+                        "profile values kept"]
+            try:
+                data = _load_root(root_path)       # read again under the lock: nothing another session wrote is lost
+                if data is None:
+                    return []
+                root, times, rmt = _root_view(root_path)
+                wins, losers = _decide(env, options, root, times, rmt)
+                if wins:
+                    configs = data.setdefault("pluginConfigs", {})
+                    plugin = configs.get(PLUGIN_ID) if isinstance(configs, dict) else None
+                    if not isinstance(configs, dict) or (plugin is not None and not isinstance(plugin, dict)):
+                        return []
+                    plugin = configs.setdefault(PLUGIN_ID, {})
+                    opts = plugin.get("options")
+                    if not isinstance(opts, dict):
+                        opts = plugin["options"] = {}
+                    opts.update(wins)
+                    failed = _write_json_atomic(root_path, data)
+                    if failed:
+                        return ["SETTINGS: %s cannot be written (%s), profile values kept"
+                                % (display_path(root_path), failed)]
+                    stamp_t = _mtime(os.path.join(config_dir(env), "settings.json"))
+                    new_times = dict(times)
+                    for k, v in wins.items():
+                        new_times[k] = {"v": v, "t": stamp_t}
+                    _write_json_atomic(os.path.join(os.path.dirname(root_path), ROOT_TIMES_FILE), {"times": new_times})
+                    who = _profile_id8(env)
+                    lines = ["SETTINGS: synced %s from profile %s to ~/.claude" % (k, who) for k in wins]
+            finally:
+                _unlock_root(fd)
+        who = _profile_id8(env)
+        lines += ["SETTINGS: %s in profile %s is %s, root ~/.claude has %s (root kept)"
+                  % (k, who, text(v), text(r)) for k, v, r in losers]
         stamp = _read_stamp(env)
         new = dict(stamp)
         new.update({k: v for k, v in options.items() if _shared(k)})
@@ -597,9 +710,9 @@ def _resolve(key, env):
     setting = BY_KEY[key]
     options, _ = _read_options(env)
     root_path = _root_path(env) if _shared(key) else None
-    root = _read_options_at(root_path) if root_path else {}
-    # a profile value changed since the last sync wins; else the root; else this profile's Configure
-    if root_path and key in _pending(env, options, root):
+    root, times, rmt = _root_view(root_path) if root_path else ({}, {}, 0.0)
+    # a profile value changed since the last sync and newer than the root's wins; else the root; else this profile
+    if root_path and key in _decide(env, options, root, times, rmt)[0]:
         return _check(setting, _upgraded(key, options[key]))[0], "Configure"
     if key in root:
         value, why = _check(setting, _upgraded(key, root[key]))
