@@ -40,7 +40,7 @@ S1. Settings
 - Auto update (setting on): the start runs no claude command; it starts one detached worker (`agent_update.py bgsync`, under the update lock, raw output `plugins/.auto-pipeline-update.out`, result lines `plugins/.auto-pipeline-update.log`) at most once per 10 min (stamp `plugins/.auto-pipeline-update.stamp`) that refreshes the marketplace clone (`claude plugin marketplace update`), runs `claude plugin update` for every installed scope and re-reads `installed_plugins.json`; a scope that fails is retried only after the next fetch. The next start prints the result once (`updated ...`) or each start until fixed: `UPDATE FAILED`, `STALE SCOPE`, `UPDATE LOCK`, `update stamp not written: <cause>`, `UPDATE FAILED: could not start the update worker` or `update worker crashed`; never silence.
 
 W17 (settings)
-- A Main or Task manager model below the floor is refused; the default is used (`agent_conf.py`)
+- A Main manager, Task manager or Reviewer model below the floor is refused; the default is used (`agent_conf.py`)
 
 Cloud pack
 - Installing into a cloud repo: the cloud-pack skill (`/auto-pipeline:cloud-pack`, `bin/agent-cloud-pack.sh`; `--update` refreshes only bin, PRINCIPLES.md, VERSION and packed skills/agents)

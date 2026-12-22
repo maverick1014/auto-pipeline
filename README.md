@@ -34,7 +34,7 @@ Cloud sessions (claude.ai/code): the agent handles them with cloud-pack. Nothing
 ## With or without Orca
 
 - With Orca: big tasks get a task manager each, in its own terminal and worktree, and several run in parallel. Small tasks run as fast-lane deputies, side by side, each in its own worktree.
-- macOS Terminal.app (Runtime setting `terminal`, also found by itself): each session gets its own Terminal window; the watch and the sweep do not manage them, you read and close them by hand (`bin/agent-runtime.sh read|close <window id>`).
+- macOS Terminal.app (Runtime setting `terminal`, also found by itself): `bin/agent-runtime.sh` opens, reads and closes a Terminal window (`launch`, `read <window id>`, `close <window id>`); the watch and the sweep do not manage these windows.
 - Without Orca (plain Claude Code): the main manager runs a big task itself, with worker subagents, no extra terminals. Small tasks still run in parallel as fast-lane deputies, each in its own worktree and branch.
 
 ## Commands
