@@ -3639,20 +3639,20 @@ class TestYouLine(unittest.TestCase):
         self.assertEqual(you(["claude", "--dangerously-skip-permissions"], {}, {}, conf, "main_manager"),
                          "YOU: fable-5.1 high (model: Configure main_manager, effort: Configure main_manager)")
         self.assertEqual(you(["claude", "--effort", "max"], {}, None, conf, "task_manager"),
-                         "YOU: opus-5.5 max (model: Configure task_manager, effort: flag)")
+                         "YOU: opus-5.6 max (model: Configure task_manager, effort: flag)")
 
     def test_nothing_set_is_the_default_and_marked(self):
         self.assertEqual(you(["claude"]),
-                         "YOU: opus-5.5 high (model: default task_manager, effort: default task_manager)")
+                         "YOU: opus-5.6 high (model: default task_manager, effort: default task_manager)")
         self.assertEqual(you(["claude"], {}, None, {"task_manager": "opus"}),
-                         "YOU: opus-5.5 high (model: default task_manager, effort: default task_manager)")
+                         "YOU: opus-5.6 high (model: default task_manager, effort: default task_manager)")
 
     def test_empty_and_junk_count_as_not_set(self):
         self.assertEqual(you(["claude"], {"ANTHROPIC_MODEL": "", "CLAUDE_CODE_EFFORT_LEVEL": ""},
                              ["not", "a", "dict"], {"task_manager": "opus-5.5:xhigh"}),
-                         "YOU: opus-5.5 xhigh (model: Configure task_manager, effort: Configure task_manager)")
+                         "YOU: opus-5.6 xhigh (model: Configure task_manager, effort: Configure task_manager)")
         self.assertEqual(you(["claude"], {}, {"model": "", "effortLevel": "", "modelSettings": {"x": 1}}),
-                         "YOU: opus-5.5 high (model: default task_manager, effort: default task_manager)")
+                         "YOU: opus-5.6 high (model: default task_manager, effort: default task_manager)")
         self.assertEqual(you(["claude"], {}, {"model": "opus", "modelSettings": {"claude-opus-5-5": "xhigh"}}),
                          "YOU: opus high (model: settings.json, effort: default task_manager)")
 
