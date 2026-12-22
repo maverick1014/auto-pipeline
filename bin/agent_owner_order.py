@@ -449,7 +449,7 @@ def numbered_start(quote):
     """True when QUOTE may be a numbered answer: it starts with N and a separator, or with "N word" (the no-dot
     form still has to find a counting item N: numbered_verdict returns None when it does not)."""
     return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote)
-                or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
+                or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)) or item_lead(clean_text(quote)))
 
 
 DECIDE_MARK = "\x06"     # message_layout puts it before an item that stands under a decide heading
@@ -721,7 +721,8 @@ def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stam
         return got
     first = re.match(r"\s*([0-9]+)", unicodedata.normalize("NFKC", quote))
     n = force_n if force_n is not None else (int(first.group(1)) if first else got[1])
-    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
+    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS) \
+            and not (NODOT_NUMBER.match(quote) or LETTER_NUMBER.match(quote)):     # "4K export ok" keeps its own (plain) path
         yes, letter = short_yes(quote, n)     # a short answer: the accept list, nothing else is a yes
     else:
         letter, yes = letter_choice(quote, n), True     # a long answer: only a letter run ("1B ...") is read; its words are --means
@@ -895,8 +896,8 @@ def written_before(records, stamps, epoch, before):
 
 ZERO_WIDTH = re.compile("[\u200b-\u200d\ufeff\u2060\ufe0f\u20e3]")
 CJK_ORDINAL = "\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341"
-ITEM_LEAD = re.compile(r"[\s(\uff08\[\u3010#*_`+>-]*(?:(?:q|item|no\.?)\s*)?(?:([0-9]+)(?![0-9])|([" + CJK_ORDINAL + r"])(?=[\u3001.]))"
-                       r"[*_`)\]\uff09\u3011]*(?:[.):\u3001\u3002\uff0e\uff1a:,;/\uff0c\uff1b-](?![0-9])|\s+(?=\S)|\s*$|(?=[A-Za-z](?![A-Za-z0-9]))|(?<=[)\]\uff09\u3011]))", re.I)
+ITEM_LEAD = re.compile(r"[\s(\uff08\[\u3010#*_`+>\u2022\u00b7\u25e6\u25aa\u2023-]*(?:(?:q|item|no\.?)\s*)?(?:([0-9]+)(?![0-9])|([" + CJK_ORDINAL + r"])(?=[\u3001.]))"
+                       r"[*_`)\]\uff09\u3011]*(?:\s*[.):\u3001\u3002\uff0e\uff1a:,;/\uff0c\uff1b-](?![0-9])|\s+(?=\S)|\s*$|(?=[A-Za-z](?![A-Za-z0-9]))|(?<=[)\]\uff09\u3011]))", re.I)
 
 
 def clean_text(text):
@@ -915,8 +916,8 @@ def item_lead(text):
     rest = text[m.end():].lstrip("*_` ").strip()
     lm = re.match(r"([A-Za-z])(?![A-Za-z0-9])", rest)
     letter = lm.group(1).upper() if lm and "B" <= lm.group(1).upper() <= "H" else None
-    if letter and text[m.end():m.end() + 1].islower():     # "24h delay": a lower-case unit glued to the number is no letter
-        letter = None
+    if letter and rest[:1].islower() and m.end() == m.end(1) and not text[:m.start(1)].strip(" \t*_`+>-"):
+        letter = None     # "24h delay": a lower-case unit glued straight to a bare number is no letter ("#1b", "(1)b" are)
     return n, rest, letter
 
 
@@ -938,25 +939,30 @@ def quote_lines(prompt, quote):
 
 
 def long_fallthrough(quote, question, prompt=None):
-    """owner-answer-letter: a long quote that starts with an item number (any form: "(1)", "#1", "Q1.", "1-", circled, CJK,
-    zero-width marks) is verified only as his WHOLE line: when the line of his prompt that holds it is longer than the quote,
-    the quote is a trimmed part and is refused. No word is read. -> (n, reason) or None."""
+    """owner-answer-letter: an answer led by an item number in ANY form ("(1)", "#1", "Q1.", "1-", circled, CJK, zero-width
+    marks, bullets) that was not read as a verified numbered claim. A SHORT one is a yes only when what follows the number is
+    A or one plain ok word (short_yes); a letter B-H right after the number is refused naming it; the answer's number must be
+    the numbered question's; the quote must be his WHOLE line and no other line may start with the same number. No word of a
+    long answer is read. -> (n, reason) or None."""
     quote = normalise(clean_text(quote))
-    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
-        return None
     lead = item_lead(quote)
     if not lead:
         return None
+    n = lead[0]
     asked = item_lead(clean_text(question or "").lstrip())
-    if asked and asked[0] != lead[0]:     # the question is numbered and the answer is for another number: nothing is asked
-        return lead[0], "%d: this question asks item %d, not item %d" % (lead[0], asked[0], lead[0])
+    if asked and asked[0] != n:     # the question is numbered and the answer is for another number: nothing is asked
+        return n, "%d: this question asks item %d, not item %d" % (n, asked[0], n)
     if lead[2]:
-        return lead[0], "%d: the answer chooses option %s; only A or a plain ok approves it (a different letter is a choice, not a yes)" % (lead[0], lead[2])
+        return n, "%d: the answer chooses option %s; only A or a plain ok approves it (a different letter is a choice, not a yes)" % (n, lead[2])
+    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
+        yes, letter = short_yes("%d. %s" % (n, lead[1]), n)
+        if not yes or letter:
+            return n, "%d: only A or a plain ok approves it%s" % (n, " (option %s is a choice, not a yes)" % letter if letter else " (nothing else counts as a yes)")
     for line in quote_lines(prompt, quote):
         if line != quote:
-            return lead[0], "%d: the quote is only part of his line; it must be his whole numbered line" % lead[0]
-    if prompt and other_line_starts(prompt, lead[0], skip=quote):
-        return lead[0], "%d: another line of his prompt also starts with %d" % (lead[0], lead[0])
+            return n, "%d: the quote is only part of his line; it must be his whole numbered line" % n
+    if prompt and other_line_starts(prompt, n, skip=quote):
+        return n, "%d: another line of his prompt also starts with %d" % (n, n)
     return None
 
 
