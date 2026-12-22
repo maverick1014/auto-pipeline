@@ -1,6 +1,6 @@
 ---
 name: spec-page
-description: Make a spec page as an Artifact in the standard format: new feature, improvement, analysis report, flow explanation, owner questions, test checklist or reference list. Use when someone asks for a spec, a mock page, a feature discussion page, an analysis or report page, a flow explanation, a page of questions to answer, a test checklist for a tester, or a lookup list, as an Artifact.
+description: Make a spec page as an Artifact in the standard format: new feature, improvement, analysis report, flow explanation, owner questions, test checklist or reference list. Use when someone asks for a spec, a mock page, a feature discussion page, an analysis or report page, a flow explanation, a page of questions to answer, a test checklist for a tester, or a lookup list, as an Artifact. It is the format for any human-read page made as an Artifact: an introduction or overview of a product or tool, a proposal or pitch to a manager, a presentation page, an explainer. Intro, overview and explainer are a Flow explanation; a proposal with numbers is an Analysis report, or a New feature by its content.
 ---
 
 # Spec page
@@ -19,6 +19,7 @@ One format for every spec page, so each reads the same way and is easy to follow
 | Test checklist | A person testing on the real device | `examples/test-checklist.html` |
 | Reference list | A full list people look things up in | `examples/reference-list.html` |
 
+- Any human-read page made as an Artifact uses this skill: an introduction, overview or explainer = Flow explanation; a proposal or pitch = Analysis report (numbers) or New feature (a thing to build); a presentation page = the type of its content.
 - Samples are in this skill folder, all about one made-up bakery. Each sample's body is `examples/src/<name>.body.html`; its build line is in `examples/src/manifest.txt`.
 - "Design options" is not a type: a New feature or Improvement shows its looks in its own Design options section.
 
@@ -33,6 +34,7 @@ One format for every spec page, so each reads the same way and is easy to follow
 ## 3. Writing
 
 - **Visual first, text last**: a chart, table, diagram, number tile or mock before words. Words left over are labels and short points.
+- **Language**: every spec page is written in English by default, even when the Language setting is another language (that setting is for chat replies); only when the person asks for another language is the page in it.
 - **Points, not paragraphs**, everywhere, the lede included.
 - Name things the way the reader knows them, never by an internal code, batch or table name.
 - Colour so the page is not all white: one colour per actor, tinted yes/no panels, orange for anything blocking (`.sp-blocknote`: an orange note for something blocking).

@@ -76,6 +76,7 @@ You can also just type a keyword instead of the command (case does not matter):
 | `/auto-pipeline:city` | open city, 看 agent |
 | `/auto-pipeline:design-plan` | rethink, redesign, think again, plan the design, 重新想, 重新设计, 重新规划, 规划一下 |
 | `/auto-pipeline:teach-me` | teach me, explain to me, can you explain, 教我, 解释一下, 给我讲讲 |
+| `/auto-pipeline:spec-page` | artifact, artifect, spec page, introduce, introduction, presentation, proposal, explainer, 做页面, 介绍, 演示, 提案 |
 
 ## Flow diagram
 
