@@ -1466,7 +1466,7 @@ def board_warnings(root, plugin, now):
     return out
 
 
-PROMPT_SAID = "agent_prompt_said.txt"
+PROMPT_SAID = "agent_prompt_said.json"   # in the git dir, like agent_watch.json (not an agent_*.txt file)
 BLOCKED_LINE = re.compile(r"^PROMPT BLOCKED (.+?): .*?\| choice (\S+) \| why (.*?)(?: \| (\d{4}-\d\d-\d\d \d\d:\d\d))?$")
 
 
@@ -1483,14 +1483,25 @@ def owner_step(board, name):
     if found is None:
         return None
     key = "%s | %s" % (name, since)
-    said = os.path.join(board.root, PROMPT_SAID)
-    if key in read_lines(said):
-        return ""
+    wf = load_watchfile()
+    gd = wf.git_common_dir(board.root) if wf is not None else ""
+    said = os.path.join(gd, PROMPT_SAID) if gd else ""
+    keys = []
     try:
-        with open(said, "a", encoding="utf-8") as fh:
-            fh.write(key + "\n")
-    except OSError:
-        pass
+        with open(said, encoding="utf-8") as fh:
+            keys = json.load(fh)
+    except (OSError, ValueError):
+        keys = []
+    if not isinstance(keys, list):
+        keys = []
+    if key in keys:
+        return ""
+    if said:
+        try:
+            with open(said, "w", encoding="utf-8") as fh:
+                json.dump(keys + [key], fh)
+        except OSError:
+            pass
     return "OWNER STEP press %s in %s: parent approved because %s" % (found.group(2), name, found.group(3))
 
 

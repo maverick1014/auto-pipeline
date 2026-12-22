@@ -46,6 +46,8 @@ class TestBoardOwnerStep(tb.WatchBoardCase):
         self.assertIn(self.STEP, first[0])
         self.assertNotIn("answer it yourself", first[0])
         self.assertEqual(self.warns(), [], "the same pane+prompt is not repeated on the next turn")
+        self.assertFalse(os.path.exists(self.repo.path("agent_prompt_said.txt")))
+        self.assertTrue(os.path.exists(self.repo.path(".git", "agent_prompt_said.json")))
 
     def test_a_decision_older_than_the_prompt_is_not_used(self):
         self.blocked_line(when="2026-11-02 14:00")
