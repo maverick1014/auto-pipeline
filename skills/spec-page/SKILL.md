@@ -35,7 +35,7 @@ One format for every spec page, so each reads the same way and is easy to follow
 - **Visual first, text last**: a chart, table, diagram, number tile or mock before words. Words left over are labels and short points.
 - **Points, not paragraphs**, everywhere, the lede included.
 - Name things the way the reader knows them, never by an internal code, batch or table name.
-- Colour so the page is not all white: one colour per actor, tinted yes/no panels, orange for anything blocking.
+- Colour so the page is not all white: one colour per actor, tinted yes/no panels, orange for anything blocking (`.sp-blocknote`: an orange note for something blocking).
 - Theme: the standard neutral tokens, light and dark. Brand colour: repo fact `brand_color=#RRGGBB` in the repo's `agent_repo.conf` (read by `build.sh` from the repo it runs in). Unset: the standard blue. A bad value: one warning, standard blue.
 
 ## 4. The shared frame (all types but the analysis report)
@@ -54,12 +54,14 @@ Order:
 - Statuses. Page: Draft · Waiting for review · Changes requested · Approved · Building · Released · For information · Parked. Decision: Proposed · Approved · Changed · On hold · Rejected.
 - Width: one 1240 px column on every tab. Phone: works at 375 px; tables, diagrams and mocks scroll in their own box or stack into cards; the page never scrolls sideways.
 - Tables, every type: a narrow table fits 375 px with no min-width; `.sp-table.is-wide` (in `.sp-tablewrap`) keeps 560 px and scrolls; `.is-stack` (`td[data-label]`) stacks each row into a card on any type.
+- `tabs` fills `data-label` from the column's `th` on every `td` that has none (in `.is-stack` and `.sp-ref`); a hand-written one stays; a spanning cell or an empty `th` gets none. On a phone `th`, `.sp-who` and `.sp-pill` wrap, and `td:empty` is hidden in cards. An `.sp-table.is-wide` with tinted columns (`th.is-diff`, `th.is-clear`) starts scrolled to them.
 
 ## 5. Per type
 
 **New feature**: one page, two tabs, **Discussion | Mock** (never two pages).
 - Discussion: why · what it looks like · how it works (flow diagram, `flow-diagram` skill style) · rules table (the cases that become the first tests) · what each app changes · screens table (mocked / no new screen) · not in phase 1 · resources · decisions + "Spec questions".
 - Mock: every changed screen as an interactive full page; a screen switcher, Today / Proposed and Show changes in the top bar.
+- The `views` part drives `.sp-seg` / `.sp-cases`: buttons `data-ver` (copied to the mock view), `data-scr` (shows `.sp-mscreen[data-screen]`), `data-case`; one pressed at a time per group. It fires `mockchange` on `window` with `detail {key, value}` (`key` = `ver`, `scr` or `case`); the page listens to it and never wires the bar itself. On a phone the bar is not sticky in the Mock tab.
 - Change marker (one only): `.sp-change[data-change="NEW|CHANGED"]`, rounded red dotted outline, its label from the attribute. Switch: `<label class="sp-switch"><input type="checkbox" data-sp-show-changes checked> Show changes</label>`. The `views` part drives it (unchecked adds `is-plain` to `<html>`); no page script.
 
 **Improvement**: same two tabs. Start from the real page today; the Mock tab is the full page (sidebar included), interactive, Today / Proposed. Every change has a rounded red dotted outline labelled NEW / CHANGED, switched by "Show changes". A change asked for during review becomes a new decision, not a silent edit.
@@ -76,20 +78,21 @@ Order:
 | `datasets/decisions` | the saved answers | `{title, source: {kind: 'store', path: 'data/team/decisions'}}`; one doc per decision `data/team/decisions/<id>` = `{choice, note, by, at}` |
 | `files/index.html` | the page itself | `{text}`; it reads datasets with `dash.data(id)` and marks numbers with `data-source` / `data-field` / `data-where` |
 
-- A store path is a collection: 3 segments (`data/<group>/<name>`), never 2. A 2-segment path is a document and the write fails ("Not saved. Try again").
+- In the Data type store (Analysis report) a path is a collection: 3 segments (`data/<group>/<name>`), never 2. A 2-segment path is a document and the write fails ("Not saved. Try again").
+- On a plain artifact the parts save to `decisions/<id>` and `results/<id>` (2 segments, right there).
 
-**Flow explanation**: flow diagram (`SpecUI.flow`: node `kind: 'wait'` = dashed waiting box, edge `wait: true` = dashed arrow; centred, scrolls in its box at 375 px; it marks the main column with `data-sp-main-x` on its svg, and `tabs` centres a phone view on that column) → a colour legend as whole tinted cards (label, one line, the effect, e.g. "Go Live: blocked") → steps as small tiles (`.sp-numc` or `.sp-step-no` number, name, `.sp-step-who` "blocks / does not block", "See example →") → one worked example per step (heading with a `.sp-numc` number), **always a table**, full width. In a table that explains a sum, tint the difference column yellow and what clears it green; the "Left" column has no tint, its text green 0 ✓ / red / blue. No equation blocks.
+**Flow explanation**: flow diagram (`SpecUI.flow`: node `kind: 'wait'` = dashed waiting box, edge `wait: true` = dashed arrow; centred, scrolls in its box at 375 px; it marks the main column with `data-sp-main-x` on its svg, and `tabs` centres a phone view on that column) → a colour legend as whole tinted cards (label, one line, the effect, e.g. "Go Live: blocked") → steps as small tiles (`.sp-numc` or `.sp-step-no` number, name, `.sp-step-who` (`.sp-step-who.is-blk` blocks, red; `.sp-step-who.is-info` does not block, blue; the tile keeps the who-acts `.sp-role`), "See example →") → one worked example per step (heading with a `.sp-numc` number), **always a table**, full width. In a table that explains a sum, tint the difference column yellow and what clears it green; the "Left" column has no tint, its text green 0 ✓ / red / blue. No equation blocks.
 
 **Owner questions**: "At a glance" table (#, question, topic, recommendation, live answer) → cards grouped by topic: the question, 1-2 why points, options as a compare table with the recommended row green. A = take the recommendation. Anything that cannot be undone still waits for a yes in chat.
 - Live answer cell: `<td data-sp-glance="<id>">` (the `decisions` part fills it: status word, " - note", "—" when unanswered).
 - Option table: `table.sp-table.is-stack` with `td[data-label]` (a card per row under 640 px); recommended row `tr.is-rec`.
 
 **Test checklist**: for a person on the real device only (agent tests stay in the written spec). No ask, no facts row, no line under the header (`.sp-head.is-noline`). Progress tiles (Pass, Fail, Blocked, Not run) with a key `.sp-tkey` (`i.is-pass` `i.is-fail` `i.is-blk` `i.is-not`) → resources needed (only when there is one) → tests by area, each with a progress bar. Row: # · Do this · Expect · Result (Pass / Fail / Blocked + note, same buttons as decisions) · Tested (date + name). A case the spec has not settled says "Waits on <question>". Script: the `tests` part.
-- Tinted yes/no panels (§3): `.sp-panel.is-yes` green, `.sp-panel.is-no` red.
+- Tinted panels (§3): `.sp-panel.is-yes` green, `.sp-panel.is-no` red, `.sp-panel.is-neutral` grey.
 - Filter keys: `.sp-tfilter button[data-f]` with `all`, `not`, `fail`, `noneed` (no resource needed).
 
 **Reference list**: generated from one source file, named on the page. Find bar (search, a chip per group with its count, toggles such as "Show removed"), flush under the tabs → the full table, key first and bold; new rows green; removed rows hidden by default, struck through, "→ now <replacement>" → "Changes since the last version": Before (struck) → Now.
-- Script: the `find` part. The find bar `.sp-find` is sticky, flush under the tabs (under 640 px it is not sticky and the rows are cards, each cell `td[data-label]`). Toggles: `data-toggle="removed"` (Show removed) and `data-toggle="new"` ("New on <date>"); a search that matches only removed rows shows `.sp-fhint` ("matches only in removed rows" + a Show them button); the moved-to link shows its hidden target and scrolls to it. A removed row explains itself with a `span.sp-why` inside a cell (e.g. the Product cell); the span is not struck. New rows `tr.is-new` green; removed rows `tr.is-removed`.
+- Script: the `find` part. The find bar `.sp-find` is sticky, flush under the tabs (under 640 px it is not sticky and the rows are cards, each cell `td[data-label]`). Toggles: `data-toggle="removed"` (Show removed) and `data-toggle="new"` ("New on <date>"); a search that matches only removed rows shows `.sp-fhint` ("matches only in removed rows" + a Show them button); the moved-to link shows its hidden target and scrolls to it. `data-search` on a row or a cell adds hidden words to the search (e.g. an old code). A removed row explains itself with a `span.sp-why` inside a cell (e.g. the Product cell); the span is not struck. New rows `tr.is-new` green; removed rows `tr.is-removed`.
 - "Changes since the last version": a Before → Now table: `td.is-before`, `.sp-arrow`, `td.is-now`.
 
 ## 6. Build
@@ -102,7 +105,7 @@ ${CLAUDE_PLUGIN_ROOT}/skills/spec-page/build.sh "<Title>" body.html out.html tab
 - `body.html` holds the page's own `<style>`, `<main>`, and its own scripts.
 - Title: a 2-4 word name (`<title>`).
 - One class system: the `sp-` prefix, modifiers `is-*` (on an element that has an `sp-` class). No wrapper class is needed. A page's own classes use its own short prefix (e.g. `nf-`), never `sp-`.
-- Role colours: 8 (blue, teal, purple, amber, green, rose, olive, slate), `.sp-r-<name>` (each sets `--role` and `--tint`; `.sp-r-bad` is the red one). A topic or group chip is `.sp-role.sp-r-<name>`; "needs a resource" is `.sp-need`. One legend system: `.sp-keyrow` of `.sp-key` (no other legend class). The `viewchange` event: `views` fires it on `window` after a tab switch; size anything in the hidden Mock tab then. The Show changes switch is `.sp-switch.is-change` (on = red; any other `.sp-switch` on = brand).
+- Role colours: 8 (blue, teal, purple, amber, green, rose, olive, slate), `.sp-r-<name>` (each sets `--role` and `--tint`; `.sp-r-bad` is the red one). A topic or group chip is `.sp-role.sp-r-<name>`; "needs a resource" is `.sp-need` (`.sp-need.is-wait` while it waits; it wraps). One legend system: `.sp-keyrow` of `.sp-key` (no other legend class). The `viewchange` event: `views` fires it on `window` after a tab switch; size anything in the hidden Mock tab then. The Show changes switch is `.sp-switch.is-change` (on = red; any other `.sp-switch` on = brand).
 - Components (`parts/components.css` + `components.js`), pick per situation: stat tiles, bar / column / line charts, data table, status matrix, flow and sequence diagrams, step tiles, state / option / resource / decision cards, option table, test rows, find bar, mock frame, page header, facts row, ask panel, section tabs, badges. `SpecUI` helpers: `barChart`, `columnChart`, `lineChart`, `flow`, `sequence`, `pickGroup`, `tooltip`.
 
 ### Parts and the names they need
@@ -111,11 +114,11 @@ Use these names exactly; the part finds and styles the page by them.
 
 | Part | Classes, ids, data attributes |
 |---|---|
-| `tabs` | `.sp-bar` `.sp-bar-name` `.sp-toc` `a.is-on` (+ `aria-current`); sets `--sp-bar-h` (bar height) on `<html>`; centres a wide `.sp-figure` / `.sp-diagram` |
-| `views` | `.sp-views` `.sp-view` (`#v-<name>`) `.sp-toc[data-view]` `[data-open-view]` `[data-sp-show-changes]` `.sp-switch` `.sp-change[data-change]` `is-plain` |
+| `tabs` | `.sp-bar` `.sp-bar-name` `.sp-toc` `a.is-on` (+ `aria-current`); sets `--sp-bar-h` (bar height) on `<html>`; centres a wide `.sp-figure` / `.sp-diagram`; fills `data-label`; starts a wide table on its tinted columns |
+| `views` | `.sp-views` `.sp-view` (`#v-<name>`) `.sp-toc[data-view]` `[data-open-view]` `[data-sp-show-changes]` `.sp-switch` `.sp-change[data-change]` `is-plain` `.sp-seg` `.sp-cases` `[data-ver]` `[data-scr]` `[data-case]`; fires `mockchange` |
 | `decisions` | `.sp-decs` `.sp-dec[data-id]` `.sp-dec.is-res` `.sp-dec-head` `.sp-dec-n` `.sp-dec-status` `.sp-dec-ans` `.sp-choices` `.sp-choice[data-choice]` `.sp-note` `.sp-dec-by` `.sp-sr` `.sp-res-tag` `.sp-dec-top` `.sp-dec-bar` `#sp-dec-prog` `#sp-dec-bar` `#sp-dec-msg` (`#sp-dec-prog` and `#sp-dec-msg` sit inside `.sp-dec-top`) `#sp-k-pend` `#sp-k-block` `.sp-k-num` `.sp-pill` `[data-sp-glance]` |
 | `tests` | `.sp-tests` `tr[data-t]` `td.is-n` `td.is-rcell` `td.is-when` `.sp-none` `td.is-expect` `.sp-rbtns` `.sp-rbtn` `.sp-choice` `.sp-rnote` `tr.is-pass/is-fail/is-blk` `.sp-area` `.sp-area-head` `.sp-area-bar` `.sp-area-n` `#sp-c-pass` `#sp-c-fail` `#sp-c-blk` `#sp-c-not` `#sp-t-msg` `.sp-tfilter` `[data-f]` `[data-need]` |
-| `find` | `.sp-find` `.sp-search` `.sp-fchips` `.sp-fchip` `[data-group]` `[data-toggle]` `.sp-fsep` `.sp-found` `.sp-fhint` `.sp-ref` `tr.is-new` `tr.is-removed` `.sp-moved` `.sp-why` `.sp-newtag` `data-toggle="removed"` `data-toggle="new"` |
+| `find` | `.sp-find` `.sp-search` `.sp-fchips` `.sp-fchip` `[data-group]` `[data-toggle]` `.sp-fsep` `.sp-found` `.sp-fhint` `.sp-ref` `tr.is-new` `tr.is-removed` `.sp-moved` `.sp-why` `.sp-newtag` `[data-search]` (hidden search words) `data-toggle="removed"` `data-toggle="new"` |
 | `components` | `window.SpecUI`: `barChart` `columnChart` `lineChart` `flow` `sequence` `pickGroup` `tooltip` (it draws its own `sp-` pieces) |
 
 ### CSS parts and the classes they style
@@ -124,13 +127,13 @@ Every `sp-` class a sample or the questions page uses is styled by one of these;
 
 | Group | Classes |
 |---|---|
-| Frame (`frame.css`) | `.sp-head` `.sp-head.is-noline` `.sp-chips` `.sp-type` `.sp-tag` `.sp-lede` `.sp-facts` `.sp-status` `.sp-kpts` `.sp-ask` `.sp-ask-label` `.sp-ask-do` `.sp-sechead` `.sp-eyebrow` `.sp-hint` `.sp-panel` `.sp-panel.is-yes` `.sp-panel.is-no` `.sp-pair` `.sp-points` `.sp-next` `.sp-footer` `.sp-muted` `.sp-keyrow` `.sp-key` `.sp-table` `.sp-table.is-wide` `.sp-table.is-stack` `.sp-tablewrap` `.sp-why` |
-| Figure (`frame.css`) | `.sp-figure` `.sp-fig-dia` `.sp-fig-box` `.sp-fig-ar` `.sp-fig-lb` `.sp-fig-mk` `.sp-fig-mkb` `.sp-fig-num` `.sp-fig-rn` `.sp-fig-t1` `.sp-fig-t2` `.sp-x` `.sp-y` |
-| Components (`components.css`) | `.sp-tiles` `.sp-tile` `.sp-tile-label` `.sp-tile-figure` `.sp-tile-meta` `.sp-steps` `.sp-step` `.sp-step-no` `.sp-step-what` `.sp-step-who` `.sp-step-go` `.sp-numc` `.sp-states` `.sp-state` `.sp-state-ic` `.sp-role` `.sp-r-blue` `.sp-r-teal` `.sp-r-purple` `.sp-r-amber` `.sp-r-green` `.sp-r-rose` `.sp-r-olive` `.sp-r-slate` `.sp-r-bad` `.sp-who` `.sp-need` `.sp-tkey` `.sp-arrow` `.sp-newtag` |
+| Frame (`frame.css`) | `.sp-head` `.sp-head.is-noline` `.sp-chips` `.sp-type` `.sp-tag` `.sp-lede` `.sp-facts` `.sp-status` `.sp-kpts` `.sp-ask` `.sp-ask-label` `.sp-ask-do` `.sp-sechead` `.sp-eyebrow` `.sp-hint` `.sp-panel` `.sp-panel.is-yes` `.sp-panel.is-no` `.sp-pair` `.sp-points` `.sp-next` `.sp-footer` `.sp-muted` `.sp-keyrow` `.sp-key` `.sp-table` `.sp-table.is-wide` `.sp-table.is-stack` `.sp-tablewrap` `.sp-why` `.sp-panel.is-neutral` `.sp-blocknote` (orange note for something blocking) `.sp-points.is-small` `td.is-code` (wraps anywhere) `.is-key` (key column, bold) `.is-num` (number column, right) `.sp-mono` (monospace text) |
+| Figure (`frame.css`) | `.sp-figure` `.sp-fig-dia` `.sp-fig-box` `.sp-fig-ar` `.sp-fig-lb` `.sp-fig-mk` `.sp-fig-mkb` `.sp-fig-num` `.sp-fig-rn` `.sp-fig-t1` `.sp-fig-t2` `.sp-x` `.sp-y` (a cross / a tick mark) |
+| Components (`components.css`) | `.sp-tiles` `.sp-tile` `.sp-tile-label` `.sp-tile-figure` `.sp-tile-meta` `.sp-steps` `.sp-step` `.sp-step-no` `.sp-step-what` `.sp-step-who` `.sp-step-who.is-blk` `.sp-step-who.is-info` `.sp-step-go` `.sp-numc` `.sp-states` `.sp-state` `.sp-state-ic` `.sp-role` `.sp-r-blue` `.sp-r-teal` `.sp-r-purple` `.sp-r-amber` `.sp-r-green` `.sp-r-rose` `.sp-r-olive` `.sp-r-slate` `.sp-r-bad` `.sp-who` `.sp-need` `.sp-need.is-wait` `.sp-tkey` `.sp-arrow` `.sp-newtag` |
 | Tests | `.sp-tests` `.sp-tfilter` `.sp-area` `.sp-area-head` `.sp-area-bar` `.sp-area-n` `.sp-none` |
 | Find | `.sp-find` `.sp-search` `.sp-fchips` `.sp-fchip` `.sp-fchip.is-toggle` `.sp-fsep` `.sp-found` `.sp-fhint` `.sp-ref` `.sp-moved` |
 | Decisions | `.sp-decs` `.sp-dec` `.sp-dec-top` `.sp-dec-bar` `.sp-dec-head` `.sp-dec-n` `.sp-dec-status` `.sp-k-num` `.sp-pill` `.sp-res-tag` `.sp-sr` |
-| Mock | `.sp-mock` `.sp-mbar` `.sp-mbody` `.sp-mscreen` `.sp-mock-ctl` `.sp-open-mock` `.sp-subh` `.sp-seg` `.sp-cases` `.sp-switch` `.sp-change` |
+| Mock | `.sp-mock` `.sp-mbar` `.sp-mbody` `.sp-mscreen` `.sp-mock-ctl` `.sp-open-mock` `.sp-subh` `.sp-seg` `.sp-cases` `.sp-switch` `.sp-change` `.sp-mockframe` (a mock that is its own page, shown in an iframe) |
 | Bar | `.sp-bar` `.sp-bar-name` `.sp-toc` `.sp-views` `.sp-view` |
 
 ## 7. Check, then publish
@@ -146,7 +149,17 @@ Every `sp-` class a sample or the questions page uses is styled by one of these;
      H=$("$C" --headless --window-size=1300,800 --virtual-time-budget=3000 --dump-dom "file://$M" 2>/dev/null | grep -o '<title>[0-9]*' | grep -o '[0-9]*')
      "$C" --headless --screenshot=/tmp/shot.png --window-size=1300,$H "file://$P"
      ```
-   - For a page that saves answers: `skills/spec-page/stub.js` is a local stub of the host calls the parts use (`window.claude.use('db')` and `'user'`, with sample rows). In a check copy of the page, load it in a `<script>` before the parts; never publish that copy.
+   - 375 px full length, copy-paste: a temp copy of the page posts its `scrollHeight` to the 375 iframe wrapper, which writes it into its title; then shoot the wrapper at that height.
+     ```sh
+     C="<chrome>"; P=<path>/<page>.html; D=$(mktemp -d)
+     { cat "$P"; echo "<script>addEventListener('load',()=>setTimeout(()=>parent.postMessage(document.documentElement.scrollHeight,'*'),300))</script>"; } > "$D/m.html"
+     echo "<body style=margin:0><iframe src=m.html style=width:375px;height:800px;border:0></iframe><script>onmessage=e=>document.title=e.data</script>" > "$D/wrap.html"
+     H=$("$C" --headless --window-size=420,800 --virtual-time-budget=3000 --dump-dom "file://$D/wrap.html" 2>/dev/null | grep -o '<title>[0-9]*' | grep -o '[0-9]*')
+     echo "<body style=margin:0><iframe src=\"file://$P\" style=\"width:375px;height:${H}px;border:0\"></iframe>" > "$D/shot.html"
+     "$C" --headless --screenshot=/tmp/shot-375.png --window-size=420,$H "file://$D/shot.html"
+     ```
+   - Chrome makes no PNG above 16384 px and gives no error: shoot such a page in parts, or check that the file exists. Smooth scroll in headless needs `--force-prefers-reduced-motion`. A full-height shot lights the last tab (expected, not a bug).
+   - For a page that saves answers: `skills/spec-page/stub.js` is a local stub of the host calls the parts use (`window.claude.use('db')` and `'user'`, with sample rows d1 / q1 / t1 that match the samples). `build.sh --stub` (first argument) builds a check copy with it right after `<body>`; never publish that copy.
    - The skill path is `${CLAUDE_PLUGIN_ROOT}/skills/spec-page`; in the cloud pack (`${CLAUDE_PLUGIN_ROOT}` unset) it is `.claude/skills/spec-page`.
 2. Publish with the Artifact tool. A page that saves answers declares `capabilities: {db: {}, user: {scopes: ["profile"]}}` so it can show who answered; with no name it shows only the date, never "Someone".
 3. Pages are private; never share one unless the owner asks.
