@@ -113,6 +113,27 @@ class TestModelUpgrade(unittest.TestCase):
         self.assertEqual(open(self.p.path).read(), before)
         self.assertEqual(self.p.cli("get", "task_manager").stdout, "opus-5.6:high\n")
 
+    def test_symlinked_settings_json_keeps_the_link(self):
+        real = os.path.join(self.p.base, "real-settings.json")
+        self.p.store({"main_manager": "opus-5.5:xhigh"})
+        os.rename(self.p.path, real)
+        os.symlink(real, self.p.path)
+        r = self.p.cli("upgrade-models")
+        self.assertIn("main_manager opus-5.5:xhigh -> opus-5.6:xhigh", r.stdout)
+        self.assertTrue(os.path.islink(self.p.path))
+        with open(real) as fh:
+            self.assertEqual(json.load(fh)["pluginConfigs"][PID]["options"]["main_manager"], "opus-5.6:xhigh")
+
+    def test_unwritable_content_never_raises_and_leaves_no_tmp(self):
+        with open(self.p.path, "w") as fh:   # valid JSON with a lone surrogate: json.dump(ensure_ascii=False) cannot encode it
+            fh.write('{"x": "\\ud800", "pluginConfigs": {"%s": {"options": {"main_manager": "opus-5.5:high"}}}}' % PID)
+        before = open(self.p.path).read()
+        lines = agent_conf.upgrade_models(self.p.env())
+        self.assertEqual(len(lines), 1)
+        self.assertIn("cannot be written", lines[0])
+        self.assertEqual(open(self.p.path).read(), before)
+        self.assertEqual(os.listdir(self.p.cfg), ["settings.json"])
+
     def test_second_run_changes_nothing(self):
         self.p.store({"main_manager": "opus-5.5:high", "task_manager": "opus-5.5:medium"})
         self.assertEqual(len(self.p.cli("upgrade-models").stdout.splitlines()), 2)
