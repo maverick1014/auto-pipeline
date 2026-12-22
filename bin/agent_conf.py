@@ -2,16 +2,15 @@
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
-pluginConfigs["auto-pipeline@auto-pipeline"].options.<key>. Order of a read: that file,
-then the hook env CLAUDE_PLUGIN_OPTION_<KEY>, then the default in SETTINGS. A stored
-value that fails its check gives the default and one warning line (warnings()).
+pluginConfigs["auto-pipeline@auto-pipeline"].options.<key>. The ONE shared source is the root,
+~/.claude/settings.json (the profile of a Terminal session IS the root). Order of a read: the root, then this
+profile's Configure value, then the hook env CLAUDE_PLUGIN_OPTION_<KEY>, then the default in SETTINGS. A profile value
+changed in that profile's Configure since the last sync (stamp file <config dir>/auto-pipeline-sync.json) wins the
+read and is copied to the root at the next session start by sync_root(). A key a profile lacks (a wipe) is read from
+the root, never synced back as removed. LOCAL_ONLY and secret-like keys never go through the root. A stored value
+that fails its check gives the next source and one warning line (warnings()).
 
-A profile switch (Orca) leaves Configure empty: when this profile holds no setting, the newest sibling Orca profile
-(then ~/.claude) that holds some is read as a fallback, read only: known non-secret keys only, never the NO_CARRY
-ones. Order then: Configure, env (a declared default in the env never beats a donor value), donor, default.
-The source reads "profile <id8>"; warnings() names what was carried, not carried or dropped.
-
-CLI: agent_conf.py get <key> [<key> ...] | show | upgrade-models | migrate <project root> | cli-model <spec>
+CLI: agent_conf.py get <key> [<key> ...] | show | upgrade-models | sync-root | migrate <project root> | cli-model <spec>
      | you <role_key> <pid>
 
 get <key> prints the value alone (status 2 and "unknown setting: <key>" on stderr for an
@@ -411,65 +410,139 @@ def _read_options_at(path):
     return options if isinstance(options, dict) else {}
 
 
-# Settings that turn on an approval or loosen a guard: never carried, the owner sets them in this profile.
-NO_CARRY = ("leader_transcript_folder", "todo_before_agent", "task_take", "task_files", "data_branch",
-            "private_names")   # a private name list: never carried, always named
+# Never shared through the root: a transcript path and a private name list stay in the profile that set them.
+LOCAL_ONLY = ("leader_transcript_folder", "private_names")
+STAMP_FILE = "auto-pipeline-sync.json"
 
 
-def _carry_keys(options):
-    """The personal setting keys of OPTIONS that may be carried: known settings only, never a secret-like name,
-    never an approval or guard-loosening one (NO_CARRY)."""
-    return [k for k in options if k in BY_KEY and k not in NO_CARRY and not SECRET_KEY_RE.search(k)]
+def _shared(key):
+    """True when KEY is a known setting that the root shares: never a secret-like name, never LOCAL_ONLY."""
+    return key in BY_KEY and key not in LOCAL_ONLY and not SECRET_KEY_RE.search(key)
 
 
-def _profile_homes(env):
-    """(label, dir) of the other places a profile switch may have left the settings: the sibling Orca profile homes
-    (only when this config dir is <...>/claude-profiles/<id>/home), then ~/.claude."""
+def root_dir(env=None):
+    """~/.claude, the one shared root of the settings; None when this env has no HOME to name it (a bare test env)."""
+    env = os.environ if env is None else env
+    home = env.get("HOME") or (os.path.expanduser("~") if env is os.environ else "")
+    return os.path.join(home, ".claude") if home else None
+
+
+def _root_path(env):
+    """settings.json of the root, or None when this config dir IS the root (Terminal) or there is no root."""
+    root = root_dir(env)
+    if not root:
+        return None
+    try:
+        if os.path.realpath(config_dir(env)) == os.path.realpath(root):
+            return None
+    except Exception:
+        return None
+    return os.path.join(root, "settings.json")
+
+
+def _read_stamp(env):
+    """{key: value last synced} from the profile's sync stamp; {} on any problem."""
+    try:
+        with open(os.path.join(config_dir(env), STAMP_FILE), "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        synced = data.get("synced") if isinstance(data, dict) else None
+        return synced if isinstance(synced, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_json_atomic(path, data):
+    """None on success, else the error class name. Symlink-safe (the target is rewritten, the link stays), atomic."""
+    target = os.path.realpath(path)
+    tmp = "%s.%d.tmp" % (target, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        try:
+            shutil.copymode(target, tmp)
+        except OSError:
+            pass
+        os.replace(tmp, target)
+    except Exception as exc:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return exc.__class__.__name__
+    return None
+
+
+def _pending(env, options, root):
+    """{key: raw} of the profile values changed in this profile's Configure since the last sync (valid, shared, and
+    different from the root). A key the profile lacks is never here: a wipe is not a deletion."""
+    stamp = _read_stamp(env)
+    out = {}
+    for key, raw in options.items():
+        if not _shared(key) or _check(BY_KEY[key], _upgraded(key, raw))[1] is not None:
+            continue
+        changed = (raw != stamp[key]) if key in stamp else (key not in root)
+        if changed and root.get(key) != raw:
+            out[key] = raw
+    return out
+
+
+def _profile_id8(env):
     cur = os.path.realpath(config_dir(env))
-    home = env.get("HOME") or os.path.expanduser("~")
-    parent = os.path.dirname(os.path.dirname(cur))
-    if os.path.basename(parent) != "claude-profiles":
-        return []   # not an Orca profile: no profile switch to follow (and a test's temp config dir never reads the real ones)
-    roots = [parent]
-    homes, seen = [], set()
-    for root in roots:
+    name = os.path.basename(os.path.dirname(cur)) if os.path.basename(cur) == "home" else os.path.basename(cur)
+    return name[:8]
+
+
+def sync_root(env=None):
+    """Copy the profile Configure values changed since the last sync into the root (~/.claude/settings.json), then
+    stamp the profile's values. Only auto-pipeline options are written; every other key of the root is kept. Never
+    deletes a root key, never writes the profile's settings.json. Returns the lines to print. Never raises."""
+    try:
+        env = dict(os.environ if env is None else env)
+        root_path = _root_path(env)
+        if not root_path:
+            return []
+        options, problem = _read_options(env)
+        if problem or not options:
+            return []
         try:
-            names = sorted(os.listdir(root))
-        except OSError:
-            continue
-        for n in names:
-            d = os.path.join(root, n, "home")
-            if os.path.realpath(d) not in seen:
-                seen.add(os.path.realpath(d))
-                homes.append((n[:8], d))
-    homes.append(("~/.claude", os.path.join(home, ".claude")))
-    return [(label, d) for label, d in homes if os.path.realpath(d) != cur]
-
-
-def _donor(env):
-    """(label, options) of the newest other profile that holds personal settings, when this profile holds none.
-    Read only, never written. ("", {}) when this profile has settings of its own or no other has any."""
-    if any(k in BY_KEY for k in _read_options(env)[0]):
-        return "", {}
-    return _newest_other(env)
-
-
-def _newest_other(env):
-    """(label, options) of the newest other profile whose settings.json holds a known setting (carry-able or not),
-    whatever this profile holds. ("", {}) when none does."""
-    best = ("", {}, -1.0)
-    for label, d in _profile_homes(env):
-        path = os.path.join(d, "settings.json")
-        options = _read_options_at(path)
-        if not any(k in BY_KEY for k in options):
-            continue
-        try:
-            mt = os.path.getmtime(path)
-        except OSError:
-            continue
-        if mt > best[2]:
-            best = (label, options, mt)
-    return best[0], best[1]
+            with open(root_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                return []
+        except FileNotFoundError:
+            data = {}
+            if not os.path.isdir(os.path.dirname(root_path)):
+                return []
+        except Exception:
+            return []
+        root = _read_options_at(root_path)
+        copy = _pending(env, options, root)
+        lines = []
+        if copy:
+            configs = data.setdefault("pluginConfigs", {})
+            plugin = configs.get(PLUGIN_ID) if isinstance(configs, dict) else None
+            if not isinstance(configs, dict) or (plugin is not None and not isinstance(plugin, dict)):
+                return []
+            plugin = configs.setdefault(PLUGIN_ID, {})
+            opts = plugin.get("options")
+            if not isinstance(opts, dict):
+                opts = plugin["options"] = {}
+            opts.update(copy)
+            failed = _write_json_atomic(root_path, data)
+            if failed:
+                return ["SETTINGS: %s cannot be written (%s), profile values kept"
+                        % (display_path(root_path), failed)]
+            who = _profile_id8(env)
+            lines = ["SETTINGS: synced %s from profile %s to ~/.claude" % (k, who) for k in copy]
+        stamp = _read_stamp(env)
+        new = dict(stamp)
+        new.update({k: v for k, v in options.items() if _shared(k)})
+        if new != stamp:
+            _write_json_atomic(os.path.join(config_dir(env), STAMP_FILE), {"synced": new})
+        return lines
+    except Exception:
+        return []
 
 
 def _upgraded(key, raw):
@@ -508,23 +581,9 @@ def upgrade_models(env=None):
             lines.append("SETTINGS: %s %s -> %s (old plugin default, upgraded)" % (key, old, options[key]))
     if not lines:
         return []
-    target = os.path.realpath(path)   # a symlinked settings.json: the target is rewritten, the link stays
-    tmp = "%s.%d.tmp" % (target, os.getpid())
-    try:
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, indent=2, ensure_ascii=False)
-            fh.write("\n")
-        try:
-            shutil.copymode(target, tmp)
-        except OSError:
-            pass
-        os.replace(tmp, target)
-    except Exception as exc:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        return ["SETTINGS: %s cannot be written (%s), old model values kept" % (display_path(path), exc.__class__.__name__)]
+    failed = _write_json_atomic(path, data)
+    if failed:
+        return ["SETTINGS: %s cannot be written (%s), old model values kept" % (display_path(path), failed)]
     return lines
 
 
@@ -537,24 +596,24 @@ def _resolve(key, env):
         key = "helper_model"
     setting = BY_KEY[key]
     options, _ = _read_options(env)
+    root_path = _root_path(env) if _shared(key) else None
+    root = _read_options_at(root_path) if root_path else {}
+    # a profile value changed since the last sync wins; else the root; else this profile's Configure
+    if root_path and key in _pending(env, options, root):
+        return _check(setting, _upgraded(key, options[key]))[0], "Configure"
+    if key in root:
+        value, why = _check(setting, _upgraded(key, root[key]))
+        if why is None:
+            return value, "~/.claude"
     if key in options:
         value, why = _check(setting, _upgraded(key, options[key]))
         if why is None:
             return value, "Configure"
-    label, donor = _donor(env)
-    from_donor = None
-    if key in _carry_keys(donor):
-        value, why = _check(setting, _upgraded(key, donor[key]))
-        if why is None:
-            from_donor = (value, "profile " + label)
-    # The hook env may export a declared default for a key never set here; that must not beat a real donor value.
     raw = env.get("CLAUDE_PLUGIN_OPTION_" + key.upper())
     if raw:
         value, why = _check(setting, _upgraded(key, raw))
-        if why is None and not (from_donor and value == setting["default"]):
+        if why is None:
             return value, "env"
-    if from_donor:
-        return from_donor
     return setting["default"], "default"
 
 
@@ -589,32 +648,10 @@ def _warning(setting, raw, why):
 
 
 def warnings(env=None):
-    """The SETTINGS lines: a read problem, what was carried from another profile, what was not carried or dropped
-    (a differing, valid value in the newest other profile), and one line per stored value that failed its check."""
+    """The SETTINGS lines: a read problem, and one line per stored value that failed its check."""
     env = os.environ if env is None else env
     options, problem = _read_options(env)
     lines = [problem] if problem else []
-    label, donor = _donor(env)
-    carried = [s["key"] for s in SETTINGS if s["key"] in _carry_keys(donor) and _check(s, donor[s["key"]])[1] is None]
-    if carried:
-        lines.append("SETTINGS: personal settings carried from %s (set them in /plugin Configure to keep them here): %s"
-                     % (label, ", ".join(carried)))
-    if donor:
-        held = [k for k in NO_CARRY if k in donor]
-        if held:
-            lines.append("SETTINGS: not carried from %s: set in Configure: %s" % (label, ", ".join(held)))
-    elif any(k in BY_KEY for k in options):
-        dlabel, dopts = _newest_other(env)
-        dropped = []
-        for s in SETTINGS:
-            k = s["key"]
-            if k in dopts and k not in options and (k in NO_CARRY or k in _carry_keys(dopts)):
-                value, why = _check(s, dopts[k])
-                if why is None and value != s["default"]:
-                    dropped.append(k)
-        if dropped:
-            lines.append("SETTINGS: not carried from %s (this profile has its own settings): set in Configure: %s"
-                         % (dlabel, ", ".join(dropped)))
     for setting in SETTINGS:
         if setting["key"] in options:
             _, why = _check(setting, options[setting["key"]])
@@ -1392,7 +1429,7 @@ def shared_lines(project_root, env=None):
 
 # ------------------------------------------------------------------ CLI
 
-USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | upgrade-models | migrate <project root> "
+USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | upgrade-models | sync-root | migrate <project root> "
          "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | branches <repo> | stored-working-branch <repo> | design-keys <project root>\n")
 
 
@@ -1469,6 +1506,8 @@ def main(argv):
         return _cmd_lines(show_lines)
     if len(argv) == 2 and argv[0] == "branches":
         return _cmd_lines(lambda: branches_lines(argv[1]))
+    if argv == ["sync-root"]:
+        return _cmd_lines(sync_root)
     if argv == ["upgrade-models"]:
         return _cmd_lines(upgrade_models)
     if len(argv) == 2 and argv[0] == "migrate":

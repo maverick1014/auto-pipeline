@@ -6,7 +6,7 @@ Read when: you set up a repo, read or change a setting, put a number in code, or
 S1. Settings
 - Settings live only in /plugin -> Installed -> auto-pipeline -> Configure, user level (Claude Code keeps them in `~/.claude/settings.json` `pluginConfigs`)
 - Why: the plugin is a developer workflow, one setup for every repo
-- A profile switch leaves Configure empty: an empty profile reads the newest sibling Orca profile's (then `~/.claude`'s) known, non-secret settings, read only, shown as "(from profile <id8>)" with one start line; set them in Configure to keep them
+- `~/.claude/settings.json` is the one shared root of the settings (every Orca profile and Terminal): read order root, profile Configure, env, default; a profile Configure value changed since the last sync (stamp `auto-pipeline-sync.json`) wins and is copied to the root at session start ("SETTINGS: synced <key> from profile <id8> to ~/.claude"); a key a profile lacks is read from the root, never deleted; `leader_transcript_folder`, `private_names` and secret-like names stay in their profile
 - Configure holds the 29 settings
 - Repo facts (core paths, guard tests, test commands, edges, real-data access) live in the committed `agent_repo.conf` at the main repo root, not in Configure (R8)
 - Repo facts `child_repos=<name>:<abs path>[,...]` (parent) and `parent_repo=<abs path>` (child): set by `/auto-pipeline:assign-child-repo`, both sides must name each other
