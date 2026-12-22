@@ -1098,6 +1098,8 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                 elif queued is not None or args is not None or base_kind(obj, has_result) is None:
                     before = "\n".join(pending)
                     records, stamps, pending, pending_t = pending, pending_t, [], []
+                elif cbody is not None:     # ceo-relay-letter: the question a CEO answer follows; his message does not consume it
+                    before, records, stamps = "\n".join(pending), list(pending), list(pending_t)
                 epoch = parse_ts(obj.get("timestamp") or "")
                 if epoch is None or epoch > now + 60:
                     continue
@@ -1113,10 +1115,13 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                 prompt = text if args is None else args
                 if args is not None and find_quote(normalise(args), quote) < 0:
                     kind = "other"
+                relayed = False     # ceo-relay-letter: a CEO answer to a NUMBERED question takes the owner path below
                 if kind == "ceo":
                     snip_text = normalise(cbody)
                     if whole and snip_text != quote:
                         kind = "longer"
+                    elif question is not None and item_lead(clean_text(question).lstrip()):
+                        kind, relayed, cut2 = "owner", True, cbody
                 if kind is None:
                     cut = cut_pasted(prompt)
                     cut2 = cut_injected(cut)
@@ -1154,11 +1159,13 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                     hit = hit[:5] + (cause, quote)
                 if kind == "owner" and question is not None:
                     got = None if claim == "unasked" else (claim or canonical_match(question, before))
+                    if relayed and claim is None:
+                        got = hit[5:7]     # no numbered claim (and no refusal above): the CEO words stand as before
                     if got is None:
                         unasked.append(hit[:5] + (None, None, closest_item(question, before), missing_prefix(question, before)))
                         continue
                     hit = hit[:5] + got
-                if kind == "ceo":
+                if kind == "ceo" or (relayed and kind == "owner"):
                     hit, kind = hit[:3] + (snippet(snip_text, quote),) + hit[4:] + (True,), "owner"
                 if kind == "owner":
                     if epoch >= cutoff:
