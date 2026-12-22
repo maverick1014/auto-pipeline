@@ -58,7 +58,7 @@ fi
 date +%s > "$CLAIM/stamp"
 _ap_base "$PROJECT_ROOT" 2>/dev/null; TITLE="${_AP_BASE:-$(basename "$PROJECT_ROOT")} Manager"
 spec=$(setting main_manager 2>/dev/null) || spec=""
-spec=${spec%% (from *}; [ -n "$spec" ] || spec="opus-5.5:high"
+spec=${spec%% (from *}; [ -n "$spec" ] || spec="opus-5.6:high"
 model=$(python3 "$SELF_DIR/agent_conf.py" cli-model "$spec" 2>/dev/null </dev/null) || model=""
 [ -n "$model" ] || model=opus
 effort=high; case "$spec" in *:*) effort=${spec#*:};; esac

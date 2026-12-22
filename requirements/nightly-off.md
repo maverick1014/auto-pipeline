@@ -4,7 +4,7 @@ Owner 2026-12-01, about the automatic nightly of this repo: "then for your own n
 
 ## Fix
 
-- New repo fact `nightly_auto` in agent_repo.conf: `on` (default, today's behaviour) or `off`.
+- New repo fact `nightly_auto` in agent_repo.conf: `off` (default since nightly-default-off, owner 2026-12-22) or `on`. An unknown value counts as off, one warning line.
 - `off`: the automatic nightly never starts (agent_nightly.py `due()` returns False: neither the housekeep start after `nightly_hour` nor the session-start catch-up after 24 h).
 - A run started by hand or by the flow (`agent-nightly.sh --start`: batch end, release) is not affected; `--release-ok` and the publish keep needing a green run.
 - `agent-nightly.sh --status` shows one line when the automatic nightly is off.

@@ -11,7 +11,8 @@
   const gone = tr => tr.classList.contains('is-removed');
   const fresh = tr => tr.classList.contains('is-new');
   let group = 'all', showRemoved = false, onlyNew = false;
-  const text = rows.map(tr => tr.textContent.toLowerCase());
+  /* a row's search text: its text plus every data-search value on the row or inside it (words that are not on screen, like an old name) */
+  const text = rows.map(tr => [tr.textContent].concat(tr.hasAttribute('data-search') ? [tr.getAttribute('data-search')] : [], [...tr.querySelectorAll('[data-search]')].map(e => e.getAttribute('data-search'))).join(' ').toLowerCase());
   const setCount = (chip, n) => { const b = chip.querySelector('b'); if (b) b.textContent = String(n); };
   /* a group chip counts the rows it can show; the toggles count the removed / new rows */
   chips.forEach(c => setCount(c, rows.filter(tr => !gone(tr) && (c.dataset.group === 'all' || tr.dataset.group === c.dataset.group)).length));

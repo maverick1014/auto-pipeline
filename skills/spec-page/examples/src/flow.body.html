@@ -2,8 +2,6 @@
 /* flow sample: classes prefixed fl- */
 .fl-diagram { padding: 16px; }
 .fl-steps { grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); }
-.fl-blk { color: var(--danger); }
-.sp-step.is-info .fl-blk { color: var(--info); }
 .fl-exs { display: grid; gap: 22px; }
 .fl-ex { display: grid; gap: 10px; scroll-margin-top: 76px; }
 .fl-ex h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -64,13 +62,13 @@
   <section id="steps">
     <div class="sp-sechead"><span class="sp-eyebrow">Each step</span><h2>The seven steps</h2></div>
     <div class="sp-steps fl-steps">
-      <a class="sp-step sp-r-blue" href="#ex-1"><span class="sp-step-no">1</span><b>Order placed</b><span class="sp-step-what">Items, a shop and a 15-minute slot</span><span class="sp-role">Online customer</span><span class="sp-step-who fl-blk">Blocks until a slot is chosen</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step sp-r-blue" href="#ex-2"><span class="sp-step-no">2</span><b>Slot counted</b><span class="sp-step-what">The site counts the order against the shop's limit</span><span class="sp-role">Online customer</span><span class="sp-step-who fl-blk">Blocks if the slot is full</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step is-info sp-r-amber" href="#ex-3"><span class="sp-step-no">3</span><b>Bake list at 04:00</b><span class="sp-step-what">What the three shops need, per product</span><span class="sp-role">Baker</span><span class="sp-step-who fl-blk">Does not block</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step is-info sp-r-amber" href="#ex-4"><span class="sp-step-no">4</span><b>Baked</b><span class="sp-step-what">The Baker ticks off each line</span><span class="sp-role">Baker</span><span class="sp-step-who fl-blk">Missing item: refund line, not blocked</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step sp-r-teal" href="#ex-5"><span class="sp-step-no">5</span><b>Packed and labelled</b><span class="sp-step-what">Each order bagged with a name and slot label</span><span class="sp-role">Shop staff</span><span class="sp-step-who fl-blk">Blocks until every label is printed</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step is-info sp-r-teal" href="#ex-6"><span class="sp-step-no">6</span><b>Ready shelf</b><span class="sp-step-what">The bag waits on the shelf for its slot</span><span class="sp-role">Shop staff</span><span class="sp-step-who fl-blk">Does not block</span><span class="sp-step-go">See example →</span></a>
-      <a class="sp-step is-info sp-r-blue" href="#ex-7"><span class="sp-step-no">7</span><b>Picked up</b><span class="sp-step-what">Collected, or left at close for the end-of-day sale</span><span class="sp-role">Online customer</span><span class="sp-step-who fl-blk">Not collected: end-of-day sale</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step sp-r-blue" href="#ex-1"><span class="sp-step-no">1</span><b>Order placed</b><span class="sp-step-what">Items, a shop and a 15-minute slot</span><span class="sp-role">Online customer</span><span class="sp-step-who is-blk">Blocks until a slot is chosen</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step sp-r-blue" href="#ex-2"><span class="sp-step-no">2</span><b>Slot counted</b><span class="sp-step-what">The site counts the order against the shop's limit</span><span class="sp-role">Online customer</span><span class="sp-step-who is-blk">Blocks if the slot is full</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info sp-r-amber" href="#ex-3"><span class="sp-step-no">3</span><b>Bake list at 04:00</b><span class="sp-step-what">What the three shops need, per product</span><span class="sp-role">Baker</span><span class="sp-step-who is-info">Does not block</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info sp-r-amber" href="#ex-4"><span class="sp-step-no">4</span><b>Baked</b><span class="sp-step-what">The Baker ticks off each line</span><span class="sp-role">Baker</span><span class="sp-step-who is-info">Missing item: refund line, not blocked</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step sp-r-teal" href="#ex-5"><span class="sp-step-no">5</span><b>Packed and labelled</b><span class="sp-step-what">Each order bagged with a name and slot label</span><span class="sp-role">Shop staff</span><span class="sp-step-who is-blk">Blocks until every label is printed</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info sp-r-teal" href="#ex-6"><span class="sp-step-no">6</span><b>Ready shelf</b><span class="sp-step-what">The bag waits on the shelf for its slot</span><span class="sp-role">Shop staff</span><span class="sp-step-who is-info">Does not block</span><span class="sp-step-go">See example →</span></a>
+      <a class="sp-step is-info sp-r-blue" href="#ex-7"><span class="sp-step-no">7</span><b>Picked up</b><span class="sp-step-what">Collected, or left at close for the end-of-day sale</span><span class="sp-role">Online customer</span><span class="sp-step-who is-info">Not collected: end-of-day sale</span><span class="sp-step-go">See example →</span></a>
     </div>
   </section>
 

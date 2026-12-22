@@ -470,6 +470,38 @@ def skip_claim(root, skipped, dry, tip):
                                 skipped["quote"], skipped["typed"], SKIP_MEANS, None, dry=dry)   # the key is the prompt alone; when the verify found an item (numbered answer), the key is that item
 
 
+def bump_working(root, wb, tip):
+    """promote-full-bump: in the plugin repo, when the working branch tip's version is not above the release branch, commit
+    the patch bump on top of the tip in a short-lived worktree, push it to the working branch, move the local branch.
+    Returns the sha to publish (the tip itself when no bump is due), or '' when refused (nothing pushed)."""
+    if not os.path.exists(os.path.join(root, "bin", "agent-release.sh")):
+        return tip
+    wt = own_worktree(root)
+    rc, _, se = run(root, "worktree", "add", "-q", "--detach", wt, tip)
+    if rc != 0:
+        out("refused: could not make the short-lived worktree: %s" % last_line(se))
+        return ""
+    try:
+        if bump_version(root, wt):
+            return ""
+        sha = run(wt, "rev-parse", "HEAD")[1]
+        if sha == tip:
+            return tip
+        rc, _, se = run(wt, "push", "origin", "%s:refs/heads/%s" % (sha, wb), timeout=300)
+        if rc != 0:
+            out("refused: the push of the version bump to origin/%s failed: %s" % (wb, last_line(se)))
+            return ""
+    finally:
+        remove_worktree(root, wt)
+    if current_branch(root) == wb:
+        rc, _, se = run(root, "merge", "--ff-only", "-q", sha)
+        if rc != 0:
+            out("warning: local %s not moved to the bump commit: %s" % (wb, last_line(se)))
+    else:
+        run(root, "update-ref", "refs/heads/" + wb, sha, tip)
+    return sha
+
+
 def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None, skip=None,
             skip_when=None, skip_question=None, skip_relayed=None):
     if not verify(root, quote, when, question, relayed, leader):
@@ -534,6 +566,10 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
             out("refused: %sthe last nightly is not green on the tip of %s" % (
                 "production moved on (merged in by the sync above) and " if kind == "merged" else "", wb))
             return 1
+    checked = tip                                  # the commit the nightly and the skip words were about
+    tip = bump_working(root, wb, tip)              # promote-full-bump: the plugin repo's patch bump, on both branches
+    if not tip:
+        return 1
     rc, _, se = run(root, "push", "origin", "%s:refs/heads/%s" % (tip, prod), timeout=300)
     if rc != 0:
         out("refused: the push to origin/%s failed: %s" % (prod, last_line(se)))
@@ -547,7 +583,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
         out("warning: the approval claim was not stored: %s" % exc)
     if skipped:
         try:
-            skip_claim(root, skipped, False, tip)
+            skip_claim(root, skipped, False, checked)
         except agent_checks.Refuse as exc:
             out("warning: the approval claim of the skip words was not stored: %s" % exc)
     store_record(root, wb, prod, tip, rec, skipped)

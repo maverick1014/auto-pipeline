@@ -465,7 +465,7 @@ class TestSettingsWithTheSuffix(ScriptCase):
         self.assertEqual(get("task_manager"), "opus-5.5[1m]:xhigh (from Configure)\n")
         self.assertEqual(get("main_manager"), "claude-opus-5-5[1m]:high (from Configure)\n")
         self.repo.set_conf("task_manager", "sonnet-5[1m]:high")
-        self.assertEqual(get("task_manager"), "opus-5.5:high (from default)\n")
+        self.assertEqual(get("task_manager"), "opus-5.6:high (from default)\n")
 
 
 class TestCityLine(TmpCase):
@@ -1012,10 +1012,10 @@ ORDER = [
     ("language", "Basic: Language", "string", "en"),
     ("runtime", "Basic: Runtime", "string", "auto"),
     ("auto_update", "Basic: Auto update", "boolean", True),
-    ("main_manager", "Models: Main manager model", "string", "opus-5.5:high"),
-    ("task_manager", "Models: Task manager model", "string", "opus-5.5:high"),
-    ("reviewer_model", "Models: Reviewer model", "string", "opus-5.5:high"),   # owner 2A 2026-11-25: new
-    ("helper_model", "Models: Helper model", "string", "sonnet-5:medium"),
+    ("main_manager", "Models: Main manager model", "string", "opus-5.6:high"),
+    ("task_manager", "Models: Task manager model", "string", "opus-5.6:high"),
+    ("reviewer_model", "Models: Reviewer model", "string", "opus-5.6:high"),   # owner 2A 2026-11-25: new
+    ("helper_model", "Models: Helper model", "string", "sonnet-5.6:medium"),
     # max_agents: gone (owner 2026-11-25, TELL bd4e87ee): no count caps, the memory rule admits a pane
     ("max_usage_percent", "Load: Max memory %", "number", 80),
     ("max_sessions", "Load: Max Claude sessions", "number", 0),   # swap-relief 2026-12-16: 0 = by RAM (4 at 8 GB or less, else 8)
@@ -1253,11 +1253,11 @@ class TestSchema(unittest.TestCase):
         self.assertIn("bypassPermissions", by["permission_mode"]["options"])
         for key in ("main_manager", "task_manager"):
             opts = by[key]["options"]
-            self.assertEqual(opts[0], "opus-5.5:high", key)
-            self.assertIn("opus-5.5:xhigh", opts, key)
+            self.assertEqual(opts[0], "opus-5.6:high", key)
+            self.assertIn("opus-5.6:xhigh", opts, key)
             for spec in opts:
                 self.assertIsNone(agent_conf.validate_value("main_manager", spec), spec)
-        self.assertEqual(by["helper_model"]["options"][0], "sonnet-5:medium")
+        self.assertEqual(by["helper_model"]["options"][0], "sonnet-5.6:medium")
 
     def test_number_bounds(self):
         by = {s["key"]: s for s in agent_conf.SETTINGS}
@@ -1377,8 +1377,8 @@ class TestGet(unittest.TestCase):
     def test_manager_below_the_decider_floor_is_refused(self):
         self.h.configure({"main_manager": "sonnet-5:high", "task_manager": "opus-5.5:low"})
         env = self.h.env()
-        self.assertEqual(agent_conf.get("main_manager", env), "opus-5.5:high")
-        self.assertEqual(agent_conf.get("task_manager", env), "opus-5.5:high")
+        self.assertEqual(agent_conf.get("main_manager", env), "opus-5.6:high")
+        self.assertEqual(agent_conf.get("task_manager", env), "opus-5.6:high")
         self.assertEqual(len(agent_conf.warnings(env)), 2)
 
     def test_manager_value_outside_the_picker_but_above_the_floor_is_kept(self):
@@ -1389,8 +1389,8 @@ class TestGet(unittest.TestCase):
         self.h.configure({"helper_model": "sonnet-5:high"})
         env = self.h.env()
         for role in ("fast_lane_deputy", "merge_deputy", "worker"):
-            self.assertEqual(agent_conf.get(role, env), "sonnet-5:high", role)
-        self.assertEqual(agent_conf.get("main_manager", env), "opus-5.5:high")
+            self.assertEqual(agent_conf.get(role, env), "sonnet-5.6:high", role)
+        self.assertEqual(agent_conf.get("main_manager", env), "opus-5.6:high")
 
     def test_bad_language_and_bad_paths(self):
         self.h.configure({"language": "Chinese"})
@@ -1447,7 +1447,7 @@ class TestCli(unittest.TestCase):
         self.assertEqual(run_cli(["get", "language"], env).stdout, "zh\n")
         self.assertEqual(run_cli(["get", "auto_resume"], env).stdout, "off\n")
         self.assertEqual(run_cli(["get", "max_usage_percent"], env).stdout, "80\n")
-        self.assertEqual(run_cli(["get", "worker"], env).stdout, "sonnet-5:medium\n")
+        self.assertEqual(run_cli(["get", "worker"], env).stdout, "sonnet-5.6:medium\n")
         self.assertEqual(run_cli(["get", "stage_tests"], env).stdout, "20\n")
 
     def test_get_unknown_key_exits_2(self):

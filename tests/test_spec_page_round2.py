@@ -488,9 +488,10 @@ class TestGlanceAnswer(unittest.TestCase):
 # ---------------------------------------------------------------- 12
 class TestFlowDiagram(unittest.TestCase):
     def test_a_flow_drawn_after_load_starts_centred(self):
-        # SpecUI.flow draws on DOMContentLoaded, after tabs.js ran its centre(): centre again then, or flow centres itself
+        # SpecUI.flow draws on DOMContentLoaded, after tabs.js ran its centre(): centre again on 'load' (round 4: one late
+        # centre is enough; 'load' always comes after every DOMContentLoaded drawing), or flow centres itself
         tabs, comp = js_part("tabs"), js_part("components")
-        tabs_late = re.search(r"addEventListener\(\s*['\"](DOMContentLoaded|load)['\"]\s*,\s*centre", tabs)
+        tabs_late = re.search(r"addEventListener\(\s*['\"]load['\"]\s*,\s*centre", tabs)
         flow_self = re.search(r"scrollLeft\s*=", comp)
         self.assertTrue(tabs_late or flow_self, "nothing centres a flow drawn after tabs.js ran")
 

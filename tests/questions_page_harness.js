@@ -10,7 +10,7 @@
 //            "actions": [["pick", n, "A"], ["note", n, "text"], ["all-rec"], ["clear"],
 //                        ["copy"], ["blur", n]]}
 // Prints one JSON object: count (text of #count), done (numbers of the cards
-// with class "done"), checked ({n: letter} of aria-checked="true" options),
+// with class "is-done"), checked ({n: letter} of aria-checked="true" options),
 // disabled (true when the first option button is disabled), writesOnLoad,
 // writes ([{op: "set"|"delete", id, body}]), nodb and ro (the banners shown),
 // copy (the #copybox value), h1, toast.
@@ -196,7 +196,7 @@ const nav = {};
 // ---- run
 const cards = () => doc.body.all().filter(n => n.nodeType === 1 && /^q\d+$/.test(n.id));
 const card = n => cards().find(c => c.id === "q" + n);
-const optButton = (n, letter) => card(n).all().find(x => x.classes && x.classes().includes("opt") && x.children[0] && x.children[0].textContent === letter);
+const optButton = (n, letter) => card(n).all().find(x => x.classes && x.classes().includes("sq-opt") && x.children[0] && x.children[0].textContent === letter);
 const visible = id => { const e = doc.getElementById(id); return !!e && !e.hidden; };
 
 (async () => {
@@ -215,14 +215,14 @@ const visible = id => { const e = doc.getElementById(id); return !!e && !e.hidde
   }
   const checked = {};
   cards().forEach(c => {
-    const on = c.all().find(x => x.classes && x.classes().includes("opt") && x.getAttribute("aria-checked") === "true");
+    const on = c.all().find(x => x.classes && x.classes().includes("sq-opt") && x.getAttribute("aria-checked") === "true");
     if (on) checked[c.id.slice(1)] = on.children[0].textContent;
   });
-  const first = cards()[0] && cards()[0].all().find(x => x.classes && x.classes().includes("opt"));
+  const first = cards()[0] && cards()[0].all().find(x => x.classes && x.classes().includes("sq-opt"));
   const box = doc.getElementById("copybox");
   console.log(JSON.stringify({
     count: doc.getElementById("count") ? doc.getElementById("count").textContent : null,
-    done: cards().filter(c => c.classes().includes("done")).map(c => Number(c.id.slice(1))),
+    done: cards().filter(c => c.classes().includes("is-done")).map(c => Number(c.id.slice(1))),
     cards: cards().length,
     checked, disabled: first ? !!first.disabled : null,
     writesOnLoad, writes: writes.slice(writesOnLoad),

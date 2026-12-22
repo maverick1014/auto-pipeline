@@ -46,7 +46,7 @@ esac
 # One python3 start for all four values (runtime is read by runtime_kind below).
 settings_read max_usage_percent task_manager permission_mode runtime
 max_usage_percent=$(setting max_usage_percent) || max_usage_percent=80
-task_manager=$(setting task_manager) || task_manager=opus-5.5:high
+task_manager=$(setting task_manager) || task_manager=opus-5.6:high
 permission_mode=$(setting permission_mode) || permission_mode=bypassPermissions
 # permission_mode is the owner's Permission mode setting as is: a new pane uses it (no cap at this session's own mode)
 case "$max_usage_percent" in ''|*[!0-9]*) max_usage_percent=80;; esac
@@ -89,7 +89,7 @@ over_cap=0
 if [ "$RAM_USED" -ge "$max_usage_percent" ] || [ "$CPU_USED" -ge "$max_usage_percent" ]; then over_cap=1; fi
 
 # ---- model name, live panes, room numbers: ONE python3 start (agent_nightly.py resume-prep) ----
-# The model word is the one the claude CLI takes, cut down from opus-5.5:xhigh style: the rule
+# The model word is the one the claude CLI takes, cut down from opus-5.6:xhigh style: the rule
 # (family word for opus*, sonnet*, haiku*, fable*; anything else unchanged) lives in one place,
 # bin/agent_conf.py cli_model, so the city page and this script cannot drift apart. If python3
 # cannot answer, fall back to the spec without its ":effort" part, so a relaunch still gets a
