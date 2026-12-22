@@ -476,7 +476,62 @@ class GateBase(Case):
 
     def passes(self, *blocks, cwd=None):
         for b in blocks:
-            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence", "ok", cwd=cwd)
+            self.ok("check", "t", b, "pass", "--by", "tm", "--evidence",
+                    "ok tests/test_x.py" if b == "RELATED TESTS" else "ok", cwd=cwd)
+
+
+class TestRelatedTestsNames(GateBase):
+    """related-tests-names: a RELATED TESTS pass names the test files that ran (a count alone is refused)."""
+
+    def file(self, *extra, evidence="128 tests OK"):
+        args = ["check", "t", "RELATED TESTS", "pass", "--by", "tm"]
+        if evidence is not None:
+            args += ["--evidence", evidence]
+        return self.af(*args, *extra)
+
+    def test_counts_only_is_refused_with_a_clear_one_line_message(self):
+        r = self.file()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn("RELATED TESTS", r.stderr)
+        self.assertIn("test files", r.stderr)
+        self.assertIn("--tests-file", r.stderr)
+
+    def test_a_pass_with_file_names_in_the_evidence_is_filed(self):
+        r = self.file(evidence="128 OK: tests/test_agent_checks.py tests/test_agent_level.py")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_a_pass_with_a_list_file_writes_its_path_into_the_line(self):
+        path = os.path.join(self.repo.dir, "ran_tests.txt")
+        with open(path, "w") as fh:
+            fh.write("tests/test_agent_checks.py\ntests/test_agent_level.py\n")
+        r = self.file("--tests-file", path)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        text = open(os.path.join(self.repo.dir, "agent_state.txt")).read()
+        line = [l for l in text.splitlines() if "RELATED TESTS" in l][0]
+        self.assertIn("tests list: " + path, line)
+
+    def test_a_missing_or_nameless_list_file_is_refused(self):
+        r = self.file("--tests-file", os.path.join(self.repo.dir, "nope.txt"))
+        self.assertEqual(r.returncode, 1, r.stdout)
+        path = os.path.join(self.repo.dir, "empty.txt")
+        with open(path, "w") as fh:
+            fh.write("128 tests OK\n")
+        r = self.file("--tests-file", path)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+
+    def test_a_fail_line_and_other_blocks_need_no_names(self):
+        r = self.af("check", "t", "RELATED TESTS", "fail", "--by", "tm", "--evidence", "3 failed")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.af("check", "t", "BUILD", "pass", "--by", "tm", "--evidence", "ok")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_test_run_prints_a_ready_list_of_the_files_in_its_command(self):
+        r = self.repo.run("agent-test-run.sh", "--key", "k", "--local-only", "--", "echo",
+                          "tests/test_agent_checks.py", "-k", "foo", "tests/test_agent_level.py")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("TEST FILES k: tests/test_agent_checks.py tests/test_agent_level.py", r.stdout.splitlines())
 
 
 class TestGate(GateBase):
