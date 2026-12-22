@@ -2241,7 +2241,7 @@ class TestReviewIsTheMainCheck(unittest.TestCase):
 
 
 class TestReviewer(unittest.TestCase):
-    """Owner 2A 2026-11-25 (TELL 173d8a8b): "Models: Reviewer model" (default opus-5.5:high) runs the PR REVIEW
+    """Owner 2A 2026-11-25 (TELL 173d8a8b): "Models: Reviewer model" (default opus-5.6:high) runs the PR REVIEW
     of every task and the CORE REVIEW; R1 states the fixed sequence."""
 
     def test_the_setting(self):
@@ -2249,7 +2249,7 @@ class TestReviewer(unittest.TestCase):
         import agent_conf
         by = {x["key"]: x for x in agent_conf.SETTINGS}
         self.assertEqual((by["reviewer_model"]["title"], by["reviewer_model"]["default"]),
-                         ("Models: Reviewer model", "opus-5.5:high"))
+                         ("Models: Reviewer model", "opus-5.6:high"))
         self.assertTrue(agent_conf.validate_value("reviewer_model", "sonnet-5:high"), "a reviewer decides: floor")
         self.assertIsNone(agent_conf.validate_value("reviewer_model", "opus-5.5:high"))
 
@@ -2870,7 +2870,7 @@ class TestUserConfig(unittest.TestCase):
             "ceo_watch_min": "number", "leader_transcript_folder": "string",   # leader-relay 2026-11-26 (TELL 2d1f9c06)
             "private_names": "string"}   # fullrun-fix-1217c: was the retired agent.conf fact
     DEFAULTS = {"runtime": "auto", "language": "en",
-                "main_manager": "opus-5.5:high", "max_usage_percent": 80}
+                "main_manager": "opus-5.6:high", "max_usage_percent": 80}
 
     def config(self):
         return load_json(".claude-plugin", "plugin.json")["userConfig"]
@@ -2903,7 +2903,7 @@ class TestUserConfig(unittest.TestCase):
 
     def test_manager_models_offer_high_and_xhigh(self):
         for key in ("main_manager", "task_manager"):
-            self.assertEqual(self.config()[key]["options"][:2], ["opus-5.5:high", "opus-5.5:xhigh"])
+            self.assertEqual(self.config()[key]["options"][:2], ["opus-5.6:high", "opus-5.6:xhigh"])
 
     def test_nothing_here_is_a_secret(self):
         for key, entry in self.config().items():

@@ -27,7 +27,7 @@ R8. Check blocks
 | DATA CHECK | tool | a script that changes live data | preview of the rows (the count must match the expected one), backup | yes |
 | CORE REVIEW | tool | a core path of the repo is touched (money, permission), or the brief says who can see or do what changes, or a posting rule changes | an independent read-only agent reads the logic against the rules the owner approved | a permission change |
 | SECURITY | tool | a path in the repo fact api_paths is touched | the reviewer that does PR REVIEW checks, as its own result line: every new or changed endpoint checks login and permission, data is scoped to the tenant or company, input is validated, no secret or personal data in logs or responses | no |
-| CONTRACT CHECK | tool | one diff touches a path in api_paths and a path in ui_paths | the reviewer checks, as its own result line, that the front end uses the shared response types (or the same field names and types as the API) | no |
+| CONTRACT CHECK | tool | one diff touches a path in api_paths and a path in ui_paths, or a path in contract_paths | the reviewer checks, as its own result line, that the front end uses the shared response types (or the same field names and types as the API) | no |
 | EXAMPLES TEST | brief | behaviour or logic changes | failing tests first, written from the examples in the requirement doc; they cover the fitting lines of the repo's edge list. Money and permission rules: the owner approves the examples before code | no |
 | FLOW CHECK | brief | what a user does changes | someone who did not build it runs 1 normal path + 1 error path: only the approved items, a 15-minute time box, extra finds go to the ideas file | no |
 | UI CHECK | brief | what a user sees changes: new page, re-layout, size or responsive change | compare with the approved mock or the before screenshot, desktop and phone width. Style change of a shared component: look at a few different usages only. A 15-minute time box, extra finds go to the ideas file | no |
@@ -36,7 +36,7 @@ R8. Check blocks
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
 - DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths, settings lines in added text and paths; cut to 3 chars; `privacy_allow`, setting `private_names`
 - PR REVIEW, CORE REVIEW: the rules the owner approved = the docs of the repo fact `review_docs` (`check` prints `REVIEW DOCS: ...`); the reviewer opens each and names doc and section of a break
-- SECURITY and CONTRACT CHECK: planned from the repo facts `api_paths` and `ui_paths` (rules/setup.md); the gate refuses without the line
+- SECURITY and CONTRACT CHECK: planned from the repo facts `api_paths` and `ui_paths` (and `contract_paths` for CONTRACT CHECK) (rules/setup.md); the gate refuses without the line
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff
 - Blocks are only added; removing one needs a verified owner order: `todo checks <task> --remove <BLOCK> --owner-quote "<his words>" --means "<the action>"`

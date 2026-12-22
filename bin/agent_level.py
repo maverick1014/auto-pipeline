@@ -79,7 +79,7 @@ NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "ru
 # approvals (conf-docs-only). A key is unsafe when it is one of CONF_UNSAFE_KEYS, contains a CONF_UNSAFE_PART, or starts
 # with a CONF_UNSAFE_PREFIX. Run commands (full_cmd, related_cmd, build_cmd), nightly_auto, edge, display and time keys are safe.
 CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "prerelease_branch", "core_paths", "level3_paths", "level4_paths",
-                    "guard_tests", "api_paths", "ui_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
+                    "guard_tests", "api_paths", "ui_paths", "contract_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
                     "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos",
                     "sync_union", "scan_marks", "protect_branches", "deploy_branch", "related_not_run", "ui_standard", "review_docs")
 CONF_UNSAFE_PARTS = ("skip",)
@@ -199,6 +199,24 @@ def review_docs_for(conf, changed):
         if any(first_glob(globs, p) is not None for p in changed):
             docs += [d.strip() for d in tail.split(",") if d.strip() and d.strip() not in docs]
     return docs
+
+
+def counterpart_lines(root):
+    """Lines naming the other side of a parent-child pair and its contract_paths, so the reviewer reads both sides.
+    Never raises."""
+    try:
+        import agent_child
+        pairs = [("child " + n, p) for n, p in agent_child.children(root)]
+        parent = agent_child.parent_of(root)
+        if parent:
+            pairs.append(("parent", parent))
+        out = []
+        for who, path in pairs:
+            globs = agent_child.values(path).get("contract_paths", "").strip()
+            out.append("  counterpart %s %s: %s" % (who, path, "contract_paths " + globs if globs else "no contract_paths declared"))
+        return out or ["  counterpart: none assigned"]
+    except Exception:
+        return ["  counterpart: none assigned"]
 
 
 def split_globs(value):
@@ -2744,6 +2762,11 @@ def run(argv):
         uidoc = conf.get("ui_standard", "").strip() or "UI_STANDARD.md"
         if not os.path.isfile(os.path.join(top, uidoc)):
             notes.append("WARNING: ui_standard file %s does not exist (repo fact ui_standard); the UI diff is read against no standard" % uidoc)
+    contract_globs = split_globs(conf.get("contract_paths", ""))
+    contract = sorted(p for p in changed if first_glob(contract_globs, p) is not None)
+    if contract:   # the surface shared with a parent or child repo (child-contract-check)
+        triggered["CONTRACT CHECK"] = ", ".join(sorted(set(contract + (api + ui if api and ui else []))))
+        extra["CONTRACT CHECK"] = counterpart_lines(main_root(top))
     if signs:
         order = agent_blocks.NAMES
         signs.sort(key=lambda s: order.index(s[0]))
