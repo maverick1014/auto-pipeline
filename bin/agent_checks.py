@@ -1036,18 +1036,24 @@ def cmd_check(ctx, a):
 
 # -- gate
 
-def read_results(paths, task, since="", until=""):
+def read_results(paths, task, since="", until="", where=None):
     """block -> (verdict, who, evidence, at, date): the newest CHECK line of the task wins (the date at the end
     of the line; same minute: a fail wins; then the later file in paths, then the later line). A line dated
     before the day `since` (the todo line's opened date) is ignored only when it names no commit (or is the owner's
-    sign); a line with `at <sha>` is judged by the git history in the gate. A line dated after `until` is ignored."""
-    best = {}
+    sign); a line with `at <sha>` is judged by the git history in the gate. A line dated after `until` is ignored.
+    gate-two-repo: `where(sha)` -> "on" (a commit of the gated branch) | "known" (a commit of this repo, not of the
+    branch) | "unknown" (no commit here: the line of another repo of the same task). A line on the branch, a line with
+    no commit, and a fail at a known commit beat the other lines of the block (a pass off the branch, any line at an
+    unknown commit); those only stand when the block has nothing else, so the gate still says why it refuses."""
+    best, off = {}, {}
     for n, path in enumerate(paths):
-        read_results_file(path, task, best, n, since, until)
-    return dict((b, v[4:]) for b, v in best.items())
+        read_results_file(path, task, best, n, since, until, where, off)
+    out = dict((b, v[4:]) for b, v in off.items())
+    out.update((b, v[4:]) for b, v in best.items())
+    return out
 
 
-def read_results_file(path, task, best, n=0, since="", until=""):
+def read_results_file(path, task, best, n=0, since="", until="", where=None, off=None):
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             lines = fh.read().split("\n")
@@ -1080,9 +1086,14 @@ def read_results_file(path, task, best, n=0, since="", until=""):
             if until and date > until:      # G6: a line dated in the future is ignored
                 continue
             key = (date, m.group(2) == "fail", n, i)
-            old = best.get(m.group(1))
+            into = best
+            if where is not None and off is not None and at:
+                w = where(at)
+                if w != "on" and not (w == "known" and m.group(2) == "fail"):
+                    into = off
+            old = into.get(m.group(1))
             if old is None or key >= old[:4]:
-                best[m.group(1)] = key + (m.group(2), who, ev.strip(), at, date)
+                into[m.group(1)] = key + (m.group(2), who, ev.strip(), at, date)
     return best
 
 
@@ -1609,6 +1620,7 @@ def read_launches(gd, task):
     return out
 
 
+CHILD_GATE_DROPS = {"EXAMPLES TEST", "FLOW CHECK", "UI CHECK", "REAL DATA COUNT"}   # gate-two-repo
 FAST_LANE_SKIPS = ("FLOW CHECK", "UI CHECK")
 
 
@@ -1683,6 +1695,30 @@ def on_branch(d, at, head, own):
     """G9: the commit of a pass is the head being merged or one of the branch's own commits (base..head)."""
     full = git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % at)
     return bool(full) and (full == head or full in own)
+
+
+def parent_has_branch(root, d, opts):
+    """gate-two-repo: the parent repo has a branch of this task (the gated branch's name, local or origin)."""
+    names = [opts.get("--branch"), git_line(d, "rev-parse", "--abbrev-ref", "HEAD")]
+    for n in names:
+        if not n or n == "HEAD":
+            continue
+        for ref in ("refs/heads/%s" % n, "refs/remotes/origin/%s" % n):
+            if git_line(root, "rev-parse", "--verify", "-q", ref):
+                return True
+    return False
+
+
+_PLACE = {}
+
+
+def commit_place(d, at, head, own):
+    """gate-two-repo: "on" when `at` is the head or a commit of the branch, "known" when this repo has it, else "unknown"."""
+    key = (d, at, head)
+    if key not in _PLACE:
+        full = git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % at)
+        _PLACE[key] = "unknown" if not full else ("on" if full == head or full in own else "known")
+    return _PLACE[key]
 
 
 def sign_delta(d, signed, head):
@@ -1911,6 +1947,18 @@ def _cmd_gate(ctx, a):
     asked |= set(rec_blocks) - set(gone)
     brief_sign = brief_sign or SIGN in set(rec_blocks) - set(gone) \
         or ("--checks" in opts and SIGN in set(parse_list(opts["--checks"], True)))
+    # gate-two-repo: the gate of a child repo's branch takes a brief block of the parent's todo line only when the child's
+    # own diff plans it (agent-level) or the caller asks it by --checks, and only when the parent has its own branch of the task; the parent's
+    # gate and a child-only task keep them all
+    cd_, rd_ = common_dir(d), common_dir(ctx["root"])
+    if cd_ and rd_ and os.path.realpath(cd_) != os.path.realpath(rd_) and parent_has_branch(ctx["root"], d, opts):
+        explicit = set(parse_list(opts["--checks"], True)) if "--checks" in opts else set()
+        drop = (CHILD_GATE_DROPS & planned) - set(tools) - explicit
+        if drop:
+            planned -= drop
+            asked -= drop
+            notes.append("note: child repo gate: %s from the parent's brief not asked: the child diff plans no such block"
+                         % ", ".join(sorted(drop)))
     if docs_only_diff(d, base):          # docs-only-gate (owner 2026-12-16): no test run for a document change
         planned -= DOCS_ONLY_SKIPS - asked      # only what the paths planned; a block asked by name stays
         notes.append("note: docs-only change: no test or build block asked")
@@ -1923,14 +1971,14 @@ def _cmd_gate(ctx, a):
     if os.path.realpath(d) != os.path.realpath(ctx["root"]):
         gather_lines(ctx, task, d)      # A10: promote's own gate finds the lines of a task with no worktree line
     opened = (field_of(f, "opened") or "") if f is not None else ""
-    res = read_results(paths, task, opened, soon(ctx["now"]))
+    head = git_line(d, "rev-parse", "HEAD")
+    own = own_commits(d, head, base)
+    res = read_results(paths, task, opened, soon(ctx["now"]), lambda at: commit_place(d, at, head, own))
     # child-gate-launches: a task of a child repo is launched by the parent's main manager, whose guard records live in
     # the root's git dir: read the --dir repo's records and the root's (once each), no third repo
     launches = []
     for gd in dict.fromkeys(g for g in (common_dir(d), common_dir(ctx["root"])) if g):
         launches += [x for x in read_launches(gd, task) if (not opened or x[2] >= opened) and x not in launches]
-    head = git_line(d, "rev-parse", "HEAD")
-    own = own_commits(d, head, base)
     for p in (os.path.join(d, "agent_state.txt"), os.path.join(ctx["root"], "agent_state.txt")):
         builders += launch_builders(p, task)
     lowb = set(b.lower() for b in builders)
