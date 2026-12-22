@@ -3382,6 +3382,60 @@ class TestChecksPull(Case):
         self.one_line_refusal(self.pull(), "no answer")
 
 
+class TestExamplesRedProof(Case):
+    """examples-red-proof: an EXAMPLES TEST pass is filed only with proof of a red run (or an explicit no-red)."""
+
+    def file(self, evidence, verdict="pass", block="EXAMPLES TEST"):
+        return self.af("check", "t", block, verdict, "--by", "t Deputy", "--evidence", evidence)
+
+    def refuses(self, evidence):
+        r = self.file(evidence)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn("EXAMPLES TEST", r.stderr)
+        self.assertIn("red", r.stderr)
+        self.assertNotIn("CHECK t EXAMPLES TEST", self.state())
+
+    def test_pass_without_red_proof_is_refused_and_says_what_is_missing(self):
+        r = self.file("all green")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        for word in ("red <sha>", "red-run <path>", "no-red: <why>"):
+            self.assertIn(word, r.stderr)
+        self.assertNotIn("CHECK t EXAMPLES TEST", self.state())
+
+    def test_red_word_alone_or_without_sha_or_path_is_refused(self):
+        for ev in ("red", "red at the start", "was red before", "tests were red: 3 failed", "red xyz"):
+            with self.subTest(ev=ev):
+                self.refuses(ev)
+
+    def test_empty_no_red_is_refused(self):
+        for ev in ("no-red:", "no-red:  ", "no-red: x"):
+            with self.subTest(ev=ev):
+                self.refuses(ev)
+
+    def test_red_at_a_sha_is_filed_and_kept_in_the_line(self):
+        for ev in ("red at 1a2b3c4: 3 failed", "red 1a2b3c4d5e", "red-run 1a2b3c4: 2 failed", "Red at 56A1163B: 1 failed"):
+            with self.subTest(ev=ev):
+                self.ok("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", ev)
+                self.assertIn("| " + ev + " |", self.state())
+
+    def test_red_run_file_path_is_filed(self):
+        for ev in ("red-run /tmp/x/red.txt", "red-run tests/red-result.log", "red /tmp/x/red.txt: 4 failed"):
+            with self.subTest(ev=ev):
+                self.ok("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", ev)
+                self.assertIn("| " + ev + " |", self.state())
+
+    def test_no_red_with_a_reason_is_filed_and_stays_visible(self):
+        ev = "no-red: regression guard, already green before the change"
+        self.ok("check", "t", "EXAMPLES TEST", "pass", "--by", "t Deputy", "--evidence", ev)
+        self.assertIn("| " + ev + " |", self.state())
+
+    def test_a_fail_line_and_other_blocks_need_no_red_proof(self):
+        self.ok("check", "t", "EXAMPLES TEST", "fail", "--by", "t Deputy", "--evidence", "3 tests still fail")
+        self.ok("check", "t", "BUILD", "pass", "--by", "t Deputy", "--evidence", "ok")
+        self.ok("check", "t", "RELATED TESTS", "pass", "--by", "t Deputy", "--evidence", "all green")
+
+
 if __name__ == "__main__":
     unittest.main()
 
