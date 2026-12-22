@@ -342,6 +342,9 @@ REAL_SHELL = {
     "TestTodoTarget.test_r2_refusals_change_nothing",
     "TestBounceKeptCopy.test_a_refused_gate_keeps_the_kept_copy_current",
     "TestBounceKeptCopy.test_a_hand_edit_still_warns_once",
+    "TestBounceKeptCopy.test_a_hand_edit_then_a_refused_gate_keeps_the_old_kept_copy",
+    "TestBounceKeptCopy.test_a_hand_edit_then_a_read_only_command_only_warns",
+    "TestBounceKeptCopy.test_a_run_that_finds_the_kept_copy_moved_saves_nothing",
 }
 
 
@@ -1080,6 +1083,63 @@ class TestBounceKeptCopy(GateBase):
             fh.write("by hand | small | x | opened 2026-11-26 09:00 | by main\n")
         r = self.af("idea", "list")
         self.assertEqual((r.stdout + r.stderr).count("changed outside the scripts"), 1, r.stdout + r.stderr)
+
+    def saved(self):
+        import glob
+        return glob.glob(self.kept() + ".before-*")
+
+    def hand_edit(self):
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write("by hand | small | x | opened 2026-11-26 09:00 | by main\n")
+
+    def test_a_hand_edit_then_a_refused_gate_keeps_the_old_kept_copy(self):
+        """kept-readonly-writes: a run listed read-only (check fail, refused gate) writes bounce fields; the kept copy is first saved as .before-, so
+        files restore gives back the content from before the hand edit."""
+        self.refused_gate()
+        with open(self.kept()) as fh:
+            pre = fh.read()
+        self.hand_edit()
+        # a refused gate bounces once per head (done by refused_gate); a failed check by a reviewer writes bounce fields too
+        r = self.ok("check", "t", "CORE REVIEW", "fail", "--by", "PR reviewer", "--evidence", "red")
+        self.assertIn("reviewer=1", self.todo())
+        saved = self.saved()
+        self.assertEqual(len(saved), 1, r.stdout + r.stderr)
+        with open(saved[0]) as fh:
+            self.assertEqual(fh.read(), pre)
+        self.assertIn("agent-file.sh files restore agent_todo.txt", r.stdout + r.stderr)
+        self.af("files", "restore", "agent_todo.txt")
+        self.assertEqual(self.todo(), pre)
+
+    def test_a_run_that_finds_the_kept_copy_moved_saves_nothing(self):
+        """kept-readonly-writes round 2: a parallel run saved the pre-edit copy and refreshed the kept copy between
+        this run's start and end; this run must not save that refreshed copy as a newer .before-."""
+        self.refused_gate()
+        with open(self.kept()) as fh:
+            pre = fh.read()
+        self.hand_edit()
+        shim = os.path.join(self.repo.base, "shim")
+        os.makedirs(shim, exist_ok=True)
+        real = shutil.which("python3")
+        with open(os.path.join(shim, "python3"), "w") as fh:     # the other run, once, before this run's python starts
+            fh.write('#!/bin/bash\nk="%s"\nif [ ! -e "$k.moved" ]; then touch "$k.moved"; cp "$k" "$k.before-20260101-000000"; '
+                     'cp "%s/agent_todo.txt" "$k"; fi\nexec "%s" "$@"\n' % (self.kept(), self.repo.dir, real))
+        os.chmod(os.path.join(shim, "python3"), 0o755)
+        env = {"PATH": shim + os.pathsep + os.environ["PATH"]}
+        self.ok("check", "t", "CORE REVIEW", "fail", "--by", "PR reviewer", "--evidence", "red", env=env)
+        saved = self.saved()
+        self.assertEqual(len(saved), 1, saved)
+        with open(saved[0]) as fh:
+            self.assertEqual(fh.read(), pre)
+
+    def test_a_hand_edit_then_a_read_only_command_only_warns(self):
+        """kept-readonly-writes: a command that writes nothing saves no .before- copy and leaves the file alone."""
+        self.refused_gate()
+        self.hand_edit()
+        edited = self.todo()
+        r = self.af("idea", "list")
+        self.assertIn("left as it is", r.stdout + r.stderr)
+        self.assertEqual(self.saved(), [])
+        self.assertEqual(self.todo(), edited)
 
 
 class TestGateBaseUnswitched(TestGate):
