@@ -417,7 +417,7 @@ class TestNightly(NetCase):
     def test_the_nightly_waits_for_room(self):
         # section 24: no slots; the nightly passes the same memory gate as any run
         env = {"AGENT_FAKE_RAM": "79", "AGENT_FAKE_RAM_TOTAL_MB": "10000", "AGENT_TEST_RUN_WAIT_S": "1",
-               "AGENT_RESERVE_FILE": os.path.join(self.repo.base, "reserve.json")}
+               "AGENT_NIGHTLY_IDLE_WAIT_S": "0", "AGENT_RESERVE_FILE": os.path.join(self.repo.base, "reserve.json")}
         holder = subprocess.Popen(["sleep", "30"])
         self.addCleanup(holder.kill)
         with open(env["AGENT_RESERVE_FILE"], "w") as fh:
