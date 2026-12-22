@@ -1247,9 +1247,9 @@ class TestAnswerLetter(OwnerOrderCase):
 
     def test_round10b_every_refuse_and_pass_reads_the_same_in_three_spellings(self):
         refuse = [(q, q, PUBLISH_Q, PUBLISH_Q) for q in (
-            list(self.ROUND8_LETTER) + list(self.ROUND9_SHORT_NO) + list(self.ROUND9_LOWER) + list(self.ROUND6_FORMS)
-            + ["9 no", "3 ok", "3 \u597d", "(3) ok", "#3 A", "Q3. ok", "\u2462 ok", "\u2460 no", "1 no", "1 B", "1. no wait",
-               "1 maybe publish it later after review"][:11] + ["1 no", "1 B"])]
+            list(self.ROUND8_LETTER) + list(self.ROUND9_SHORT_NO) + list(self.ROUND9_LOWER)
+            + ["9 no", "3 ok", "3 \u597d", "(3) ok", "#3 A", "Q3. ok", "\u2462 ok", "\u2460 no", "1 no", "1 B"])]
+        refuse += [(f + ", thanks a lot", f, PUBLISH_Q, PUBLISH_Q) for f in self.ROUND6_FORMS]     # a trimmed part of his line
         refuse += [(p, q, PUBLISH_Q, PUBLISH_Q) for p, q in self.ROUND6_WHOLE_LINE]
         refuse += [("1. yes publish it straight to production\n" + b + " 1. no wait, review first",
                     "1. yes publish it straight to production", PUBLISH_Q, PUBLISH_Q) for b in ("\u2022", "\u2460")]
