@@ -383,7 +383,8 @@ class TestRound2(Base):
         self.assertEqual(agent_conf.sync_root(self.env(B)),
                          ["SETTINGS: synced language from profile bbbb2222 to ~/.claude"])
         lines = agent_conf.sync_root(self.env(A))               # the same first-seen time: a tie, the root stays
-        self.assertEqual(lines, ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)"])
+        self.assertEqual(lines, ["SETTINGS: language changed to en by profile bbbb2222 (was zh here)",
+                                 "SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)"])
         self.assertEqual(self.root_options()["language"], "en")
 
     def test_first_seen_is_kept_across_a_start_that_could_not_sync(self):
@@ -404,7 +405,8 @@ class TestRound2(Base):
         agent_conf.sync_root(self.env(B))
         self.tick(500)
         self.assertEqual(agent_conf.sync_root(self.env(A)),
-                         ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)"])
+                         ["SETTINGS: language changed to en by profile bbbb2222 (was zh here)",
+                          "SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)"])
 
     def test_a_newer_change_than_the_root_wins(self):
         self.stamped("language", "zh", A)
