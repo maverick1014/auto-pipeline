@@ -962,7 +962,7 @@ def long_fallthrough(quote, question, prompt=None):
     for line in quote_lines(prompt, quote) if long_quote else ():     # a short quote inside a longer prompt is refused as a whole prompt
         if line != quote:
             return n, "%d: the quote is only part of his line; it must be his whole numbered line" % n
-    if prompt and other_line_starts(prompt, n, skip=quote):
+    if long_quote and prompt and other_line_starts(prompt, n, skip=quote):
         return n, "%d: another line of his prompt also starts with %d" % (n, n)
     return None
 
