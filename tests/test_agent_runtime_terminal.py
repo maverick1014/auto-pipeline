@@ -49,6 +49,22 @@ class TerminalCase(RuntimeCase):
         self.repo.stub_tool("osascript", OSA_STUB)
         return {"OSA_LOG": self.osa_log, "OSA_ANSWERS": self.osa_answers}
 
+    def stub_ps(self, lists, own=("ttys001",)):
+        lists_f = os.path.join(self.repo.base, "ps.lists")
+        self_f = os.path.join(self.repo.base, "ps.self")
+        with open(lists_f, "w") as fh:
+            fh.write("\n==\n".join(lists) + "\n")
+        with open(self_f, "w") as fh:
+            fh.write("\n".join(own) + "\n")
+        for suffix in (".self", ".list"):
+            path = os.path.join(self.repo.base, "ps.state" + suffix)
+            if os.path.exists(path):
+                os.remove(path)
+        kill = self.repo.stub_tool("fakekill", KILL_STUB)
+        self.repo.stub_tool("ps", PS_STUB)
+        return {"PS_LISTS": lists_f, "PS_SELF": self_f, "PS_STATE": os.path.join(self.repo.base, "ps.state"),
+                "AGENT_RUNTIME_KILL": kill, "AGENT_RUNTIME_POLL_S": "0"}
+
     def osa_calls(self):
         with open(self.osa_log) as fh:
             return [c for c in fh.read().split("----\n") if c.strip()]
@@ -196,8 +212,8 @@ class TestLaunchReadClose(TerminalCase):
         self.assertIn("window id 31", self.osa_calls()[0])
 
     def test_close_closes_that_window(self):
-        env = self.stub_osa(["/dev/ttys001", "", "1"])
-        self.repo.stub_tool("pkill", "#!/usr/bin/env bash\nexit 0\n")
+        env = self.stub_osa(["/dev/ttys012", "", "1"])
+        env.update(self.stub_ps(["100 login\n101 -zsh"]))
         self.assertOk(self.runtime("close", "31", env=env))
         self.assertIn("close window id 31", self.osa_calls()[1])
 
@@ -226,12 +242,30 @@ class TestRefusedIds(TerminalCase):
         self.assertEqual(len(self.osa_calls()), 5)   # ids, activate, frontmost, cmd-T, ids: never the do script
 
 
+PS_STUB = """#!/usr/bin/env bash
+# `ps -t TTY` answers the next block of $PS_LISTS (blocks split by a == line; the last block repeats);
+# `ps -o tty= -p PID` answers the next line of $PS_SELF; `ps -o ppid= -p PID` answers 5.
+case "$*" in
+  *"-o tty="*)
+    n=$(cat "$PS_STATE.self" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$PS_STATE.self"
+    l=$(sed -n "${n}p" "$PS_SELF"); [ -n "$l" ] || l=$(tail -n 1 "$PS_SELF"); echo "$l";;
+  *"-o ppid="*) echo 5;;
+  *"-t "*)
+    n=$(cat "$PS_STATE.list" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$PS_STATE.list"
+    total=$(grep -c '^==$' "$PS_LISTS"); total=$((total + 1)); [ "$n" -le "$total" ] || n=$total
+    awk -v want="$n" 'BEGIN{b=1} /^==$/ {b++; next} b==want {print}' "$PS_LISTS";;
+esac
+"""
+
+KILL_STUB = """#!/usr/bin/env bash
+echo "KILL $*" >> "$OSA_LOG"
+"""
+
+
 class TestFrontAndClose(TerminalCase):
     def setUp(self):
         super(TestFrontAndClose, self).setUp()
         self.repo.set_conf("runtime", "terminal")
-        self.pkill_log = os.path.join(self.repo.base, "pkill.log")
-        self.repo.stub_tool("pkill", "#!/usr/bin/env bash\necho \"$*\" >> \"$PKILL_LOG\"\n")
 
     def test_tab_launch_refuses_when_another_app_stays_in_front(self):
         env = self.stub_osa(["12", ""] + ["Lark"] * 20)
@@ -247,30 +281,72 @@ class TestFrontAndClose(TerminalCase):
         self.assertIn("frontmost", self.osa("frontmost"))
         self.assertIn("tty of tab 1 of window id 5", self.osa("tty", "5"))
 
-    def test_close_ends_that_tty_then_closes_then_checks(self):
+    def test_close_ends_the_tty_verifies_it_then_closes_then_checks(self):
         env = self.stub_osa(["/dev/ttys012", "", "3, 4"])
-        env["PKILL_LOG"] = self.pkill_log
+        env.update(self.stub_ps(["100 login\n101 -zsh\n102 /bin/sleep", "100 login\n101 -zsh"]))
         self.assertOk(self.runtime("close", "7", env=env))
         calls = self.osa_calls()
         self.assertIn("tty of tab 1 of window id 7", calls[0])
-        self.assertIn("close window id 7", calls[1])
-        self.assertIn("id of every window", calls[2])
-        with open(self.pkill_log) as fh:
-            self.assertEqual(fh.read().strip(), "-t ttys012")
+        text = "".join(calls)
+        self.assertIn("KILL -TERM 102", text)
+        self.assertNotIn("-KILL", text)                     # the TERM did it
+        self.assertLess(text.index("KILL -TERM 102"), text.index("close window id 7"))
+        self.assertLess(text.index("close window id 7"), text.index("id of every window"))
+        self.assertNotIn("100", text.split("KILL")[1].split("\n")[0])   # never the login or the shell
+
+    def test_leftovers_get_kill_before_the_close(self):
+        env = self.stub_osa(["/dev/ttys012", "", "3"])
+        env.update(self.stub_ps(["100 login\n101 -zsh\n102 sleep"]))   # never clears
+        self.assertOk(self.runtime("close", "7", env=env))
+        text = "".join(self.osa_calls())
+        self.assertIn("KILL -TERM 102", text)
+        self.assertIn("KILL -KILL 102", text)
+        self.assertLess(text.index("KILL -KILL 102"), text.index("close window id 7"))
+
+    def test_the_dev_prefix_is_stripped_for_ps(self):
+        env = self.stub_osa(["/dev/ttys012", "", "3"])
+        env.update(self.stub_ps(["100 login\n101 -zsh"]))
+        self.assertOk(self.runtime("close", "7", env=env))   # no process: nothing killed
+        self.assertNotIn("KILL", "".join(self.osa_calls()))
+
+    def test_close_refuses_its_own_tty_and_kills_nothing(self):
+        env = self.stub_osa(["/dev/ttys012"])
+        env.update(self.stub_ps(["102 sleep"], own=["ttys012"]))
+        r = self.runtime("close", "7", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("this command runs in", r.stderr)
+        self.assertNotIn("KILL", "".join(self.osa_calls()))
+        self.assertEqual(len(self.osa_calls()), 1)
+
+    def test_the_own_tty_is_found_through_the_parents(self):
+        env = self.stub_osa(["/dev/ttys012"])
+        env.update(self.stub_ps(["102 sleep"], own=["??", "??", "ttys012"]))
+        r = self.runtime("close", "7", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("KILL", "".join(self.osa_calls()))
 
     def test_close_fails_when_the_window_is_still_listed(self):
         env = self.stub_osa(["/dev/ttys012", "", "3, 7"])
-        env["PKILL_LOG"] = self.pkill_log
+        env.update(self.stub_ps(["100 login\n101 -zsh"]))
         r = self.runtime("close", "7", env=env)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("still open", r.stderr)
 
+    def test_a_close_error_with_the_id_gone_is_success(self):
+        env = self.stub_osa(["x"])
+        env.update(self.stub_ps(["100 login\n101 -zsh"]))
+        self.repo.stub_tool("osascript", "#!/usr/bin/env bash\n"
+                            "case \"$*\" in *'tty of tab'*) echo /dev/ttys012;; "
+                            "*'close window'*) echo 'execution error (-10000)' >&2; exit 1;; "
+                            "*) echo 3;; esac\n")
+        self.assertOk(self.runtime("close", "7", env=env))
+
     def test_close_with_no_tty_kills_nothing(self):
         env = self.stub_osa(["missing value"])
-        env["PKILL_LOG"] = self.pkill_log
+        env.update(self.stub_ps(["102 sleep"]))
         r = self.runtime("close", "7", env=env)
         self.assertNotEqual(r.returncode, 0)
-        self.assertFalse(os.path.exists(self.pkill_log))
+        self.assertNotIn("KILL", "".join(self.osa_calls()))
 
 
 class TestCleanupKind(TerminalCase):

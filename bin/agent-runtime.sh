@@ -343,10 +343,48 @@ _rt_front_terminal() {
   return 1
 }
 
-# Close a window whose session still runs: end the processes on that window's tty only (Terminal would ask
-# "terminate running processes?" and the dialog is never clicked), close it, then check the id is gone.
+# The processes on one tty that are not the login or a shell: "pid comm" lines. Live finding (macOS): `pkill -t` and
+# `pgrep -t` match nothing here (exit 1) while `ps -t` lists the tty fine, so ps is the one source.
+_rt_tty_procs() {
+  ps -t "$1" -o pid=,comm= 2>/dev/null | awk '{c=$2; sub(/^-/, "", c); n=split(c, a, "/"); c=a[n]}
+    c != "login" && c != "zsh" && c != "bash" && c != "sh" && c != "fish" && c != "dash" && c != "ksh" && c != "tcsh" {print $1}'
+}
+
+_rt_signal_tty() {
+  local sig=$1 tty=$2 pids
+  pids=$(_rt_tty_procs "$tty")
+  [ -n "$pids" ] || return 0
+  # shellcheck disable=SC2086
+  "${AGENT_RUNTIME_KILL:-/bin/kill}" "-$sig" $pids >/dev/null 2>&1 || true
+}
+
+_rt_tty_wait_clear() {
+  local tty=$1 i=0
+  while [ "$i" -lt 20 ]; do
+    [ -z "$(_rt_tty_procs "$tty")" ] && return 0
+    i=$((i + 1))
+    sleep "${AGENT_RUNTIME_POLL_S:-0.2}"
+  done
+  return 1
+}
+
+# The controlling tty of this process, else of the first ancestor that has one ("ttysNNN", or nothing).
+_rt_own_tty() {
+  local pid=$$ t i=0
+  while [ "$i" -lt 30 ] && [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
+    t=$(ps -o tty= -p "$pid" 2>/dev/null | tr -d ' ')
+    case "$t" in ''|'??'|'?') ;; *) printf '%s\n' "${t#/dev/}"; return 0;; esac
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+    i=$((i + 1))
+  done
+  return 0
+}
+
+# Close a window whose session still runs. Terminal asks "terminate running processes?" and a sheet that is up is
+# never dismissed by killing the process, so the order is: read the tty, end the processes on that tty only
+# (TERM, wait, KILL for leftovers), only then close, then check the id is gone. No dialog is ever clicked.
 _rt_terminal_close() {
-  local id=$1 s tty ids
+  local id=$1 s tty ids own
   s=$(_rt_osa_tty "$id") || return 1
   tty=$(_rt_osa_run "$s") || return 1
   case "$tty" in
@@ -354,9 +392,18 @@ _rt_terminal_close() {
     *) echo "runtime: no tty for Terminal window $id (got: $tty)" >&2; return 1;;
   esac
   case "$tty" in *[!a-z0-9]*) echo "runtime: odd tty name: $tty" >&2; return 1;; esac
-  pkill -t "$tty" >/dev/null 2>&1 || true
+  own=$(_rt_own_tty)
+  if [ -n "$own" ] && [ "$own" = "$tty" ]; then
+    echo "runtime: window $id is the window this command runs in ($tty); close it by hand" >&2
+    return 1
+  fi
+  _rt_signal_tty TERM "$tty"
+  if ! _rt_tty_wait_clear "$tty"; then
+    _rt_signal_tty KILL "$tty"
+    _rt_tty_wait_clear "$tty" || true
+  fi
   s=$(_rt_osa_close "$id") || return 1
-  _rt_osa_run "$s" >/dev/null || return 1
+  _rt_osa_run "$s" >/dev/null 2>&1 || true   # an error here is fine when the id is gone below
   ids=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
   case ",$(printf '%s' "$ids" | tr -d ' ')," in
     *",$id,"*) echo "runtime: Terminal window $id is still open after close (a dialog may be waiting)" >&2; return 1;;
