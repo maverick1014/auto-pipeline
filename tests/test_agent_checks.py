@@ -2661,6 +2661,17 @@ class TestApprovalPromptKey(ApprovalCase):
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertIn("already used", r.stderr)
 
+    def test_first_removal_needs_the_question_to_name_the_block(self):
+        # owner 2026-12-22 ("1. ok"): the first removal under a yes is refused when its question does not name the block
+        self.ok("todo", "checks", "t", "DB CHECK,UI CHECK")
+        r = self.remove("DB CHECK", question="1. Skip the UI CHECK for t? A. yes B. wait")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("question must name the block", r.stderr)
+        self.assertNotIn("removed DB CHECK", self.todo())
+        r = self.remove("DB CHECK", question="1. Remove DB CHECK (the db dry run) for t? A. yes B. wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("removed DB CHECK", self.todo())
+
     def test_multi_block_pr_review_and_owner_sign_stay_refused(self):
         q = "1. Remove FLOW CHECK, PR REVIEW and OWNER SIGN for t? A. yes B. wait"
         self.ok("todo", "checks", "t", "FLOW CHECK")
