@@ -111,44 +111,30 @@ class TestShellForms(ProtectedCase):
                 self.assertAllowed(self.bash(cmd))
 
 
-class TestResolvedVariableTargets(ProtectedCase):
-    """spec-guard-snippet: a variable write target assigned earlier in the same command to a literal path or to
-    $(mktemp ...) is resolved; a protected result stays refused, an unresolvable variable stays refused."""
+class TestSpecPageSnippet(ProtectedCase):
+    """spec-guard-snippet: the "Full-length shot" snippet in skills/spec-page/SKILL.md must pass the board guard when
+    the page is read from the plugin cache (the command then names /plugins/), so it writes only to literal relative
+    names after a `cd <scratch dir>`; a variable write target stays refused there."""
 
     def snippet(self):
-        page = self.cache_file(os.path.join(self.fakehome, ".claude"))          # a page read from the plugin folder: the command names /plugins/
-        return ('C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; P=%s; M=$(mktemp -d)/m.html\n'
-                '{ cat "$P"; echo "<script>addEventListener(\'load\',()=>{})</script>"; } > "$M"\n'
-                'H=$("$C" --headless --window-size=1300,800 --dump-dom "file://$M" 2>/dev/null | grep -o \'[0-9]*\')\n'
-                '"$C" --headless --screenshot=/tmp/shot.png --window-size=1300,$H "file://$P"' % page)
-
-    def test_the_spec_page_snippet_passes(self):
-        self.assertAllowed(self.bash(self.snippet()))
-
-    def test_a_variable_set_to_a_scratch_path_passes(self):
+        with open(os.path.join(ROOT, "skills", "spec-page", "SKILL.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        block = text.split("Full-length shot", 1)[1].split("```sh\n", 1)[1].split("```", 1)[0]
         scratch = os.path.join(self.fakehome, "scratch")
         page = self.cache_file(os.path.join(self.fakehome, ".claude"))
-        for cmd in ("D=/tmp/x/scratch; cat a > $D/m.html",
-                    'D=%s; cat %s > "$D/measure.html"' % (scratch, page),
-                    "D=/tmp/x; E=$D/sub; cat a > ${E}/m.html"):
-            with self.subTest(cmd=cmd):
-                self.assertAllowed(self.bash(cmd))
+        return (block.replace("<chrome>", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+                .replace("<path>/<page>.html", page).replace("<scratch dir>", scratch))
 
-    def test_a_variable_that_resolves_into_a_protected_path_stays_refused(self):
-        pdir = os.path.dirname(self.cache_file(os.path.join(self.fakehome, ".claude")))
-        for cmd in ("X=$HOME/.claude/plugins/cache/p/bin/a.sh; echo > $X",
-                    "D=%s; echo x > $D/a.sh" % pdir,
-                    "D=/tmp/x; D=%s; echo x > $D/a.sh" % pdir,
-                    "D=%s; echo x > $D/a.sh; D=/tmp/x" % pdir,
-                    "M=$(mktemp -d %s)/m.html; echo x > $M" % pdir):
-            with self.subTest(cmd=cmd):
-                self.assertBlocked(self.bash(cmd))
+    def test_the_skill_snippet_passes_the_guard(self):
+        cmd = self.snippet()
+        self.assertNotIn("<scratch", cmd)
+        self.assertAllowed(self.bash(cmd))
 
-    def test_an_unresolvable_variable_stays_refused(self):
+    def test_a_variable_write_target_is_still_refused(self):
         page = self.cache_file(os.path.join(self.fakehome, ".claude"))
-        for cmd in ("P=%s; echo x > $Y" % page,
-                    'P=%s; g=$(git rev-parse --git-dir); echo x > "$g/m.html"' % page,
-                    "P=%s; D=$(pwd); echo x > $D/m.html" % page):
+        for cmd in ('P=%s; M=$(mktemp -d)/m.html; { cat "$P"; } > "$M"' % page,
+                    "P=%s; D=/tmp/x/scratch; cat $P > $D/m.html" % page,
+                    "P=%s; echo x > $Y" % page):
             with self.subTest(cmd=cmd):
                 self.assertBlocked(self.bash(cmd))
 
