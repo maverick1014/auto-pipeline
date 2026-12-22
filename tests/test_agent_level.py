@@ -3981,12 +3981,36 @@ class TestReviewDocs(BlocksCase):
         self.assertEqual(self.lines(r, "REVIEW DOCS"), [])
         self.assertNotIn("review_docs", r.stdout)
 
-    def test_a_missing_ui_standard_file_gives_one_warning(self):
-        for conf in (self.CONF, self.CONF + "ui_standard=docs/UI_STANDARDS.md\n"):
-            with self.subTest(conf=conf):
-                TestKinds.tearDown_repo(self)
-                r = self.run_case({"apps/web/p.ts": "a()\n"}, {"apps/web/p.ts": "b()\n"}, conf=conf)
-                self.assertEqual(len(self.lines(r, "WARNING: ui_standard")), 1, r.stdout)
+    def test_a_set_ui_standard_with_a_missing_file_gives_one_warning(self):
+        r = self.run_case({"apps/web/p.ts": "a()\n"}, {"apps/web/p.ts": "b()\n"},
+                          conf=self.CONF + "ui_standard=docs/UI_STANDARDS.md\n")
+        self.assertEqual(len(self.lines(r, "WARNING: ui_standard")), 1, r.stdout)
+
+    def test_an_unset_ui_standard_with_no_file_prints_nothing(self):
+        r = self.run_case({"apps/web/p.ts": "a()\n"}, {"apps/web/p.ts": "b()\n"}, conf=self.CONF)
+        self.assertEqual(self.lines(r, "WARNING: ui_standard") + self.lines(r, "ui_standard not set"), [])
+
+    def test_an_unset_ui_standard_with_a_docs_file_prints_one_hint(self):
+        r = self.run_case({"apps/web/p.ts": "a()\n", "docs/UI_STANDARDS.md": "# ui\n"},
+                          {"apps/web/p.ts": "b()\n"}, conf=self.CONF)
+        self.assertEqual(self.lines(r, "ui_standard not set"),
+                         ["ui_standard not set; docs/UI_STANDARDS.md found: set ui_standard=docs/UI_STANDARDS.md"])
+        self.assertEqual(self.lines(r, "WARNING: ui_standard"), [])
+
+    def test_unsafe_doc_items_are_left_out_with_a_note_and_a_doc_named_twice_prints_once(self):
+        sys.path.insert(0, BIN)
+        import agent_conf
+        import agent_level
+        d = tempfile.mkdtemp(prefix="rdocs_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("review_docs=src/**:../../etc/passwd,/Users/x/.ssh/id_rsa,.secrets/token,docs/.secrets/x,a.md,a.md\n")
+        found, notes = agent_conf.repo_conf(d)
+        self.assertEqual(found["review_docs"], "src/**:a.md,a.md")
+        for bad in ("../../etc/passwd", "/Users/x/.ssh/id_rsa", ".secrets/token", "docs/.secrets/x"):
+            self.assertIn("SETTINGS: review_docs doc '%s' left out (outside the repo or secret)" % bad, notes)
+        raw = {"review_docs": "src/**:../../etc/passwd,/abs.md,.secrets/t,a.md,a.md,b.md"}
+        self.assertEqual(agent_level.review_docs_for(raw, {"src/x.ts": "M"}), ["a.md", "b.md"])
 
     def test_an_existing_ui_standard_file_gives_no_warning_and_a_docs_path_works(self):
         r = self.run_case({"apps/web/p.ts": "a()\n", "docs/UI_STANDARDS.md": "# ui\n"},

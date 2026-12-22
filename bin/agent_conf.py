@@ -689,6 +689,12 @@ REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_p
                  "registry_files", "not_db_paths")
 
 
+def review_doc_ok(doc):
+    """False for a review_docs doc that is absolute, has a .. part or has .secrets as a part."""
+    parts = doc.replace("\\", "/").split("/")
+    return not (doc.startswith(("/", "~")) or ".." in parts or ".secrets" in parts or (len(doc) > 1 and doc[1] == ":"))
+
+
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
     build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), contract_paths (globs; the surface shared with a parent or child repo: a diff touching one plans CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), kept_docs (the same, the doc set the repo rules require; shown as kept (repo rule)), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), protect_branches (branch globs the clean-up never deletes, on top of its built-in list), deploy_branch (the one branch a host deploys from; clean-up never deletes it), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), review_docs (<globs or fact name>:<docs>[;...]; the rule docs a reviewer opens for a diff touching the globs), production_branch (optional; missing = the repo default branch), child_repos (<name>:<abs path>[,...]; parent side) and parent_repo (<abs path>; child side) of a child repo: plain text, see agent_child.py
@@ -725,9 +731,15 @@ def repo_conf(project_root):
             good = []
             for item in [i.strip() for i in values[key].split(";") if i.strip()]:
                 head, _, docs = item.partition(":")
-                if head.strip() and docs.strip():
-                    good.append(item)
-                else:
+                keep = []
+                for d in [x.strip() for x in docs.split(",") if x.strip()]:
+                    if review_doc_ok(d):
+                        keep.append(d)
+                    else:
+                        notes.append("SETTINGS: review_docs doc '%s' left out (outside the repo or secret)" % d)
+                if head.strip() and keep:
+                    good.append(head.strip() + ":" + ",".join(keep))
+                elif not docs.strip() or not head.strip():
                     notes.append("SETTINGS: review_docs entry '%s' in %s is not valid (want <globs>:<docs>), left out" % (item, REPO_FILE))
             values[key] = ";".join(good)
         elif key in ("core_paths", "api_paths", "ui_paths", "contract_paths", "rule_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches") or key in REPO_KEYS:   # one bad item never drops the others

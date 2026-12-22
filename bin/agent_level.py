@@ -6,6 +6,7 @@ The names and the order of the blocks come from agent_blocks.py (the one table).
 """
 
 import fnmatch
+import glob
 import io
 import json
 import os
@@ -197,7 +198,9 @@ def review_docs_for(conf, changed):
         for item in split_globs(head):
             globs += split_globs(conf.get(item, "")) if item in ("api_paths", "ui_paths", "core_paths", "rule_docs") else [item]
         if any(first_glob(globs, p) is not None for p in changed):
-            docs += [d.strip() for d in tail.split(",") if d.strip() and d.strip() not in docs]
+            for d in [x.strip() for x in tail.split(",") if x.strip()]:
+                if d not in docs and agent_conf.review_doc_ok(d):
+                    docs.append(d)
     return docs
 
 
@@ -2759,9 +2762,14 @@ def run(argv):
             triggered["CONTRACT CHECK"] = ", ".join(sorted(set(api + ui)))
     rdocs = review_docs_for(conf, changed)
     if ui:
-        uidoc = conf.get("ui_standard", "").strip() or "UI_STANDARD.md"
-        if not os.path.isfile(os.path.join(top, uidoc)):
+        uidoc = conf.get("ui_standard", "").strip()
+        if uidoc and not os.path.isfile(os.path.join(top, uidoc)):
             notes.append("WARNING: ui_standard file %s does not exist (repo fact ui_standard); the UI diff is read against no standard" % uidoc)
+        elif not uidoc and not os.path.isfile(os.path.join(top, "UI_STANDARD.md")):
+            found = sorted(f for f in glob.glob(os.path.join(top, "docs", "*UI_STANDARD*.md")) if os.path.isfile(f))
+            if found:
+                rel = "docs/" + os.path.basename(found[0])
+                notes.append("ui_standard not set; %s found: set ui_standard=%s" % (rel, rel))
     contract_globs = split_globs(conf.get("contract_paths", ""))
     contract = sorted(p for p in changed if first_glob(contract_globs, p) is not None)
     if contract:   # the surface shared with a parent or child repo (child-contract-check)
