@@ -2397,7 +2397,7 @@ def caller_classes(repo, tests, path, status):
                 hit = any(re.search("[\"'`]%s[\"'`]|%s\\s+%s\\b" % (re.escape(sub), re.escape(name), re.escape(sub)), c["text"])
                           for sub in subs)
             else:
-                hit = any(needle(sub).search(c["text"]) for sub in subs)
+                hit = any(re.search(r"(?<![A-Za-z0-9_])" + re.escape(sub) + r"\s*\(", c["text"]) for sub in subs)
             if hit:
                 out.setdefault(t, set()).add(c["name"])
     return out
