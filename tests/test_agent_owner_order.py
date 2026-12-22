@@ -1128,6 +1128,42 @@ class TestAnswerLetter(OwnerOrderCase):
             with self.subTest(quote=quote):
                 self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
 
+    ROUND5_REFUSE = (
+        "1 maybe publish it later", "1 perhaps, publish after I check", "1 let me review first, then publish it",
+        "1 skip it, I will publish it myself later", "1 leave it on the working branch for now",
+        "1 keep it for my review first please ok", "1 \u7b49\u4e00\u4e0b\uff0c\u6211\u5148\u770b\u770b\u518d\u51b3\u5b9a\u53d1\u5e03\u4e0d\u53d1\u5e03",
+        "1 \u5148\u7b49\u6211\u770b\u5b8c\u518d\u53d1\u5e03\uff0c\u8c22\u8c22\u4f60\u4e86\u554a\u5144\u5f1f",
+        "\uff11. wait for my review before publish", "\uff11 wait, I want to review it first ok",
+        "\uff11. maybe publish it later after review",
+        "1. a few things to fix first, then publish", "1. a bit more work is needed first", "1 a lot to check still, review first",
+        "1. ok, won't publish until I check it", "1. ok, wait until I review it first", "1. ok, hold off until I review it",
+        "1. ok, postpone it to next week", "1. yes, after my review only, thanks",
+        "1. ok, \u7b49\u6211\u770b\u5b8c\u518d\u53d1\u5e03\u5427",
+        "1. go back and fix the total first please", "1. go slow, I want to review it first",
+        "1. ok, b is better, wait for my review", "1. i prefer b, publish later", "1. ok, (b) is better, wait for me",
+        "1. ok, \uff42 is better, wait for me")
+
+    def test_round5_long_answers_that_are_no_yes(self):
+        for quote in self.ROUND5_REFUSE:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round5_a_number_nobody_asked_is_no_yes(self):
+        for quote, q in (("9 no, do not publish this yet please", PUBLISH_Q),
+                         ("3 no, do not publish this yet please", TWO_Q.splitlines()[0]),
+                         ("3 no, do not publish this yet please", TWO_Q.splitlines()[1]),
+                         ("2 maybe later, I need to check first", TWO_Q.splitlines()[1])):
+            with self.subTest(quote=quote, q=q):
+                asked = TWO_Q if q in TWO_Q else q
+                self.write([assistant(asked, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", q))
+
+    def test_round5_a_short_i_agree_names_no_option_i(self):
+        self.write([assistant(PUBLISH_Q, ago(6)), owner("1 I agree", ago(5))])
+        line = self.assertReason(self.verify("1 I agree", "--question", PUBLISH_Q))
+        self.assertNotIn("option I", line)
+
     def test_a_long_yes_with_wait_for_the_others_still_passes(self):
         item2 = TWO_Q.splitlines()[1]
         self.accepted(item2, "2. publish direct after done, others wait for my review", item2)
