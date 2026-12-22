@@ -1096,6 +1096,35 @@ class TestAnswerLetter(OwnerOrderCase):
     def test_two_answers_for_one_item_is_not_a_yes(self):
         self.not_a_yes(["1A 1B"], "B")
 
+    LONG_NO = (("1 no, I do not want this published", "no"), ("1 no, do not publish this yet please", "no"),
+               ("1 wait, I want to review it first ok", "wait"), ("1. wait for my review before publish", "wait"),
+               ("1 not ok, keep it on the working branch", "not"), ("1 don't, wait for my review please", "don't"),
+               ("1 hold on, I will review it first", "hold"),
+               ("1 \u4e0d\u8981\u53d1\u5e03\uff0c\u7b49\u6211\u5148\u770b\u8fc7\u518d\u8bf4\u5427\uff0c\u8c22\u8c22\u4f60", "\u4e0d"),
+               ("1 \u5148\u4e0d\u8981\uff0c\u7b49\u6211review\u5b8c\u518d\u53d1\u5e03", "\u5148\u4e0d\u8981"),
+               ("1 ok but wait for my review first please", "but"), ("1. A but do not publish until I say so", "but"),
+               ("1 option B, wait for my review please", "B"), ("1 I choose B, wait for my review", "B"))
+
+    def test_a_long_answer_that_says_no_wait_but_or_a_letter_is_not_a_yes(self):
+        for quote, word in self.LONG_NO:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                line = self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+                self.assertIn("only A or a plain ok approves", line)
+                self.assertIn(word, line)
+
+    def test_a_long_yes_still_passes(self):
+        for quote in ("1 ok go ahead and publish it now please", "1. yes publish it straight to production"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    def test_a_note_after_a_wrong_run_names_no_option_a(self):
+        for quote in ("1A 2A wait", "1.A B"):
+            with self.subTest(quote=quote):
+                self.write([assistant(TWO_Q, ago(6)), owner(quote, ago(5))])
+                line = self.assertReason(self.verify(quote, "--question", TWO_Q.splitlines()[0]))
+                self.assertNotIn("option A", line)
+
     def test_the_accept_list(self):
         for quote in ("1 ok", "1. ok ya", "1 \u597d\u7684", "1A", "1 a", "\uff11\uff21", "1. OK!", "1 okay", "1 y", "1 \u884c",
                       "1. ok please", "1 yes thanks", "1 \u597d\u5427", "1 ok\u3002"):
