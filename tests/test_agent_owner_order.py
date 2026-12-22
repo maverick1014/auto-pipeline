@@ -1031,6 +1031,57 @@ class TestConfKeys(unittest.TestCase):
 
 
 
+# ================================================================== owner-answer-letter: the chosen letter counts
+
+PUBLISH_Q = "1. Publish the export total fix straight to production? A. yes B. wait for my review"
+REMOVE_Q = "1. Remove FLOW CHECK and UI CHECK for t? A. both B. only the first one"
+TWO_Q = REMOVE_Q + "\n2. Publish t straight to production? A. yes B. wait for my review"
+
+
+class TestAnswerLetter(OwnerOrderCase):
+    """An answer to a numbered question is a yes only as a plain ok or the letter A (the recommendation); any other
+    letter is a choice, never a yes, and the refusal names it."""
+
+    def refused(self, asked, quote, question, letter):
+        self.write([assistant(asked, ago(6)), owner(quote, ago(5))])
+        line = self.assertReason(self.verify(quote, "--question", question))
+        self.assertIn('option %s' % letter, line)
+        self.assertIn("only A or a plain ok approves", line)
+        return line
+
+    def accepted(self, asked, quote, question):
+        dt = ago(5)
+        path = self.write([assistant(asked, ago(6)), owner(quote, dt)])
+        self.assertVerified(self.verify(quote, "--question", question), path, dt)
+
+    def test_1b_is_not_a_yes_for_a_publish(self):
+        self.refused(PUBLISH_Q, "1B", PUBLISH_Q, "B")
+
+    def test_1b_is_not_a_yes_for_a_block_removal(self):
+        self.refused(REMOVE_Q, "1B", REMOVE_Q, "B")
+
+    def test_1c_with_a_word_and_spaced_or_dotted_forms_are_not_a_yes(self):
+        for quote, letter in (("1C wait", "C"), ("1 B", "B"), ("1 B later", "B"), ("1. B", "B"), ("1b", "B"), ("\uff11\uff22", "B")):
+            with self.subTest(quote=quote):
+                self.refused(PUBLISH_Q, quote, PUBLISH_Q, letter)
+
+    def test_a_and_a_plain_ok_are_a_yes(self):
+        for quote in ("1A", "1a", "1 A", "1. A", "1. ok", "1 ok", "1 yes", "1 \u597d", "1 \u53ef\u4ee5", "1 \u540c\u610f", "1. \u597d\u7684", "1. OK"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    def test_a_removal_with_a_is_a_yes(self):
+        self.accepted(REMOVE_Q, "1A", REMOVE_Q)
+
+    def test_1a_2b_splits_by_item(self):
+        self.accepted(TWO_Q, "1A 2B", TWO_Q.splitlines()[0])
+        self.refused(TWO_Q, "1A 2B", TWO_Q.splitlines()[1], "B")
+
+    def test_1b_2a_splits_by_item(self):
+        self.refused(TWO_Q, "1B 2A", TWO_Q.splitlines()[0], "B")
+        self.accepted(TWO_Q, "1B 2A", TWO_Q.splitlines()[1])
+
+
 # ================================================================== approval-design: short answers (section 53 A4, A5, A9)
 
 class TestShortAnswer(OwnerOrderCase):
