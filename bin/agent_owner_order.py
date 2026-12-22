@@ -629,8 +629,12 @@ def pure_letter_run(quote):
 
 def long_numbered(quote):
     """The forms a long (20 characters or more) answer is checked by number: "N." and N-plus-letter. The no-dot "N word"
-    form is not (it reads "24h delay is fine", "2 more days is fine")."""
-    return bool(LINE_NUMBER.match(quote) or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
+    form is not (it reads "24h delay is fine", "2 more days is fine") unless it says no, wait, but or another option
+    (owner-answer-letter: "1 wait, I want to review it first" must be refused by its number)."""
+    if LINE_NUMBER.match(quote) or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)):
+        return True
+    m = NODOT_NUMBER.match(quote)
+    return bool(m and long_blocker(quote, int(m.group(1))))
 
 
 LETTER_WHY = "the answer chooses option "
@@ -663,6 +667,31 @@ STRAY_LETTER = re.compile(r"(?<![0-9A-Za-z])([B-Hb-h])(?![0-9A-Za-z])")
 NOT_YES_WHY = "the answer is not a plain ok or the letter A for item "
 
 
+LONG_NO_HEAD = re.compile(r"\s*[0-9]+\s*[.):\u3001\uff0e\uff09\uff1a]?\s*((?:no|not|don['\u2019]?t|do\s+not|wait|hold|later|stop)(?![A-Za-z])"
+                          r"|\u5148\u4e0d\u8981|\u5148\u7b49|\u4e0d\u8981|\u4e0d|\u522b|\u7b49|\u6682\u65f6)", re.I)
+LONG_BUT = re.compile(r"(?<![A-Za-z])(but|however)(?![A-Za-z])|\u4f46\u662f|\u4f46|\u4e0d\u8fc7", re.I)
+LONG_CHOICE = re.compile(r"(?:option|choose|chose|choice|\u9009\u62e9|\u9009)\s*([B-Hb-h])(?![0-9A-Za-z])"
+                         r"|(?<![0-9A-Za-z])([B-H])(?![0-9A-Za-z])")
+
+
+def long_blocker(quote, n):
+    """owner-answer-letter: what keeps a long (20 characters or more) numbered answer from being a yes, or None: a chosen
+    letter other than A, a negation or wait word right after the number, or a but/however/\u4f46 anywhere.
+    -> (word shown, is a letter)."""
+    text = unicodedata.normalize("NFKC", quote).replace("\u2019", "'")
+    letter = letter_choice(text, n)
+    if letter:
+        return letter, True
+    head = LONG_NO_HEAD.match(text)
+    if head:
+        return head.group(1), False
+    c = LONG_CHOICE.search(text)
+    if c:
+        return (c.group(1) or c.group(2)).upper(), True
+    b = LONG_BUT.search(text)
+    return (b.group(0), False) if b else None
+
+
 def short_yes(quote, n):
     """owner-answer-letter, fail closed: for a short answer, item N is a yes only when its whole answer is the letter A (any
     case, fullwidth ok) or one plain ok word with at most trailing politeness (YES_WORD, YES_TAIL). A note after a dash
@@ -691,7 +720,7 @@ def short_yes(quote, n):
         if len(mine) == 1 and mine[0] == "A" and note:
             return True, None
         wrong = [l for l in mine if l != "A"]
-        return False, (wrong or mine or [None])[0]
+        return False, (wrong[0] if wrong else None)
     stray = STRAY_LETTER.search(text)
     return False, stray.group(1).upper() if stray else None
 
@@ -724,7 +753,11 @@ def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stam
     if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
         yes, letter = short_yes(quote, n)     # a short answer: the accept list, nothing else is a yes
     else:
-        letter, yes = letter_choice(quote, n), True     # a long answer is his own sentence: only a chosen letter refuses
+        found = long_blocker(quote, n)     # a long answer is his own sentence; a no, wait, but or another option is no yes
+        if found and not found[1]:
+            return "fail", n, "%s%d: it says \"%s\"; only A or a plain ok approves it (nothing else counts as a yes)" % (
+                NOT_YES_WHY, n, found[0]), None
+        letter, yes = (found[0] if found else None), True
     if not yes or letter:
         if letter:
             return "fail", n, "%s%s for item %d: only A or a plain ok approves it (a different letter is a choice, not a yes)" % (

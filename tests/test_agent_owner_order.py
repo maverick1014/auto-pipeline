@@ -2615,7 +2615,7 @@ class TestMultiAnswerAndLongNumbered(TestCeoSameNumberAcrossRepos):
 
     def test_a_long_numbered_answer_checks_the_number(self):
         long_a = "1A keep the old API for v1 clients, they still use it"
-        long_b = "1. ok but please keep the old API until the next release"
+        long_b = "1. ok and please keep the old API until the next release"
         for prompt in (long_a, long_b):
             r = self.go(self.MSG2, prompt, self.Q_A)
             self.assertEqual(r.returncode, 0, (prompt, r.stdout))
