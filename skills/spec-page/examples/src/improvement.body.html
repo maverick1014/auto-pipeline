@@ -1,7 +1,5 @@
 <style>
 /* Allergen Labels Update: classes of this page start with im- */
-.im-panel-new { background: var(--success-tint); border-color: var(--success-mark); }
-.im-panel-stay { background: var(--surface-sunk); }
 .im-prevs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
 .im-prevpanel { align-content: start; }
 .im-prevs h3 { display: flex; align-items: center; gap: 8px; }
@@ -157,11 +155,11 @@
     <div class="sp-sechead"><span class="sp-eyebrow">What changes, what stays</span><h2>The allergen block of the almond croissant</h2></div>
     <div class="im-prevs">
       <div class="sp-panel im-prevpanel"><h3><span class="sp-pill is-hold">Today</span> One grey line</h3><div class="im-scope im-prev" data-ver="today" id="im-prev-today"></div></div>
-      <div class="sp-panel im-panel-new im-prevpanel"><h3><span class="sp-pill is-ok">Proposed</span> Chips and a "May contain" line</h3><div class="im-scope im-prev" data-ver="proposed" id="im-prev-new"></div></div>
+      <div class="sp-panel is-yes im-prevpanel"><h3><span class="sp-pill is-ok">Proposed</span> Chips and a "May contain" line</h3><div class="im-scope im-prev" data-ver="proposed" id="im-prev-new"></div></div>
     </div>
     <div class="sp-pair">
-      <div class="sp-panel im-panel-new"><h3>Changes</h3><ul class="sp-points"><li>Product page: a chip per allergen, with its name</li><li>Product page: a "May contain" line from the bakehouse</li><li>Order list: the same chips on each row</li><li>Order list: a filter that hides products by allergen</li></ul></div>
-      <div class="sp-panel im-panel-stay"><h3>Stays</h3><ul class="sp-points"><li>Price, description, pickup slot and basket work as today</li><li>The Larkfield app is not changed in this round</li><li>Allergens are still typed once per product by the bakehouse</li><li>The shop receipt keeps its short allergen line</li></ul></div>
+      <div class="sp-panel is-yes"><h3>Changes</h3><ul class="sp-points"><li>Product page: a chip per allergen, with its name</li><li>Product page: a "May contain" line from the bakehouse</li><li>Order list: the same chips on each row</li><li>Order list: a filter that hides products by allergen</li></ul></div>
+      <div class="sp-panel is-neutral"><h3>Stays</h3><ul class="sp-points"><li>Price, description, pickup slot and basket work as today</li><li>The Larkfield app is not changed in this round</li><li>Allergens are still typed once per product by the bakehouse</li><li>The shop receipt keeps its short allergen line</li></ul></div>
     </div>
   </section>
 
@@ -236,7 +234,7 @@
     </ol>
   </section>
 
-  <footer>
+  <footer class="sp-footer">
     <span>Sample page: all names, products and dates are made up</span>
     <span>Questions or changes: comment on this page</span>
   </footer>
@@ -329,8 +327,6 @@
         <span class="im-dead">Shops</span><span class="im-dead">Account</span>
         <span class="im-bsk">Basket (${count()})</span></div>
       <div class="im-body"><nav class="im-side" aria-label="Products">${side}</nav><div class="im-main">${S.screen === 'product' ? product(byId(S.pid)) : list()}</div></div>`;
-    document.querySelectorAll('#mock-ctl .sp-seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ver === S.ver)));
-    document.querySelectorAll('#mock-ctl .sp-cases button').forEach(b => b.setAttribute('aria-pressed', String(S.screen === 'list' ? b.dataset.case === 'list' : b.dataset.case === S.pid)));
   }
   app.addEventListener('click', e => {
     const t = e.target.closest('button'); if (!t) return;
@@ -343,11 +339,13 @@
     draw();
   });
   app.addEventListener('change', e => { if (e.target.matches('[data-may]')) { S.may = e.target.checked; draw(); } });
-  document.querySelectorAll('#mock-ctl .sp-seg button').forEach(b => b.addEventListener('click', () => { S.ver = b.dataset.ver; draw(); }));
-    document.querySelectorAll('#mock-ctl .sp-cases button').forEach(b => b.addEventListener('click', () => {
-    if (b.dataset.case === 'list') S.screen = 'list'; else { S.screen = 'product'; S.pid = b.dataset.case; }
+  /* the views part drives the Today / Proposed and case buttons and fires mockchange */
+  window.addEventListener('mockchange', e => {
+    const { key, value } = e.detail;
+    if (key === 'ver') S.ver = value;
+    else if (key === 'case') { if (value === 'list') S.screen = 'list'; else { S.screen = 'product'; S.pid = value; } }
     draw();
-  }));
+  });
   draw();
 })();
 </script>
