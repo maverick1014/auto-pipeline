@@ -215,7 +215,10 @@ runtime_close() {
   handle=$1
   case "$(runtime_kind)" in
     orca) orca terminal close --terminal "$handle" --json;;
-    terminal) _rt_osa_run "$(_rt_osa_close "$handle")" >/dev/null;;
+    terminal)
+      local s
+      s=$(_rt_osa_close "$handle") || return 1
+      _rt_osa_run "$s" >/dev/null;;
     *) return 0;;
   esac
 }
@@ -316,7 +319,7 @@ _rt_osa_run() {
 }
 
 _rt_terminal_launch() {
-  local tab=$1 path=$2 title=$3 run_cmd=$4 oldIds newIds id
+  local tab=$1 path=$2 title=$3 run_cmd=$4 oldIds newIds id s
   command -v osascript >/dev/null 2>&1 || { echo "runtime: osascript not found (terminal needs macOS)" >&2; return 1; }
   if [ "$tab" != 1 ]; then
     _rt_osa_run "$(_rt_osa_launch_window "$path" "$title" "$run_cmd")"
@@ -326,13 +329,17 @@ _rt_terminal_launch() {
   _rt_osa_run "$(_rt_osa_cmd_t)" >/dev/null || return 1
   newIds=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
   id=$(_rt_new_id "$oldIds" "$newIds") || return 1
-  _rt_osa_run "$(_rt_osa_launch_in "$id" "$title" "$run_cmd" "$path")" >/dev/null || return 1
+  s=$(_rt_osa_launch_in "$id" "$title" "$run_cmd" "$path") || return 1
+  _rt_osa_run "$s" >/dev/null || return 1
   printf '%s\n' "$id"
 }
 
 runtime_read() {
   case "$(runtime_kind)" in
-    terminal) _rt_osa_run "$(_rt_osa_read "$1")";;
+    terminal)
+      local s
+      s=$(_rt_osa_read "$1") || return 1
+      _rt_osa_run "$s";;
     *) echo "runtime: read needs the terminal runtime" >&2; return 1;;
   esac
 }

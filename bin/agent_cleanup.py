@@ -1486,7 +1486,13 @@ def resolve_kind(plugin):
     if os.environ.get("CLAUDE_CODE_REMOTE", "") == "true":
         return "cloud"
     res = run([os.path.join(plugin, "bin", "agent-runtime.sh"), "probe"], timeout=30)
-    return "orca" if res.out.strip() == "orca" else "plain"
+    if res.out.strip() == "orca":
+        return "orca"
+    # same rule as agent-runtime.sh runtime_kind: no orca, macOS, Terminal.app -> terminal
+    osname = os.environ.get("AGENT_RUNTIME_OS") or os.uname()[0]
+    if osname == "Darwin" and os.environ.get("TERM_PROGRAM", "") == "Apple_Terminal":
+        return "terminal"
+    return "plain"
 
 
 def main(argv):

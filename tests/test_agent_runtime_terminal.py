@@ -203,6 +203,32 @@ class TestLaunchReadClose(TerminalCase):
         self.assertNotEqual(r.returncode, 0)
 
 
+class TestRefusedIds(TerminalCase):
+    def setUp(self):
+        super(TestRefusedIds, self).setUp()
+        self.repo.set_conf("runtime", "terminal")
+
+    def test_close_and_read_of_a_bad_id_fail_and_never_call_osascript(self):
+        env = self.stub_osa(["x"])
+        for verb in ("close", "read"):
+            r = self.runtime(verb, "abc", env=env)
+            self.assertNotEqual(r.returncode, 0, verb)
+        self.assertEqual(self.osa_calls(), [])
+
+    def test_tab_launch_with_a_refused_new_id_fails(self):
+        env = self.stub_osa(["12", "", "12, abc", "ok"])
+        r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(len(self.osa_calls()), 3)   # ids, cmd-T, ids: never the do script
+
+
+class TestCleanupKind(TerminalCase):
+    def test_auto_in_terminal_app_prints_the_by_hand_line(self):
+        self.as_plain()
+        r = self.repo.run("agent-cleanup.sh", env=self.as_terminal_app())
+        self.assertIn("closed by hand", r.stdout + r.stderr)
+
+
 class TestSeams(TerminalCase):
     def test_watch_says_terminal_sessions_are_by_hand(self):
         self.repo.set_conf("runtime", "terminal")
