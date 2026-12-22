@@ -2846,7 +2846,7 @@ class TestCeoRelayLetter(OwnerOrderCase):
         import test_ceo_words as cw
         self.cw = cw
         d = {"repo": "/Users/x/notes-ai", "session": "s-ceo", "pid": int(self.pid), "pid_start": cw.lstart(self.pid),
-             "machine": "test-host", "assigned": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}
+             "machine": "test-host", "assigned": (datetime.datetime.now() - datetime.timedelta(minutes=30)).strftime("%Y-%m-%d %H:%M")}
         path = os.path.join(self.home, ".auto-pipeline", "ceo.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as fh:
@@ -2903,7 +2903,7 @@ class TestCeoRelayLetter(OwnerOrderCase):
         self.refused_seq("1 ok", lambda c, pid: [assistant(PUBLISH_Q, ago(9)), owner("1B", ago(8)), c("1 ok", ago(0), pid)])
 
     def test_round2_a_ceo_answer_closes_it_for_the_next_ceo_answer(self):
-        self.refused_seq("1 ok", lambda c, pid: [assistant(PUBLISH_Q, ago(9)), c("1B", ago(2), pid), c("1 ok", ago(0), pid)])
+        self.refused_seq("1 ok", lambda c, pid: [assistant(PUBLISH_Q, ago(9)), c("1B", ago(0), pid), c("1 ok", ago(-0.5), pid)])
 
     def test_round2_forms_that_still_pass(self):
         for quote in ("1A", "1 ok", "1. \u597d", "\u2460 ok", "\uff11\uff21", "(1) A", "#1 ok", "1a", "1. OK!", "1A 2B",
