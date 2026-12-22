@@ -1025,6 +1025,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
         <span class="im-dead">Shops</span><span class="im-dead">Account</span>
         <span class="im-bsk">Basket (${count()})</span></div>
       <div class="im-body"><nav class="im-side" aria-label="Products">${side}</nav><div class="im-main">${S.screen === 'product' ? product(byId(S.pid)) : list()}</div></div>`;
+    document.querySelectorAll('.sp-cases button[data-case]').forEach(b => b.setAttribute('aria-pressed', String(S.screen === 'list' ? b.dataset.case === 'list' : b.dataset.case === S.pid)));
   }
   app.addEventListener('click', e => {
     const t = e.target.closest('button'); if (!t) return;
