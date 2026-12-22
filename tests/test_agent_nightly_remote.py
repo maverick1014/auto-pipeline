@@ -946,11 +946,13 @@ class TestAutomatic(RemoteCase):
 
 class TestNoMachineName(unittest.TestCase):
 
-    def test_this_repos_fact_is_remote_and_no_machine_name_is_committed_by_this_task(self):
+    def test_this_repos_fact_is_machine_neutral_and_no_machine_name_is_committed(self):
         root = os.path.dirname(HERE)
         with open(os.path.join(root, "agent_repo.conf")) as fh:
             body = fh.read()
-        self.assertIn("full_run_where=remote", body.splitlines())
+        facts = [l for l in body.splitlines() if l.startswith("full_run_where=")]
+        self.assertEqual(len(facts), 1, facts)
+        self.assertIn(facts[0], ("full_run_where=either", "full_run_where=remote"))     # never local: the machine is the settings' choice
         for rel in ("agent_repo.conf", "bin/agent_nightly.py", "tests/test_agent_nightly_remote.py"):
             with open(os.path.join(root, rel)) as fh:
                 text = fh.read().lower()
@@ -960,7 +962,10 @@ class TestNoMachineName(unittest.TestCase):
     def test_the_setting_is_in_configure_with_an_empty_default(self):
         import agent_conf
         self.assertEqual(agent_conf.BY_KEY["full_run_machine"]["default"], "")
-        self.assertEqual(agent_conf.get("full_run_machine", {}), "")
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:          # a bare temp HOME and config dir: never this laptop's settings
+            env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude")}
+            self.assertEqual(agent_conf.get("full_run_machine", env), "")
 
 
 
