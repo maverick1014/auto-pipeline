@@ -336,6 +336,8 @@ REAL_SHELL = {
     "TestTodoTarget.test_r2_a_working_target_becomes_production",
     "TestTodoTarget.test_s1_it_prints_the_next_step",
     "TestTodoTarget.test_r2_refusals_change_nothing",
+    "TestBounceKeptCopy.test_a_refused_gate_keeps_the_kept_copy_current",
+    "TestBounceKeptCopy.test_a_hand_edit_still_warns_once",
 }
 
 
@@ -872,6 +874,45 @@ class TestBounceRecord(GateBase):
 
 
 @only_own
+class TestBounceKeptCopy(GateBase):
+    """gate-bounce-kept-copy: a refused run (exit 1) that wrote agent_todo.txt refreshes the kept copy, so the next
+    agent-file.sh call prints no "changed outside the scripts" warning; a real hand edit still warns."""
+
+    def kept(self):
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        return os.path.join(gd, "agent-files-kept", "agent_todo.txt")
+
+    def refused_gate(self):
+        names = ["agent_todo.txt", "agent_ideas.txt", "agent_worktree.txt", "agent_completed.txt", "agent_estimate.txt"]
+        with open(os.path.join(self.repo.dir, ".gitignore"), "a") as fh:      # a moved repo: kept copies are in use
+            fh.write("\n" + "\n".join(names) + "\n")
+        self.git("rm", "-r", "--cached", "-q", "--ignore-unmatch", *names)
+        self.git("add", ".gitignore")
+        self.git("commit", "-q", "-m", "moved", "--allow-empty")
+        self.git("push", "-q", "origin", "HEAD")
+        self.ok("todo", "add", "u", "small", "another task", "5")      # a script write: the kept copy exists now
+        self.assertTrue(os.path.exists(self.kept()))
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", "ok")    # the builder's own pass
+        r = self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("gate=1", self.todo())
+
+    def test_a_refused_gate_keeps_the_kept_copy_current(self):
+        self.refused_gate()
+        r = self.af("idea", "list")
+        self.assertNotIn("changed outside the scripts", r.stdout + r.stderr)
+        with open(self.kept()) as fh:
+            self.assertEqual(fh.read(), self.todo())
+
+    def test_a_hand_edit_still_warns_once(self):
+        self.refused_gate()
+        with open(os.path.join(self.repo.dir, "agent_todo.txt"), "a") as fh:
+            fh.write("by hand | small | x | opened 2026-11-26 09:00 | by main\n")
+        r = self.af("idea", "list")
+        self.assertEqual((r.stdout + r.stderr).count("changed outside the scripts"), 1, r.stdout + r.stderr)
+
+
 class TestGateBaseUnswitched(TestGate):
     """The default base when the main checkout is not switched to the working branch yet (section 33 F1, S6)."""
 
