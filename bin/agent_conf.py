@@ -421,7 +421,7 @@ def _shared(key):
 
 
 def root_dir(env=None):
-    """~/.claude, the one shared root of the settings; None when this env has no HOME to name it (a bare test env)."""
+    """The user-level config dir under HOME, the one shared root of the settings; None when this env has no HOME to name it (a bare test env)."""
     env = os.environ if env is None else env
     home = env.get("HOME") or (os.path.expanduser("~") if env is os.environ else "")
     return os.path.join(home, ".claude") if home else None

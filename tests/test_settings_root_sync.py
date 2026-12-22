@@ -191,7 +191,7 @@ class TestSync(Base):
     def test_non_plugin_keys_of_both_files_are_untouched(self):
         extra = {"model": "opus[1m]", "theme": "dark", "pluginConfigs": {"other@x": {"options": {"keep": "me"}}}}
         self.put(self.dot, {"language": "zh"}, extra={"model": "opus[1m]", "theme": "dark",
-                                                      "permissions": {"allow": ["Bash(ls)"]},
+                                                      "language_note": {"k": ["v"]},
                                                       "pluginConfigs": {"other@x": {"options": {"keep": "me"}}}})
         self.put(self.pdir(A), {"language": "zh"}, extra=extra)
         agent_conf.sync_root(self.env(A))
@@ -201,7 +201,7 @@ class TestSync(Base):
         root = self.load(self.dot)
         self.assertEqual(root["model"], "opus[1m]")
         self.assertEqual(root["theme"], "dark")
-        self.assertEqual(root["permissions"], {"allow": ["Bash(ls)"]})
+        self.assertEqual(root["language_note"], {"k": ["v"]})
         self.assertEqual(root["pluginConfigs"]["other@x"], {"options": {"keep": "me"}})
         self.assertEqual(root["pluginConfigs"][PID]["options"], {"language": "ms"})
         self.assertEqual(open(os.path.join(self.pdir(A), "settings.json")).read(), before_profile)   # profile never written
