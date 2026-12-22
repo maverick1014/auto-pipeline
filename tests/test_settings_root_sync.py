@@ -339,32 +339,73 @@ class TestRound2(Base):
                          ["SETTINGS: max_usage_percent changed to 60 by profile aaaa1111 (was 70 here)"])
         self.assertEqual(agent_conf.sync_root(self.env(B)), [])
 
-    def test_2b_a_rewrite_from_an_older_copy_never_spreads(self):
-        self.stamped("max_usage_percent", 50, A, B)
-        self.put(self.pdir(A), {"max_usage_percent": 90})
+    def two(self, name, **vals):
+        self.put(self.pdir(name), vals)
         self.tick()
-        self.assertEqual(agent_conf.sync_root(self.env(A)),
-                         ["SETTINGS: synced max_usage_percent from profile aaaa1111 to ~/.claude"])
-        self.put(self.pdir(A), {"max_usage_percent": 50})       # the file is rewritten from an older copy
-        self.tick()
-        self.assertEqual(agent_conf.sync_root(self.env(A)),
-                         ["SETTINGS: max_usage_percent in profile aaaa1111 is 50, root ~/.claude has 90 (root kept)"])
-        self.assertEqual(self.root_options()["max_usage_percent"], 90)
-        self.assertEqual(agent_conf.get("max_usage_percent", self.env(A)), 90)
-        self.assertEqual(agent_conf.get("max_usage_percent", self.env(B)), 90)
 
-    def test_a_value_the_root_had_before_is_stale_even_in_a_profile_that_never_held_it(self):
-        self.stamped("max_usage_percent", 50, A)
-        self.put(self.pdir(B), {"max_usage_percent": 40})
-        agent_conf.sync_root(self.env(B))                       # unstamped, root has 50: kept, B now holds 40 as seen
-        self.put(self.pdir(A), {"max_usage_percent": 90})
-        self.tick()
+    def test_2b_a_whole_file_restore_from_an_older_copy_never_spreads(self):
+        self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
+        for n in (A, B):
+            self.put(self.pdir(n), {"max_usage_percent": 50, "language": "zh"})
+            agent_conf.sync_root(self.env(n))
+        self.two(A, max_usage_percent=90, language="ms")          # two new values at once: a deliberate change
+        self.assertEqual(sorted(agent_conf.sync_root(self.env(A))),
+                         ["SETTINGS: synced language from profile aaaa1111 to ~/.claude",
+                          "SETTINGS: synced max_usage_percent from profile aaaa1111 to ~/.claude"])
+        self.two(A, max_usage_percent=50, language="zh")          # the file comes back from an older copy
+        lines = agent_conf.sync_root(self.env(A))
+        self.assertEqual(lines, [
+            "SETTINGS: profile aaaa1111 looks restored from an older copy (2 keys went back at once); root kept. "
+            "Change one setting at a time in Configure to sync it",
+            "SETTINGS: max_usage_percent in profile aaaa1111 is 50, root ~/.claude has 90 (root kept)",
+            "SETTINGS: language in profile aaaa1111 is zh, root ~/.claude has ms (root kept)"])
+        self.assertEqual(self.root_options(), {"max_usage_percent": 90, "language": "ms"})
+        self.assertEqual(agent_conf.get("max_usage_percent", self.env(A)), 90)
+        self.assertEqual(agent_conf.get("language", self.env(B)), "ms")
+
+    def test_a_restore_is_held_even_for_a_profile_that_never_held_the_old_values(self):
+        self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
+        self.put(self.pdir(A), {"max_usage_percent": 50, "language": "zh"})
         agent_conf.sync_root(self.env(A))
-        self.put(self.pdir(B), {"max_usage_percent": 50})       # B's file comes back holding what the root had before
-        self.tick()
+        self.put(self.pdir(B), {"max_usage_percent": 40, "language": "en"})
+        agent_conf.sync_root(self.env(B))                         # unstamped and different: root kept, B acknowledged
+        self.two(A, max_usage_percent=90, language="ms")
+        agent_conf.sync_root(self.env(A))
+        self.two(B, max_usage_percent=50, language="zh")          # B comes back holding what the root had before
         lines = agent_conf.sync_root(self.env(B))
-        self.assertIn("SETTINGS: max_usage_percent in profile bbbb2222 is 50, root ~/.claude has 90 (root kept)", lines)
-        self.assertEqual(self.root_options()["max_usage_percent"], 90)
+        self.assertTrue(any("looks restored from an older copy (2 keys went back at once)" in l for l in lines))
+        self.assertEqual(self.root_options(), {"max_usage_percent": 90, "language": "ms"})
+
+    def test_a_two_key_change_where_one_value_is_new_syncs_both(self):
+        self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
+        self.put(self.pdir(A), {"max_usage_percent": 50, "language": "zh"})
+        agent_conf.sync_root(self.env(A))
+        self.two(A, max_usage_percent=90, language="ms")
+        agent_conf.sync_root(self.env(A))
+        self.two(A, max_usage_percent=50, language="en")          # 50 is an old value, "en" was never held
+        self.assertEqual(sorted(agent_conf.sync_root(self.env(A))),
+                         ["SETTINGS: synced language from profile aaaa1111 to ~/.claude",
+                          "SETTINGS: synced max_usage_percent from profile aaaa1111 to ~/.claude"])
+        self.assertEqual(self.root_options(), {"max_usage_percent": 50, "language": "en"})
+
+    def test_a_yes_no_setting_can_go_back_and_forth(self):
+        self.stamped("auto_update", True, A, B)
+        for new in (False, True, False, True):
+            self.put(self.pdir(A), {"auto_update": new})
+            self.tick()
+            self.assertEqual(agent_conf.sync_root(self.env(A)),
+                             ["SETTINGS: synced auto_update from profile aaaa1111 to ~/.claude"])
+            self.assertEqual(self.root_options()["auto_update"], new)
+            self.assertEqual(agent_conf.get("auto_update", self.env(B)), new)
+
+    def test_a_number_can_go_back_to_an_old_value(self):
+        self.stamped("max_usage_percent", 80, A, B)
+        for new in (90, 80, 90):
+            self.put(self.pdir(A), {"max_usage_percent": new})
+            self.tick()
+            self.assertEqual(agent_conf.sync_root(self.env(A)),
+                             ["SETTINGS: synced max_usage_percent from profile aaaa1111 to ~/.claude"])
+            self.assertEqual(agent_conf.get("max_usage_percent", self.env(B)), new)
 
     def test_a_deliberate_new_value_still_syncs(self):
         self.stamped("max_usage_percent", 50, A, B)
