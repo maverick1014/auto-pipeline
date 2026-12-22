@@ -644,7 +644,9 @@ class TestWaiterWaitsForTheHuman(ClearCase):
         # the talk ends: 40 minutes later the newest human prompt is old (the fake clock stands still)
         self.t.write([oo.owner("no wait, I am not done", ago(40))])
         self.assertTrue(self.wait_for(lambda: proc.poll() is not None, 30), self.sends())
-        self.assertEqual(self.sends(), [SAVE, SAVE, "/clear", CONT], "back to the save prompt first")
+        sends = self.sends()
+        self.assertEqual(sends[:3], [SAVE, SAVE, "/clear"], "back to the save prompt first")
+        self.assertTrue(sends[3].startswith(CONT) and "run_in_background" in sends[3], sends)
         self.assertEqual(self.state_lines()[-1], "AUTO CLEAR done | %s" % NOW)
 
 
@@ -768,7 +770,9 @@ class TestC13GateAgainAfterAWait(TestWaiterWaitsForTheHuman):
         self.t.write([oo.owner("ok go", ago(40))])
         r = self.repo.run("agent-autoclear.sh", HANDLE, "s1", env=self.env(), timeout=60)
         self.assertOk(r)
-        self.assertEqual(self.sends(), [SAVE, "/clear", CONT])
+        sends = self.sends()   # a main manager's continue prompt also carries the watch restart step
+        self.assertEqual(sends[:2], [SAVE, "/clear"])
+        self.assertTrue(sends[2].startswith(CONT) and "run_in_background" in sends[2], sends)
 
 
 class TestC13PinnedOrder(ClearCase):
