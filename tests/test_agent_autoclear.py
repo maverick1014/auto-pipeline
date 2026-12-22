@@ -608,6 +608,16 @@ class TestWaiterWaitsForTheHuman(ClearCase):
         self.assertOk(self.waiter(env=self.env()))
         self.assertEqual(self.sends(), [SAVE, "/clear", CONT])
 
+    def test_a_main_manager_gets_the_watch_restart_step_in_the_continue_prompt(self):
+        # watch-rearm: a watch from before the clear cannot wake the new context; restart it as a harness background task
+        self.t.write([oo.owner("ok go", ago(40))])
+        self.assertOk(self.repo.run("agent-autoclear.sh", HANDLE, "s1", env=self.env(), timeout=60))
+        sends = self.sends()
+        self.assertEqual(sends[:2], [SAVE, "/clear"])
+        self.assertTrue(sends[2].startswith(CONT), sends[2])
+        self.assertIn("restart the watch now with Bash run_in_background:", sends[2])
+        self.assertIn(os.path.join(self.repo.plugin, "bin", "agent-watch.sh") + " --all", sends[2])
+
     def test_agents_and_notifications_do_not_hold_it(self):
         # a task manager nobody types into is cleared as today
         self.t.write([oo.notification("worker done", ago(3)), tell_pointer(ago(2)), oo.peer("PASS", ago(1))])
