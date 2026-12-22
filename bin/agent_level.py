@@ -2693,6 +2693,11 @@ def run(argv):
             signs.append(("DB CHECK", [p for p, _ in yes]))
         else:
             triggered["DB CHECK"] = "%s | owner signs: no (adds only)" % ", ".join(db)
+        if conf.get("db_copy"):
+            extra.setdefault("DB CHECK", []).append("DB CHECK: copy %s%s" % (
+                conf["db_copy"], ", runbook " + conf["db_runbook"] if conf.get("db_runbook") else ""))
+        else:
+            extra.setdefault("DB CHECK", []).append("DB CHECK: no db_copy fact; ask the main manager, never invent a copy")
     if of("data-script"):
         triggered["DATA CHECK"] = ", ".join(of("data-script"))
         signs.append(("DATA CHECK", of("data-script")))

@@ -35,6 +35,7 @@ R8. Check blocks
 
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
 - DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths, settings lines in added text and paths; cut to 3 chars; `privacy_allow`, setting `private_names`
+- DB CHECK: dry-run on the copy and follow the runbook named by the repo facts `db_copy` and `db_runbook` (the `DB CHECK: copy ...` line of `agent-level.sh check`); no `db_copy` fact: ask the main manager, never invent a copy; never print a secret value (R2)
 - SECURITY and CONTRACT CHECK: planned from the repo facts `api_paths` and `ui_paths` (rules/setup.md); the gate refuses without the line
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff
