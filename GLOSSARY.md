@@ -80,7 +80,7 @@ _Avoid_: safety net (same thing)
 ## Machines, sessions, records
 **Connected machine**: another machine paired in Orca that can take jobs; placement tries it first.
 _Avoid_: paired machine, remote machine, another machine (when it means this)
-**Pane**: an Orca terminal running one agent or shell.
+**Pane**: an Orca terminal running one agent or shell (on the `terminal` runtime, a Terminal.app window).
 **The lock**: the main-manager lock line in the shared git dir: pid, date, session id, terminal.
 **LAUNCH record**: the line `agent-guard.sh` writes for every Agent launch and Orca pane, under its task.
 **The watch**: one background `agent-watch.sh --all` that watches every task manager's pane and `agent_state.txt` and exits on a signal.

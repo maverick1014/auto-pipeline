@@ -13,10 +13,10 @@ R8 (branches, the net, release)
 - Repo facts `prerelease_branch` ("production" above) and `deploy_branch`: same branch = a merge is the publish and the deploy
 - Different: say "published to <p>, not deployed: merge <p> into <d>"; no task merges into <d>
 - Only the user, or his verified yes (`agent-promote.sh --deploy --owner-quote ... --means ...`, never a force push), merges <p> into <d>
-- Outside tasks, the net: NIGHTLY RUN, all tests once every night in the background (`agent-nightly.sh`); it gates nothing
+- Outside tasks, the net: NIGHTLY RUN, all tests in the background (`agent-nightly.sh`), once every night only when `nightly_auto` is on; it gates nothing
 - A failure the nightly finds that the causing task's own RELATED or MODULE run did not find is a selection miss: one line, the test and the merge (`agent-nightly.sh --misses`)
 - After two weeks the owner reads the selection miss count and decides whether the nightly goes too
-- The watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
+- With `nightly_auto` on, the watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
 - The repo fact `nightly_auto` (agent_repo.conf): `off` (default: no automatic nightly) or `on` (the nightly starts by itself); `--start`, the batch-end run, `--release-ok` and the release run never depend on it
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
 - A release also takes a green re-run on the tip (after a sync of production: see the sync line below)
@@ -30,7 +30,7 @@ R8 (branches, the net, release)
 - The skip words have their own `--skip-time "<t>"`, `--skip-question "<q>"`, `--skip-relayed-from <folder>` (each optional, each only narrows): they verify apart from the publish words, even from another repo
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
-- The connected machine is the person's setting "Load: Full run machine" (an Orca environment name); it is never written into a repo file
+- The connected machine is a machine of the person's setting "Load: Extra machines" (Orca environment names; the old "Full run machine" is read when that is empty); it is never written into a repo file
 - `agent-nightly.sh --start` then cuts a worktree of the exact commit there (Orca only), runs `full_cmd` there and records it only when that machine reports the commit it ran
 - Optional repo fact `full_setup_cmd` (agent_repo.conf, read from the commit like `full_cmd`, e.g. `pnpm install --frozen-lockfile`): the connected machine runs it first in the fresh worktree, before `full_cmd`
 - Optional repo fact `full_link_files` (relative paths, e.g. `lib/config.dart`): the local run symlinks these ignored files into its scratch tree; the connected machine uses `full_setup_cmd`
