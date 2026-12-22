@@ -1103,7 +1103,17 @@ class TestAnswerLetter(OwnerOrderCase):
                ("1 \u4e0d\u8981\u53d1\u5e03\uff0c\u7b49\u6211\u5148\u770b\u8fc7\u518d\u8bf4\u5427\uff0c\u8c22\u8c22\u4f60", "\u4e0d"),
                ("1 \u5148\u4e0d\u8981\uff0c\u7b49\u6211review\u5b8c\u518d\u53d1\u5e03", "\u5148\u4e0d\u8981"),
                ("1 ok but wait for my review first please", "but"), ("1. A but do not publish until I say so", "but"),
-               ("1 option B, wait for my review please", "B"), ("1 I choose B, wait for my review", "B"))
+               ("1 option B, wait for my review please", "B"), ("1 I choose B, wait for my review", "B"),
+               ("1 nope, I do not want this published", "nope"), ("1 Nope. I'll look at it myself first", "Nope"),
+               ("1 I don't want this published yet ok", "don't"), ("1 please don't publish it, wait for me", "don't"),
+               ("1 ok, never mind, I will review it first", "never mind"),
+               ("1 never, do not publish this to production", "never"),
+               ("1 nah, keep it on the working branch for now", "nah"),
+               ("1 \u7b97\u4e86\uff0c\u5148\u4e0d\u8981\u53d1\u5e03\u5230production\u5427", "\u7b97\u4e86"),
+               ("1 cancel this, I changed my mind about it", "cancel"),
+               ("1 I'd rather wait for my review first", "rather"),
+               ("1 go with b, wait for my review first ok", "B"),
+               ("1 please publish it now thanks", "please"))
 
     def test_a_long_answer_that_says_no_wait_but_or_a_letter_is_not_a_yes(self):
         for quote, word in self.LONG_NO:
@@ -1117,6 +1127,10 @@ class TestAnswerLetter(OwnerOrderCase):
         for quote in ("1 ok go ahead and publish it now please", "1. yes publish it straight to production"):
             with self.subTest(quote=quote):
                 self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    def test_a_long_yes_with_wait_for_the_others_still_passes(self):
+        item2 = TWO_Q.splitlines()[1]
+        self.accepted(item2, "2. publish direct after done, others wait for my review", item2)
 
     def test_a_note_after_a_wrong_run_names_no_option_a(self):
         for quote in ("1A 2A wait", "1.A B"):
