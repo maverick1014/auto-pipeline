@@ -23,7 +23,7 @@ R8. Check blocks
 | RELATED TESTS | tool | code, text or rule files changed | only the LIGHT tests (measured) that import or name the changed files. Style-only change of a shared component: the component's own tests. Rule text: the tests that name the changed section. A heavy one goes to the release run or the nightly | no |
 | MODULE TESTS | tool | code used by other modules changed, or dependencies, lockfile, CI or test config changed | the tests of every module that uses the changed code, light module groups only; a dependency, lockfile, CI or test-config change: the tests of every module. A heavy group goes to the release run or the nightly | a dependency, lockfile, CI or test-config change |
 | GUARD TESTS | tool | code or text changed | the repo's tree-scanning tests (listed in the repo file) | no |
-| DB CHECK | tool | a migration or schema file is in the diff | dry run on a data copy, counts before and after, rollback plan | only when the migration changes or removes data or columns |
+| DB CHECK | tool | a migration or schema file is in the diff | dry run on the data copy and runbook of the repo facts `db_copy`, `db_runbook` (the `DB CHECK: copy` line; unset: ask the main manager, never invent a copy), counts before and after, rollback plan, no secret printed | only when the migration changes or removes data or columns |
 | DATA CHECK | tool | a script that changes live data | preview of the rows (the count must match the expected one), backup | yes |
 | CORE REVIEW | tool | a core path of the repo is touched (money, permission), or the brief says who can see or do what changes, or a posting rule changes | an independent read-only agent reads the logic against the rules the owner approved | a permission change |
 | SECURITY | tool | a path in the repo fact api_paths is touched | the reviewer that does PR REVIEW checks, as its own result line: every new or changed endpoint checks login and permission, data is scoped to the tenant or company, input is validated, no secret or personal data in logs or responses | no |
@@ -35,7 +35,6 @@ R8. Check blocks
 
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
 - DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths, settings lines in added text and paths; cut to 3 chars; `privacy_allow`, setting `private_names`
-- DB CHECK: dry-run on the copy and follow the runbook named by the repo facts `db_copy` and `db_runbook` (the `DB CHECK: copy ...` line of `agent-level.sh check`); no `db_copy` fact: ask the main manager, never invent a copy; never print a secret value (R2)
 - SECURITY and CONTRACT CHECK: planned from the repo facts `api_paths` and `ui_paths` (rules/setup.md); the gate refuses without the line
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff
