@@ -2649,6 +2649,18 @@ class TestApprovalPromptKey(ApprovalCase):
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("already used", r.stderr)
 
+    def test_multi_block_a_keep_or_question_word_needs_its_own_yes(self):
+        # core review: a keep/negation/question word in the item turns the multi-block path off
+        for q in ("1. Remove FLOW CHECK but keep UI CHECK? A. yes",
+                  "1. Do we need UI CHECK? Remove FLOW CHECK. A. yes",
+                  "1. Remove FLOW CHECK and UI CHECK, not DATA CHECK? A. yes"):
+            with self.subTest(q=q):
+                self.ok("todo", "checks", "t", "FLOW CHECK,UI CHECK")
+                self.assertEqual(self.remove("FLOW CHECK", question=q, quote="ok" + str(len(q))).returncode, 0)
+                r = self.remove("UI CHECK", question=q, quote="ok" + str(len(q)))
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("already used", r.stderr)
+
     def test_multi_block_pr_review_and_owner_sign_stay_refused(self):
         q = "1. Remove FLOW CHECK, PR REVIEW and OWNER SIGN for t? A. yes B. wait"
         self.ok("todo", "checks", "t", "FLOW CHECK")
