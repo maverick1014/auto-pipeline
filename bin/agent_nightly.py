@@ -460,6 +460,62 @@ def wait_room(need, reserve_as=None, announce=None, strict=False):
         time.sleep(max(0.1, min(1.0, end - time.time())))
 
 
+IDLE_CAP_S = 1800               # the full run waits at most 30 minutes for the other test runs on its machine
+
+
+def idle_cap():
+    """Seconds the full run waits for the machine to be idle (AGENT_NIGHTLY_IDLE_WAIT_S overrides, 0 = never wait)."""
+    try:
+        return max(0.0, float(os.environ.get("AGENT_NIGHTLY_IDLE_WAIT_S", IDLE_CAP_S)))
+    except ValueError:
+        return float(IDLE_CAP_S)
+
+
+def live_test_runs(me=None):
+    """The live reservations of other test or build runs on this machine (a pane or a session is not one)."""
+    return [j for j in live_jobs() if j.get("kind", "test") in ("test", "build") and j.get("pid") != me]
+
+
+def waiting_line(jobs, cap):
+    names = ", ".join(sorted(set(str(j.get("what") or "a test run") for j in jobs)))[:100]
+    return ("NIGHTLY: waiting: %d test run(s) live on this machine (%s); the full run starts when none is live, "
+            "at most %d min" % (len(jobs), names, int(round(cap / 60.0))))
+
+
+def wait_idle(me=None, say=print):
+    """Before a full run starts here: wait while another agent-test-run job is live on this machine (the reservation
+    list), one waiting line, capped by idle_cap(); at the cap it starts with one note. Memory sizing stays with the gate."""
+    cap = idle_cap()
+    try:
+        poll = max(0.05, float(os.environ.get("AGENT_NIGHTLY_IDLE_POLL_S", "5")))
+    except ValueError:
+        poll = 5.0
+    jobs = live_test_runs(me)
+    if not jobs:
+        return
+    say(waiting_line(jobs, cap))
+    sys.stdout.flush()
+    end = time.time() + cap
+    while jobs:
+        if time.time() >= end:
+            say("NIGHTLY: started after the wait cap (%d min) with %d test run(s) still live" % (int(round(cap / 60.0)), len(jobs)))
+            sys.stdout.flush()
+            return
+        time.sleep(min(poll, max(0.05, end - time.time())))
+        jobs = live_test_runs(me)
+
+
+def idle_shell(cap_s):
+    """The shell lines of a run on the connected machine that wait for its other test runs (needs G = that machine's
+    agent-test-run.sh, T = the token): agent-room.sh next to it lists the live ones. Markers: WAIT (once, when it starts
+    to wait) and WAITED (when it stops: "idle" or "capped")."""
+    return ('RM="$(dirname "$G")/agent-room.sh"; if [ -n "$G" ] && [ -x "$RM" ] && "$RM" list 2>/dev/null | grep -qE "[|] (test|build)[ (|]"; then '
+            'printf "@@NIGHTLY-WAIT %%s\\n" "$T"; I=0; WHY=idle; '
+            'while "$RM" list 2>/dev/null | grep -qE "[|] (test|build)[ (|]"; do '
+            'if [ "$I" -ge %d ]; then WHY=capped; break; fi; sleep 5; I=$((I+5)); done; '
+            'printf "@@NIGHTLY-WAITED %%s %%s %%s\\n" "$T" "$WHY" "$I"; fi' % int(cap_s))
+
+
 def update_reservation(pid, **fields):
     with locked():
         jobs, _ = load_jobs()
@@ -1592,7 +1648,7 @@ SERIAL_LOCK = ('LK=${AGENT_TSC_LOCK:-$HOME/.claude/api-tsc.lock.d}; mkdir -p "$(
                'trap \'[ "$(cat "$LK/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LK"; rm -rf "$LT"\' EXIT')
 
 
-def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False, fetch_ref="", gate=False, wait_s=60, lock=""):
+def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", out_n=0, serial=False, fetch_ref="", gate=False, wait_s=60, lock="", idle_s=0):
     """The one line the connected machine runs in its worktree. Markers carry the commit it ran and the result;
     the output itself stays in a file inside the worktree, so a long run never has to be read back.
     What is closed: the token is in this text only (never an argument, never exported, the file removes itself
@@ -1612,6 +1668,8 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
     gate (deputy test runs): the setup command and the command both run through the machine's agent-test-run.sh (memory
     gate and monitor), its room wait capped at wait_s seconds (then exit 3 with ROOM); no wrapper on the machine prints
     NOGATE and END at once. The key is shell-quoted everywhere it is typed.
+    idle_s (the full run): when above 0 the run first waits, at most idle_s seconds, while another test run is live on the
+    machine (its agent-room.sh list), see idle_shell.
     serial (deputy test runs): one run at a time on that machine: it waits for the lock folder $AGENT_TSC_LOCK (default
     ~/.claude/api-tsc.lock.d) after BEGIN, takes over a lock whose pid is dead, and removes its own on every exit."""
     kq = shlex.quote(key)
@@ -1637,6 +1695,7 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
     ]) + [
         ('[ -n "$G" ] && [ -x "$G" ] || { printf \'@@NIGHTLY-NOGATE %s\\n\' "$T"; '
          'printf \'@@NIGHTLY-END %s\\n\' "$T"; exit 1; }') if gate else ':',
+        idle_shell(idle_s) if idle_s and not gate else ':',
         ('printf \'@@NIGHTLY-WRAP %s %s %s\\n\' "$T" "$WK" "$(printf %s "$G" | LC_ALL=C tr -cd \' -~\' | sed \'s/@/@ /g\')"')
         if gate else ':',
         ('export AGENT_TEST_RUN_WAIT_S=%d' % int(wait_s)) if gate else ':',
@@ -1681,7 +1740,7 @@ RESULT = re.compile(r"^commit=(\S*) exit=(-?\d+)$")
 
 def parse_remote(lines, token):
     """What the markers of this run's token say: begin, end, commit, exit, weight, fail rows, tail rows."""
-    out = {"stray": False, "results": 0, "begin": False, "end": False, "commit": None, "exit": None, "weight": "", "fail": [], "skip": [], "tail": [], "out": [], "fetch_failed": False, "nogate": False, "wrap": ""}
+    out = {"waiting": False, "waited": "", "stray": False, "results": 0, "begin": False, "end": False, "commit": None, "exit": None, "weight": "", "fail": [], "skip": [], "tail": [], "out": [], "fetch_failed": False, "nogate": False, "wrap": ""}
     for line in lines:
         m = MARK.match(str(line).strip())
         if not m or m.group(2) != token:
@@ -1715,6 +1774,10 @@ def parse_remote(lines, token):
             out["nogate"] = True
         elif kind == "WRAP":
             out["wrap"] = rest
+        elif kind == "WAIT":
+            out["waiting"] = True
+        elif kind == "WAITED":
+            out["waited"] = rest
     return out
 
 
@@ -1843,11 +1906,12 @@ def remote_try(root, env, commit, cmd, job=None):
         setup = conf_at(root, commit, "full_setup_cmd")
         label = "related_cmd" if job else "full_cmd"
         skip = (job or {}).get("skip_text", "")
+        idle_s = 0 if (job or {}).get("gate") else int(idle_cap())      # the full run waits for the machine to be idle; a deputy test run never
         lines = remote_lines(b64(remote_script(token, key, b64(full), b64(setup) if setup else "",
                                                b64(skip) if skip else "",
                                                (job or {}).get("out", 0), (job or {}).get("serial", False),
                                                (job or {}).get("fetch_ref", ""), (job or {}).get("gate", False),
-                                               (job or {}).get("wait_s", 60), (job or {}).get("lock", ""))))
+                                               (job or {}).get("wait_s", 60), (job or {}).get("lock", ""), idle_s)))
         wait_prompt(env, handle)
         for line in lines:
             sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
@@ -1859,6 +1923,7 @@ def remote_try(root, env, commit, cmd, job=None):
         begin_s = env_seconds("AGENT_NIGHTLY_BEGIN_S", 60)
         limit = run_limit(common_dir(root), key)
         begin_by, end, bad, got = time.time() + begin_s, None, 0, None
+        said_wait = said_waited = False
         while True:
             lines = read_terminal(env, handle)
             if lines is None:
@@ -1871,6 +1936,18 @@ def remote_try(root, env, commit, cmd, job=None):
                 got = parse_remote(lines, token)
                 if got["begin"] and end is None:
                     end = time.time() + limit       # the limit of the whole run counts from BEGIN
+                if got["waiting"] and not said_wait:
+                    said_wait = True
+                    end = (end or time.time()) + idle_s     # the idle wait is not run time
+                    print("NIGHTLY: waiting: a test run is live on the machine %s; the full run starts when none is live, at most %d min"
+                          % (env, int(round(idle_s / 60.0))))
+                    sys.stdout.flush()
+                if got["waited"] and not said_waited:
+                    said_waited = True
+                    if got["waited"].startswith("capped"):
+                        print("NIGHTLY: started after the wait cap (%d min) with a test run still live on the machine %s"
+                              % (int(round(idle_s / 60.0)), env))
+                        sys.stdout.flush()
                 if got["end"]:
                     break
             if end is None and time.time() >= begin_by:
@@ -2447,6 +2524,7 @@ def do_run(cwd, rerun=False):
     need = weight[1] if weight else 0
     code, output = 0, ""
     try:
+        wait_idle(me)                   # pc2-load-plan: start only when no other test run is live on this machine
         while True:
             ok, why = wait_room(need, entry(me, need, "the nightly re-run" if rerun else "the nightly", "test", measured),
                                 strict=True)
@@ -2565,6 +2643,10 @@ def start(cwd, wait):
         return 0
     subprocess.Popen([sys.executable, os.path.abspath(__file__), "run"], cwd=cwd, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if mode == "local":
+        jobs = live_test_runs()
+        if jobs:
+            print(waiting_line(jobs, idle_cap()))       # the background run waits itself; its own output is not shown
     if mode == "local" and line:
         print(line)                 # the background run's own output is not shown: say why it runs here now
     print("NIGHTLY: started in the background")

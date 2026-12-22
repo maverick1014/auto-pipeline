@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -29,6 +30,7 @@ class TestNightlyIdle(NetCase):
     def hold(self, seconds, kind="test"):
         holder = subprocess.Popen(["sleep", str(seconds)])
         self.addCleanup(holder.kill)
+        threading.Thread(target=holder.wait, daemon=True).start()        # reap it, a zombie pid still reads as alive
         with open(self.reserve, "w") as fh:
             json.dump({"jobs": [{"pid": holder.pid, "mb": 100, "what": "a deputy test run", "repo": "y", "kind": kind,
                                  "by": "runner", "since": "2026-12-22 10:00"}]}, fh)
