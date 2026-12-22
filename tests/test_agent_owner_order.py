@@ -1096,64 +1096,28 @@ class TestAnswerLetter(OwnerOrderCase):
     def test_two_answers_for_one_item_is_not_a_yes(self):
         self.not_a_yes(["1A 1B"], "B")
 
-    LONG_NO = (("1 no, I do not want this published", "no"), ("1 no, do not publish this yet please", "no"),
-               ("1 wait, I want to review it first ok", "wait"), ("1. wait for my review before publish", "wait"),
-               ("1 not ok, keep it on the working branch", "not"), ("1 don't, wait for my review please", "don't"),
-               ("1 hold on, I will review it first", "hold"),
-               ("1 \u4e0d\u8981\u53d1\u5e03\uff0c\u7b49\u6211\u5148\u770b\u8fc7\u518d\u8bf4\u5427\uff0c\u8c22\u8c22\u4f60", "\u4e0d"),
-               ("1 \u5148\u4e0d\u8981\uff0c\u7b49\u6211review\u5b8c\u518d\u53d1\u5e03", "\u5148\u4e0d\u8981"),
-               ("1 ok but wait for my review first please", "but"), ("1. A but do not publish until I say so", "but"),
-               ("1 option B, wait for my review please", "B"), ("1 I choose B, wait for my review", "B"),
-               ("1 nope, I do not want this published", "nope"), ("1 Nope. I'll look at it myself first", "Nope"),
-               ("1 I don't want this published yet ok", "don't"), ("1 please don't publish it, wait for me", "don't"),
-               ("1 ok, never mind, I will review it first", "never mind"),
-               ("1 never, do not publish this to production", "never"),
-               ("1 nah, keep it on the working branch for now", "nah"),
-               ("1 \u7b97\u4e86\uff0c\u5148\u4e0d\u8981\u53d1\u5e03\u5230production\u5427", "\u7b97\u4e86"),
-               ("1 cancel this, I changed my mind about it", "cancel"),
-               ("1 I'd rather wait for my review first", "rather"),
-               ("1 go with b, wait for my review first ok", "B"),
-               ("1 please publish it now thanks", "please"))
+    # round 7 (owner 2026-12-22, "when the meaning is it then is ok"): the long-word refusal tests of rounds 3-6 (LONG_NO,
+    # ROUND5_REFUSE and the single-line ROUND6_FORMS) are removed on purpose. The tool verifies his typed words for item N; the
+    # meaning of a long answer (a no, a wait, another option) is read by the main manager into --means.
+    LONG_WORDS_ARE_VERIFIED = ("1 please publish it now thanks", "1 ok publish it, the C drive backup is done",
+                               "1 wait, I want to review it first ok", "1 no, I do not want this published",
+                               "1. ok, wait until I review it first", "1 option B, wait for my review please",
+                               "(1) wait for my review before publish", "1 ok, n\u200bo, wait for my review")
 
-    def test_a_long_answer_that_says_no_wait_but_or_a_letter_is_not_a_yes(self):
-        for quote, word in self.LONG_NO:
+    def test_a_long_answer_is_verified_by_its_words_the_meaning_is_means(self):
+        for quote in self.LONG_WORDS_ARE_VERIFIED:
             with self.subTest(quote=quote):
-                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
-                line = self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
-                self.assertIn("only A or a plain ok approves", line)
-                self.assertIn(word, line)
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
 
     def test_a_long_yes_still_passes(self):
         for quote in ("1 ok go ahead and publish it now please", "1. yes publish it straight to production"):
             with self.subTest(quote=quote):
                 self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
 
-    ROUND5_REFUSE = (
-        "1 maybe publish it later", "1 perhaps, publish after I check", "1 let me review first, then publish it",
-        "1 skip it, I will publish it myself later", "1 leave it on the working branch for now",
-        "1 keep it for my review first please ok", "1 \u7b49\u4e00\u4e0b\uff0c\u6211\u5148\u770b\u770b\u518d\u51b3\u5b9a\u53d1\u5e03\u4e0d\u53d1\u5e03",
-        "1 \u5148\u7b49\u6211\u770b\u5b8c\u518d\u53d1\u5e03\uff0c\u8c22\u8c22\u4f60\u4e86\u554a\u5144\u5f1f",
-        "\uff11. wait for my review before publish", "\uff11 wait, I want to review it first ok",
-        "\uff11. maybe publish it later after review",
-        "1. a few things to fix first, then publish", "1. a bit more work is needed first", "1 a lot to check still, review first",
-        "1. ok, won't publish until I check it", "1. ok, wait until I review it first", "1. ok, hold off until I review it",
-        "1. ok, postpone it to next week", "1. yes, after my review only, thanks",
-        "1. ok, \u7b49\u6211\u770b\u5b8c\u518d\u53d1\u5e03\u5427",
-        "1. go back and fix the total first please", "1. go slow, I want to review it first",
-        "1. ok, b is better, wait for my review", "1. i prefer b, publish later", "1. ok, (b) is better, wait for me",
-        "1. ok, \uff42 is better, wait for me")
-
-    def test_round5_long_answers_that_are_no_yes(self):
-        for quote in self.ROUND5_REFUSE:
-            with self.subTest(quote=quote):
-                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
-                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
-
     def test_round5_a_number_nobody_asked_is_no_yes(self):
         for quote, q in (("9 no, do not publish this yet please", PUBLISH_Q),
                          ("3 no, do not publish this yet please", TWO_Q.splitlines()[0]),
-                         ("3 no, do not publish this yet please", TWO_Q.splitlines()[1]),
-                         ("2 maybe later, I need to check first", TWO_Q.splitlines()[1])):
+                         ("3 no, do not publish this yet please", TWO_Q.splitlines()[1])):
             with self.subTest(quote=quote, q=q):
                 asked = TWO_Q if q in TWO_Q else q
                 self.write([assistant(asked, ago(6)), owner(quote, ago(5))])
@@ -1171,9 +1135,8 @@ class TestAnswerLetter(OwnerOrderCase):
         ("1. yes publish it straight to production? B", "1. yes publish it straight to production"),
         ("1. yes publish it straight to production\n1. no wait, review first", "1. yes publish it straight to production"))
     ROUND6_FORMS = (
-        "(1) wait for my review before publish", "1- maybe publish it later after review", "1-wait for my review before publish",
-        "#1 maybe publish it later after review", "**1.** wait for my review before publish",
-        "Q1. wait for my review before publish", "1, maybe publish it later after review",
+        "(1) wait for my review before publish", "1- maybe publish it later after review", "#1 maybe publish it later after review",
+        "**1.** wait for my review before publish", "Q1. wait for my review before publish", "1, maybe publish it later after review",
         "1; wait for my review before publish", "1/ wait for my review before publish",
         "item 1: maybe publish it later after review", "1\ufe0f\u20e3 maybe publish it later after review",
         "\u2460 maybe publish it later after review", "\u4e00\u3001 maybe publish it later after review",
@@ -1185,11 +1148,12 @@ class TestAnswerLetter(OwnerOrderCase):
                 self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
                 self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
 
-    def test_round6_other_number_forms_are_judged_too(self):
-        for quote in self.ROUND6_FORMS:
-            with self.subTest(quote=quote):
-                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
-                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+    def test_round6_a_trimmed_part_of_his_line_is_refused_in_every_number_form(self):
+        for form in self.ROUND6_FORMS:
+            with self.subTest(form=form):
+                prompt = form + ", thanks a lot"
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
+                self.assertReason(self.verify(form, "--question", PUBLISH_Q))
 
     def test_round6_plain_yeses_still_pass(self):
         for quote in ("(1) ok go ahead and publish it now please", "1 ok go ahead and publish it now please"):
