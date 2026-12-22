@@ -343,11 +343,21 @@ _rt_front_terminal() {
   return 1
 }
 
-# The processes on one tty that are not the login or a shell: "pid comm" lines. Live finding (macOS): `pkill -t` and
-# `pgrep -t` match nothing here (exit 1) while `ps -t` lists the tty fine, so ps is the one source.
+# The processes on one tty that are targets: every one but the login and the tab's own shell (the shell whose PPID
+# is the login pid). Nested shells (a tool shell, `bash script.sh`) are targets: a shell left on the tty makes
+# Terminal raise the "terminate running processes?" sheet. Output: one pid per line. Live finding (macOS): `pkill -t`
+# and `pgrep -t` match nothing (exit 1) while `ps -t` lists the tty fine, so ps is the one source. comm is a full path
+# on macOS and may hold spaces: it is the rest of the line after pid and ppid, reduced to its basename.
 _rt_tty_procs() {
-  ps -t "$1" -o pid=,comm= 2>/dev/null | awk '{c=$2; sub(/^-/, "", c); n=split(c, a, "/"); c=a[n]}
-    c != "login" && c != "zsh" && c != "bash" && c != "sh" && c != "fish" && c != "dash" && c != "ksh" && c != "tcsh" {print $1}'
+  ps -t "$1" -o pid=,ppid=,comm= 2>/dev/null | awk '
+    { pid=$1; ppid=$2; c=$0
+      sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", c); sub(/[ \t]+$/, "", c)
+      sub(/^-/, "", c); n=split(c, a, "/"); c=a[n]; sub(/^-/, "", c)
+      P[NR]=pid; PP[NR]=ppid; C[NR]=c; if (c == "login") L[pid]=1 }
+    END { for (i=1; i<=NR; i++) {
+            if (C[i] == "login") continue
+            if (PP[i] in L && C[i] ~ /^(zsh|bash|sh|fish|dash|ksh|tcsh)$/) continue
+            print P[i] } }'
 }
 
 _rt_signal_tty() {
