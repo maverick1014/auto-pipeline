@@ -890,6 +890,8 @@ class TestBounceKeptCopy(GateBase):
         self.git("add", ".gitignore")
         self.git("commit", "-q", "-m", "moved", "--allow-empty")
         self.git("push", "-q", "origin", "HEAD")
+        self.ok("todo", "add", "u", "small", "another task", "5")      # a script write: the kept copy exists now
+        self.assertTrue(os.path.exists(self.kept()))
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
         self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Deputy", "--evidence", "ok")    # the builder's own pass
         r = self.gate()
