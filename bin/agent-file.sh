@@ -130,7 +130,7 @@
 #   " | stage log" field (todo stage): stages=<stage>:<m>,... slices=<m>,... built=<m> ("-" when there is no log).
 #   <t> is one of: page server script docs cloud app data mixed.
 #   est comes from the todo line. clock = minutes from "opened" to now. repo = folder name of the main repo.
-#   files and lines (lines = added + deleted) are counted only when asked, in the main repo:
+#   files and lines (lines = added + deleted) are counted only when asked, in the main repo (--merge: else in a both-sided child repo that holds the commit):
 #     --merge <commit>   git diff --shortstat <commit>^1 <commit>    what the merge brought in
 #     --range <a>..<b>   git diff --shortstat <merge-base a b> <b>   what b changed since it left a
 #   Neither given: files=- lines=- and "not counted" is printed. Both given, or a commit git does not know: refused.
@@ -728,9 +728,18 @@ want_in() {
   refuse "$OPT_CMD: $o is one of: $* (got: $v)"
 }
 # d_files, d_lines from git diff --shortstat <from> <to>; <value> is what the caller typed
+# --merge: the hash is looked up in ROOT first, then in each both-sided child repo of ROOT (agent_child.py children); the counts
+# come from the repo that holds it. Not found anywhere: the same refusal.
 git_count() {
-  local opt="$1" st
-  st=$(LC_ALL=C git -C "$ROOT" diff --shortstat "$3" "$4" -- 2>/dev/null) || refuse "$OPT_CMD: $opt: git does not know $2"
+  local opt="$1" st="" repo="$ROOT" cn cp found=""
+  if st=$(LC_ALL=C git -C "$repo" diff --shortstat "$3" "$4" -- 2>/dev/null); then found=1
+  elif [ "$opt" = --merge ]; then
+    while IFS=$'\t' read -r cn cp; do
+      [ -n "$cp" ] || continue
+      if st=$(LC_ALL=C git -C "$cp" diff --shortstat "$3" "$4" -- 2>/dev/null); then found=1; break; fi
+    done < <(python3 "$AF_DIR/agent_child.py" children "$ROOT" 2>/dev/null || true)
+  fi
+  [ -n "$found" ] || refuse "$OPT_CMD: $opt: git does not know $2"
   set -- $(printf '%s\n' "$st" | awk '{for (i = 2; i <= NF; i++) {if ($i ~ /^file/) f = $(i-1); else if ($i ~ /^insertion/) a = $(i-1); else if ($i ~ /^deletion/) d = $(i-1)}} END{print f+0, a+d}')
   d_files=$1; d_lines=$2
 }

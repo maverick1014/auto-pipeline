@@ -1,0 +1,182 @@
+/* Spec Pages — generated from tokens.json */
+:root, [data-theme="light"] {
+  --canvas: #f3f4f6;
+  --surface: #ffffff;
+  --surface-sunk: #eef2f6;
+  --line: #dce2ea;
+  --line-strong: #7a8797;
+  --ink: #14202c;
+  --ink-muted: #566273;
+  --brand: #2563eb;
+  --brand-ink: #1d4ed8;
+  --brand-tint: #eff6ff;
+  --on-brand-ink: #ffffff;
+  --success: #166534;
+  --success-tint: #f0fdf4;
+  --success-mark: #16a34a;
+  --danger: #991b1b;
+  --danger-tint: #fee2e2;
+  --danger-mark: #dc2626;
+  --warning: #854d0e;
+  --warning-tint: #fff8dd;
+  --warning-mark: #a86f00;
+  --info: #164e63;
+  --info-tint: #d1ecf1;
+  --block: #a8470a;
+  --block-tint: #fdebdc;
+  --change: #d92d20;
+  --role-blue: #2f62d9;
+  --role-blue-tint: #e7eefc;
+  --role-teal: #0a7058;
+  --role-teal-tint: #e0f4ee;
+  --role-purple: #6a4bc4;
+  --role-purple-tint: #eee9fb;
+  --role-amber: #9a5b00;
+  --role-amber-tint: #fbf0dc;
+  --role-green: #18703f;
+  --role-green-tint: #e3f3ea;
+  --role-rose: #b0397b;
+  --role-rose-tint: #f9e6f0;
+  --role-olive: #5c6b0a;
+  --role-olive-tint: #eff2d6;
+  --role-slate: #475569;
+  --role-slate-tint: #e8ecf1;
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+  --chart-4: #eda100;
+  --chart-5: #e87ba4;
+  --chart-grid: #e6ebf1;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 16px rgba(15, 23, 42, 0.06);
+  --shadow-pop: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0f141b;
+  --surface: #171e28;
+  --surface-sunk: #131a23;
+  --line: #2a3443;
+  --line-strong: #5f6e82;
+  --ink: #e6ebf1;
+  --ink-muted: #9aa6b6;
+  --brand: #3b82f6;
+  --brand-ink: #93c5fd;
+  --brand-tint: #13213d;
+  --on-brand-ink: #0b1a33;
+  --success: #86efac;
+  --success-tint: #0e2119;
+  --success-mark: #86efac;
+  --danger: #fca5a5;
+  --danger-tint: #271416;
+  --danger-mark: #fca5a5;
+  --warning: #fcd34d;
+  --warning-tint: #261e10;
+  --warning-mark: #fcd34d;
+  --info: #67e8f9;
+  --info-tint: #0d2429;
+  --block: #ff9a4d;
+  --block-tint: #3a2213;
+  --change: #ff7a6b;
+  --role-blue: #8eb0ff;
+  --role-blue-tint: #1a2442;
+  --role-teal: #4fd1a8;
+  --role-teal-tint: #0f2c24;
+  --role-purple: #b6a2f5;
+  --role-purple-tint: #251e40;
+  --role-amber: #f0bc63;
+  --role-amber-tint: #33270f;
+  --role-green: #67d196;
+  --role-green-tint: #12301f;
+  --role-rose: #e58bba;
+  --role-rose-tint: #381a2b;
+  --role-olive: #c3d26a;
+  --role-olive-tint: #26290f;
+  --role-slate: #aab6c6;
+  --role-slate-tint: #1e2530;
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-4: #c98500;
+  --chart-5: #d55181;
+  --chart-grid: #232d3a;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 40px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+  --page-width: 1240px;
+  --phone-width: 375px;
+  --font-sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+.sp-text-display { font-family: var(--font-sans); font-size: 36px; line-height: 42px; font-weight: 700; letter-spacing: -0.01em; }
+.sp-text-heading { font-family: var(--font-sans); font-size: 22px; line-height: 28px; font-weight: 600; }
+.sp-text-subheading { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 600; }
+.sp-text-body { font-family: var(--font-sans); font-size: 15px; line-height: 24px; font-weight: 400; }
+.sp-text-small { font-family: var(--font-sans); font-size: 13px; line-height: 20px; font-weight: 400; }
+.sp-text-label { font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; }
+.sp-text-figure { font-family: var(--font-mono); font-size: 32px; line-height: 36px; font-weight: 500; }
+.sp-text-code { font-family: var(--font-mono); font-size: 13px; line-height: 20px; font-weight: 400; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --canvas: #0f141b;
+    --surface: #171e28;
+    --surface-sunk: #131a23;
+    --line: #2a3443;
+    --line-strong: #5f6e82;
+    --ink: #e6ebf1;
+    --ink-muted: #9aa6b6;
+    --brand: #3b82f6;
+    --brand-ink: #93c5fd;
+    --brand-tint: #13213d;
+    --on-brand-ink: #0b1a33;
+    --success: #86efac;
+    --success-tint: #0e2119;
+    --success-mark: #86efac;
+    --danger: #fca5a5;
+    --danger-tint: #271416;
+    --danger-mark: #fca5a5;
+    --warning: #fcd34d;
+    --warning-tint: #261e10;
+    --warning-mark: #fcd34d;
+    --info: #67e8f9;
+    --info-tint: #0d2429;
+    --block: #ff9a4d;
+    --block-tint: #3a2213;
+    --change: #ff7a6b;
+    --role-blue: #8eb0ff;
+    --role-blue-tint: #1a2442;
+    --role-teal: #4fd1a8;
+    --role-teal-tint: #0f2c24;
+    --role-purple: #b6a2f5;
+    --role-purple-tint: #251e40;
+    --role-amber: #f0bc63;
+    --role-amber-tint: #33270f;
+    --role-green: #67d196;
+    --role-green-tint: #12301f;
+    --role-rose: #e58bba;
+    --role-rose-tint: #381a2b;
+    --role-olive: #c3d26a;
+    --role-olive-tint: #26290f;
+    --role-slate: #aab6c6;
+    --role-slate-tint: #1e2530;
+    --chart-1: #3987e5;
+    --chart-2: #d95926;
+    --chart-3: #199e70;
+    --chart-4: #c98500;
+    --chart-5: #d55181;
+    --chart-grid: #232d3a;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+    --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.55);
+  }
+}

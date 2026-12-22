@@ -1,0 +1,6 @@
+type,reason,what_goes_wrong,late_orders,cause_found,fix_built,fix_live,next
+1,Oven queue,"Too many croissants and buns are due in the same 15 minutes, so the baker starts them late",214,Yes,Yes,Partly · 2 of 3 shops,Your decision 1
+2,Slot over limit,"The website let more orders into a slot than the shop limit",156,Yes,Yes,Yes · all 3 shops,Watch the January numbers
+3,Missing item,"An item sold out in the shop after the customer had ordered it online",108,Yes,Partly,No,Your decision 2
+4,Driver late,"The delivery driver reached the shop after the slot started",87,Partly,No,No,Ask Tom for the driver rota
+5,Wrong shop,"The customer picked one shop online and went to another",47,Yes,Yes,Yes · all 3 shops,Done

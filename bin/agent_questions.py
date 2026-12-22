@@ -436,6 +436,36 @@ def cmd_list(c, args):
     write_page(c, data, page)
 
 
+def fill_spec_parts(c, tpl):
+    """The page looks like the spec-page owner-questions type: its head, tokens, frame and components are read from
+    skills/spec-page/parts (one copy), plus the brand colour from the repo's agent_repo.conf (brand-css.sh, the rule build.sh uses)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    # plugin layout: <plugin>/bin + <plugin>/skills; cloud pack: <repo>/.claude/auto-pipeline/bin + <repo>/.claude/skills
+    cands = [os.path.join(here, "..", "skills", "spec-page"), os.path.join(here, "..", "..", "skills", "spec-page")]
+    sp = next((d for d in cands if os.path.isfile(os.path.join(d, "parts", "tokens.css"))), cands[0])
+    sp = os.path.normpath(sp)
+    parts = {}
+    for name in ("head.html", "tokens.css", "frame.css", "components.css"):
+        text = read_text(os.path.join(sp, "parts", name))
+        if text is None:
+            raise Refuse("questions --page: the spec-page part is missing: skills/spec-page/parts/%s" % name)
+        parts[name] = text
+    brand = ""
+    script = os.path.join(sp, "brand-css.sh")
+    if os.path.isfile(script):
+        try:
+            r = subprocess.run(["bash", script, c.root], capture_output=True, text=True, timeout=20)
+            brand = r.stdout
+            if r.stderr.strip():
+                sys.stderr.write(r.stderr)
+        except (OSError, subprocess.SubprocessError):
+            brand = ""
+    css = "\n".join([parts["tokens.css"], parts["frame.css"], parts["components.css"], brand])
+    if tpl.count("/*__SP_CSS__*/") != 1 or tpl.count("<!--__SP_HEAD__-->") != 1:
+        raise Refuse("questions --page: the page template has no spec-page slots")
+    return tpl.replace("<!--__SP_HEAD__-->", parts["head.html"].strip()).replace("/*__SP_CSS__*/", css)
+
+
 def write_page(c, data, page):
     page = os.path.abspath(os.path.join(c.cwd, page))
     mapf = (page[:-5] if page.endswith(".html") else page) + ".json"
@@ -445,6 +475,7 @@ def write_page(c, data, page):
     tpl = read_text(tpl_path)
     if tpl is None or tpl.count("__SQ_DATA__") != 1:
         raise Refuse("questions --page: the page template is missing or has no data slot")
+    tpl = fill_spec_parts(c, tpl)
     qs = [public(q, with_file=False) for q in data["questions"]]
     payload = {"lang": c.lang, "repo": base(c.root), "generated": c.now, "intros": data["intros"], "questions": qs}
     html = tpl.replace("__SQ_DATA__", safe_json(payload))

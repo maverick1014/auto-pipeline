@@ -1,0 +1,353 @@
+<style>
+/* Allergen Labels Update: classes of this page start with im- */
+.im-panel-new { background: var(--success-tint); border-color: var(--success-mark); }
+.im-panel-stay { background: var(--surface-sunk); }
+.im-prevs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.im-prevpanel { align-content: start; }
+.im-prevs h3 { display: flex; align-items: center; gap: 8px; }
+.im-cy, .im-cm { text-align: center; white-space: nowrap; }
+.im-cy { background: var(--danger-tint); color: var(--danger); font-weight: 700; }
+.im-cm { background: var(--warning-tint); color: var(--warning); font-weight: 600; font-size: 12px; }
+.im-key { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; color: var(--ink-muted); }
+.im-key i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+.im-key .im-k1 { background: var(--danger-tint); border: 1px solid var(--danger); }
+.im-key .im-k2 { background: var(--warning-tint); border: 1px solid var(--warning); }
+.im-matrix td:first-child { font-weight: 600; white-space: nowrap; }
+.im-matrix th.im-th { text-align: center; }
+
+/* the mock: a picture of the Larkfield website, so it keeps its own light colours in both themes */
+.im-scope { --bg: #f5f1ea; --sf: #ffffff; --ln: #e1dbd0; --fg: #221f1a; --mu: #6a645a; --br: #7a3f14; --brt: #f6e9dc; --on: #ffffff;
+  --chip: #fde9c3; --chipfg: #6a3600; --chipln: #e9c98a; --may: #5b564d; --mayln: #b7b0a3;
+  background: var(--bg); color: var(--fg); font: 14px/1.5 var(--font-sans); }
+.im-scope[data-ver="today"] .im-p { display: none; }
+.im-scope[data-ver="proposed"] .im-t { display: none; }
+.im-wrap { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; max-width: 100%; }
+.im-scroll { overflow-x: auto; }
+.im-app { min-width: 0; }
+.im-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 12px 20px; background: var(--br); color: var(--on); }
+.im-logo { font-weight: 700; font-size: 18px; letter-spacing: .02em; margin-right: 8px; }
+.im-top button { font: 500 14px/1 var(--font-sans); color: var(--on); background: none; border: 0; padding: 8px 4px; cursor: pointer; border-bottom: 2px solid transparent; }
+.im-top button[aria-current="page"] { border-bottom-color: var(--on); font-weight: 700; }
+.im-top .im-dead { color: #e9d3bf; font-size: 14px; }
+.im-top .im-bsk { margin-left: auto; background: var(--on); color: var(--br); padding: 7px 12px; border-radius: 99px; font-weight: 600; font-size: 13px; }
+.im-body { display: grid; grid-template-columns: 210px minmax(0, 1fr); }
+.im-side { background: var(--sf); border-right: 1px solid var(--ln); padding: 14px 10px; display: grid; gap: 2px; align-content: start; }
+.im-side h4 { margin: 10px 8px 4px; font: 700 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--mu); }
+.im-side h4:first-child { margin-top: 0; }
+.im-side button { text-align: left; font: 500 14px/1.3 var(--font-sans); color: var(--fg); background: none; border: 0; border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+.im-side button:hover { background: var(--bg); }
+.im-side button[aria-current="true"] { background: var(--brt); color: var(--br); font-weight: 700; }
+.im-main { padding: 20px 24px 26px; min-width: 0; display: grid; gap: 16px; align-content: start; background: var(--bg); }
+.im-crumb { font-size: 12.5px; color: var(--mu); }
+.im-pdp { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 22px; }
+.im-img { aspect-ratio: 1; border-radius: 12px; background: var(--brt); color: var(--br); display: grid; place-items: center; font: 700 64px/1 var(--font-sans); border: 1px solid var(--ln); }
+.im-info { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.im-scope h3 { font: 700 24px/1.2 var(--font-sans); margin: 0; }
+.im-scope h4 { margin: 0; font: 700 14px/1.3 var(--font-sans); }
+.im-price { font: 700 18px/1 var(--font-sans); color: var(--br); }
+.im-info p { margin: 0; color: var(--mu); }
+.im-grey { color: var(--mu); font-size: 13px; }
+.im-algbox { display: grid; gap: 8px; padding: 12px 14px; background: var(--sf); border: 1px solid var(--ln); border-radius: 10px; }
+.im-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.im-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 5px; border-radius: 99px; background: var(--chip); color: var(--chipfg); border: 1px solid var(--chipln); font: 600 13px/1.2 var(--font-sans); }
+.im-chip b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--chipfg); color: var(--chip); font: 700 10.5px/1 var(--font-sans); }
+.im-chip.im-sm { font-size: 12px; padding: 2px 8px 2px 3px; } .im-chip.im-sm b { width: 18px; height: 18px; font-size: 9px; }
+.im-may { margin-top: 8px; padding: 9px 12px; border: 1px dashed var(--mayln); border-radius: 10px; color: var(--may); font-size: 13px; background: var(--sf); }
+.im-may b { color: var(--fg); }
+.im-may small { display: block; color: var(--mu); font-size: 12px; margin-top: 2px; }
+.im-buy { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; }
+.im-buy label { display: grid; gap: 4px; font-size: 12.5px; color: var(--mu); }
+.im-buy select { font: 14px var(--font-sans); height: 38px; padding: 0 10px; border: 1px solid var(--ln); border-radius: 8px; background: var(--sf); color: var(--fg); }
+.im-btn { font: 600 14px/1 var(--font-sans); background: var(--br); color: var(--on); border: 0; border-radius: 8px; padding: 12px 18px; cursor: pointer; }
+.im-sub { margin: 0; color: var(--mu); font-size: 13px; }
+.im-filter { position: relative; display: grid; gap: 10px; padding: 12px 14px; background: var(--sf); border: 1px solid var(--ln); border-radius: 10px; margin: 6px 4px 4px; }
+.im-filter .im-chips button { font: 600 13px/1 var(--font-sans); padding: 8px 12px; border-radius: 99px; background: var(--sf); color: var(--fg); border: 1px solid var(--mayln); cursor: pointer; }
+.im-filter .im-chips button[aria-pressed="true"] { background: var(--br); border-color: var(--br); color: var(--on); }
+.im-filter label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.im-fbot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 14px; }
+.im-count { font-weight: 700; font-size: 13px; color: var(--br); }
+.im-list { background: var(--sf); border: 1px solid var(--ln); border-radius: 10px; }
+.im-row { display: grid; grid-template-columns: minmax(130px, 1.1fr) minmax(0, 2fr) 112px; gap: 8px 14px; align-items: center; padding: 11px 14px; border-bottom: 1px solid var(--ln); }
+.im-row:last-child { border-bottom: 0; }
+.im-row.im-hd { font: 700 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--mu); background: var(--bg); border-radius: 10px 10px 0 0; }
+.im-hdmark { display: inline-block; padding: 2px 8px; }
+.im-row .im-pn { font-weight: 600; }
+.im-row .im-pn span { display: block; font-weight: 400; font-size: 12.5px; color: var(--mu); }
+.im-row .im-chips { gap: 4px; }
+.im-row .im-may2 { display: block; margin-top: 4px; font-size: 12px; color: var(--mu); }
+.im-qty { display: inline-flex; align-items: center; justify-content: end; gap: 6px; }
+.im-qty button { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--mayln); background: var(--sf); color: var(--fg); font: 700 15px/1 var(--font-sans); cursor: pointer; }
+.im-qty output { min-width: 18px; text-align: center; font-weight: 700; }
+.im-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 700; padding: 4px 4px 0; }
+.im-none { padding: 22px 14px; text-align: center; color: var(--mu); }
+.im-prev { padding: 14px; border-radius: 10px; border: 1px solid var(--ln); }
+.im-prev .im-alg { padding: 6px 4px 4px; }
+@media (max-width: 760px) {
+  .im-body { grid-template-columns: 1fr; }
+  .im-side { border-right: 0; border-bottom: 1px solid var(--ln); grid-template-columns: 1fr 1fr; }
+  .im-side h4 { grid-column: 1 / -1; }
+  .im-pdp { grid-template-columns: 1fr; }
+  .im-img { max-width: 160px; }
+  .im-row { grid-template-columns: 1fr auto; }
+  .im-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .im-row.im-hd > :nth-child(3) { display: none; }
+  .im-main { padding: 16px 14px 20px; }
+}
+</style>
+
+<main>
+  <div class="sp-bar">
+    <div class="sp-views" role="tablist" aria-label="Page"><button type="button" role="tab" id="tab-discussion" data-view="discussion" aria-selected="true">Discussion</button><button type="button" role="tab" id="tab-mock" data-view="mock" aria-selected="false">Mock</button></div>
+    <nav class="sp-toc" data-view="discussion" aria-label="Discussion sections"><a href="#try">Try it</a><a href="#changes">What changes</a><a href="#data">Allergen data</a><a href="#who">Who is affected</a><a href="#not">Not in this change</a><a href="#resources">Resources</a><a href="#decisions">Decisions</a><a href="#next">Next</a></nav>
+    <div class="sp-toc sp-mock-ctl" id="mock-ctl" data-view="mock" aria-label="Mock settings" hidden>
+      <div class="sp-seg" role="group" aria-label="Version"><button type="button" id="mt-today" data-ver="today" aria-pressed="false">Today</button><button type="button" id="mt-new" data-ver="proposed" aria-pressed="true">Proposed</button></div>
+      <label class="sp-switch"><input type="checkbox" data-sp-show-changes checked> Show changes</label>
+      <div class="sp-cases"><span>Try a case:</span><button type="button" id="mt-c0" data-case="almond" aria-pressed="true">Almond croissant</button><button type="button" id="mt-c1" data-case="sourdough" aria-pressed="false">Sourdough loaf</button><button type="button" id="mt-c2" data-case="list" aria-pressed="false">Order list</button></div>
+    </div>
+  </div>
+
+  <header class="sp-head">
+    <div class="sp-chips">
+      <span class="sp-type" data-type="improvement">Improvement</span>
+      <span class="sp-tag">Sample · made-up data</span>
+      <span class="sp-tag">Larkfield website › Product page and Order list</span>
+      <span class="sp-tag">21 Dec 2026</span>
+    </div>
+    <h1>Allergen Labels Update</h1>
+    <ul class="sp-points sp-lede">
+      <li>Today a product page shows its allergens as one grey line of text</li>
+      <li>After: one chip per allergen, a "May contain" line, and an allergen filter in the order list</li>
+      <li>The bakehouse checks the allergen data of all 7 products before it goes live</li>
+    </ul>
+    <dl class="sp-facts">
+      <div><dt>For</dt><dd>Priya, online shop</dd></div>
+      <div><dt>Status</dt><dd><span class="sp-status is-wait">Waiting for review</span></dd></div>
+      <div><dt>Pending decisions</dt><dd><ul class="sp-points sp-kpts"><li><a class="sp-k-num is-pend" id="sp-k-pend" href="#decisions">…</a></li><li hidden><a class="sp-k-num is-blk" id="sp-k-block" href="#resources"></a></li></ul></dd></div>
+      <div><dt>Stage</dt><dd>Discussion open · Mock: 2 of 2 screens</dd></div>
+    </dl>
+  </header>
+
+  <div class="sp-view" id="v-discussion">
+  <section class="sp-ask" aria-label="What we need from you">
+    <span class="sp-ask-label">What we need from you</span>
+    <ul class="sp-points sp-ask-do">
+      <li>Try the Mock tab: switch Today and Proposed, then use the allergen filter in the order list</li>
+      <li>Answer decisions 1 to 3: the chips, the "May contain" line, the filter</li>
+      <li>Approve resource R1: the bakehouse check of the allergen data (it blocks the release)</li>
+    </ul>
+  </section>
+
+  <section id="try">
+    <div class="sp-sechead"><span class="sp-eyebrow">Try it</span><h2>The full page, today and proposed</h2></div>
+    <div class="sp-tiles">
+      <div class="sp-tile"><span class="sp-tile-label">Allergen display today</span><span class="sp-tile-figure">1 line</span><span class="sp-tile-meta">grey text, same size as the description</span></div>
+      <div class="sp-tile is-ok"><span class="sp-tile-label">After: allergens shown</span><span class="sp-tile-figure">7 chips</span><span class="sp-tile-meta">one per allergen, name and letters</span></div>
+      <div class="sp-tile is-ok"><span class="sp-tile-label">After: new filter</span><span class="sp-tile-figure">1</span><span class="sp-tile-meta">hide products by allergen in the order list</span></div>
+      <div class="sp-tile is-block"><span class="sp-tile-label">Blocks the release</span><span class="sp-tile-figure">1</span><span class="sp-tile-meta">bakehouse check of the data (R1)</span></div>
+    </div>
+    <ul class="sp-points">
+      <li>The Mock tab shows the whole website, top menu and product list included</li>
+      <li>Switch Today and Proposed; red dotted outlines mark what is NEW or CHANGED</li>
+      <li>Pick a product in the left menu, or open the Order list and tap an allergen to hide products</li>
+    </ul>
+    <button type="button" class="sp-open-mock" data-open-view="mock">Open the Mock tab →</button>
+  </section>
+
+  <section id="changes">
+    <div class="sp-sechead"><span class="sp-eyebrow">What changes, what stays</span><h2>The allergen block of the almond croissant</h2></div>
+    <div class="im-prevs">
+      <div class="sp-panel im-prevpanel"><h3><span class="sp-pill is-hold">Today</span> One grey line</h3><div class="im-scope im-prev" data-ver="today" id="im-prev-today"></div></div>
+      <div class="sp-panel im-panel-new im-prevpanel"><h3><span class="sp-pill is-ok">Proposed</span> Chips and a "May contain" line</h3><div class="im-scope im-prev" data-ver="proposed" id="im-prev-new"></div></div>
+    </div>
+    <div class="sp-pair">
+      <div class="sp-panel im-panel-new"><h3>Changes</h3><ul class="sp-points"><li>Product page: a chip per allergen, with its name</li><li>Product page: a "May contain" line from the bakehouse</li><li>Order list: the same chips on each row</li><li>Order list: a filter that hides products by allergen</li></ul></div>
+      <div class="sp-panel im-panel-stay"><h3>Stays</h3><ul class="sp-points"><li>Price, description, pickup slot and basket work as today</li><li>The Larkfield app is not changed in this round</li><li>Allergens are still typed once per product by the bakehouse</li><li>The shop receipt keeps its short allergen line</li></ul></div>
+    </div>
+  </section>
+
+  <section id="data">
+    <div class="sp-sechead"><span class="sp-eyebrow">Allergen data</span><h2>What the pages will say, per product</h2></div>
+    <ul class="sp-points is-small"><li>Taken from the recipe cards the bakehouse holds today</li><li>The bakehouse checks every row before release (R1)</li></ul>
+    <div class="sp-tablewrap"><table class="sp-table is-wide im-matrix" id="im-matrix"></table></div>
+    <div class="im-key"><span><i class="im-k1"></i>Contains (chip)</span><span><i class="im-k2"></i>May contain (shared ovens and benches)</span></div>
+  </section>
+
+  <section id="who">
+    <div class="sp-sechead"><span class="sp-eyebrow">Who is affected</span><h2>People and the pages they use</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
+      <thead><tr><th>Who</th><th>What they see</th></tr></thead>
+      <tbody>
+        <tr><td><span class="sp-who sp-r-blue">Online customer</span></td><td><ul class="sp-points"><li>Sees each allergen as a chip on the product page</li><li>Hides products with an allergen in the order list</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-amber">Baker</span></td><td><ul class="sp-points"><li>Checks the allergen and "may contain" list of each product (R1)</li><li>Tells the shop manager when a recipe changes</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Shop staff</span></td><td><ul class="sp-points"><li>Answers "does it contain nuts?" from the same chips</li><li>Nothing new to type at the till</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop manager</span></td><td><ul class="sp-points"><li>Keeps the product data up to date in the back office</li></ul></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="not">
+    <div class="sp-sechead"><span class="sp-eyebrow">Not in this change</span><h2>Left out on purpose</h2></div>
+    <ul class="sp-points">
+      <li>The Larkfield app: the website first, the app follows when the chips are approved</li>
+      <li>Nutrition values (calories, fat): allergens only</li>
+      <li>A saved allergen profile per customer: the filter forgets its choice when the page closes</li>
+    </ul>
+  </section>
+
+  <section id="resources">
+    <div class="sp-sechead"><span class="sp-eyebrow">Resources needed</span><h2>To approve before we can go on</h2></div>
+    <ul class="sp-points is-small"><li>Each item blocks the work until it is approved</li><li>Answer it here like a decision</li></ul>
+    <div class="sp-decs">
+      <article class="sp-dec is-res" data-id="r1">
+        <span class="sp-res-tag">Needs approval</span>
+        <div class="sp-dec-head"><span class="sp-dec-n">R1</span><h3>Allergen data check by the bakehouse</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <dl>
+          <dt>What</dt><dd>The baker checks the allergen and "may contain" list of the 7 products against each recipe and signs the table above</dd>
+          <dt>Why</dt><dd>Customers rely on these chips; a wrong chip is worse than the grey line</dd>
+          <dt>Blocks</dt><dd>Next step 3: the release on the website</dd>
+          <dt>Cost</dt><dd>About half a day of baker time (to confirm with the baker)</dd>
+        </dl>
+      </article>
+    </div>
+  </section>
+
+  <section id="decisions">
+    <div class="sp-sechead"><span class="sp-eyebrow">For your approval</span><h2>Decisions</h2></div>
+    <div class="sp-dec-top"><span id="sp-dec-prog">0 of 3 answered</span><span class="sp-dec-bar"><i id="sp-dec-bar"></i></span><p id="sp-dec-msg" hidden></p></div>
+    <ul class="sp-points is-small"><li>Answer each one here: A approve, B change (write what), C on hold, D reject (not wanted)</li><li>Answers are saved on this page for everyone who opens it</li></ul>
+    
+    <div class="sp-decs">
+      <article class="sp-dec" data-id="d1"><div class="sp-dec-head"><span class="sp-dec-n">1</span><h3>A chip per allergen</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Each allergen the product contains is a chip with letters and its name</li><li>Colour is never the only sign: the name is always written</li></ul><span class="sp-why">Replaces the grey text line on the product page and the order list.</span></div></article>
+      <article class="sp-dec" data-id="d2"><div class="sp-dec-head"><span class="sp-dec-n">2</span><h3>"May contain" line</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>A line under the chips, from the bakehouse list of each product</li><li>Wording: "May contain: sesame, nuts" and a note that all bread and pastry share one bakehouse</li></ul><span class="sp-why">Needs the bakehouse check (R1) before it shows real data.</span></div></article>
+      <article class="sp-dec" data-id="d3"><div class="sp-dec-head"><span class="sp-dec-n">3</span><h3>Filter in the order list</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Tap an allergen to hide every product that contains it</li><li>"Also hide may contain" is ticked by default, the safer choice</li><li>The filter is not saved; it resets when the page closes</li></ul><span class="sp-why">Try it: Mock tab › Order list.</span></div></article>
+    </div>
+  </section>
+
+  <section id="next">
+    <div class="sp-sechead"><span class="sp-eyebrow">Next</span><h2>After your approval</h2></div>
+    <ol class="sp-next">
+      <li>You answer decisions 1 to 3 and approve R1</li>
+      <li>The baker signs the allergen table</li>
+      <li>We build it, tests first, and check it on a test order with the nuts filter</li>
+      <li>We release it on the website</li>
+    </ol>
+  </section>
+
+  <footer>
+    <span>Sample page: all names, products and dates are made up</span>
+    <span>Questions or changes: comment on this page</span>
+  </footer>
+  </div>
+
+  <div class="sp-view is-full" id="v-mock" hidden>
+    <div class="im-wrap"><div class="im-scroll">
+      <div class="im-app im-scope" id="im-app" data-ver="proposed"></div>
+    </div></div>
+  </div>
+</main>
+
+<script>
+(() => {
+  const AL = { gluten: ['Gl', 'Gluten'], milk: ['Mk', 'Milk'], eggs: ['Eg', 'Eggs'], nuts: ['Nu', 'Nuts'], sesame: ['Se', 'Sesame'], soya: ['So', 'Soya'], mustard: ['Mu', 'Mustard'] };
+  const KEYS = Object.keys(AL);
+  const P = [
+    { id: 'sourdough', name: 'Sourdough loaf', cat: 'Bread', price: 4.20, c: ['gluten'], m: ['sesame'], d: 'Slow-risen white sourdough, baked each morning.' },
+    { id: 'rye', name: 'Seeded rye', cat: 'Bread', price: 4.60, c: ['gluten', 'sesame'], m: ['nuts'], d: 'Dark rye with a seed crust.' },
+    { id: 'butter', name: 'Butter croissant', cat: 'Pastries', price: 2.40, c: ['gluten', 'milk', 'eggs'], m: ['nuts', 'sesame'], d: 'Laminated with butter, glazed with egg.' },
+    { id: 'almond', name: 'Almond croissant', cat: 'Pastries', price: 3.10, c: ['gluten', 'milk', 'eggs', 'nuts'], m: ['sesame'], d: 'Filled with almond cream and topped with flaked almonds.' },
+    { id: 'cinnamon', name: 'Cinnamon bun', cat: 'Pastries', price: 2.90, c: ['gluten', 'milk', 'eggs'], m: ['nuts'], d: 'Soft bun, cinnamon sugar, a little icing.' },
+    { id: 'cake', name: 'Birthday cake (pre-order)', cat: 'Cakes', price: 28.00, c: ['gluten', 'milk', 'eggs', 'soya'], m: ['nuts', 'sesame'], d: 'Sponge with vanilla cream. Order two days before pickup.' },
+    { id: 'sandwich', name: 'Sandwiches', cat: 'Lunch', price: 4.80, c: ['gluten', 'milk', 'eggs', 'mustard'], m: ['sesame', 'soya'], d: 'Made on the day on sourdough or rye.' }
+  ];
+  const byId = id => P.find(p => p.id === id);
+  const names = l => l.map(k => AL[k][1].toLowerCase()).join(', ');
+  const money = v => '£' + v.toFixed(2);
+  const chip = (k, sm) => `<span class="im-chip${sm ? ' im-sm' : ''}"><b aria-hidden="true">${AL[k][0]}</b>${AL[k][1]}</span>`;
+  const MAYNOTE = 'All bread and pastry are baked in one bakehouse.';
+
+  function algBlock(p) {
+    return `<div class="im-alg">
+      <div class="im-t"><p class="im-grey">Allergens: ${names(p.c)}.</p></div>
+      <div class="im-p">
+        <div class="im-algbox sp-change" data-change="CHANGED"><h4>Allergens</h4><div class="im-chips">${p.c.map(k => chip(k)).join('')}</div></div>
+        <div class="im-may sp-change" data-change="NEW"><b>May contain:</b> ${names(p.m)}<small>${MAYNOTE}</small></div>
+      </div></div>`;
+  }
+
+  /* section "What changes": the same block as in the mock, drawn twice */
+  const a = byId('almond');
+  document.getElementById('im-prev-today').innerHTML = algBlock(a);
+  document.getElementById('im-prev-new').innerHTML = algBlock(a);
+
+  /* section "Allergen data": one row per product */
+  document.getElementById('im-matrix').innerHTML =
+    '<thead><tr><th>Product</th>' + KEYS.map(k => `<th class="im-th">${AL[k][1]}</th>`).join('') + '</tr></thead><tbody>' +
+    P.map(p => `<tr><td>${p.name}</td>` + KEYS.map(k => p.c.includes(k) ? '<td class="im-cy">●<span class="sp-sr"> contains</span></td>' : p.m.includes(k) ? '<td class="im-cm">may</td>' : '<td></td>').join('') + '</tr>').join('') + '</tbody>';
+
+  /* the mock */
+  const app = document.getElementById('im-app');
+  const S = { ver: 'proposed', screen: 'product', pid: 'almond', hide: new Set(), may: true, qty: {} };
+  const SLOTS = ['08:00', '08:15', '08:30', '08:45', '09:00'];
+  const hidden = p => S.ver === 'proposed' && [...S.hide].some(k => p.c.includes(k) || (S.may && p.m.includes(k)));
+  const count = () => Object.values(S.qty).reduce((x, y) => x + y, 0);
+
+  function product(p) {
+    return `<div class="im-crumb">Shop › ${p.cat} › ${p.name}</div>
+      <div class="im-pdp"><div class="im-img" aria-hidden="true">${p.name[0]}</div>
+        <div class="im-info"><h3>${p.name}</h3><div class="im-price">${money(p.price)}</div><p>${p.d}</p>
+          ${algBlock(p)}
+          <div class="im-buy"><label>Pickup slot (15 minutes)<select>${SLOTS.map(s => `<option>${s}</option>`).join('')}</select></label><button type="button" class="im-btn" data-add="${p.id}">Add to basket</button></div>
+        </div></div>`;
+  }
+  function list() {
+    const shown = P.filter(p => !hidden(p));
+    const rows = shown.map(p => `<div class="im-row"><div class="im-pn">${p.name}<span>${money(p.price)}</span></div>
+        <div><div class="im-t"><span class="im-grey">Allergens: ${names(p.c)}.</span></div>
+          <div class="im-p"><div class="im-chips">${p.c.map(k => chip(k, 1)).join('')}</div><span class="im-may2">May contain: ${names(p.m)}</span></div></div>
+        <div class="im-qty"><button type="button" data-q="${p.id}" data-d="-1" aria-label="One less ${p.name}">−</button><output>${S.qty[p.id] || 0}</output><button type="button" data-q="${p.id}" data-d="1" aria-label="One more ${p.name}">+</button></div></div>`).join('');
+    const total = P.reduce((s, p) => s + (S.qty[p.id] || 0) * p.price, 0);
+    return `<h3>Order list</h3><p class="im-sub">Order online, pick up in a shop in a 15-minute slot.</p>
+      <div class="im-p"><div class="im-filter sp-change" data-change="NEW">
+        <b>Hide products with:</b>
+        <div class="im-chips">${KEYS.map(k => `<button type="button" data-f="${k}" aria-pressed="${S.hide.has(k)}">${AL[k][1]}</button>`).join('')}</div>
+        <div class="im-fbot"><label><input type="checkbox" data-may ${S.may ? 'checked' : ''}> Also hide products that may contain it</label><span class="im-count">${shown.length} of ${P.length} products shown</span></div>
+      </div></div>
+      <div class="im-list"><div class="im-row im-hd"><span>Product</span><span><span class="im-hdmark sp-change" data-change="CHANGED">Allergens</span></span><span></span></div>
+        ${rows || '<div class="im-none">No product is left. Clear a filter to see products again.</div>'}</div>
+      <div class="im-total"><span>${count()} item${count() === 1 ? '' : 's'} in your order</span><span>Total ${money(total)}</span></div>`;
+  }
+  function draw() {
+    app.dataset.ver = S.ver;
+    const cats = [...new Set(P.map(p => p.cat))];
+    const side = cats.map(c => `<h4>${c}</h4>` + P.filter(p => p.cat === c).map(p => `<button type="button" data-p="${p.id}" aria-current="${S.screen === 'product' && S.pid === p.id}">${p.name.replace(' (pre-order)', '')}</button>`).join('')).join('');
+    app.innerHTML = `<div class="im-top"><span class="im-logo">Larkfield Bakery</span>
+        <button type="button" data-nav="product" ${S.screen === 'product' ? 'aria-current="page"' : ''}>Shop</button>
+        <button type="button" data-nav="list" ${S.screen === 'list' ? 'aria-current="page"' : ''}>Order list</button>
+        <span class="im-dead">Shops</span><span class="im-dead">Account</span>
+        <span class="im-bsk">Basket (${count()})</span></div>
+      <div class="im-body"><nav class="im-side" aria-label="Products">${side}</nav><div class="im-main">${S.screen === 'product' ? product(byId(S.pid)) : list()}</div></div>`;
+    document.querySelectorAll('#mock-ctl .sp-seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ver === S.ver)));
+    document.querySelectorAll('#mock-ctl .sp-cases button').forEach(b => b.setAttribute('aria-pressed', String(S.screen === 'list' ? b.dataset.case === 'list' : b.dataset.case === S.pid)));
+  }
+  app.addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.p) { S.screen = 'product'; S.pid = t.dataset.p; }
+    else if (t.dataset.nav) S.screen = t.dataset.nav;
+    else if (t.dataset.f) { S.hide.has(t.dataset.f) ? S.hide.delete(t.dataset.f) : S.hide.add(t.dataset.f); }
+    else if (t.dataset.q) S.qty[t.dataset.q] = Math.max(0, (S.qty[t.dataset.q] || 0) + Number(t.dataset.d));
+    else if (t.dataset.add) S.qty[t.dataset.add] = (S.qty[t.dataset.add] || 0) + 1;
+    else return;
+    draw();
+  });
+  app.addEventListener('change', e => { if (e.target.matches('[data-may]')) { S.may = e.target.checked; draw(); } });
+  document.querySelectorAll('#mock-ctl .sp-seg button').forEach(b => b.addEventListener('click', () => { S.ver = b.dataset.ver; draw(); }));
+    document.querySelectorAll('#mock-ctl .sp-cases button').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.case === 'list') S.screen = 'list'; else { S.screen = 'product'; S.pid = b.dataset.case; }
+    draw();
+  }));
+  draw();
+})();
+</script>

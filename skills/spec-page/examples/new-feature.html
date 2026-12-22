@@ -1,0 +1,1607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pickup Slot Booking</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Spec Pages — generated from tokens.json */
+:root, [data-theme="light"] {
+  --canvas: #f3f4f6;
+  --surface: #ffffff;
+  --surface-sunk: #eef2f6;
+  --line: #dce2ea;
+  --line-strong: #7a8797;
+  --ink: #14202c;
+  --ink-muted: #566273;
+  --brand: #2563eb;
+  --brand-ink: #1d4ed8;
+  --brand-tint: #eff6ff;
+  --on-brand-ink: #ffffff;
+  --success: #166534;
+  --success-tint: #f0fdf4;
+  --success-mark: #16a34a;
+  --danger: #991b1b;
+  --danger-tint: #fee2e2;
+  --danger-mark: #dc2626;
+  --warning: #854d0e;
+  --warning-tint: #fff8dd;
+  --warning-mark: #a86f00;
+  --info: #164e63;
+  --info-tint: #d1ecf1;
+  --block: #a8470a;
+  --block-tint: #fdebdc;
+  --change: #d92d20;
+  --role-blue: #2f62d9;
+  --role-blue-tint: #e7eefc;
+  --role-teal: #0a7058;
+  --role-teal-tint: #e0f4ee;
+  --role-purple: #6a4bc4;
+  --role-purple-tint: #eee9fb;
+  --role-amber: #9a5b00;
+  --role-amber-tint: #fbf0dc;
+  --role-green: #18703f;
+  --role-green-tint: #e3f3ea;
+  --role-rose: #b0397b;
+  --role-rose-tint: #f9e6f0;
+  --role-olive: #5c6b0a;
+  --role-olive-tint: #eff2d6;
+  --role-slate: #475569;
+  --role-slate-tint: #e8ecf1;
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+  --chart-4: #eda100;
+  --chart-5: #e87ba4;
+  --chart-grid: #e6ebf1;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 16px rgba(15, 23, 42, 0.06);
+  --shadow-pop: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0f141b;
+  --surface: #171e28;
+  --surface-sunk: #131a23;
+  --line: #2a3443;
+  --line-strong: #5f6e82;
+  --ink: #e6ebf1;
+  --ink-muted: #9aa6b6;
+  --brand: #3b82f6;
+  --brand-ink: #93c5fd;
+  --brand-tint: #13213d;
+  --on-brand-ink: #0b1a33;
+  --success: #86efac;
+  --success-tint: #0e2119;
+  --success-mark: #86efac;
+  --danger: #fca5a5;
+  --danger-tint: #271416;
+  --danger-mark: #fca5a5;
+  --warning: #fcd34d;
+  --warning-tint: #261e10;
+  --warning-mark: #fcd34d;
+  --info: #67e8f9;
+  --info-tint: #0d2429;
+  --block: #ff9a4d;
+  --block-tint: #3a2213;
+  --change: #ff7a6b;
+  --role-blue: #8eb0ff;
+  --role-blue-tint: #1a2442;
+  --role-teal: #4fd1a8;
+  --role-teal-tint: #0f2c24;
+  --role-purple: #b6a2f5;
+  --role-purple-tint: #251e40;
+  --role-amber: #f0bc63;
+  --role-amber-tint: #33270f;
+  --role-green: #67d196;
+  --role-green-tint: #12301f;
+  --role-rose: #e58bba;
+  --role-rose-tint: #381a2b;
+  --role-olive: #c3d26a;
+  --role-olive-tint: #26290f;
+  --role-slate: #aab6c6;
+  --role-slate-tint: #1e2530;
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-4: #c98500;
+  --chart-5: #d55181;
+  --chart-grid: #232d3a;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.55);
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 40px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-xl: 14px;
+  --radius-pill: 999px;
+  --page-width: 1240px;
+  --phone-width: 375px;
+  --font-sans: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+.sp-text-display { font-family: var(--font-sans); font-size: 36px; line-height: 42px; font-weight: 700; letter-spacing: -0.01em; }
+.sp-text-heading { font-family: var(--font-sans); font-size: 22px; line-height: 28px; font-weight: 600; }
+.sp-text-subheading { font-family: var(--font-sans); font-size: 16px; line-height: 22px; font-weight: 600; }
+.sp-text-body { font-family: var(--font-sans); font-size: 15px; line-height: 24px; font-weight: 400; }
+.sp-text-small { font-family: var(--font-sans); font-size: 13px; line-height: 20px; font-weight: 400; }
+.sp-text-label { font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; }
+.sp-text-figure { font-family: var(--font-mono); font-size: 32px; line-height: 36px; font-weight: 500; }
+.sp-text-code { font-family: var(--font-mono); font-size: 13px; line-height: 20px; font-weight: 400; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --canvas: #0f141b;
+    --surface: #171e28;
+    --surface-sunk: #131a23;
+    --line: #2a3443;
+    --line-strong: #5f6e82;
+    --ink: #e6ebf1;
+    --ink-muted: #9aa6b6;
+    --brand: #3b82f6;
+    --brand-ink: #93c5fd;
+    --brand-tint: #13213d;
+    --on-brand-ink: #0b1a33;
+    --success: #86efac;
+    --success-tint: #0e2119;
+    --success-mark: #86efac;
+    --danger: #fca5a5;
+    --danger-tint: #271416;
+    --danger-mark: #fca5a5;
+    --warning: #fcd34d;
+    --warning-tint: #261e10;
+    --warning-mark: #fcd34d;
+    --info: #67e8f9;
+    --info-tint: #0d2429;
+    --block: #ff9a4d;
+    --block-tint: #3a2213;
+    --change: #ff7a6b;
+    --role-blue: #8eb0ff;
+    --role-blue-tint: #1a2442;
+    --role-teal: #4fd1a8;
+    --role-teal-tint: #0f2c24;
+    --role-purple: #b6a2f5;
+    --role-purple-tint: #251e40;
+    --role-amber: #f0bc63;
+    --role-amber-tint: #33270f;
+    --role-green: #67d196;
+    --role-green-tint: #12301f;
+    --role-rose: #e58bba;
+    --role-rose-tint: #381a2b;
+    --role-olive: #c3d26a;
+    --role-olive-tint: #26290f;
+    --role-slate: #aab6c6;
+    --role-slate-tint: #1e2530;
+    --chart-1: #3987e5;
+    --chart-2: #d95926;
+    --chart-3: #199e70;
+    --chart-4: #c98500;
+    --chart-5: #d55181;
+    --chart-grid: #232d3a;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+    --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* spec-page frame: one column, 1240px, the same width on every tab. Header (type chip, title, one line, facts), the ask, in short, section chips, then the type's sections in a fixed order, decisions, next steps, sources. Colours, fonts and sizes come from tokens.css. One class system: every class starts with sp-; modifiers are is-*. Bare element rules only for the page base (*, html, body, main, section, h1-h3, p, a, code, pre, img, svg, video, iframe). */
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--canvas); color: var(--ink); font: 15px/1.6 var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 32px 56px; }
+main { max-width: 1240px; margin: 0 auto; display: grid; gap: 40px; }
+h1, h2, h3 { font-family: var(--font-sans); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 5vw, 38px); line-height: 1.15; font-weight: 700; }
+h2 { font-size: 22px; line-height: 1.25; font-weight: 700; }
+h3 { font-size: 16px; line-height: 1.3; font-weight: 700; }
+p { margin: 0; }
+a { color: var(--brand-ink); text-underline-offset: 2px; }
+code { font-family: var(--font-mono); font-size: 0.88em; }
+.sp-mono { font-family: var(--font-mono); font-size: 0.88em; }
+.sp-muted { color: var(--ink-muted); }
+:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
+img, svg, video, iframe { max-width: 100%; }
+pre { max-width: 100%; overflow-x: auto; }
+
+/* header */
+.sp-head { display: grid; gap: 14px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+.sp-head.is-noline { border-bottom: 0; padding-bottom: 8px; }
+.sp-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sp-type { display: inline-flex; align-items: center; gap: 7px; font: 600 12px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; padding: 7px 10px; border-radius: 6px; color: var(--brand-ink); background: var(--brand-tint); }
+.sp-type::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.sp-type[data-type="new"] { color: var(--role-blue); background: var(--role-blue-tint); }
+.sp-type[data-type="improvement"] { color: var(--role-teal); background: var(--role-teal-tint); }
+.sp-type[data-type="analysis"] { color: var(--role-purple); background: var(--role-purple-tint); }
+.sp-type[data-type="flow"] { color: var(--role-amber); background: var(--role-amber-tint); }
+.sp-type[data-type="questions"] { color: var(--warning); background: var(--warning-tint); }
+.sp-type[data-type="test"] { color: var(--success); background: var(--success-tint); }
+.sp-type[data-type="reference"] { color: var(--role-blue); background: var(--role-blue-tint); }
+.sp-tag { font: 500 12px/1 var(--font-sans); color: var(--ink-muted); padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.sp-lede { font-size: 17px; color: var(--ink); }
+.sp-title { font-size: clamp(28px, 4.6vw, 36px); line-height: 1.17; font-weight: 700; letter-spacing: -0.01em; }
+
+/* header facts: one row: For, Status, Pending decisions (open of total, blockers), Stage; the date sits in the tags above */
+.sp-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 6px 0 0; }
+.sp-facts div { background: var(--surface); padding: 10px 14px; min-width: 0; }
+.sp-facts dt { font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
+.sp-facts dd { margin: 2px 0 0; font-weight: 500; overflow-wrap: anywhere; }
+.sp-facts dd .sp-k-num { display: block; }
+.sp-facts dd .sp-k-num[hidden] { display: none; }
+.sp-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.sp-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.sp-status.is-wait { color: var(--warning); } .sp-status.is-ok { color: var(--success); } .sp-status.is-info { color: var(--info); }
+/* fixed page statuses: draft, wait, changes, approved, building, released, info, parked */
+.sp-status.is-draft, .sp-status.is-parked { color: var(--ink-muted); } .sp-status.is-changes { color: var(--danger); } .sp-status.is-approved { color: var(--success); }
+.sp-status.is-building { color: var(--info); } .sp-status.is-released { color: var(--success); font-weight: 700; }
+.sp-k-num { font: 700 18px/1.2 var(--font-sans); text-decoration: none; color: var(--ink); }
+a.sp-k-num:hover { text-decoration: underline; }
+.sp-k-num.is-blk { color: var(--block); } .sp-k-num.is-pend { color: var(--warning); } .sp-k-num.is-ok { color: var(--success); }
+.sp-k-sub { display: block; font-size: 12px; color: var(--ink-muted); font-weight: 400; }
+.sp-kpts { gap: 2px; }
+.sp-kpts li::before { top: .7em; }
+.sp-kpts li:has(.is-pend)::before { background: var(--warning); } .sp-kpts li:has(.is-blk)::before { background: var(--block); } .sp-kpts li:has(.is-ok)::before { background: var(--success); }
+.sp-kpts .sp-k-num { font-size: 16px; }
+.sp-kpts li[hidden] { display: none; }
+
+/* the ask */
+.sp-ask { display: grid; gap: 14px; background: var(--brand-tint); border-radius: 12px; padding: 20px 22px; }
+.sp-ask .sp-ask-label { font: 600 12px/1 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--brand-ink); }
+.sp-ask .sp-ask-do { font: 600 18px/1.4 var(--font-sans); }
+.sp-ask .sp-points li { font-weight: 600; }
+.sp-ask blockquote { margin: 0; padding: 12px 14px; border-left: 3px solid var(--brand); background: var(--surface); border-radius: 0 8px 8px 0; font-size: 14px; }
+.sp-ask blockquote cite { display: block; margin-top: 6px; font-style: normal; color: var(--ink-muted); font-size: 13px; }
+
+/* in short */
+.sp-short { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+.sp-short div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.sp-short b { font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
+
+/* sticky bar: page name + section tabs; click scrolls to the section. tabs.js sets --sp-bar-h (its height) on <html> */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--canvas); }
+.sp-bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--canvas); box-shadow: 0 0 0 100vmax var(--canvas); clip-path: inset(0 -100vmax); border-bottom: 1px solid var(--line); padding-block: 10px; display: flex; align-items: center; gap: 14px; margin-block: -20px; }
+.sp-bar-name { font: 700 15px/1.2 var(--font-sans); white-space: nowrap; flex: none; }
+.sp-toc { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.sp-toc::-webkit-scrollbar { display: none; }
+.sp-toc[hidden] { display: none; }
+.sp-toc a { font: 500 13px/1 var(--font-sans); text-decoration: none; color: var(--ink); padding: 8px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); white-space: nowrap; }
+.sp-toc a:hover { border-color: var(--brand); color: var(--brand-ink); }
+.sp-toc a.is-on, .sp-toc a[aria-current="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
+/* the tab bar sits at the very top; the mock toolbar sticks right under it */
+main > .sp-bar:first-child { margin-block: -16px 0; }
+
+/* page tabs: Discussion | Spec, inside the sticky bar */
+.sp-views { display: inline-flex; flex: none; background: var(--surface-sunk); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+.sp-views button { font: 600 13px/1 var(--font-sans); color: var(--ink-muted); background: none; border: 0; border-radius: 7px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+.sp-views button[aria-selected="true"], .sp-views button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.sp-view { display: grid; gap: 40px; }
+.sp-view[hidden] { display: none; }
+.sp-view.is-full { width: 100%; }
+
+/* sections */
+section { display: grid; gap: 16px; scroll-margin-top: 76px; }
+.sp-sechead { display: grid; gap: 4px; }
+.sp-sub { color: var(--ink-muted); font-size: 14px; }
+.sp-eyebrow { font: 600 12px/1.4 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--brand-ink); }
+.sp-hint { font-size: 13px; color: var(--ink-muted); }
+.sp-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 12px; }
+.sp-panel.is-yes { background: var(--success-tint); border-color: var(--success); }
+.sp-panel.is-no { background: var(--danger-tint); border-color: var(--danger); }
+
+/* tables: styled only through .sp-table; one line between rows (the top edge of each cell) */
+.sp-tablewrap { position: relative; overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.sp-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+.sp-table th { text-align: left; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); background: var(--surface-sunk); padding: 10px 14px; white-space: nowrap; }
+.sp-table td { padding: 12px 14px; border-top: 1px solid var(--line); vertical-align: top; }
+.sp-table td.is-n { font: 700 14px/1.5 var(--font-sans); color: var(--brand-ink); width: 36px; }
+.sp-table td.is-topic { font-weight: 600; white-space: nowrap; }
+.sp-table.is-wide { min-width: 560px; }
+.sp-why { display: block; margin-top: 4px; font-size: 13px; color: var(--ink-muted); }
+.sp-pill { display: inline-block; font: 600 11px/1 var(--font-sans); padding: 5px 8px; border-radius: 999px; white-space: nowrap; color: var(--ink-muted); background: var(--surface-sunk); }
+.sp-pill.is-wait { color: var(--warning); background: var(--warning-tint); }
+.sp-pill.is-ok { color: var(--success); background: var(--success-tint); }
+.sp-pill.is-bad { color: var(--danger); background: var(--danger-tint); }
+.sp-pill.is-info { color: var(--info); background: var(--info-tint); }
+.sp-pill.is-block { color: var(--block); background: var(--block-tint); }
+/* fixed decision statuses: proposed (wait), approved (ok), changed (info), hold */
+.sp-pill.is-hold { color: var(--ink-muted); background: var(--surface-sunk); border: 1px solid var(--line); }
+
+/* two lists side by side */
+.sp-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.sp-pair ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.sp-pair h3 { display: flex; gap: 8px; align-items: center; }
+
+/* next steps */
+ol.sp-next { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 8px; }
+ol.sp-next li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: baseline; }
+ol.sp-next li::before { content: counter(s); font: 700 13px/26px var(--font-sans); width: 26px; height: 26px; text-align: center; border-radius: 50%; background: var(--surface-sunk); border: 1px solid var(--line); }
+
+/* point lists: the default for running text (owner prefers points over paragraphs) */
+ul.sp-points { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+ul.sp-points li { position: relative; padding-left: 18px; }
+ul.sp-points li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); }
+ul.sp-points.is-small { font-size: 13.5px; color: var(--ink-muted); gap: 4px; }
+ul.sp-points.is-small li::before { background: var(--ink-muted); width: 5px; height: 5px; }
+
+/* role key: one colour per actor, used in the flow diagram and wherever that actor appears on the page */
+.sp-keyrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.sp-key { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 99px; background: var(--tint); border: 1px solid var(--role); font-size: 13.5px; }
+.sp-key i { width: 9px; height: 9px; border-radius: 50%; background: var(--role); }
+.sp-key b { color: var(--role); font-weight: 700; }
+.sp-key span { color: var(--ink-muted); }
+.sp-who { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--role); background: var(--tint); padding: 4px 10px; border-radius: 6px; white-space: nowrap; }
+.sp-who::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--role); }
+
+/* hand-drawn flow diagram (same drawing rules as the flow-diagram skill); tabs.js starts a wide one centred */
+.sp-figure { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; max-width: 100%; }
+.sp-figure svg { display: block; width: 100%; min-width: 640px; max-width: none; height: auto; margin: 0 auto; }
+.sp-fig-box rect { fill: var(--tint); stroke: var(--role); stroke-width: 1.5; }
+.sp-fig-box.is-bad rect, .sp-fig-box.is-wait rect { stroke-dasharray: 6 4; }
+.sp-fig-box circle { fill: var(--role); }
+.sp-fig-num { font: 700 11px var(--font-sans); fill: var(--surface); text-anchor: middle; }
+.sp-fig-t1 { font: 600 14px var(--font-sans); fill: var(--ink); }
+.sp-fig-t1 .sp-fig-rn { fill: var(--role); font-weight: 700; }
+.sp-fig-t2 { font: 400 12.5px var(--font-sans); fill: var(--ink-muted); }
+.sp-fig-dia polygon { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }
+.sp-fig-dia text { font: 600 13.5px var(--font-sans); fill: var(--ink); text-anchor: middle; }
+.sp-fig-ar { fill: none; stroke: var(--line-strong); stroke-width: 1.6; marker-end: url(#ah); }
+.sp-fig-ar.is-no { stroke: var(--danger); stroke-dasharray: 5 4; marker-end: url(#ahb); }
+.sp-fig-mk { fill: var(--line-strong); } .sp-fig-mkb { fill: var(--danger); }
+.sp-fig-lb { font: 600 12px var(--font-sans); fill: var(--ink-muted); }
+.sp-fig-lb.is-no { fill: var(--danger); }
+
+/* decisions you answer on the page: A approve, B change, C on hold, plus a note; saved for everyone */
+.sp-dec-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.sp-dec-top [id="sp-dec-prog"] { font-weight: 600; }
+.sp-dec-bar { flex: 1 1 160px; height: 6px; border-radius: 99px; background: var(--surface-sunk); border: 1px solid var(--line); overflow: hidden; }
+.sp-dec-bar i { display: block; height: 100%; width: 0; background: var(--success); transition: width .2s; }
+.sp-dec-top [id="sp-dec-msg"] { font-size: 13px; color: var(--warning); background: var(--warning-tint); padding: 8px 12px; border-radius: 8px; }
+.sp-dec-top [id="sp-dec-msg"]:empty, .sp-dec-top [id="sp-dec-msg"][hidden] { display: none; }
+.sp-decs { display: grid; gap: 12px; }
+.sp-dec { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warning); border-radius: 12px; padding: 16px 18px; display: grid; gap: 10px; }
+.sp-dec[data-choice="approve"] { border-left-color: var(--success); } .sp-dec[data-choice="reject"] { border-left-color: var(--danger); opacity: .85; } .sp-dec[data-choice="change"] { border-left-color: var(--info); } .sp-dec[data-choice="hold"] { border-left-color: var(--ink-muted); }
+.sp-dec-head { display: flex; align-items: center; gap: 10px; }
+.sp-dec-n { font: 700 13px/28px var(--font-sans); width: 28px; height: 28px; text-align: center; border-radius: 50%; background: var(--brand-tint); color: var(--brand-ink); flex: none; }
+.sp-dec-head h3 { flex: 1; }
+.sp-dec-status { flex: none; }
+.sp-dec .sp-why { margin-top: 6px; }
+.sp-dec-ans { display: grid; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.sp-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-choice { font: 500 13px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.sp-choice b { font-family: var(--font-sans); color: var(--ink-muted); }
+.sp-choice:hover:not(:disabled) { border-color: var(--brand); }
+.sp-choice:disabled { opacity: .55; cursor: default; }
+.sp-choice[data-choice="approve"][aria-pressed="true"], .sp-choice[aria-pressed="true"][data-choice="pass"] { background: var(--success-tint); border-color: var(--success); color: var(--success); }
+.sp-choice[data-choice="change"][aria-pressed="true"] { background: var(--info-tint); border-color: var(--info); color: var(--info); }
+.sp-choice[data-choice="hold"][aria-pressed="true"] { background: var(--surface-sunk); border-color: var(--ink-muted); color: var(--ink); }
+.sp-choice[data-choice="reject"][aria-pressed="true"], .sp-choice[aria-pressed="true"][data-choice="fail"] { background: var(--danger-tint); border-color: var(--danger); color: var(--danger); }
+.sp-choice[aria-pressed="true"][data-choice="blk"] { background: var(--block-tint); border-color: var(--block); color: var(--block); }
+.sp-choice[aria-pressed="true"] b { color: inherit; }
+.sp-note { width: 100%; font: 14px/1.5 var(--font-sans); color: var(--ink); background: var(--canvas); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; resize: vertical; min-height: 40px; }
+.sp-note:disabled { opacity: .6; }
+.sp-dec-by { font-size: 12.5px; color: var(--ink-muted); min-height: 1em; }
+.sp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* resources needed: things that must be approved or bought before work can go on; orange because they block */
+.sp-dec.is-res { border: 1px solid var(--block); border-left: 4px solid var(--block); background: linear-gradient(var(--block-tint), var(--block-tint)) top / 100% 56px no-repeat, var(--surface); position: relative; }
+.sp-dec.is-res .sp-dec-n { background: var(--block); color: var(--surface); }
+.sp-res-tag { position: absolute; top: -11px; right: 14px; font: 700 11px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--surface); background: var(--block); padding: 6px 9px; border-radius: 6px; }
+.sp-dec.is-res dl { margin: 0; display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; font-size: 14px; }
+.sp-dec.is-res dt { color: var(--ink-muted); font-weight: 600; font-size: 13px; }
+.sp-dec.is-res dd { margin: 0; min-width: 0; }
+@media (max-width: 560px) { .sp-dec.is-res dl { grid-template-columns: 1fr; } }
+.sp-dec.is-res[data-choice="approve"] { border-color: var(--success); }
+
+.sp-footer { border-top: 1px solid var(--line); padding-top: 18px; display: grid; gap: 6px; font-size: 13px; color: var(--ink-muted); }
+
+/* mock frame: a picture of a screen or a link to a live one; the page's own body draws what is inside */
+.sp-mock { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 13px/1.45 var(--font-sans); max-width: 100%; }
+.sp-mbar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--surface-sunk); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink-muted); min-width: 0; }
+.sp-mbar i { width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); flex: none; }
+.sp-mbar span { margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-mbody { padding: 16px; display: grid; gap: 10px; position: relative; overflow-x: auto; max-width: 100%; }
+.sp-mock-empty { border: 2px dashed var(--line); border-radius: 12px; padding: 36px 20px; display: grid; gap: 4px; place-items: center; text-align: center; color: var(--ink-muted); background: var(--surface-sunk); }
+.sp-mock-empty b { color: var(--ink); font-family: var(--font-sans); font-size: 16px; }
+.sp-mockframe { width: 100%; height: 1200px; border: 0; display: block; }
+.sp-open-mock { justify-self: start; font: 600 14px/1 var(--font-sans); color: var(--on-brand-ink); background: var(--brand); border: 0; border-radius: 10px; padding: 12px 16px; cursor: pointer; }
+.sp-mock-hint { font-size: 13px; color: var(--ink-muted); align-self: center; }
+.sp-subh { font: 600 12px/1.4 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-muted); margin: 10px 0 0; }
+.sp-mscreen { display: grid; gap: 14px; }
+.sp-mscreen .sp-eyebrow { display: flex; gap: 8px; align-items: center; }
+/* Mock tab: its settings sit in the tab bar (the bar has no section tabs there) */
+.sp-mock-ctl { flex-wrap: wrap; overflow-x: visible; align-items: center; gap: 10px 14px; }
+.sp-mock-ctl .sp-seg { flex: none; }
+.sp-mock-ctl .sp-switch { flex: none; white-space: nowrap; }
+.sp-mock-ctl .sp-cases { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 640px) { .sp-mock-ctl .sp-cases { flex: 1 1 100%; } }
+.sp-cases { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sp-cases button { font: 600 13px/1 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; cursor: pointer; white-space: nowrap; }
+.sp-cases button:hover { border-color: var(--brand); color: var(--brand-ink); }
+.sp-cases button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
+.sp-seg { display: inline-flex; background: var(--surface-sunk); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+.sp-seg button { font: 600 13px/1 var(--font-sans); color: var(--ink-muted); background: none; border: 0; border-radius: 7px; padding: 8px 12px; cursor: pointer; }
+.sp-seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.sp-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; cursor: pointer; }
+.sp-switch input { appearance: none; width: 36px; height: 20px; border-radius: 99px; background: var(--line-strong); position: relative; cursor: pointer; margin: 0; flex: none; }
+.sp-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); transition: left .15s; }
+.sp-switch input:checked { background: var(--brand); } .sp-switch.is-change input:checked { background: var(--change); } .sp-switch input:checked::after { left: 18px; }
+@media (prefers-reduced-motion: reduce) { .sp-switch input::after { transition: none; } }
+
+/* Show changes: one marker, a rounded red dotted outline with its label above the top-left corner (never over right-aligned controls); the Show changes switch (views.js) adds is-plain to <html> to hide it */
+.sp-change { position: relative; border-radius: 10px; outline: 2px dotted var(--change); outline-offset: 3px; }
+.sp-change::after { content: attr(data-change); position: absolute; top: -10px; left: 8px; font: 700 9.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--surface); background: var(--change); padding: 3px 5px; border-radius: 4px; pointer-events: none; }
+.sp-change + .sp-change { margin-top: 14px; }
+html.is-plain .sp-change { outline: 0; }
+html.is-plain .sp-change::after { display: none; }
+
+/* phone width: the page never scrolls sideways; tables, diagrams and mocks scroll inside their own box */
+@media (max-width: 700px) {
+  .sp-bar { flex-wrap: wrap; row-gap: 8px; }
+  .sp-bar .sp-toc { flex: 1 1 100%; }
+  .sp-tablewrap .sp-table.is-wide { min-width: 560px; }
+  .sp-facts { grid-template-columns: 1fr 1fr; }
+  h1 { font-size: 28px; }
+}
+@media (max-width: 560px) { .sp-bar .sp-bar-name { display: none; } }
+@media (max-width: 420px) { .sp-facts { grid-template-columns: 1fr; } .sp-views button { padding: 8px 10px; } }
+/* grid children may shrink, so a wide chart or table scrolls inside its own box instead of widening the page */
+main > *, .sp-view > *, section > *, .sp-pair > *, .sp-panel > *, .sp-decs > *, .sp-dec > *, .sp-mock > *, .sp-mscreen > * { min-width: 0; }
+
+/* Spec Pages components. Every colour, size and radius is a token from tokens.css. Class prefix: sp- (modifiers is-*). The frame (header, bar, tables, decisions, mock) is in frame.css. */
+.sp-num { font-variant-numeric: tabular-nums; }
+
+/* card: white, rounded, shadow, no border */
+.sp-card { background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); padding: var(--space-5); min-width: 0; }
+@media (max-width: 640px) { .sp-card { padding: var(--space-4); } }
+
+/* ---------- badges ---------- */
+.sp-mark { display: inline-flex; align-items: center; gap: 5px; font: 600 12px/1 var(--font-sans); padding: 5px 9px; border-radius: var(--radius-pill); white-space: nowrap; box-shadow: inset 0 0 0 1px currentColor; }
+.sp-mark.is-yes { color: var(--success); } .sp-mark.is-part { color: var(--warning); } .sp-mark.is-no { color: var(--danger); }
+
+/* ---------- stat tiles ---------- */
+.sp-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
+.sp-tile { background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); padding: 18px var(--space-5); display: grid; gap: 6px; align-content: start; min-width: 0; }
+.sp-tile .sp-tile-label { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.sp-tile .sp-tile-figure { font: 500 32px/36px var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.sp-tile .sp-tile-meta { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.sp-tile.is-ok { background: var(--success-tint); box-shadow: none; } .sp-tile.is-ok .sp-tile-figure { color: var(--success); }
+.sp-tile.is-bad { background: var(--danger-tint); box-shadow: none; } .sp-tile.is-bad .sp-tile-figure { color: var(--danger); }
+.sp-tile.is-wait { background: var(--warning-tint); box-shadow: none; } .sp-tile.is-wait .sp-tile-figure { color: var(--warning); }
+.sp-tile.is-block { box-shadow: var(--shadow-card), inset 0 3px 0 var(--block); } .sp-tile.is-block .sp-tile-figure { color: var(--block); }
+.sp-delta { justify-self: start; font: 600 12px/1 var(--font-sans); padding: 5px 8px; border-radius: var(--radius-pill); }
+.sp-delta.is-good { color: var(--success); background: var(--success-tint); } .sp-delta.is-bad { color: var(--danger); background: var(--danger-tint); }
+
+/* ---------- charts (drawn by SpecUI.*) ---------- */
+.sp-chart { position: relative; min-height: 180px; }
+.sp-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.sp-chart .sp-axis text, .sp-chart .sp-tick { font: 400 12px/1 var(--font-sans); fill: var(--ink-muted); }
+.sp-chart .sp-gridline { stroke: var(--chart-grid); stroke-width: 1; }
+.sp-chart .sp-baseline { stroke: var(--line-strong); stroke-width: 1; }
+.sp-chart .sp-value { font: 500 12px/1 var(--font-mono); fill: var(--ink); }
+.sp-chart .sp-endlabel { font: 600 12px/1 var(--font-sans); }
+.sp-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-muted); margin-bottom: var(--space-3); }
+.sp-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sp-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.sp-legend i.is-line { height: 3px; border-radius: 2px; }
+.sp-tip { position: absolute; z-index: 5; pointer-events: none; padding: 8px 10px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-pop); font-size: 13px; line-height: 18px; white-space: nowrap; }
+.sp-tip b { font-weight: 600; } .sp-tip .sp-mono { font-size: 12px; }
+.sp-tip[hidden] { display: none; }
+.sp-hbars { display: grid; gap: 14px; }
+.sp-hbar { display: grid; grid-template-columns: minmax(140px, 240px) 1fr minmax(120px, auto); gap: 6px 16px; align-items: center; }
+.sp-hbar .sp-hbar-name { font-weight: 500; line-height: 20px; }
+.sp-hbar .sp-hbar-name small { display: block; font-size: 12px; font-weight: 400; color: var(--ink-muted); }
+.sp-hbar .sp-track { display: flex; gap: 2px; height: 20px; }
+.sp-hbar .sp-hbar-seg { height: 100%; min-width: 3px; }
+.sp-hbar .sp-hbar-seg:first-child { border-radius: 4px 0 0 4px; } .sp-hbar .sp-hbar-seg:last-child { border-radius: 0 4px 4px 0; } .sp-hbar .sp-hbar-seg:only-child { border-radius: 4px; }
+.sp-hbar .sp-hbar-nums { font: 500 13px/1.3 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 640px) { .sp-hbar { grid-template-columns: 1fr; gap: 6px; } }
+.sp-tview { margin-top: var(--space-3); font-size: 13px; }
+.sp-tview summary { cursor: pointer; color: var(--brand-ink); font-weight: 500; }
+
+
+/* ---------- table cell kinds (the table itself is in frame.css) ---------- */
+.sp-table th.is-num { text-align: right; }
+.sp-table td.is-num { text-align: right; font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sp-table .is-key { font-weight: 600; }
+.sp-table .is-muted { color: var(--ink-muted); }
+.sp-table th.is-diff, .sp-table td.is-diff { background: var(--warning-tint); } .sp-table th.is-diff { color: var(--warning); }
+.sp-table th.is-clear, .sp-table td.is-clear { background: var(--success-tint); } .sp-table th.is-clear { color: var(--success); }
+.sp-table td.is-diff, .sp-table td.is-clear { font-weight: 600; }
+.sp-table td.is-left { font-weight: 700; color: var(--danger); } .sp-table td.is-left.is-zero { color: var(--success); } .sp-table td.is-left.is-info { color: var(--info); }
+.sp-table tr.is-group td { background: var(--surface-sunk); font-weight: 600; }
+.sp-tkey { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--ink-muted); margin-bottom: var(--space-3); }
+.sp-tkey i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; box-shadow: inset 0 0 0 1px var(--line); }
+.sp-tkey i.is-diff { background: var(--warning-tint); } .sp-tkey i.is-clear { background: var(--success-tint); }
+.sp-tkey i.is-pass { background: var(--success-mark); } .sp-tkey i.is-fail { background: var(--danger-mark); } .sp-tkey i.is-blk { background: var(--block); } .sp-tkey i.is-not { background: var(--surface-sunk); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+
+/* ---------- flow steps and colour states ---------- */
+.sp-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-3); }
+.sp-step { position: relative; display: grid; gap: 8px; align-content: start; padding: var(--space-4); border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-card); color: var(--ink); text-decoration: none; overflow: hidden; }
+.sp-step::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--danger-mark); }
+.sp-step.is-info::before { background: var(--info); }
+.sp-step .sp-step-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font: 600 13px/1 var(--font-mono); color: var(--surface); background: var(--danger-mark); }
+.sp-step.is-info .sp-step-no { background: var(--info); }
+.sp-step b { font-size: 15px; line-height: 20px; }
+.sp-step .sp-step-what { font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.sp-step .sp-step-who { justify-self: start; font-size: 12px; font-weight: 600; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--surface-sunk); }
+.sp-step .sp-step-go { font-size: 13px; font-weight: 600; color: var(--brand-ink); }
+a.sp-step:hover { box-shadow: var(--shadow-pop); }
+
+.sp-states { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--space-3); }
+.sp-state { display: grid; grid-template-columns: 44px 1fr; column-gap: 14px; row-gap: 2px; align-items: center; padding: 18px var(--space-5); border-radius: var(--radius-xl); }
+.sp-state .sp-state-ic { grid-row: span 3; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font: 700 20px/1 var(--font-sans); color: var(--surface); }
+.sp-state b { font-size: 18px; line-height: 24px; }
+.sp-state span:not(.sp-state-ic) { font-size: 14px; line-height: 20px; }
+.sp-state em { font-style: normal; font-weight: 600; font-size: 13px; }
+.sp-state.is-ok { background: var(--success-tint); color: var(--success); } .sp-state.is-ok .sp-state-ic { background: var(--success); }
+.sp-state.is-bad { background: var(--danger-tint); color: var(--danger); } .sp-state.is-bad .sp-state-ic { background: var(--danger); }
+.sp-state.is-info { background: var(--info-tint); color: var(--info); } .sp-state.is-info .sp-state-ic { background: var(--info); }
+
+/* ---------- diagrams (drawn by SpecUI.flow / SpecUI.sequence): centred; a wide drawing keeps its width and scrolls in its box ---------- */
+.sp-diagram { overflow-x: auto; }
+.sp-diagram svg { display: block; overflow: visible; max-width: none; margin: 0 auto; }
+.sp-dg-box { stroke-width: 1.5; }
+.sp-dg-box.is-wait { stroke-dasharray: 6 4; }
+.sp-dg-title { font: 600 14px/1 var(--font-sans); fill: var(--ink); }
+.sp-dg-sub { font: 400 12px/1 var(--font-sans); fill: var(--ink-muted); }
+.sp-dg-tag { font: 600 10.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
+.sp-dg-edge { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.sp-dg-edge.is-wait { stroke-dasharray: 3 5; }
+.sp-dg-edge.is-back { stroke: var(--danger-mark); stroke-dasharray: 6 5; }
+.sp-dg-elabel { font: 600 12px/1 var(--font-sans); fill: var(--ink-muted); }
+.sp-dg-elabel.is-back { fill: var(--danger); }
+.sp-dg-life { stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 4 5; }
+.sp-dg-msg { fill: none; stroke: var(--ink); stroke-width: 1.5; }
+.sp-dg-msg.is-reply { stroke: var(--ink-muted); stroke-dasharray: 5 4; }
+.sp-dg-mlabel { font: 500 12.5px/1 var(--font-sans); fill: var(--ink); }
+.sp-dg-mlabel.is-reply { fill: var(--ink-muted); }
+.sp-dg-num { font: 600 11px/1 var(--font-mono); fill: var(--surface); }
+.sp-dg-note { fill: var(--warning-tint); }
+.sp-dg-notetext { font: 500 12px/1 var(--font-sans); fill: var(--warning); }
+.sp-numc { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; border-radius: 50%; font: 700 13px/1 var(--font-mono); color: var(--surface); background: var(--role, var(--brand)); }
+.sp-role { display: inline-flex; align-items: center; gap: 7px; font: 600 12px/1 var(--font-sans); padding: 7px 10px; border-radius: var(--radius-sm); color: var(--role, var(--ink)); background: var(--tint, var(--surface-sunk)); white-space: nowrap; }
+.sp-role::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+.sp-r-blue { --role: var(--role-blue); --tint: var(--role-blue-tint); } .sp-r-teal { --role: var(--role-teal); --tint: var(--role-teal-tint); }
+.sp-r-purple { --role: var(--role-purple); --tint: var(--role-purple-tint); } .sp-r-amber { --role: var(--role-amber); --tint: var(--role-amber-tint); }
+.sp-r-green { --role: var(--role-green); --tint: var(--role-green-tint); } .sp-r-rose { --role: var(--role-rose); --tint: var(--role-rose-tint); }
+.sp-r-olive { --role: var(--role-olive); --tint: var(--role-olive-tint); } .sp-r-slate { --role: var(--role-slate); --tint: var(--role-slate-tint); }
+.sp-r-bad { --role: var(--danger); --tint: var(--danger-tint); }
+
+/* ---------- option cards ---------- */
+.sp-optcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); }
+.sp-optcard { display: grid; gap: var(--space-3); align-content: start; background: var(--surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); padding: var(--space-5); position: relative; }
+.sp-optcard h3 { font-size: 16px; line-height: 22px; font-weight: 600; }
+.sp-optcard .sp-optcard-for { font-size: 13px; color: var(--ink-muted); }
+.sp-optcard ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; line-height: 20px; }
+.sp-optcard li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; }
+.sp-optcard li.is-pro::before { content: "✓"; color: var(--success); font-weight: 700; }
+.sp-optcard li.is-con::before { content: "✗"; color: var(--danger); font-weight: 700; }
+.sp-optcard.is-rec { box-shadow: var(--shadow-card), inset 0 0 0 2px var(--success-mark); }
+.sp-rec { position: absolute; top: -10px; right: 16px; font: 700 10.5px/1 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; padding: 5px 8px; border-radius: var(--radius-sm); color: var(--surface); background: var(--success); }
+
+/* ---------- option compare table (owner questions): .sp-table.is-stack, a recommended row, cards on a phone ---------- */
+.sp-table tr.is-rec td { background: var(--success-tint); }
+.sp-table tr.is-rec td:first-child::after { content: "Recommended"; display: inline-block; margin-left: 8px; font: 700 10.5px/1 var(--font-sans); letter-spacing: .04em; color: var(--surface); background: var(--success); padding: 4px 7px; border-radius: var(--radius-pill); vertical-align: 1px; }
+.sp-y { color: var(--success); font-weight: 600; } .sp-x { color: var(--danger); font-weight: 600; }
+@media (max-width: 640px) {
+  .sp-table.is-stack thead { display: none; }
+  .sp-table.is-stack, .sp-table.is-stack tbody { display: block; }
+  .sp-table.is-stack tr { display: grid; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  .sp-table.is-stack td { display: block; padding: 0; border: 0; }
+  .sp-table.is-stack td.is-num { text-align: left; }
+  .sp-table.is-stack tr.is-rec { background: var(--success-tint); }
+  .sp-table.is-stack tr.is-rec td { background: none; }
+  .sp-table.is-stack td[data-label]::before { content: attr(data-label); display: block; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
+}
+
+/* ---------- before -> now cells ---------- */
+.sp-table td.is-before { text-decoration: line-through; color: var(--ink-muted); }
+.sp-table td.is-now { font-weight: 600; }
+.sp-arrow { color: var(--ink-muted); padding: 0 6px; white-space: nowrap; }
+
+/* ---------- test checklist: result tiles, per-area bars, rows with Pass / Fail / Blocked saved on the page ---------- */
+.sp-tfilter { display: flex; flex-wrap: wrap; gap: 8px; }
+.sp-tfilter button { font: 600 13px/1 var(--font-sans); padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.sp-tfilter button[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.sp-area[hidden], .sp-tests tr[hidden] { display: none; }
+.sp-area-head { display: grid; grid-template-columns: minmax(0, 220px) 1fr auto; gap: 14px; align-items: center; margin-bottom: 10px; }
+.sp-area-head h3 { font-size: 16px; line-height: 22px; font-weight: 700; }
+.sp-area-bar { display: flex; gap: 2px; height: 10px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-sunk); }
+.sp-area-bar i { height: 100%; } .sp-area-bar i.is-pass { background: var(--success-mark); } .sp-area-bar i.is-fail { background: var(--danger-mark); } .sp-area-bar i.is-blk { background: var(--block); }
+.sp-area-n { font: 500 13px/1 var(--font-mono); color: var(--ink-muted); white-space: nowrap; }
+.sp-tests { table-layout: fixed; }
+.sp-tests th:nth-child(1), .sp-tests td.is-n { width: 44px; }
+.sp-tests th:nth-child(4), .sp-tests td.is-rcell { width: 290px; }
+.sp-tests th:nth-child(5), .sp-tests td.is-when { width: 120px; }
+.sp-tests td.is-expect { color: var(--ink-muted); }
+.sp-tests td.is-when { white-space: nowrap; }
+.sp-tests td.is-when b { display: block; font: 600 14px/1.3 var(--font-sans); white-space: nowrap; }
+.sp-tests td.is-when span { font-size: 12px; color: var(--ink-muted); }
+.sp-tests td.is-when .sp-none { color: var(--ink-muted); font-weight: 400; }
+.sp-tests tr.is-pass td:first-child { box-shadow: inset 4px 0 0 var(--success-mark); }
+.sp-tests tr.is-fail td { background: var(--danger-tint); } .sp-tests tr.is-fail td:first-child { box-shadow: inset 4px 0 0 var(--danger-mark); }
+.sp-tests tr.is-blk td:first-child { box-shadow: inset 4px 0 0 var(--block); }
+.sp-rbtns { display: flex; gap: 4px; }
+.sp-rbtn { flex: none; }
+.sp-rnote { margin-top: 6px; width: 100%; font: 400 13px/1.4 var(--font-sans); padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.sp-need { display: inline-block; margin-left: 6px; font: 600 11px/1 var(--font-sans); padding: 4px 7px; border-radius: var(--radius-sm); color: var(--block); background: var(--block-tint); white-space: nowrap; vertical-align: 1px; }
+@media (max-width: 640px) {
+  .sp-area-head { grid-template-columns: 1fr auto; } .sp-area-head .sp-area-bar { grid-column: 1 / -1; grid-row: 2; }
+  .sp-tests thead { display: none; }
+  .sp-tests tr { display: grid; grid-template-columns: 30px 1fr; gap: 4px 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
+  .sp-tests td { display: block; padding: 0; border: 0; width: auto !important; }
+  .sp-tests td:first-child { grid-row: span 4; box-shadow: none !important; padding-left: 4px; }
+  .sp-tests tr.is-pass { box-shadow: inset 4px 0 0 var(--success-mark); } .sp-tests tr.is-fail { background: var(--danger-tint); box-shadow: inset 4px 0 0 var(--danger-mark); } .sp-tests tr.is-fail td { background: none; }
+  .sp-tests tr.is-blk { box-shadow: inset 4px 0 0 var(--block); }
+  .sp-tests td.is-expect::before { content: "Expect: "; font-weight: 600; }
+  .sp-tests td.is-when b, .sp-tests td.is-when span { display: inline; margin-right: 6px; }
+}
+
+/* ---------- find bar + reference rows ---------- */
+.sp-find { position: sticky; top: var(--sp-bar-h, 0px); z-index: 15; display: grid; gap: 10px; padding: 10px 0; background: var(--canvas); }
+
+.sp-search { width: 100%; font: 400 15px/1.3 var(--font-sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-md); padding: 11px 14px 11px 38px;
+  background-image: radial-gradient(circle at 17px 50%, transparent 5px, var(--ink-muted) 5.5px, var(--ink-muted) 6.5px, transparent 7px); }
+.sp-fchips { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.sp-fchip { font: 500 13px/1 var(--font-sans); padding: 8px 12px; border-radius: var(--radius-pill); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; }
+.sp-fchip b { margin-left: 4px; font-family: var(--font-mono); font-weight: 500; color: var(--ink-muted); }
+.sp-fchip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); } .sp-fchip[aria-pressed="true"] b { color: inherit; }
+.sp-fchip.is-toggle[aria-pressed="true"] { background: var(--brand-tint); color: var(--brand-ink); border-color: var(--brand-ink); }
+.sp-fsep { width: 1px; height: 22px; background: var(--line); }
+.sp-fhint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-muted); }
+.sp-fhint[hidden] { display: none; }
+.sp-fhint button { font: 600 12px/1 var(--font-sans); padding: 6px 10px; border-radius: var(--radius-pill); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; }
+.sp-found { font-size: 13px; color: var(--ink-muted); }
+.sp-ref td.is-code { font: 600 15px/20px var(--font-mono); color: var(--brand-ink); white-space: nowrap; }
+.sp-ref tr.is-new td { background: var(--success-tint); }
+.sp-ref tr.is-new td:first-child { box-shadow: inset 4px 0 0 var(--success-mark); }
+.sp-ref tr.is-removed td { color: var(--ink-muted); text-decoration: line-through; }
+.sp-ref tr.is-removed .sp-why { display: inline-block; width: 100%; margin-top: 4px; font-size: 13px; text-decoration: none; }
+.sp-ref tr.is-removed .sp-moved { display: inline-block; text-decoration: none; }
+.sp-moved { display: inline-block; font-size: 12.5px; font-weight: 600; color: var(--danger); margin-left: 6px; text-decoration: none; }
+.sp-newtag { display: inline-block; font: 600 11px/1 var(--font-sans); padding: 5px 8px; border-radius: var(--radius-sm); color: var(--success); background: var(--success-tint); white-space: nowrap; }
+@media (max-width: 640px) {
+  .sp-find { position: static; }
+  table.sp-ref thead { display: none; }
+  table.sp-ref, table.sp-ref tbody { display: block; }
+  table.sp-ref tr { display: grid; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--line); }
+  table.sp-ref tr[hidden] { display: none; }
+  table.sp-ref td { display: block; padding: 0; border: 0; }
+  table.sp-ref td.is-num { text-align: left; }
+  table.sp-ref td.is-code, table.sp-ref td.is-num, .sp-table.is-stack td.is-num { white-space: normal; }
+  .sp-ref tr.is-new td, .sp-ref tr.is-new td:first-child { background: none; box-shadow: none; }
+  .sp-ref tr.is-new { background: var(--success-tint); box-shadow: inset 4px 0 0 var(--success-mark); }
+  table.sp-ref td[data-label]::before { content: attr(data-label); display: inline-block; width: 100%; font: 600 11px/1.4 var(--font-sans); letter-spacing: .07em; text-transform: uppercase; color: var(--ink-muted); }
+  .sp-fsep { display: none; }
+}
+
+</style>
+</head>
+<body>
+<style>
+/* page-specific (prefix nf-): slot chips, the mock screens (fixed light colours: they are pictures of a screen), tinted panels */
+.nf-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.nf-slot { font: 600 13px/1 var(--font-sans); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.nf-slot small { display: block; margin-top: 3px; font: 500 11px/1 var(--font-sans); color: var(--ink-muted); }
+.nf-slot.nf-free { background: var(--success-tint); border-color: var(--success); color: var(--success); }
+.nf-slot.nf-few { background: var(--warning-tint); border-color: var(--warning); color: var(--warning); }
+.nf-slot.nf-full { background: var(--surface-sunk); color: var(--ink-muted); text-decoration: line-through; }
+.nf-slot.nf-pick { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
+.nf-slot.nf-pick small { color: var(--on-brand-ink); }
+.nf-panel-yes { background: var(--success-tint); border-color: transparent; } .nf-panel-yes h3 { color: var(--success); }
+.nf-panel-no { background: var(--danger-tint); border-color: transparent; } .nf-panel-no h3 { color: var(--danger); }
+.nf-panel-note { background: var(--surface-sunk); }
+.nf-chartbox { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; }
+.nf-chartbox > div { min-width: 420px; }
+
+/* mock: the app picture keeps light colours in both themes */
+.nf-app { --a-bg: #ffffff; --a-ink: #1f2328; --a-mut: #667085; --a-line: #e4e7ec; --a-sunk: #f6f4f1; --a-brand: #a8461b; --a-brand-tint: #fbece3; --a-free: #e6f5ea; --a-freeink: #17663a; --a-few: #fff3d0; --a-fewink: #7a5200; --a-full: #eeeeef;
+  background: var(--a-bg); color: var(--a-ink); border: 1px solid var(--a-line); border-radius: 10px; font: 13.5px/1.45 Arial, Helvetica, sans-serif; padding: 14px; display: grid; gap: 12px; color-scheme: light; }
+.nf-app h4 { margin: 0; font-size: 16px; }
+.nf-app .nf-sub { color: var(--a-mut); font-size: 12.5px; }
+.nf-brand { font-weight: 700; color: var(--a-brand); letter-spacing: .02em; }
+.nf-co { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+.nf-box { border: 1px solid var(--a-line); border-radius: 10px; padding: 12px; display: grid; gap: 10px; background: var(--a-bg); }
+.nf-sel { border: 1px solid var(--a-line); border-radius: 8px; padding: 8px 10px; background: var(--a-sunk); }
+.nf-days { display: flex; flex-wrap: wrap; gap: 6px; }
+.nf-day { font: 600 12.5px/1.2 Arial, sans-serif; border: 1px solid var(--a-line); background: var(--a-bg); color: var(--a-ink); border-radius: 8px; padding: 7px 10px; cursor: pointer; text-align: center; }
+.nf-day small { display: block; font-weight: 400; color: var(--a-mut); font-size: 11px; }
+.nf-day[aria-pressed="true"] { border-color: var(--a-brand); background: var(--a-brand-tint); color: var(--a-brand); }
+.nf-day.nf-closed { color: var(--a-mut); background: var(--a-full); }
+.nf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+.nf-s { font: 600 13px/1.1 Arial, sans-serif; border-radius: 8px; border: 1px solid var(--a-line); padding: 8px 4px; text-align: center; background: var(--a-free); color: var(--a-freeink); cursor: pointer; }
+.nf-s small { display: block; font-weight: 400; font-size: 10.5px; margin-top: 2px; }
+.nf-s.nf-few { background: var(--a-few); color: var(--a-fewink); }
+.nf-s.nf-full { background: var(--a-full); color: var(--a-mut); text-decoration: line-through; cursor: not-allowed; }
+.nf-s[aria-pressed="true"] { background: var(--a-brand); border-color: var(--a-brand); color: #ffffff; }
+.nf-msg { background: var(--a-sunk); border-radius: 8px; padding: 10px 12px; color: var(--a-mut); }
+.nf-line { display: flex; justify-content: space-between; gap: 10px; }
+.nf-btn { font: 700 14px/1 Arial, sans-serif; border: 0; border-radius: 8px; padding: 12px 14px; background: var(--a-brand); color: #ffffff; cursor: pointer; }
+.nf-btn:disabled { background: #c9ccd1; cursor: not-allowed; }
+.nf-btn.nf-small { padding: 7px 10px; font-size: 12px; }
+.nf-btn.nf-ghost { background: var(--a-bg); color: var(--a-brand); border: 1px solid var(--a-brand); }
+.nf-tw { overflow-x: auto; padding-top: 10px; }
+.nf-tw table { min-width: 560px; font-size: 13px; }
+.nf-app .sp-table th { background: var(--a-sunk); color: var(--a-mut); border-bottom: 1px solid var(--a-line); }
+.nf-app .sp-table td { border-bottom: 1px solid var(--a-line); }
+.nf-app tr.nf-grp td { background: var(--a-brand-tint); font-weight: 700; color: var(--a-brand); }
+.nf-app tr.nf-done td { color: var(--a-mut); }
+.nf-tag { display: inline-block; font: 700 11px/1 Arial, sans-serif; padding: 4px 7px; border-radius: 99px; background: var(--a-sunk); color: var(--a-mut); }
+.nf-tag.nf-late { background: #fde4e1; color: #a1281b; }
+.nf-tag.nf-ok { background: var(--a-free); color: var(--a-freeink); }
+.nf-tiles3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.nf-tiles3 > div { border: 1px solid var(--a-line); border-radius: 8px; padding: 8px 10px; }
+.nf-tiles3 b { display: block; font-size: 20px; }
+#v-mock[data-ver="today"] .nf-new { display: none; }
+#v-mock[data-ver="new"] .nf-old { display: none; }
+.nf-stack { display: grid; gap: 10px; }
+.nf-note { font-size: 12px; color: var(--a-mut); }
+</style>
+
+<main>
+  <div class="sp-bar">
+    <div class="sp-views" role="tablist" aria-label="Page"><button type="button" role="tab" id="tab-discussion" data-view="discussion" aria-selected="true">Discussion</button><button type="button" role="tab" id="tab-mock" data-view="mock" aria-selected="false">Mock</button></div>
+    <nav class="sp-toc" data-view="discussion" aria-label="Discussion sections"><a href="#why">Why</a><a href="#looks">What it looks like</a><a href="#works">How it works</a><a href="#rules">Rules</a><a href="#parts">What changes</a><a href="#screens">Screens</a><a href="#later">Not in phase 1</a><a href="#resources">Resources</a><a href="#decisions">Decisions</a><a href="#next">Next</a></nav>
+    <div class="sp-toc sp-mock-ctl" id="mock-ctl" data-view="mock" aria-label="Mock settings" hidden>
+      <div class="sp-seg" role="group" aria-label="Screen"><button type="button" id="sc-1" data-scr="1" aria-pressed="true">1 Checkout</button><button type="button" id="sc-2" data-scr="2" aria-pressed="false">2 Pickup list</button><button type="button" id="sc-3" data-scr="3" aria-pressed="false">3 Bake list</button></div>
+      <div class="sp-seg" role="group" aria-label="Version"><button type="button" id="mt-today" data-ver="today" aria-pressed="false">Today</button><button type="button" id="mt-new" data-ver="new" aria-pressed="true">Proposed</button></div>
+      <label class="sp-switch"><input type="checkbox" data-sp-show-changes checked> Show changes</label>
+    </div>
+  </div>
+  <header class="sp-head">
+    <div class="sp-chips">
+      <span class="sp-type" data-type="new">New feature</span>
+      <span class="sp-tag">Larkfield Bakery</span>
+      <span class="sp-tag">Sample · made-up data</span>
+      <span class="sp-tag">Website · app · till · bake list</span>
+      <span class="sp-tag">18 Dec 2026</span>
+    </div>
+    <h1>Pickup Slot Booking</h1>
+    <ul class="sp-points sp-lede">
+      <li>An online customer picks a 15-minute pickup slot at checkout</li>
+      <li>Each shop has a limit of orders per slot</li>
+      <li>The bakehouse bakes to the slot list; the shop packs to it</li>
+      <li>No more queues and orders that are not ready</li>
+    </ul>
+    <dl class="sp-facts">
+      <div><dt>For</dt><dd>Priya</dd></div>
+      <div><dt>Status</dt><dd><span class="sp-status is-wait">Waiting for review</span></dd></div>
+      <div><dt>Pending decisions</dt><dd><ul class="sp-points sp-kpts"><li><a class="sp-k-num is-pend" id="sp-k-pend" href="#decisions">…</a></li><li hidden><a class="sp-k-num is-blk" id="sp-k-block" href="#resources"></a></li></ul></dd></div>
+      <div><dt>Stage</dt><dd>Discussion open · Mock: 3 of 3 screens</dd></div>
+    </dl>
+  </header>
+
+  <div class="sp-view" id="v-discussion">
+  <section class="sp-ask" aria-label="What we need from you">
+    <span class="sp-ask-label">What we need from you</span>
+    <ul class="sp-points sp-ask-do">
+      <li>Go through the 4 decisions and 3 questions</li>
+      <li>Approve the 2 resources (they block the shop roll-out)</li>
+      <li>Nothing is built until you approve</li>
+    </ul>
+    <blockquote>"Customers turn up at 8:30 and the croissants are still in the oven. Give them a time, and tell the bakehouse the same time."<cite>Tom, Shop manager, Mill Street</cite></blockquote>
+  </section>
+
+  <section id="why">
+    <div class="sp-sechead"><span class="sp-eyebrow">Why</span><h2>Saturday mornings are the problem</h2></div>
+    <div class="sp-tiles">
+      <div class="sp-tile is-wait"><span class="sp-tile-label">Average wait at the counter</span><span class="sp-tile-figure">11 min</span><span class="sp-tile-meta">Mill Street, 8 to 9 am, Nov 2026</span></div>
+      <div class="sp-tile is-bad"><span class="sp-tile-label">Online orders not ready on arrival</span><span class="sp-tile-figure">14%</span><span class="sp-tile-meta">87 of 620 orders, Nov 2026</span></div>
+      <div class="sp-tile"><span class="sp-tile-label">Busiest hour, online orders</span><span class="sp-tile-figure">38</span><span class="sp-tile-meta">Saturday 9 to 10 am, all 3 shops</span></div>
+      <div class="sp-tile"><span class="sp-tile-label">Bake list changed after 6 am</span><span class="sp-tile-figure">3 / week</span><span class="sp-tile-meta">Baker re-bakes at the bakehouse</span></div>
+    </div>
+    <div class="nf-chartbox"><div id="nf-chart" role="img" aria-label="Online pickups by hour on an average Saturday: 6 at 7, 18 at 8, 38 at 9, 29 at 10, 17 at 11, 9 at 12, 5 at 1"></div></div>
+    <ul class="sp-points is-small"><li>Online pickups by hour, average Saturday, Nov 2026, all shops</li><li>Customers arrive in a rush at 9; the bake list has no time in it</li></ul>
+  </section>
+
+  <section id="looks">
+    <div class="sp-sechead"><span class="sp-eyebrow">What it looks like</span><h2>A row of 15-minute slots at checkout</h2></div>
+    <div class="sp-panel">
+      <div class="nf-chips" role="img" aria-label="Slots from 09:00: 09:00 free, 09:15 two left, 09:30 full, 09:45 free, 10:00 free, 10:15 selected, 10:30 free, 10:45 full">
+        <span class="nf-slot nf-free">09:00<small>free</small></span><span class="nf-slot nf-few">09:15<small>2 left</small></span><span class="nf-slot nf-full">09:30<small>full</small></span><span class="nf-slot nf-free">09:45<small>free</small></span><span class="nf-slot nf-free">10:00<small>free</small></span><span class="nf-slot nf-pick">10:15<small>your pick</small></span><span class="nf-slot nf-free">10:30<small>free</small></span><span class="nf-slot nf-full">10:45<small>full</small></span>
+      </div>
+      <ul class="sp-points is-small">
+        <li>Green: free. Yellow: two or fewer left. Grey, struck: full, cannot be picked</li>
+        <li>The customer picks a shop, a day, then a slot; the same picker is in the app</li>
+        <li>The confirmation says: "Pickup Sat 19 Dec, 10:15, Mill Street"</li>
+        <li>Slots, shops and numbers are made-up examples</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="works">
+    <div class="sp-sechead"><span class="sp-eyebrow">How it works</span><h2>From checkout to hand-over</h2></div>
+    <div class="sp-keyrow">
+      <span class="sp-key sp-r-blue"><i></i><b>Online customer</b><span>picks</span></span>
+      <span class="sp-key sp-r-teal"><i></i><b>Website / app</b><span>checks and confirms</span></span>
+      <span class="sp-key sp-r-amber"><i></i><b>Bakehouse</b><span>bakes to the list</span></span>
+      <span class="sp-key sp-r-purple"><i></i><b>Shop till</b><span>pickup list</span></span>
+      <span class="sp-key sp-r-green"><i></i><b>Shop staff</b><span>hand over</span></span>
+    </div>
+    <div class="sp-figure">
+      <svg viewBox="0 0 900 624" role="img" aria-label="The customer picks a slot; the website checks whether it is free; if full the customer picks another; if free the order is confirmed and the slot count goes up; the bakehouse bakes to the slot list; the shop till shows the pickup list by slot; shop staff hand over the order">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sp-fig-mk" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="sp-fig-mkb" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <g class="sp-fig-box sp-r-blue"><rect x="300" y="20" width="300" height="64" rx="10"/><circle cx="322" cy="52" r="12"/><text class="sp-fig-num" x="322" y="56">1</text>
+          <text class="sp-fig-t1" x="344" y="47"><tspan class="sp-fig-rn">Online customer</tspan> · Picks a slot</text><text class="sp-fig-t2" x="344" y="69">Shop, day, 15-minute slot</text></g>
+        <path class="sp-fig-ar" d="M450,84 V112"/>
+        <g class="sp-fig-dia"><polygon points="330,170 450,114 570,170 450,226"/><text x="450" y="175">Slot free?</text></g>
+        <path class="sp-fig-ar" d="M450,226 V254"/><text class="sp-fig-lb" x="462" y="246">yes</text>
+        <path class="sp-fig-ar is-no" d="M570,170 H648"/><text class="sp-fig-lb is-no" x="590" y="160">no</text>
+        <g class="sp-fig-box sp-r-bad is-bad"><rect x="650" y="138" width="220" height="64" rx="10"/>
+          <text class="sp-fig-t1" x="668" y="165"><tspan class="sp-fig-rn">Website</tspan> · Slot is full</text><text class="sp-fig-t2" x="668" y="187">Shows the next free slot</text></g>
+        <path class="sp-fig-ar is-no" d="M760,138 V52 H602"/><text class="sp-fig-lb is-no" x="770" y="100">pick again</text>
+        <g class="sp-fig-box sp-r-teal"><rect x="300" y="256" width="300" height="64" rx="10"/><circle cx="322" cy="288" r="12"/><text class="sp-fig-num" x="322" y="292">2</text>
+          <text class="sp-fig-t1" x="344" y="283"><tspan class="sp-fig-rn">Website / app</tspan> · Confirm</text><text class="sp-fig-t2" x="344" y="305">Slot count +1, text message sent</text></g>
+        <path class="sp-fig-ar" d="M450,320 V348"/>
+        <g class="sp-fig-box sp-r-amber"><rect x="300" y="350" width="300" height="64" rx="10"/><circle cx="322" cy="382" r="12"/><text class="sp-fig-num" x="322" y="386">3</text>
+          <text class="sp-fig-t1" x="344" y="377"><tspan class="sp-fig-rn">Bakehouse</tspan> · Bake to the list</text><text class="sp-fig-t2" x="344" y="399">Products by slot, locked 60 min before</text></g>
+        <path class="sp-fig-ar" d="M450,414 V442"/>
+        <g class="sp-fig-box sp-r-purple"><rect x="300" y="444" width="300" height="64" rx="10"/><circle cx="322" cy="476" r="12"/><text class="sp-fig-num" x="322" y="480">4</text>
+          <text class="sp-fig-t1" x="344" y="471"><tspan class="sp-fig-rn">Shop till</tspan> · Pickup list</text><text class="sp-fig-t2" x="344" y="493">Orders sorted by slot, packed ahead</text></g>
+        <path class="sp-fig-ar" d="M450,508 V536"/>
+        <g class="sp-fig-box sp-r-green"><rect x="300" y="538" width="300" height="64" rx="10"/><circle cx="322" cy="570" r="12"/><text class="sp-fig-num" x="322" y="574">5</text>
+          <text class="sp-fig-t1" x="344" y="565"><tspan class="sp-fig-rn">Shop staff</tspan> · Hand over</text><text class="sp-fig-t2" x="344" y="587">Name or number, mark collected</text></g>
+      </svg>
+    </div>
+  </section>
+
+  <section id="rules">
+    <div class="sp-sechead"><span class="sp-eyebrow">Rules and edge cases</span><h2>What the slot picker does when</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
+      <thead><tr><th>Case</th><th>Example</th><th>What happens</th></tr></thead>
+      <tbody>
+        <tr><td>Slot full</td><td>Mill Street, Sat 09:30, 8 of 8 booked</td><td>The slot is grey and cannot be picked; the next free slot is suggested</td></tr>
+        <tr><td>Order after cut-off</td><td>09:45 slot, customer orders at 08:50</td><td>The slot is not offered. The cut-off is 60 minutes before the slot (decision 3)</td></tr>
+        <tr><td>Cake needs 48 h</td><td>Birthday cake ordered Fri 18 Dec, 10:00</td><td>The first slot is Sun 20 Dec, 10:00. The whole basket follows the cake</td></tr>
+        <tr><td>Shop closed day</td><td>Fri 25 Dec, all 3 shops</td><td>The day shows "Closed"; no slots. Shop manager sets closed days</td></tr>
+        <tr><td>Two shops, one basket</td><td>Customer changes shop at checkout</td><td>The slot is cleared; the customer picks again for the new shop</td></tr>
+        <tr><td>Customer is late</td><td>Slot 10:15, arrives 10:50</td><td>Open question S2</td></tr>
+      </tbody>
+    </table></div>
+    <ul class="sp-points is-small"><li>These rows become the first tests, written before the code</li><li>Numbers (limit, cut-off, 48 h) are the proposals in the decisions below</li></ul>
+  </section>
+
+  <section id="parts">
+    <div class="sp-sechead"><span class="sp-eyebrow">What changes</span><h2>What each app changes</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
+      <thead><tr><th>App</th><th>Change</th></tr></thead>
+      <tbody>
+        <tr><td><span class="sp-who sp-r-teal">Website</span></td><td><ul class="sp-points"><li>Pickup step in checkout: shop, day, slot</li><li>Slot count per shop and slot; the limit is read from the shop settings</li><li>Confirmation page and email show the slot</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Larkfield app</span></td><td><ul class="sp-points"><li>The same pickup step, stacked for a phone</li><li>"Your pickup" card on the orders screen with the slot time</li><li>Reminder text 30 minutes before the slot</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop till</span></td><td><ul class="sp-points"><li>Online pickups list sorted by slot, with "n of limit booked"</li><li>Late marker after the slot; "Mark collected"</li><li>Shop settings: slot limit, closed days</li></ul></td></tr>
+        <tr><td><span class="sp-who sp-r-amber">Bakehouse bake list</span></td><td><ul class="sp-points"><li>New columns: what is needed before 8, 8 to 9, 9 to 10, later</li><li>List locks 60 minutes before the first slot of each window</li></ul></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="screens">
+    <div class="sp-sechead"><span class="sp-eyebrow">Screens</span><h2>3 screens change · all mocked</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
+      <thead><tr><th>App</th><th>Screen</th><th>What changes</th><th>Mock</th></tr></thead>
+      <tbody>
+        <tr><td><span class="sp-who sp-r-teal">Website</span></td><td>Checkout › Pickup</td><td>Day strip and slot grid under the shop choice</td><td><span class="sp-pill is-ok">Screen 1</span></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">App</span></td><td>Checkout › Pickup</td><td>Same picker as the website, stacked on a phone</td><td><span class="sp-pill is-ok">Screen 1</span></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop till</span></td><td>Online pickups</td><td>Slot column, grouped by slot, late and collected marks</td><td><span class="sp-pill is-ok">Screen 2</span></td></tr>
+        <tr><td><span class="sp-who sp-r-amber">Bakehouse</span></td><td>Bake list</td><td>Quantities split by pickup window</td><td><span class="sp-pill is-ok">Screen 3</span></td></tr>
+        <tr><td><span class="sp-who sp-r-teal">Website</span></td><td>Order confirmation</td><td>No new screen: one more line, the slot</td><td><span class="sp-pill is-hold">Not needed</span></td></tr>
+        <tr><td><span class="sp-who sp-r-purple">Shop till</span></td><td>Shop settings</td><td>No new screen: two more fields in the existing page</td><td><span class="sp-pill is-hold">Not needed</span></td></tr>
+      </tbody>
+    </table></div>
+    <ul class="sp-points is-small"><li>A mock is drawn only for a screen whose layout changes</li></ul>
+  </section>
+
+  <section id="later">
+    <div class="sp-sechead"><span class="sp-eyebrow">Not in phase 1</span><h2>Ideas we parked</h2></div>
+    <div class="sp-tablewrap"><table class="sp-table">
+      <thead><tr><th>Idea</th><th>Who would want it</th></tr></thead>
+      <tbody>
+        <tr><td>Slots for home delivery</td><td>Delivery driver, online customers</td></tr>
+        <tr><td>Customer moves the slot in the app after ordering</td><td>Online customers (see S1)</td></tr>
+        <tr><td>Slot limit that changes by hour</td><td>Shop manager, busy mornings</td></tr>
+        <tr><td>Walk-in customers booking a slot at the till</td><td>Shop staff</td></tr>
+        <tr><td>Pay less for a quiet slot</td><td>Priya, marketing</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section id="resources">
+    <div class="sp-sechead"><span class="sp-eyebrow">Resources needed</span><h2>To approve before we can go on</h2></div>
+    <ul class="sp-points is-small"><li>Each item blocks the work until it is approved</li><li>Answer it here like a decision</li></ul>
+    <div class="sp-decs">
+      <article class="sp-dec is-res" data-id="r1">
+        <span class="sp-res-tag">Needs approval</span>
+        <div class="sp-dec-head"><span class="sp-dec-n">R1</span><h3>A label printer for each shop (3)</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <dl>
+          <dt>What</dt><dd>One small label printer and a roll of labels at Mill Street, Riverside and Station Road</dd>
+          <dt>Why</dt><dd>Each bag gets a label with the name and the slot time; staff pack ahead and find it at hand-over</dd>
+          <dt>Blocks</dt><dd>Next step 5: the pilot in the shops</dd>
+          <dt>Cost</dt><dd>About £140 each, £420 in all (quote to confirm)</dd>
+        </dl>
+      </article>
+      <article class="sp-dec is-res" data-id="r2">
+        <span class="sp-res-tag">Needs approval</span>
+        <div class="sp-dec-head"><span class="sp-dec-n">R2</span><h3>Text message credit</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <dl>
+          <dt>What</dt><dd>About 2,000 texts a month: confirmation and a reminder 30 minutes before the slot</dd>
+          <dt>Why</dt><dd>Fewer missed pickups; customers without the app still get the time</dd>
+          <dt>Blocks</dt><dd>Next step 4: the reminder cannot be tested without it</dd>
+          <dt>Cost</dt><dd>About £45 a month</dd>
+        </dl>
+      </article>
+    </div>
+  </section>
+
+  <section id="decisions">
+    <div class="sp-sechead"><span class="sp-eyebrow">For your approval</span><h2>4 decisions · 3 spec questions</h2></div>
+    <div class="sp-dec-top"><span id="sp-dec-prog">0 of 7 answered</span><span class="sp-dec-bar"><i id="sp-dec-bar"></i></span><p id="sp-dec-msg" hidden></p></div>
+    <ul class="sp-points is-small"><li>Answer each one here: A approve, B change (write what), C on hold, D reject (not wanted)</li><li>Answers are saved on this page for everyone who opens it</li></ul>
+    
+    <div class="sp-decs">
+      <article class="sp-dec" data-id="d1">
+        <div class="sp-dec-head"><span class="sp-dec-n">1</span><h3>Slot length</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>15-minute slots, from opening until 30 minutes before closing</li></ul><span class="sp-why">It matches how the bakehouse batches the ovens.</span></div>
+      </article>
+      <article class="sp-dec" data-id="d2">
+        <div class="sp-dec-head"><span class="sp-dec-n">2</span><h3>Orders per slot</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Mill Street 8, Riverside 6, Station Road 5</li><li>Shop manager can change it in the shop settings</li></ul><span class="sp-why">Mill Street has two staff at the counter at 8 am; the others have one.</span></div>
+      </article>
+      <article class="sp-dec" data-id="d3">
+        <div class="sp-dec-head"><span class="sp-dec-n">3</span><h3>Cut-off</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>A slot closes 60 minutes before it starts</li><li>Same rule for every product but cakes</li></ul><span class="sp-why">The bakehouse locks the list 60 minutes ahead.</span></div>
+      </article>
+      <article class="sp-dec" data-id="d4">
+        <div class="sp-dec-head"><span class="sp-dec-n">4</span><h3>Birthday cakes</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>First slot is 48 hours after the order</li><li>A basket with a cake follows the cake's first slot</li></ul><span class="sp-why">Cakes are decorated the day before.</span></div>
+      </article>
+      <h3 class="sp-subh">Spec questions</h3>
+      <article class="sp-dec" data-id="s1">
+        <div class="sp-dec-head"><span class="sp-dec-n">S1</span><h3>Change the slot after ordering?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Proposal: yes, from the confirmation link, until the cut-off; the old slot is freed</li></ul></div>
+      </article>
+      <article class="sp-dec" data-id="s2">
+        <div class="sp-dec-head"><span class="sp-dec-n">S2</span><h3>Customer arrives late</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Proposal: the order is held 30 minutes after the slot, marked "Late" on the till, then Shop staff decide</li></ul></div>
+      </article>
+      <article class="sp-dec" data-id="s3">
+        <div class="sp-dec-head"><span class="sp-dec-n">S3</span><h3>Who sets closed days?</h3><span class="sp-pill sp-dec-status is-wait">Proposed</span></div>
+        <div><ul class="sp-points"><li>Proposal: Shop manager in the till settings; 25 and 26 Dec closed for all 3 shops</li></ul></div>
+      </article>
+    </div>
+  </section>
+
+  <section id="next">
+    <div class="sp-sechead"><span class="sp-eyebrow">Next</span><h2>After your review</h2></div>
+    <ol class="sp-next">
+      <li>We walk through this page with you; you approve or change the decisions</li>
+      <li>You approve the 2 resources</li>
+      <li>We write the tests from the rules table</li>
+      <li>We build the picker, the till list and the bake list; texts go in with it</li>
+      <li>Pilot at Mill Street for two weeks, then Riverside and Station Road</li>
+    </ol>
+  </section>
+  </div>
+
+  <div class="sp-view is-full" id="v-mock" data-ver="new" hidden>
+    <section class="sp-mscreen" id="ms-1" data-screen="1">
+      <div class="sp-sechead"><span class="sp-eyebrow"><span class="sp-who sp-r-teal">Website · app</span> Screen 1</span><h2>Checkout › Pickup</h2></div>
+      <div class="sp-mock">
+        <div class="sp-mbar"><i></i><i></i><i></i><span>larkfield-bakery.example/checkout</span></div>
+        <div class="sp-mbody">
+          <div class="nf-app">
+            <div class="nf-line"><span class="nf-brand">Larkfield Bakery</span><span class="nf-sub">Checkout · step 2 of 3</span></div>
+            <div class="nf-co">
+              <div class="nf-box">
+                <h4>Pickup</h4>
+                <div class="nf-sel">Shop: Mill Street, 14 Mill Street</div>
+                <div class="nf-old nf-msg">We text you when your order is ready, usually in 30 to 40 minutes.</div>
+                <div class="nf-new sp-change nf-stack" data-change="NEW">
+                  
+                  <div class="nf-days" id="nf-days" role="group" aria-label="Pickup day"></div>
+                  <div class="nf-grid" id="nf-grid" role="group" aria-label="Pickup time"></div>
+                  <div class="nf-msg" id="nf-closed" hidden>Closed on this day. Pick another day.</div>
+                  <div class="nf-note">Birthday cake in your basket? The first slot is 48 hours after you order.</div>
+                </div>
+              </div>
+              <div class="nf-box">
+                <h4>Your order</h4>
+                <div class="nf-line"><span>1 × Sourdough loaf</span><span>£4.20</span></div>
+                <div class="nf-line"><span>4 × Butter croissant</span><span>£10.00</span></div>
+                <div class="nf-line"><b>Total</b><b>£14.20</b></div>
+                <div class="nf-new sp-change nf-stack" data-change="NEW"><div class="nf-msg" id="nf-sum">Pickup: choose a time</div></div>
+                <button type="button" class="nf-btn" id="nf-pay">Place order</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <ul class="sp-points is-small"><li>Today: no time; the shop texts when ready</li><li>Proposed: pick a day and a slot; full slots cannot be picked; the order button waits for a slot</li></ul>
+    </section>
+
+    <section class="sp-mscreen" id="ms-2" data-screen="2" hidden>
+      <div class="sp-sechead"><span class="sp-eyebrow"><span class="sp-who sp-r-purple">Shop till</span> Screen 2</span><h2>Online pickups</h2></div>
+      <div class="sp-mock">
+        <div class="sp-mbar"><i></i><i></i><i></i><span>Till · Mill Street · Online pickups</span></div>
+        <div class="sp-mbody">
+          <div class="nf-app">
+            <div class="nf-line"><h4>Online pickups · Sat 19 Dec</h4><span class="nf-sub">Mill Street</span></div>
+            <div class="nf-new sp-change nf-tiles3" data-change="NEW">
+              <div><span class="nf-sub">Next slot</span><b>09:15</b></div><div><span class="nf-sub">Booked in that slot</span><b>5 of 8</b></div><div><span class="nf-sub">Late now</span><b>1</b></div>
+            </div>
+            <div class="nf-tw"><table class="sp-table is-wide">
+              <thead><tr><th class="nf-new sp-change" data-change="NEW">Slot</th><th>Order</th><th>Customer</th><th>Items</th><th class="nf-old">Placed</th><th>Status</th><th></th></tr></thead>
+              <tbody id="nf-pick">
+                <tr class="nf-grp nf-new"><td colspan="7">09:00 · 2 of 8 booked</td></tr>
+                <tr class="nf-done"><td class="nf-new">09:00</td><td>#4821</td><td>Ana</td><td>2 × Butter croissant, 1 × Seeded rye</td><td class="nf-old">08:12</td><td><span class="nf-tag nf-ok">Collected</span></td><td></td></tr>
+                <tr><td class="nf-new">09:00</td><td>#4824</td><td>Joel</td><td>1 × Cinnamon bun, 1 × Sandwich</td><td class="nf-old">08:20</td><td><span class="nf-old nf-tag">Packing</span><span class="nf-new nf-tag nf-late">Late</span></td><td><button type="button" class="nf-btn nf-small" data-collect>Mark collected</button></td></tr>
+                <tr class="nf-grp nf-new"><td colspan="7">09:15 · 5 of 8 booked</td></tr>
+                <tr><td class="nf-new">09:15</td><td>#4826</td><td>Priya</td><td>1 × Birthday cake</td><td class="nf-old">Fri 10:05</td><td><span class="nf-tag">Packed</span></td><td><button type="button" class="nf-btn nf-small" data-collect>Mark collected</button></td></tr>
+                <tr><td class="nf-new">09:15</td><td>#4829</td><td>Sam</td><td>6 × Almond croissant</td><td class="nf-old">08:31</td><td><span class="nf-tag">Packing</span></td><td><button type="button" class="nf-btn nf-small" data-collect>Mark collected</button></td></tr>
+              </tbody>
+            </table></div>
+          </div>
+        </div>
+      </div>
+      <ul class="sp-points is-small"><li>Today: one list by time placed, no pickup time</li><li>Proposed: grouped by slot with "n of limit booked"; Late after the slot; staff mark collected</li></ul>
+    </section>
+
+    <section class="sp-mscreen" id="ms-3" data-screen="3" hidden>
+      <div class="sp-sechead"><span class="sp-eyebrow"><span class="sp-who sp-r-amber">Bakehouse</span> Screen 3</span><h2>Bake list</h2></div>
+      <div class="sp-mock">
+        <div class="sp-mbar"><i></i><i></i><i></i><span>Bakehouse · Bake list · all shops</span></div>
+        <div class="sp-mbody">
+          <div class="nf-app">
+            <div class="nf-line"><h4>Bake list · Sat 19 Dec</h4><span class="nf-sub">Mill Street, Riverside, Station Road</span></div>
+            <div class="nf-tw"><table class="sp-table is-wide">
+              <thead><tr><th>Product</th><th>Total online</th><th class="nf-new sp-change" data-change="NEW">Before 8</th><th class="nf-new">8 to 9</th><th class="nf-new">9 to 10</th><th class="nf-new">10 or later</th></tr></thead>
+              <tbody>
+                <tr><td>Sourdough loaf</td><td>64</td><td class="nf-new">10</td><td class="nf-new">22</td><td class="nf-new">20</td><td class="nf-new">12</td></tr>
+                <tr><td>Seeded rye</td><td>28</td><td class="nf-new">4</td><td class="nf-new">10</td><td class="nf-new">9</td><td class="nf-new">5</td></tr>
+                <tr><td>Butter croissant</td><td>142</td><td class="nf-new">30</td><td class="nf-new">52</td><td class="nf-new">40</td><td class="nf-new">20</td></tr>
+                <tr><td>Almond croissant</td><td>60</td><td class="nf-new">12</td><td class="nf-new">22</td><td class="nf-new">16</td><td class="nf-new">10</td></tr>
+                <tr><td>Cinnamon bun</td><td>55</td><td class="nf-new">8</td><td class="nf-new">20</td><td class="nf-new">17</td><td class="nf-new">10</td></tr>
+                <tr><td>Birthday cake (pre-order)</td><td>3</td><td class="nf-new">0</td><td class="nf-new">1</td><td class="nf-new">2</td><td class="nf-new">0</td></tr>
+                <tr><td>Sandwiches</td><td>40</td><td class="nf-new">0</td><td class="nf-new">8</td><td class="nf-new">18</td><td class="nf-new">14</td></tr>
+              </tbody>
+            </table></div>
+            <div class="nf-new nf-note">Each window locks 60 minutes before it starts. Totals equal the sum of the windows.</div>
+          </div>
+        </div>
+      </div>
+      <ul class="sp-points is-small"><li>Today: one total per product for the day, the baker guesses the timing</li><li>Proposed: the total is split by pickup window, so ovens are loaded to the slot list</li></ul>
+    </section>
+  </div>
+</main>
+<script>
+/* Discussion chart */
+window.addEventListener('DOMContentLoaded', () => {
+  const host = document.getElementById('nf-chart');
+  if (host && window.SpecUI) window.SpecUI.columnChart(host, { categories: ['7 am', '8 am', '9 am', '10 am', '11 am', '12 pm', '1 pm'], series: [{ name: 'Online pickups', values: [6, 18, 38, 29, 17, 9, 5] }], height: 220, label: 'Online pickups by hour on an average Saturday' });
+});
+/* Mock tab: screen switcher, Today / Proposed, Show changes, a working slot picker */
+(() => {
+  const root = document.getElementById('v-mock'); if (!root) return;
+  const scrBtns = [...document.querySelectorAll('#mock-ctl [data-scr]')], verBtns = [...document.querySelectorAll('#mock-ctl [data-ver]')];
+  const st = { scr: '1', ver: 'new' };
+  const apply = () => {
+    root.dataset.ver = st.ver;
+    root.querySelectorAll('.sp-mscreen').forEach(s => { s.hidden = s.dataset.screen !== st.scr; });
+    scrBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scr === st.scr)));
+    verBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ver === st.ver)));
+  };
+  scrBtns.forEach(b => b.addEventListener('click', () => { st.scr = b.dataset.scr; apply(); }));
+  verBtns.forEach(b => b.addEventListener('click', () => { st.ver = b.dataset.ver; apply(); }));
+
+  /* slot picker (screen 1) */
+  const days = [['Sat', '19 Dec', 0], ['Sun', '20 Dec', 0], ['Mon', '21 Dec', 0], ['Tue', '22 Dec', 0], ['Fri', '25 Dec', 1]];
+  const daysEl = document.getElementById('nf-days'), grid = document.getElementById('nf-grid'), closed = document.getElementById('nf-closed'), sum = document.getElementById('nf-sum'), pay = document.getElementById('nf-pay');
+  let day = 0, slot = '';
+  const draw = () => {
+    daysEl.replaceChildren();
+    days.forEach((d, i) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-day' + (d[2] ? ' nf-closed' : '');
+      b.setAttribute('aria-pressed', String(i === day));
+      b.innerHTML = d[0] + '<small>' + d[1] + (d[2] ? ' · Closed' : '') + '</small>';
+      b.addEventListener('click', () => { day = i; slot = ''; draw(); });
+      daysEl.appendChild(b);
+    });
+    grid.replaceChildren(); closed.hidden = !days[day][2]; grid.hidden = !!days[day][2];
+    if (!days[day][2]) for (let i = 0; i < 13; i++) {
+      const m = 480 + i * 15, t = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+      const n = (i * 7 + day * 3) % 11, cls = (n === 0 || n === 5) ? 'nf-full' : n === 3 ? 'nf-few' : '';
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'nf-s ' + cls; b.disabled = cls === 'nf-full';
+      b.innerHTML = t + '<small>' + (cls === 'nf-full' ? 'Full' : cls === 'nf-few' ? '2 left' : 'Free') + '</small>';
+      b.setAttribute('aria-pressed', String(t === slot));
+      b.addEventListener('click', () => { slot = t; draw(); });
+      grid.appendChild(b);
+    }
+    sum.textContent = slot ? 'Pickup: Mill Street, ' + days[day][0] + ' ' + days[day][1] + ', ' + slot : 'Pickup: choose a time';
+    pay.disabled = st.ver === 'new' && !slot;
+  };
+  verBtns.forEach(b => b.addEventListener('click', draw));
+  /* collect buttons (screen 2) */
+  root.querySelectorAll('[data-collect]').forEach(b => b.addEventListener('click', () => {
+    const tr = b.closest('tr'); tr.classList.add('nf-done'); tr.children[5].innerHTML = '<span class="nf-tag nf-ok">Collected</span>'; b.remove();
+  }));
+  draw(); apply();
+})();
+</script>
+
+<script>
+/* sticky section tabs: click scrolls the section to just under the bar; the tab of the section in view is lit.
+   needs: .sp-bar > .sp-toc > a (lit: is-on + aria-current); sets --sp-bar-h on <html>; centres a wide .sp-figure / .sp-diagram (on svg[data-sp-main-x] when it has one) */
+(() => {
+  const bar = document.querySelector('.sp-bar'); if (!bar) return;
+  let toc, links, secs;
+  const pick = () => {
+    toc = [...bar.querySelectorAll('.sp-toc')].find(t => !t.hidden) || bar.querySelector('.sp-toc');
+    links = [...toc.querySelectorAll('a')];
+    secs = links.map(a => document.getElementById(a.getAttribute('href').slice(1)));
+  };
+  pick();
+  /* the bar height, for anything that sticks flush under it (the find bar) */
+  const setH = () => document.documentElement.style.setProperty('--sp-bar-h', Math.round(bar.getBoundingClientRect().height) + 'px');
+  setH();
+  const gap = () => Math.ceil(bar.getBoundingClientRect().height) + 12;
+  /* a click locks the light until its own scroll ends (scrollend, else 150 ms after the last scroll event; the 1.5 s cap only applies when no scroll starts) */
+  let locked = false, tEnd = 0, tCap = 0;
+  const unlock = () => { locked = false; clearTimeout(tEnd); clearTimeout(tCap); };
+  const light = i => {
+    links.forEach((a, j) => {
+      a.classList.toggle('is-on', j === i);
+      if (a.setAttribute) { if (j === i) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); }
+    });
+    const a = links[i]; if (!a) return;
+    const l = a.offsetLeft - toc.offsetLeft;
+    if (l < toc.scrollLeft || l + a.offsetWidth > toc.scrollLeft + toc.clientWidth) toc.scrollLeft = Math.max(0, l - 8);
+  };
+  bar.querySelectorAll('.sp-toc a').forEach(a => a.addEventListener('click', e => {
+    pick(); const i = links.indexOf(a), sec = secs[i]; if (!sec) return;
+    e.preventDefault();
+    sec.style.scrollMarginTop = gap() + 'px';
+    unlock(); locked = true; tCap = setTimeout(unlock, 1500);
+    light(i);
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    sec.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }));
+  const onScroll = () => {
+    if (locked) { clearTimeout(tCap); clearTimeout(tEnd); tEnd = setTimeout(unlock, 150); return; }
+    const y = gap() + (window.innerHeight - gap()) * 0.3; let cur = 0;
+    secs.forEach((s, i) => { if (s && s.getBoundingClientRect().top <= y) cur = i; });
+    const se = document.scrollingElement || document.documentElement;
+    if (window.innerHeight + window.scrollY >= se.scrollHeight - 4) cur = secs.length - 1;
+    light(cur);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('scrollend', () => { if (locked) unlock(); });
+  window.addEventListener('resize', () => { setH(); onScroll(); });
+  window.addEventListener('viewchange', () => { setH(); pick(); onScroll(); });
+  onScroll();
+  /* a wide flow chart on a phone starts centred, not cut at the left */
+  const centre = () => document.querySelectorAll('.sp-figure, .sp-diagram').forEach(c => {
+    if (!(c.scrollWidth > c.clientWidth)) return;
+    const max = c.scrollWidth - c.clientWidth, svg = c.querySelector('svg[data-sp-main-x]'), mx = svg ? parseFloat(svg.getAttribute('data-sp-main-x')) : NaN;
+    if (isNaN(mx)) { c.scrollLeft = max / 2; return; }
+    /* the main column of a flow chart (data-sp-main-x, px from the svg's left edge) goes to the middle of the box */
+    const left = svg.getBoundingClientRect().left - c.getBoundingClientRect().left + c.scrollLeft;
+    c.scrollLeft = Math.min(max, Math.max(0, left + mx - c.clientWidth / 2));
+  });
+  centre(); window.addEventListener('viewchange', centre);
+  /* SpecUI.flow draws on DOMContentLoaded, after this runs: centre again once drawn */
+  window.addEventListener('load', centre);
+  if (document.addEventListener) document.addEventListener('DOMContentLoaded', centre);
+})();
+</script>
+
+<script>
+/* page tabs: Discussion | Mock. The tab is kept in the link (#mock) so a link can be shared; also the Show changes switch.
+   needs: .sp-views button[data-view], .sp-view#v-<name>, .sp-toc[data-view], [data-open-view], .sp-bar, input[data-sp-show-changes] */
+(() => {
+  /* Show changes: unchecked = html.is-plain, which hides the change markers */
+  document.querySelectorAll('input[data-sp-show-changes]').forEach(cb => {
+    const sw = cb.closest('.sp-switch'); if (sw) sw.classList.add('is-change');
+    const apply = () => document.documentElement.classList.toggle('is-plain', !cb.checked);
+    cb.addEventListener('change', apply); apply();
+  });
+  const btns = [...document.querySelectorAll('.sp-views button[data-view]')];
+  if (!btns.length) return;
+  const show = name => {
+    btns.forEach(b => b.setAttribute('aria-selected', String(b.dataset.view === name)));
+    document.querySelectorAll('.sp-view').forEach(v => { v.hidden = v.id !== 'v-' + name; });
+    document.querySelectorAll('.sp-toc[data-view]').forEach(t => { t.hidden = t.dataset.view !== name; });
+    window.dispatchEvent(new Event('viewchange'));
+  };
+  document.querySelectorAll('[data-open-view]').forEach(b => b.addEventListener('click', () => { const t = btns.find(x => x.dataset.view === b.dataset.openView); if (t) t.click(); }));
+  btns.forEach(b => b.addEventListener('click', () => {
+    show(b.dataset.view);
+    try { history.replaceState(null, '', '#' + b.dataset.view); } catch (e) {}
+    const top = document.querySelector('.sp-bar'); if (top) window.scrollTo({ top: Math.max(0, top.offsetTop - 8) });
+  }));
+  const names = btns.map(b => b.dataset.view);
+  const fromHash = () => { const h = location.hash.slice(1); if (!h || names.includes(h)) show(names.includes(h) ? h : names[0]); };
+  document.addEventListener('click', e => {
+    const a = e.target.closest('a[href^="#"]'); if (!a || a.closest('.sp-toc')) return;
+    const el = document.getElementById(a.getAttribute('href').slice(1)); if (!el) return;
+    e.preventDefault();
+    const vw = el.closest('.sp-view'); if (vw && vw.hidden) { const t = btns.find(x => 'v-' + x.dataset.view === vw.id); if (t) t.click(); }
+    const bar = document.querySelector('.sp-bar');
+    el.style.scrollMarginTop = ((bar ? bar.getBoundingClientRect().height : 0) + 12) + 'px';
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  });
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
+})();
+</script>
+
+<script>
+/* decisions answered on the page; one db document per decision: decisions/<id> = {choice, note, by, at}
+   needs: .sp-dec[data-id] (.is-res) > .sp-dec-n, .sp-dec-status; #sp-dec-prog, #sp-dec-bar, #sp-dec-msg, #sp-k-pend, #sp-k-block; [data-sp-glance="<id>"] */
+(async () => {
+  const cards = [...document.querySelectorAll('.sp-dec[data-id]')];
+  if (!cards.length) return;
+  const LABEL = { approve: ['Approved', 'sp-pill sp-dec-status is-ok'], change: ['Changed', 'sp-pill sp-dec-status is-info'], hold: ['On hold', 'sp-pill sp-dec-status is-hold'], reject: ['Rejected', 'sp-pill sp-dec-status is-bad'] };
+  const state = {}, names = {}, busy = {}, pending = {}, timers = {};
+  const prog = document.getElementById('sp-dec-prog'), bar = document.getElementById('sp-dec-bar'), msg = document.getElementById('sp-dec-msg');
+  const say = t => { msg.textContent = t || ''; msg.hidden = !t; };
+  const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+
+  cards.forEach(card => {
+    const id = card.dataset.id, n = card.querySelector('.sp-dec-n').textContent;
+    const ans = document.createElement('div'); ans.className = 'sp-dec-ans';
+    ans.innerHTML = `<div class="sp-choices" role="group" aria-label="Answer for decision ${n}">
+      <button type="button" class="sp-choice" id="${id}-a" data-choice="approve" aria-pressed="false" disabled><b>A</b> Approve</button>
+      <button type="button" class="sp-choice" id="${id}-b" data-choice="change" aria-pressed="false" disabled><b>B</b> Change</button>
+      <button type="button" class="sp-choice" id="${id}-c" data-choice="hold" aria-pressed="false" disabled><b>C</b> On hold</button>
+      <button type="button" class="sp-choice" id="${id}-d" data-choice="reject" aria-pressed="false" disabled><b>D</b> Reject</button></div>
+      <label class="sp-sr" for="note-${id}">Note for decision ${n}</label>
+      <textarea class="sp-note" id="note-${id}" rows="2" placeholder="Note, or what should change" disabled></textarea>
+      <span class="sp-dec-by"></span>`;
+    card.appendChild(ans);
+  });
+
+  const render = id => {
+    const card = cards.find(c => c.dataset.id === id), d = state[id] || {};
+    const [txt, cls] = LABEL[d.choice] || ['Proposed', 'sp-pill sp-dec-status is-wait'];
+    const pill = card.querySelector('.sp-dec-status'); pill.textContent = txt; pill.className = cls;
+    card.dataset.choice = d.choice || '';
+    card.querySelectorAll('.sp-choice').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.choice === d.choice)));
+    const note = card.querySelector('textarea.sp-note');
+    if (document.activeElement !== note && note.value !== (d.note || '')) note.value = d.note || '';
+    const who = d.byName || (d.by ? (names[d.by] || '') : '');
+    card.querySelector('.sp-dec-by').textContent = d.at && (d.choice || d.note) ? (who ? `Answered by ${who} · ${when(d.at)}` : `Answered · ${when(d.at)}`) : '';
+    /* the same answer, live, in "At a glance" */
+    const glance = d.choice ? txt + (d.note ? ' - ' + d.note : '') : '—';
+    document.querySelectorAll('[data-sp-glance]').forEach(g => { if (g.getAttribute('data-sp-glance') === id) g.textContent = glance; });
+  };
+  const progress = () => {
+    const decs = cards.filter(c => !c.classList.contains('is-res')), done = decs.filter(c => (state[c.dataset.id] || {}).choice).length;
+    if (prog) prog.textContent = `${done} of ${decs.length} answered`; if (bar) bar.style.width = (decs.length ? 100 * done / decs.length : 0) + '%';
+  };
+  const counters = () => {
+    const res = cards.filter(c => c.classList.contains('is-res')), qs = cards.filter(c => !c.classList.contains('is-res'));
+    const pend = qs.filter(c => !(state[c.dataset.id] || {}).choice).length;
+    const blk = res.filter(c => (state[c.dataset.id] || {}).choice !== 'approve').length;
+    const kp = document.getElementById('sp-k-pend'), kb = document.getElementById('sp-k-block');
+    if (kp) { kp.textContent = pend + ' Open of ' + qs.length; kp.className = pend ? 'sp-k-num is-pend' : 'sp-k-num is-ok'; }
+    if (kb) { kb.textContent = blk + (blk === 1 ? ' Blocker' : ' Blockers'); kb.className = 'sp-k-num is-blk'; (kb.closest('li') || kb).hidden = !blk; }
+  };
+  const all = () => { cards.forEach(c => render(c.dataset.id)); progress(); counters(); };
+  all();
+
+  const use = n => (window.claude && window.claude.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null));
+  say('Loading answers…');
+  const slow = setTimeout(() => say('Answers did not load. Reload the page to try again.'), 10000);
+  const [db, user] = await Promise.all([use('db'), use('user')]);
+  if (!db) { clearTimeout(slow); say('Sign in with a Claude account that has access to this page to see and give answers.'); return; }
+  let me = null; try { me = user && user.id ? await user.id() : null; } catch (e) { me = null; }
+
+  const loadNames = async () => {
+    if (!user || !user.profiles) return;
+    const ids = [...new Set(Object.values(state).map(d => d.by).filter(Boolean))];
+    if (!ids.length) return;
+    try { const ps = await user.profiles(ids); ids.forEach(i => { names[i] = (ps[i] && ps[i].name) || ''; }); all(); } catch (e) { /* no name: the date only */ }
+  };
+
+  const save = async (id, patch) => {
+    state[id] = Object.assign({}, state[id], patch, { by: me || '', at: new Date().toISOString() });
+    render(id); progress();
+    pending[id] = state[id];
+    if (busy[id]) return; busy[id] = true;
+    while (pending[id]) {
+      const data = pending[id]; pending[id] = null;
+      try { await db.doc('decisions/' + id).set({ choice: data.choice || '', note: data.note || '', by: data.by, at: data.at }); say(''); }
+      catch (e) { say(e && e.code === 'not_granted' ? 'You can read the answers but not change them. Ask the owner for edit access.' : 'Not saved: ' + ((e && e.message) || 'unknown error')); }
+    }
+    busy[id] = false;
+  };
+
+  cards.forEach(card => {
+    const id = card.dataset.id, note = card.querySelector('textarea.sp-note');
+    card.querySelectorAll('.sp-choice').forEach(b => b.addEventListener('click', () => {
+      const cur = (state[id] || {}).choice, next = cur === b.dataset.choice ? '' : b.dataset.choice;
+      save(id, { choice: next, note: note.value });
+      if (next === 'change' && !note.value) note.focus();
+    }));
+    const flush = () => { clearTimeout(timers[id]); if (note.value !== ((state[id] || {}).note || '')) save(id, { note: note.value }); };
+    note.addEventListener('input', () => { clearTimeout(timers[id]); timers[id] = setTimeout(flush, 900); });
+    note.addEventListener('blur', flush);
+  });
+
+  db.collection('decisions').onSnapshot(snap => {
+    clearTimeout(slow); say('');
+    document.querySelectorAll('.sp-dec .sp-choice, .sp-dec textarea.sp-note').forEach(el => { el.disabled = false; });
+    snap.docChanges().forEach(ch => {
+      if (ch.type === 'removed') delete state[ch.doc.id];
+      else if (!busy[ch.doc.id]) state[ch.doc.id] = Object.assign({}, ch.doc.data());
+    });
+    all(); loadNames();
+  }, e => { clearTimeout(slow); say('Answers did not load: ' + ((e && e.message) || 'unknown error')); });
+})();
+</script>
+
+<script>
+/* @ds-bundle: {"format":4,"namespace":"SpecUI","components":[{"name":"SectionTabs"},{"name":"PageHeader"},{"name":"FactsRow"},{"name":"AskPanel"},{"name":"SectionHead"},{"name":"Badges"},{"name":"StatTiles"},{"name":"BarChart"},{"name":"ColumnChart"},{"name":"LineChart"},{"name":"DataTable"},{"name":"StatusMatrix"},{"name":"FlowDiagram"},{"name":"SequenceDiagram"},{"name":"StepTiles"},{"name":"StateCards"},{"name":"OptionCards"},{"name":"ResourceCard"},{"name":"DecisionCard"},{"name":"OptionTable"},{"name":"TestRows"},{"name":"FindBar"},{"name":"MockFrame"}]} */
+/* SpecUI: plain-script drawing helpers for spec pages. No framework, no network.
+   Every colour is a CSS variable from tokens.css, so the light and dark themes both work. */
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  var SERIES = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)', 'var(--chart-5)'];
+  var ROLE = { blue: 'role-blue', teal: 'role-teal', purple: 'role-purple', amber: 'role-amber', green: 'role-green', rose: 'role-rose', olive: 'role-olive', slate: 'role-slate', ink: 'ink' };
+
+  function el(tag, attrs, parent) {
+    var n = document.createElementNS(NS, tag);
+    for (var k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function h(tag, cls, text, parent) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function txt(parent, x, y, s, cls, anchor) {
+    var t = el('text', { x: x, y: y, 'class': cls, 'text-anchor': anchor || 'start', 'dominant-baseline': 'middle' }, parent);
+    t.textContent = s;
+    return t;
+  }
+  function fmt(v, f) { return typeof f === 'function' ? f(v) : Number(v).toLocaleString('en-US'); }
+  /* round axis: a 1-2-5 step and a top that is a whole number of steps */
+  function scale(v) {
+    if (v <= 0) return { max: 1, step: 0.25 };
+    var raw = v / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+    var step = (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+    return { max: Math.ceil(v / step) * step, step: step };
+  }
+  function seriesColor(s, i) { return s.color ? 'var(--' + s.color + ')' : SERIES[i % SERIES.length]; }
+
+  /* tooltip that stays inside the chart box */
+  function tooltip(host) {
+    host.style.position = host.style.position || 'relative';
+    var tip = h('div', 'sp-tip', null, host);
+    tip.hidden = true;
+    return {
+      show: function (ev, lines) {
+        tip.replaceChildren();
+        lines.forEach(function (l, i) { var d = h('div', null, null, tip); if (i === 0) h('b', null, l, d); else d.textContent = l; });
+        tip.hidden = false;
+        var b = host.getBoundingClientRect(), w = tip.offsetWidth;
+        var x = ev.clientX - b.left + 14; if (x + w > b.width) x = Math.max(0, ev.clientX - b.left - w - 14);
+        tip.style.left = x + 'px'; tip.style.top = Math.max(0, ev.clientY - b.top - 40) + 'px';
+      },
+      hide: function () { tip.hidden = true; }
+    };
+  }
+  function legend(host, series, line) {
+    var lg = h('div', 'sp-legend', null, host);
+    series.forEach(function (s, i) { var sp = h('span', null, null, lg); var k = h('i', line ? 'is-line' : null, null, sp); k.style.background = seriesColor(s, i); sp.appendChild(document.createTextNode(s.name)); });
+    return lg;
+  }
+  /* a "Show as a table" view under every chart: values readable without colour or a pointer */
+  function tableView(host, head, rows) {
+    var d = h('details', 'sp-tview', null, host); h('summary', null, 'Show as a table', d);
+    var w = h('div', 'sp-tablewrap', null, d); w.style.marginTop = '8px';
+    var t = h('table', 'sp-table', null, w), tr = h('tr', null, null, h('thead', null, null, t));
+    head.forEach(function (c, i) { h('th', i ? 'is-num' : null, c, tr); });
+    var tb = h('tbody', null, null, t);
+    rows.forEach(function (r) { var row = h('tr', null, null, tb); r.forEach(function (c, i) { h('td', i ? 'is-num' : null, c, row); }); });
+  }
+
+  /* Horizontal bars, one row per item, stacked parts, totals printed.
+     opts: {series:[{name,color?}], rows:[{label, note?, values:[...]}], format?} */
+  function barChart(host, o) {
+    host.replaceChildren(); host.classList.add('sp-chart');
+    if (o.series.length > 1) legend(host, o.series);
+    var list = h('div', 'sp-hbars', null, host); list.setAttribute('role', 'list');
+    var max = Math.max.apply(null, o.rows.map(function (r) { return r.values.reduce(function (a, b) { return a + b; }, 0); })) || 1;
+    var tip = tooltip(host);
+    o.rows.forEach(function (r) {
+      var row = h('div', 'sp-hbar', null, list); row.setAttribute('role', 'listitem');
+      var nm = h('div', 'sp-hbar-name', r.label, row); if (r.note) h('small', null, r.note, nm);
+      var tr = h('div', 'sp-track', null, row);
+      r.values.forEach(function (v, i) {
+        if (!v) return;
+        var s = h('div', 'sp-hbar-seg', null, tr); s.style.width = (100 * v / max) + '%'; s.style.background = seriesColor(o.series[i], i);
+        s.addEventListener('pointermove', function (ev) { tip.show(ev, [r.label, o.series[i].name + ': ' + fmt(v, o.format)]); });
+        s.addEventListener('pointerleave', tip.hide);
+      });
+      var nums = h('div', 'sp-hbar-nums', null, row);
+      nums.textContent = r.values.map(function (v, i) { return fmt(v, o.format) + (o.series.length > 1 ? ' ' + o.series[i].name.toLowerCase() : ''); }).join(' · ');
+    });
+    tableView(host, [''].concat(o.series.map(function (s) { return s.name; })), o.rows.map(function (r) { return [r.label].concat(r.values.map(function (v) { return fmt(v, o.format); })); }));
+  }
+
+  /* Vertical columns, grouped by category. opts: {categories:[...], series:[{name,values,color?}], format?, height?} */
+  function columnChart(host, o) {
+    host.replaceChildren(); host.classList.add('sp-chart');
+    if (o.series.length > 1) legend(host, o.series);
+    var W = Math.max(320, host.clientWidth || 640), H = o.height || 240, m = { t: 18, r: 8, b: 30, l: 44 };
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': o.label || 'Column chart' }, host);
+    var sc = scale(Math.max.apply(null, o.series.reduce(function (a, s) { return a.concat(s.values); }, []))), max = sc.max;
+    var iw = W - m.l - m.r, ih = H - m.t - m.b, band = iw / o.categories.length, gw = Math.min(band * 0.72, 28 * o.series.length + 6), bw = (gw - 2 * (o.series.length - 1)) / o.series.length;
+    var y = function (v) { return m.t + ih - ih * v / max; };
+    for (var v = 0; v <= max + 1e-9; v += sc.step) { el('line', { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), 'class': v ? 'sp-gridline' : 'sp-baseline' }, svg); txt(svg, m.l - 8, y(v), v ? fmt(v, o.format) : '0', 'sp-tick', 'end'); }
+    var tip = tooltip(host);
+    o.categories.forEach(function (c, ci) {
+      var x0 = m.l + band * ci + (band - gw) / 2;
+      txt(svg, m.l + band * ci + band / 2, H - 12, c, 'sp-tick', 'middle');
+      o.series.forEach(function (s, si) {
+        var v = s.values[ci], x = x0 + si * (bw + 2), top = y(v), hgt = Math.max(0, m.t + ih - top), r = Math.min(4, bw / 2, hgt);
+        var p = el('path', { d: 'M' + x + ',' + (m.t + ih) + 'V' + (top + r) + 'q0,-' + r + ' ' + r + ',-' + r + 'H' + (x + bw - r) + 'q' + r + ',0 ' + r + ',' + r + 'V' + (m.t + ih) + 'Z' }, svg);
+        p.style.fill = seriesColor(s, si);
+        var hit = el('rect', { x: x - 2, y: m.t, width: bw + 4, height: ih, fill: 'transparent' }, svg);
+        hit.addEventListener('pointermove', function (ev) { tip.show(ev, [c, s.name + ': ' + fmt(v, o.format)]); });
+        hit.addEventListener('pointerleave', tip.hide);
+      });
+    });
+    tableView(host, [''].concat(o.series.map(function (s) { return s.name; })), o.categories.map(function (c, ci) { return [c].concat(o.series.map(function (s) { return fmt(s.values[ci], o.format); })); }));
+  }
+
+  /* Lines over time. opts: {x:[labels], series:[{name,values,color?}], format?, height?} */
+  function lineChart(host, o) {
+    host.replaceChildren(); host.classList.add('sp-chart');
+    legend(host, o.series, true);
+    var W = Math.max(320, host.clientWidth || 640), H = o.height || 240, m = { t: 14, r: 80, b: 30, l: 48 };
+    var svg = el('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': o.label || 'Line chart' }, host);
+    var all = o.series.reduce(function (a, s) { return a.concat(s.values); }, []);
+    var sc = scale(Math.max.apply(null, all)), max = sc.max, iw = W - m.l - m.r, ih = H - m.t - m.b;
+    var x = function (i) { return m.l + (o.x.length === 1 ? iw / 2 : iw * i / (o.x.length - 1)); };
+    var y = function (v) { return m.t + ih - ih * v / max; };
+    for (var v = 0; v <= max + 1e-9; v += sc.step) { el('line', { x1: m.l, x2: m.l + iw, y1: y(v), y2: y(v), 'class': v ? 'sp-gridline' : 'sp-baseline' }, svg); txt(svg, m.l - 8, y(v), v ? fmt(v, o.format) : '0', 'sp-tick', 'end'); }
+    var step = Math.ceil(o.x.length / Math.max(2, Math.floor(iw / 70)));
+    o.x.forEach(function (lab, i) { if (i % step === 0 || i === o.x.length - 1) txt(svg, x(i), H - 12, lab, 'sp-tick', 'middle'); });
+    o.series.forEach(function (s, si) {
+      var col = seriesColor(s, si), d = s.values.map(function (v, i) { return (i ? 'L' : 'M') + x(i) + ',' + y(v); }).join('');
+      var p = el('path', { d: d, fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, svg); p.style.stroke = col;
+      var li = s.values.length - 1, end = el('circle', { cx: x(li), cy: y(s.values[li]), r: 4, 'stroke-width': 2 }, svg); end.style.fill = col; end.style.stroke = 'var(--surface)';
+      var lab = txt(svg, x(li) + 10, y(s.values[li]), fmt(s.values[li], o.format), 'sp-endlabel'); lab.style.fill = col;
+    });
+    var cross = el('line', { y1: m.t, y2: m.t + ih, 'class': 'sp-baseline', visibility: 'hidden' }, svg);
+    var tip = tooltip(host), hit = el('rect', { x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent' }, svg);
+    hit.addEventListener('pointermove', function (ev) {
+      var b = svg.getBoundingClientRect(), px = (ev.clientX - b.left) * W / b.width, i = Math.round((px - m.l) / (iw / Math.max(1, o.x.length - 1)));
+      i = Math.max(0, Math.min(o.x.length - 1, i)); cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+      tip.show(ev, [o.x[i]].concat(o.series.map(function (s) { return s.name + ': ' + fmt(s.values[i], o.format); })));
+    });
+    hit.addEventListener('pointerleave', function () { tip.hide(); cross.setAttribute('visibility', 'hidden'); });
+    tableView(host, [''].concat(o.series.map(function (s) { return s.name; })), o.x.map(function (lab, i) { return [lab].concat(o.series.map(function (s) { return fmt(s.values[i], o.format); })); }));
+  }
+
+  /* Flow diagram on a grid. opts: {cols, nodes:[{id,col,row,title,sub?,role?,kind?:'box'|'decision'|'end'|'wait',no?}], edges:[{from,to,label?,back?,wait?}]}
+     kind 'wait' = a dashed box (waiting on something); wait: true = a dashed arrow. The svg keeps its drawn width (the .sp-diagram box scrolls, text never shrinks); labels stay inside the viewBox. */
+  function flow(host, o) {
+    host.replaceChildren(); host.classList.add('sp-diagram');
+    /* boxes size to their longest line, so text never runs out of a box */
+    var probe = el('svg', { width: 0, height: 0, style: 'position:absolute;visibility:hidden' }, host), need = 0;
+    o.nodes.forEach(function (n) { if (n.kind === 'decision') return; [[n.title, 'sp-dg-title'], [n.sub, 'sp-dg-sub']].forEach(function (t) { if (!t[0]) return; var m = txt(probe, 0, 0, t[0], t[1]); need = Math.max(need, m.getComputedTextLength() + (n.no ? 26 : 0)); }); });
+    host.removeChild(probe);
+    var BW = o.boxWidth || Math.max(150, Math.ceil(need) + 30), CW = o.colWidth || BW + 52, RH = o.rowHeight || 112, BH = 62;
+    var cols = Math.max.apply(null, o.nodes.map(function (n) { return n.col; })) + 1, rows = Math.max.apply(null, o.nodes.map(function (n) { return n.row; })) + 1;
+    var W = cols * CW, H = rows * RH;
+    var svg = el('svg', { viewBox: '-20 -10 ' + (W + 40) + ' ' + (H + 10), width: W + 40, role: 'img', 'aria-label': o.label || 'Flow diagram' }, host);
+    var minX = -20, maxX = W + 20;
+    /* a label's rough width (13px text); keeps the viewBox wide enough that nothing is clipped */
+    var reach = function (x, label, anchor) { var w = label.length * 7.5 + 8; if (anchor === 'middle') { minX = Math.min(minX, x - w / 2); maxX = Math.max(maxX, x + w / 2); } else { maxX = Math.max(maxX, x + w); } };
+    var defs = el('defs', {}, svg);
+    [['a', 'var(--line-strong)'], ['b', 'var(--danger-mark)']].forEach(function (d) { var mk = el('marker', { id: 'sp-ar-' + d[0], viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs); el('path', { d: 'M0,0L10,5L0,10z' }, mk).style.fill = d[1]; });
+    var at = {}; o.nodes.forEach(function (n) { at[n.id] = { x: n.col * CW + CW / 2, y: n.row * RH + RH / 2, n: n }; });
+    var ge = el('g', {}, svg), gn = el('g', {}, svg);
+    o.edges.forEach(function (e) {
+      var a = at[e.from], b = at[e.to], hw = function (p) { return p.n.kind === 'decision' ? 46 : BW / 2; }, hh = function (p) { return p.n.kind === 'decision' ? 36 : BH / 2; }, d, lx, ly;
+      if (e.back) { var side = Math.max(a.x, b.x) + Math.max(hw(a), hw(b)) + 34; d = 'M' + (a.x + hw(a)) + ',' + a.y + 'H' + side + 'V' + b.y + 'H' + (b.x + hw(b) + 4); lx = side + 6; ly = (a.y + b.y) / 2; maxX = Math.max(maxX, side + 12); }
+      else if (a.y === b.y) { var dir = b.x > a.x ? 1 : -1; d = 'M' + (a.x + dir * hw(a)) + ',' + a.y + 'H' + (b.x - dir * (hw(b) + 4)); lx = (a.x + b.x) / 2; ly = a.y - 12; }
+      else { var y1 = a.y + hh(a), y2 = b.y - hh(b) - 4, my = (y1 + y2) / 2; d = 'M' + a.x + ',' + y1 + 'V' + my + 'H' + b.x + 'V' + y2; lx = (a.x === b.x ? a.x + 8 : b.x + 8); ly = my + (a.x === b.x ? 0 : 12); }
+      var ecls = e.back ? (e.wait ? 'sp-dg-edge is-back is-wait' : 'sp-dg-edge is-back') : (e.wait ? 'sp-dg-edge is-wait' : 'sp-dg-edge');
+      el('path', { d: d, 'class': ecls, 'marker-end': 'url(#sp-ar-' + (e.back ? 'b' : 'a') + ')' }, ge);
+      if (e.label) { var anc = e.back ? 'start' : (a.y === b.y ? 'middle' : 'start'); txt(ge, lx, ly, e.label, 'sp-dg-elabel' + (e.back ? ' is-back' : ''), anc); reach(lx, e.label, anc); }
+    });
+    o.nodes.forEach(function (n) {
+      var p = at[n.id], role = ROLE[n.role] || 'role-blue', g = el('g', {}, gn);
+      if (n.kind === 'decision') {
+        var dm = el('path', { d: 'M' + p.x + ',' + (p.y - 36) + 'L' + (p.x + 46) + ',' + p.y + 'L' + p.x + ',' + (p.y + 36) + 'L' + (p.x - 46) + ',' + p.y + 'Z', 'class': 'sp-dg-box' }, g);
+        dm.style.fill = 'var(--surface)'; dm.style.stroke = 'var(--ink-muted)'; txt(g, p.x, p.y, n.title, 'sp-dg-title', 'middle'); return;
+      }
+      var r = n.kind === 'end' ? BH / 2 : 10;
+      var bx = el('rect', { x: p.x - BW / 2, y: p.y - BH / 2, width: BW, height: BH, rx: r, 'class': n.kind === 'wait' ? 'sp-dg-box is-wait' : 'sp-dg-box' }, g);
+      bx.style.fill = 'var(--' + role + '-tint)'; bx.style.stroke = 'var(--' + role + ')';
+      var tx = p.x - BW / 2 + 14;
+      if (n.no) { var c = el('circle', { cx: tx + 9, cy: p.y - (n.sub ? 9 : 0), r: 10 }, g); c.style.fill = 'var(--' + role + ')'; txt(g, tx + 9, p.y - (n.sub ? 9 : 0) + 0.5, n.no, 'sp-dg-num', 'middle'); tx += 26; }
+      txt(g, tx, p.y - (n.sub ? 9 : 0), n.title, 'sp-dg-title');
+      if (n.sub) txt(g, tx, p.y + 12, n.sub, 'sp-dg-sub');
+    });
+    /* the drawn size is kept as a px width: the box scrolls instead of the text shrinking */
+    var vw = Math.ceil(maxX - minX + 8);
+    svg.setAttribute('viewBox', (minX - 4) + ' -10 ' + vw + ' ' + (H + 10));
+    svg.setAttribute('width', vw); svg.style.width = vw + 'px'; svg.style.minWidth = vw + 'px'; svg.style.maxWidth = 'none';
+    /* the main column = the column with most numbered boxes (else most boxes): its centre in px from the svg's left edge, for tabs.js to centre on */
+    var cnt = {}; o.nodes.forEach(function (n) { var k = n.no ? 'n' + n.col : 'b' + n.col; cnt[k] = (cnt[k] || 0) + 1; });
+    var best = -1, bestN = 0, pre = Object.keys(cnt).some(function (k) { return k[0] === 'n'; }) ? 'n' : 'b';
+    Object.keys(cnt).forEach(function (k) { var c = +k.slice(1); if (k[0] === pre && (cnt[k] > bestN || (cnt[k] === bestN && c < best))) { best = c; bestN = cnt[k]; } });
+    svg.setAttribute('data-sp-main-x', String(Math.round(best * CW + CW / 2 - (minX - 4))));
+  }
+
+  /* Sequence diagram. opts: {actors:[{id,label,role}], steps:[{from,to,label,reply?,note?}]} */
+  function sequence(host, o) {
+    host.replaceChildren(); host.classList.add('sp-diagram');
+    var GAP = o.gap || 190, TOP = 56, ROW = 48, BW = 140;
+    var W = (o.actors.length - 1) * GAP + BW, H = TOP + o.steps.length * ROW + 40;
+    var svg = el('svg', { viewBox: '-10 0 ' + (W + 20) + ' ' + H, width: W + 20, role: 'img', 'aria-label': o.label || 'Sequence diagram' }, host);
+    var defs = el('defs', {}, svg), mk = el('marker', { id: 'sp-sq-a', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
+    el('path', { d: 'M0,0L10,5L0,10z' }, mk).style.fill = 'var(--ink)';
+    var mk2 = el('marker', { id: 'sp-sq-r', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, defs);
+    el('path', { d: 'M0,0L10,5L0,10z' }, mk2).style.fill = 'var(--ink-muted)';
+    var X = {};
+    o.actors.forEach(function (a, i) {
+      var cx = BW / 2 + i * GAP, role = ROLE[a.role] || 'role-blue'; X[a.id] = cx;
+      el('line', { x1: cx, x2: cx, y1: 40, y2: H - 6, 'class': 'sp-dg-life' }, svg);
+      var b = el('rect', { x: cx - BW / 2, y: 2, width: BW, height: 38, rx: 10, 'class': 'sp-dg-box' }, svg);
+      b.style.fill = 'var(--' + role + '-tint)'; b.style.stroke = 'var(--' + role + ')';
+      txt(svg, cx, 21, a.label, 'sp-dg-title', 'middle');
+    });
+    var no = 0;
+    o.steps.forEach(function (s, i) {
+      var y = TOP + i * ROW + 22;
+      if (!s.note) no++;
+      if (s.note) {
+        var nx = X[s.from], w = Math.max(120, s.note.length * 7 + 20);
+        el('rect', { x: nx + 10, y: y - 14, width: w, height: 28, rx: 6, 'class': 'sp-dg-note' }, svg);
+        txt(svg, nx + 20, y, s.note, 'sp-dg-notetext'); return;
+      }
+      var x1 = X[s.from], x2 = X[s.to], dir = x2 > x1 ? 1 : -1;
+      if (s.from === s.to) { el('path', { d: 'M' + x1 + ',' + (y - 8) + 'h34v16h-30', 'class': 'sp-dg-msg', 'marker-end': 'url(#sp-sq-a)' }, svg); txt(svg, x1 + 42, y, s.label, 'sp-dg-mlabel'); return; }
+      el('line', { x1: x1 + dir * 2, x2: x2 - dir * 4, y1: y, y2: y, 'class': 'sp-dg-msg' + (s.reply ? ' is-reply' : ''), 'marker-end': 'url(#sp-sq-' + (s.reply ? 'r' : 'a') + ')' }, svg);
+      var c = el('circle', { cx: x1 + dir * 14, cy: y - 12, r: 9 }, svg); c.style.fill = s.reply ? 'var(--ink-muted)' : 'var(--ink)';
+      txt(svg, x1 + dir * 14, y - 11.5, String(no), 'sp-dg-num', 'middle');
+      txt(svg, (x1 + x2) / 2 + dir * 10, y - 12, s.label, 'sp-dg-mlabel' + (s.reply ? ' is-reply' : ''), 'middle');
+    });
+  }
+
+  /* Press-to-pick groups (decision choices, test results, view toggles): one pressed at a time, press again to clear. */
+  function pickGroup(root, onPick) {
+    root.querySelectorAll('[aria-pressed]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var was = b.getAttribute('aria-pressed') === 'true';
+        root.querySelectorAll('[aria-pressed]').forEach(function (x) { x.setAttribute('aria-pressed', 'false'); });
+        if (!was) b.setAttribute('aria-pressed', 'true');
+        if (onPick) onPick(was ? '' : (b.dataset.choice || b.textContent));
+      });
+    });
+  }
+
+  window.SpecUI = { barChart: barChart, columnChart: columnChart, lineChart: lineChart, flow: flow, sequence: sequence, pickGroup: pickGroup, tooltip: tooltip };
+})();
+
+</script>
+
+</body>
+</html>
