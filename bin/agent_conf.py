@@ -508,17 +508,18 @@ def upgrade_models(env=None):
             lines.append("SETTINGS: %s %s -> %s (old plugin default, upgraded)" % (key, old, options[key]))
     if not lines:
         return []
-    tmp = "%s.%d.tmp" % (path, os.getpid())
+    target = os.path.realpath(path)   # a symlinked settings.json: the target is rewritten, the link stays
+    tmp = "%s.%d.tmp" % (target, os.getpid())
     try:
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2, ensure_ascii=False)
             fh.write("\n")
         try:
-            shutil.copymode(path, tmp)
+            shutil.copymode(target, tmp)
         except OSError:
             pass
-        os.replace(tmp, path)
-    except OSError as exc:
+        os.replace(tmp, target)
+    except Exception as exc:
         try:
             os.remove(tmp)
         except OSError:
