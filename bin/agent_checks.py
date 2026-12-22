@@ -345,8 +345,29 @@ def _block_action(command, block):
     return None
 
 
-# owner-yes-multiblock: a keep, negation or question word in the item turns the multi-block path off (a second block needs its own yes)
-KEEP_WORDS = re.compile(r"(?<![A-Z0-9'])(KEEP|NOT|DON'T|DO NOT|NO|NEED|WITHOUT|EXCEPT|BUT)(?![A-Z0-9'])|\u4fdd\u7559|\u4e0d\u8981|\u4e0d\u7528|\u9700\u8981|\u522b")
+# owner-yes-multiblock: the multi-block path is an allow list that fails closed. In the question stem (the item before its first
+# option marker "A." / "A)") a removal verb must be followed by ONE list holding this block and every block already removed,
+# joined only by , and & / 和 、 and nothing but an optional "for <task>" and the question mark after it.
+REMOVE_VERBS = r"(?:REMOVE|SKIP|DROP|LEAVE OUT|\u53bb\u6389|\u8df3\u8fc7|\u4e0d\u8dd1)"
+LIST_SEP = r"(?:\s*(?:,|&|/|\u548c|\u3001)\s*|\s+AND\s+)"
+STEM_LEAD = r"\s*(?:\d+[.)]\s*)?(?:(?:PLEASE|SHOULD WE|SHALL WE|CAN WE|WE)\s+)*"
+STEM_TAIL = r"(?:\s+(?:FOR|OF|ON)\s+[\w-]+)?\s*[?\uff1f.\u3002]?\s*"
+OPTION_MARK = re.compile(r"(?<![A-Za-z0-9])[A-D](?:\.|\)|\uff0e)")
+BLOCK_NAMES = tuple(FALLBACK) + ("PR REVIEW", "OWNER SIGN", "SIGN")
+
+
+def _removal_list(question, blocks):
+    """True when the stem of the question is a removal verb and ONE plain list that holds every block of BLOCKS."""
+    q = " ".join((question or "").replace("\u2019", "'").split()).upper()
+    m = OPTION_MARK.search(q)
+    stem = q[:m.start()] if m else q
+    names = sorted(set(BLOCK_NAMES) | set(b.upper() for b in blocks), key=len, reverse=True)
+    one = "(?:%s)" % "|".join(re.escape(n) for n in names)
+    found = re.fullmatch(STEM_LEAD + r"(?<![A-Z])" + REMOVE_VERBS + r"(?![A-Z])\s*(" + one + "(?:" + LIST_SEP + one + ")*)" + STEM_TAIL, stem)
+    if not found:
+        return False
+    listed = set(re.findall(one, found.group(1)))
+    return all(b.upper() in listed for b in blocks)
 
 
 def _names_block(question, block):
@@ -364,9 +385,9 @@ def _block_pair_ok(norm, question, held, value, command):
     def named(w):
         return _names_block(q, w)
     # owner-yes-multiblock: one question naming several blocks: each named block is removed by its own call, same task
-    if command == "todo checks" and value["block"] and named(value["block"]) and not KEEP_WORDS.search(q) and all(
-            c.get("command") == "todo checks" and c.get("block") and named(norm(c["block"]))
-            and norm(c.get("task")) == value["task"] for c in held):
+    if command == "todo checks" and value["block"] and all(
+            c.get("command") == "todo checks" and c.get("block") and norm(c.get("task")) == value["task"] for c in held) \
+            and _removal_list(q, [value["block"]] + [norm(c["block"]) for c in held]):
         return True
     if not all(named(w) for w in ("DATA CHECK", "OWNER SIGN")):
         return False
