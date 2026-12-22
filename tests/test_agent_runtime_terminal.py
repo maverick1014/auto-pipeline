@@ -170,17 +170,20 @@ class TestLaunchReadClose(TerminalCase):
         self.assertNotIn("keystroke", calls[0])
 
     def test_tab_launch_uses_the_new_window_id(self):
-        env = self.stub_osa(["12, 15", "", "12, 15, 21", "ok"])
+        env = self.stub_osa(["12, 15", "", "Terminal", "", "12, 15, 21", "ok"])
         out = self.assertOk(self.runtime("launch", "--tab", "/tmp/wt", "TM alpha", "claude", env=env))
         self.assertEqual(out.strip(), "21")
         calls = self.osa_calls()
         self.assertIn("in tab 1 of window id 21", calls[-1])
-        self.assertIn("keystroke", calls[1])
+        self.assertIn("activate", calls[1])
+        self.assertIn("frontmost", calls[2])
+        self.assertIn("keystroke", calls[3])
 
     def test_error_1002_says_to_grant_accessibility(self):
         env = self.stub_osa(["12"])
         self.repo.stub_tool("osascript", "#!/usr/bin/env bash\n"
                             "case \"$*\" in *keystroke*) echo 'execution error: not allowed (1002)' >&2; exit 1;; "
+                            "*'get name of first application process'*) echo Terminal;; "
                             "*) echo 12;; esac\n")
         r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
         self.assertNotEqual(r.returncode, 0)
@@ -193,9 +196,10 @@ class TestLaunchReadClose(TerminalCase):
         self.assertIn("window id 31", self.osa_calls()[0])
 
     def test_close_closes_that_window(self):
-        env = self.stub_osa([""])
+        env = self.stub_osa(["/dev/ttys001", "", "1"])
+        self.repo.stub_tool("pkill", "#!/usr/bin/env bash\nexit 0\n")
         self.assertOk(self.runtime("close", "31", env=env))
-        self.assertIn("close window id 31", self.osa_calls()[0])
+        self.assertIn("close window id 31", self.osa_calls()[1])
 
     def test_plain_still_cannot_launch(self):
         self.repo.set_conf("runtime", "plain")
@@ -216,10 +220,57 @@ class TestRefusedIds(TerminalCase):
         self.assertEqual(self.osa_calls(), [])
 
     def test_tab_launch_with_a_refused_new_id_fails(self):
-        env = self.stub_osa(["12", "", "12, abc", "ok"])
+        env = self.stub_osa(["12", "", "Terminal", "", "12, abc", "ok"])
         r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
         self.assertNotEqual(r.returncode, 0)
-        self.assertEqual(len(self.osa_calls()), 3)   # ids, cmd-T, ids: never the do script
+        self.assertEqual(len(self.osa_calls()), 5)   # ids, activate, frontmost, cmd-T, ids: never the do script
+
+
+class TestFrontAndClose(TerminalCase):
+    def setUp(self):
+        super(TestFrontAndClose, self).setUp()
+        self.repo.set_conf("runtime", "terminal")
+        self.pkill_log = os.path.join(self.repo.base, "pkill.log")
+        self.repo.stub_tool("pkill", "#!/usr/bin/env bash\necho \"$*\" >> \"$PKILL_LOG\"\n")
+
+    def test_tab_launch_refuses_when_another_app_stays_in_front(self):
+        env = self.stub_osa(["12", ""] + ["Lark"] * 20)
+        env["AGENT_RUNTIME_POLL_S"] = "0"
+        r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("did not come to the front", r.stderr)
+        for c in self.osa_calls():
+            self.assertNotIn("keystroke", c)
+
+    def test_the_front_scripts(self):
+        self.assertIn('tell application "Terminal" to activate', self.osa("activate"))
+        self.assertIn("frontmost", self.osa("frontmost"))
+        self.assertIn("tty of tab 1 of window id 5", self.osa("tty", "5"))
+
+    def test_close_ends_that_tty_then_closes_then_checks(self):
+        env = self.stub_osa(["/dev/ttys012", "", "3, 4"])
+        env["PKILL_LOG"] = self.pkill_log
+        self.assertOk(self.runtime("close", "7", env=env))
+        calls = self.osa_calls()
+        self.assertIn("tty of tab 1 of window id 7", calls[0])
+        self.assertIn("close window id 7", calls[1])
+        self.assertIn("id of every window", calls[2])
+        with open(self.pkill_log) as fh:
+            self.assertEqual(fh.read().strip(), "-t ttys012")
+
+    def test_close_fails_when_the_window_is_still_listed(self):
+        env = self.stub_osa(["/dev/ttys012", "", "3, 7"])
+        env["PKILL_LOG"] = self.pkill_log
+        r = self.runtime("close", "7", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("still open", r.stderr)
+
+    def test_close_with_no_tty_kills_nothing(self):
+        env = self.stub_osa(["missing value"])
+        env["PKILL_LOG"] = self.pkill_log
+        r = self.runtime("close", "7", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(os.path.exists(self.pkill_log))
 
 
 class TestCleanupKind(TerminalCase):

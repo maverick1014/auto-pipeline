@@ -215,10 +215,8 @@ runtime_close() {
   handle=$1
   case "$(runtime_kind)" in
     orca) orca terminal close --terminal "$handle" --json;;
-    terminal)
-      local s
-      s=$(_rt_osa_close "$handle") || return 1
-      _rt_osa_run "$s" >/dev/null;;
+    terminal) _rt_id_ok "$handle" || return 1
+      _rt_terminal_close "$handle";;
     *) return 0;;
   esac
 }
@@ -285,6 +283,19 @@ _rt_osa_read() {
   printf '%s\n' "tell application \"Terminal\" to get contents of tab 1 of window id $1"
 }
 
+_rt_osa_activate() {
+  printf '%s\n' 'tell application "Terminal" to activate'
+}
+
+_rt_osa_frontmost() {
+  printf '%s\n' 'tell application "System Events" to get name of first application process whose frontmost is true'
+}
+
+_rt_osa_tty() {
+  _rt_id_ok "$1" || return 1
+  printf '%s\n' "tell application \"Terminal\" to get tty of tab 1 of window id $1"
+}
+
 _rt_osa_close() {
   _rt_id_ok "$1" || return 1
   printf '%s\n' "tell application \"Terminal\" to close window id $1 saving no"
@@ -318,6 +329,41 @@ _rt_osa_run() {
   printf '%s\n' "$out"
 }
 
+# Terminal to the front, and wait (bounded) until it is: cmd-T goes to the frontmost app, so it is never sent otherwise.
+_rt_front_terminal() {
+  local i=0 front=""
+  _rt_osa_run "$(_rt_osa_activate)" >/dev/null || return 1
+  while [ "$i" -lt 10 ]; do
+    front=$(_rt_osa_run "$(_rt_osa_frontmost)") || return 1
+    [ "$front" = Terminal ] && return 0
+    i=$((i + 1))
+    sleep "${AGENT_RUNTIME_POLL_S:-0.3}"
+  done
+  echo "runtime: Terminal did not come to the front (front app: ${front:-unknown}); no keystroke sent" >&2
+  return 1
+}
+
+# Close a window whose session still runs: end the processes on that window's tty only (Terminal would ask
+# "terminate running processes?" and the dialog is never clicked), close it, then check the id is gone.
+_rt_terminal_close() {
+  local id=$1 s tty ids
+  s=$(_rt_osa_tty "$id") || return 1
+  tty=$(_rt_osa_run "$s") || return 1
+  case "$tty" in
+    /dev/ttys[0-9]*) tty=${tty#/dev/};;
+    *) echo "runtime: no tty for Terminal window $id (got: $tty)" >&2; return 1;;
+  esac
+  case "$tty" in *[!a-z0-9]*) echo "runtime: odd tty name: $tty" >&2; return 1;; esac
+  pkill -t "$tty" >/dev/null 2>&1 || true
+  s=$(_rt_osa_close "$id") || return 1
+  _rt_osa_run "$s" >/dev/null || return 1
+  ids=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
+  case ",$(printf '%s' "$ids" | tr -d ' ')," in
+    *",$id,"*) echo "runtime: Terminal window $id is still open after close (a dialog may be waiting)" >&2; return 1;;
+  esac
+  return 0
+}
+
 _rt_terminal_launch() {
   local tab=$1 path=$2 title=$3 run_cmd=$4 oldIds newIds id s
   command -v osascript >/dev/null 2>&1 || { echo "runtime: osascript not found (terminal needs macOS)" >&2; return 1; }
@@ -326,6 +372,7 @@ _rt_terminal_launch() {
     return $?
   fi
   oldIds=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
+  _rt_front_terminal || return 1
   _rt_osa_run "$(_rt_osa_cmd_t)" >/dev/null || return 1
   newIds=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
   id=$(_rt_new_id "$oldIds" "$newIds") || return 1
@@ -350,6 +397,9 @@ _rt_osa_text() {
     launch-window) [ $# -eq 4 ] && _rt_osa_launch_window "$2" "$3" "$4";;
     launch-in) [ $# -eq 4 ] && _rt_osa_launch_in "$2" "$3" "$4" "/tmp";;
     ids) _rt_osa_ids;;
+    activate) _rt_osa_activate;;
+    frontmost) _rt_osa_frontmost;;
+    tty) [ $# -eq 2 ] && _rt_osa_tty "$2";;
     cmd-t) _rt_osa_cmd_t;;
     read) [ $# -eq 2 ] && _rt_osa_read "$2";;
     close) [ $# -eq 2 ] && _rt_osa_close "$2";;
