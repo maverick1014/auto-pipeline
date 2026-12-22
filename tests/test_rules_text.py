@@ -4480,3 +4480,24 @@ class TestSeatRuleException(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertIn(words, w10)
         self.assertIn("Exception: the main manager of that repo", w10)
+
+
+class ResumeReportBlock(unittest.TestCase):
+    """deputy-second-report: a resumed agent may be unable to hand back a second report, so it also
+    writes `REPORT <task> round <n>:` as a state block; the manager reads it from agent_state.txt."""
+
+    NEEDLE = "REPORT <task> round <n>:"
+
+    def test_agent_definitions_name_the_block(self):
+        for name in ("fast-lane-deputy", "worker", "reviewer"):
+            with self.subTest(agent=name):
+                text = read("agents", name + ".md")
+                self.assertIn(self.NEEDLE, text)
+                self.assertIn("state block", text)
+
+    def test_skills_read_it_from_the_worktree(self):
+        for name in ("merge", "dispatch"):
+            with self.subTest(skill=name):
+                text = read("skills", name, "SKILL.md")
+                self.assertIn(self.NEEDLE, text)
+                self.assertIn("never relies on a second handback", text)
