@@ -438,8 +438,8 @@ def canonical_match(question, before):
     return message_units(before).get(q)
 
 
-LINE_NUMBER = re.compile(r"([0-9]+)[.):、．）：](?![0-9])")
-NODOT_NUMBER = re.compile(r"([0-9]+) (?=[^\s0-9])")     # "2 ok": digits, one space, a non-digit (owner-order-nodot)
+LINE_NUMBER = re.compile(r"([0-9０-９]+)[.):、．）：](?![0-9０-９])")
+NODOT_NUMBER = re.compile(r"([0-9０-９]+) (?=[^\s0-9０-９])")     # "2 ok": digits, one space, a non-digit (owner-order-nodot)
 
 
 LETTER_NUMBER = re.compile(r"([0-9]+)\s?[A-Za-z](?![0-9A-Za-z])")     # "1A", "1 A", fullwidth "\uff11\uff21" (after NFKC)
@@ -675,14 +675,16 @@ STRAY_LETTER = re.compile(r"(?<![0-9A-Za-z])([B-Hb-h])(?![0-9A-Za-z])")
 NOT_YES_WHY = "the answer is not a plain ok or the letter A for item "
 
 
-LONG_YES_HEAD = re.compile(r"\s*[0-9]+\s*[.):\u3001\uff0e\uff09\uff1a]?\s*(?:(?:a|ok|okay|yes|y|go|proceed|publish|approve|sure)(?![A-Za-z0-9])"
+LONG_YES_HEAD = re.compile(r"\s*[0-9]+\s*[.):\u3001\uff0e\uff09\uff1a]?\s*(?:(?:(?-i:A)|ok|okay|yes|y|proceed|publish|approve|sure)(?![A-Za-z0-9])"
+                           r"|go(?=\s+ahead(?![A-Za-z]))|a(?=[.,;:!\u3001\uff0c\uff1b\u3002\uff01)-]|\s*$)"
                            r"|\u597d|\u53ef\u4ee5|\u540c\u610f|\u884c|\u53d1\u5e03)", re.I)
-LONG_NEG = re.compile(r"(?<![A-Za-z])(?:no|not|don'?t|do\s+not|never\s+mind|never|nope|nah|cancel|rather|stop)(?![A-Za-z])"
-                      r"|\u4e0d\u8981|\u4e0d\u7528|\u522b|\u7b97\u4e86|\u5148\u4e0d|\u6682\u65f6\u4e0d", re.I)
+LONG_NEG = re.compile(r"(?<![A-Za-z])(?:no|not|[A-Za-z]+n't|dont|do\s+not|never\s+mind|never|nope|nah|cancel|rather|stop"
+                      r"|wait\s+until|hold\s+off|postpone|after\s+(?:my\s+review|i\s+review))(?![A-Za-z])"
+                      r"|\u4e0d\u8981|\u4e0d\u7528|\u522b|\u7b97\u4e86|\u5148\u4e0d|\u6682\u65f6\u4e0d|\u7b49\u6211|\u5148\u7b49|\u665a\u70b9", re.I)
 LONG_FIRST = re.compile(r"\s*[0-9]+\s*[.):\u3001\uff0e\uff09\uff1a]?\s*([A-Za-z']+|\S)")
 LONG_BUT = re.compile(r"(?<![A-Za-z])(but|however)(?![A-Za-z])|\u4f46\u662f|\u4f46|\u4e0d\u8fc7", re.I)
 LONG_CHOICE = re.compile(r"(?i:(?<![A-Za-z])(?:option|choose|chose|choice|pick|go\s+with|take)|\u9009\u62e9|\u9009)\s*([B-Ha-h])(?![0-9A-Za-z])"
-                         r"|(?<![0-9A-Za-z])([B-H])(?![0-9A-Za-z])")
+                         r"|(?<![0-9A-Za-z])([B-Hb-h])(?![0-9A-Za-z])")
 
 
 def long_blocker(quote, n, strict=True):
@@ -738,7 +740,7 @@ def short_yes(quote, n):
         note = not rest or rest[0] in "-\u2014\u2013:\uff1a"
         if len(mine) == 1 and mine[0] == "A" and note:
             return True, None
-        wrong = [l for l in mine if l != "A"]
+        wrong = [l for l in mine if l not in ("A", "I")]     # "1 I agree": the word I is no option letter
         return False, (wrong[0] if wrong else None)
     stray = STRAY_LETTER.search(text)
     return False, stray.group(1).upper() if stray else None
@@ -946,6 +948,26 @@ def written_before(records, stamps, epoch, before):
     return records, stamps, "\n".join(records)
 
 
+def long_fallthrough(quote, question):
+    """owner-answer-letter, fail closed: a long quote that starts "N word" or "N." but was not read as a numbered answer of an
+    asked item (no item N, or the no-dot form) is no yes when long_blocker names a word. The first-word check applies when
+    the question carries its own number ("2 more days is fine, publish" under an unnumbered question stays plain).
+    -> (n, reason) or None."""
+    text = unicodedata.normalize("NFKC", quote)
+    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
+        return None
+    m = LINE_NUMBER.match(text) or NODOT_NUMBER.match(text)
+    if not m:
+        return None
+    n = int(m.group(1))
+    numbered_q = bool(question) and bool(re.match(r"\W*[0-9]+\s*[.):\u3001\uff0e\uff09\uff1a]", unicodedata.normalize("NFKC", question)))
+    found = long_blocker(text, n, numbered_q)
+    if not found:
+        return None
+    why = found[2] if len(found) > 2 else ("the answer chooses option %s" % found[0] if found[1] else "it says \"%s\"" % found[0])
+    return n, "%s%d: %s; only A or a plain ok approves it (nothing else counts as a yes)" % (NOT_YES_WHY, n, why)
+
+
 def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=None):
     """-> (kind, cause or None, claim) for an owner hit on the numbered path; claim = (canonical text, item id) or None."""
     got = numbered_verdict(prompt, snip, quote, question, before, records, stamps)
@@ -1119,6 +1141,10 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                         kind = "longer"
                 elif kind == "owner" and question is not None and snip_text == quote and long_numbered(quote):
                     kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)   # a long numbered answer too
+                if kind == "owner" and question is not None and not isinstance(claim, tuple) and claim != "unasked":
+                    cause = long_fallthrough(quote, question)
+                    if cause:
+                        kind = "longer"
                 if kind == "longer" and cause:
                     hit = hit[:5] + (cause, quote)
                 if kind == "owner" and question is not None:
@@ -1449,6 +1475,10 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
                 kind = "longer"
         elif kind == "owner" and question is not None and cut_norm == quote and long_numbered(quote):
             kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)   # a long numbered answer too
+        if kind == "owner" and question is not None and not isinstance(claim, tuple) and claim != "unasked":
+            cause = long_fallthrough(quote, question)
+            if cause:
+                kind = "longer"
         if kind == "longer" and cause:
             hit = hit[:5] + (cause, quote)
         if kind == "owner" and question is not None:
