@@ -402,6 +402,15 @@ class TestPrinciplesW15Report(unittest.TestCase):
         self.assertLess(len(hits[0]), 200)
 
 
+class TestWatchNeverWithAmpersand(unittest.TestCase):
+    def test_w15_says_never_start_the_watch_with_an_ampersand_and_restart_after_compact_or_clear(self):
+        w15 = part(read("rules", "watch.md"), "W15. Watch").splitlines()
+        hits = [l for l in w15 if "never start the watch with `&`" in l and "compact or clear" in l
+                and "run_in_background" in l]
+        self.assertEqual(len(hits), 1, w15)
+        self.assertLess(len(hits[0]), 200)
+
+
 class TestPrinciplesW15Watch(unittest.TestCase):
     def test_principles_watch_rule_names_the_script_and_the_report_block(self):
         w15 = part(read("rules", "watch.md"), "W15. Watch")
