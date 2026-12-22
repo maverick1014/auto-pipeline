@@ -2524,7 +2524,7 @@ def do_run(cwd, rerun=False):
     need = weight[1] if weight else 0
     code, output = 0, ""
     try:
-        wait_idle(me)                   # pc2-load-plan: start only when no other test run is live on this machine
+        wait_idle(me)                   # start only when no other test run is live on this machine
         while True:
             ok, why = wait_room(need, entry(me, need, "the nightly re-run" if rerun else "the nightly", "test", measured),
                                 strict=True)

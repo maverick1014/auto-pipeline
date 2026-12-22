@@ -1,4 +1,4 @@
-"""pc2-load-plan: the full run starts only when no other test run is live on the machine it will use."""
+"""The full run starts only when no other test run is live on the machine it will use."""
 
 import json
 import os
