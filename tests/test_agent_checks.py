@@ -344,6 +344,7 @@ REAL_SHELL = {
     "TestBounceKeptCopy.test_a_hand_edit_still_warns_once",
     "TestBounceKeptCopy.test_a_hand_edit_then_a_refused_gate_keeps_the_old_kept_copy",
     "TestBounceKeptCopy.test_a_hand_edit_then_a_read_only_command_only_warns",
+    "TestBounceKeptCopy.test_a_run_that_finds_the_kept_copy_moved_saves_nothing",
 }
 
 
@@ -1056,6 +1057,27 @@ class TestBounceKeptCopy(GateBase):
         self.assertIn("agent-file.sh files restore agent_todo.txt", r.stdout + r.stderr)
         self.af("files", "restore", "agent_todo.txt")
         self.assertEqual(self.todo(), pre)
+
+    def test_a_run_that_finds_the_kept_copy_moved_saves_nothing(self):
+        """kept-readonly-writes round 2: a parallel run saved the pre-edit copy and refreshed the kept copy between
+        this run's start and end; this run must not save that refreshed copy as a newer .before-."""
+        self.refused_gate()
+        with open(self.kept()) as fh:
+            pre = fh.read()
+        self.hand_edit()
+        shim = os.path.join(self.repo.base, "shim")
+        os.makedirs(shim, exist_ok=True)
+        real = shutil.which("python3")
+        with open(os.path.join(shim, "python3"), "w") as fh:     # the other run, once, before this run's python starts
+            fh.write('#!/bin/bash\nk="%s"\nif [ ! -e "$k.moved" ]; then touch "$k.moved"; cp "$k" "$k.before-20260101-000000"; '
+                     'cp "%s/agent_todo.txt" "$k"; fi\nexec "%s" "$@"\n' % (self.kept(), self.repo.dir, real))
+        os.chmod(os.path.join(shim, "python3"), 0o755)
+        env = {"PATH": shim + os.pathsep + os.environ["PATH"]}
+        self.ok("check", "t", "CORE REVIEW", "fail", "--by", "PR reviewer", "--evidence", "red", env=env)
+        saved = self.saved()
+        self.assertEqual(len(saved), 1, saved)
+        with open(saved[0]) as fh:
+            self.assertEqual(fh.read(), pre)
 
     def test_a_hand_edit_then_a_read_only_command_only_warns(self):
         """kept-readonly-writes: a command that writes nothing saves no .before- copy and leaves the file alone."""
