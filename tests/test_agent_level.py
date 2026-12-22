@@ -4074,7 +4074,10 @@ class TestRelatedClasses(unittest.TestCase):
     CONF = ("related_cmd=python3 run {tests}\nguard_tests=tests/test_rules_text.py,tests/test_rules_structure.py\n"
             "rule_docs=PRINCIPLES.md,GLOSSARY.md,rules/*.md,agents/*.md,skills/*/SKILL.md\n")
     BASE = {
-        "bin/agent_y.py": "def compute():\n    return 1\n\n\ndef other():\n    return 1\n",
+        "bin/agent_y.py": "def compute():\n    return 1\n\n\ndef other():\n    return 1\n\n\nTEST_NAME = 1\n",
+        "bin/agent_lvl.py": "def run():\n    return 1\n",
+        "tests/test_agent_lvl.py": "import agent_lvl\n\n\nclass TestLvl(object):\n    def test_a(self):\n        pass\n",
+        "tests/test_agent_caller.py": "import agent_y\n\n\nclass TestCaller(object):\n    def test_a(self):\n        agent_y.other()\n",
         "bin/agent_blocks.py": "BLOCKS = 1\n",
         "bin/agent-file.sh": "#!/bin/sh\ncase \"$1\" in\n    check)\n        echo one;;\n    todo)\n        echo two;;\nesac\n",
         "tests/test_agent_y.py": ("import agent_y\n\n\nclass TestCompute(object):\n    def test_a(self):\n        agent_y.compute()\n\n\n"
@@ -4156,6 +4159,22 @@ class TestRelatedClasses(unittest.TestCase):
     def test_a_code_file_with_no_class_hit_runs_its_own_test_file(self):
         out = self.run_change({"bin/agent_lonely.py": "X = 2\n"})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_lonely.py"], out)
+
+    def test_a_touched_test_of_another_file_does_not_hide_the_own_test_of_a_code_file(self):
+        body = self.BASE["tests/test_agent_y.py"].replace("def test_b(self):\n        pass", "def test_b(self):\n        assert 1")
+        out = self.run_change({"bin/agent_lonely.py": "X = 2\n", "tests/test_agent_y.py": body})
+        self.assertIn("tests/test_agent_lonely.py", out.get("RELATED TESTS", []), out)
+        self.assertIn("tests/test_agent_y.py::TestOther", out.get("RELATED TESTS", []), out)
+
+    def test_a_function_without_a_caller_runs_its_own_test_file_beside_an_unrelated_new_class(self):
+        # the reviewer's probe F: run() in agent_lvl.py (a skipped name) and a new class in another test file
+        out = self.run_change({"bin/agent_lvl.py": "def run():\n    return 2\n",
+                               "tests/test_agent_namer.py": self.BASE["tests/test_agent_namer.py"] + "\n\nclass TestNew(object):\n    def test_n(self):\n        pass\n"})
+        self.assertIn("tests/test_agent_lvl.py", out.get("RELATED TESTS", []), out)
+
+    def test_a_module_level_line_after_a_function_is_not_that_functions_change(self):
+        out = self.run_change({"bin/agent_y.py": self.BASE["bin/agent_y.py"].replace("TEST_NAME = 1", "TEST_NAME = 2")})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py"], out)
 
     def test_no_wildcard_in_the_selection(self):
         out = self.run_change({"bin/agent_y.py": self.BASE["bin/agent_y.py"].replace("other():\n    return 1", "other():\n    return 3")})
