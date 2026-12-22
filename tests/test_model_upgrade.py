@@ -75,8 +75,8 @@ class TestModelUpgrade(unittest.TestCase):
 
     def test_nothing_stored_gives_the_new_default(self):
         r = self.p.cli("get", "main_manager")
-        self.assertEqual(r.stdout, "opus-5.6:high (from default)\n")
-        self.assertEqual(self.p.cli("get", "worker").stdout, "sonnet-5.6:medium (from default)\n")
+        self.assertEqual(r.stdout, "opus-5.6:high\n")
+        self.assertEqual(self.p.cli("get", "worker").stdout, "sonnet-5.6:medium\n")
 
     def test_old_pick_is_upgraded_with_one_line(self):
         self.p.store({"main_manager": "opus-5.5:xhigh", "language": "zh"})
@@ -141,7 +141,7 @@ class TestModelUpgrade(unittest.TestCase):
 
     def test_env_old_value_reads_as_new(self):
         r = self.p.cli("get", "task_manager", CLAUDE_PLUGIN_OPTION_TASK_MANAGER="opus-5.5:high")
-        self.assertEqual(r.stdout, "opus-5.6:high (from env)\n")
+        self.assertEqual(r.stdout, "opus-5.6:high\n")
 
     def test_stored_old_value_reads_as_new_before_the_upgrade_runs(self):
         self.p.store({"helper_model": "sonnet-5:high"})

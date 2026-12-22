@@ -2870,7 +2870,7 @@ class TestUserConfig(unittest.TestCase):
             "ceo_watch_min": "number", "leader_transcript_folder": "string",   # leader-relay 2026-11-26 (TELL 2d1f9c06)
             "private_names": "string"}   # fullrun-fix-1217c: was the retired agent.conf fact
     DEFAULTS = {"runtime": "auto", "language": "en",
-                "main_manager": "opus-5.5:high", "max_usage_percent": 80}
+                "main_manager": "opus-5.6:high", "max_usage_percent": 80}
 
     def config(self):
         return load_json(".claude-plugin", "plugin.json")["userConfig"]
