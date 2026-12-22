@@ -3577,7 +3577,7 @@ class TestConfigureRefuse(ScriptCase):
     def test_below_the_floor_falls_back_and_is_said(self):
         self.repo.set_conf("task_manager", "sonnet-5:high")
         env = {"CLAUDE_CONFIG_DIR": self.repo.claude_dir()}
-        self.assertEqual(agent_conf.get("task_manager", env), "opus-5.5:high")
+        self.assertEqual(agent_conf.get("task_manager", env), "opus-5.6:high")
         out = self.assertOk(self.repo.run("agent-start.sh", env={"AGENT_ROLE": "task-manager"}))
         lines = [l for l in out.splitlines() if l.startswith("SETTINGS:") and "task_manager" in l]
         self.assertEqual(len(lines), 1, out)
@@ -3587,7 +3587,7 @@ class TestConfigureRefuse(ScriptCase):
         self.repo.set_conf("worker", "sonnet-5:low")
         env = {"CLAUDE_CONFIG_DIR": self.repo.claude_dir()}
         self.assertEqual(agent_conf.get("task_manager", env), "fable-5.1:medium")
-        self.assertEqual(agent_conf.get("worker", env), "sonnet-5:low")
+        self.assertEqual(agent_conf.get("worker", env), "sonnet-5.6:low")
 
 
 class TestYouLine(unittest.TestCase):
@@ -3639,20 +3639,20 @@ class TestYouLine(unittest.TestCase):
         self.assertEqual(you(["claude", "--dangerously-skip-permissions"], {}, {}, conf, "main_manager"),
                          "YOU: fable-5.1 high (model: Configure main_manager, effort: Configure main_manager)")
         self.assertEqual(you(["claude", "--effort", "max"], {}, None, conf, "task_manager"),
-                         "YOU: opus-5.5 max (model: Configure task_manager, effort: flag)")
+                         "YOU: opus-5.6 max (model: Configure task_manager, effort: flag)")
 
     def test_nothing_set_is_the_default_and_marked(self):
         self.assertEqual(you(["claude"]),
-                         "YOU: opus-5.5 high (model: default task_manager, effort: default task_manager)")
+                         "YOU: opus-5.6 high (model: default task_manager, effort: default task_manager)")
         self.assertEqual(you(["claude"], {}, None, {"task_manager": "opus"}),
-                         "YOU: opus-5.5 high (model: default task_manager, effort: default task_manager)")
+                         "YOU: opus-5.6 high (model: default task_manager, effort: default task_manager)")
 
     def test_empty_and_junk_count_as_not_set(self):
         self.assertEqual(you(["claude"], {"ANTHROPIC_MODEL": "", "CLAUDE_CODE_EFFORT_LEVEL": ""},
                              ["not", "a", "dict"], {"task_manager": "opus-5.5:xhigh"}),
-                         "YOU: opus-5.5 xhigh (model: Configure task_manager, effort: Configure task_manager)")
+                         "YOU: opus-5.6 xhigh (model: Configure task_manager, effort: Configure task_manager)")
         self.assertEqual(you(["claude"], {}, {"model": "", "effortLevel": "", "modelSettings": {"x": 1}}),
-                         "YOU: opus-5.5 high (model: default task_manager, effort: default task_manager)")
+                         "YOU: opus-5.6 high (model: default task_manager, effort: default task_manager)")
         self.assertEqual(you(["claude"], {}, {"model": "opus", "modelSettings": {"claude-opus-5-5": "xhigh"}}),
                          "YOU: opus high (model: settings.json, effort: default task_manager)")
 
@@ -3699,7 +3699,7 @@ class TestYouCli(ScriptCase):
         r = self.cli(self.fake(), role="main_manager")
         self.assertEqual(r.returncode, 0)
         self.assertNotIn("Traceback", r.stderr)
-        self.assertEqual(r.stdout, "YOU: opus-5.5 high (model: default main_manager, "
+        self.assertEqual(r.stdout, "YOU: opus-5.6 high (model: default main_manager, "
                                    "effort: default main_manager)\n")
 
     def test_a_dead_pid(self):
@@ -3710,7 +3710,7 @@ class TestYouCli(ScriptCase):
         self.repo.set_conf("task_manager", "opus-5.5:high")
         r = self.cli(pid)
         self.assertEqual(r.returncode, 0)
-        self.assertEqual(r.stdout, "YOU: opus-5.5 high (model: Configure task_manager, "
+        self.assertEqual(r.stdout, "YOU: opus-5.6 high (model: Configure task_manager, "
                                    "effort: Configure task_manager)\n")
 
 
@@ -3736,7 +3736,7 @@ class TestStartYou(ScriptCase):
         self.repo.fake_home()
         self.repo.set_conf("task_manager", "opus-5.5:xhigh")
         lines = self.you_lines({"AGENT_ROLE": "task-manager", "CLAUDE_PID": self.fake()})
-        self.assertEqual(lines, ["YOU: opus-5.5 xhigh (model: Configure task_manager, "
+        self.assertEqual(lines, ["YOU: opus-5.6 xhigh (model: Configure task_manager, "
                                  "effort: Configure task_manager)"])
 
     def test_main_manager_falls_back_to_main_manager(self):

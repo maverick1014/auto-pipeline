@@ -11,7 +11,7 @@ A profile switch (Orca) leaves Configure empty: when this profile holds no setti
 ones. Order then: Configure, env (a declared default in the env never beats a donor value), donor, default.
 The source reads "profile <id8>"; warnings() names what was carried, not carried or dropped.
 
-CLI: agent_conf.py get <key> [<key> ...] | show | migrate <project root> | cli-model <spec>
+CLI: agent_conf.py get <key> [<key> ...] | show | upgrade-models | migrate <project root> | cli-model <spec>
      | you <role_key> <pid>
 
 get <key> prints the value alone (status 2 and "unknown setting: <key>" on stderr for an
@@ -42,8 +42,15 @@ PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontA
 WORKING_BRANCH_DEFAULT = "ap-main-<name>"
 RUNTIME_VALUES = ["auto", "orca", "plain", "cloud"]
 EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"]
-MANAGER_PICKS = ["opus-5.5:high", "opus-5.5:xhigh"]
-HELPER_PICKS = ["sonnet-5:medium", "sonnet-5:low", "sonnet-5:high", "opus-5.5:medium"]
+MANAGER_PICKS = ["opus-5.6:high", "opus-5.6:xhigh"]
+HELPER_PICKS = ["sonnet-5.6:medium", "sonnet-5.6:low", "sonnet-5.6:high", "opus-5.6:medium"]
+# Old plugin-shipped model values (every old pick and old default) -> the same effort on the 5.6 model. Only these
+# exact strings are ever rewritten (upgrade_models, and in memory on every read); a custom value is never touched.
+MODEL_UPGRADES = {
+    "opus-5.5:high": "opus-5.6:high", "opus-5.5:xhigh": "opus-5.6:xhigh", "opus-5.5:medium": "opus-5.6:medium",
+    "sonnet-5:low": "sonnet-5.6:low", "sonnet-5:medium": "sonnet-5.6:medium", "sonnet-5:high": "sonnet-5.6:high",
+}
+UPGRADE_KEYS = ("main_manager", "task_manager", "reviewer_model", "helper_model")
 
 
 def _s(key, title, kind, default, description, **extra):
@@ -61,16 +68,16 @@ SETTINGS = [
        options=RUNTIME_VALUES),
     _s("auto_update", "Basic: Auto update", "boolean", True,
        "Install a newer auto-pipeline by itself at the next start. Off: you run claude plugin update yourself."),
-    _s("main_manager", "Models: Main manager model", "string", "opus-5.5:high",
+    _s("main_manager", "Models: Main manager model", "string", "opus-5.6:high",
        "Model and effort of the main manager. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
        options=MANAGER_PICKS),
-    _s("task_manager", "Models: Task manager model", "string", "opus-5.5:high",
+    _s("task_manager", "Models: Task manager model", "string", "opus-5.6:high",
        "Model and effort of a task manager. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
        options=MANAGER_PICKS),
-    _s("reviewer_model", "Models: Reviewer model", "string", "opus-5.5:high",
+    _s("reviewer_model", "Models: Reviewer model", "string", "opus-5.6:high",
        "Model and effort of the reviewer of every diff. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
        options=MANAGER_PICKS),
-    _s("helper_model", "Models: Helper model", "string", "sonnet-5:medium",
+    _s("helper_model", "Models: Helper model", "string", "sonnet-5.6:medium",
        "Model and effort of the fast-lane deputy, the merge deputy, the check deputy and every worker. Form: model-name:effort.",
        options=HELPER_PICKS),
     _s("max_usage_percent", "Load: Max memory %", "number", 80,
@@ -465,6 +472,62 @@ def _newest_other(env):
     return best[0], best[1]
 
 
+def _upgraded(key, raw):
+    """RAW as the 5.6 value when it is exactly an old plugin-shipped model value of a model key, else RAW."""
+    if key in UPGRADE_KEYS and isinstance(raw, str) and raw in MODEL_UPGRADES:
+        if raw.startswith("sonnet-") and key != "helper_model":
+            return raw   # Sonnet was never a pick of a deciding role: that value is custom, and stays refused
+        return MODEL_UPGRADES[raw]
+    return raw
+
+
+def upgrade_models(env=None):
+    """Rewrite the old plugin-shipped model values in this profile's settings.json to the 5.6 ones. Only a model key
+    whose stored value is exactly an old pick or old default; every other key and value stays. Atomic write.
+    Returns the lines to print: one per change, or the problem line when the JSON cannot be read. Never raises."""
+    env = dict(os.environ if env is None else env)
+    path = os.path.join(config_dir(env), "settings.json")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except FileNotFoundError:
+        return []
+    except Exception:
+        return ["SETTINGS: %s cannot be read as JSON, defaults used" % display_path(path)]
+    try:
+        options = data["pluginConfigs"][PLUGIN_ID]["options"]
+    except Exception:
+        return []
+    if not isinstance(options, dict):
+        return []
+    lines = []
+    for key in UPGRADE_KEYS:
+        old = options.get(key)
+        if isinstance(old, str) and _upgraded(key, old) != old:
+            options[key] = _upgraded(key, old)
+            lines.append("SETTINGS: %s %s -> %s (old plugin default, upgraded)" % (key, old, options[key]))
+    if not lines:
+        return []
+    target = os.path.realpath(path)   # a symlinked settings.json: the target is rewritten, the link stays
+    tmp = "%s.%d.tmp" % (target, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+        try:
+            shutil.copymode(target, tmp)
+        except OSError:
+            pass
+        os.replace(tmp, target)
+    except Exception as exc:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return ["SETTINGS: %s cannot be written (%s), old model values kept" % (display_path(path), exc.__class__.__name__)]
+    return lines
+
+
 def _resolve(key, env):
     """(value, source) for KEY. KeyError for an unknown key."""
     env = os.environ if env is None else env
@@ -475,19 +538,19 @@ def _resolve(key, env):
     setting = BY_KEY[key]
     options, _ = _read_options(env)
     if key in options:
-        value, why = _check(setting, options[key])
+        value, why = _check(setting, _upgraded(key, options[key]))
         if why is None:
             return value, "Configure"
     label, donor = _donor(env)
     from_donor = None
     if key in _carry_keys(donor):
-        value, why = _check(setting, donor[key])
+        value, why = _check(setting, _upgraded(key, donor[key]))
         if why is None:
             from_donor = (value, "profile " + label)
     # The hook env may export a declared default for a key never set here; that must not beat a real donor value.
     raw = env.get("CLAUDE_PLUGIN_OPTION_" + key.upper())
     if raw:
-        value, why = _check(setting, raw)
+        value, why = _check(setting, _upgraded(key, raw))
         if why is None and not (from_donor and value == setting["default"]):
             return value, "env"
     if from_donor:
@@ -1301,7 +1364,7 @@ def shared_lines(project_root, env=None):
 
 # ------------------------------------------------------------------ CLI
 
-USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | migrate <project root> "
+USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | upgrade-models | migrate <project root> "
          "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | branches <repo> | stored-working-branch <repo> | design-keys <project root>\n")
 
 
@@ -1378,6 +1441,8 @@ def main(argv):
         return _cmd_lines(show_lines)
     if len(argv) == 2 and argv[0] == "branches":
         return _cmd_lines(lambda: branches_lines(argv[1]))
+    if argv == ["upgrade-models"]:
+        return _cmd_lines(upgrade_models)
     if len(argv) == 2 and argv[0] == "migrate":
         return _cmd_lines(lambda: migrate(argv[1]))
     if len(argv) in (3, 4) and argv[0] == "you":
