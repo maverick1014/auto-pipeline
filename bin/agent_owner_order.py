@@ -588,8 +588,8 @@ def lone_item(texts, decide, n, prompt, snip, quote):
     if snip != quote:
         own = items[k][0]
         for line in prompt.splitlines():
-            m = LEADING_NUMBER.match(normalise(line))
-            if m and int(m.group(1)) == own:
+            m = item_lead(clean_text(normalise(line)))
+            if m and m[0] == own:
                 return None
     return k
 
@@ -775,8 +775,8 @@ def numbered_verdict_n_core(prompt, snip, quote, question, before, records=None,
         lines = [normalise(l) for l in prompt.splitlines()]
         if quote not in lines:
             return "notline", n, None, None
-        starts = [LEADING_NUMBER.match(l) for l in lines]
-        if sum(1 for x in starts if x and int(x.group(1)) == n) != 1:
+        starts = [item_lead(clean_text(l)) for l in lines]
+        if sum(1 for x in starts if x and x[0] == n) != 1:
             return "fail", n, "another line of the prompt also starts with %d" % n, None
     if question is AUTO:     # owner-order-multi: exactly one asked item N since the owner's last prompt, in the decide message
         items = message_layout(texts[decide])[1]
@@ -896,8 +896,8 @@ def written_before(records, stamps, epoch, before):
 
 ZERO_WIDTH = re.compile("[\u200b-\u200d\ufeff\u2060\ufe0f\u20e3]")
 CJK_ORDINAL = "\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341"
-ITEM_LEAD = re.compile(r"[\s(\uff08\[\u3010#*_`+>-]*(?:(?:q|item|no\.?)\s*)?(?:([0-9]+)(?![0-9A-Za-z])|([" + CJK_ORDINAL + r"])(?=[\u3001.]))"
-                       r"[*_`)\]\uff09\u3011]*(?:[.):\u3001\uff0e\uff1a:,;/\uff0c\uff1b-](?![0-9])|\s+(?=\S)|\s*$)", re.I)
+ITEM_LEAD = re.compile(r"[\s(\uff08\[\u3010#*_`+>-]*(?:(?:q|item|no\.?)\s*)?(?:([0-9]+)(?![0-9])|([" + CJK_ORDINAL + r"])(?=[\u3001.]))"
+                       r"[*_`)\]\uff09\u3011]*(?:[.):\u3001\uff0e\uff1a:,;/\uff0c\uff1b-](?![0-9])|\s+(?=\S)|\s*$|(?=[A-Za-z](?![A-Za-z0-9])))", re.I)
 
 
 def clean_text(text):
@@ -906,13 +906,27 @@ def clean_text(text):
 
 
 def item_lead(text):
-    """-> (n, the answer words after the item number) when TEXT starts with an item number in any common form ("(1)", "#1",
-    "**1.**", "Q1.", "item 1:", "1-", "1,", "1/", one-two-three in CJK), else None."""
+    """THE number reader. -> (n, the words after the item number, the option letter B-H right after it or None) when TEXT starts
+    with an item number in any common form ("(1)", "#1", "**1.**", "Q1.", "item 1:", "1-", "1,", "1/", "3A", "1B", "(1) B",
+    one-two-three in CJK), else None. Callers pass clean_text(line)."""
     m = ITEM_LEAD.match(text)
     if not m:
         return None
     n = int(m.group(1)) if m.group(1) else CJK_ORDINAL.index(m.group(2)) + 1
-    return n, text[m.end():].lstrip("*_` ").strip()
+    rest = text[m.end():].lstrip("*_` ").strip()
+    lm = re.match(r"([A-Za-z])(?![A-Za-z0-9])", rest)
+    letter = lm.group(1).upper() if lm and "B" <= lm.group(1).upper() <= "H" else None
+    return n, rest, letter
+
+
+def other_line_starts(prompt, n, skip=None):
+    """True when a line of PROMPT other than SKIP starts with item number N, in any form (item_lead)."""
+    for line in (prompt or "").splitlines():
+        text = normalise(clean_text(line))
+        lead = item_lead(text)
+        if lead and lead[0] == n and text != skip:
+            return True
+    return False
 
 
 def quote_lines(prompt, quote):
@@ -935,9 +949,13 @@ def long_fallthrough(quote, question, prompt=None):
     asked = item_lead(clean_text(question or "").lstrip())
     if asked and asked[0] != lead[0]:     # the question is numbered and the answer is for another number: nothing is asked
         return lead[0], "%d: this question asks item %d, not item %d" % (lead[0], asked[0], lead[0])
+    if lead[2]:
+        return lead[0], "%d: the answer chooses option %s; only A or a plain ok approves it (a different letter is a choice, not a yes)" % (lead[0], lead[2])
     for line in quote_lines(prompt, quote):
         if line != quote:
             return lead[0], "%d: the quote is only part of his line; it must be his whole numbered line" % lead[0]
+    if prompt and other_line_starts(prompt, lead[0], skip=quote):
+        return lead[0], "%d: another line of his prompt also starts with %d" % (lead[0], lead[0])
     return None
 
 
