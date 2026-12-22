@@ -1131,5 +1131,26 @@ class TestFullEnvAndErrorLines(unittest.TestCase):
         self.assertNotIn("without a test result", out.stdout)
 
 
+class TestRunsOnlyTheNamedClasses(TestSplitKeepsInheritedClasses):
+    """fix-round-tests: tests/test_x.py::Class runs that class only (the form agent-level prints)."""
+    test_all_tests_of_a_split_file_run = None
+    test_the_loader_lists_the_inherited_class = None
+
+    def test_a_named_class_runs_alone(self):
+        out = self.run_runner("tests/test_big.py::TestOwnA")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("1 tests", out.stdout)
+
+    def test_a_file_and_a_class_run_together(self):
+        out = self.run_runner("test_small", "tests/test_big.py::TestOwnB")
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        total = sum(int(line.split(", ")[1].split()[0]) for line in out.stdout.splitlines() if line.startswith("process "))
+        self.assertEqual(total, 2, out.stdout)
+
+    def test_a_missing_class_is_red(self):
+        out = self.run_runner("tests/test_big.py::TestNope")
+        self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

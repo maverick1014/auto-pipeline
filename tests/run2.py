@@ -566,7 +566,14 @@ def main():
         args.j = default_jobs()
     tests_dir = os.path.join(os.path.abspath(args.root), "tests") if args.root else HERE
     root = os.path.dirname(tests_dir)
-    names = test_files(tests_dir, args.files)
+    plain = [a for a in args.files if "::" not in a]
+    class_mods = []   # fix-round-tests: "tests/test_x.py::Class" runs that class only (the file::Class form of agent-level)
+    for a in args.files:
+        if "::" in a:
+            f, _, c = a.partition("::")
+            class_mods.append("%s.%s" % (test_files(tests_dir, [f])[0], c))
+    names = test_files(tests_dir, plain) if plain or not class_mods else []
+    args.class_mods = class_mods
     old = {}
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         old[sig] = signal.signal(sig, on_signal)
@@ -627,9 +634,11 @@ def run_all(args, tests_dir, root, names, logs):
 
     ok_files = all_skip_ok(root)
     reasons = {}
-    listing = loader_listing(tests_dir, names, reasons)
+    listing = loader_listing(tests_dir, names, reasons) if names else {}
     runnable = [n for n in names if n not in reasons]
-    groups = split(runnable, read_timings(os.path.join(tests_dir, "timings.txt")), max(1, args.j), listing)
+    groups = split(runnable, read_timings(os.path.join(tests_dir, "timings.txt")), max(1, args.j), listing) if runnable else []
+    if args.class_mods:
+        groups.append((list(args.class_mods), 0.0))
 
     def go(i_group):
         i, (mods, est) = i_group
@@ -664,6 +673,11 @@ def run_all(args, tests_dir, root, names, logs):
             for line in capped(failure_lines(text), budget):
                 print(line)
     print("wall %.0f s, %d processes (-j %d)" % (time.time() - start, len(groups), args.j))
+    for cm in args.class_mods:
+        if not any(counts.get(cm) for _i, _m, _e, (_c, _s, _t, counts, _cs, _sk) in results):
+            print("NOT RUN: %s: 0 tests ran (no such class?)" % cm)
+            print("  ERROR: %s NOT RUN" % cm)
+            failed = True
     for n in names:
         if n in reasons:
             print("NOT LISTED: %s could not be listed: %s" % (n, reasons[n]))

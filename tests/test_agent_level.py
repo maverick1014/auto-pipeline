@@ -859,7 +859,7 @@ class TestLightOnly(BlocksCase):
     def test_heavy_related_tests_go_to_the_net(self):
         self.weights({"related": "300 s 2048 MB"})
         r = self.run_case({"src/a.js": "x()\n", "tests/a.test.js": "require('../src/a')\n"},
-                          {"src/a.js": "y()\n"}, conf=CONF_JS)
+                          {"src/a.js": "y()\n"}, conf=CONF_JS + "related_scope=wide\n")  # fix-round-tests: the stored weight is a wide-mode fact
         self.assertNotIn("RELATED TESTS", self.blocks(r))
         self.assertIn("NET: RELATED TESTS (heavy, 300 s, 2048 MB): the release run or the nightly",
                       r.stdout.splitlines())
@@ -949,7 +949,7 @@ class TestRelated(BlocksCase):
         r = self.run_case({"PRINCIPLES.md": before,
                            "tests/test_w4.py": "assert 'W4' in text\n",
                            "tests/test_w5.py": "assert 'W5' in text\n"},
-                          {"PRINCIPLES.md": after}, conf="related_cmd=python3 -m unittest {modules}\n")
+                          {"PRINCIPLES.md": after}, conf="related_cmd=python3 -m unittest {modules}\nrelated_scope=wide\n")  # fix-round-tests: wide mode
         self.assertEqual(self.detail(r, "RELATED TESTS"), "tests/test_w4.py | run: python3 -m unittest tests.test_w4")
         self.assertNotIn("BUILD", self.blocks(r))
 
@@ -960,7 +960,7 @@ class TestRelated(BlocksCase):
         r = self.run_case({"rules/tests.md": before,
                            "tests/test_w4.py": "assert 'W4' in text\n",
                            "tests/test_w3.py": "assert 'W3' in text\n"},
-                          {"rules/tests.md": after}, conf="related_cmd=python3 -m unittest {modules}\n")
+                          {"rules/tests.md": after}, conf="related_cmd=python3 -m unittest {modules}\nrelated_scope=wide\n")  # fix-round-tests: wide mode
         self.assertEqual(self.detail(r, "RELATED TESTS"), "tests/test_w4.py | run: python3 -m unittest tests.test_w4")
 
     # flaky-tests B12 (agent_ideas 2026-11-27): ask-test changed the task manager quiz and its RELATED TESTS did not
@@ -1139,7 +1139,7 @@ class TestRelatedBreadth(BlocksCase):
 
     def test_a_repo_without_package_markers_lists_every_guard(self):
         r = self.run_case({"bin/tool.py": "x = 1\n"}, {"bin/tool.py": "x = 2\n"},
-                          conf="guard_tests=tests/g1.py,tests/g2.py\nrelated_cmd=python3 -m unittest {modules}\n")
+                          conf="guard_tests=tests/g1.py,tests/g2.py\nrelated_cmd=python3 -m unittest {modules}\nrelated_scope=wide\n")  # fix-round-tests: wide mode
         self.assertEqual(self.guards(r), {"tests/g1.py", "tests/g2.py"})
 
     REG = "apps/plus-api/test/integration/spec-groups.json"
@@ -2176,7 +2176,7 @@ class TestAcceptanceExamples(BlocksCase):
         before = "# P\n\nR8. Blocks\n- a rule\n"
         r = self.run_case({"PRINCIPLES.md": before, "tests/tree.test.js": "walk()\n",
                            "tests/r8.test.js": "has('R8')\n"},
-                          {"PRINCIPLES.md": before.replace("a rule", "a better rule")}, conf=CONF_JS)
+                          {"PRINCIPLES.md": before.replace("a rule", "a better rule")}, conf=CONF_JS + "related_scope=wide\n")  # fix-round-tests: section-code scan is the wide mode
         self.assert_case(r, ["RELATED TESTS", "GUARD TESTS"], ["MODULE TESTS", "BUILD"])
         self.assertTrue(self.detail(r, "RELATED TESTS").startswith("tests/r8.test.js | run: "))
 
@@ -4066,39 +4066,43 @@ class TestDbCopyFacts(BlocksCase):
         self.assertNotIn(secret, r.stdout + r.stderr)
 
 
-class TestRelatedLinked(unittest.TestCase):
-    """fix-round-tests: related_scope=linked picks a task's own tests plus the tests that call the changed code,
-    and the rules tests only when a rule file is touched (owner 2026-12-22)."""
+class TestRelatedClasses(unittest.TestCase):
+    """fix-round-tests: the default selection is class level (owner 2026-12-22): the classes a task added or changed, the
+    classes that call the changed code, the contract classes, and only the guard classes that name a touched rule file.
+    related_scope=wide turns it off."""
 
     CONF = ("related_cmd=python3 run {tests}\nguard_tests=tests/test_rules_text.py,tests/test_rules_structure.py\n"
-            "rule_docs=PRINCIPLES.md,GLOSSARY.md,rules/*.md,agents/*.md,skills/*/SKILL.md\nrelated_scope=linked\n")
+            "rule_docs=PRINCIPLES.md,GLOSSARY.md,rules/*.md,agents/*.md,skills/*/SKILL.md\n")
     BASE = {
-        "bin/agent_x.py": "def compute():\n    return 1\n\n\ndef render():\n    return 1\n",
-        "bin/agent_y.py": "def compute():\n    return 1\n",
+        "bin/agent_y.py": "def compute():\n    return 1\n\n\ndef other():\n    return 1\n",
         "bin/agent_blocks.py": "BLOCKS = 1\n",
         "bin/agent-file.sh": "#!/bin/sh\ncase \"$1\" in\n    check)\n        echo one;;\n    todo)\n        echo two;;\nesac\n",
-        "tests/test_agent_x.py": "import agent_x\n",
-        "tests/test_agent_y.py": "import agent_y\n",
-        "tests/test_agent_caller.py": "import agent_x\nagent_x.render()\n",
-        "tests/test_agent_namer.py": "# mentions agent_x.py and compute only in passing\nimport agent_z\ncompute = 1\n",
-        "tests/test_agent_shell.py": "run('agent-file.sh', 'check', 'a')\n",
-        "tests/test_agent_shell_todo.py": "run('agent-file.sh', 'todo', 'a')\n",
-        "tests/test_agent_noscript.py": "x = ['check']\n",
-        "tests/test_rules_text.py": "from x import read\nread('rules', 'checks.md')\nread('bin', 'agent_blocks.py')\nclass TestR8Table: pass\n",
-        "tests/test_rules_structure.py": "x = 'PRINCIPLES.md'\n",
+        "tests/test_agent_y.py": ("import agent_y\n\n\nclass TestCompute(object):\n    def test_a(self):\n        agent_y.compute()\n\n\n"
+                                 "class TestOther(object):\n    def test_b(self):\n        pass\n\n\n"
+                                 "class TestOtherSub(TestOther):\n    pass\n"),
+        "tests/test_agent_shell.py": ("class TestCheck(object):\n    def test_a(self):\n        run('agent-file.sh', 'check', 'a')\n\n\n"
+                                      "class TestTodo(object):\n    def test_b(self):\n        run('agent-file.sh', 'todo', 'a')\n"),
+        "tests/test_agent_namer.py": "# mentions agent_y.py and compute only in passing\nimport agent_z\ncompute = 1\n",
+        "tests/test_rules_text.py": ("from x import read\n\n\nclass TestR8Table(object):\n    def test_a(self):\n        read('rules', 'checks.md')\n"
+                                     "        read('bin', 'agent_blocks.py')\n\n\n"
+                                     "class TestTestsRule(object):\n    def test_b(self):\n        read('rules', 'tests.md')\n\n\n"
+                                     "class TestUnrelated(object):\n    def test_c(self):\n        read('rules', 'approval.md')\n"),
+        "tests/test_rules_structure.py": "class TestS(object):\n    def test_a(self):\n        x = 'PRINCIPLES.md'\n",
+        "tests/test_agent_lonely.py": "import agent_lonely\n\n\nclass TestLonely(object):\n    def test_a(self):\n        pass\n",
+        "bin/agent_lonely.py": "X = 1\n",
         "rules/checks.md": "R8. Check blocks\n- a\n",
         "rules/tests.md": "W4. tests\n- a\n",
     }
 
-    def run_change(self, changes):
-        d = tempfile.mkdtemp(prefix="rl_")
+    def run_change(self, changes, conf=None):
+        d = tempfile.mkdtemp(prefix="rc_")
         self.addCleanup(subprocess.run, ["rm", "-rf", d])
         g = lambda *a: subprocess.run(["git", "-C", d] + list(a), check=True, capture_output=True, text=True).stdout
         g("init", "-q")
         g("config", "user.email", "t@t")
         g("config", "user.name", "t")
         files = dict(self.BASE)
-        files["agent_repo.conf"] = self.CONF
+        files["agent_repo.conf"] = self.CONF if conf is None else conf
         for rel, body in files.items():
             os.makedirs(os.path.dirname(os.path.join(d, rel)) or d, exist_ok=True)
             with open(os.path.join(d, rel), "w") as fh:
@@ -4115,33 +4119,49 @@ class TestRelatedLinked(unittest.TestCase):
             for name in ("RELATED TESTS", "GUARD TESTS"):
                 if line.startswith(name + ":"):
                     out[name] = line.split(":", 1)[1].split("| run:")[0].replace(",", " ").split()
+                    if out[name][:2] == ["none", "found"]:
+                        out[name] = []
         return out
 
-    def test_a_one_file_bin_change_selects_its_own_test_and_no_rules_tests(self):
-        out = self.run_change({"bin/agent_y.py": "def compute():\n    return 2\n"})
-        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py"], out)
+    def test_a_changed_function_selects_only_the_classes_that_call_it(self):
+        out = self.run_change({"bin/agent_y.py": self.BASE["bin/agent_y.py"].replace("compute():\n    return 1", "compute():\n    return 2")})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py::TestCompute"], out)
         self.assertEqual(out.get("GUARD TESTS", []), [], out)
 
-    def test_a_changed_function_also_selects_the_tests_that_call_it(self):
-        body = self.BASE["bin/agent_x.py"].replace("def render():\n    return 1", "def render():\n    return 2")
-        out = self.run_change({"bin/agent_x.py": body})
-        self.assertEqual(sorted(out.get("RELATED TESTS", [])), ["tests/test_agent_caller.py", "tests/test_agent_x.py"], out)
+    def test_a_changed_test_class_selects_it_and_its_subclasses_only(self):
+        body = self.BASE["tests/test_agent_y.py"].replace("def test_b(self):\n        pass", "def test_b(self):\n        assert 1")
+        out = self.run_change({"tests/test_agent_y.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py::TestOther", "tests/test_agent_y.py::TestOtherSub"], out)
 
-    def test_a_changed_shell_subcommand_selects_the_tests_that_run_it(self):
-        body = self.BASE["bin/agent-file.sh"].replace("echo one", "echo uno")
-        out = self.run_change({"bin/agent-file.sh": body})
-        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_shell.py"], out)
+    def test_a_change_outside_every_class_selects_the_whole_test_file(self):
+        out = self.run_change({"tests/test_agent_y.py": "import os\n" + self.BASE["tests/test_agent_y.py"]})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py"], out)
 
-    def test_a_rules_touch_adds_the_rules_tests(self):
+    def test_a_changed_shell_subcommand_selects_only_the_classes_that_run_it(self):
+        out = self.run_change({"bin/agent-file.sh": self.BASE["bin/agent-file.sh"].replace("echo one", "echo uno")})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_shell.py::TestCheck"], out)
+
+    def test_a_rules_touch_adds_only_the_guard_classes_that_name_the_file(self):
         out = self.run_change({"rules/tests.md": "W4. tests\n- b\n"})
-        self.assertEqual(sorted(out.get("GUARD TESTS", [])), ["tests/test_rules_structure.py", "tests/test_rules_text.py"], out)
+        self.assertEqual(out.get("GUARD TESTS"), ["tests/test_rules_text.py::TestTestsRule"], out)
 
-    def test_a_blocks_or_checks_change_selects_the_r8_table_tests(self):
+    def test_a_blocks_or_checks_change_selects_only_the_r8_table_classes(self):
         for rel, body in (("bin/agent_blocks.py", "BLOCKS = 2\n"), ("rules/checks.md", "R8. Check blocks\n- b\n")):
             with self.subTest(file=rel):
                 out = self.run_change({rel: body})
-                self.assertIn("tests/test_rules_text.py", out.get("RELATED TESTS", []), out)
+                both = (out.get("RELATED TESTS", []) + out.get("GUARD TESTS", []))
+                self.assertIn("tests/test_rules_text.py::TestR8Table", both, out)
+                self.assertNotIn("tests/test_rules_text.py::TestUnrelated", both, out)
+
+    def test_a_code_file_with_no_class_hit_runs_its_own_test_file(self):
+        out = self.run_change({"bin/agent_lonely.py": "X = 2\n"})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_lonely.py"], out)
 
     def test_no_wildcard_in_the_selection(self):
-        out = self.run_change({"bin/agent_y.py": "def compute():\n    return 3\n"})
+        out = self.run_change({"bin/agent_y.py": self.BASE["bin/agent_y.py"].replace("other():\n    return 1", "other():\n    return 3")})
         self.assertFalse(any("*" in t for t in out.get("RELATED TESTS", [])), out)
+
+    def test_related_scope_wide_turns_the_class_level_off(self):
+        out = self.run_change({"tests/test_agent_y.py": self.BASE["tests/test_agent_y.py"].replace("pass\n\n\nclass TestOtherSub", "pass  # x\n\n\nclass TestOtherSub")},
+                              conf=self.CONF + "related_scope=wide\n")
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py"], out)

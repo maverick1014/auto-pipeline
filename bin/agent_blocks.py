@@ -31,7 +31,7 @@ BLOCKS = [
     _b("RELATED TESTS", "tool", "code, text or rule files changed",
        "only the LIGHT tests (measured) that import or name the changed files. Style-only change of a "
        "shared component: the component's own tests. Rule text: the tests that name the changed section. "
-       "With `related_scope=linked` in the repo file: the changed file's own tests plus the tests that call the changed code, never a wider set. "
+       "Class level: the classes the task added or changed, the classes that call the changed code, never a whole big file (`related_scope=wide` in the repo file turns it off). "
        "A heavy one goes to the release run or the nightly"),
     _b("MODULE TESTS", "tool",
        "code used by other modules changed, or dependencies, lockfile, CI or test config changed",
@@ -40,8 +40,8 @@ BLOCKS = [
        "run or the nightly",
        "a dependency, lockfile, CI or test-config change"),
     _b("GUARD TESTS", "tool", "code or text changed",
-       "the repo's tree-scanning tests (listed in the repo file); with `related_scope=linked` only when a rule file "
-       "(rules/, skills/, agents/, PRINCIPLES.md, GLOSSARY.md) is touched"),
+       "the repo's tree-scanning tests (listed in the repo file); only when a rule file "
+       "(rules/, skills/, agents/, PRINCIPLES.md, GLOSSARY.md) is touched, and then only the guard classes that name it"),
     _b("DB CHECK", "tool", "a migration or schema file is in the diff",
        "dry run on a data copy, counts before and after, rollback plan",
        "only when the migration changes or removes data or columns"),
