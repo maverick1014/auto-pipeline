@@ -33,7 +33,7 @@ R8. Check blocks
 | UI CHECK | brief | what a user sees changes: new page, re-layout, size or responsive change | compare with the approved mock or the before screenshot, desktop and phone width. Style change of a shared component: look at a few different usages only. A 15-minute time box, extra finds go to the ideas file | no |
 | REAL DATA COUNT | brief | a rule, limit or validation is added or tightened, or a list, print or export changes | one read-only count on real data: how many existing records would be refused, and the largest real size. No read access: skipped with one printed line, never silently | no |
 
-- Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
+- Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment; it also prints `REVIEW DOCS: ...` (repo fact `review_docs`): the reviewer opens each doc named
 - DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths, settings lines in added text and paths; cut to 3 chars; `privacy_allow`, setting `private_names`
 - Repo facts (rules/setup.md): `api_paths`, `ui_paths`, `contract_paths` plan SECURITY, CONTRACT CHECK (gate refuses without the line); `db_copy`, `db_runbook` name DB CHECK's copy, runbook (unset: ask)
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`

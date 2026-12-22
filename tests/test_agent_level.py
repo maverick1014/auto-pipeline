@@ -3939,6 +3939,85 @@ class TestMigrationDirKind(BlocksCase):
             self.assertTrue(any(n.startswith("SETTINGS: not_db_paths item '%s'" % glob) for n in notes), notes)
 
 
+class TestReviewDocs(BlocksCase):
+    """review-rule-docs: the repo fact review_docs maps paths to the rule docs a reviewer opens; `check` prints one
+    REVIEW DOCS line; a missing ui_standard file gives one warning line."""
+
+    CONF = ("api_paths=apps/api/**\nui_paths=apps/web/**\n"
+            "review_docs=apps/api/money/**:docs/MONEY.md,accounting/;ui_paths:docs/UI_STANDARDS.md\n")
+
+    def lines(self, r, head):
+        return [l for l in r.stdout.splitlines() if l.startswith(head)]
+
+    def test_the_fact_parses_and_a_bad_entry_is_left_out_with_a_note(self):
+        sys.path.insert(0, BIN)
+        import agent_conf
+        d = tempfile.mkdtemp(prefix="rdocs_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("review_docs=a/**:x.md;nocolon\n")
+        found, notes = agent_conf.repo_conf(d)
+        self.assertEqual(found["review_docs"], "a/**:x.md")
+        self.assertTrue(any("review_docs" in n and "nocolon" in n for n in notes), notes)
+
+    def test_a_diff_touching_a_mapped_path_prints_the_docs(self):
+        r = self.run_case({"apps/api/money/pay.ts": "a()\n", "apps/api/other.ts": "a()\n"},
+                          {"apps/api/money/pay.ts": "b()\n"}, conf=self.CONF)
+        self.assertEqual(self.lines(r, "REVIEW DOCS: "), ["REVIEW DOCS: docs/MONEY.md, accounting/"])
+
+    def test_a_fact_name_key_uses_that_fact_and_docs_join_in_entry_order(self):
+        r = self.run_case({"apps/api/money/pay.ts": "a()\n", "apps/web/p.ts": "a()\n"},
+                          {"apps/api/money/pay.ts": "b()\n", "apps/web/p.ts": "b()\n"}, conf=self.CONF)
+        self.assertEqual(self.lines(r, "REVIEW DOCS: "),
+                         ["REVIEW DOCS: docs/MONEY.md, accounting/, docs/UI_STANDARDS.md"])
+
+    def test_a_diff_touching_no_mapped_path_prints_no_line(self):
+        r = self.run_case({"apps/api/other.ts": "a()\n"}, {"apps/api/other.ts": "b()\n"}, conf=self.CONF)
+        self.assertEqual(self.lines(r, "REVIEW DOCS"), [])
+
+    def test_no_fact_no_line_no_error(self):
+        r = self.run_case({"apps/api/money/pay.ts": "a()\n"}, {"apps/api/money/pay.ts": "b()\n"},
+                          conf="api_paths=apps/api/**\n")
+        self.assertEqual(self.lines(r, "REVIEW DOCS"), [])
+        self.assertNotIn("review_docs", r.stdout)
+
+    def test_a_set_ui_standard_with_a_missing_file_gives_one_warning(self):
+        r = self.run_case({"apps/web/p.ts": "a()\n"}, {"apps/web/p.ts": "b()\n"},
+                          conf=self.CONF + "ui_standard=docs/UI_STANDARDS.md\n")
+        self.assertEqual(len(self.lines(r, "WARNING: ui_standard")), 1, r.stdout)
+
+    def test_an_unset_ui_standard_with_no_file_prints_nothing(self):
+        r = self.run_case({"apps/web/p.ts": "a()\n"}, {"apps/web/p.ts": "b()\n"}, conf=self.CONF)
+        self.assertEqual(self.lines(r, "WARNING: ui_standard") + self.lines(r, "ui_standard not set"), [])
+
+    def test_an_unset_ui_standard_with_a_docs_file_prints_one_hint(self):
+        r = self.run_case({"apps/web/p.ts": "a()\n", "docs/UI_STANDARDS.md": "# ui\n"},
+                          {"apps/web/p.ts": "b()\n"}, conf=self.CONF)
+        self.assertEqual(self.lines(r, "ui_standard not set"),
+                         ["ui_standard not set; docs/UI_STANDARDS.md found: set ui_standard=docs/UI_STANDARDS.md"])
+        self.assertEqual(self.lines(r, "WARNING: ui_standard"), [])
+
+    def test_unsafe_doc_items_are_left_out_with_a_note_and_a_doc_named_twice_prints_once(self):
+        sys.path.insert(0, BIN)
+        import agent_conf
+        import agent_level
+        d = tempfile.mkdtemp(prefix="rdocs_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("review_docs=src/**:../../etc/passwd,/Users/x/.ssh/id_rsa,.secrets/token,docs/.secrets/x,a.md,a.md\n")
+        found, notes = agent_conf.repo_conf(d)
+        self.assertEqual(found["review_docs"], "src/**:a.md,a.md")
+        for bad in ("../../etc/passwd", "/Users/x/.ssh/id_rsa", ".secrets/token", "docs/.secrets/x"):
+            self.assertIn("SETTINGS: review_docs doc '%s' left out (outside the repo or secret)" % bad, notes)
+        raw = {"review_docs": "src/**:../../etc/passwd,/abs.md,.secrets/t,a.md,a.md,b.md"}
+        self.assertEqual(agent_level.review_docs_for(raw, {"src/x.ts": "M"}), ["a.md", "b.md"])
+
+    def test_an_existing_ui_standard_file_gives_no_warning_and_a_docs_path_works(self):
+        r = self.run_case({"apps/web/p.ts": "a()\n", "docs/UI_STANDARDS.md": "# ui\n"},
+                          {"apps/web/p.ts": "b()\n"}, conf=self.CONF + "ui_standard=docs/UI_STANDARDS.md\n")
+        self.assertEqual(self.lines(r, "WARNING: ui_standard"), [])
+
+
 class TestDbCopyFacts(BlocksCase):
     """db-check-copy: the repo facts db_copy and db_runbook name the copy and the runbook DB CHECK uses."""
 

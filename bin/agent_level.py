@@ -6,6 +6,7 @@ The names and the order of the blocks come from agent_blocks.py (the one table).
 """
 
 import fnmatch
+import glob
 import io
 import json
 import os
@@ -81,7 +82,7 @@ NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "ru
 CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "prerelease_branch", "core_paths", "level3_paths", "level4_paths",
                     "guard_tests", "api_paths", "ui_paths", "contract_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
                     "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos",
-                    "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard")
+                    "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard", "review_docs")
 CONF_UNSAFE_PARTS = ("skip",)
 CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader")
 
@@ -185,6 +186,22 @@ def first_glob(globs, path):
         if glob_match(glob, path):
             return glob
     return None
+
+
+def review_docs_for(conf, changed):
+    """The docs of the repo fact review_docs for the changed paths, in entry order, no repeats. An entry is
+    <globs>:<docs>; a globs item that is the name of a glob fact (api_paths, ui_paths, core_paths, rule_docs) means that fact's globs."""
+    docs = []
+    for entry in conf.get("review_docs", "").split(";"):
+        head, _, tail = entry.partition(":")
+        globs = []
+        for item in split_globs(head):
+            globs += split_globs(conf.get(item, "")) if item in ("api_paths", "ui_paths", "core_paths", "rule_docs") else [item]
+        if any(first_glob(globs, p) is not None for p in changed):
+            for d in [x.strip() for x in tail.split(",") if x.strip()]:
+                if d not in docs and agent_conf.review_doc_ok(d):
+                    docs.append(d)
+    return docs
 
 
 def counterpart_lines(root):
@@ -2771,6 +2788,16 @@ def run(argv):
         triggered["SECURITY"] = ", ".join(api)
         if ui:
             triggered["CONTRACT CHECK"] = ", ".join(sorted(set(api + ui)))
+    rdocs = review_docs_for(conf, changed)
+    if ui:
+        uidoc = conf.get("ui_standard", "").strip()
+        if uidoc and not os.path.isfile(os.path.join(top, uidoc)):
+            notes.append("WARNING: ui_standard file %s does not exist (repo fact ui_standard); the UI diff is read against no standard" % uidoc)
+        elif not uidoc and not os.path.isfile(os.path.join(top, "UI_STANDARD.md")):
+            found = sorted(f for f in glob.glob(os.path.join(top, "docs", "*UI_STANDARD*.md")) if os.path.isfile(f))
+            if found:
+                rel = "docs/" + os.path.basename(found[0])
+                notes.append("ui_standard not set; %s found: set ui_standard=%s" % (rel, rel))
     contract_globs = split_globs(conf.get("contract_paths", ""))
     contract = sorted(p for p in changed if first_glob(contract_globs, p) is not None)
     if contract:   # the surface shared with a parent or child repo (child-contract-check)
@@ -2788,7 +2815,7 @@ def run(argv):
     if as_json:
         data = {"blocks": blocks, "sign": ["%s (%s)" % (b, ", ".join(f)) for b, f in signs],
                 "files": dict((p, {"kinds": kinds[p][0].split("+"), "reason": kinds[p][1]}) for p in sorted(kinds)),
-                "findings": findings, "related": related, "guard": guard, "net": heavy_names}
+                "review_docs": rdocs, "findings": findings, "related": related, "guard": guard, "net": heavy_names}
         sys.stdout.write(json.dumps(data, indent=2) + "\n")
         return 0
 
@@ -2804,6 +2831,8 @@ def run(argv):
     if "OWNER SIGN" in triggered:
         out.append("OWNER SIGN: %s" % triggered["OWNER SIGN"])
     out += notes
+    if rdocs:
+        out.append("REVIEW DOCS: %s" % ", ".join(rdocs))
     if rest:
         out.append("NOT TRIGGERED: %s" % ", ".join(rest))
     for name, n, how in heavy:

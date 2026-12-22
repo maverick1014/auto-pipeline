@@ -684,16 +684,22 @@ def not_db_too_broad(item):
 
 REPO_V1_SINGLE = ("version", "production_branch", "prerelease_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "ceo_repos", "private_names", "privacy_allow", "child_repos", "parent_repo")
+                  "full_run_where", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "review_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "ceo_repos", "private_names", "privacy_allow", "child_repos", "parent_repo")
 DB_COPY_OK = re.compile(r"^[A-Za-z0-9_.-]+$")       # db_copy: a name or an env var NAME
 DB_RUNBOOK_OK = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./ -]*$")   # db_runbook: a relative path
 REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "doc_folders", "kept_docs",
                  "registry_files", "not_db_paths")
 
 
+def review_doc_ok(doc):
+    """False for a review_docs doc that is absolute, has a .. part or has .secrets as a part."""
+    parts = doc.replace("\\", "/").split("/")
+    return not (doc.startswith(("/", "~")) or ".." in parts or ".secrets" in parts or (len(doc) > 1 and doc[1] == ":"))
+
+
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
-    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), contract_paths (globs; the surface shared with a parent or child repo: a diff touching one plans CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), kept_docs (the same, the doc set the repo rules require; shown as kept (repo rule)), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), protect_branches (branch globs the clean-up never deletes, on top of its built-in list), deploy_branch (the one branch a host deploys from; clean-up never deletes it), db_copy (name or env var NAME of the data copy DB CHECK dry-runs on; never a secret value) and db_runbook (relative path of the migration runbook), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), production_branch (optional; missing = the repo default branch), child_repos (<name>:<abs path>[,...]; parent side) and parent_repo (<abs path>; child side) of a child repo: plain text, see agent_child.py
+    build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), contract_paths (globs; the surface shared with a parent or child repo: a diff touching one plans CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), kept_docs (the same, the doc set the repo rules require; shown as kept (repo rule)), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), protect_branches (branch globs the clean-up never deletes, on top of its built-in list), deploy_branch (the one branch a host deploys from; clean-up never deletes it), db_copy (name or env var NAME of the data copy DB CHECK dry-runs on; never a secret value) and db_runbook (relative path of the migration runbook), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), review_docs (<globs or fact name>:<docs>[;...]; the rule docs a reviewer opens for a diff touching the globs), production_branch (optional; missing = the repo default branch), child_repos (<name>:<abs path>[,...]; parent side) and parent_repo (<abs path>; child side) of a child repo: plain text, see agent_child.py
     (the last value of a repeated key wins). "groups": [(module, command)] from group.<module>=, in file
     order. Old level3_paths and level4_paths are read as core paths (joined into core_paths). A bad glob
     list is left out with one warning. Never raises."""
@@ -728,7 +734,22 @@ def repo_conf(project_root):
                 notes.append("SETTINGS: %s in %s is not valid (a %s only, never a connection string or secret), left out"
                              % (key, REPO_FILE, "name or env var name" if key == "db_copy" else "relative path"))
                 continue
-        if key in ("core_paths", "api_paths", "ui_paths", "contract_paths", "rule_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches") or key in REPO_KEYS:   # one bad item never drops the others
+        if key == "review_docs":
+            good = []
+            for item in [i.strip() for i in values[key].split(";") if i.strip()]:
+                head, _, docs = item.partition(":")
+                keep = []
+                for d in [x.strip() for x in docs.split(",") if x.strip()]:
+                    if review_doc_ok(d):
+                        keep.append(d)
+                    else:
+                        notes.append("SETTINGS: review_docs doc '%s' left out (outside the repo or secret)" % d)
+                if head.strip() and keep:
+                    good.append(head.strip() + ":" + ",".join(keep))
+                elif not docs.strip() or not head.strip():
+                    notes.append("SETTINGS: review_docs entry '%s' in %s is not valid (want <globs>:<docs>), left out" % (item, REPO_FILE))
+            values[key] = ";".join(good)
+        elif key in ("core_paths", "api_paths", "ui_paths", "contract_paths", "rule_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches") or key in REPO_KEYS:   # one bad item never drops the others
             good, bad = _split_globs(values[key])
             if key == "not_db_paths":   # too broad a glob would hide every migration
                 bad += [(i, "too broad, name a folder like src/migration/**") for i in good if not_db_too_broad(i)]
