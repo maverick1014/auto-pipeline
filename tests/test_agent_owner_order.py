@@ -1164,6 +1164,38 @@ class TestAnswerLetter(OwnerOrderCase):
         line = self.assertReason(self.verify("1 I agree", "--question", PUBLISH_Q))
         self.assertNotIn("option I", line)
 
+    ROUND6_WHOLE_LINE = (
+        ("1 ok publish it straight to production? no, wait for my review", "1 ok publish it straight to production"),
+        ("1. yes publish it straight to production, but wait for my review", "1. yes publish it straight to production"),
+        ("1. yes publish it straight to production \u2014 just kidding, do not", "1. yes publish it straight to production"),
+        ("1. yes publish it straight to production? B", "1. yes publish it straight to production"),
+        ("1. yes publish it straight to production\n1. no wait, review first", "1. yes publish it straight to production"))
+    ROUND6_FORMS = (
+        "(1) wait for my review before publish", "1- maybe publish it later after review", "1-wait for my review before publish",
+        "#1 maybe publish it later after review", "**1.** wait for my review before publish",
+        "Q1. wait for my review before publish", "1, maybe publish it later after review",
+        "1; wait for my review before publish", "1/ wait for my review before publish",
+        "item 1: maybe publish it later after review", "1\ufe0f\u20e3 maybe publish it later after review",
+        "\u2460 maybe publish it later after review", "\u4e00\u3001 maybe publish it later after review",
+        "\u200b1 maybe publish it later after review", "1 ok, n\u200bo, wait for my review")
+
+    def test_round6_the_owner_whole_line_is_judged_not_the_quote(self):
+        for prompt, quote in self.ROUND6_WHOLE_LINE:
+            with self.subTest(prompt=prompt):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round6_other_number_forms_are_judged_too(self):
+        for quote in self.ROUND6_FORMS:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round6_plain_yeses_still_pass(self):
+        for quote in ("(1) ok go ahead and publish it now please", "1 ok go ahead and publish it now please"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
     def test_a_long_yes_with_wait_for_the_others_still_passes(self):
         item2 = TWO_Q.splitlines()[1]
         self.accepted(item2, "2. publish direct after done, others wait for my review", item2)
