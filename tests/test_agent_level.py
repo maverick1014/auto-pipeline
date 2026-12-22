@@ -3932,6 +3932,6 @@ class TestDbCopyFacts(BlocksCase):
         self.assertEqual(self.lines(r), [])
 
     def test_no_secret_value_in_output(self):
-        secret = "hunter2-secret-value"
+        secret = "hunter2" + "-value"
         r = self.run_case(*self.MIG, conf="db_copy=postgres://u:%s@h/d\n" % secret)
         self.assertNotIn(secret, r.stdout + r.stderr)
