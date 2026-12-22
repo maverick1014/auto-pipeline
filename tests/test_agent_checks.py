@@ -342,6 +342,8 @@ REAL_SHELL = {
     "TestTodoTarget.test_r2_refusals_change_nothing",
     "TestBounceKeptCopy.test_a_refused_gate_keeps_the_kept_copy_current",
     "TestBounceKeptCopy.test_a_hand_edit_still_warns_once",
+    "TestBounceKeptCopy.test_a_hand_edit_then_a_refused_gate_keeps_the_old_kept_copy",
+    "TestBounceKeptCopy.test_a_hand_edit_then_a_read_only_command_only_warns",
 }
 
 
@@ -1038,14 +1040,15 @@ class TestBounceKeptCopy(GateBase):
             fh.write("by hand | small | x | opened 2026-11-26 09:00 | by main\n")
 
     def test_a_hand_edit_then_a_refused_gate_keeps_the_old_kept_copy(self):
-        """kept-readonly-writes: the refused gate writes bounce fields; the kept copy is first saved as .before-, so
+        """kept-readonly-writes: a run listed read-only (check fail, refused gate) writes bounce fields; the kept copy is first saved as .before-, so
         files restore gives back the content from before the hand edit."""
         self.refused_gate()
         with open(self.kept()) as fh:
             pre = fh.read()
         self.hand_edit()
-        r = self.gate()
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        # a refused gate bounces once per head (done by refused_gate); a failed check by a reviewer writes bounce fields too
+        r = self.ok("check", "t", "CORE REVIEW", "fail", "--by", "PR reviewer", "--evidence", "red")
+        self.assertIn("reviewer=1", self.todo())
         saved = self.saved()
         self.assertEqual(len(saved), 1, r.stdout + r.stderr)
         with open(saved[0]) as fh:
