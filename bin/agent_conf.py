@@ -13,7 +13,7 @@ read and is copied to the root at the next session start by sync_root(). A key a
 the root, never synced back as removed. LOCAL_ONLY and secret-like keys never go through the root. A stored value
 that fails its check gives the next source and one warning line (warnings()).
 
-CLI: agent_conf.py get <key> [<key> ...] | show | upgrade-models | sync-root | migrate <project root> | cli-model <spec>
+CLI: agent_conf.py get <key> [<key> ...] | show | upgrade-models | sync-root [--take <key>[,<key>...]] | migrate <project root> | cli-model <spec>
      | you <role_key> <pid>
 
 get <key> prints the value alone (status 2 and "unknown setting: <key>" on stderr for an
@@ -541,13 +541,13 @@ def _root_changed_at(key, root, times, root_mtime):
 
 
 def _decide(env, options, root, times, rhist, root_mtime, now):
-    """(wins {key: (raw, first seen)}, losers [(key, raw, root raw)], seen {key: {v, t}}, restored n).
+    """(wins {key: (raw, first seen)}, losers [(key, raw, root raw)], seen {key: {v, t}}, restored [keys held]).
     Only a shared, valid profile value that differs from this profile's stamp counts. Its change time is the time the
     plugin FIRST SAW it differ (kept in the stamp), never the file's mtime. It wins when the root lacks the key, or
     when the profile is stamped for the key and it was first seen strictly after the root's last change of the key
     (a revert to an old value is a change like any other). A tie keeps the root. The one exception is a RESTORE:
     2 or more stamped keys changed at once and every one equals a value from its own history (this profile's or the
-    root's), i.e. the whole file went back to an older copy: all of them are held (RESTORED = how many). A key the
+    root's), i.e. the whole file went back to an older copy: all of them are held (RESTORED = those keys). A key the
     profile lacks is never here: a wipe is not a deletion."""
     stamp = _read_stamp(env)
     changed = [k for k, raw in options.items()
@@ -574,7 +574,7 @@ def _decide(env, options, root, times, rhist, root_mtime, now):
                 wins[key] = (raw, t)
             else:
                 losers.append((key, raw, root[key]))
-    return wins, losers, seen, (len(changed) if restored else 0)
+    return wins, losers, seen, (changed if restored else [])
 
 
 def _root_view(root_path):
@@ -737,15 +737,102 @@ def sync_root(env=None):
         else:
             lines += _told_lines(env, root, times, wins, stamp)
         who = _profile_id8(env)
-        if restored:
-            lines.append("SETTINGS: profile %s looks restored from an older copy (%d keys went back at once); root kept. "
-                         "Change one setting at a time in Configure to sync it" % (who, restored))
+        held = [(k, root_after[k]) for k in restored if k in root_after and root_after[k] != options[k]]
+        local = [(k, options[k]) for k in restored if k not in root_after]
+        if local:
+            lines.append("SETTINGS: profile %s looks restored from an older copy: these values were NOT synced and stay "
+                         "in this profile only (%s). To share one, run: %s take <key>"
+                         % (who, ", ".join("%s=%s" % (k, text(v)) for k, v in local), _settings_script()))
+        if held:
+            lines.append("SETTINGS: profile %s looks restored from an older copy (%d keys went back at once): these "
+                         "values were NOT synced and this profile now uses the ~/.claude values (%s). To keep one of "
+                         "them, run: %s take <key>"
+                         % (who, len(restored), ", ".join("%s=%s" % (k, text(v)) for k, v in held), _settings_script()))
         lines += ["SETTINGS: %s in profile %s is %s, root ~/.claude has %s (root kept)"
-                  % (k, who, text(v), text(r)) for k, v, r in losers]
+                  % (k, who, text(v), text(r)) for k, v, r in losers if k not in restored]
         _write_stamp(env, stamp, options, root_after, seen, True)
         return lines
     except Exception:
         return []
+
+
+def _settings_script():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent-settings.sh")
+
+
+def take_root(keys, env=None):
+    """Copy this profile's current value of each of KEYS to the root under the lock and record it as the newest
+    change (the way to keep a value a restore hold left out). Refuses an unknown, secret-like or local-only key, a key
+    this profile has no valid value for. Returns the lines. Never raises."""
+    try:
+        env = dict(os.environ if env is None else env)
+        keys = [k for k in keys if k]
+        if not keys:
+            return ["SETTINGS: take needs a setting name"]
+        for k in keys:
+            if not _shared(k):
+                return ["SETTINGS: %s cannot be taken (unknown, secret or local-only setting)" % k]
+        root_path = _root_path(env)
+        options, problem = _read_options(env)
+        if not root_path or problem or _load_root(root_path) is None:
+            return ["SETTINGS: ~/.claude settings cannot be used, nothing taken"]
+        for k in keys:
+            if k not in options or _check(BY_KEY[k], _upgraded(k, options[k]))[1] is not None:
+                return ["SETTINGS: profile %s has no valid value for %s, nothing taken" % (_profile_id8(env), k)]
+        fd = _lock_root(os.path.dirname(root_path))
+        if fd is None:
+            return ["SETTINGS: ~/.claude is locked by another session (or cannot be locked), nothing taken"]
+        try:
+            data = _load_root(root_path)
+            if data is None:
+                return ["SETTINGS: ~/.claude settings cannot be used, nothing taken"]
+            root, times, rhist, _m = _root_view(root_path)
+            configs = data.setdefault("pluginConfigs", {})
+            plugin = configs.get(PLUGIN_ID) if isinstance(configs, dict) else None
+            if not isinstance(configs, dict) or (plugin is not None and not isinstance(plugin, dict)):
+                return ["SETTINGS: ~/.claude settings cannot be used, nothing taken"]
+            plugin = configs.setdefault(PLUGIN_ID, {})
+            opts = plugin.get("options")
+            if not isinstance(opts, dict):
+                opts = plugin["options"] = {}
+            now, who = _now(), _profile_id8(env)
+            new_times = dict(times)
+            for k in keys:
+                if k in opts and opts[k] != options[k]:
+                    _remember(rhist, k, opts[k])
+                opts[k] = options[k]
+                new_times[k] = {"v": options[k], "t": now, "by": who}
+            failed = _write_json_atomic(root_path, data)
+            if failed:
+                return ["SETTINGS: %s cannot be written (%s), nothing taken" % (display_path(root_path), failed)]
+            side = os.path.join(os.path.dirname(root_path), ROOT_TIMES_FILE)
+            times_failed = _write_json_atomic(side, {"times": new_times, "hist": rhist})
+            stamp = _read_stamp(env)
+            new = {part: dict(stamp[part]) for part in stamp}
+            for k in keys:
+                new["synced"][k] = options[k]
+                new["seen"].pop(k, None)
+                new["seen_root"][k] = options[k]
+            if new != stamp:
+                _write_json_atomic(os.path.join(config_dir(env), STAMP_FILE), new)
+        finally:
+            _unlock_root(fd)
+        out = ["SETTINGS: %s taken from profile %s to ~/.claude" % (k, who) for k in keys]
+        if times_failed:
+            out.append("SETTINGS: %s cannot be written (%s), change times not recorded"
+                       % (display_path(side), times_failed))
+        return out
+    except Exception:
+        return ["SETTINGS: take failed, nothing changed"]
+
+
+def _cmd_take(keys):
+    """Print take_root's lines; exit 1 unless every key was taken."""
+    import sys
+    lines = take_root(keys)
+    for line in lines:
+        sys.stdout.write(line + "\n")
+    return 0 if lines and all(" taken from profile " in l or "change times not recorded" in l for l in lines) else 1
 
 
 def _upgraded(key, raw):
@@ -1632,7 +1719,7 @@ def shared_lines(project_root, env=None):
 
 # ------------------------------------------------------------------ CLI
 
-USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | upgrade-models | sync-root | migrate <project root> "
+USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | upgrade-models | sync-root [--take <key>[,<key>...]] | migrate <project root> "
          "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | branches <repo> | stored-working-branch <repo> | design-keys <project root>\n")
 
 
@@ -1711,6 +1798,10 @@ def main(argv):
         return _cmd_lines(lambda: branches_lines(argv[1]))
     if argv == ["sync-root"]:
         return _cmd_lines(sync_root)
+    if len(argv) == 2 and argv[0] == "sync-root" and argv[1] == "--take":
+        return _cmd_take([])
+    if len(argv) == 3 and argv[0] == "sync-root" and argv[1] == "--take":
+        return _cmd_take(argv[2].split(","))
     if argv == ["upgrade-models"]:
         return _cmd_lines(upgrade_models)
     if len(argv) == 2 and argv[0] == "migrate":
