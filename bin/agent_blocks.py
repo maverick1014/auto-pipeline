@@ -54,7 +54,7 @@ BLOCKS = [
        "the reviewer that does PR REVIEW checks, as its own result line: every new or changed endpoint "
        "checks login and permission, data is scoped to the tenant or company, input is validated, no "
        "secret or personal data in logs or responses"),
-    _b("CONTRACT CHECK", "tool", "one diff touches a path in api_paths and a path in ui_paths",
+    _b("CONTRACT CHECK", "tool", "one diff touches a path in api_paths and a path in ui_paths, or a path in contract_paths",
        "the reviewer checks, as its own result line, that the front end uses the shared response types "
        "(or the same field names and types as the API)"),
     _b("EXAMPLES TEST", "brief", "behaviour or logic changes",
