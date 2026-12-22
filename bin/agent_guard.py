@@ -1334,11 +1334,74 @@ def ceo_resume_block(command):
     return None
 
 
+RE_VAR_ASSIGN = re.compile(
+    r"""(?:^|[;&|(\n])[ \t]*(?:(?:export|local|declare|typeset|readonly)[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)="""
+    r"""("[^"\n]*"|'[^'\n]*'|(?:\$\([^()\n]*\)|[^\s;&|()"'])+)""")
+RE_MKTEMP = re.compile(r"\$\(\s*mktemp((?:\s+-[A-Za-z]+)*)(?:\s+([^\s$`()]+))?\s*\)")
+RE_VAR_REF = re.compile(r"\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})")
+
+
+def _subst_vars(text, known, assigned):
+    """`text` with each $name / ${name} that `known` resolves replaced; None when it names a variable that the
+    same command assigns but `known` cannot resolve (assigned twice, or from a command)."""
+    bad = []
+
+    def one(m):
+        name = m.group(1) or m.group(2)
+        if name in known:
+            return known[name]
+        if name in assigned:
+            bad.append(name)
+        return m.group(0)
+
+    out = RE_VAR_REF.sub(one, text)
+    return None if bad else out
+
+
+def _resolved_assignments(command):
+    """{name: path} for each variable the command assigns exactly once, before it is used, to a literal path or to
+    $(mktemp ...) with a literal template. Anything else (a command, a variable of the environment that is not
+    set, an assignment made twice) is left out, so a write through it stays unresolved (and refused as before)."""
+    found = {}
+    for m in RE_VAR_ASSIGN.finditer(command):
+        found.setdefault(m.group(1), []).append(m.group(2))
+    known = {}
+    for m in RE_VAR_ASSIGN.finditer(command):
+        name, val = m.group(1), m.group(2)
+        if len(found[name]) != 1:
+            continue
+        if len(val) >= 2 and val[0] == val[-1] and val[0] in "\"'":
+            val = val[1:-1]
+        val = RE_MKTEMP.sub(lambda mm: mm.group(2) or "/tmp/mktemp.XXXXXX", val)
+        val = _subst_vars(val, known, found)
+        if val is None:
+            continue
+        val = os.path.expandvars(os.path.expanduser(val))
+        if re.search(r"\$|`", val):
+            continue
+        known[name] = val
+    return known, found
+
+
+def _resolve_target(path, command_vars):
+    """The literal path of a write target that holds only variables the same command set to a literal path; None
+    when any part cannot be resolved."""
+    known, found = command_vars
+    if len(path) >= 2 and path[0] == path[-1] and path[0] in "\"'":
+        path = path[1:-1]
+    out = _subst_vars(path, known, found)
+    if out is None:
+        return None
+    out = os.path.expandvars(os.path.expanduser(out))
+    return None if re.search(r"\$|`", out) else out
+
+
 def protected_block(payload):
     """A BLOCK line when this PreToolUse call writes into a protected path, else None."""
     tool = payload.get("tool_name")
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     cwd = payload.get("cwd") or os.getcwd()
+    named, command = False, ""
     if tool in WRITE_TOOLS:
         paths = [str(tin.get(WRITE_TOOLS[tool]) or "")]
     elif tool == "Bash":
@@ -1356,9 +1419,17 @@ def protected_block(payload):
             any(w in low for w in VAR_DIR_WORDS) and any(w in low for w in VAR_HOME_WORDS))
     else:
         return None
+    cvars = _resolved_assignments(command) if tool == "Bash" and "=" in command else ({}, {})
     for path in paths:
         why = protected_path(path, cwd)
-        if not why and tool == "Bash" and named and re.search(r"\$[A-Za-z_{(]|`|\$\(",
+        nm = named
+        if not why and tool == "Bash" and cvars[1] and re.search(r"\$|`", path):
+            res = _resolve_target(path, cvars)
+            if res is not None:      # set earlier in this command to a literal path: judge that path
+                path = res
+                why = protected_path(path, cwd)
+                nm = False
+        if not why and tool == "Bash" and nm and re.search(r"\$[A-Za-z_{(]|`|\$\(",
                                                              os.path.expandvars(os.path.expanduser(path))):
             why = "variable write target"
         if (not why and tool == "Bash" and re.search(r"agent_owner_|agent_task_blocks", path)

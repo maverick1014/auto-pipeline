@@ -111,6 +111,48 @@ class TestShellForms(ProtectedCase):
                 self.assertAllowed(self.bash(cmd))
 
 
+class TestResolvedVariableTargets(ProtectedCase):
+    """spec-guard-snippet: a variable write target assigned earlier in the same command to a literal path or to
+    $(mktemp ...) is resolved; a protected result stays refused, an unresolvable variable stays refused."""
+
+    def snippet(self):
+        page = self.cache_file(os.path.join(self.fakehome, ".claude"))          # a page read from the plugin folder: the command names /plugins/
+        return ('C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; P=%s; M=$(mktemp -d)/m.html\n'
+                '{ cat "$P"; echo "<script>addEventListener(\'load\',()=>{})</script>"; } > "$M"\n'
+                'H=$("$C" --headless --window-size=1300,800 --dump-dom "file://$M" 2>/dev/null | grep -o \'[0-9]*\')\n'
+                '"$C" --headless --screenshot=/tmp/shot.png --window-size=1300,$H "file://$P"' % page)
+
+    def test_the_spec_page_snippet_passes(self):
+        self.assertAllowed(self.bash(self.snippet()))
+
+    def test_a_variable_set_to_a_scratch_path_passes(self):
+        scratch = os.path.join(self.fakehome, "scratch")
+        page = self.cache_file(os.path.join(self.fakehome, ".claude"))
+        for cmd in ("D=/tmp/x/scratch; cat a > $D/m.html",
+                    'D=%s; cat %s > "$D/measure.html"' % (scratch, page),
+                    "D=/tmp/x; E=$D/sub; cat a > ${E}/m.html"):
+            with self.subTest(cmd=cmd):
+                self.assertAllowed(self.bash(cmd))
+
+    def test_a_variable_that_resolves_into_a_protected_path_stays_refused(self):
+        pdir = os.path.dirname(self.cache_file(os.path.join(self.fakehome, ".claude")))
+        for cmd in ("X=$HOME/.claude/plugins/cache/p/bin/a.sh; echo > $X",
+                    "D=%s; echo x > $D/a.sh" % pdir,
+                    "D=/tmp/x; D=%s; echo x > $D/a.sh" % pdir,
+                    "D=%s; echo x > $D/a.sh; D=/tmp/x" % pdir,
+                    "M=$(mktemp -d %s)/m.html; echo x > $M" % pdir):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+    def test_an_unresolvable_variable_stays_refused(self):
+        page = self.cache_file(os.path.join(self.fakehome, ".claude"))
+        for cmd in ("P=%s; echo x > $Y" % page,
+                    'P=%s; g=$(git rev-parse --git-dir); echo x > "$g/m.html"' % page,
+                    "P=%s; D=$(pwd); echo x > $D/m.html" % page):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+
 class TestTheLimitIsWritten(unittest.TestCase):
 
     def test_ceo_rules_and_requirement_say_best_effort(self):
