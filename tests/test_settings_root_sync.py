@@ -36,6 +36,13 @@ class Base(unittest.TestCase):
         self.profiles = os.path.join(self.home, "Library", "Application Support", "orca", "claude-profiles")
         os.makedirs(self.dot)
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.clock = [time.time() + 10000.0]      # the plugin's "now": the first time it sees a changed value
+        old = getattr(agent_conf, "_now", None)
+        agent_conf._now = lambda: self.clock[0]
+        self.addCleanup(setattr, agent_conf, "_now", old)
+
+    def tick(self, secs=100.0):
+        self.clock[0] += secs
 
     def pdir(self, name):
         d = os.path.join(self.profiles, name, "home")
@@ -291,10 +298,6 @@ class TestSync(Base):
 
 
 class TestRound2(Base):
-    def at(self, d, when):
-        path = os.path.join(d, "settings.json")
-        os.utime(path, (when, when))
-
     def test_a_plain_config_dir_never_reads_or_writes_the_root(self):
         self.put(self.dot, {"language": "zh", "full_run_machine": "root-pc"})
         plain = os.path.join(self.tmp, "no-claude-config")
@@ -311,60 +314,120 @@ class TestRound2(Base):
         self.assertEqual(sorted(os.listdir(self.dot)), ["settings.json"])
         self.assertEqual(sorted(os.listdir(plain)), ["settings.json"])
 
-    def test_the_newest_change_wins_not_the_newest_sync(self):
-        now = time.time()
-        self.put(self.dot, {"language": "zh"})
-        self.at(self.dot, now - 5000)
-        self.put(self.pdir(A), {"language": "zh"})
-        self.put(self.pdir(B), {"language": "zh"})
+    def stamped(self, key, value, *names):
+        self.put(self.dot, {key: value})
+        for n in names:
+            self.put(self.pdir(n), {key: value})
+            agent_conf.sync_root(self.env(n))
+
+    def test_2a_an_unrelated_rewrite_does_not_make_a_value_newer_and_the_loser_side_is_told(self):
+        self.stamped("max_usage_percent", 50, A, B)
+        self.put(self.pdir(A), {"max_usage_percent": 60})       # A sets 60, does not start
+        self.tick()
+        self.put(self.pdir(B), {"max_usage_percent": 70})       # B sets 70 and starts
+        self.assertEqual(agent_conf.sync_root(self.env(B)),
+                         ["SETTINGS: synced max_usage_percent from profile bbbb2222 to ~/.claude"])
+        self.tick()
+        self.put(self.pdir(A), {"max_usage_percent": 60, "language": "ms"})   # A's file rewritten, unrelated key
+        self.tick()
+        lines = agent_conf.sync_root(self.env(A))               # first seen now: the newest change, so it wins ...
+        self.assertIn("SETTINGS: synced max_usage_percent from profile aaaa1111 to ~/.claude", lines)
+        self.assertEqual(self.root_options()["max_usage_percent"], 60)
+        self.tick()
+        self.assertEqual(agent_conf.sync_root(self.env(B)),     # ... and B is told, never silent
+                         ["SETTINGS: max_usage_percent changed to 60 by profile aaaa1111 (was 70 here)"])
+        self.assertEqual(agent_conf.sync_root(self.env(B)), [])
+
+    def test_2b_a_rewrite_from_an_older_copy_never_spreads(self):
+        self.stamped("max_usage_percent", 50, A, B)
+        self.put(self.pdir(A), {"max_usage_percent": 90})
+        self.tick()
+        self.assertEqual(agent_conf.sync_root(self.env(A)),
+                         ["SETTINGS: synced max_usage_percent from profile aaaa1111 to ~/.claude"])
+        self.put(self.pdir(A), {"max_usage_percent": 50})       # the file is rewritten from an older copy
+        self.tick()
+        self.assertEqual(agent_conf.sync_root(self.env(A)),
+                         ["SETTINGS: max_usage_percent in profile aaaa1111 is 50, root ~/.claude has 90 (root kept)"])
+        self.assertEqual(self.root_options()["max_usage_percent"], 90)
+        self.assertEqual(agent_conf.get("max_usage_percent", self.env(A)), 90)
+        self.assertEqual(agent_conf.get("max_usage_percent", self.env(B)), 90)
+
+    def test_a_value_the_root_had_before_is_stale_even_in_a_profile_that_never_held_it(self):
+        self.stamped("max_usage_percent", 50, A)
+        self.put(self.pdir(B), {"max_usage_percent": 40})
+        agent_conf.sync_root(self.env(B))                       # unstamped, root has 50: kept, B now holds 40 as seen
+        self.put(self.pdir(A), {"max_usage_percent": 90})
+        self.tick()
         agent_conf.sync_root(self.env(A))
-        agent_conf.sync_root(self.env(B))
-        self.put(self.pdir(A), {"language": "ms"})            # A changes it Monday, does not start
-        self.at(self.pdir(A), now - 3000)
-        self.put(self.pdir(B), {"language": "en"})            # B changes it Tuesday and starts
-        self.at(self.pdir(B), now - 2000)
+        self.put(self.pdir(B), {"max_usage_percent": 50})       # B's file comes back holding what the root had before
+        self.tick()
+        lines = agent_conf.sync_root(self.env(B))
+        self.assertIn("SETTINGS: max_usage_percent in profile bbbb2222 is 50, root ~/.claude has 90 (root kept)", lines)
+        self.assertEqual(self.root_options()["max_usage_percent"], 90)
+
+    def test_a_deliberate_new_value_still_syncs(self):
+        self.stamped("max_usage_percent", 50, A, B)
+        for new in (90, 80, 65):
+            self.put(self.pdir(A), {"max_usage_percent": new})
+            self.tick()
+            self.assertEqual(agent_conf.sync_root(self.env(A)),
+                             ["SETTINGS: synced max_usage_percent from profile aaaa1111 to ~/.claude"])
+            self.assertEqual(self.root_options()["max_usage_percent"], new)
+
+    def test_the_value_first_seen_later_wins_and_a_tie_keeps_the_root(self):
+        self.stamped("language", "zh", A, B)
+        self.put(self.pdir(A), {"language": "ms"})
+        self.put(self.pdir(B), {"language": "en"})
+        self.tick()
         self.assertEqual(agent_conf.sync_root(self.env(B)),
                          ["SETTINGS: synced language from profile bbbb2222 to ~/.claude"])
-        lines = agent_conf.sync_root(self.env(A))              # A starts Wednesday: its older change loses
+        lines = agent_conf.sync_root(self.env(A))               # the same first-seen time: a tie, the root stays
         self.assertEqual(lines, ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)"])
         self.assertEqual(self.root_options()["language"], "en")
-        self.assertEqual(agent_conf.get("language", self.env(A)), "en")
 
-    def test_a_tie_keeps_the_root(self):
-        now = time.time()
-        self.put(self.dot, {"language": "zh"})
-        self.put(self.pdir(A), {"language": "zh"})
-        agent_conf.sync_root(self.env(A))
+    def test_first_seen_is_kept_across_a_start_that_could_not_sync(self):
+        self.stamped("language", "zh", A, B)
         self.put(self.pdir(A), {"language": "ms"})
-        self.at(self.pdir(A), now)
-        self.at(self.dot, now)
-        lines = agent_conf.sync_root(self.env(A))
-        self.assertEqual(lines, ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has zh (root kept)"])
-        self.assertEqual(self.root_options()["language"], "zh")
+        old = agent_conf.LOCK_WAIT_SEC
+        agent_conf.LOCK_WAIT_SEC = 0.2
+        fd = os.open(os.path.join(self.dot, agent_conf.ROOT_LOCK_FILE), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            self.assertIn("locked", agent_conf.sync_root(self.env(A))[0])
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+            agent_conf.LOCK_WAIT_SEC = old
+        self.tick(500)
+        self.put(self.pdir(B), {"language": "en"})              # B changes later than A's value was first seen
+        agent_conf.sync_root(self.env(B))
+        self.tick(500)
+        self.assertEqual(agent_conf.sync_root(self.env(A)),
+                         ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)"])
 
-    def test_a_newer_change_than_the_root_still_wins(self):
-        now = time.time()
-        self.put(self.dot, {"language": "zh"})
-        self.at(self.dot, now - 1000)
-        self.put(self.pdir(A), {"language": "zh"})
-        agent_conf.sync_root(self.env(A))
+    def test_a_newer_change_than_the_root_wins(self):
+        self.stamped("language", "zh", A)
         self.put(self.pdir(A), {"language": "ms"})
-        self.at(self.pdir(A), now)
+        self.tick()
         self.assertEqual(agent_conf.sync_root(self.env(A)),
                          ["SETTINGS: synced language from profile aaaa1111 to ~/.claude"])
         self.assertEqual(self.root_options()["language"], "ms")
 
-    def test_a_root_hand_edit_after_the_last_sync_counts_as_newer(self):
-        now = time.time()
-        self.put(self.dot, {"language": "zh"})
-        self.put(self.pdir(A), {"language": "zh"})
-        agent_conf.sync_root(self.env(A))
+    def test_a_root_hand_edit_after_the_change_is_newer(self):
+        self.stamped("language", "zh", A)
         self.put(self.pdir(A), {"language": "ms"})
-        self.at(self.pdir(A), now - 2000)
-        self.put(self.dot, {"language": "en"})                 # the owner edits the root by hand later
-        self.at(self.dot, now - 1000)
+        self.put(self.dot, {"language": "en"})
+        later = self.clock[0] + 50
+        os.utime(os.path.join(self.dot, "settings.json"), (later, later))
         lines = agent_conf.sync_root(self.env(A))
-        self.assertEqual(lines, ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)"])
+        self.assertIn("SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)", lines)
+
+    def test_a_profile_is_told_when_the_root_changes_by_hand(self):
+        self.stamped("language", "zh", A)
+        self.put(self.dot, {"language": "en"})
+        self.tick()
+        self.assertEqual(agent_conf.sync_root(self.env(A)),
+                         ["SETTINGS: language changed to en in ~/.claude (was zh here)"])
 
     def test_an_unstamped_differing_value_is_said_once_and_the_root_kept(self):
         self.put(self.dot, {"language": "zh"})
@@ -372,13 +435,24 @@ class TestRound2(Base):
         self.assertEqual(agent_conf.sync_root(self.env(A)),
                          ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has zh (root kept)"])
         self.assertEqual(self.root_options()["language"], "zh")
-        self.assertEqual(agent_conf.sync_root(self.env(A)), [])        # said once, then acknowledged
+        self.assertEqual(agent_conf.sync_root(self.env(A)), [])
+
+    def test_a_sidecar_that_cannot_be_written_says_so_in_one_line(self):
+        self.stamped("language", "zh", A)
+        os.mkdir(os.path.join(self.dot, agent_conf.ROOT_TIMES_FILE))     # a directory where the file must go
+        self.put(self.pdir(A), {"language": "ms"})
+        self.tick()
+        lines = agent_conf.sync_root(self.env(A))
+        self.assertEqual(lines[0], "SETTINGS: synced language from profile aaaa1111 to ~/.claude")
+        self.assertEqual(len(lines), 2)
+        self.assertIn("cannot be written", lines[1])
+        self.assertIn(agent_conf.ROOT_TIMES_FILE, lines[1])
+        self.assertEqual(self.root_options()["language"], "ms")
 
     def test_a_busy_lock_gives_one_line_and_keeps_everything(self):
-        self.put(self.dot, {"language": "zh"})
-        self.put(self.pdir(A), {"language": "zh"})
-        agent_conf.sync_root(self.env(A))
+        self.stamped("language", "zh", A)
         self.put(self.pdir(A), {"language": "ms"})
+        self.tick()
         old = agent_conf.LOCK_WAIT_SEC
         agent_conf.LOCK_WAIT_SEC = 0.3
         fd = os.open(os.path.join(self.dot, agent_conf.ROOT_LOCK_FILE), os.O_RDWR | os.O_CREAT, 0o600)
@@ -393,7 +467,7 @@ class TestRound2(Base):
         self.assertIn("locked", lines[0])
         self.assertEqual(self.root_options()["language"], "zh")
         self.assertEqual(agent_conf.sync_root(self.env(A)),
-                         ["SETTINGS: synced language from profile aaaa1111 to ~/.claude"])   # retried next start
+                         ["SETTINGS: synced language from profile aaaa1111 to ~/.claude"])
 
     def test_two_profiles_starting_together_lose_no_update(self):
         self.put(self.dot, {"language": "zh"})
