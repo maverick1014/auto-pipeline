@@ -25,7 +25,7 @@ R8. Check blocks
 | GUARD TESTS | tool | code or text changed | the repo's tree-scanning tests (listed in the repo file) | no |
 | DB CHECK | tool | a migration or schema file is in the diff | dry run on a data copy, counts before and after, rollback plan | only when the migration changes or removes data or columns |
 | DATA CHECK | tool | a script that changes live data | preview of the rows (the count must match the expected one), backup | yes |
-| CORE REVIEW | tool | a core path of the repo is touched (money, permission), or the brief says who can see or do what changes, or a posting rule changes | an independent read-only agent reads the logic against the rules the owner approved | a permission change |
+| CORE REVIEW | tool | a core path of the repo is touched (money, permission), or the brief says who can see or do what changes, or a posting rule changes | an independent read-only agent reads the logic against the rules the owner approved (the docs of the repo fact `review_docs`, printed by `check` as `REVIEW DOCS: ...`; the reviewer opens each and names doc and section of a break) | a permission change |
 | SECURITY | tool | a path in the repo fact api_paths is touched | the reviewer that does PR REVIEW checks, as its own result line: every new or changed endpoint checks login and permission, data is scoped to the tenant or company, input is validated, no secret or personal data in logs or responses | no |
 | CONTRACT CHECK | tool | one diff touches a path in api_paths and a path in ui_paths, or a path in contract_paths | the reviewer checks, as its own result line, that the front end uses the shared response types (or the same field names and types as the API) | no |
 | EXAMPLES TEST | brief | behaviour or logic changes | failing tests first, written from the examples in the requirement doc; they cover the fitting lines of the repo's edge list. Money and permission rules: the owner approves the examples before code | no |
@@ -35,7 +35,6 @@ R8. Check blocks
 
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
 - DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths, settings lines in added text and paths; cut to 3 chars; `privacy_allow`, setting `private_names`
-- PR REVIEW, CORE REVIEW: the rules the owner approved = the docs of the repo fact `review_docs` (`check` prints `REVIEW DOCS: ...`); the reviewer opens each and names doc and section of a break
 - SECURITY and CONTRACT CHECK: planned from the repo facts `api_paths` and `ui_paths` (and `contract_paths` for CONTRACT CHECK) (rules/setup.md); the gate refuses without the line
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff
