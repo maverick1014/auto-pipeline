@@ -2614,9 +2614,113 @@ class TestApprovalPromptKey(ApprovalCase):
         self.assertEqual(self.sign(question=self.QB).returncode, 0)
         r = self.af("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", "ok", "--means", "x", "--question", self.QB)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("already used", r.stderr)
+        self.assertIn("must name the block", r.stderr)
         r = self.af("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.QB)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    # owner-yes-multiblock: one yes whose question names several blocks removes each named block, one call per block
+    QM = "1. Remove FLOW CHECK and UI CHECK for t? A. yes B. wait"
+
+    def remove(self, block, task="t", question=None, quote="ok"):
+        args = ["todo", "checks", task, "--remove", block, "--owner-quote", quote, "--means", "leave out %s of %s" % (block, task)]
+        return self.af(*(args + (["--question", question] if question else [])))
+
+    def test_multi_block_one_yes_removes_both_named_blocks(self):
+        self.ok("todo", "checks", "t", "FLOW CHECK,UI CHECK")
+        r = self.remove("FLOW CHECK", question=self.QM)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.remove("UI CHECK", question=self.QM)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("removed FLOW CHECK", self.todo())
+        self.assertIn("removed UI CHECK", self.todo())
+
+    def test_multi_block_a_third_block_not_named_is_refused(self):
+        self.ok("todo", "checks", "t", "FLOW CHECK,UI CHECK,DATA CHECK")
+        self.assertEqual(self.remove("FLOW CHECK", question=self.QM).returncode, 0)
+        self.assertEqual(self.remove("UI CHECK", question=self.QM).returncode, 0)
+        r = self.remove("DATA CHECK", question=self.QM)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("must name the block", r.stderr)
+
+    def test_multi_block_a_second_block_not_named_is_refused(self):
+        self.ok("todo", "checks", "t", "FLOW CHECK,DATA CHECK")
+        self.assertEqual(self.remove("FLOW CHECK", question=self.QM).returncode, 0)
+        r = self.remove("DATA CHECK", question=self.QM)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("must name the block", r.stderr)
+
+    def test_multi_block_a_keep_or_question_word_needs_its_own_yes(self):
+        # core review: a keep/negation/question word in the item turns the multi-block path off
+        for q in ("1. Remove FLOW CHECK but keep UI CHECK? A. yes",
+                  "1. Do we need UI CHECK? Remove FLOW CHECK. A. yes",
+                  "1. Remove FLOW CHECK and UI CHECK, not DATA CHECK? A. yes"):
+            with self.subTest(q=q):
+                self.ok("todo", "checks", "t", "FLOW CHECK,UI CHECK")
+                self.assertEqual(self.remove("FLOW CHECK", question=q, quote="ok" + str(len(q))).returncode, 0)
+                r = self.remove("UI CHECK", question=q, quote="ok" + str(len(q)))
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("already used", r.stderr)
+
+    def test_first_removal_needs_the_question_to_name_the_block(self):
+        # owner 2026-12-22 ("1. ok"): the first removal under a yes is refused when its question does not name the block
+        self.ok("todo", "checks", "t", "DB CHECK,UI CHECK")
+        r = self.remove("DB CHECK", question="1. Skip the UI CHECK for t? A. yes B. wait")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("question must name the block", r.stderr)
+        self.assertNotIn("removed DB CHECK", self.todo())
+        r = self.remove("DB CHECK", question="1. Remove DB CHECK (the db dry run) for t? A. yes B. wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("removed DB CHECK", self.todo())
+
+    LEAKS = ("1. Don\u2019t remove FLOW CHECK; UI CHECK? A. yes",
+             "1. Remove FLOW CHECK. UI CHECK stays? A. yes",
+             "1. Remove only FLOW CHECK, leave UI CHECK? A. yes",
+             "1. \u53bb\u6389 FLOW CHECK\uff0cUI CHECK \u7559\u7740\uff1fA. \u597d",
+             "1. Remove FLOW CHECK, UI CHECK runs anyway? A. yes",
+             "1. Remove FLOW CHECK and UI CHECK? A. only FLOW CHECK B. both C. wait",
+             "1. Remove FLOW CHECK and UI CHECK? A) yes, but keep UI CHECK B) wait",
+             "1. Remove FLOW CHECK and UI CHECK D. keep UI CHECK")
+
+    def test_multi_block_allow_list_refuses_the_leaking_questions(self):
+        for q in self.LEAKS:
+            with self.subTest(q=q):
+                self.ok("todo", "checks", "t", "FLOW CHECK,UI CHECK")
+                self.assertEqual(self.remove("FLOW CHECK", question=q, quote="ok").returncode, 0)
+                r = self.remove("UI CHECK", question=q, quote="ok")
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("already used", r.stderr)
+
+    def test_multi_block_allow_list_accepts_a_plain_list_in_either_language(self):
+        for q in ("1. Remove FLOW CHECK and UI CHECK? A. yes B. no, run them",
+                  "1. \u53bb\u6389 FLOW CHECK \u548c UI CHECK\uff1fA. \u597d"):
+            with self.subTest(q=q):
+                self.ok("todo", "checks", "t", "FLOW CHECK,UI CHECK")
+                self.assertEqual(self.remove("FLOW CHECK", question=q, quote="ok").returncode, 0)
+                r = self.remove("UI CHECK", question=q, quote="ok")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_multi_block_pr_review_and_owner_sign_stay_refused(self):
+        q = "1. Remove FLOW CHECK, PR REVIEW and OWNER SIGN for t? A. yes B. wait"
+        self.ok("todo", "checks", "t", "FLOW CHECK")
+        self.assertEqual(self.remove("FLOW CHECK", question=q).returncode, 0)
+        for b in ("PR REVIEW", "OWNER SIGN"):
+            r = self.remove(b, question=q)
+            self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+            self.assertIn("never removed", r.stderr)
+
+    def test_multi_block_another_task_is_refused(self):
+        self.ok("todo", "checks", "t", "FLOW CHECK")
+        self.assertEqual(self.remove("FLOW CHECK", question=self.QM).returncode, 0)
+        r = self.remove("UI CHECK", task="u", question=self.QM)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used", r.stderr)
+
+    def test_multi_block_the_yes_does_not_cover_a_publish(self):
+        self.ok("todo", "checks", "t", "FLOW CHECK")
+        self.assertEqual(self.remove("FLOW CHECK", question=self.QM).returncode, 0)
+        r = self.af("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.QM)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("already used", r.stderr)
 
     def test_block_pair_old_file_with_single_dict_is_still_read(self):
         self.ok("todo", "checks", "t", "DATA CHECK")
