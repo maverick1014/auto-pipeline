@@ -1259,6 +1259,19 @@ class TestAnswerLetter(OwnerOrderCase):
                     q = self.spellings(quote)[k]
                     self.assertEqual(self.verdict(q, q, TWO_Q, TWO_Q.splitlines()[1]), 1)
 
+    def test_round12_a_second_number_never_makes_a_run_of_items(self):
+        two = TWO_Q.splitlines()
+        ten = "1. Rename the report? Recommendation: yes\n10. Publish it? Recommendation: yes"
+        cases = [(q, PUBLISH_Q, PUBLISH_Q) for q in ("9 2 ok", "3 1 ok", "9 9 ok", "2 2 ok", "9 1 A", "9 1A", "(9) 1 ok", "#9 1 \u597d", "9 1. ok")]
+        cases += [(q, TWO_Q, two[0]) for q in ("3 1 ok", "2 1 ok", "2 2 ok")]
+        cases += [(q, TWO_Q, two[1]) for q in ("1 2 ok", "3 2 ok", "1 1 ok")]
+        cases += [(q, ten, ten.splitlines()[k]) for q in ("1 2 ok", "1 0 ok") for k in (0, 1)]
+        for quote, asked, question in cases:
+            for k in range(3):
+                with self.subTest(quote=quote, spelling=k, question=question[:12]):
+                    q = self.spellings(quote)[k]
+                    self.assertEqual(self.verdict(q, q, asked, question), 1)
+
     def test_round10b_every_refuse_and_pass_reads_the_same_in_three_spellings(self):
         refuse = [(q, q, PUBLISH_Q, PUBLISH_Q) for q in (
             list(self.ROUND8_LETTER) + list(self.ROUND9_SHORT_NO) + list(self.ROUND9_LOWER)
@@ -2096,13 +2109,15 @@ class TestNumberedNoDot(OwnerOrderCase):
                 q = "1. Which time? Recommendation: 10:30"
                 self.assertVerified(self.verify(prompt, "--question", q), path, dt)
 
-    def test_a_number_before_a_digit_is_a_plain_answer(self):
+    def test_a_number_before_a_digit_is_a_plain_answer(self):     # round 12: now asserts a refusal under a numbered question
         asked = "1. Rename the report? Recommendation: yes\n10. Publish it? Recommendation: yes"
         q10 = "10. Publish it? Recommendation: yes"
         dt = ago(5)
         path = self.write([assistant(asked, ago(6)), owner("1 2 ok", dt)])
         got = self.verify("1 2 ok", "--question", q10, "--with-id", "1")
-        self.assertEqual(got.returncode, 0, got.stdout)
+        # round 12 (main manager, fail closed): no rule makes "1 2 ok" a run of items; under a numbered question a short
+        # number-led quote is a yes only when its lead number is the asked item, so "1 2 ok" under item 10 is refused
+        self.assertEqual(got.returncode, 1, got.stdout)
         self.assertNotIn("item: 1\n", got.stdout + "\n")
 
     def test_a_mid_turn_wrapper_inside_a_tool_result_is_never_the_owner(self):
