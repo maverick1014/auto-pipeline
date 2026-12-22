@@ -573,7 +573,7 @@ def main():
             f, _, c = a.partition("::")
             class_mods.append("%s.%s" % (test_files(tests_dir, [f])[0], c))
     names = test_files(tests_dir, plain) if plain or not class_mods else []
-    args.class_mods = class_mods
+    args.class_mods = [c for c in class_mods if c.split(".")[0] not in names]   # a whole file covers its classes
     old = {}
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         old[sig] = signal.signal(sig, on_signal)
@@ -656,6 +656,8 @@ def run_all(args, tests_dir, root, names, logs):
     for i, mods, est, (code, secs, text, counts, _class_secs, skips) in results:
         tests, verdict = summary(text)
         for item, n in counts.items():
+            if item in args.class_mods:
+                continue   # a named class is no part of its file's count
             ran_by_file[item.split(".")[0]] = ran_by_file.get(item.split(".")[0], 0) + n
         for item, n in skips.get("tests", {}).items():
             skipped_by_file[item.split(".")[0]] = skipped_by_file.get(item.split(".")[0], 0) + n
