@@ -1371,6 +1371,8 @@ def is_build_output(path):
 
 
 def is_rule(path):
+    if is_build_output(path):
+        return False
     if os.path.basename(path) in RULE_NAMES:
         return True
     parts = path.split("/")
@@ -2643,8 +2645,6 @@ def run(argv):
         status, path = text_of(raw[i])[:1], text_of(raw[i + 1])
         changed[path] = "A" if status == "A" else ("D" if status == "D" else "M")
         i += 2
-    for path in [p for p in changed if is_build_output(p)]:
-        del changed[path]
     for item in git(top, "ls-files", "--others", "--exclude-standard", "-z").stdout.split(b"\0"):
         path = text_of(item)
         if path and not path.endswith("/") and path not in changed and not is_build_output(path):

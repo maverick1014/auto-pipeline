@@ -64,10 +64,19 @@ class TestAuditGaps(tl.BlocksCase):
         self.assertNotIn("no group lines", r.stdout)
 
     def test_d_pycache_is_never_a_rule_file(self):
+        pyc = ".claude/skills/s/__pycache__/m.cpython-312.pyc"
+        r = self.run_case({"src/a.py": "x = 1\n", pyc: b"\x00\x01"}, {pyc: b"\x00\x02", "src/a.py": "x = 2\n"})
+        self.assertNotEqual(self.files(r).get(pyc, ("", ""))[0], "rule", r.stdout)
+        self.assertNotIn("rule file", r.stdout)
+
+    def test_d_untracked_pyc_is_skipped(self):
         r = self.run_case({"src/a.py": "x = 1\n"},
                           {".claude/skills/s/__pycache__/m.cpython-312.pyc": b"\x00\x01",
                            ".claude/skills/s/old.pyc": b"\x00\x02", "src/a.py": "x = 2\n"})
-        got = self.files(r)
-        for p in (".claude/skills/s/__pycache__/m.cpython-312.pyc", ".claude/skills/s/old.pyc"):
-            self.assertNotIn(p, got, r.stdout)
-        self.assertNotIn("rule file", r.stdout)
+        self.assertEqual(sorted(self.files(r)), ["src/a.py"], r.stdout)
+
+    def test_d_tracked_pycache_source_is_still_scanned(self):
+        key = "AKIA" + "QWERTYUIOPASDFGH"
+        r = self.run_case({"pkg/__pycache__/real.py": "x = 1\n"}, {"pkg/__pycache__/real.py": "k = '%s'\n" % key})
+        self.assertIn("pkg/__pycache__/real.py", self.files(r), r.stdout)
+        self.assertNotIn("DIFF SCAN: 0 findings", r.stdout)
