@@ -536,6 +536,28 @@ class TestAssign(ScriptCase):
         self.assertIn("child_repos=%s:%s" % (CHILD, kid), r.stdout)
         self.assertIn("parent_repo=%s" % self.parent, r.stdout)
 
+    def test_assign_says_which_child_facts_are_empty(self):   # audit-small-gaps (c)
+        kid = self.child()
+        put_conf(kid, "core_paths=a.py", "build_cmd=make", mode="a")
+        git(kid, "commit", "-q", "-am", "some facts")
+        r = self.run_assign(CHILD)
+        self.assertOk(r)
+        line = [l for l in r.stdout.splitlines() if l.startswith("child facts empty")]
+        self.assertEqual(len(line), 1, r.stdout)
+        for key in ("related_cmd", "api_paths"):
+            self.assertIn(key, line[0])
+        self.assertNotIn("build_cmd", line[0])
+        self.assertIn("main manager", line[0])
+        self.assertIn("core_paths", line[0])   # one entry only
+
+    def test_assign_no_empty_line_when_the_child_facts_are_full(self):
+        kid = self.child()
+        put_conf(kid, "core_paths=a.py,b.py", "build_cmd=make", "related_cmd=t {tests}", "api_paths=api/**")
+        git(kid, "commit", "-q", "-am", "facts")
+        r = self.run_assign(CHILD)
+        self.assertOk(r)
+        self.assertNotIn("child facts empty", r.stdout)
+
     def test_child_found_by_orca_repo_list(self):
         far = self.child(where=os.path.join(self.repo.base, "far", "away", CHILD))
         self.repo.set_orca_answer("repos.json", {"ok": True, "result": {"repos": [{"path": far}]}})
