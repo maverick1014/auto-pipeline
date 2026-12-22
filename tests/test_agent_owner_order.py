@@ -2284,6 +2284,13 @@ class TestOwnerYesFriction(OwnerOrderCase):
         r = self.verify("2.ok", "--question", "staging 清除工具自动补写清除记录")
         self.assertReason(r, "--question matches no whole item; the closest is: " + ITEM2_ZH)
 
+    def test_a_question_without_its_number_prefix_says_the_prefix_is_needed(self):
+        # owner-yes-multiblock: "--question" is the whole item WITH its "2. "; without it the refusal names the prefix
+        self.write(self.msgs([ITEM3_ZH + "\n" + ITEM2_ZH]) + [owner("2.ok", ago(3))])
+        r = self.verify("2.ok", "--question", ITEM2_ZH[3:])
+        self.assertReason(r, 'needs its number prefix "2. "')
+        self.assertReason(r, ITEM2_ZH)
+
     def test_a_question_like_nothing_gets_the_old_refusal(self):
         self.write(self.msgs([ITEM2_ZH]) + [owner("2.ok", ago(3))])
         self.assertReason(self.verify("2.ok", "--question", "zzzz qqqq"), "not in the assistant message")
