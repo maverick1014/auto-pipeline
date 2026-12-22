@@ -74,11 +74,13 @@ class TestNightly(NetCase):
         self.assertEqual(self.git("status", "--porcelain"), "")           # the merge was aborted
 
     def test_none_yet(self):
+        self.auto("on")
         r = self.nightly("--status")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), "NIGHTLY: none")
 
     def test_a_green_run(self):
+        self.auto("on")
         r = self.nightly("--start", "--wait")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         st = self.status_file()
@@ -431,6 +433,7 @@ class TestNightly(NetCase):
         self.assertEqual(agent_conf.CONSTANTS["nightly_hour"], 22)
 
     def test_a_normal_session_start_starts_a_due_nightly(self):
+        self.auto("on")
         # re-check defect E: the block sat inside the compaction branch
         import time
         r = self.repo.run("agent-start.sh", stdin='{"cwd": "%s", "source": "startup"}' % self.repo.dir,
@@ -583,6 +586,7 @@ class TestC11OneFullRunAtATime(Nightly):
 @only_own
 class TestC3NoRoomNoAutomaticNightly(Nightly):
     def test_the_start_hands_it_on(self):
+        self.auto("on")
         e = {"AGENT_FAKE_NOW": "2026-11-25 23:00", "CLAUDE_PID": str(os.getpid()), "AGENT_FAKE_RAM": "95",
              "AGENT_FAKE_RAM_TOTAL_MB": "10000", "AGENT_FAKE_HOST": "pc2"}
         e.update(self.env())
@@ -700,6 +704,7 @@ class TestScratchOutsideGit(TestNightly):
 @only_own
 class TestC18ConnectedMachineFirst(Nightly):
     def test_with_a_connected_machine_nothing_runs_locally(self):
+        self.auto("on")
         # section 48 C23: the real answer's shape, and pc1 answers a terminal list
         with open(os.path.join(self.repo.orca_dir, "envs.json"), "w") as fh:
             json.dump(REAL_SHAPE, fh)
@@ -769,6 +774,7 @@ class Machines(Nightly):
             open(os.path.join(d, "down"), "w").close()
 
     def start_session(self):
+        self.auto("on")
         e = {"AGENT_FAKE_NOW": "2026-11-25 23:00", "CLAUDE_PID": str(os.getpid()), "AGENT_FAKE_HOST": "pc2"}
         e.update(self.env())
         return self.repo.run("agent-start.sh", stdin='{"cwd": "%s", "source": "startup"}' % self.repo.dir, env=e)

@@ -921,6 +921,7 @@ class TestAutomatic(RemoteCase):
         return {}
 
     def test_the_start_runs_it_on_the_connected_machine(self):
+        self.auto("on")
         self.machine()
         r = self.session()
         self.assertNotIn("a connected machine runs it", r.stdout)
@@ -928,6 +929,7 @@ class TestAutomatic(RemoteCase):
         self.assertEqual(self.left_over(), [])
 
     def test_the_start_says_the_refusal_in_one_line_and_runs_nothing_here(self):
+        self.auto("on")
         r = self.session()          # remote, and no machine named
         self.assertIn(SET, r.stdout)
         import time
@@ -935,6 +937,7 @@ class TestAutomatic(RemoteCase):
         self.assertFalse(os.path.exists(os.path.join(self.gitdir(), "agent_nightly.json")))
 
     def test_the_housekeep_pass_starts_it_there_too(self):
+        self.auto("on")
         self.machine()
         r = self.repo.run("agent-housekeep.sh", "--apply", env=self.env())
         self.assertNotIn("a connected machine runs it", r.stdout + r.stderr)
