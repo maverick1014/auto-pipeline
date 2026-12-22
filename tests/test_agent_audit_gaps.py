@@ -1,4 +1,4 @@
-"""audit-small-gaps: three agent-level.sh check gaps found by the v4-plus audit.
+"""audit-small-gaps: three agent-level.sh check gaps found by an owner audit.
 
   (a) real_data=none in agent_repo.conf, but a read-only prod source is detected now: one line names it (name only)
   (b) code changed and agent_repo.conf has no group.<module>= line: one MODULE TESTS note says it cannot plan
@@ -14,8 +14,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import test_agent_level as tl  # noqa: E402
 
-SECRET_VALUE = "postgres://never-print-me"
-ENV = "DATABASE_URL_PROD=%s\n" % SECRET_VALUE
+LEAK_MARK = "value-that-must-never-print"
+ENV = "DATABASE_URL_PROD=%s\n" % LEAK_MARK
 
 
 class TestAuditGaps(tl.BlocksCase):
@@ -32,7 +32,7 @@ class TestAuditGaps(tl.BlocksCase):
         self.assertEqual(len(lines), 1, r.stdout)
         self.assertIn("apps/plus-api/.env:DATABASE_URL_PROD", lines[0])
         self.assertIn("set real_data=", lines[0])
-        self.assertNotIn(SECRET_VALUE, r.stdout + r.stderr)
+        self.assertNotIn(LEAK_MARK, r.stdout + r.stderr)
 
     def test_a_conf_is_never_rewritten(self):
         self.base({"src/a.py": "x = 1\n"}, "version=1\nreal_data=none\n")
