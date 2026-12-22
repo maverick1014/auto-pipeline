@@ -415,6 +415,37 @@ class TestSamplesUseTheParts(unittest.TestCase):
                 self.assertRegex(t, r'class="sp-step-who is-(blk|info)"', "a flow tile's step-who has no blocks modifier")
 
 
+class TestFixOrder1(unittest.TestCase):
+    """PR REVIEW fix order 1 at 10bd1647."""
+
+    def test_a_light_mock_keeps_its_tables_light(self):
+        # a part table inside a fixed light mock (color-scheme: light) must not take the page's dark --surface box
+        for name in BODIES:
+            html = body(name)
+            style = own_style(html)
+            light = [sel.strip().lstrip(".") for sel, decl in rules(style)
+                     if re.search(r"color-scheme:\s*light", decl) and re.fullmatch(r"\s*\.[\w-]+\s*", sel)]
+            for cls in light:
+                if not re.search(r'class="%s\b.*?sp-tablewrap' % re.escape(cls), html, re.S):
+                    continue
+                with self.subTest(body=name, mock=cls):
+                    decls = [d for sel, d in rules(style)
+                             if re.search(r"\.%s\b" % re.escape(cls), sel) and ".sp-tablewrap" in sel]
+                    self.assertTrue(any_decl(decls, r"background(-color)?:\s*(var\(--a-[\w-]+\)|transparent|#[0-9a-fA-F]{3,6})"),
+                                    "%s: .%s .sp-tablewrap keeps the page's --surface (dark in dark mode)" % (name, cls))
+                    self.assertTrue(any_decl(decls, r"border(-color)?:[^;]*var\(--a-"),
+                                    "%s: .%s .sp-tablewrap border should use the mock's own line colour" % (name, cls))
+
+    def test_test_checklist_wait_chip_uses_the_part(self):
+        html = body("test-checklist")
+        self.assertIsNone(re.search(r"\btc-wait\b", html), "test-checklist still uses its own tc-wait class on an sp- part")
+        self.assertRegex(html, r'class="sp-need is-wait"', "the Waits on chip should be .sp-need.is-wait")
+
+    def test_wait_chip_wraps_in_the_part(self):
+        self.assertTrue(any_decl(decls_of(css_text(), r"\.sp-need\.is-wait"), r"white-space:\s*normal"),
+                        ".sp-need.is-wait should wrap (white-space: normal) in the part")
+
+
 # ---------------------------------------------------------------- 12
 class TestCheckKit4(unittest.TestCase):
     def test_stub_rows_match_the_samples(self):
