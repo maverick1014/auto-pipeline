@@ -2833,5 +2833,58 @@ class TestPlainYesesStayPlain(TestMultiAnswerAndLongNumbered):
             self.assertEqual(self.go(self.MSG12, prompt, self.Q_B).returncode, 0, prompt)
 
 
+# ================================================================== ceo-relay-letter: the CEO path checks a numbered answer too
+
+class TestCeoRelayLetter(OwnerOrderCase):
+    """A registered CEO's attested message used as the owner's words follows the same rules as an owner prompt for an answer
+    to a numbered question: only A or one plain ok word is a yes, a letter B-H is refused naming it, the lead number must be
+    the asked item."""
+
+    def setUp(self):
+        super().setUp()
+        self.pid = self.sleeper()
+        import test_ceo_words as cw
+        self.cw = cw
+        d = {"repo": "/Users/x/notes-ai", "session": "s-ceo", "pid": int(self.pid), "pid_start": cw.lstart(self.pid),
+             "machine": "test-host", "assigned": datetime.datetime.now().strftime("%Y-%m-%d %H:%M")}
+        path = os.path.join(self.home, ".auto-pipeline", "ceo.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            json.dump(d, fh)
+
+    def relay(self, quote):
+        dt = ago(0)
+        path = self.write([assistant(PUBLISH_Q, ago(6)), self.cw.ceo_msg(quote, dt, self.pid)])
+        return self.verify(quote, "--question", PUBLISH_Q), path, dt
+
+    def test_a_letter_a_wrong_number_or_a_word_that_is_not_ok_is_refused(self):
+        for quote in ("1B", "1 no", "9 ok", "(1) C", "1 2 ok"):
+            with self.subTest(quote=quote):
+                r, _, _ = self.relay(quote)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertNotIn("by: CEO order", r.stdout)
+
+    def test_the_refusal_names_the_letter(self):
+        r, _, _ = self.relay("1B")
+        self.assertIn("option B", r.stdout + r.stderr)
+
+    def test_a_and_a_plain_ok_pass(self):
+        for quote in ("1A", "1 ok", "1. 好", "① ok"):
+            with self.subTest(quote=quote):
+                r, path, dt = self.relay(quote)
+                self.assertVerified(r, path, dt)
+                self.assertIn(self.cw.BY, self.out_lines(r))
+
+    def test_a_long_answer_for_another_number_is_refused(self):
+        r, _, _ = self.relay("9 no, do not publish this yet please")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    def test_an_unnumbered_question_is_unchanged(self):
+        q = "Publish the export total fix straight to production?"
+        dt = ago(0)
+        path = self.write([assistant(q, ago(6)), self.cw.ceo_msg("merge it", dt, self.pid)])
+        self.assertVerified(self.verify("merge it", "--question", q), path, dt)
+
+
 if __name__ == "__main__":
     unittest.main()
