@@ -82,7 +82,7 @@ NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "ru
 CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "prerelease_branch", "core_paths", "level3_paths", "level4_paths",
                     "guard_tests", "api_paths", "ui_paths", "contract_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
                     "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos",
-                    "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard", "review_docs")
+                    "related_scope", "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard", "review_docs")
 CONF_UNSAFE_PARTS = ("skip",)
 CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader")
 
@@ -1990,7 +1990,11 @@ def changed_strings(repo, path, status):
 def fill(cmd, tests):
     """The related_cmd with {tests} and {modules} filled; the paths are added when it has no slot."""
     paths = " ".join(tests)
-    modules = " ".join(os.path.splitext(t)[0].replace("/", ".") for t in tests)
+
+    def dotted(t):
+        f, _, c = t.partition("::")
+        return os.path.splitext(f)[0].replace("/", ".") + ("." + c if c else "")
+    modules = " ".join(dotted(t) for t in tests)
     if "{tests}" not in cmd and "{modules}" not in cmd:
         return (cmd + " " + paths).strip()
     return cmd.replace("{tests}", paths).replace("{modules}", modules)
@@ -2277,19 +2281,235 @@ def beside(test, path):
     return td == d or td in [d + "/" + n if d else n for n in ("tests", "test", "__tests__", "spec")]
 
 
+# fix-round-tests (owner 2026-12-22): the default selection is CLASS level, the same for every repo (related_scope=wide turns
+# it off). A task runs the test classes it added or changed (from the diff hunks, with their subclasses), the classes that
+# CALL the changed code (a changed function name or a quoted changed shell subcommand, in a test file that also names the
+# file), the contract classes of agent_blocks.py / the check-block table, and the guard (rules) classes that name a touched
+# rule file. A code file with none of these falls back to its own test file, then to the old name scan. An entry is
+# "<test file>::<Class>", or the whole file when a change is outside every class. Cross-breaks are caught by the release run.
+SHELL_LABEL = re.compile(r"^ {0,4}([A-Za-z][\w|-]*)\)")
+PY_DEF = re.compile(r"^(\s*)(?:async\s+)?def\s+(\w+)")
+CLASS_HEAD = re.compile(r"^class\s+(\w+)\s*(?:\(([^)]*)\))?\s*:")
+LINKED_SKIP_NAMES = ("main", "run", "test", "setUp", "tearDown")
+
+
+def is_linked(repo):
+    return str(repo.conf.get("related_scope", "")).strip() != "wide"
+
+
+def py_classes(body):
+    """[{name, bases, start, end, text}] of the top-level classes of a python file (1-based, end inclusive)."""
+    rows = (body or "").split("\n")
+    out, open_ = [], None
+    for i, line in enumerate(rows, 1):
+        m = CLASS_HEAD.match(line)
+        if m or (open_ is not None and line and re.match(r"[A-Za-z_@]", line)):
+            if open_ is not None:
+                open_["end"] = i - 1
+                open_["text"] = "\n".join(r for r in rows[open_["start"] - 1:i - 1] if not r.lstrip().startswith("#"))
+                open_ = None
+        if m:
+            open_ = {"name": m.group(1), "start": i, "end": len(rows), "text": "",
+                     "bases": [b.strip().split(".")[-1] for b in (m.group(2) or "").split(",") if b.strip()]}
+            out.append(open_)
+    if open_ is not None:
+        open_["text"] = "\n".join(r for r in rows[open_["start"] - 1:] if not r.lstrip().startswith("#"))
+    return out
+
+
+def class_at(classes, no):
+    for c in classes:
+        if c["start"] <= no <= c["end"]:
+            return c
+    return None
+
+
+def with_subclasses(classes, names):
+    names = set(names)
+    grew = True
+    while grew:
+        grew = False
+        for c in classes:
+            if c["name"] not in names and names & set(c["bases"]):
+                names.add(c["name"])
+                grew = True
+    return names
+
+
+def changed_classes(repo, path, status):
+    """(set of class names, whole): the classes of a test file that hold a changed line; whole when a line outside every
+    class changed, the file is new, or it is no python file."""
+    if ext_of(path) != ".py" or status in ("A", "D"):
+        return set(), True
+    new = py_classes(repo.content(path))
+    old = py_classes(repo.old_content(path))
+    removed, added = repo.changes(path, status)
+    names, whole = set(), False
+    for classes, items in ((new, added), (old, removed)):
+        for no, text in items:
+            if not text.strip() or text.lstrip().startswith("#"):
+                continue
+            c = class_at(classes, no)
+            if c is None:
+                whole = True
+            else:
+                names.add(c["name"])
+    return with_subclasses(new, names & set(c["name"] for c in new)), whole
+
+
+def changed_names(repo, path, status):
+    """The function names (python) or subcommand labels (shell) that hold a changed line of PATH."""
+    removed, added = repo.changes(path, status)
+    shell = ext_of(path) == ".sh"
+    names = set()
+    for body, items in ((repo.content(path) if status != "D" else None, added),
+                        (repo.old_content(path) if status != "A" else None, removed)):
+        rows = (body or "").split("\n")
+        for no, text in items:
+            for i in range(min(no, len(rows)) - 1, -1, -1):
+                m = (SHELL_LABEL if shell else PY_DEF).match(rows[i])
+                if not m:
+                    if not shell and rows[i] and not rows[i][0].isspace() and not rows[i].startswith(("#", ")", "]", "}")):
+                        break   # a module-level line that is no def: it belongs to no function above it
+                    continue
+                if shell:
+                    names.update(x for x in m.group(1).split("|") if len(x) >= 3)
+                    break
+                names.add(m.group(2))
+                if not m.group(1):
+                    break
+    return sorted(n for n in names if len(n) >= 4 and not n.startswith("__") and n not in LINKED_SKIP_NAMES)
+
+
+def caller_classes(repo, tests, path, status):
+    """{test file: set of classes} that name the changed function (python) or run the changed subcommand (shell), in a
+    test file that also names the changed file."""
+    name = os.path.basename(path)
+    stem = os.path.splitext(name)[0]
+    mod = [needle(name), needle(stem), needle(stem.replace("-", "_"))]
+    subs = changed_names(repo, path, status)
+    out = {}
+    if not subs:
+        return out
+    for t in tests:
+        if ext_of(t) != ".py" or not any(m.search(body_without_comments(repo, t)) for m in mod):
+            continue
+        for c in py_classes(repo.content(t)):
+            if ext_of(path) == ".sh":
+                hit = any(re.search("[\"'`]%s[\"'`]|%s\\s+%s\\b" % (re.escape(sub), re.escape(name), re.escape(sub)), c["text"])
+                          for sub in subs)
+            else:
+                hit = any(re.search(r"(?<![A-Za-z0-9_])" + re.escape(sub) + r"\s*\(", c["text"]) for sub in subs)
+            if hit:
+                out.setdefault(t, set()).add(c["name"])
+    return out
+
+
+def classes_naming(repo, files, needles):
+    """{test file: set of classes} whose text matches one of the needles."""
+    out = {}
+    for t in files:
+        if ext_of(t) != ".py":
+            continue
+        body = repo.content(t) or ""
+        if not any(n.search(body) for n in needles):
+            continue
+        for c in py_classes(body):
+            if any(n.search(c["text"]) for n in needles):
+                out.setdefault(t, set()).add(c["name"])
+    return out
+
+
+def contract_classes(repo, tests, path):
+    """agent_blocks.py and the check-block rule are compared by classes that name one of them, in a file naming both."""
+    if os.path.basename(path) not in ("agent_blocks.py", "checks.md"):
+        return {}
+    both = [t for t in tests if needle("agent_blocks").search(repo.content(t) or "") and "checks.md" in (repo.content(t) or "")]
+    return classes_naming(repo, both, [needle("agent_blocks"), needle("checks.md")])
+
+
+def add_classes(whole, cls, more):
+    for t, names in more.items():
+        if t not in whole:
+            cls.setdefault(t, set()).update(names)
+
+
+def entries(whole, cls):
+    """The sorted entries: a whole file, or <file>::<Class> for a file that is not whole."""
+    out = set(whole)
+    for t, names in cls.items():
+        if t not in whole:
+            out.update("%s::%s" % (t, n) for n in names)
+    return sorted(out)
+
+
+def guard_items(repo, listed, changed, kinds):
+    """The guard (rules) test entries: the classes of the guard files that name a touched rule file, or that read a changed
+    code file (read("bin", "x")); nothing when no rule file is touched and no guard reads a changed file."""
+    work = [p for p in changed if set(kinds[p][0].split("+")) & {"code", "style", "text", "rule"} and p not in listed]
+    cls = {}
+    other = [g for g in listed if ext_of(g) != ".py"]
+    if other:   # a guard that is no python file keeps the package rules (guards_of); only python guards go class by class
+        cls_files = set(guards_of(repo, other, changed, kinds))
+    else:
+        cls_files = set()
+    for g in listed:
+        if ext_of(g) != ".py":
+            continue
+        for c in py_classes(repo.content(g)):
+            for p in work:
+                name = os.path.basename(p)
+                if "rule" in kinds[p][0].split("+"):
+                    hit = needle(p).search(c["text"]) or needle(name).search(c["text"])
+                else:
+                    hit = re.search(r"(?:read|join)\([^)\n]*[\"']%s[\"']" % re.escape(name), c["text"])
+                if hit:
+                    cls.setdefault(g, set()).add(c["name"])
+    return entries(cls_files, cls)
+
+
 def related_tests(repo, changed, kinds):
     tests = [p for p in repo.files() if is_test_file(p)]
-    found = set()
+    linked = is_linked(repo)
+    found, cls = set(), {}
     for path in changed:
         ks = set(kinds[path][0].split("+"))
         if changed[path] != "D" and is_test_file(path) and ks & {"code", "style", "text"}:
-            found.add(path)
+            if not linked:
+                found.add(path)
+                continue
+            names, whole = changed_classes(repo, path, changed[path])
+            if whole:
+                found.add(path)
+            elif names:
+                cls.setdefault(path, set()).update(names)
+    task_has_tests = bool(found or cls)
     for path in sorted(changed):
         status = changed[path]
         ks = set(kinds[path][0].split("+")) - {"core"}
         if not ks & {"code", "style", "text", "rule"} or is_test_file(path):
             continue
+        if linked and ext_of(path) in (".py", ".sh") and "rule" not in ks:
+            hit = caller_classes(repo, tests, path, status)
+            more = contract_classes(repo, tests, path)
+            add_classes(found, cls, hit)
+            add_classes(found, cls, more)
+            stem = os.path.splitext(os.path.basename(path))[0].replace("-", "_")
+            own = [t for t in tests if os.path.basename(t) == "test_%s.py" % stem]
+            # a touched test covers this file only when it is its own test file or names the file
+            mod = [needle(os.path.basename(path)), needle(os.path.splitext(os.path.basename(path))[0]), needle(stem)]
+            covered = any(os.path.basename(t) == "test_%s.py" % stem or any(m.search(body_without_comments(repo, t)) for m in mod)
+                          for t in set(found) | set(cls))
+            if hit or more or covered:
+                continue
+            if own:
+                found.update(own)
+                continue
         if "rule" in ks:
+            if linked:
+                add_classes(found, cls, classes_naming(repo, tests, [needle(path)]))
+                add_classes(found, cls, contract_classes(repo, tests, path))
+                continue
             codes = sorted(section_codes(repo, path, status))
             needles = [needle(path)] + [needle(c) for c in codes]
             for t in tests:
@@ -2357,7 +2577,7 @@ def related_tests(repo, changed, kinds):
             elif not generic and any(references(repo, t, x, wre, q) for x, q, wre in pats_any):
                 found.add(t)
     found |= quiz_pins(repo, changed, tests)
-    return sorted(found)
+    return entries(found, cls) if linked else sorted(found)
 
 
 def guards_of(repo, listed, changed, kinds):
@@ -2711,7 +2931,7 @@ def run(argv):
     related, groups = [], []
     if of("code", "style", "text", "rule"):
         related = related_tests(repo, changed, kinds)
-        w = weight_of("related", measured, conf)
+        w = None if is_linked(repo) else weight_of("related", measured, conf)   # a linked set is small by design; the old key measured a wide set
         if is_heavy(w):
             net.append(("RELATED TESTS", w, ""))
         elif related:
@@ -2737,9 +2957,18 @@ def run(argv):
             if n is not None and n > budget:
                 heavy.append(("GUARD TESTS", n, "nightly or pre-release"))
             else:
-                guard = guards_of(repo, guard_listed, changed, kinds)
+                guard = guard_items(repo, guard_listed, changed, kinds) if is_linked(repo) else guards_of(repo, guard_listed, changed, kinds)
                 run_cmd = fill(related_cmd, guard) if related_cmd else "-"
-                triggered["GUARD TESTS"] = "%s | run: %s" % (", ".join(guard), run_cmd)
+                if is_linked(repo):
+                    related = [r for r in related if r not in guard]
+                    if related:
+                        triggered["RELATED TESTS"] = "%s | run: %s" % (", ".join(related), fill(related_cmd, related) if related_cmd else "-")
+                    elif "RELATED TESTS" in triggered and "none found" not in triggered["RELATED TESTS"]:
+                        triggered["RELATED TESTS"] = "none found | run: -"
+                if guard or not is_linked(repo):
+                    triggered["GUARD TESTS"] = "%s | run: %s" % (", ".join(guard), run_cmd)
+                else:
+                    triggered["GUARD TESTS"] = "none found (no rule file touched; the rules tests wait for the release run) | run: -"
 
     signs = []
     db = of("migration", "schema")

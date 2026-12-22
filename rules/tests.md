@@ -12,11 +12,12 @@ W3. TDD
 
 W4. Multi-agent tests
 - Tests are organised module → feature
+- Each task tests only the part it touched (owner 2026-12-22): RELATED TESTS are test CLASSES, picked by `agent-level` for every repo (printed as `<test file>::<Class>`): the classes the task added or changed (from the diff), the classes that call the changed function or shell subcommand, and the contract classes; a code file with none of these runs its own test file; never a wildcard, never a whole big file for a small change. `related_scope=wide` in `agent_repo.conf` turns this off. The rules tests (GUARD TESTS) run only when a rules/, skills/, agents/, PRINCIPLES.md or GLOSSARY.md file is touched, and then only the guard classes that name the touched file. A fix round runs only the tests that failed plus the touched test class. The full suite runs only at release; a break across files is caught there
 - Which tests run follows the blocks (R8): the light RELATED TESTS and GUARD TESTS per task; MODULE TESTS only when its trigger fires, light ones only; a heavy one goes to the release run or the nightly
 - Batch (owner 2026-12-17: "when all done only do a single test ya, it will be much more faster then test it 1 by 1"): a deputy runs only the test files it added or changed plus the rules guard tests, as RELATED TESTS, filed with the note "one full run at batch end"; the batch gets ONE full run at the end, before publish; the heavy RELATED set that `agent-level` names is deferred to that run
 - Every test run goes through `agent-test-run.sh` (S5)
 - The main manager and the merge deputy never re-run tests the task manager already passed. Only on a merge conflict: test the conflicted part
-- After a bounce: re-run only the tests that failed, not the suite
+- After a bounce: re-run only the tests that failed and the touched test class, not the suite
 
 S5. Test runs
 - Every test run goes through `agent-test-run.sh`: it reserves its measured peak MB while it runs, and the monitor watches it
