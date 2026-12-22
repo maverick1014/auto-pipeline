@@ -139,6 +139,16 @@ class TestModelUpgrade(unittest.TestCase):
         self.assertIn("cannot be read as JSON", r.stdout)
         self.assertEqual(open(self.p.path).read(), "{ not json")
 
+    def test_session_start_runs_the_upgrade_once(self):
+        self.p.store({"main_manager": "opus-5.5:high"})
+        argv = [sys.executable, os.path.join(BIN, "agent_update.py"), "start", self.p.base,
+                os.path.join(self.p.base, "st"), ROOT, "main_manager", "1", "", "language"]
+        out = [subprocess.run(argv, env=self.p.env(), capture_output=True, text=True).stdout for _ in range(2)]
+        line = "SETTINGS: main_manager opus-5.5:high -> opus-5.6:high (old plugin default, upgraded)\n"
+        self.assertIn("@@AP:migrate@@\n" + line + "@@AP:set@@", out[0])
+        self.assertNotIn("old plugin default", out[1])
+        self.assertEqual(self.p.options(), {"main_manager": "opus-5.6:high"})
+
     def test_env_old_value_reads_as_new(self):
         r = self.p.cli("get", "task_manager", CLAUDE_PLUGIN_OPTION_TASK_MANAGER="opus-5.5:high")
         self.assertEqual(r.stdout, "opus-5.6:high\n")

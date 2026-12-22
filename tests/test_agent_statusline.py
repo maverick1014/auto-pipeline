@@ -1671,10 +1671,10 @@ class TestModelAndRelease(unittest.TestCase):
     def test_the_template_main_manager(self):
         import agent_conf
         env = {"CLAUDE_CONFIG_DIR": os.path.join(ROOT, "tests", "no-such-config-dir")}
-        self.assertEqual(agent_conf.get("main_manager", env), "opus-5.5:high")
-        self.assertEqual(agent_conf.get("task_manager", env), "opus-5.5:high")
+        self.assertEqual(agent_conf.get("main_manager", env), "opus-5.6:high")
+        self.assertEqual(agent_conf.get("task_manager", env), "opus-5.6:high")
         for role in ("worker", "fast_lane_deputy", "merge_deputy"):
-            self.assertEqual(agent_conf.get(role, env), "sonnet-5:medium")
+            self.assertEqual(agent_conf.get(role, env), "sonnet-5.6:medium")
 
     def test_the_rule_text(self):
         text = read("rules", "roles.md")   # md-slim-principles: W6 stands in rules/roles.md, W10 follows it
