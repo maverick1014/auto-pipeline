@@ -231,6 +231,23 @@ def parent_main():
     return main_worktree(top)
 
 
+CHILD_FACTS = ("core_paths", "build_cmd", "related_cmd", "api_paths")
+
+
+def empty_facts(child):
+    """The child facts that stay empty after an assign (core_paths with one entry only counts as thin), by name.
+    Print only: nothing is seeded or written (audit-small-gaps c)."""
+    have = values(child)
+    out = []
+    for key in CHILD_FACTS:
+        text = have.get(key, "").strip()
+        if not text:
+            out.append(key)
+        elif key == "core_paths" and len([x for x in text.split(",") if x.strip()]) == 1:
+            out.append("core_paths (one entry only)")
+    return out
+
+
 def assign(name):
     parent = parent_main()
     child = find_child(parent, name)
@@ -259,6 +276,10 @@ def assign(name):
     print(line)
     print(back)
     print("committed only: push the working branch of %s and of %s" % (parent, child))
+    gaps = empty_facts(child)
+    if gaps:
+        print("child facts empty in %s: %s; the main manager fills them in its agent_repo.conf "
+              "(its tool blocks hardly fire without them)" % (child, ", ".join(gaps)))
     return 0
 
 
