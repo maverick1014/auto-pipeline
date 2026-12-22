@@ -63,8 +63,8 @@ BLOCKS = [
     _b("EXAMPLES TEST", "brief", "behaviour or logic changes",
        "failing tests first, written from the examples in the requirement doc, red run kept (the pass line "
        "names it: red <sha>, red-run <path>, or no-red: <why>); they cover the fitting "
-       "lines of the repo's edge list. Money and permission rules: the owner approves the examples "
-       "before code"),
+       "lines of the repo's edge list. Money and permission rules: the owner approves the examples before code. "
+       "Permission, approval or gate logic: spec review first (below)"),
     _b("FLOW CHECK", "brief", "what a user does changes",
        "someone who did not build it runs 1 normal path + 1 error path: only the approved items, a "
        "15-minute time box, extra finds go to the ideas file"),

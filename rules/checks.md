@@ -28,7 +28,7 @@ R8. Check blocks
 | CORE REVIEW | tool | a core path of the repo is touched (money, permission), or the brief says who can see or do what changes, or a posting rule changes | an independent read-only agent reads the logic against the rules the owner approved | a permission change |
 | SECURITY | tool | a path in the repo fact api_paths is touched | the reviewer that does PR REVIEW checks, as its own result line: every new or changed endpoint checks login and permission, data is scoped to the tenant or company, input is validated, no secret or personal data in logs or responses | no |
 | CONTRACT CHECK | tool | one diff touches a path in api_paths and a path in ui_paths, or a path in contract_paths | the reviewer checks, as its own result line, that the front end uses the shared response types (or the same field names and types as the API) | no |
-| EXAMPLES TEST | brief | behaviour or logic changes | failing tests first, written from the examples in the requirement doc, red run kept (the pass line names it: red <sha>, red-run <path>, or no-red: <why>); they cover the fitting lines of the repo's edge list. Money and permission rules: the owner approves the examples before code | no |
+| EXAMPLES TEST | brief | behaviour or logic changes | failing tests first, written from the examples in the requirement doc, red run kept (the pass line names it: red <sha>, red-run <path>, or no-red: <why>); they cover the fitting lines of the repo's edge list. Money and permission rules: the owner approves the examples before code. Permission, approval or gate logic: spec review first (below) | no |
 | FLOW CHECK | brief | what a user does changes | someone who did not build it runs 1 normal path + 1 error path: only the approved items, a 15-minute time box, extra finds go to the ideas file | no |
 | UI CHECK | brief | what a user sees changes: new page, re-layout, size or responsive change | compare with the approved mock or the before screenshot, desktop and phone width. Style change of a shared component: look at a few different usages only. A 15-minute time box, extra finds go to the ideas file | no |
 | REAL DATA COUNT | brief | a rule, limit or validation is added or tightened, or a list, print or export changes | one read-only count on real data: how many existing records would be refused, and the largest real size. No read access: skipped with one printed line, never silently | no |
@@ -40,8 +40,7 @@ R8. Check blocks
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff
 - Blocks are only added; removing one needs a verified owner order: `todo checks <task> --remove <BLOCK> --owner-quote "<his words>" --means "<the action>"`
 - PR REVIEW and OWNER SIGN are never removed
-- One result line per block: `agent-file.sh check <task> "<BLOCK>" pass|fail --by <who> --evidence "<text>"`
-- The reviewer and the check deputy always pass --commit <the head they looked at>
+- One result line per block: `agent-file.sh check <task> "<BLOCK>" pass|fail --by <who> --evidence "<text>"`; the reviewer and the check deputy always pass --commit <the head they looked at>
 - PR REVIEW, FLOW CHECK and UI CHECK count only from a reviewer or check deputy the main manager launched (the guard records the launch); the fast-lane PR REVIEW by the main manager is the one exception
 - A check line records the commit it saw; PR REVIEW, FLOW CHECK and UI CHECK count only at the head being merged (or a commit after which every commit is a merge of the base)
 - Threat model: the gate guards against mistakes and shortcuts made through the documented commands
@@ -53,8 +52,7 @@ R8. Check blocks
 - The owner's OWNER SIGN at an older commit stays valid (2026-12-10) only when later commits touch no file of a sign kind; a sign the brief planned, and every other block, need the head
 - OWNER SIGN carries to a new head (2026-12-16) when only base commits were merged in and `git diff <base>...old` and `...new` share one `git patch-id --verbatim`; reviewer lines never carry
 - Dispatch plans OWNER SIGN with CORE REVIEW when the brief changes who can see or do what
-- BUILD and GUARD TESTS run per task only when their measured time in agent_repo.conf is under `check_budget_s` (60 s)
-- Slower = heavy: it runs in the net, not in the task
+- BUILD and GUARD TESTS run per task only when their measured time in agent_repo.conf is under `check_budget_s` (60 s); slower = heavy: it runs in the net, not in the task
 - Four kinds of request, one line each:
   - Refactor (no behaviour change): BUILD + RELATED TESTS; no new examples, the existing tests are the acceptance
   - Urgent fix (production is broken): the URGENT FIX path in rules/branches.md
@@ -67,4 +65,6 @@ R8. Check blocks
 - A requirement table copies its defaults from the released template and lists every changed default for the owner
 - A requirement doc (a fast-lane brief too) that only writes down his request in his words needs no second yes; one that adds scope or picks an owner-level option goes to him first (R1)
 - That doc's examples of a money or permission rule still need his yes before code (EXAMPLES TEST)
+- Spec review first (owner 2026-12-22) for who may approve, what counts as a yes, what the gate accepts: `bin/agent_owner_order.py`, gate code, approval rules, or a brief that says so
+- That spec = rule + edge examples (yes inputs, no inputs, odd spellings); a reviewer reads it BEFORE code; they become the failing tests
 - A doc or brief with phases or "after X" steps writes each later step `FOLLOW-UP: <task> after <gate>` (owner 2026-12-15); each gets a todo line at approval: `todo wait <task> on queue --after <gate>`; never prose only
