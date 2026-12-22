@@ -145,11 +145,12 @@ Every `sp-` class a sample or the questions page uses is styled by one of these;
    - 375 px: `--window-size=375,...` lays the page out wider than 375 px. Put the page in an `<iframe>` 375 px wide inside a small wrapper page, then screenshot the wrapper: `<iframe src="<page>.html" style="width:375px;height:2000px;border:0">`, then `"<chrome>" --headless --screenshot=/tmp/shot-375.png --window-size=420,2000 file://<path>/wrap.html`.
    - Dark theme: set the theme in the page, or pass the dark flag as above.
    - Full-length shot: a fixed `--window-size` height cuts a long page. Copy-paste this: it reads the page's `scrollHeight` after the page has loaded (a temp copy writes it into the title; `--dump-dom` prints it), then screenshots at that height. Measuring at parse time cuts the bottom: diagrams and charts draw on DOMContentLoaded and web fonts arrive later. `<chrome>` is the browser path, on macOS `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
+     `<scratch dir>` is your own scratch folder, typed as a literal path: the board guard refuses a write whose target is a variable (`> "$M"`), so the temp copy and the shot use literal relative names after the `cd`.
      ```sh
-     C="<chrome>"; P=<path>/<page>.html; M=$(mktemp -d)/m.html
-     { cat "$P"; echo "<script>addEventListener('load',()=>setTimeout(()=>{document.title=document.documentElement.scrollHeight},300))</script>"; } > "$M"
-     H=$("$C" --headless --window-size=1300,800 --virtual-time-budget=3000 --dump-dom "file://$M" 2>/dev/null | grep -o '<title>[0-9]*' | grep -o '[0-9]*')
-     "$C" --headless --screenshot=/tmp/shot.png --window-size=1300,$H "file://$P"
+     cd <scratch dir> && C="<chrome>" && P=<path>/<page>.html
+     { cat "$P"; echo "<script>addEventListener('load',()=>setTimeout(()=>{document.title=document.documentElement.scrollHeight},300))</script>"; } > ./m.html
+     H=$("$C" --headless --window-size=1300,800 --virtual-time-budget=3000 --dump-dom "file://$PWD/m.html" 2>/dev/null | grep -o '<title>[0-9]*' | grep -o '[0-9]*')
+     "$C" --headless --screenshot=./shot.png --window-size=1300,$H "file://$P"
      ```
    - 375 px full length, copy-paste: a temp copy of the page posts its `scrollHeight` to the 375 iframe wrapper, which writes it into its title; then shoot the wrapper at that height.
      ```sh

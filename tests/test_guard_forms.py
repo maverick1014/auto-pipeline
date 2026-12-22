@@ -111,6 +111,34 @@ class TestShellForms(ProtectedCase):
                 self.assertAllowed(self.bash(cmd))
 
 
+class TestSpecPageSnippet(ProtectedCase):
+    """spec-guard-snippet: the "Full-length shot" snippet in skills/spec-page/SKILL.md must pass the board guard when
+    the page is read from the plugin cache (the command then names /plugins/), so it writes only to literal relative
+    names after a `cd <scratch dir>`; a variable write target stays refused there."""
+
+    def snippet(self):
+        with open(os.path.join(ROOT, "skills", "spec-page", "SKILL.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        block = text.split("Full-length shot", 1)[1].split("```sh\n", 1)[1].split("```", 1)[0]
+        scratch = os.path.join(self.fakehome, "scratch")
+        page = self.cache_file(os.path.join(self.fakehome, ".claude"))
+        return (block.replace("<chrome>", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+                .replace("<path>/<page>.html", page).replace("<scratch dir>", scratch))
+
+    def test_the_skill_snippet_passes_the_guard(self):
+        cmd = self.snippet()
+        self.assertNotIn("<scratch", cmd)
+        self.assertAllowed(self.bash(cmd))
+
+    def test_a_variable_write_target_is_still_refused(self):
+        page = self.cache_file(os.path.join(self.fakehome, ".claude"))
+        for cmd in ('P=%s; M=$(mktemp -d)/m.html; { cat "$P"; } > "$M"' % page,
+                    "P=%s; D=/tmp/x/scratch; cat $P > $D/m.html" % page,
+                    "P=%s; echo x > $Y" % page):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.bash(cmd))
+
+
 class TestTheLimitIsWritten(unittest.TestCase):
 
     def test_ceo_rules_and_requirement_say_best_effort(self):
