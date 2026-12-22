@@ -948,24 +948,54 @@ def written_before(records, stamps, epoch, before):
     return records, stamps, "\n".join(records)
 
 
-def long_fallthrough(quote, question):
-    """owner-answer-letter, fail closed: a long quote that starts "N word" or "N." but was not read as a numbered answer of an
-    asked item (no item N, or the no-dot form) is no yes when long_blocker names a word. The first-word check applies when
-    the question carries its own number ("2 more days is fine, publish" under an unnumbered question stays plain).
-    -> (n, reason) or None."""
-    text = unicodedata.normalize("NFKC", quote)
-    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
-        return None
-    m = LINE_NUMBER.match(text) or NODOT_NUMBER.match(text)
+ZERO_WIDTH = re.compile("[\u200b-\u200d\ufeff\u2060\ufe0f\u20e3]")
+CJK_ORDINAL = "\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341"
+ITEM_LEAD = re.compile(r"[\s(\uff08\[\u3010#*_`+>-]*(?:(?:q|item|no\.?)\s*)?(?:([0-9]+)(?![0-9A-Za-z])|([" + CJK_ORDINAL + r"])(?=[\u3001.]))"
+                       r"[*_`)\]\uff09\u3011]*(?:[.):\u3001\uff0e\uff1a:,;/\uff0c\uff1b-](?![0-9])|\s+(?=\S)|\s*$)", re.I)
+
+
+def clean_text(text):
+    """NFKC (circled and fullwidth digits) with zero-width and keycap marks removed."""
+    return unicodedata.normalize("NFKC", ZERO_WIDTH.sub("", text))
+
+
+def item_lead(text):
+    """-> (n, the answer words after the item number) when TEXT starts with an item number in any common form ("(1)", "#1",
+    "**1.**", "Q1.", "item 1:", "1-", "1,", "1/", one-two-three in CJK), else None."""
+    m = ITEM_LEAD.match(text)
     if not m:
         return None
-    n = int(m.group(1))
-    numbered_q = bool(question) and bool(re.match(r"\W*[0-9]+\s*[.):\u3001\uff0e\uff09\uff1a]", unicodedata.normalize("NFKC", question)))
-    found = long_blocker(text, n, numbered_q)
-    if not found:
+    n = int(m.group(1)) if m.group(1) else CJK_ORDINAL.index(m.group(2)) + 1
+    return n, text[m.end():].lstrip("*_` ").strip()
+
+
+def quote_lines(prompt, quote):
+    """The cleaned lines of the owner PROMPT that hold the cleaned QUOTE (the quote itself when none does)."""
+    lines = [normalise(clean_text(l)) for l in (prompt or "").splitlines()]
+    held = [l for l in lines if quote in l]
+    return held or [quote]
+
+
+def long_fallthrough(quote, question, prompt=None):
+    """owner-answer-letter, fail closed: judge the owner's WHOLE line, not the part the agent quoted. A long quote that starts
+    with an item number (any form) and was not read as a verified numbered answer is no yes when long_blocker names a word in
+    the line that holds it. The first-word check applies when the line starts with the number and the question carries its
+    own number ("2 more days is fine, publish" under an unnumbered question stays plain). -> (n, reason) or None."""
+    quote = normalise(clean_text(quote))
+    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
         return None
-    why = found[2] if len(found) > 2 else ("the answer chooses option %s" % found[0] if found[1] else "it says \"%s\"" % found[0])
-    return n, "%s%d: %s; only A or a plain ok approves it (nothing else counts as a yes)" % (NOT_YES_WHY, n, why)
+    lead = item_lead(quote)
+    if not lead:
+        return None
+    numbered_q = bool(question) and bool(item_lead(clean_text(question).lstrip()))
+    for line in quote_lines(prompt, quote):
+        own = item_lead(line)
+        n, rest = own if own else (lead[0], line)
+        found = long_blocker("%d %s" % (n, rest), n, numbered_q and bool(own))
+        if found:
+            why = found[2] if len(found) > 2 else ("the answer chooses option %s" % found[0] if found[1] else "it says \"%s\"" % found[0])
+            return n, "%s%d: %s; only A or a plain ok approves it (nothing else counts as a yes)" % (NOT_YES_WHY, n, why)
+    return None
 
 
 def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=None):
@@ -1139,10 +1169,11 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                         kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)
                     elif snip_text != quote and not echoes_question(snip_text, quote, question, before):
                         kind = "longer"
-                elif kind == "owner" and question is not None and snip_text == quote and long_numbered(quote):
+                elif kind == "owner" and question is not None and long_numbered(quote) \
+                        and (snip_text == quote or quote in quote_lines(cut2, quote)):
                     kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)   # a long numbered answer too
-                if kind == "owner" and question is not None and not isinstance(claim, tuple) and claim != "unasked":
-                    cause = long_fallthrough(quote, question)
+                if kind in ("owner", "longer") and question is not None and not isinstance(claim, tuple) and claim != "unasked":
+                    cause = long_fallthrough(quote, question, cut2) or cause
                     if cause:
                         kind = "longer"
                 if kind == "longer" and cause:
@@ -1473,10 +1504,11 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
                 kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)
             elif cut_norm != quote:
                 kind = "longer"
-        elif kind == "owner" and question is not None and cut_norm == quote and long_numbered(quote):
+        elif kind == "owner" and question is not None and long_numbered(quote) \
+                and (cut_norm == quote or quote in quote_lines(cut, quote)):
             kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)   # a long numbered answer too
-        if kind == "owner" and question is not None and not isinstance(claim, tuple) and claim != "unasked":
-            cause = long_fallthrough(quote, question)
+        if kind in ("owner", "longer") and question is not None and not isinstance(claim, tuple) and claim != "unasked":
+            cause = long_fallthrough(quote, question, cut) or cause
             if cause:
                 kind = "longer"
         if kind == "longer" and cause:
