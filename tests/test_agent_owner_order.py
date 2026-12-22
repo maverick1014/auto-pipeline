@@ -1160,6 +1160,29 @@ class TestAnswerLetter(OwnerOrderCase):
             with self.subTest(quote=quote):
                 self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
 
+    ROUND8_SECOND_LINE = (("1. yes publish it straight to production\n%sno wait, review first", ("Q1. ", "\u2460 ", "\u200b1. ", "item 1: ")),
+                          ("%syes publish it straight to production\n1. no wait, review first",
+                           ("(1) ", "#1 ", "Q1. ", "\u2460 ", "\u200b1. ", "1 ")))
+    ROUND8_LETTER = ("(1)B publish it straight to production now", "(1) B publish it straight to production", "#1B publish it straight to production",
+                     "Q1. B publish it straight to production", "1\ufe0f\u20e3 B publish it straight to production",
+                     "\u200b1B publish it straight to production", "1- B publish it straight to production",
+                     "\u4e00\u3001B publish it straight to production", "3A yes publish it straight to production")
+
+    def test_round8_another_line_with_the_same_number_in_any_form_is_refused(self):
+        for pattern, forms in self.ROUND8_SECOND_LINE:
+            for form in forms:
+                with self.subTest(pattern=pattern, form=form):
+                    prompt = pattern % form
+                    self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
+                    quote = prompt.splitlines()[0]
+                    self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round8_a_letter_after_any_number_form_or_an_unasked_number_is_refused(self):
+        for quote in self.ROUND8_LETTER:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
     def test_a_long_yes_with_wait_for_the_others_still_passes(self):
         item2 = TWO_Q.splitlines()[1]
         self.accepted(item2, "2. publish direct after done, others wait for my review", item2)

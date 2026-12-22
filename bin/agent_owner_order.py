@@ -450,7 +450,6 @@ def numbered_start(quote):
     form still has to find a counting item N: numbered_verdict returns None when it does not)."""
     return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote)
                 or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
-LEADING_NUMBER = re.compile(r"[\s(（\[【#*_`+>-]*([0-9０-９]+)(?![0-9０-９])")
 
 
 DECIDE_MARK = "\x06"     # message_layout puts it before an item that stands under a decide heading
@@ -916,6 +915,8 @@ def item_lead(text):
     rest = text[m.end():].lstrip("*_` ").strip()
     lm = re.match(r"([A-Za-z])(?![A-Za-z0-9])", rest)
     letter = lm.group(1).upper() if lm and "B" <= lm.group(1).upper() <= "H" else None
+    if letter and text[m.end():m.end() + 1].islower():     # "24h delay": a lower-case unit glued to the number is no letter
+        letter = None
     return n, rest, letter
 
 
