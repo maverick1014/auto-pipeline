@@ -2885,6 +2885,33 @@ class TestCeoRelayLetter(OwnerOrderCase):
         path = self.write([assistant(q, ago(6)), self.cw.ceo_msg("merge it", dt, self.pid)])
         self.assertVerified(self.verify("merge it", "--question", q), path, dt)
 
+    def refused_seq(self, quote, make):
+        self.write(make(self.cw.ceo_msg, self.pid))
+        r = self.verify(quote, "--question", PUBLISH_Q)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+
+    def test_round2_a_never_asked_ceo_answer_is_refused(self):
+        for quote in ("1 ok", "(1) ok", "#1 A", "\u2460 ok", "1 \u597d"):
+            with self.subTest(quote=quote):
+                self.refused_seq(quote, lambda c, pid, q=quote: [c(q, ago(0), pid)])
+
+    def test_round2_a_closed_question_is_refused(self):
+        self.refused_seq("1 ok", lambda c, pid: [assistant(PUBLISH_Q, ago(9)), owner("go on", ago(8)),
+                                                 assistant("Working on it.", ago(7)), c("1 ok", ago(0), pid)])
+
+    def test_round2_an_owner_answer_closes_it_for_the_ceo(self):
+        self.refused_seq("1 ok", lambda c, pid: [assistant(PUBLISH_Q, ago(9)), owner("1B", ago(8)), c("1 ok", ago(0), pid)])
+
+    def test_round2_a_ceo_answer_closes_it_for_the_next_ceo_answer(self):
+        self.refused_seq("1 ok", lambda c, pid: [assistant(PUBLISH_Q, ago(9)), c("1B", ago(2), pid), c("1 ok", ago(0), pid)])
+
+    def test_round2_forms_that_still_pass(self):
+        for quote in ("1A", "1 ok", "1. \u597d", "\u2460 ok", "\uff11\uff21", "(1) A", "#1 ok", "1a", "1. OK!", "1A 2B",
+                      "1. yes publish it straight to production"):
+            with self.subTest(quote=quote):
+                r, path, dt = self.relay(quote)
+                self.assertVerified(r, path, dt)
+
 
 if __name__ == "__main__":
     unittest.main()
