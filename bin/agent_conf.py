@@ -541,13 +541,13 @@ def _root_changed_at(key, root, times, root_mtime):
 
 
 def _decide(env, options, root, times, rhist, root_mtime, now):
-    """(wins {key: (raw, first seen)}, losers [(key, raw, root raw)], seen {key: {v, t}}, restored n).
+    """(wins {key: (raw, first seen)}, losers [(key, raw, root raw)], seen {key: {v, t}}, restored [keys held]).
     Only a shared, valid profile value that differs from this profile's stamp counts. Its change time is the time the
     plugin FIRST SAW it differ (kept in the stamp), never the file's mtime. It wins when the root lacks the key, or
     when the profile is stamped for the key and it was first seen strictly after the root's last change of the key
     (a revert to an old value is a change like any other). A tie keeps the root. The one exception is a RESTORE:
     2 or more stamped keys changed at once and every one equals a value from its own history (this profile's or the
-    root's), i.e. the whole file went back to an older copy: all of them are held (RESTORED = how many). A key the
+    root's), i.e. the whole file went back to an older copy: all of them are held (RESTORED = those keys). A key the
     profile lacks is never here: a wipe is not a deletion."""
     stamp = _read_stamp(env)
     changed = [k for k, raw in options.items()
@@ -574,7 +574,7 @@ def _decide(env, options, root, times, rhist, root_mtime, now):
                 wins[key] = (raw, t)
             else:
                 losers.append((key, raw, root[key]))
-    return wins, losers, seen, (len(changed) if restored else 0)
+    return wins, losers, seen, (changed if restored else [])
 
 
 def _root_view(root_path):
@@ -737,11 +737,14 @@ def sync_root(env=None):
         else:
             lines += _told_lines(env, root, times, wins, stamp)
         who = _profile_id8(env)
-        if restored:
-            lines.append("SETTINGS: profile %s looks restored from an older copy (%d keys went back at once); root kept. "
-                         "Change one setting at a time in Configure to sync it" % (who, restored))
+        held = [(k, root_after[k]) for k in restored if k in root_after and root_after[k] != options[k]]
+        if held:
+            lines.append("SETTINGS: profile %s looks restored from an older copy (%d keys went back at once): these "
+                         "values were NOT synced and this profile now uses the ~/.claude values (%s). To keep one of "
+                         "them, set it again in Configure, one setting at a time."
+                         % (who, len(restored), ", ".join("%s=%s" % (k, text(v)) for k, v in held)))
         lines += ["SETTINGS: %s in profile %s is %s, root ~/.claude has %s (root kept)"
-                  % (k, who, text(v), text(r)) for k, v, r in losers]
+                  % (k, who, text(v), text(r)) for k, v, r in losers if k not in restored]
         _write_stamp(env, stamp, options, root_after, seen, True)
         return lines
     except Exception:

@@ -355,13 +355,35 @@ class TestRound2(Base):
         self.two(A, max_usage_percent=50, language="zh")          # the file comes back from an older copy
         lines = agent_conf.sync_root(self.env(A))
         self.assertEqual(lines, [
-            "SETTINGS: profile aaaa1111 looks restored from an older copy (2 keys went back at once); root kept. "
-            "Change one setting at a time in Configure to sync it",
-            "SETTINGS: max_usage_percent in profile aaaa1111 is 50, root ~/.claude has 90 (root kept)",
-            "SETTINGS: language in profile aaaa1111 is zh, root ~/.claude has ms (root kept)"])
+            "SETTINGS: profile aaaa1111 looks restored from an older copy (2 keys went back at once): these values "
+            "were NOT synced and this profile now uses the ~/.claude values (max_usage_percent=90, language=ms). "
+            "To keep one of them, set it again in Configure, one setting at a time."])
         self.assertEqual(self.root_options(), {"max_usage_percent": 90, "language": "ms"})
         self.assertEqual(agent_conf.get("max_usage_percent", self.env(A)), 90)
         self.assertEqual(agent_conf.get("language", self.env(B)), "ms")
+
+    def test_no_restored_line_when_the_restored_values_equal_the_root(self):
+        self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
+        self.put(self.pdir(A), {"max_usage_percent": 50, "language": "zh"})
+        agent_conf.sync_root(self.env(A))
+        self.two(A, max_usage_percent=90, language="ms")
+        agent_conf.sync_root(self.env(A))
+        self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})   # the root itself went back too
+        self.two(A, max_usage_percent=50, language="zh")
+        self.assertEqual(agent_conf.sync_root(self.env(A)), [])
+
+    def test_after_a_restore_line_setting_one_key_again_syncs_it(self):
+        self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
+        self.put(self.pdir(A), {"max_usage_percent": 50, "language": "zh"})
+        agent_conf.sync_root(self.env(A))
+        self.two(A, max_usage_percent=90, language="ms")
+        agent_conf.sync_root(self.env(A))
+        self.two(A, max_usage_percent=50, language="zh")
+        self.assertTrue(any("looks restored" in l for l in agent_conf.sync_root(self.env(A))))
+        self.two(A, max_usage_percent=70, language="zh")
+        self.assertEqual(agent_conf.sync_root(self.env(A)),
+                         ["SETTINGS: synced max_usage_percent from profile aaaa1111 to ~/.claude"])
+        self.assertEqual(self.root_options()["max_usage_percent"], 70)
 
     def test_a_restore_is_held_even_for_a_profile_that_never_held_the_old_values(self):
         self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
