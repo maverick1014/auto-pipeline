@@ -640,7 +640,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .sp-rbtn { flex: none; }
 .sp-rnote { margin-top: 6px; width: 100%; font: 400 13px/1.4 var(--font-sans); padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .sp-need { display: inline-block; margin-left: 6px; font: 600 11px/1 var(--font-sans); padding: 4px 7px; border-radius: var(--radius-sm); color: var(--block); background: var(--block-tint); white-space: nowrap; vertical-align: 1px; }
-.sp-need.is-wait { color: var(--warning); background: var(--warning-tint); }
+.sp-need.is-wait { color: var(--warning); background: var(--warning-tint); white-space: normal; }
 @media (max-width: 640px) {
   .sp-area-head { grid-template-columns: 1fr auto; } .sp-area-head .sp-area-bar { grid-column: 1 / -1; grid-row: 2; }
   .sp-tests thead { display: none; }
@@ -735,6 +735,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .nf-btn:disabled { background: #c9ccd1; cursor: not-allowed; }
 .nf-btn.nf-small { padding: 7px 10px; font-size: 12px; }
 .nf-btn.nf-ghost { background: var(--a-bg); color: var(--a-brand); border: 1px solid var(--a-brand); }
+.nf-app .sp-tablewrap { background: var(--a-bg); border-color: var(--a-line); }
 .nf-app .sp-table { font-size: 13px; }
 .nf-app .sp-table th { background: var(--a-sunk); color: var(--a-mut); border-bottom: 1px solid var(--a-line); }
 .nf-app .sp-table td { border-bottom: 1px solid var(--a-line); }

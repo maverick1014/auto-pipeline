@@ -640,7 +640,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .sp-rbtn { flex: none; }
 .sp-rnote { margin-top: 6px; width: 100%; font: 400 13px/1.4 var(--font-sans); padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .sp-need { display: inline-block; margin-left: 6px; font: 600 11px/1 var(--font-sans); padding: 4px 7px; border-radius: var(--radius-sm); color: var(--block); background: var(--block-tint); white-space: nowrap; vertical-align: 1px; }
-.sp-need.is-wait { color: var(--warning); background: var(--warning-tint); }
+.sp-need.is-wait { color: var(--warning); background: var(--warning-tint); white-space: normal; }
 @media (max-width: 640px) {
   .sp-area-head { grid-template-columns: 1fr auto; } .sp-area-head .sp-area-bar { grid-column: 1 / -1; grid-row: 2; }
   .sp-tests thead { display: none; }
@@ -700,7 +700,6 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 /* test checklist: result tiles, per-area bars; the rows, filter and area bars are parts */
 .tc-res-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px 16px; }
 .tc-areas { display: grid; gap: 24px; }
-.tc-wait { white-space: normal; }
 </style>
 
 <main>
@@ -769,7 +768,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 <tr data-t="t7" data-need="tablet card"><td class="is-n">7</td><td>Place an order on the phone for the next slot <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span> <span class="sp-need" title="Needs the test card (resource R1)">Needs R1 test card</span></td><td class="is-expect">The new order shows on the tablet without reloading</td><td class="is-rcell"></td><td class="is-when"><b class="sp-none">—</b></td></tr>
 <tr data-t="t8" data-need="tablet"><td class="is-n">8</td><td>Pack the order and press Ready <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span></td><td class="is-expect">The order moves to Ready and the customer's phone shows "Ready for pickup"</td><td class="is-rcell"></td><td class="is-when"><b class="sp-none">—</b></td></tr>
 <tr data-t="t9" data-need="tablet"><td class="is-n">9</td><td>Hand the bag over and press Collected <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span></td><td class="is-expect">The order leaves the list and shows under Collected today</td><td class="is-rcell"></td><td class="is-when"><b class="sp-none">—</b></td></tr>
-<tr data-t="t10" data-need="tablet wait"><td class="is-n">10</td><td>Leave an order uncollected after its slot has passed <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span> <span class="sp-need tc-wait">Waits on: what happens to an uncollected order</span></td><td class="is-expect">Waits for the answer to that question on the Pickup Slot Questions page</td><td class="is-rcell"></td><td class="is-when"><b class="sp-none">—</b></td></tr>
+<tr data-t="t10" data-need="tablet wait"><td class="is-n">10</td><td>Leave an order uncollected after its slot has passed <span class="sp-need" title="Needs the Riverside tablet (resource R2)">Needs R2 tablet</span> <span class="sp-need is-wait">Waits on: what happens to an uncollected order</span></td><td class="is-expect">Waits for the answer to that question on the Pickup Slot Questions page</td><td class="is-rcell"></td><td class="is-when"><b class="sp-none">—</b></td></tr>
 </tbody></table></div></div>
 <div class="sp-area" data-area="cakes"><div class="sp-area-head"><h3>Cakes and cut-off</h3><span class="sp-area-bar" data-bar="cakes"></span><span class="sp-area-n" data-count="cakes"></span></div>
 <div class="sp-tablewrap"><table class="sp-table sp-tests"><thead><tr><th>#</th><th>Do this</th><th>Expect</th><th>Result</th><th>Tested</th></tr></thead><tbody>

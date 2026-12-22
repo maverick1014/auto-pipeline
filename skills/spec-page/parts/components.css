@@ -181,7 +181,7 @@ a.sp-step:hover { box-shadow: var(--shadow-pop); }
 .sp-rbtn { flex: none; }
 .sp-rnote { margin-top: 6px; width: 100%; font: 400 13px/1.4 var(--font-sans); padding: 6px 8px; border-radius: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .sp-need { display: inline-block; margin-left: 6px; font: 600 11px/1 var(--font-sans); padding: 4px 7px; border-radius: var(--radius-sm); color: var(--block); background: var(--block-tint); white-space: nowrap; vertical-align: 1px; }
-.sp-need.is-wait { color: var(--warning); background: var(--warning-tint); }
+.sp-need.is-wait { color: var(--warning); background: var(--warning-tint); white-space: normal; }
 @media (max-width: 640px) {
   .sp-area-head { grid-template-columns: 1fr auto; } .sp-area-head .sp-area-bar { grid-column: 1 / -1; grid-row: 2; }
   .sp-tests thead { display: none; }
