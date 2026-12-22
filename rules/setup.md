@@ -11,6 +11,7 @@ S1. Settings
 - Repo facts (core paths, guard tests, test commands, edges, real-data access) live in the committed `agent_repo.conf` at the main repo root, not in Configure (R8)
 - Repo facts `child_repos=<name>:<abs path>[,...]` (parent) and `parent_repo=<abs path>` (child): set by `/auto-pipeline:assign-child-repo`, both sides must name each other
 - Two more repo facts, globs: `api_paths` (a diff touching one plans SECURITY) and `ui_paths` (with `api_paths` in one diff, plans CONTRACT CHECK); empty, neither
+- Optional repo facts `db_copy` (a name or a connection env var NAME, never a secret value or a connection string) and `db_runbook` (relative path of the migration runbook): the data copy and runbook DB CHECK uses; `agent-level.sh check` prints `DB CHECK: copy <x>, runbook <path>`, or says no db_copy fact so the builder asks and never invents a copy
 - Optional repo fact `contract_paths` (globs, in each repo of a parent-child pair): the files where the two repos exchange payloads; a diff touching one plans CONTRACT CHECK and `agent-level.sh check` prints the other side's repo path and its `contract_paths`
 - Optional repo fact `doc_folders` (comma-separated folders or globs of the repo's own docs, e.g. `changelog,qa,docs`): clean-up never lists a file under them; empty = the docs rule alone
 - Optional repo fact `kept_docs` (comma-separated folders or globs): docs the repo requires; clean-up shows them as kept (repo rule), never as rows
