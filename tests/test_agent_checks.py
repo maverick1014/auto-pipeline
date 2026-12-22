@@ -541,6 +541,58 @@ class TestRelatedTestsNames(GateBase):
             with self.subTest(evidence=ev):
                 self.filed(ev)
 
+    def test_a_file_with_test_or_spec_in_its_name_but_not_a_test_file_never_counts(self):
+        """Rule: a named file counts only when it is a test file by its own name (test_*, *_test, *.test.*, *.spec.*, or under
+        tests/ test/ __tests__) and exists. rules/tests.md, agent-test-run.sh, agent_test_audit.py, spec-page.md never count."""
+        self.mk("rules/tests.md", "bin/agent-test-run.sh", "bin/agent_test_audit.py", "requirements/spec-page.md")
+        for name in ("rules/tests.md", "bin/agent-test-run.sh", "bin/agent_test_audit.py", "requirements/spec-page.md"):
+            with self.subTest(name=name):
+                r = self.file(evidence="128 OK: " + name)
+                self.refused_line(r)
+                self.assertIn("test files", r.stderr)
+
+    def test_other_test_file_shapes_count_when_they_exist(self):
+        self.mk("src/a_test.go", "web/b.spec.ts", "pkg/__tests__/c.js", "test/d.rb", "tests/test_e.py")
+        for ev in ("src/a_test.go ok", "web/b.spec.ts ok", "pkg/__tests__/c.js ok", "test/d.rb ok", "tests/test_e.py::TestE ok"):
+            with self.subTest(evidence=ev):
+                self.filed(ev)
+
+    def test_a_named_test_file_beside_non_test_files_is_filed(self):
+        self.mk("tests/test_agent_checks.py", "rules/tests.md")
+        self.filed("tests/test_agent_checks.py rules/tests.md green")
+
+    def test_words_that_are_not_file_like_are_ignored_beside_a_real_test_file(self):
+        self.mk("tests/test_agent_checks.py")
+        for ev in ("tests/test_agent_checks.py green; test_a_fail_line_and_other_blocks_need_no_names passes",
+                   "tests/test_agent_checks.py TestRelatedTestsNames.test_counts_only_is_refused ok",
+                   "tests/test_agent_checks.py see test_results.txt",
+                   "tests/test_agent_checks.py Ran 1563 tests.OK",
+                   "tests/test_agent_checks.py: Ran 1563 tests.OK.",
+                   "tests/test_agent_checks.py test_agent_checks.TestRelatedTestsNames.test_x"):
+            with self.subTest(evidence=ev):
+                self.filed(ev)
+
+    def test_module_dot_class_without_the_tests_prefix_resolves_to_the_real_file(self):
+        self.mk("tests/test_agent_checks.py")
+        self.filed("test_agent_checks.TestRelatedTestsNames ok")
+        self.filed("Ran 3 tests.OK test_agent_checks.TestRelatedTestsNames")
+
+    def test_a_pass_with_only_non_file_words_is_still_refused(self):
+        for ev in ("test_a_fail_line_x passes", "TestRelatedTestsNames.test_counts_only ok", "see test_results.txt", "Ran 1563 tests.OK",
+                   "test_agent_checks.TestRelatedTestsNames"):
+            with self.subTest(evidence=ev):
+                self.refused_line(self.file(evidence=ev))
+
+    def test_a_missing_explicit_path_is_refused_even_beside_a_real_file(self):
+        self.mk("tests/test_agent_checks.py")
+        r = self.file(evidence="tests/test_agent_checks.py tests/test_nowhere.py")
+        self.refused_line(r)
+        self.assertIn("tests/test_nowhere.py", r.stderr)
+
+    def test_a_class_level_node_id_is_accepted(self):
+        self.mk("tests/test_x.py")
+        self.filed("tests/test_x.py::TestRelatedTestsNames passed")
+
     def test_a_home_path_is_accepted(self):
         home = os.path.join(self.repo.dir, "home")
         self.mk("home/tests/test_h.py")
