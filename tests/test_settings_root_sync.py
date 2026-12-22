@@ -7,10 +7,13 @@ deleted or synced back as removed. Temp HOME and temp profile dirs only; never a
 
 import json
 import os
+import fcntl
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -284,6 +287,139 @@ class TestSync(Base):
         self.assertTrue(os.path.exists(os.path.join(self.pdir(A), "auto-pipeline-sync.json")))
         with open(os.path.join(ROOT, "bin", "agent_update.py")) as fh:
             self.assertIn("sync_root", fh.read())
+
+
+class TestRound2(Base):
+    def at(self, d, when):
+        path = os.path.join(d, "settings.json")
+        os.utime(path, (when, when))
+
+    def test_a_plain_config_dir_never_reads_or_writes_the_root(self):
+        self.put(self.dot, {"language": "zh", "full_run_machine": "root-pc"})
+        plain = os.path.join(self.tmp, "no-claude-config")
+        os.makedirs(plain)
+        self.put(plain, {"full_run_machine": "mine"})
+        env = {"HOME": self.home, "CLAUDE_CONFIG_DIR": plain, "PATH": os.environ.get("PATH", "")}
+        self.assertEqual(agent_conf.get("full_run_machine", env), "mine")
+        self.assertEqual(agent_conf.get("language", env), "en")
+        self.assertEqual(agent_conf.source("language", env), "default")
+        root_file = os.path.join(self.dot, "settings.json")
+        before = open(root_file, "rb").read()
+        self.assertEqual(agent_conf.sync_root(env), [])
+        self.assertEqual(open(root_file, "rb").read(), before)
+        self.assertEqual(sorted(os.listdir(self.dot)), ["settings.json"])
+        self.assertEqual(sorted(os.listdir(plain)), ["settings.json"])
+
+    def test_the_newest_change_wins_not_the_newest_sync(self):
+        now = time.time()
+        self.put(self.dot, {"language": "zh"})
+        self.at(self.dot, now - 5000)
+        self.put(self.pdir(A), {"language": "zh"})
+        self.put(self.pdir(B), {"language": "zh"})
+        agent_conf.sync_root(self.env(A))
+        agent_conf.sync_root(self.env(B))
+        self.put(self.pdir(A), {"language": "ms"})            # A changes it Monday, does not start
+        self.at(self.pdir(A), now - 3000)
+        self.put(self.pdir(B), {"language": "en"})            # B changes it Tuesday and starts
+        self.at(self.pdir(B), now - 2000)
+        self.assertEqual(agent_conf.sync_root(self.env(B)),
+                         ["SETTINGS: synced language from profile bbbb2222 to ~/.claude"])
+        lines = agent_conf.sync_root(self.env(A))              # A starts Wednesday: its older change loses
+        self.assertEqual(lines, ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)"])
+        self.assertEqual(self.root_options()["language"], "en")
+        self.assertEqual(agent_conf.get("language", self.env(A)), "en")
+
+    def test_a_tie_keeps_the_root(self):
+        now = time.time()
+        self.put(self.dot, {"language": "zh"})
+        self.put(self.pdir(A), {"language": "zh"})
+        agent_conf.sync_root(self.env(A))
+        self.put(self.pdir(A), {"language": "ms"})
+        self.at(self.pdir(A), now)
+        self.at(self.dot, now)
+        lines = agent_conf.sync_root(self.env(A))
+        self.assertEqual(lines, ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has zh (root kept)"])
+        self.assertEqual(self.root_options()["language"], "zh")
+
+    def test_a_newer_change_than_the_root_still_wins(self):
+        now = time.time()
+        self.put(self.dot, {"language": "zh"})
+        self.at(self.dot, now - 1000)
+        self.put(self.pdir(A), {"language": "zh"})
+        agent_conf.sync_root(self.env(A))
+        self.put(self.pdir(A), {"language": "ms"})
+        self.at(self.pdir(A), now)
+        self.assertEqual(agent_conf.sync_root(self.env(A)),
+                         ["SETTINGS: synced language from profile aaaa1111 to ~/.claude"])
+        self.assertEqual(self.root_options()["language"], "ms")
+
+    def test_a_root_hand_edit_after_the_last_sync_counts_as_newer(self):
+        now = time.time()
+        self.put(self.dot, {"language": "zh"})
+        self.put(self.pdir(A), {"language": "zh"})
+        agent_conf.sync_root(self.env(A))
+        self.put(self.pdir(A), {"language": "ms"})
+        self.at(self.pdir(A), now - 2000)
+        self.put(self.dot, {"language": "en"})                 # the owner edits the root by hand later
+        self.at(self.dot, now - 1000)
+        lines = agent_conf.sync_root(self.env(A))
+        self.assertEqual(lines, ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has en (root kept)"])
+
+    def test_an_unstamped_differing_value_is_said_once_and_the_root_kept(self):
+        self.put(self.dot, {"language": "zh"})
+        self.put(self.pdir(A), {"language": "ms"})
+        self.assertEqual(agent_conf.sync_root(self.env(A)),
+                         ["SETTINGS: language in profile aaaa1111 is ms, root ~/.claude has zh (root kept)"])
+        self.assertEqual(self.root_options()["language"], "zh")
+        self.assertEqual(agent_conf.sync_root(self.env(A)), [])        # said once, then acknowledged
+
+    def test_a_busy_lock_gives_one_line_and_keeps_everything(self):
+        self.put(self.dot, {"language": "zh"})
+        self.put(self.pdir(A), {"language": "zh"})
+        agent_conf.sync_root(self.env(A))
+        self.put(self.pdir(A), {"language": "ms"})
+        old = agent_conf.LOCK_WAIT_SEC
+        agent_conf.LOCK_WAIT_SEC = 0.3
+        fd = os.open(os.path.join(self.dot, agent_conf.ROOT_LOCK_FILE), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            lines = agent_conf.sync_root(self.env(A))
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+            agent_conf.LOCK_WAIT_SEC = old
+        self.assertEqual(len(lines), 1)
+        self.assertIn("locked", lines[0])
+        self.assertEqual(self.root_options()["language"], "zh")
+        self.assertEqual(agent_conf.sync_root(self.env(A)),
+                         ["SETTINGS: synced language from profile aaaa1111 to ~/.claude"])   # retried next start
+
+    def test_two_profiles_starting_together_lose_no_update(self):
+        self.put(self.dot, {"language": "zh"})
+        for rnd in range(8):
+            self.put(self.pdir(A), {"language": "zh", "full_run_machine": "a%d" % rnd})
+            self.put(self.pdir(B), {"language": "zh", "task_take": "anyone" if rnd % 2 else "owner"})
+            for name in (A, B):
+                agent_conf.sync_root(self.env(name))
+            self.assertEqual(self.root_options().get("full_run_machine"), "a%d" % rnd, rnd)
+            break
+        self.put(self.pdir(A), {"language": "zh", "full_run_machine": "a-final"})
+        self.put(self.pdir(B), {"language": "zh", "task_take": "anyone"})
+        errs = []
+
+        def run(name):
+            try:
+                agent_conf.sync_root(self.env(name))
+            except Exception as exc:                            # pragma: no cover
+                errs.append(exc)
+        threads = [threading.Thread(target=run, args=(n,)) for n in (A, B)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errs, [])
+        opts = self.root_options()
+        self.assertEqual((opts.get("full_run_machine"), opts.get("task_take")), ("a-final", "anyone"))
 
 
 if __name__ == "__main__":
