@@ -2614,7 +2614,7 @@ class TestApprovalPromptKey(ApprovalCase):
         self.assertEqual(self.sign(question=self.QB).returncode, 0)
         r = self.af("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", "ok", "--means", "x", "--question", self.QB)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("already used", r.stderr)
+        self.assertIn("must name the block", r.stderr)
         r = self.af("todo", "target", "t", "production", "--owner-quote", "ok", "--means", "publish t", "--question", self.QB)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
 
@@ -2640,14 +2640,14 @@ class TestApprovalPromptKey(ApprovalCase):
         self.assertEqual(self.remove("UI CHECK", question=self.QM).returncode, 0)
         r = self.remove("DATA CHECK", question=self.QM)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("already used", r.stderr)
+        self.assertIn("must name the block", r.stderr)
 
     def test_multi_block_a_second_block_not_named_is_refused(self):
         self.ok("todo", "checks", "t", "FLOW CHECK,DATA CHECK")
         self.assertEqual(self.remove("FLOW CHECK", question=self.QM).returncode, 0)
         r = self.remove("DATA CHECK", question=self.QM)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("already used", r.stderr)
+        self.assertIn("must name the block", r.stderr)
 
     def test_multi_block_a_keep_or_question_word_needs_its_own_yes(self):
         # core review: a keep/negation/question word in the item turns the multi-block path off
