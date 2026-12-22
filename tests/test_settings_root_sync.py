@@ -357,7 +357,7 @@ class TestRound2(Base):
         self.assertEqual(lines, [
             "SETTINGS: profile aaaa1111 looks restored from an older copy (2 keys went back at once): these values "
             "were NOT synced and this profile now uses the ~/.claude values (max_usage_percent=90, language=ms). "
-            "To keep one of them, set it again in Configure, one setting at a time."])
+            "To keep one of them, run: " + agent_conf._settings_script() + " take <key>"])
         self.assertEqual(self.root_options(), {"max_usage_percent": 90, "language": "ms"})
         self.assertEqual(agent_conf.get("max_usage_percent", self.env(A)), 90)
         self.assertEqual(agent_conf.get("language", self.env(B)), "ms")
@@ -384,6 +384,31 @@ class TestRound2(Base):
         self.assertEqual(agent_conf.sync_root(self.env(A)),
                          ["SETTINGS: synced max_usage_percent from profile aaaa1111 to ~/.claude"])
         self.assertEqual(self.root_options()["max_usage_percent"], 70)
+
+    def held_profile(self):
+        self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
+        for n in (A, B):
+            self.put(self.pdir(n), {"max_usage_percent": 50, "language": "zh"})
+            agent_conf.sync_root(self.env(n))
+        self.two(A, max_usage_percent=90, language="ms")
+        agent_conf.sync_root(self.env(A))
+        self.two(A, max_usage_percent=50, language="zh")
+        agent_conf.sync_root(self.env(A))                      # held: the root keeps 90 / ms
+
+    def test_take_syncs_a_held_value_to_the_root_and_a_second_profile_reads_it(self):
+        self.held_profile()
+        self.assertEqual(agent_conf.take_root(["language"], self.env(A)),
+                         ["SETTINGS: language taken from profile aaaa1111 to ~/.claude"])
+        self.assertEqual(self.root_options(), {"max_usage_percent": 90, "language": "zh"})
+        self.assertEqual(agent_conf.get("language", self.env(B)), "zh")
+        self.assertEqual(agent_conf.sync_root(self.env(A)), [])   # and it stays: no hold line again
+
+    def test_take_refuses_a_secret_local_only_and_unknown_key(self):
+        self.held_profile()
+        for key in ("private_names", "leader_transcript_folder", "no_such_key", "api_token"):
+            lines = agent_conf.take_root([key], self.env(A))
+            self.assertIn("cannot be taken", lines[0])
+        self.assertEqual(self.root_options(), {"max_usage_percent": 90, "language": "ms"})
 
     def test_a_restore_is_held_even_for_a_profile_that_never_held_the_old_values(self):
         self.put(self.dot, {"max_usage_percent": 50, "language": "zh"})
