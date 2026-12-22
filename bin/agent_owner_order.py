@@ -955,9 +955,10 @@ def long_fallthrough(quote, question, prompt=None):
     if lead[2]:
         return n, "%d: the answer chooses option %s; only A or a plain ok approves it (a different letter is a choice, not a yes)" % (n, lead[2])
     if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS) \
-            and not (not asked and (NODOT_NUMBER.match(quote) or LETTER_NUMBER.match(quote)) or lead[1][:1].isdigit()):
-        # the cleaned quote decides the exemption: "4K export ok" under an unnumbered question keeps its plain path
-        yes, letter = short_yes("%d. %s" % (n, lead[1]), n)
+            and not (not asked and (NODOT_NUMBER.match(quote) or LETTER_NUMBER.match(quote) or lead[1][:1].isdigit())):
+        # only under an unnumbered question can a number-led quote be a plain answer ("4K export ok", "2 more days"); under a
+        # numbered one it always follows short_yes, a second number ("1 2 no") is skipped first
+        yes, letter = short_yes("%d. %s" % (n, re.sub(r"^[0-9]+[\s.]*", "", lead[1]) if lead[1][:1].isdigit() else lead[1]), n)
         if not yes or letter:
             return n, "%d: only A or a plain ok approves it%s" % (n, " (option %s is a choice, not a yes)" % letter if letter else " (nothing else counts as a yes)")
     for line in quote_lines(prompt, quote) if long_quote else ():     # a short quote inside a longer prompt is refused as a whole prompt
