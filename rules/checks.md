@@ -35,7 +35,7 @@ R8. Check blocks
 
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment
 - DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths, settings lines in added text and paths; cut to 3 chars; `privacy_allow`, setting `private_names`
-- Repo facts (rules/setup.md): `api_paths`, `ui_paths` (and `contract_paths` for CONTRACT CHECK) plan SECURITY, CONTRACT CHECK (the gate refuses without the line); `db_copy`, `db_runbook` name DB CHECK's copy and runbook (unset: ask)
+- Repo facts (rules/setup.md): `api_paths`, `ui_paths`, `contract_paths` plan SECURITY, CONTRACT CHECK (gate refuses without the line); `db_copy`, `db_runbook` name DB CHECK's copy, runbook (unset: ask)
 - Picked brief: dispatch picks them from what the owner approved: `todo add ... --checks "<BLOCK>,<BLOCK>"`
 - Two passes: the brief blocks at dispatch; before merge the tool recomputes the tool blocks from the real diff
 - Blocks are only added; removing one needs a verified owner order: `todo checks <task> --remove <BLOCK> --owner-quote "<his words>" --means "<the action>"`
