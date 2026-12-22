@@ -16,7 +16,8 @@ R8 (owner approval)
   - Outside the meaning the main manager asks: a new feature, another version line, another repo, a task that is not the same work. Another task with no shared batch is refused with the "already used" line
   - "stop", "don't publish", "先别发" or a refusal cancels the yes from that point
   - Kept: the words are still verified as his typed words (or a registered CEO's, or a relay the tool verifies); every use prints the OWNER WORDS line with the quote and the `--means`
-  - A block removal (`todo checks --remove`) stays per block; OWNER SIGN stays exact
+  - A block removal (`todo checks --remove`) stays one block per call; one yes whose question names several blocks covers each named block of the same task, one call per block (owner-yes-multiblock); a block the question does not name is refused; PR REVIEW and OWNER SIGN are never removed; OWNER SIGN stays exact
+  - `--question` is the whole item with its `N. ` prefix; without it the refusal says the prefix is needed (never matched without it)
   - Exception (owner 2026-12-16): the store release skills (`release-appstore`, `release-playstore`) need his word at each store step; one yes never covers a later store step
 - A short answer ("ok", "proceed", "1. ok", "1A") to a numbered question that names the whole action is a full yes, read with `--question`; he never has to write a long sentence (rules/human.md H3)
 - The gate and promote print the stored pair as OWNER WORDS lines; the report to him repeats them

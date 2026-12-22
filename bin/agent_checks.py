@@ -346,10 +346,19 @@ def _block_action(command, block):
 
 
 def _block_pair_ok(norm, question, held, value, command):
-    """True when the question (the canonical assistant line) names both DATA CHECK and OWNER SIGN as words, every claim held is one of the two
+    """True when the question (the canonical assistant line) names this block and every claim held is a removal of a block it names,
+    same task (owner-yes-multiblock); or names both DATA CHECK and OWNER SIGN as words, every claim held is one of the two
     actions for the same task, and this one is the other action."""
     q = norm(question or "").upper()
-    if not all(re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9])" % w, q) for w in ("DATA CHECK", "OWNER SIGN")):
+
+    def named(w):
+        return re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9])" % re.escape(w), q) is not None
+    # owner-yes-multiblock: one question naming several blocks: each named block is removed by its own call, same task
+    if command == "todo checks" and value["block"] and named(value["block"]) and all(
+            c.get("command") == "todo checks" and c.get("block") and named(norm(c["block"]))
+            and norm(c.get("task")) == value["task"] for c in held):
+        return True
+    if not all(named(w) for w in ("DATA CHECK", "OWNER SIGN")):
         return False
     mine = _block_action(command, value["block"])
     if mine is None:

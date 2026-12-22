@@ -771,6 +771,17 @@ def closest_item(question, before):
     return best if score >= 0.3 else None
 
 
+def missing_prefix(question, before):
+    """The "N. " prefix the question lacks when it equals one asked item without it, else "" (owner-yes-multiblock)."""
+    q = plain(question or "")
+    for it in message_layout(before)[1]:
+        if is_asked(it[1]):
+            m = re.match(r"\s*(\d+[.)])\s+(.*)", it[1].translate(SHOW), re.S)
+            if m and plain(m.group(2)) == q:
+                return m.group(1) + " "
+    return ""
+
+
 def echoes_question(text, quote, question, before):
     """owner-yes-friction: a short answer that is the end of a prompt whose other words are only a copy of the question
     (the owner pastes the question line, then types "can proceed"). The copy must be, whole, the unit of BEFORE that
@@ -976,7 +987,7 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                 if kind == "owner" and question is not None:
                     got = None if claim == "unasked" else (claim or canonical_match(question, before))
                     if got is None:
-                        unasked.append(hit[:5] + (None, None, closest_item(question, before)))
+                        unasked.append(hit[:5] + (None, None, closest_item(question, before), missing_prefix(question, before)))
                         continue
                     hit = hit[:5] + got
                 if kind == "ceo":
@@ -1025,6 +1036,10 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
     if unasked:
         near = unasked[-1][7] if len(unasked[-1]) > 7 else None
         if near:
+            lead = unasked[-1][8] if len(unasked[-1]) > 8 else ""
+            if lead:    # owner-yes-multiblock: the whole item is meant, with its "N. "; nothing is matched without it
+                return ("the question is not in the assistant message before that prompt: --question needs its number "
+                        'prefix "%s" (the whole item); the item is: %s' % (lead, near))
             return ("the question is not in the assistant message before that prompt: "
                     "--question matches no whole item; the closest is: " + near)
         return "the question is not in the assistant message before that prompt"
@@ -1302,7 +1317,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
         if kind == "owner" and question is not None:
             got = None if claim == "unasked" else (claim or canonical_match(question, before))
             if got is None:
-                unasked.append(hit[:5] + (None, None, closest_item(question, before)))
+                unasked.append(hit[:5] + (None, None, closest_item(question, before), missing_prefix(question, before)))
                 continue
             hit = hit[:5] + got
         if kind == "owner":
