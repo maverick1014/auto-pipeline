@@ -358,6 +358,7 @@ class TestNightly(NetCase):
         self.assertTrue(os.path.exists(marker))
 
     def test_due(self):
+        self.auto("on")
         late = {"AGENT_FAKE_NOW": "2026-11-25 23:00"}
         self.assertEqual(self.nightly("--due", env=late).returncode, 0)
         self.nightly("--start", "--wait", env={"AGENT_FAKE_NOW": "2026-11-25 22:30"})
@@ -366,21 +367,12 @@ class TestNightly(NetCase):
                          "under 24 hours old, before the hour")
         self.assertEqual(self.nightly("--due", env={"AGENT_FAKE_NOW": "2026-11-26 23:30"}).returncode, 0)
 
-    def auto(self, value):
-        conf = os.path.join(self.repo.dir, "agent_repo.conf")
-        with open(conf) as fh:
-            lines = [l for l in fh.read().splitlines() if not l.startswith("nightly_auto")]
-        lines.append("nightly_auto=" + value)
-        with open(conf, "w") as fh:
-            fh.write("\n".join(lines) + "\n")
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "auto " + value)
-
     def test_nightly_auto_off_is_never_due(self):
         # nightly-off: after the hour, last run 30 h old: not due
+        self.auto("on")
         self.nightly("--start", "--wait", env={"AGENT_FAKE_NOW": "2026-11-24 16:00"})
         late = {"AGENT_FAKE_NOW": "2026-11-25 22:30"}
-        self.assertEqual(self.nightly("--due", env=late).returncode, 0, "on by default")
+        self.assertEqual(self.nightly("--due", env=late).returncode, 0, "on when set on")
         self.auto("off")
         self.assertEqual(self.nightly("--due", env=late).returncode, 1)
         self.assertEqual(self.nightly("--due", env={"AGENT_FAKE_NOW": "2026-11-27 10:00"}).returncode, 1,
@@ -398,10 +390,25 @@ class TestNightly(NetCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.status_file()["result"], "green")
 
-    def test_nightly_auto_unknown_value_is_on_with_one_warning(self):
+    def test_nightly_auto_unset_is_off(self):
+        # nightly-default-off (a): unset, at/after nightly_hour, no run yet: not due, no warning
+        late = {"AGENT_FAKE_NOW": "2026-11-25 23:00"}
+        r = self.nightly("--due", env=late)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("nightly_auto", r.stdout + r.stderr)
+        self.assertIn("automatic nightly is off", self.nightly("--status").stdout)
+        self.auto("")
+        self.assertEqual(self.nightly("--due", env=late).returncode, 1, "empty is off too")
+
+    def test_nightly_auto_unset_still_starts_by_hand(self):
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.status_file()["result"], "green")
+
+    def test_nightly_auto_unknown_value_is_off_with_one_warning(self):
         self.auto("maybe")
         r = self.nightly("--due", env={"AGENT_FAKE_NOW": "2026-11-25 23:00"})
-        self.assertEqual(r.returncode, 0, "treated as on")
+        self.assertEqual(r.returncode, 1, "treated as off")
         out = r.stdout + r.stderr
         self.assertEqual(out.count("nightly_auto"), 1, out)
 
@@ -732,6 +739,7 @@ class TestC19FailuresStop(Nightly):
 @only_own
 class TestC20StoppedIsNotDone(Nightly):
     def test_a_stopped_run_is_due_again(self):
+        self.auto("on")
         with open(os.path.join(self.gitdir(), "agent_nightly.json"), "w") as fh:
             json.dump({"started": "2026-11-25 22:30", "commit": self.git("rev-parse", "HEAD"),
                        "finished": "2026-11-25 22:31", "result": "stopped", "failed": []}, fh)

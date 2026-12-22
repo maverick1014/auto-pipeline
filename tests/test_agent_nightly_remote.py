@@ -651,6 +651,7 @@ class TestNeverGreenOnARedSuite(RemoteCase):
 
     def test_an_override_run_does_not_make_the_real_nightly_not_due(self):
         self.where("local")
+        self.auto("on")
         self.nightly("--start", "--wait", env={"AGENT_NIGHTLY_CMD": "true", "AGENT_FAKE_NOW": "2026-11-25 22:30"})
         self.assertEqual(self.status_file()["result"], "override")
         self.assertEqual(self.nightly("--due", env={"AGENT_FAKE_NOW": "2026-11-25 23:00"}).returncode, 0)
