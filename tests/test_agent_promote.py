@@ -225,7 +225,7 @@ class PromoteCase(ScriptCase):
         for block in ("PR REVIEW", "DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS",
                       "CORE REVIEW", "EXAMPLES TEST"):
             r = self.af("check", task, block, "pass", "--by", task + " Reviewer",
-                              "--evidence", "ok", "--commit", sha)
+                              "--evidence", "red 1a2b3c4: 1 failed" if block == "EXAMPLES TEST" else "ok", "--commit", sha)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def promote(self, *extra):
@@ -947,7 +947,7 @@ class TestW1PromoteSeesTheTasksLines(PromoteCase):
         head = subprocess.run(["git", "-C", wt, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         for block in ("PR REVIEW", "DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS", "CORE REVIEW",
                       "EXAMPLES TEST"):
-            r = self.af("check", "p1", block, "pass", "--by", "p1 Review", "--evidence", "ok",
+            r = self.af("check", "p1", block, "pass", "--by", "p1 Review", "--evidence", "red 1a2b3c4: 1 failed" if block == "EXAMPLES TEST" else "ok",
                               "--commit", head, cwd=wt)                     # written in the task's worktree
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         r = self.pr("--task", "p1", "--branch", "p1")
@@ -976,7 +976,7 @@ class TestA10FastLaneProduction(PromoteCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         head = subprocess.run(["git", "-C", wt, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
         for block in ("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS", "EXAMPLES TEST"):
-            self.af("check", "u1", block, "pass", "--by", "u1 Deputy", "--evidence", "ok",
+            self.af("check", "u1", block, "pass", "--by", "u1 Deputy", "--evidence", "red 1a2b3c4: 1 failed" if block == "EXAMPLES TEST" else "ok",
                           "--commit", head, cwd=wt)                     # the deputy's lines, in its worktree
         tcr.main_launched(self.repo.dir, "u1")
         for block in ("PR REVIEW", "CORE REVIEW"):

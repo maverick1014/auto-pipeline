@@ -1009,6 +1009,22 @@ def cmd_todo_bounce(ctx, a):
     print("todo bounce: %s (by %s)" % (task, source))
 
 
+RED_SHA = r"[0-9a-f]{7,40}"
+RED_PROOF = re.compile(r"(?i)(?:^|[\s(,;|])red(?:-run)?(?:\s+at)?[\s:]+(?:" + RED_SHA + r"\b|(?:~|\.{0,2}/)?[\w.-]+(?:/[\w.-]+)+|[\w.-]+\.(?:txt|log|json|xml|out))")
+NO_RED = re.compile(r"(?i)(?:^|[\s(,;|])no-red:\s*(\S.{4,})")
+
+
+def red_proof_missing(block, verdict, evidence):
+    """examples-red-proof: an EXAMPLES TEST pass names a red run (red <sha>, red-run <path>) or says no-red: <why>."""
+    if block != "EXAMPLES TEST" or verdict != "pass":
+        return None
+    if RED_PROOF.search(evidence) or NO_RED.search(evidence):
+        return None
+    return ("check: an EXAMPLES TEST pass needs proof of a red run in --evidence: \"red <sha>: N failed\" "
+            "(the commit where the new tests failed) or \"red-run <path>\" (a saved result file); "
+            "a guard test that was already green: \"no-red: <why>\"")
+
+
 def cmd_check(ctx, a):
     if len(a) < 3:
         raise Refuse("check: usage: check \"<task>\" \"<BLOCK>\" pass|fail --by <who> --evidence \"<text>\"")
@@ -1050,6 +1066,9 @@ def cmd_check(ctx, a):
             raise Refuse("check: %s must not hold a line break" % k)
     if " | " in opts["--by"]:
         raise Refuse("check: --by must not hold \" | \"")
+    miss = red_proof_missing(block, verdict, opts["--evidence"])
+    if miss:
+        raise Refuse(miss)
     sha = commit_of(ctx["state"], opts.get("--commit"))      # a bad --commit refuses before the claim is made
     if sign_pass:
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
