@@ -758,19 +758,19 @@ class TestLine(OwnerOrderCase):
         self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [fable high] repo "), r.stdout)
 
     def test_e4_nothing_known_is_the_setting_default(self):
-        # settings-configure: the Main manager model setting always has a value (default opus-5.5:high)
+        # settings-configure: the Main manager model setting always has a value (default opus-5.6:high)
         dt = ago(30)
         self.write([owner(QUOTE, dt)])
         r = self.line()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [opus-5.5 high] repo "), r.stdout)
+        self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [opus-5.6 high] repo "), r.stdout)
 
     def test_e4_the_main_manager_setting(self):
         dt = ago(30)
         self.write([owner(QUOTE, dt)])
         self.repo.set_conf("main_manager", "opus-5.5:xhigh")
         r = self.line()
-        self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [opus-5.5 xhigh] repo "), r.stdout)
+        self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [opus-5.6 xhigh] repo "), r.stdout)
 
     def test_e1_from_a_sub_folder(self):
         dt = ago(30)
