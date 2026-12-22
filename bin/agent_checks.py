@@ -1009,45 +1009,71 @@ def cmd_todo_bounce(ctx, a):
     print("todo bounce: %s (by %s)" % (task, source))
 
 
-TEST_FILE = re.compile(r"^(?:~?/)?(?:[\w.@+-]+/)*[\w.@+-]*(?:test|spec)[\w.@+-]*\.[A-Za-z][A-Za-z0-9]{0,4}$"
-                       r"|^(?:~?/)?(?:[\w.@+-]+/)*__tests__/[\w.@+-]+\.[A-Za-z][A-Za-z0-9]{0,4}$", re.I)
+PATHLIKE = re.compile(r"^(?:~?/)?(?:[\w.@+-]+/)*[\w.@+-]+\.[A-Za-z][A-Za-z0-9]{0,4}$")
+TEST_BASE = re.compile(r"(?i)^test_[\w.@+-]*\.\w+$|_test\.\w+$|\.(?:test|spec)\.\w+$")
+TEST_DIRS = ("tests", "test", "__tests__")
+RUNNERS = ("run2.py", "conftest.py", "__init__.py")
+NOT_CODE = ("md", "txt", "log", "out", "json", "csv", "rst", "html")
 TEST_MODULE = re.compile(r"(?i)^test_\w+$|^\w+_test$")
 DOTTED = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
 
 
+def is_test_path(path):
+    """A path is a test file by its own name: test_*.x, *_test.x, *.test.x, *.spec.x, or inside a tests/, test/ or __tests__/
+    folder; a doc or data extension (md, txt, ...) never is. rules/tests.md, agent-test-run.sh, spec-page.md are not."""
+    parts = path.split("/")
+    if parts[-1].rsplit(".", 1)[-1].lower() in NOT_CODE:
+        return False
+    if parts[-1] in RUNNERS:
+        return False
+    return bool(TEST_BASE.search(parts[-1])) or any(d in TEST_DIRS for d in parts[:-1])
+
+
 def test_name_paths(word):
-    """(name as typed, the paths it can mean) for a word shaped like a test file name, else None. Forms: a path
-    (absolute, home-relative or relative; name:line and pytest node ids lose their tail), a run2 module name, a dotted name."""
+    """(name as typed, the paths it can mean, explicit) for a word shaped like a test file name, else None. explicit = a
+    path with a folder (a typo there is refused); a bare file name, a run2 module name and a dotted name (module.Class,
+    tests.test_x) are soft: when they name no real file they are ignored as plain words. name:line and pytest node ids
+    (file::Class::test) lose their tail."""
     w = word.strip("()[]{}\"'`,;").rstrip(":.")
     w = re.sub(r"::.*$", "", w)
     w = re.sub(r"(?::\d+)+$", "", w)
-    if TEST_FILE.match(w):
-        return w, [w] if w[0] in "/~" or "/" in w else [w, "tests/" + w]
+    if PATHLIKE.match(w):
+        if not is_test_path(w) and not TEST_BASE.search(w):
+            return None
+        if "/" in w:
+            return (w, [w], True) if is_test_path(w) else None
+        return (w, [w, "tests/" + w], False) if TEST_BASE.search(w) and w.rsplit(".", 1)[-1].lower() not in NOT_CODE else None
     if TEST_MODULE.match(w):
-        return w, ["tests/%s.py" % w, "test/%s.py" % w, "%s.py" % w]
-    if DOTTED.match(w) and any(re.match(r"(?i)^tests?$|^test_|_test$", part) for part in w.split(".")):
+        return w, ["tests/%s.py" % w, "test/%s.py" % w, "%s.py" % w], False
+    if DOTTED.match(w):
         parts = w.split(".")
-        return w, ["/".join(parts[:n]) + ".py" for n in range(len(parts), 0, -1)]
+        if any(re.match(r"(?i)^tests?$|^test_|_test$", part) for part in parts):
+            paths = ["/".join(parts[:n]) + ".py" for n in range(len(parts), 0, -1)]
+            return w, paths + ["tests/" + x for x in paths if not x.startswith("tests/")], False
     return None
 
 
 def test_files(text, folders):
     """(found, missing): the test file names in a text, in order, once each; found = the file exists (absolute, home-relative,
-    or under one of the folders), missing = shaped like a test file name but no such file."""
+    or under one of the folders), missing = an explicit path that is a test file by its name but does not exist. Soft names
+    (method names, module.Class, plain words) that name no real file are ignored."""
     found, missing, seen = [], [], set()
     for word in re.split(r"[\s,;|]+", text):
         got = test_name_paths(word)
         if not got or got[0] in seen:
             continue
         seen.add(got[0])
-        name, paths = got
+        name, paths, explicit = got
         ok = False
         for path in paths:
             path = os.path.expanduser(path)
             if os.path.isfile(path) if os.path.isabs(path) else any(os.path.isfile(os.path.join(f, path)) for f in folders if f):
                 ok = True
                 break
-        (found if ok else missing).append(name)
+        if ok:
+            found.append(name)
+        elif explicit:
+            missing.append(name)
     return found, missing
 
 
