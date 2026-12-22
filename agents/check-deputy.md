@@ -1,6 +1,6 @@
 ---
 name: check-deputy
-description: Drives the browser for one check block (FLOW CHECK, UI CHECK, a re-check after a bounce, RELEASE SMOKE), writes its result line, reports a verdict with evidence. Never edits files. Sonnet 5. Model and effort: the Helper model setting.
+description: Drives the browser for one check block (FLOW CHECK, UI CHECK, a re-check after a bounce, RELEASE SMOKE), writes its result line, reports a verdict with evidence. Never edits files. Sonnet 5.6. Model and effort: the Helper model setting.
 model: sonnet
 tools: Read, Grep, Glob, Bash, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__read_page, mcp__claude-in-chrome__find, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__read_console_messages, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__tabs_close_mcp
 ---

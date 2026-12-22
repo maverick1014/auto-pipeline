@@ -14,7 +14,7 @@ Scripts, not agents (cost no tokens):
   bin/agent-owner-order.sh  relayed owner orders between repo managers: `line` prints the OWNER ORDER header (sender), `verify` checks the words are a typed owner prompt in the sender's transcript, or a registered CEO's attested message; also `--relayed-by-leader <transcript file>` (receiver)
   bin/agent-file.sh    the only writer of agent_*.txt
   bin/agent_estimate.py  the time estimator: learns work minutes from the finished tasks, backtests against the rubric; prints a p50 and a p85
-  bin/agent-settings.sh  show the settings (/plugin -> Configure changes them)
+  bin/agent-settings.sh  show the settings (/plugin -> Configure changes them); `take <key>` keeps a profile value a restore hold left out
   bin/agent-resume.sh    one command to bring the pipeline back after a restart
   bin/agent-cleanup.sh   the main manager's sweep: removes merged, clean, idle worktrees and branches; lists the rest in one table; `bin/agent-disk-clean.sh` (+ agent_disk_clean.py): the weekly laptop disk cleanup, macOS, `--dry-run` (default) `--run` `--install` `--uninstall` `--status`, one log line per run, shown by `ceo board`
   bin/agent-housekeep.sh the main manager's pass every housekeep_interval_min from the `agent-watch.sh --all` loop: worktree, todo and ideas files, related repos read only, then the cleanup sweep; writes one HOUSEKEEP block
@@ -38,7 +38,7 @@ Scripts, not agents (cost no tokens):
   bin/agent-guard.sh     hook: records every Agent launch and orca pane on the board, refuses a manager's launch that names no open todo task when the Todo before agent setting is on; off records only. Also blocks agent writes to transcripts, the plugin cache, a pack's bin and the CEO registry, agent-typed CEO commands, and a CEO subagent's SendMessage
   bin/agent-ceo.sh       the CEO registry: `hook` (UserPromptSubmit: assign / unassign on the owner's typed command), `pretool` (the fallback claim, runs on `agent-ceo.sh show`), `show`; writes `~/.auto-pipeline/ceo.json`, `ceo.log` and `ceo.used`
   bin/agent-promote.sh   the working branch to production, only on the owner's verified words (--owner-quote), `--task` for a direct merge (in the plugin repo both the full publish and `--task` bump the patch version when the version is not above the release branch), `--sync` for production into the working branch; in a parent, `--paired "<child>: <plan>"` (or `none (<why>)`) per child
-  bin/agent-runtime.sh   which runtime this agent is in (orca, plain, cloud) and the browser; the one place that knows
+  bin/agent-runtime.sh   which runtime this agent is in (orca, terminal, plain, cloud) and the browser; launch, read and close of a Terminal.app window; the one place that knows
   bin/agent-resources.sh  RAM and CPU readers, sourced by other scripts; bin/agent-roots.sh: the two roots every script needs (project and plugin), sourced; bin/agent-child-repo.sh: assign or remove a child repo (`child_repos=` / `parent_repo=` in both `agent_repo.conf`, committed; logic `bin/agent_child.py`)
   bin/agent-autoclear.sh  the waiter behind the auto /clear: save prompt, /clear, continue prompt, never in a chat with an open /goal, only after the human has been quiet (S8)
   bin/agent-release.sh   builds, checks and pushes the `release` branch, one commit per version; `--bump` only for a minor or major version (a patch bump is promote's)

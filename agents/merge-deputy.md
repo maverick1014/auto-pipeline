@@ -1,6 +1,6 @@
 ---
 name: merge-deputy
-description: Merges a finished feature branch into the working branch, runs the gate, pushes, deletes the branch, closes its terminal, removes its worktree, updates the agent files. Never changes product code. Sonnet 5. Model and effort: the Helper model setting.
+description: Merges a finished feature branch into the working branch, runs the gate, pushes, deletes the branch, closes its terminal, removes its worktree, updates the agent files. Never changes product code. Sonnet 5.6. Model and effort: the Helper model setting.
 model: sonnet
 tools: Bash, Read
 ---

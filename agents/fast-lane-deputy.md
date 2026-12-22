@@ -1,6 +1,6 @@
 ---
 name: fast-lane-deputy
-description: Does one small task start to finish in its own git worktree, writes the example tests first when the brief plans EXAMPLES TEST, runs its blocks, pushes its branch. Sonnet 5. Model and effort: the Helper model setting.
+description: Does one small task start to finish in its own git worktree, writes the example tests first when the brief plans EXAMPLES TEST, runs its blocks, pushes its branch. Sonnet 5.6. Model and effort: the Helper model setting.
 model: sonnet
 tools: Read, Edit, Write, Bash, Grep, Glob
 ---

@@ -34,6 +34,7 @@ Cloud sessions (claude.ai/code): the agent handles them with cloud-pack. Nothing
 ## With or without Orca
 
 - With Orca: big tasks get a task manager each, in its own terminal and worktree, and several run in parallel. Small tasks run as fast-lane deputies, side by side, each in its own worktree.
+- macOS Terminal.app (Runtime setting `terminal`, also found by itself): each session gets its own Terminal window; the watch and the sweep do not manage them, you read and close them by hand (`bin/agent-runtime.sh read|close <window id>`).
 - Without Orca (plain Claude Code): the main manager runs a big task itself, with worker subagents, no extra terminals. Small tasks still run in parallel as fast-lane deputies, each in its own worktree and branch.
 
 ## Commands
@@ -84,7 +85,7 @@ The whole agent flow, from your request to the release, is one page in English: 
 
 ## Change settings
 
-Settings change only in /plugin -> Installed -> auto-pipeline -> Configure. `/auto-pipeline:settings` shows them and never changes them. Settings are shared across Orca profiles and Terminal through `~/.claude`.
+Settings change only in /plugin -> Installed -> auto-pipeline -> Configure. `/auto-pipeline:settings` shows them and never changes them. Settings are shared across Orca profiles and Terminal through `~/.claude`. A profile that looks restored from an older copy is held: it uses the `~/.claude` values, and `bin/agent-settings.sh take <key>` keeps its own value of one key instead.
 
 The task files (`agent_todo.txt`, `agent_ideas.txt`, ...) are local by default: git-ignored, never committed; the finished records go to the data branch `ap-data`.
 To share the ideas and the todo with your team: the Configure settings "Team: Task files in git", "Who may take a task" and "Data branch", or `agent-file.sh files set task_files ideas,todo` (an older repo first runs `agent-file.sh files move`).

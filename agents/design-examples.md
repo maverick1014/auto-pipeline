@@ -1,6 +1,6 @@
 ---
 name: design-examples
-description: Design lane D2, slot examples. Writes user stories and input -> expected result examples that become the failing tests. Writes one draft file, never edits product code. Sonnet 5. Model and effort: the Helper model setting.
+description: Design lane D2, slot examples. Writes user stories and input -> expected result examples that become the failing tests. Writes one draft file, never edits product code. Sonnet 5.6. Model and effort: the Helper model setting.
 model: sonnet
 tools: Read, Write, Grep, Glob, Bash
 ---

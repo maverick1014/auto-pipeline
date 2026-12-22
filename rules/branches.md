@@ -13,10 +13,10 @@ R8 (branches, the net, release)
 - Repo facts `prerelease_branch` ("production" above) and `deploy_branch`: same branch = a merge is the publish and the deploy
 - Different: say "published to <p>, not deployed: merge <p> into <d>"; no task merges into <d>
 - Only the user, or his verified yes (`agent-promote.sh --deploy --owner-quote ... --means ...`, never a force push), merges <p> into <d>
-- Outside tasks, the net: NIGHTLY RUN, all tests once every night in the background (`agent-nightly.sh`); it gates nothing
+- Outside tasks, the net: NIGHTLY RUN, all tests in the background (`agent-nightly.sh`), once every night only when `nightly_auto` is on; it gates nothing
 - A failure the nightly finds that the causing task's own RELATED or MODULE run did not find is a selection miss: one line, the test and the merge (`agent-nightly.sh --misses`)
 - After two weeks the owner reads the selection miss count and decides whether the nightly goes too
-- The watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
+- With `nightly_auto` on, the watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
 - The repo fact `nightly_auto` (agent_repo.conf): `off` (default: no automatic nightly) or `on` (the nightly starts by itself); `--start`, the batch-end run, `--release-ok` and the release run never depend on it
 - A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
 - A release also takes a green re-run on the tip (after a sync of production: see the sync line below)
