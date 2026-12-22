@@ -896,7 +896,7 @@ def written_before(records, stamps, epoch, before):
 ZERO_WIDTH = re.compile("[\u200b-\u200d\ufeff\u2060\ufe0f\u20e3]")
 CJK_ORDINAL = "\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341"
 ITEM_LEAD = re.compile(r"[\s(\uff08\[\u3010#*_`+>-]*(?:(?:q|item|no\.?)\s*)?(?:([0-9]+)(?![0-9])|([" + CJK_ORDINAL + r"])(?=[\u3001.]))"
-                       r"[*_`)\]\uff09\u3011]*(?:[.):\u3001\uff0e\uff1a:,;/\uff0c\uff1b-](?![0-9])|\s+(?=\S)|\s*$|(?=[A-Za-z](?![A-Za-z0-9])))", re.I)
+                       r"[*_`)\]\uff09\u3011]*(?:[.):\u3001\u3002\uff0e\uff1a:,;/\uff0c\uff1b-](?![0-9])|\s+(?=\S)|\s*$|(?=[A-Za-z](?![A-Za-z0-9]))|(?<=[)\]\uff09\u3011]))", re.I)
 
 
 def clean_text(text):
