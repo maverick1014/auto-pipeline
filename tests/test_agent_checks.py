@@ -2676,7 +2676,10 @@ class TestApprovalPromptKey(ApprovalCase):
              "1. Remove FLOW CHECK. UI CHECK stays? A. yes",
              "1. Remove only FLOW CHECK, leave UI CHECK? A. yes",
              "1. \u53bb\u6389 FLOW CHECK\uff0cUI CHECK \u7559\u7740\uff1fA. \u597d",
-             "1. Remove FLOW CHECK, UI CHECK runs anyway? A. yes")
+             "1. Remove FLOW CHECK, UI CHECK runs anyway? A. yes",
+             "1. Remove FLOW CHECK and UI CHECK? A. only FLOW CHECK B. both C. wait",
+             "1. Remove FLOW CHECK and UI CHECK? A) yes, but keep UI CHECK B) wait",
+             "1. Remove FLOW CHECK and UI CHECK D. keep UI CHECK")
 
     def test_multi_block_allow_list_refuses_the_leaking_questions(self):
         for q in self.LEAKS:

@@ -363,6 +363,8 @@ def _removal_list(question, blocks):
     stem = q[:m.start()] if m else q
     names = sorted(set(BLOCK_NAMES) | set(b.upper() for b in blocks), key=len, reverse=True)
     one = "(?:%s)" % "|".join(re.escape(n) for n in names)
+    if m and re.search(r"(?<![A-Z0-9])" + one + r"(?![A-Z0-9])", q[m.start():]):
+        return False         # an option that names a block can narrow the yes: fail closed
     found = re.fullmatch(STEM_LEAD + r"(?<![A-Z])" + REMOVE_VERBS + r"(?![A-Z])\s*(" + one + "(?:" + LIST_SEP + one + ")*)" + STEM_TAIL, stem)
     if not found:
         return False
