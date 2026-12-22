@@ -345,6 +345,10 @@ def _block_action(command, block):
     return None
 
 
+# owner-yes-multiblock: a keep, negation or question word in the item turns the multi-block path off (a second block needs its own yes)
+KEEP_WORDS = re.compile(r"(?<![A-Z0-9'])(KEEP|NOT|DON'T|DO NOT|NO|NEED|WITHOUT|EXCEPT|BUT)(?![A-Z0-9'])|\u4fdd\u7559|\u4e0d\u8981|\u4e0d\u7528|\u9700\u8981|\u522b")
+
+
 def _block_pair_ok(norm, question, held, value, command):
     """True when the question (the canonical assistant line) names this block and every claim held is a removal of a block it names,
     same task (owner-yes-multiblock); or names both DATA CHECK and OWNER SIGN as words, every claim held is one of the two
@@ -354,7 +358,7 @@ def _block_pair_ok(norm, question, held, value, command):
     def named(w):
         return re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9])" % re.escape(w), q) is not None
     # owner-yes-multiblock: one question naming several blocks: each named block is removed by its own call, same task
-    if command == "todo checks" and value["block"] and named(value["block"]) and all(
+    if command == "todo checks" and value["block"] and named(value["block"]) and not KEEP_WORDS.search(q) and all(
             c.get("command") == "todo checks" and c.get("block") and named(norm(c["block"]))
             and norm(c.get("task")) == value["task"] for c in held):
         return True
