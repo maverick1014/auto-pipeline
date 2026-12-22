@@ -950,15 +950,15 @@ def long_fallthrough(quote, question, prompt=None):
     n = lead[0]
     asked = item_lead(clean_text(question or "").lstrip())
     long_quote = width(quote) >= conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS)
-    if asked and asked[0] != n and not lead[1][:1].isdigit():     # the question is numbered and the answer is for another number: nothing is asked
+    if asked and asked[0] != n:     # the question is numbered and the answer is for another number: nothing is asked
         return n, "%d: this question asks item %d, not item %d" % (n, asked[0], n)
     if lead[2]:
         return n, "%d: the answer chooses option %s; only A or a plain ok approves it (a different letter is a choice, not a yes)" % (n, lead[2])
     if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS) \
             and not (not asked and (NODOT_NUMBER.match(quote) or LETTER_NUMBER.match(quote) or lead[1][:1].isdigit())):
         # only under an unnumbered question can a number-led quote be a plain answer ("4K export ok", "2 more days"); under a
-        # numbered one it always follows short_yes, a second number ("1 2 no") is skipped first
-        yes, letter = short_yes("%d. %s" % (n, re.sub(r"^[0-9]+[\s.]*", "", lead[1]) if lead[1][:1].isdigit() else lead[1]), n)
+        # numbered one it always follows short_yes ("1 2 ok" is no run of items)
+        yes, letter = short_yes("%d. %s" % (n, lead[1]), n)
         if not yes or letter:
             return n, "%d: only A or a plain ok approves it%s" % (n, " (option %s is a choice, not a yes)" % letter if letter else " (nothing else counts as a yes)")
     for line in quote_lines(prompt, quote) if long_quote else ():     # a short quote inside a longer prompt is refused as a whole prompt
