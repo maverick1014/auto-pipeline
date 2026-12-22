@@ -73,8 +73,10 @@ class TestDiffs(tn.NetCase):
     def test_conf_not_db_paths_is_not_docs_only(self):
         self.assertFalse(self.conf_with("not_db_paths = src/migration/**\n"))
 
-    def test_conf_db_copy_and_runbook_are_not_docs_only(self):
+    def test_conf_db_copy_is_not_docs_only(self):            # one key per test: a fresh repo, so no earlier line stays in the diff
         self.assertFalse(self.conf_with("db_copy = PROD_DATABASE_URL\n"))
+
+    def test_conf_db_runbook_is_not_docs_only(self):
         self.assertFalse(self.conf_with("db_runbook = docs/other.md\n"))
 
     def test_conf_unsafe_keys_are_not_docs_only(self):
