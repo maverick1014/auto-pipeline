@@ -1009,19 +1009,32 @@ def cmd_todo_bounce(ctx, a):
     print("todo bounce: %s (by %s)" % (task, source))
 
 
-RED_SHA = r"[0-9a-f]{7,40}"
-RED_PROOF = re.compile(r"(?i)(?:^|[\s(,;|])red(?:-run)?(?:\s+at)?[\s:]+(?:" + RED_SHA + r"\b|(?:~|\.{0,2}/)?[\w.-]+(?:/[\w.-]+)+|[\w.-]+\.(?:txt|log|json|xml|out))")
-NO_RED = re.compile(r"(?i)(?:^|[\s(,;|])no-red:\s*(\S.{4,})")
+RED_LEAD = r"(?:^|[\s(,;|\"'\[])"
+RED_CAND = re.compile(r"(?i)" + RED_LEAD + r"red(?:-run)?(?:\s+at)?[\s:]+([^\s\"'\])]+)")
+NO_RED = re.compile(r"(?i)" + RED_LEAD + r"no-red:(.*)")
 
 
-def red_proof_missing(block, verdict, evidence):
-    """examples-red-proof: an EXAMPLES TEST pass names a red run (red <sha>, red-run <path>) or says no-red: <why>."""
+def red_token_ok(folder, tok):
+    """A red token is a real commit of this repo (7-40 hex) or an existing file (absolute, ~/, ./, ../ or relative to the folder)."""
+    tok = tok.rstrip(":,;.")
+    if re.fullmatch(r"[0-9a-fA-F]{7,40}", tok) and git_line(folder, "rev-parse", "--verify", "-q", tok.lower() + "^{commit}"):
+        return True
+    path = os.path.expanduser(tok)
+    return os.path.isfile(path if os.path.isabs(path) else os.path.join(folder, path))
+
+
+def red_proof_missing(folder, block, verdict, evidence):
+    """examples-red-proof: an EXAMPLES TEST pass names a red run (red <sha> of this repo, red-run <path> of a file that
+    exists) or says no-red: <why> (5 non-space characters). Filed lines are never re-checked."""
     if block != "EXAMPLES TEST" or verdict != "pass":
         return None
-    if RED_PROOF.search(evidence) or NO_RED.search(evidence):
+    if any(red_token_ok(folder, m.group(1)) for m in RED_CAND.finditer(evidence)):
         return None
+    for m in NO_RED.finditer(evidence):
+        if len(re.sub(r"\s", "", m.group(1).rstrip("\"')]"))) >= 5:
+            return None
     return ("check: an EXAMPLES TEST pass needs proof of a red run in --evidence: \"red <sha>: N failed\" "
-            "(the commit where the new tests failed) or \"red-run <path>\" (a saved result file); "
+            "(a commit of this repo where the new tests failed) or \"red-run <path>\" (an existing saved result file); "
             "a guard test that was already green: \"no-red: <why>\"")
 
 
@@ -1066,7 +1079,7 @@ def cmd_check(ctx, a):
             raise Refuse("check: %s must not hold a line break" % k)
     if " | " in opts["--by"]:
         raise Refuse("check: --by must not hold \" | \"")
-    miss = red_proof_missing(block, verdict, opts["--evidence"])
+    miss = red_proof_missing(ctx["state"], block, verdict, opts["--evidence"])
     if miss:
         raise Refuse(miss)
     sha = commit_of(ctx["state"], opts.get("--commit"))      # a bad --commit refuses before the claim is made
