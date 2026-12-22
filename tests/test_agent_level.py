@@ -4064,3 +4064,84 @@ class TestDbCopyFacts(BlocksCase):
         secret = "hunter2" + "-value"
         r = self.run_case(*self.MIG, conf="db_copy=postgres://u:%s@h/d\n" % secret)
         self.assertNotIn(secret, r.stdout + r.stderr)
+
+
+class TestRelatedLinked(unittest.TestCase):
+    """fix-round-tests: related_scope=linked picks a task's own tests plus the tests that call the changed code,
+    and the rules tests only when a rule file is touched (owner 2026-12-22)."""
+
+    CONF = ("related_cmd=python3 run {tests}\nguard_tests=tests/test_rules_text.py,tests/test_rules_structure.py\n"
+            "rule_docs=PRINCIPLES.md,GLOSSARY.md,rules/*.md,agents/*.md,skills/*/SKILL.md\nrelated_scope=linked\n")
+    BASE = {
+        "bin/agent_x.py": "def foo():\n    return 1\n\n\ndef bar():\n    return 1\n",
+        "bin/agent_y.py": "def foo():\n    return 1\n",
+        "bin/agent_blocks.py": "BLOCKS = 1\n",
+        "bin/agent-file.sh": "#!/bin/sh\ncase \"$1\" in\n    check)\n        echo one;;\n    todo)\n        echo two;;\nesac\n",
+        "tests/test_agent_x.py": "import agent_x\n",
+        "tests/test_agent_y.py": "import agent_y\n",
+        "tests/test_agent_caller.py": "import agent_x\nagent_x.bar()\n",
+        "tests/test_agent_namer.py": "# mentions agent_x.py and foo only in passing\nimport agent_z\nfoo = 1\n",
+        "tests/test_agent_shell.py": "run('agent-file.sh', 'check', 'a')\n",
+        "tests/test_agent_shell_todo.py": "run('agent-file.sh', 'todo', 'a')\n",
+        "tests/test_agent_noscript.py": "x = ['check']\n",
+        "tests/test_rules_text.py": "from x import read\nread('rules', 'checks.md')\nread('bin', 'agent_blocks.py')\nclass TestR8Table: pass\n",
+        "tests/test_rules_structure.py": "x = 'PRINCIPLES.md'\n",
+        "rules/checks.md": "R8. Check blocks\n- a\n",
+        "rules/tests.md": "W4. tests\n- a\n",
+    }
+
+    def run_change(self, changes):
+        d = tempfile.mkdtemp(prefix="rl_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        g = lambda *a: subprocess.run(["git", "-C", d] + list(a), check=True, capture_output=True, text=True).stdout
+        g("init", "-q")
+        g("config", "user.email", "t@t")
+        g("config", "user.name", "t")
+        files = dict(self.BASE)
+        files["agent_repo.conf"] = self.CONF
+        for rel, body in files.items():
+            os.makedirs(os.path.dirname(os.path.join(d, rel)) or d, exist_ok=True)
+            with open(os.path.join(d, rel), "w") as fh:
+                fh.write(body)
+        g("add", "-A")
+        g("commit", "-q", "-m", "base")
+        g("tag", "base")
+        for rel, body in changes.items():
+            with open(os.path.join(d, rel), "w") as fh:
+                fh.write(body)
+        r = run_level(self, ["check", "--base", "base"], d, dict(os.environ))
+        out = {}
+        for line in r.stdout.splitlines():
+            for name in ("RELATED TESTS", "GUARD TESTS"):
+                if line.startswith(name + ":"):
+                    out[name] = line.split(":", 1)[1].split("| run:")[0].replace(",", " ").split()
+        return out
+
+    def test_a_one_file_bin_change_selects_its_own_test_and_no_rules_tests(self):
+        out = self.run_change({"bin/agent_y.py": "def foo():\n    return 2\n"})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py"], out)
+        self.assertEqual(out.get("GUARD TESTS", []), [], out)
+
+    def test_a_changed_function_also_selects_the_tests_that_call_it(self):
+        body = self.BASE["bin/agent_x.py"].replace("def bar():\n    return 1", "def bar():\n    return 2")
+        out = self.run_change({"bin/agent_x.py": body})
+        self.assertEqual(sorted(out.get("RELATED TESTS", [])), ["tests/test_agent_caller.py", "tests/test_agent_x.py"], out)
+
+    def test_a_changed_shell_subcommand_selects_the_tests_that_run_it(self):
+        body = self.BASE["bin/agent-file.sh"].replace("echo one", "echo uno")
+        out = self.run_change({"bin/agent-file.sh": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_shell.py"], out)
+
+    def test_a_rules_touch_adds_the_rules_tests(self):
+        out = self.run_change({"rules/tests.md": "W4. tests\n- b\n"})
+        self.assertEqual(sorted(out.get("GUARD TESTS", [])), ["tests/test_rules_structure.py", "tests/test_rules_text.py"], out)
+
+    def test_a_blocks_or_checks_change_selects_the_r8_table_tests(self):
+        for rel, body in (("bin/agent_blocks.py", "BLOCKS = 2\n"), ("rules/checks.md", "R8. Check blocks\n- b\n")):
+            with self.subTest(file=rel):
+                out = self.run_change({rel: body})
+                self.assertIn("tests/test_rules_text.py", out.get("RELATED TESTS", []), out)
+
+    def test_no_wildcard_in_the_selection(self):
+        out = self.run_change({"bin/agent_y.py": "def foo():\n    return 3\n"})
+        self.assertFalse(any("*" in t for t in out.get("RELATED TESTS", [])), out)
