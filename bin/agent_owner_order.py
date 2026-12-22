@@ -634,7 +634,7 @@ def long_numbered(quote):
 
 
 LETTER_WHY = "the answer chooses option "
-DOT_LETTER = re.compile(r"\s*([0-9]+)[.):\u3001\uff0e\uff09\uff1a]\s*([B-H])(?![0-9A-Za-z])")
+DOT_LETTER = re.compile(r"\s*([0-9]+)\s*[.):\u3001\uff0e\uff09\uff1a]\s*([B-Hb-h])(?![0-9A-Za-z])")
 
 
 def letter_choice(quote, n):
@@ -652,7 +652,48 @@ def letter_choice(quote, n):
             return letter if "B" <= letter <= "H" else None
         at = m.end()
     d = DOT_LETTER.match(text)
-    return d.group(2) if d and int(d.group(1)) == n else None
+    return d.group(2).upper() if d and int(d.group(1)) == n else None
+
+
+YES_WORD = r"(?:ok|okay|yes|y|\u597d|\u597d\u7684|\u53ef\u4ee5|\u540c\u610f|\u884c)"
+YES_TAIL = r"(?:[\s,]*(?:ya|yah|la|lah|please|thanks|\u5427|\u4e86|\u5566))*[\s]*[.!\u3002\uff01]*"
+PLAIN_YES = re.compile(r"\s*([0-9]+)\s*[.):\u3001\uff0e\uff09\uff1a]?\s*" + YES_WORD + YES_TAIL + r"\s*", re.I)
+DOT_ANY = re.compile(r"\s*([0-9]+)\s*[.):\u3001\uff0e\uff09\uff1a]\s*([A-Za-z])(?![0-9A-Za-z])(.*)", re.S)
+STRAY_LETTER = re.compile(r"(?<![0-9A-Za-z])([B-Hb-h])(?![0-9A-Za-z])")
+NOT_YES_WHY = "the answer is not a plain ok or the letter A for item "
+
+
+def short_yes(quote, n):
+    """owner-answer-letter, fail closed: for a short answer, item N is a yes only when its whole answer is the letter A (any
+    case, fullwidth ok) or one plain ok word with at most trailing politeness (YES_WORD, YES_TAIL). A note after a dash
+    behind a letter run ("1A 2B - go") is not part of any item. -> (yes, the letter chosen or None)."""
+    text = unicodedata.normalize("NFKC", quote).strip()
+    plain = PLAIN_YES.fullmatch(text)
+    if plain:
+        return int(plain.group(1)) == n, None
+    toks, at = [], 0
+    while True:
+        m = RUN_TOKEN.match(text, at)
+        if not m:
+            break
+        toks.append((int(m.group(1)), re.search(r"[A-Za-z]", m.group(0).lstrip("0123456789 ")).group(0).upper()))
+        at = m.end()
+    rest = ""
+    if toks:
+        rest = text[at:].strip()
+    else:
+        d = DOT_ANY.match(text)
+        if d:
+            toks, rest = [(int(d.group(1)), d.group(2).upper())], d.group(3).strip()
+    if toks:
+        mine = [l for k, l in toks if k == n]
+        note = not rest or rest[0] in "-\u2014\u2013:\uff1a"
+        if len(mine) == 1 and mine[0] == "A" and note:
+            return True, None
+        wrong = [l for l in mine if l != "A"]
+        return False, (wrong or mine or [None])[0]
+    stray = STRAY_LETTER.search(text)
+    return False, stray.group(1).upper() if stray else None
 
 
 def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps=None):
@@ -666,7 +707,7 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
                 got = numbered_verdict_n(prompt, snip, quote, question, before, records, stamps, n)
                 if got is not None and got[0] == "ok":
                     return got
-                if got is not None and got[2] and got[2].startswith(LETTER_WHY):
+                if got is not None and got[2] and got[2].startswith((LETTER_WHY, NOT_YES_WHY)):
                     return got     # the question is item N and the letter is not A: that is the cause to show
                 first = first or got
             return first
@@ -680,10 +721,15 @@ def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stam
         return got
     first = re.match(r"\s*([0-9]+)", unicodedata.normalize("NFKC", quote))
     n = force_n if force_n is not None else (int(first.group(1)) if first else got[1])
-    letter = letter_choice(quote, n)
-    if letter:
-        return "fail", n, "%s%s for item %d: only A or a plain ok approves it (a different letter is a choice, not a yes)" % (
-            LETTER_WHY, letter, n), None
+    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
+        yes, letter = short_yes(quote, n)     # a short answer: the accept list, nothing else is a yes
+    else:
+        letter, yes = letter_choice(quote, n), True     # a long answer is his own sentence: only a chosen letter refuses
+    if not yes or letter:
+        if letter:
+            return "fail", n, "%s%s for item %d: only A or a plain ok approves it (a different letter is a choice, not a yes)" % (
+                LETTER_WHY, letter, n), None
+        return "fail", n, "%s%d: only A or a plain ok approves it (nothing else counts as a yes)" % (NOT_YES_WHY, n), None
     return got
 
 

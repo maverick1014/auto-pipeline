@@ -8,7 +8,7 @@ W18. Question list
 - A `QUESTION:` line is answered by an `ANSWER:` line after it, before the next QUESTION: line or "=== " header. A worktree on another machine gives one `not read: <path> on <machine>` line
 - Each question has a stable id; its title, sub line, facts and lettered options come from `park add` fields (H3), the recommended one marked
 - 10 or fewer: a numbered list in chat under the decide heading (H3), nothing dropped; the human answers like `1A 2B — note`
-- A = the recommendation (owner-answer-letter): the verify reads `1A` as a yes and any other letter as a choice, never an approval; a question whose approving option is not A is rewritten so it is
+- A = the recommendation (owner-answer-letter): the verify reads `1A` or a plain ok as a yes, nothing else; any other letter is a choice, never an approval; a question whose approving option is not A is rewritten so it is
 - More than 10: `questions --page <file>` (a file in your scratchpad), publish it with the Artifact tool, capabilities db and user. Then one chat line: the count, the link, answer all, then tell me
 - `QUESTIONS PAGE:` line of agent_state.txt holds the url: one url per repo and session, publish with that url (redeploy); a first publish records it with `questions --url <url>`
 - No Artifact tool: the chat list of all, nothing dropped
