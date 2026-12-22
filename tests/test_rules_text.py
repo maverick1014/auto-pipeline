@@ -2899,7 +2899,7 @@ class TestUserConfig(unittest.TestCase):
 
     def test_runtime_offers_the_four_choices(self):
         self.assertEqual(self.config()["runtime"]["options"],
-                         ["auto", "orca", "plain", "cloud"])
+                         ["auto", "orca", "terminal", "plain", "cloud"])
 
     def test_manager_models_offer_high_and_xhigh(self):
         for key in ("main_manager", "task_manager"):

@@ -1,0 +1,408 @@
+"""Tests of the `terminal` runtime kind (macOS Terminal.app) in bin/agent-runtime.sh.
+
+osascript is never run here: the AppleScript is built as TEXT (verb `osa`) and the text is tested; the launch
+tests put a stub named osascript first on PATH, which only logs what it was given.
+"""
+
+import json
+import os
+import re
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+BIN = os.path.join(HERE, "..", "bin")
+if BIN not in sys.path:
+    sys.path.insert(0, BIN)
+
+from test_agent_runtime import RuntimeCase  # noqa: E402
+import agent_conf  # noqa: E402
+
+OSA_STUB = """#!/usr/bin/env bash
+# logs each script it is given; answers from $OSA_ANSWERS (one line per call, in order)
+printf '%s\\n----\\n' "$*" >> "$OSA_LOG"
+n=$(grep -c '^----$' "$OSA_LOG")
+sed -n "${n}p" "$OSA_ANSWERS" 2>/dev/null
+exit 0
+"""
+
+RESERVED = ("before", "after")
+
+
+class TerminalCase(RuntimeCase):
+    def as_terminal_app(self, extra=None):
+        env = {"TERM_PROGRAM": "Apple_Terminal", "AGENT_RUNTIME_OS": "Darwin"}
+        env.update(extra or {})
+        return env
+
+    def osa(self, *args, **kw):
+        return self.assertOk(self.runtime("osa", *args, **kw))
+
+    def stub_osa(self, answers):
+        self.osa_log = os.path.join(self.repo.base, "osa.log")
+        self.osa_answers = os.path.join(self.repo.base, "osa.answers")
+        open(self.osa_log, "w").close()
+        with open(self.osa_answers, "w") as fh:
+            fh.write("\n".join(answers) + "\n")
+        self.repo.stub_tool("osascript", OSA_STUB)
+        return {"OSA_LOG": self.osa_log, "OSA_ANSWERS": self.osa_answers}
+
+    def stub_ps(self, lists, own=("ttys001",)):
+        lists_f = os.path.join(self.repo.base, "ps.lists")
+        self_f = os.path.join(self.repo.base, "ps.self")
+        with open(lists_f, "w") as fh:
+            fh.write("\n==\n".join(lists) + "\n")
+        with open(self_f, "w") as fh:
+            fh.write("\n".join(own) + "\n")
+        for suffix in (".self", ".list"):
+            path = os.path.join(self.repo.base, "ps.state" + suffix)
+            if os.path.exists(path):
+                os.remove(path)
+        kill = self.repo.stub_tool("fakekill", KILL_STUB)
+        self.repo.stub_tool("ps", PS_STUB)
+        return {"PS_LISTS": lists_f, "PS_SELF": self_f, "PS_STATE": os.path.join(self.repo.base, "ps.state"),
+                "AGENT_RUNTIME_KILL": kill, "AGENT_RUNTIME_POLL_S": "0"}
+
+    def osa_calls(self):
+        with open(self.osa_log) as fh:
+            return [c for c in fh.read().split("----\n") if c.strip()]
+
+
+class TestKindDetection(TerminalCase):
+    def test_terminal_app_on_macos_without_orca_is_terminal(self):
+        self.as_plain()
+        self.assertEqual(self.kind(env=self.as_terminal_app()), "terminal")
+
+    def test_a_live_orca_wins_over_terminal_app(self):
+        self.assertEqual(self.kind(env=self.as_terminal_app()), "orca")
+
+    def test_another_terminal_program_is_plain(self):
+        self.as_plain()
+        self.assertEqual(self.kind(env=self.as_terminal_app({"TERM_PROGRAM": "iTerm.app"})), "plain")
+
+    def test_linux_is_plain_even_with_the_variable(self):
+        self.as_plain()
+        self.assertEqual(self.kind(env=self.as_terminal_app({"AGENT_RUNTIME_OS": "Linux"})), "plain")
+
+    def test_the_setting_terminal_is_obeyed_anywhere(self):
+        self.repo.set_conf("runtime", "terminal")
+        self.assertEqual(self.kind(), "terminal")
+
+    def test_the_pin_terminal_is_obeyed(self):
+        self.assertEqual(self.kind(env={"AGENT_RUNTIME": "terminal"}), "terminal")
+
+    def test_cloud_marker_still_wins_over_terminal_app(self):
+        self.as_plain()
+        self.assertEqual(self.kind(env=self.as_cloud(self.as_terminal_app())), "cloud")
+
+    def test_the_setting_value_is_in_the_conf_list_and_plugin_json(self):
+        self.assertIn("terminal", agent_conf.RUNTIME_VALUES)
+        with open(os.path.join(HERE, "..", ".claude-plugin", "plugin.json")) as fh:
+            opts = json.load(fh)["userConfig"]["runtime"]["options"]
+        self.assertEqual(opts, agent_conf.RUNTIME_VALUES)
+
+
+class TestScriptText(TerminalCase):
+    def test_window_launch_makes_a_new_window_and_returns_its_id(self):
+        text = self.osa("launch-window", "/tmp/my wt", "TM alpha", "claude --name 'a b'")
+        self.assertIn('tell application "Terminal"', text)
+        self.assertIn("do script", text)
+        self.assertNotIn(" in tab", text)
+        self.assertIn("id of front window", text)
+        self.assertIn("cd /tmp/my\\\\ wt", text)       # printf %q of the path, then escaped for AppleScript
+        self.assertIn("custom title", text)
+
+    def test_the_command_is_quoted_for_applescript(self):
+        text = self.osa("launch-window", "/tmp/wt", "T", 'echo "hi" \\ there')
+        self.assertIn('echo \\"hi\\" \\\\ there', text)
+        line = [l for l in text.splitlines() if "do script" in l][0]
+        inner = line.split("do script ", 1)[1]
+        self.assertTrue(inner.startswith('"') and inner.rstrip().endswith('"'))
+        self.assertEqual(len(re.findall(r'(?<!\\)"', inner)), 2)
+
+    def test_no_reserved_word_is_a_variable(self):
+        for verb in (("launch-window", "/a", "t", "c"), ("ids",), ("cmd-t",), ("launch-in", "7", "t", "c"),
+                     ("read", "7"), ("close", "7")):
+            text = self.osa(*verb)
+            for word in RESERVED:
+                self.assertIsNone(re.search(r"\b(set|get)\s+%s\b|\b%s\s*(to|:)" % (word, word), text), (verb, word))
+
+    def test_ids_lists_every_window_id(self):
+        self.assertIn("id of every window", self.osa("ids"))
+
+    def test_cmd_t_checks_terminal_is_frontmost_first(self):
+        text = self.osa("cmd-t")
+        self.assertIn("System Events", text)
+        self.assertIn("frontmost", text)
+        self.assertIn('keystroke "t" using command down', text)
+        self.assertLess(text.index("frontmost"), text.index("keystroke"))
+
+    def test_tab_launch_types_into_the_new_window_not_the_selected_tab(self):
+        text = self.osa("launch-in", "42", "T", "claude")
+        self.assertIn("in tab 1 of window id 42", text)
+        self.assertNotIn("selected tab", text)
+
+    def test_read_and_close(self):
+        self.assertIn("contents of tab 1 of window id 42", self.osa("read", "42"))
+        self.assertIn("close window id 42", self.osa("close", "42"))
+
+    def test_a_window_id_that_is_not_a_number_is_refused(self):
+        r = self.runtime("osa", "read", "42; do shell script")
+        self.assertNotEqual(r.returncode, 0)
+
+
+class TestNewId(TerminalCase):
+    def new_id(self, a, b):
+        return self.assertOk(self.runtime("new-id", a, b)).strip()
+
+    def test_the_one_new_id(self):
+        self.assertEqual(self.new_id("12, 15", "12, 15, 21"), "21")
+
+    def test_from_an_empty_list(self):
+        self.assertEqual(self.new_id("", "9"), "9")
+
+    def test_no_new_id_fails(self):
+        r = self.runtime("new-id", "1, 2", "1, 2")
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_two_new_ids_fail_rather_than_guess(self):
+        r = self.runtime("new-id", "1", "1, 2, 3")
+        self.assertNotEqual(r.returncode, 0)
+
+
+class TestLaunchReadClose(TerminalCase):
+    def setUp(self):
+        super(TestLaunchReadClose, self).setUp()
+        self.repo.set_conf("runtime", "terminal")
+
+    def test_default_launch_opens_one_window_and_prints_its_id(self):
+        env = self.stub_osa(["31"])
+        out = self.assertOk(self.runtime("launch", "/tmp/wt", "TM alpha", "claude", env=env))
+        self.assertEqual(out.strip(), "31")
+        calls = self.osa_calls()
+        self.assertEqual(len(calls), 1)
+        self.assertNotIn("keystroke", calls[0])
+
+    def test_tab_launch_uses_the_new_window_id(self):
+        env = self.stub_osa(["12, 15", "", "Terminal", "", "12, 15, 21", "ok"])
+        out = self.assertOk(self.runtime("launch", "--tab", "/tmp/wt", "TM alpha", "claude", env=env))
+        self.assertEqual(out.strip(), "21")
+        calls = self.osa_calls()
+        self.assertIn("in tab 1 of window id 21", calls[-1])
+        self.assertIn("activate", calls[1])
+        self.assertIn("frontmost", calls[2])
+        self.assertIn("keystroke", calls[3])
+
+    def test_error_1002_says_to_grant_accessibility(self):
+        env = self.stub_osa(["12"])
+        self.repo.stub_tool("osascript", "#!/usr/bin/env bash\n"
+                            "case \"$*\" in *keystroke*) echo 'execution error: not allowed (1002)' >&2; exit 1;; "
+                            "*'get name of first application process'*) echo Terminal;; "
+                            "*) echo 12;; esac\n")
+        r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("grant Accessibility to Terminal", r.stderr)
+
+    def test_read_prints_the_contents(self):
+        env = self.stub_osa(["hello screen"])
+        out = self.assertOk(self.runtime("read", "31", env=env))
+        self.assertIn("hello screen", out)
+        self.assertIn("window id 31", self.osa_calls()[0])
+
+    def test_close_closes_that_window(self):
+        env = self.stub_osa(["/dev/ttys012", "", "1"])
+        env.update(self.stub_ps(["100 1 login\n101 100 -zsh"]))
+        self.assertOk(self.runtime("close", "31", env=env))
+        self.assertIn("close window id 31", self.osa_calls()[1])
+
+    def test_plain_still_cannot_launch(self):
+        self.repo.set_conf("runtime", "plain")
+        r = self.runtime("launch", "/tmp/wt", "T", "claude")
+        self.assertNotEqual(r.returncode, 0)
+
+
+class TestRefusedIds(TerminalCase):
+    def setUp(self):
+        super(TestRefusedIds, self).setUp()
+        self.repo.set_conf("runtime", "terminal")
+
+    def test_close_and_read_of_a_bad_id_fail_and_never_call_osascript(self):
+        env = self.stub_osa(["x"])
+        for verb in ("close", "read"):
+            r = self.runtime(verb, "abc", env=env)
+            self.assertNotEqual(r.returncode, 0, verb)
+        self.assertEqual(self.osa_calls(), [])
+
+    def test_tab_launch_with_a_refused_new_id_fails(self):
+        env = self.stub_osa(["12", "", "Terminal", "", "12, abc", "ok"])
+        r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(len(self.osa_calls()), 5)   # ids, activate, frontmost, cmd-T, ids: never the do script
+
+
+PS_STUB = """#!/usr/bin/env bash
+# `ps -t TTY` answers the next block of $PS_LISTS (blocks split by a == line; the last block repeats);
+# `ps -o tty= -p PID` answers the next line of $PS_SELF; `ps -o ppid= -p PID` answers 5.
+case "$*" in
+  *"-o tty="*)
+    n=$(cat "$PS_STATE.self" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$PS_STATE.self"
+    l=$(sed -n "${n}p" "$PS_SELF"); [ -n "$l" ] || l=$(tail -n 1 "$PS_SELF"); echo "$l";;
+  *"-o ppid="*) echo 5;;
+  *"-t "*)
+    n=$(cat "$PS_STATE.list" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$PS_STATE.list"
+    total=$(grep -c '^==$' "$PS_LISTS"); total=$((total + 1)); [ "$n" -le "$total" ] || n=$total
+    awk -v want="$n" 'BEGIN{b=1} /^==$/ {b++; next} b==want {print}' "$PS_LISTS";;
+esac
+"""
+
+KILL_STUB = """#!/usr/bin/env bash
+echo "KILL $*" >> "$OSA_LOG"
+"""
+
+
+class TestFrontAndClose(TerminalCase):
+    def setUp(self):
+        super(TestFrontAndClose, self).setUp()
+        self.repo.set_conf("runtime", "terminal")
+
+    def test_tab_launch_refuses_when_another_app_stays_in_front(self):
+        env = self.stub_osa(["12", ""] + ["Lark"] * 20)
+        env["AGENT_RUNTIME_POLL_S"] = "0"
+        r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("did not come to the front", r.stderr)
+        for c in self.osa_calls():
+            self.assertNotIn("keystroke", c)
+
+    def test_the_front_scripts(self):
+        self.assertIn('tell application "Terminal" to activate', self.osa("activate"))
+        self.assertIn("frontmost", self.osa("frontmost"))
+        self.assertIn("tty of tab 1 of window id 5", self.osa("tty", "5"))
+
+    def test_close_ends_the_tty_verifies_it_then_closes_then_checks(self):
+        env = self.stub_osa(["/dev/ttys012", "", "3, 4"])
+        env.update(self.stub_ps(["100 1 login\n101 100 -zsh\n102 101 /bin/sleep", "100 1 login\n101 100 -zsh"]))
+        self.assertOk(self.runtime("close", "7", env=env))
+        calls = self.osa_calls()
+        self.assertIn("tty of tab 1 of window id 7", calls[0])
+        text = "".join(calls)
+        self.assertIn("KILL -TERM 102", text)
+        self.assertNotIn("-KILL", text)                     # the TERM did it
+        self.assertLess(text.index("KILL -TERM 102"), text.index("close window id 7"))
+        self.assertLess(text.index("close window id 7"), text.index("id of every window"))
+        self.assertNotIn("101", text.split("KILL")[1].split("\n")[0])   # never the login or the tab shell
+
+    def test_leftovers_get_kill_before_the_close(self):
+        env = self.stub_osa(["/dev/ttys012", "", "3"])
+        env.update(self.stub_ps(["100 1 login\n101 100 -zsh\n102 101 sleep"]))   # never clears
+        self.assertOk(self.runtime("close", "7", env=env))
+        text = "".join(self.osa_calls())
+        self.assertIn("KILL -TERM 102", text)
+        self.assertIn("KILL -KILL 102", text)
+        self.assertLess(text.index("KILL -KILL 102"), text.index("close window id 7"))
+
+    def test_nested_shells_on_the_tty_are_targets_only_the_tab_shell_is_spared(self):
+        # login(100) -> zsh(101, the tab's shell) -> bash script(102) -> zsh tool shell(103) -> sleep(104)
+        env = self.stub_osa(["/dev/ttys012", "", "3"])
+        env.update(self.stub_ps(["100 1 login\n101 100 -zsh\n102 101 bash\n103 102 /bin/zsh\n104 103 sleep",
+                                 "100 1 login\n101 100 -zsh"]))
+        self.assertOk(self.runtime("close", "7", env=env))
+        text = "".join(self.osa_calls())
+        self.assertIn("KILL -TERM 102 103 104", text)
+        self.assertNotIn("-TERM 100", text)
+        self.assertNotIn("101", text.split("KILL -TERM")[1].split("\n")[0])
+
+    def test_a_comm_path_with_spaces_is_one_name(self):
+        env = self.stub_osa(["/dev/ttys012", "", "3"])
+        env.update(self.stub_ps(["100 1 /usr/bin/login\n101 100 -zsh\n"
+                                 "102 101 /Applications/My Tool.app/Contents/MacOS/My Tool\n"
+                                 "103 101 /Users/x/My Dir/zsh",
+                                 "100 1 /usr/bin/login\n101 100 -zsh"]))
+        self.assertOk(self.runtime("close", "7", env=env))
+        text = "".join(self.osa_calls())
+        self.assertIn("KILL -TERM 102 103", text)    # a shell below the tab shell is a target, spaces or not
+        self.assertNotIn("-TERM 100", text)
+
+    def test_the_dev_prefix_is_stripped_for_ps(self):
+        env = self.stub_osa(["/dev/ttys012", "", "3"])
+        env.update(self.stub_ps(["100 1 login\n101 100 -zsh"]))
+        self.assertOk(self.runtime("close", "7", env=env))   # no process: nothing killed
+        self.assertNotIn("KILL", "".join(self.osa_calls()))
+
+    def test_close_refuses_its_own_tty_and_kills_nothing(self):
+        env = self.stub_osa(["/dev/ttys012"])
+        env.update(self.stub_ps(["102 101 sleep"], own=["ttys012"]))
+        r = self.runtime("close", "7", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("this command runs in", r.stderr)
+        self.assertNotIn("KILL", "".join(self.osa_calls()))
+        self.assertEqual(len(self.osa_calls()), 1)
+
+    def test_the_own_tty_is_found_through_the_parents(self):
+        env = self.stub_osa(["/dev/ttys012"])
+        env.update(self.stub_ps(["102 101 sleep"], own=["??", "??", "ttys012"]))
+        r = self.runtime("close", "7", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("KILL", "".join(self.osa_calls()))
+
+    def test_close_fails_when_the_window_is_still_listed(self):
+        env = self.stub_osa(["/dev/ttys012", "", "3, 7"])
+        env.update(self.stub_ps(["100 1 login\n101 100 -zsh"]))
+        r = self.runtime("close", "7", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("still open", r.stderr)
+
+    def test_a_close_error_with_the_id_gone_is_success(self):
+        env = self.stub_osa(["x"])
+        env.update(self.stub_ps(["100 1 login\n101 100 -zsh"]))
+        self.repo.stub_tool("osascript", "#!/usr/bin/env bash\n"
+                            "case \"$*\" in *'tty of tab'*) echo /dev/ttys012;; "
+                            "*'close window'*) echo 'execution error (-10000)' >&2; exit 1;; "
+                            "*) echo 3;; esac\n")
+        self.assertOk(self.runtime("close", "7", env=env))
+
+    def test_close_with_no_tty_kills_nothing(self):
+        env = self.stub_osa(["missing value"])
+        env.update(self.stub_ps(["102 101 sleep"]))
+        r = self.runtime("close", "7", env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertNotIn("KILL", "".join(self.osa_calls()))
+
+
+class TestCleanupKind(TerminalCase):
+    def test_auto_in_terminal_app_prints_the_by_hand_line(self):
+        self.as_plain()
+        r = self.repo.run("agent-cleanup.sh", env=self.as_terminal_app())
+        self.assertIn("closed by hand", r.stdout + r.stderr)
+
+
+class TestSeams(TerminalCase):
+    def test_watch_says_terminal_sessions_are_by_hand(self):
+        self.repo.set_conf("runtime", "terminal")
+        r = self.repo.run("agent-watch.sh", "--all")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("terminal", r.stdout)
+        self.assertIn("by hand", r.stdout)
+        self.assertEqual(self.repo.calls(), [])
+
+
+class TestRulesText(unittest.TestCase):
+    def read(self, rel):
+        with open(os.path.join(HERE, "..", rel)) as fh:
+            return fh.read()
+
+    def test_setup_names_the_terminal_runtime(self):
+        self.assertRegex(self.read("rules/setup.md"), r"(?i)runtime.*terminal")
+
+    def test_traps_has_the_three_traps_and_the_profile_split(self):
+        t = self.read("rules/traps.md")
+        self.assertIn("window id", t)
+        self.assertIn("before", t)
+        self.assertIn("Deliver", t)
+        self.assertIn("~/.claude", t)
+
+
+if __name__ == "__main__":
+    unittest.main()

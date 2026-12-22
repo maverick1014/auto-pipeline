@@ -185,18 +185,20 @@ class TestModelUpgrade(unittest.TestCase):
         self.p.store({"helper_model": "sonnet-5:high"})
         self.assertEqual(agent_conf.get("worker", self.p.env()), "sonnet-5.6:high")
 
-    def test_donor_old_value_reads_as_new_and_the_donor_file_stays(self):
-        root = os.path.join(self.p.base, "claude-profiles")
-        mine, donor = os.path.join(root, "aaaaaaaa", "home"), os.path.join(root, "bbbbbbbb", "home")
-        for d in (mine, donor):
+    def test_root_old_value_reads_as_new_and_the_root_file_stays(self):
+        mine = os.path.join(self.p.base, "claude-profiles", "aaaaaaaa", "home")
+        dot = os.path.join(self.p.base, ".claude")
+        for d in (mine, dot):
             os.makedirs(d)
-        path = os.path.join(donor, "settings.json")
+        path = os.path.join(dot, "settings.json")
         with open(path, "w") as fh:
             json.dump({"pluginConfigs": {PID: {"options": {"main_manager": "opus-5.5:xhigh"}}}}, fh)
-        before = open(path).read()
+        with open(path) as fh:
+            before = fh.read()
         env = self.p.env(CLAUDE_CONFIG_DIR=mine)
         self.assertEqual(agent_conf.get("main_manager", env), "opus-5.6:xhigh")
-        self.assertEqual(open(path).read(), before)
+        with open(path) as fh:
+            self.assertEqual(fh.read(), before)
 
     def test_floor_opus_56_passes_sonnet_56_fails(self):
         for model in ("opus-5.6", "claude-opus-5-6", "opus-5.6[1m]"):
