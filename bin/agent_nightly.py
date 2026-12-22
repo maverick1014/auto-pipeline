@@ -1161,6 +1161,60 @@ def related_cmd(root):
 
 
 MAX_RERUN_MERGES = 20
+RERUN_LIMIT_S = 1800        # wall-time cap of all the failures reruns of one process (AGENT_NIGHTLY_RERUN_S): 30 min
+RERUN = {}                  # per process: the one where-decision, the one start line, the deadline
+
+
+def rerun_over():
+    """True once the wall-time cap of the failures rerun is spent (the cap starts at its first merge)."""
+    return time.time() >= RERUN.get("deadline", float("inf"))
+
+
+def rerun_where(root):
+    """("local", "") | ("remote", env) | ("refuse", line) for the failures rerun: the same decision as the full run
+    (plan: full_run_where and the Extra machines), made once. Prints one line when it starts and where, or the
+    refusal; never runs here when the full run is to go elsewhere."""
+    if "where" not in RERUN:
+        mode, env = plan(root)
+        try:
+            limit = int(os.environ.get("AGENT_NIGHTLY_RERUN_S") or RERUN_LIMIT_S)
+        except ValueError:
+            limit = RERUN_LIMIT_S
+        RERUN["deadline"] = time.time() + limit
+        if mode == "refuse":
+            print(env)
+        else:
+            where = "on the connected machine %s" % env if mode == "remote" else "here"
+            print("NIGHTLY: failures rerun starts %s (same place as the full run, full_run_where=%s); it stops at the first "
+                  "merge that fails the test or after %d min, the one that comes first"
+                  % (where, full_where(root), max(1, limit // 60)))
+        RERUN["where"] = (mode, env if mode != "local" else "")
+        sys.stdout.flush()
+    return RERUN["where"]
+
+
+def remote_first_failing(root, env, rel, cmd, merges):
+    """first_failing_merge on the connected machine: one remote_run per merge (oldest first) with the filled
+    related_cmd, until a merge fails. None on any run that gave no clear answer (no room, no worktree, a cut)."""
+    for sha, subject in merges:
+        if rerun_over():
+            return None
+        if subprocess.run(["git", "-C", root, "cat-file", "-e", "%s:%s" % (sha, rel)],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            continue                                        # not there yet at this merge: never a failure
+        job = {"key": "related", "name": "nightly-%s-%s-%s" % (repo_label(root), sha[:7], host_tag(root)), "base": sha,
+               "judge": lambda lines: []}
+        try:
+            got = remote_run(root, env, sha, cmd, job)
+        except Exception:
+            return None
+        if got.get("state") != "ok":
+            return None
+        if got.get("exit") not in (0, None):
+            return (sha, subject)
+        if got.get("exit") is None:
+            return None
+    return None
 SCRATCH_TREES = []          # (root, scratch tree) of a --failures rerun going on: a stop signal removes them (C19)
 
 
@@ -1174,6 +1228,11 @@ def first_failing_merge(root, gitdir, rel, merges):
         return None
     merges = merges[:MAX_RERUN_MERGES]
     cmd = fill(base, [rel])
+    mode, env = rerun_where(root)
+    if mode == "refuse":
+        return None                                         # one line said why; nothing runs, here or there
+    if mode == "remote":
+        return remote_first_failing(root, env, rel, cmd, merges)
     weight, measured = weight_of(gitdir, os.path.join(root, "agent_repo.conf"), "related")
     need = weight[1] if weight else 0
     me = os.getpid()
@@ -1193,6 +1252,8 @@ def first_failing_merge(root, gitdir, rel, merges):
         link_deps(root, wt)
         link_files(root, wt)
         for sha, subject in merges:
+            if rerun_over():
+                return None                                 # the wall-time cap: no answer, the file names decide
             moved = subprocess.run(["git", "-C", wt, "checkout", "-q", "--detach", sha],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if moved.returncode != 0 or not os.path.isfile(os.path.join(wt, rel)):
