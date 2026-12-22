@@ -266,6 +266,7 @@ class RerunMixin:
 
     def test_10_a_rerun_never_stands_in_for_the_nights_full_run(self):
         self.prepare()
+        self.auto("on")
         self.commit({"tests/test_a.py": FAILING})
         self.nightly("--start", "--wait", env={"AGENT_FAKE_NOW": "2026-11-24 22:30"})
         self.assertEqual(self.status_file()["result"], "red")
@@ -524,6 +525,7 @@ class ReviewOneMixin:
 
     def test_s9_a_rerun_record_without_base_finished_is_no_full_run_time(self):
         self.prepare()
+        self.auto("on")
         self.record(kind="rerun", result="green", started="2026-11-25 22:10", finished="2026-11-25 22:30")
         self.assertEqual(self.nightly("--due", env={"AGENT_FAKE_NOW": "2026-11-25 23:00"}).returncode, 0)
 
