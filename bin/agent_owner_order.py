@@ -1134,7 +1134,9 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                     continue
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
                 claim = None
-                cq, cp, cs = normalise(clean_text(quote)), clean_text(cut2 or ""), normalise(clean_text(snip_text))   # ONE cleaned text for every number/letter check
+                cq = cp = cs = None
+                if kind == "owner":     # ONE cleaned text for every number/letter check
+                    cq, cp, cs = normalise(clean_text(quote)), clean_text(cut2), normalise(clean_text(snip_text))
                 if kind == "owner" and whole:
                     if question is not None and numbered_start(cq):
                         kind, cause, claim = numbered_claim(cp, cs, cq, question, before, kind, records, stamps)
