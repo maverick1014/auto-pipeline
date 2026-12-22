@@ -628,10 +628,10 @@ def pure_letter_run(quote):
 
 
 def long_numbered(quote):
-    """The forms a long (20 characters or more) answer is checked by number: "N.", "N word" and N-plus-letter, so the
+    """The forms a long (20 characters or more) answer is checked by number: "N." and N-plus-letter (the no-dot "N word" form only through long_fallthrough), so the
     position check (his whole numbered line, an asked item N) applies. No word of the answer is read: a long answer is his own
     sentence and its meaning is the main manager's --means (owner 2026-12-22)."""
-    return bool(LINE_NUMBER.match(quote) or NODOT_NUMBER.match(quote) or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
+    return bool(LINE_NUMBER.match(quote) or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
 
 
 LETTER_WHY = "the answer chooses option "
@@ -932,6 +932,9 @@ def long_fallthrough(quote, question, prompt=None):
     lead = item_lead(quote)
     if not lead:
         return None
+    asked = item_lead(clean_text(question or "").lstrip())
+    if asked and asked[0] != lead[0]:     # the question is numbered and the answer is for another number: nothing is asked
+        return lead[0], "%d: this question asks item %d, not item %d" % (lead[0], asked[0], lead[0])
     for line in quote_lines(prompt, quote):
         if line != quote:
             return lead[0], "%d: the quote is only part of his line; it must be his whole numbered line" % lead[0]
@@ -941,10 +944,6 @@ def long_fallthrough(quote, question, prompt=None):
 def numbered_claim(prompt, snip, quote, question, before, kind, records, stamps=None):
     """-> (kind, cause or None, claim) for an owner hit on the numbered path; claim = (canonical text, item id) or None."""
     got = numbered_verdict(prompt, snip, quote, question, before, records, stamps)
-    if got is None and width(quote) >= conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS) and item_lead(clean_text(quote)) \
-            and item_lead(clean_text(question or "").lstrip()):
-        n = item_lead(clean_text(quote))[0]     # the question is numbered and has no asked item N: nothing to answer
-        return "longer", (n, "%d: this question asks no item %d; a numbered answer must be for an item it asks" % (n, n)), None
     if got is None:     # not numbered (the no-dot form with no counting item N): a plain answer, whole prompt only
         return ("longer" if snip != quote and numbered_start(quote) else kind), None, None
     state, n, why, canon = got
