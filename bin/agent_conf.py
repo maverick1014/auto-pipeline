@@ -447,15 +447,40 @@ def _root_path(env):
     return os.path.join(root, "settings.json")
 
 
+HIST_KEEP = 5
+
+
+def _now():
+    """The plugin's clock: the time it first sees a changed value (a test sets it)."""
+    import time
+    return time.time()
+
+
 def _read_stamp(env):
-    """{key: value last synced} from the profile's sync stamp; {} on any problem."""
+    """This profile's sync stamp: synced {key: value last synced}, seen {key: {v, t}} (a changed value and the time
+    the plugin first saw it), hist {key: [past synced values]}, seen_root {key: root value this profile last saw}.
+    Each part is {} on any problem."""
+    out = {"synced": {}, "seen": {}, "hist": {}, "seen_root": {}}
     try:
         with open(os.path.join(config_dir(env), STAMP_FILE), "r", encoding="utf-8") as fh:
             data = json.load(fh)
-        synced = data.get("synced") if isinstance(data, dict) else None
-        return synced if isinstance(synced, dict) else {}
     except Exception:
-        return {}
+        return out
+    if isinstance(data, dict):
+        for part in out:
+            if isinstance(data.get(part), dict):
+                out[part] = data[part]
+    return out
+
+
+def _hist(hist, key):
+    value = hist.get(key) if isinstance(hist, dict) else None
+    return value if isinstance(value, list) else []
+
+
+def _remember(hist, key, value):
+    """HIST with VALUE appended to the key's past values (no repeat), the newest HIST_KEEP kept."""
+    hist[key] = ([v for v in _hist(hist, key) if v != value] + [value])[-HIST_KEEP:]
 
 
 def _write_json_atomic(path, data):
@@ -493,51 +518,61 @@ def _mtime(path):
 
 
 def _root_times(root_dir_path):
-    """{key: {"v": value, "t": epoch}}: when each key was last written into the root by a sync; {} on any problem."""
+    """({key: {v, t, by}}, {key: [past root values]}) from the root's sync record: when each key was last written
+    into the root by a sync, by which profile, and what it held before. ({}, {}) on any problem."""
     try:
         with open(os.path.join(root_dir_path, ROOT_TIMES_FILE), "r", encoding="utf-8") as fh:
             data = json.load(fh)
-        times = data.get("times") if isinstance(data, dict) else None
-        return times if isinstance(times, dict) else {}
     except Exception:
-        return {}
+        return {}, {}
+    times = data.get("times") if isinstance(data, dict) else None
+    hist = data.get("hist") if isinstance(data, dict) else None
+    return (times if isinstance(times, dict) else {}), (hist if isinstance(hist, dict) else {})
 
 
 def _root_changed_at(key, root, times, root_mtime):
-    """When KEY last changed in the root: the sync record while the root still holds that value, else the root file's
-    mtime (someone edited it since)."""
+    """When KEY last changed in the root: the sync record's time while the root still holds that value, else the root
+    file's mtime (someone edited it since)."""
     rec = times.get(key)
     if isinstance(rec, dict) and rec.get("v") == root.get(key) and isinstance(rec.get("t"), (int, float)):
         return rec["t"]
     return root_mtime
 
 
-def _decide(env, options, root, times, root_mtime):
-    """({key: raw} the profile wins, [(key, raw, root raw)] the profile loses). Only a shared, valid profile value that
-    changed since the last sync (the stamp) and differs from the root counts. It wins when the root lacks the key, or
-    when this profile's settings.json is strictly newer than the root's last change of the key; a tie or an unstamped
-    value keeps the root. A key the profile lacks is never here: a wipe is not a deletion."""
+def _decide(env, options, root, times, rhist, root_mtime, now):
+    """(wins {key: (raw, first seen)}, losers [(key, raw, root raw)], seen {key: {v, t}}).
+    Only a shared, valid profile value that differs from this profile's stamp counts. Its change time is the time the
+    plugin FIRST SAW it differ (kept in the stamp), never the file's mtime. It wins when the root lacks the key, or
+    when the profile is stamped for the key, the value is not one this profile or the root held before (a rewrite from
+    an older copy is stale) and it was first seen strictly after the root's last change of the key. Else the root
+    stays. A key the profile lacks is never here: a wipe is not a deletion."""
     stamp = _read_stamp(env)
-    pm = _mtime(os.path.join(config_dir(env), "settings.json"))
-    wins, losers = {}, []
+    wins, losers, seen = {}, [], {}
     for key, raw in options.items():
         if not _shared(key) or _check(BY_KEY[key], _upgraded(key, raw))[1] is not None:
             continue
-        if key in stamp and raw == stamp[key]:
+        if key in stamp["synced"] and raw == stamp["synced"][key]:
             continue
+        rec = stamp["seen"].get(key)
+        t = now
+        if isinstance(rec, dict) and rec.get("v") == raw and isinstance(rec.get("t"), (int, float)):
+            t = rec["t"]
+        seen[key] = {"v": raw, "t": t}
         if key not in root:
-            wins[key] = raw
+            wins[key] = (raw, t)
         elif root[key] != raw:
-            if key in stamp and pm > _root_changed_at(key, root, times, root_mtime):
-                wins[key] = raw
+            stale = raw in _hist(stamp["hist"], key) or raw in _hist(rhist, key)
+            if key in stamp["synced"] and not stale and t > _root_changed_at(key, root, times, root_mtime):
+                wins[key] = (raw, t)
             else:
                 losers.append((key, raw, root[key]))
-    return wins, losers
+    return wins, losers, seen
 
 
 def _root_view(root_path):
-    """(root options, times, root mtime) of the root file; read only."""
-    return _read_options_at(root_path), _root_times(os.path.dirname(root_path)), _mtime(root_path)
+    """(root options, times, past root values, root mtime) of the root; read only."""
+    times, rhist = _root_times(os.path.dirname(root_path))
+    return _read_options_at(root_path), times, rhist, _mtime(root_path)
 
 
 def _lock_root(dir_path):
@@ -593,11 +628,44 @@ def _load_root(root_path):
         return None
 
 
+def _told_lines(env, root, times, wins, stamp):
+    """One line per root value that another profile (or a hand edit) changed since this profile last saw it."""
+    me = _profile_id8(env)
+    lines = []
+    for key, val in root.items():
+        if not _shared(key) or key in wins or key not in stamp["seen_root"] or stamp["seen_root"][key] == val:
+            continue
+        rec = times.get(key)
+        by = rec.get("by") if isinstance(rec, dict) and rec.get("v") == val else None
+        if by == me:
+            continue
+        lines.append("SETTINGS: %s changed to %s %s (was %s here)"
+                     % (key, text(val), ("by profile " + str(by)) if by else "in ~/.claude", text(stamp["seen_root"][key])))
+    return lines
+
+
+def _write_stamp(env, stamp, options, root_after, seen, ack):
+    """Write this profile's stamp: the values seen, what is acknowledged (synced) when ACK, and the root values seen."""
+    new = {part: dict(stamp[part]) for part in stamp}
+    new["seen"] = {k: v for k, v in seen.items()}
+    if ack:
+        for k, v in options.items():
+            if _shared(k):
+                if k in new["synced"] and new["synced"][k] != v:
+                    _remember(new["hist"], k, new["synced"][k])
+                new["synced"][k] = v
+        new["seen"] = {}
+    new["seen_root"] = {k: v for k, v in root_after.items() if _shared(k)}
+    if new != stamp:
+        _write_json_atomic(os.path.join(config_dir(env), STAMP_FILE), new)
+
+
 def sync_root(env=None):
-    """Copy the profile Configure values that changed since the last sync AND are newer than the root's value into the
-    root (the newest change wins, a tie keeps the root), then stamp the profile's values. Only auto-pipeline options are
-    written, under a lock next to the root; every other key is kept. Never deletes a root key, never writes the
-    profile's settings.json. A profile value that differs and loses is said once. Returns the lines. Never raises."""
+    """Copy the profile Configure values that changed since the last sync into the root when they are the newest
+    change (first seen after the root's last change of the key, not a stale old value; a tie keeps the root), under a
+    lock next to the root, then stamp the profile. Only auto-pipeline options are written; every other key is kept.
+    Never deletes a root key, never writes the profile's settings.json. A profile value that differs and loses is
+    said once; a root value another profile changed is told to this profile. Returns the lines. Never raises."""
     try:
         env = dict(os.environ if env is None else env)
         root_path = _root_path(env)
@@ -608,20 +676,26 @@ def sync_root(env=None):
             return []
         if _load_root(root_path) is None:
             return []
-        root, times, rmt = _root_view(root_path)
-        wins, losers = _decide(env, options, root, times, rmt)
+        now = _now()
+        stamp = _read_stamp(env)
+        root, times, rhist, rmt = _root_view(root_path)
+        wins, losers, seen = _decide(env, options, root, times, rhist, rmt, now)
         lines = []
+        root_after = dict(root)
         if wins:
             fd = _lock_root(os.path.dirname(root_path))
             if fd is None:
+                _write_stamp(env, stamp, options, root_after, seen, False)   # first seen is kept for the next try
                 return ["SETTINGS: ~/.claude is locked by another session (or cannot be locked), sync skipped, "
                         "profile values kept"]
             try:
                 data = _load_root(root_path)       # read again under the lock: nothing another session wrote is lost
                 if data is None:
                     return []
-                root, times, rmt = _root_view(root_path)
-                wins, losers = _decide(env, options, root, times, rmt)
+                root, times, rhist, rmt = _root_view(root_path)
+                wins, losers, seen = _decide(env, options, root, times, rhist, rmt, now)
+                lines += _told_lines(env, root, times, wins, stamp)
+                root_after = dict(root)
                 if wins:
                     configs = data.setdefault("pluginConfigs", {})
                     plugin = configs.get(PLUGIN_ID) if isinstance(configs, dict) else None
@@ -631,28 +705,33 @@ def sync_root(env=None):
                     opts = plugin.get("options")
                     if not isinstance(opts, dict):
                         opts = plugin["options"] = {}
-                    opts.update(wins)
+                    for k, (v, _t) in wins.items():
+                        if k in opts:
+                            _remember(rhist, k, opts[k])
+                    opts.update({k: v for k, (v, _t) in wins.items()})
                     failed = _write_json_atomic(root_path, data)
                     if failed:
                         return ["SETTINGS: %s cannot be written (%s), profile values kept"
                                 % (display_path(root_path), failed)]
-                    stamp_t = _mtime(os.path.join(config_dir(env), "settings.json"))
-                    new_times = dict(times)
-                    for k, v in wins.items():
-                        new_times[k] = {"v": v, "t": stamp_t}
-                    _write_json_atomic(os.path.join(os.path.dirname(root_path), ROOT_TIMES_FILE), {"times": new_times})
+                    root_after.update({k: v for k, (v, _t) in wins.items()})
                     who = _profile_id8(env)
-                    lines = ["SETTINGS: synced %s from profile %s to ~/.claude" % (k, who) for k in wins]
+                    new_times = dict(times)
+                    for k, (v, t) in wins.items():
+                        new_times[k] = {"v": v, "t": t, "by": who}
+                    side = os.path.join(os.path.dirname(root_path), ROOT_TIMES_FILE)
+                    failed = _write_json_atomic(side, {"times": new_times, "hist": rhist})
+                    lines += ["SETTINGS: synced %s from profile %s to ~/.claude" % (k, who) for k in wins]
+                    if failed:
+                        lines.append("SETTINGS: %s cannot be written (%s), change times not recorded"
+                                     % (display_path(side), failed))
             finally:
                 _unlock_root(fd)
+        else:
+            lines += _told_lines(env, root, times, wins, stamp)
         who = _profile_id8(env)
         lines += ["SETTINGS: %s in profile %s is %s, root ~/.claude has %s (root kept)"
                   % (k, who, text(v), text(r)) for k, v, r in losers]
-        stamp = _read_stamp(env)
-        new = dict(stamp)
-        new.update({k: v for k, v in options.items() if _shared(k)})
-        if new != stamp:
-            _write_json_atomic(os.path.join(config_dir(env), STAMP_FILE), {"synced": new})
+        _write_stamp(env, stamp, options, root_after, seen, True)
         return lines
     except Exception:
         return []
@@ -710,9 +789,9 @@ def _resolve(key, env):
     setting = BY_KEY[key]
     options, _ = _read_options(env)
     root_path = _root_path(env) if _shared(key) else None
-    root, times, rmt = _root_view(root_path) if root_path else ({}, {}, 0.0)
+    root, times, rhist, rmt = _root_view(root_path) if root_path else ({}, {}, {}, 0.0)
     # a profile value changed since the last sync and newer than the root's wins; else the root; else this profile
-    if root_path and key in _decide(env, options, root, times, rmt)[0]:
+    if root_path and key in _decide(env, options, root, times, rhist, rmt, _now())[0]:
         return _check(setting, _upgraded(key, options[key]))[0], "Configure"
     if key in root:
         value, why = _check(setting, _upgraded(key, root[key]))

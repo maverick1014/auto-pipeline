@@ -172,7 +172,8 @@ class TestSync(Base):
         self.put(self.pdir(B), {"language": "ms"})                     # B changes it
         agent_conf.sync_root(self.env(B))
         self.assertEqual(self.root_options()["language"], "ms")
-        self.assertEqual(agent_conf.sync_root(self.env(A)), [])        # A still holds the old zh: stale, not newer
+        self.assertEqual(agent_conf.sync_root(self.env(A)),            # A still holds the old zh: not a change; told
+                         ["SETTINGS: language changed to ms by profile bbbb2222 (was zh here)"])
         self.assertEqual(self.root_options()["language"], "ms")
         self.assertEqual(agent_conf.get("language", self.env(A)), "ms")
 
