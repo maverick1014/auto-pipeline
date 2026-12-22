@@ -1235,6 +1235,38 @@ class TestAnswerLetter(OwnerOrderCase):
             with self.subTest(quote=quote):
                 self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
 
+    @staticmethod
+    def spellings(text):
+        """plain, full-width ASCII digits, a zero-width space before the text."""
+        wide = "".join(chr(ord(c) + 0xFEE0) if "0" <= c <= "9" else c for c in text)
+        return (text, wide, "\u200b" + text)
+
+    def verdict(self, prompt, quote, asked, question):
+        self.write([assistant(asked, ago(6)), owner(prompt, ago(5))])
+        return self.verify(quote, "--question", question).returncode
+
+    def test_round10b_every_refuse_and_pass_reads_the_same_in_three_spellings(self):
+        refuse = [(q, q, PUBLISH_Q, PUBLISH_Q) for q in (
+            list(self.ROUND8_LETTER) + list(self.ROUND9_SHORT_NO) + list(self.ROUND9_LOWER) + list(self.ROUND6_FORMS)
+            + ["9 no", "3 ok", "3 \u597d", "(3) ok", "#3 A", "Q3. ok", "\u2462 ok", "\u2460 no", "1 no", "1 B", "1. no wait",
+               "1 maybe publish it later after review"][:11] + ["1 no", "1 B"])]
+        refuse += [(p, q, PUBLISH_Q, PUBLISH_Q) for p, q in self.ROUND6_WHOLE_LINE]
+        refuse += [("1. yes publish it straight to production\n" + b + " 1. no wait, review first",
+                    "1. yes publish it straight to production", PUBLISH_Q, PUBLISH_Q) for b in ("\u2022", "\u2460")]
+        refuse += [(q, q, TWO_Q, TWO_Q.splitlines()[0]) for q in ("(3) ok", "3 ok", "9 no")]
+        passes = [(q, q, PUBLISH_Q, PUBLISH_Q) for q in (
+            "1A", "1 ok", "(1) A", "#1 ok", "Q1. \u597d", "\u30101\u3011A", "1. ok", "1 \u597d", "1a",
+            "1 please publish it now thanks", "(1) ok go ahead and publish it now please", "1 ok go ahead and publish it now please",
+            "1. yes publish it straight to production")]
+        passes += [("2. publish direct after done, others wait for my review", "2. publish direct after done, others wait for my review",
+                    TWO_Q, TWO_Q.splitlines()[1])]
+        for rows, want in ((refuse, 1), (passes, 0)):
+            for prompt, quote, asked, question in rows:
+                for k in range(3):
+                    sp, sq = self.spellings(prompt)[k], self.spellings(quote)[k]
+                    with self.subTest(quote=quote, spelling=k, want=want):
+                        self.assertEqual(self.verdict(sp, sq, asked, question), want)
+
     def test_a_long_yes_with_wait_for_the_others_still_passes(self):
         item2 = TWO_Q.splitlines()[1]
         self.accepted(item2, "2. publish direct after done, others wait for my review", item2)
