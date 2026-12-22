@@ -526,6 +526,72 @@ class TestDirectToProduction(PromoteCase):
         self.assertEqual(self.worktree_paths(), before_wt)
 
 
+class TestPublishBump(PromoteCase):
+    """promote-full-bump: the full publish in the plugin repo bumps the patch version like --task does."""
+
+    def plugin_wb(self, version="1.2.3", release="1.2.3"):
+        """The working branch has the release build and plugin.json at version; origin/release is at release."""
+        log = os.path.join(self.repo.base, "release.log")
+        self.put("bin/agent-release.sh", "#!/usr/bin/env bash\ngrep -o '\"version\": *\"[0-9.]*\"' "
+                 ".claude-plugin/plugin.json > %s\n" % log)
+        os.chmod(os.path.join(self.repo.dir, "bin", "agent-release.sh"), 0o755)
+        self.put(".claude-plugin/plugin.json", '{\n  "name": "x",\n  "version": "%s"\n}\n' % release)
+        self.commit_wb({}, "plugin")
+        self.git("push", "-q", "origin", "%s:release" % self.wb)
+        if version != release:
+            self.put(".claude-plugin/plugin.json", '{\n  "name": "x",\n  "version": "%s"\n}\n' % version)
+            self.commit_wb({}, "raise")
+        self.green()
+        return log
+
+    def version_of(self, ref):
+        return json.loads(self.git("show", "%s:.claude-plugin/plugin.json" % ref))["version"]
+
+    def test_tip_not_above_release_is_bumped_on_both_branches_then_released(self):
+        log = self.plugin_wb()
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("promote: bumped version 1.2.3 -> 1.2.4", r.stdout.splitlines())
+        self.git("fetch", "-q", "origin")
+        bump = self.git("rev-parse", "origin/main")
+        self.assertNotEqual(bump, self.tip)
+        self.assertEqual(self.git("log", "-1", "--format=%s", bump), "Release 1.2.4: version bump only")
+        self.assertEqual(self.git("rev-parse", "origin/" + self.wb), bump)
+        self.assertEqual(self.git("rev-parse", self.wb), bump)
+        self.assertEqual(self.version_of("origin/main"), "1.2.4")
+        with open(log) as fh:
+            self.assertIn("1.2.4", fh.read())
+
+    def test_tip_already_above_release_is_not_bumped(self):
+        self.plugin_wb(version="1.3.0", release="1.2.3")
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("bumped version", r.stdout)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+        self.assertEqual(self.version_of("origin/main"), "1.3.0")
+
+    def test_repo_without_release_build_is_not_bumped(self):
+        self.put(".claude-plugin/plugin.json", '{"version": "1.2.3"}\n')
+        self.commit_wb({}, "plugin only")
+        self.green()
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("bumped version", r.stdout)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_failed_bump_is_refused_and_nothing_is_pushed(self):
+        self.plugin_wb()
+        self.put(".claude-plugin/plugin.json", '{"name": "x"}\n')
+        self.commit_wb({}, "no version")
+        self.green()
+        before = self.git("rev-parse", "origin/main")
+        r = self.promote()
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("refused: no readable top-level version", r.stdout)
+        self.assertEqual(self.git("rev-parse", "origin/main"), before)
+        self.assertEqual(self.git("rev-parse", "origin/" + self.wb), self.tip)
+
+
 class TestSync(PromoteCase):
     """Section 34: production is merged into the working branch at the start of a batch and before a publish."""
 
