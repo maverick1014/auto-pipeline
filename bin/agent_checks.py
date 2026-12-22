@@ -1017,7 +1017,7 @@ DOTTED = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
 
 def test_name_paths(word):
     """(name as typed, the paths it can mean) for a word shaped like a test file name, else None. Forms: a path
-    (absolute, ~/ or relative; name:line and pytest node ids lose their tail), a run2 module name, a dotted name."""
+    (absolute, home-relative or relative; name:line and pytest node ids lose their tail), a run2 module name, a dotted name."""
     w = word.strip("()[]{}\"'`,;").rstrip(":.")
     w = re.sub(r"::.*$", "", w)
     w = re.sub(r"(?::\d+)+$", "", w)
@@ -1032,7 +1032,7 @@ def test_name_paths(word):
 
 
 def test_files(text, folders):
-    """(found, missing): the test file names in a text, in order, once each; found = the file exists (absolute, ~/,
+    """(found, missing): the test file names in a text, in order, once each; found = the file exists (absolute, home-relative,
     or under one of the folders), missing = shaped like a test file name but no such file."""
     found, missing, seen = [], [], set()
     for word in re.split(r"[\s,;|]+", text):

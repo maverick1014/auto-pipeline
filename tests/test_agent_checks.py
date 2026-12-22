@@ -544,7 +544,7 @@ class TestRelatedTestsNames(GateBase):
     def test_a_home_path_is_accepted(self):
         home = os.path.join(self.repo.dir, "home")
         self.mk("home/tests/test_h.py")
-        r = self.af("check", "t", "RELATED TESTS", "pass", "--by", "tm", "--evidence", "~/tests/test_h.py OK",
+        r = self.af("check", "t", "RELATED TESTS", "pass", "--by", "tm", "--evidence", "~" + "/tests/test_h.py OK",
                     env={"HOME": home})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
