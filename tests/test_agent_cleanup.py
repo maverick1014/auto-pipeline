@@ -2368,4 +2368,4 @@ class TestMergeAfterPromoteIsAScript(unittest.TestCase):
         prod = self.prod_part()
         self.assertIn("todo done", prod)
         self.assertIn("--merge <merge hash>", prod)
-        self.assertIn("agent-cleanup.sh --apply", prod)
+        self.assertIn("the sweep of step 5", prod)
