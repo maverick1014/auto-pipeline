@@ -2491,7 +2491,7 @@ class TestCeoRepoItems(OwnerOrderCase):
         import agent_owner_order as oo
         self.assertEqual([n for n, _ in oo.message_layout(self.MSG)[1]], [1, 2])
         for prompt, item, q in (("1. ok", "1", None), ("1A", "1", "Keep the old API for v1 clients?"),
-                                ("2. ok", "2", None), ("2B", "2", "Rename the export column?")):
+                                ("2. ok", "2", None), ("2A", "2", "Rename the export column?")):
             with self.subTest(prompt):
                 self.write([assistant(self.MSG, ago(6)), owner(prompt, ago(5))])
                 r = self.verify(prompt, "--with-id", "1", *(("--question", q) if q else ()))
@@ -2524,7 +2524,7 @@ class TestCeoSameNumberAcrossRepos(OwnerOrderCase):
         self.assertEqual(self.go(self.MSG, "2A", self.Q_A).returncode, 1)
 
     def test_distinct_numbers_bind(self):
-        for prompt, q, item in (("1A", self.Q_A, "1"), ("2B", self.Q_B, "2"), ("\uff11\uff21", self.Q_A, "1")):
+        for prompt, q, item in (("1A", self.Q_A, "1"), ("2A", self.Q_B, "2"), ("\uff11\uff21", self.Q_A, "1")):
             r = self.go(self.MSG2, prompt, q)
             self.assertEqual(r.returncode, 0, (prompt, r.stdout))
             self.assertIn("item: " + item, self.out_lines(r))
@@ -2540,7 +2540,7 @@ class TestMultiAnswerAndLongNumbered(TestCeoSameNumberAcrossRepos):
     MSG12 = ("## To decide\n1. " + TestCeoSameNumberAcrossRepos.Q_A + "  \n   A. keep it  \n   B. drop it  \n2. " + TestCeoSameNumberAcrossRepos.Q_B + "  \n   A. yes  \n   B. no  ")
 
     def test_one_line_multi_answer_binds_the_token_of_the_item(self):
-        for prompt in ("1A 2B", "1A, 2B", "1A\uff0c2B", "1A 2B - go on", "\uff11\uff21 \uff12\uff22"):
+        for prompt in ("1A 2A", "1A, 2A", "1A\uff0c2A", "1A 2A - go on", "\uff11\uff21 \uff12\uff21"):
             for q, item in ((self.Q_A, "1"), (self.Q_B, "2")):
                 r = self.go(self.MSG12, prompt, q)
                 self.assertEqual(r.returncode, 0, (prompt, q, r.stdout))
@@ -2586,7 +2586,7 @@ class TestPlainYesesStayPlain(TestMultiAnswerAndLongNumbered):
         self.assertEqual(self.go(self.MSG12, p, self.Q_B).returncode, 1)
 
     def test_a_dash_or_slash_run(self):
-        for prompt in ("1A-2B", "1A/2B"):
+        for prompt in ("1A-2A", "1A/2A"):
             self.assertEqual(self.go(self.MSG12, prompt, self.Q_B).returncode, 0, prompt)
 
 

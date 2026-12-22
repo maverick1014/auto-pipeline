@@ -633,6 +633,28 @@ def long_numbered(quote):
     return bool(LINE_NUMBER.match(quote) or LETTER_NUMBER.match(unicodedata.normalize("NFKC", quote)))
 
 
+LETTER_WHY = "the answer chooses option "
+DOT_LETTER = re.compile(r"\s*([0-9]+)[.):\u3001\uff0e\uff09\uff1a]\s*([B-H])(?![0-9A-Za-z])")
+
+
+def letter_choice(quote, n):
+    """owner-answer-letter: the option letter B..H the answer chooses for item N ("1B", "1 B", "1. B", "1C wait", "1A 2B" for
+    item 2), else None. A is the recommendation and counts as a yes; a plain ok, 1 \u597d has no letter. Only B-H, so "1 I agree"
+    and "1. Do it" are plain words."""
+    text = unicodedata.normalize("NFKC", quote)
+    at = 0
+    while True:
+        m = RUN_TOKEN.match(text, at)
+        if not m:
+            break
+        if int(m.group(1)) == n:
+            letter = re.search(r"[A-Za-z]", m.group(0).lstrip().lstrip("0123456789")).group(0).upper()
+            return letter if "B" <= letter <= "H" else None
+        at = m.end()
+    d = DOT_LETTER.match(text)
+    return d.group(2) if d and int(d.group(1)) == n else None
+
+
 def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps=None):
     """See numbered_verdict_n. A multi answer "1A 2B" is tried token by token: the token whose N equals the question's item
     wins; a question that sits in no token's item is refused (the first token's verdict says why)."""
@@ -644,12 +666,28 @@ def numbered_verdict(prompt, snip, quote, question, before, records=None, stamps
                 got = numbered_verdict_n(prompt, snip, quote, question, before, records, stamps, n)
                 if got is not None and got[0] == "ok":
                     return got
+                if got is not None and got[2] and got[2].startswith(LETTER_WHY):
+                    return got     # the question is item N and the letter is not A: that is the cause to show
                 first = first or got
             return first
     return numbered_verdict_n(prompt, snip, quote, question, before, records, stamps)
 
 
 def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stamps=None, force_n=None):
+    """owner-answer-letter: numbered_verdict_n_core, then an "ok" whose answer chooses a letter other than A is a "fail"."""
+    got = numbered_verdict_n_core(prompt, snip, quote, question, before, records, stamps, force_n)
+    if got is None or got[0] != "ok":
+        return got
+    first = re.match(r"\s*([0-9]+)", unicodedata.normalize("NFKC", quote))
+    n = force_n if force_n is not None else (int(first.group(1)) if first else got[1])
+    letter = letter_choice(quote, n)
+    if letter:
+        return "fail", n, "%s%s for item %d: only A or a plain ok approves it (a different letter is a choice, not a yes)" % (
+            LETTER_WHY, letter, n), None
+    return got
+
+
+def numbered_verdict_n_core(prompt, snip, quote, question, before, records=None, stamps=None, force_n=None):
     """The numbered path of a short answer (owner 2026-12-01; position rule owner-order-numbered). -> None when it does
     not apply (no QUESTION, or QUOTE does not start with N then . ) : 、 or their fullwidth forms). Else
     (state, N, why, canonical): "notline" (a longer prompt in which the quote is no whole numbered line, or another

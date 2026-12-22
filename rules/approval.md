@@ -21,6 +21,7 @@ R8 (owner approval)
   - `--question` is the whole item with its `N. ` prefix; without it the refusal says the prefix is needed (never matched without it)
   - Exception (owner 2026-12-16): the store release skills (`release-appstore`, `release-playstore`) need his word at each store step; one yes never covers a later store step
 - A short answer ("ok", "proceed", "1. ok", "1A") to a numbered question that names the whole action is a full yes, read with `--question`; he never has to write a long sentence (rules/human.md H3)
+- The chosen letter counts (owner-answer-letter, 2026-12-22): "1A" or a plain ok ("1 ok", "1. 好") is a yes; any other letter ("1B", "1C wait", "1 B ...") is a choice, never a yes, and the refusal names it. "A = take the recommendation" is the question convention, so write each approval question with the approving option as A (rules/questions.md); "1A 2B" splits by item
 - The gate and promote print the stored pair as OWNER WORDS lines; the report to him repeats them
 - Approval cases:
   - A numbered batch: "2. publish direct after done, others wait for my review" -> task 2 gets target production with his words; the others merge into the working branch and wait there for his review
