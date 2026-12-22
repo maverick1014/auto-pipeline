@@ -1919,9 +1919,40 @@ def do_remote(root, gitdir, env, commit, cmd, base, prev, either, job=None):
 
 TEMP_REFS = "refs/agent-run/"
 RUNNING = {}                    # the temp ref of the remote test run going on: a stop signal removes it
-E2E_WORDS = re.compile(r"playwright|cypress|puppeteer|selenium|chromium|chrome|e2e", re.I)
+# A browser E2E run is judged by its RUNNER (the command), never by the free key label or a file name with "e2e" in it.
+E2E_RUNNERS = re.compile(r"^(@?playwright([/-].*)?|cypress|puppeteer(-core)?|selenium(-side-runner|-webdriver)?|"
+                         r"chromedriver|chromium(-browser)?|google-chrome(-stable)?|chrome)$", re.I)
+E2E_SCRIPT = re.compile(r"^(test[:_-])?e2e([:_-][\w:-]*)?$", re.I)
+TEST_FILE = re.compile(r"\.(test|spec|guard)\.|\.(m?[jt]sx?|py|sh|json|ya?ml|md|conf|config)$", re.I)
+SHELL_SPLIT = re.compile(r"&&|\|\||[;|\n]")
 ACTIVE_RUN_NAME = "agent-run-"
 KEY_OK = re.compile(r"^[A-Za-z0-9_.:-]+$")
+
+
+def is_browser_e2e(argv, depth=0):
+    """True when ARGV invokes a browser runner (playwright, cypress, puppeteer, selenium, chrome), a script named e2e
+    / test:e2e (npm, pnpm, yarn, make...), or an e2e/ folder as the target. A path to a test file (*.test.*, *.spec.*,
+    *.guard.*, any source file) is never E2E by its name: it is vitest/node tree scanning."""
+    import shlex
+    for tok in argv:
+        tok = str(tok)
+        if depth < 3 and (" " in tok or ";" in tok):         # a `sh -c "<line>"` string: judge each simple command in it
+            for part in SHELL_SPLIT.split(tok):
+                try:
+                    words = shlex.split(part)
+                except ValueError:
+                    words = part.split()
+                if words and is_browser_e2e(words, depth + 1):
+                    return True
+            continue
+        if TEST_FILE.search(tok):
+            continue
+        name = tok.rstrip("/").rsplit("/", 1)[-1]
+        if E2E_RUNNERS.match(name) or E2E_RUNNERS.match(tok) or E2E_SCRIPT.match(tok):
+            return True
+        if name.lower() == "e2e":                           # an e2e/ folder passed as the target dir
+            return True
+    return False
 
 
 def run_git(root, args, env=None, timeout=120):
@@ -2009,7 +2040,7 @@ def remote_refusal(root, key, argv, flags):
         never = []
     if never and (os.path.basename(main_root(root)).lower() in never or repo_label(root).lower() in never):
         return "this repo is in the Configure list 'Tests: never send these repos to another machine'"
-    if E2E_WORDS.search(" ".join([key] + list(argv))):
+    if is_browser_e2e(argv):
         return "a browser E2E run stays on this machine"
     env = machine_name()
     if not env:

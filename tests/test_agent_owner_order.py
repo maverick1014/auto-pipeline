@@ -758,19 +758,19 @@ class TestLine(OwnerOrderCase):
         self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [fable high] repo "), r.stdout)
 
     def test_e4_nothing_known_is_the_setting_default(self):
-        # settings-configure: the Main manager model setting always has a value (default opus-5.5:high)
+        # settings-configure: the Main manager model setting always has a value (default opus-5.6:high)
         dt = ago(30)
         self.write([owner(QUOTE, dt)])
         r = self.line()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [opus-5.5 high] repo "), r.stdout)
+        self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [opus-5.6 high] repo "), r.stdout)
 
     def test_e4_the_main_manager_setting(self):
         dt = ago(30)
         self.write([owner(QUOTE, dt)])
         self.repo.set_conf("main_manager", "opus-5.5:xhigh")
         r = self.line()
-        self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [opus-5.5 xhigh] repo "), r.stdout)
+        self.assertTrue(self.out_lines(r)[0].startswith("OWNER ORDER [opus-5.6 xhigh] repo "), r.stdout)
 
     def test_e1_from_a_sub_folder(self):
         dt = ago(30)
@@ -2283,6 +2283,13 @@ class TestOwnerYesFriction(OwnerOrderCase):
         self.write(self.msgs([ITEM3_ZH + "\n" + ITEM2_ZH]) + [owner("2.ok", ago(3))])
         r = self.verify("2.ok", "--question", "staging 清除工具自动补写清除记录")
         self.assertReason(r, "--question matches no whole item; the closest is: " + ITEM2_ZH)
+
+    def test_a_question_without_its_number_prefix_says_the_prefix_is_needed(self):
+        # owner-yes-multiblock: "--question" is the whole item WITH its "2. "; without it the refusal names the prefix
+        self.write(self.msgs([ITEM3_ZH + "\n" + ITEM2_ZH]) + [owner("2.ok", ago(3))])
+        r = self.verify("2.ok", "--question", ITEM2_ZH[3:])
+        self.assertReason(r, 'needs its number prefix "2. "')
+        self.assertReason(r, ITEM2_ZH)
 
     def test_a_question_like_nothing_gets_the_old_refusal(self):
         self.write(self.msgs([ITEM2_ZH]) + [owner("2.ok", ago(3))])

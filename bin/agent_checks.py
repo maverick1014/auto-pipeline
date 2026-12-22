@@ -345,11 +345,53 @@ def _block_action(command, block):
     return None
 
 
+# owner-yes-multiblock: the multi-block path is an allow list that fails closed. In the question stem (the item before its first
+# option marker "A." / "A)") a removal verb must be followed by ONE list holding this block and every block already removed,
+# joined only by , and & / 和 、 and nothing but an optional "for <task>" and the question mark after it.
+REMOVE_VERBS = r"(?:REMOVE|SKIP|DROP|LEAVE OUT|\u53bb\u6389|\u8df3\u8fc7|\u4e0d\u8dd1)"
+LIST_SEP = r"(?:\s*(?:,|&|/|\u548c|\u3001)\s*|\s+AND\s+)"
+STEM_LEAD = r"\s*(?:\d+[.)]\s*)?(?:(?:PLEASE|SHOULD WE|SHALL WE|CAN WE|WE)\s+)*"
+STEM_TAIL = r"(?:\s+(?:FOR|OF|ON)\s+[\w-]+)?\s*[?\uff1f.\u3002]?\s*"
+OPTION_MARK = re.compile(r"(?<![A-Za-z0-9])[A-D](?:\.|\)|\uff0e)")
+BLOCK_NAMES = tuple(FALLBACK) + ("PR REVIEW", "OWNER SIGN", "SIGN")
+
+
+def _removal_list(question, blocks):
+    """True when the stem of the question is a removal verb and ONE plain list that holds every block of BLOCKS."""
+    q = " ".join((question or "").replace("\u2019", "'").split()).upper()
+    m = OPTION_MARK.search(q)
+    stem = q[:m.start()] if m else q
+    names = sorted(set(BLOCK_NAMES) | set(b.upper() for b in blocks), key=len, reverse=True)
+    one = "(?:%s)" % "|".join(re.escape(n) for n in names)
+    if m and re.search(r"(?<![A-Z0-9])" + one + r"(?![A-Z0-9])", q[m.start():]):
+        return False         # an option that names a block can narrow the yes: fail closed
+    found = re.fullmatch(STEM_LEAD + r"(?<![A-Z])" + REMOVE_VERBS + r"(?![A-Z])\s*(" + one + "(?:" + LIST_SEP + one + ")*)" + STEM_TAIL, stem)
+    if not found:
+        return False
+    listed = set(re.findall(one, found.group(1)))
+    return all(b.upper() in listed for b in blocks)
+
+
+def _names_block(question, block):
+    """True when the question holds the block name as a whole word (A-Z and digits around it do not count)."""
+    q = " ".join((question or "").split()).upper()
+    return re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9])" % re.escape(block.upper()), q) is not None
+
+
 def _block_pair_ok(norm, question, held, value, command):
-    """True when the question (the canonical assistant line) names both DATA CHECK and OWNER SIGN as words, every claim held is one of the two
+    """True when the question (the canonical assistant line) names this block and every claim held is a removal of a block it names,
+    same task (owner-yes-multiblock); or names both DATA CHECK and OWNER SIGN as words, every claim held is one of the two
     actions for the same task, and this one is the other action."""
     q = norm(question or "").upper()
-    if not all(re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9])" % w, q) for w in ("DATA CHECK", "OWNER SIGN")):
+
+    def named(w):
+        return _names_block(q, w)
+    # owner-yes-multiblock: one question naming several blocks: each named block is removed by its own call, same task
+    if command == "todo checks" and value["block"] and all(
+            c.get("command") == "todo checks" and c.get("block") and norm(c.get("task")) == value["task"] for c in held) \
+            and _removal_list(q, [value["block"]] + [norm(c["block"]) for c in held]):
+        return True
+    if not all(named(w) for w in ("DATA CHECK", "OWNER SIGN")):
         return False
     mine = _block_action(command, value["block"])
     if mine is None:
@@ -772,6 +814,9 @@ def cmd_todo_checks(ctx, a):
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
                              question, relayed, leader)
         question = question or verify_owner.canon or None
+        if verify_owner.canon and not _names_block(verify_owner.canon, block):    # owner 2026-12-22: the yes must name the block
+            raise Refuse("todo checks: the question must name the block %s (e.g. \"Remove %s (what it is)?\"); nothing changed"
+                         % (block, block))
         claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means, question, block)
         new = [b for b in old if b != block]
         at = field_index(f, "checks")
