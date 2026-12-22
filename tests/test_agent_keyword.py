@@ -113,6 +113,18 @@ class TestSpecPageKeyword(unittest.TestCase):
                 self.assertIn("any human-read page made as an Artifact", fh.read().replace("Any", "any"), parts)
 
 
+class TestSpecPageEnglish(unittest.TestCase):
+    """Owner 2026-12-22: every spec page is English unless the person asks for another language."""
+
+    def test_skill_writing_section_says_english_by_default(self):
+        with open(os.path.join(HERE, "..", "skills", "spec-page", "SKILL.md"), encoding="utf-8") as fh:
+            s = fh.read()
+        w = s[s.index("## 3. Writing"):s.index("## 4.")]
+        self.assertIn("written in English by default", w)
+        self.assertIn("even when the Language setting is another language", w)
+        self.assertIn("only when the person asks", w)
+
+
 # md-slim-principles C 9: the owner's publish or skip words -> rules/approval.md (the cases), rules/routing.md
 # (the per-task target, W9)
 APPROVAL = ("Approval hook: if the owner is approving a publish or a skipped check here, read his words by the "

@@ -34,6 +34,7 @@ One format for every spec page, so each reads the same way and is easy to follow
 ## 3. Writing
 
 - **Visual first, text last**: a chart, table, diagram, number tile or mock before words. Words left over are labels and short points.
+- **Language**: every spec page is written in English by default, even when the Language setting is another language (that setting is for chat replies); only when the person asks for another language is the page in it.
 - **Points, not paragraphs**, everywhere, the lede included.
 - Name things the way the reader knows them, never by an internal code, batch or table name.
 - Colour so the page is not all white: one colour per actor, tinted yes/no panels, orange for anything blocking.
