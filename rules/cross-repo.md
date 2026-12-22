@@ -13,6 +13,7 @@ W12. Cross-repo
 - A ticket for another repo's manager goes as a session message (`SendMessage`), never a GitHub issue (public repo: anyone can open one) (owner 2026-12-21)
 - Need to know the other repo's code → ask its main manager. Never read or edit another repo; this holds for every repo that is not your child
 - A child repo (parent `child_repos=`, child `parent_repo=`, both sides, set by /auto-pipeline:assign-child-repo) is not another repo for its parent's main manager: read, edit through the flow, promote all allowed
+- Repo fact `contract_paths` (globs, set on both sides): the payload surface shared with the parent or child; a diff touching it plans CONTRACT CHECK, and the reviewer reads both sides (this repo's files and the counterpart's, printed by `agent-level.sh check`)
 - While the child has its own live main manager, child work goes to it as a peer task
 - A cross-repo task the human gives to any main manager is routed the same way
 - Relay an owner order: the brief starts with the lines of `agent-owner-order.sh line --quote "<his exact words>"`. Copy his words, never paraphrase
