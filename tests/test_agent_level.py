@@ -4073,14 +4073,14 @@ class TestRelatedLinked(unittest.TestCase):
     CONF = ("related_cmd=python3 run {tests}\nguard_tests=tests/test_rules_text.py,tests/test_rules_structure.py\n"
             "rule_docs=PRINCIPLES.md,GLOSSARY.md,rules/*.md,agents/*.md,skills/*/SKILL.md\nrelated_scope=linked\n")
     BASE = {
-        "bin/agent_x.py": "def foo():\n    return 1\n\n\ndef bar():\n    return 1\n",
-        "bin/agent_y.py": "def foo():\n    return 1\n",
+        "bin/agent_x.py": "def compute():\n    return 1\n\n\ndef render():\n    return 1\n",
+        "bin/agent_y.py": "def compute():\n    return 1\n",
         "bin/agent_blocks.py": "BLOCKS = 1\n",
         "bin/agent-file.sh": "#!/bin/sh\ncase \"$1\" in\n    check)\n        echo one;;\n    todo)\n        echo two;;\nesac\n",
         "tests/test_agent_x.py": "import agent_x\n",
         "tests/test_agent_y.py": "import agent_y\n",
-        "tests/test_agent_caller.py": "import agent_x\nagent_x.bar()\n",
-        "tests/test_agent_namer.py": "# mentions agent_x.py and foo only in passing\nimport agent_z\nfoo = 1\n",
+        "tests/test_agent_caller.py": "import agent_x\nagent_x.render()\n",
+        "tests/test_agent_namer.py": "# mentions agent_x.py and compute only in passing\nimport agent_z\ncompute = 1\n",
         "tests/test_agent_shell.py": "run('agent-file.sh', 'check', 'a')\n",
         "tests/test_agent_shell_todo.py": "run('agent-file.sh', 'todo', 'a')\n",
         "tests/test_agent_noscript.py": "x = ['check']\n",
@@ -4118,12 +4118,12 @@ class TestRelatedLinked(unittest.TestCase):
         return out
 
     def test_a_one_file_bin_change_selects_its_own_test_and_no_rules_tests(self):
-        out = self.run_change({"bin/agent_y.py": "def foo():\n    return 2\n"})
+        out = self.run_change({"bin/agent_y.py": "def compute():\n    return 2\n"})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py"], out)
         self.assertEqual(out.get("GUARD TESTS", []), [], out)
 
     def test_a_changed_function_also_selects_the_tests_that_call_it(self):
-        body = self.BASE["bin/agent_x.py"].replace("def bar():\n    return 1", "def bar():\n    return 2")
+        body = self.BASE["bin/agent_x.py"].replace("def render():\n    return 1", "def render():\n    return 2")
         out = self.run_change({"bin/agent_x.py": body})
         self.assertEqual(sorted(out.get("RELATED TESTS", [])), ["tests/test_agent_caller.py", "tests/test_agent_x.py"], out)
 
@@ -4143,5 +4143,5 @@ class TestRelatedLinked(unittest.TestCase):
                 self.assertIn("tests/test_rules_text.py", out.get("RELATED TESTS", []), out)
 
     def test_no_wildcard_in_the_selection(self):
-        out = self.run_change({"bin/agent_y.py": "def foo():\n    return 3\n"})
+        out = self.run_change({"bin/agent_y.py": "def compute():\n    return 3\n"})
         self.assertFalse(any("*" in t for t in out.get("RELATED TESTS", [])), out)

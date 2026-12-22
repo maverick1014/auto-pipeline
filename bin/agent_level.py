@@ -82,7 +82,7 @@ NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "ru
 CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "prerelease_branch", "core_paths", "level3_paths", "level4_paths",
                     "guard_tests", "api_paths", "ui_paths", "contract_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
                     "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos",
-                    "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard", "review_docs")
+                    "related_scope", "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard", "review_docs")
 CONF_UNSAFE_PARTS = ("skip",)
 CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader")
 
@@ -2277,6 +2277,72 @@ def beside(test, path):
     return td == d or td in [d + "/" + n if d else n for n in ("tests", "test", "__tests__", "spec")]
 
 
+# fix-round-tests (owner 2026-12-22): related_scope=linked in agent_repo.conf. A task runs its own tests (the test file
+# named by the changed file's stem), the tests that CALL the changed code (a changed function name or a changed shell
+# subcommand, in a test that also names the file), the contract tests of agent_blocks.py / the check-block table, and the
+# rules tests only when a rule file is touched. Cross-breaks are caught by the release full run.
+SHELL_LABEL = re.compile(r"^ {0,4}([A-Za-z][\w|-]*)\)")
+PY_DEF = re.compile(r"^(\s*)(?:async\s+)?def\s+(\w+)")
+LINKED_SKIP_NAMES = ("main", "run", "test", "setUp", "tearDown")
+
+
+def is_linked(repo):
+    return str(repo.conf.get("related_scope", "")).strip() == "linked"
+
+
+def changed_names(repo, path, status):
+    """The function names (python) or subcommand labels (shell) that hold a changed line of PATH."""
+    removed, added = repo.changes(path, status)
+    shell = ext_of(path) == ".sh"
+    names = set()
+    for body, items in ((repo.content(path) if status != "D" else None, added),
+                        (repo.old_content(path) if status != "A" else None, removed)):
+        rows = (body or "").split("\n")
+        for no, text in items:
+            for i in range(min(no, len(rows)) - 1, -1, -1):
+                m = (SHELL_LABEL if shell else PY_DEF).match(rows[i])
+                if not m:
+                    continue
+                if shell:
+                    names.update(x for x in m.group(1).split("|") if len(x) >= 3)
+                    break
+                names.add(m.group(2))
+                if not m.group(1):
+                    break
+    return sorted(n for n in names if len(n) >= 4 and not n.startswith("__") and n not in LINKED_SKIP_NAMES)
+
+
+def linked_tests(repo, tests, path, status):
+    """The own test file and the tests that call the changed code of one .py or .sh file."""
+    name = os.path.basename(path)
+    stem = os.path.splitext(name)[0]
+    found = set()
+    for t in tests:
+        if os.path.basename(t) == "test_%s.py" % stem.replace("-", "_"):
+            found.add(t)
+    mod = [needle(name), needle(stem), needle(stem.replace("-", "_"))]
+    subs = changed_names(repo, path, status)
+    for t in tests:
+        body = body_without_comments(repo, t)
+        if not any(m.search(body) for m in mod):
+            continue
+        for sub in subs:
+            if ext_of(path) == ".sh":
+                if re.search("[\"'`]%s[\"'`]|%s\\s+%s\\b" % (re.escape(sub), re.escape(name), re.escape(sub)), body):
+                    found.add(t)
+            elif needle(sub).search(body):
+                found.add(t)
+    return found
+
+
+def contract_tests(repo, tests, path):
+    """agent_blocks.py and the check-block rule are compared by tests that name both."""
+    if os.path.basename(path) not in ("agent_blocks.py", "checks.md"):
+        return set()
+    return set(t for t in tests if needle("agent_blocks").search(repo.content(t) or "") and "checks.md" in (repo.content(t) or ""))
+
+
+
 def related_tests(repo, changed, kinds):
     tests = [p for p in repo.files() if is_test_file(p)]
     found = set()
@@ -2289,9 +2355,14 @@ def related_tests(repo, changed, kinds):
         ks = set(kinds[path][0].split("+")) - {"core"}
         if not ks & {"code", "style", "text", "rule"} or is_test_file(path):
             continue
+        if is_linked(repo) and ext_of(path) in (".py", ".sh") and "rule" not in ks:
+            found |= linked_tests(repo, tests, path, status) | contract_tests(repo, tests, path)
+            continue
         if "rule" in ks:
             codes = sorted(section_codes(repo, path, status))
-            needles = [needle(path)] + [needle(c) for c in codes]
+            needles = [needle(path)] + ([] if is_linked(repo) else [needle(c) for c in codes])
+            if is_linked(repo):
+                found |= contract_tests(repo, tests, path)
             for t in tests:
                 body = repo.content(t) or ""
                 if any(n.search(body) for n in needles):
@@ -2365,6 +2436,15 @@ def guards_of(repo, listed, changed, kinds):
     that it holds, or in one it depends on (through others too); a guard outside any package (the repo root) always.
     A root file that is code or style puts every guard back."""
     work = [p for p in changed if set(kinds[p][0].split("+")) & {"code", "style", "text", "rule"}]
+    if is_linked(repo):
+        # a guard (the rules tests) runs only when a rule file is touched or the guard reads the changed file
+        out = []
+        for g in listed:
+            body = repo.content(g) or ""
+            if any("rule" in kinds[p][0].split("+") or re.search(r"(?:read|join)\([^)\n]*[\"']%s[\"']" % re.escape(os.path.basename(p)), body)
+                   for p in work):
+                out.append(g)
+        return out
     pkgs = set(repo.package_of(p) for p in work)
     if "" in set(repo.package_of(p) for p in work if set(kinds[p][0].split("+")) & {"code", "style"}):
         return listed
@@ -2739,7 +2819,10 @@ def run(argv):
             else:
                 guard = guards_of(repo, guard_listed, changed, kinds)
                 run_cmd = fill(related_cmd, guard) if related_cmd else "-"
-                triggered["GUARD TESTS"] = "%s | run: %s" % (", ".join(guard), run_cmd)
+                if guard or not is_linked(repo):
+                    triggered["GUARD TESTS"] = "%s | run: %s" % (", ".join(guard), run_cmd)
+                else:
+                    notes.append("rules tests skipped: no rule file touched, they wait for the release run (related_scope=linked)")
 
     signs = []
     db = of("migration", "schema")
