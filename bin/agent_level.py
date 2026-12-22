@@ -1355,6 +1355,21 @@ def is_ci(path):
         (parts[0] == ".circleci" and len(parts) > 1)
 
 
+def real_data_now(top):
+    """The name (never a value) detect_real_data finds now, else "". Never raises."""
+    try:
+        import agent_repo_init
+        found = agent_repo_init.detect_real_data(main_root(top))
+        return "" if found == "none" else found
+    except Exception:
+        return ""
+
+
+def is_build_output(path):
+    """__pycache__ folders and *.pyc files: Python build output, never a file of the check (audit-small-gaps d)."""
+    return "__pycache__" in path.split("/") or path.endswith((".pyc", ".pyo"))
+
+
 def is_rule(path):
     if os.path.basename(path) in RULE_NAMES:
         return True
@@ -2628,9 +2643,11 @@ def run(argv):
         status, path = text_of(raw[i])[:1], text_of(raw[i + 1])
         changed[path] = "A" if status == "A" else ("D" if status == "D" else "M")
         i += 2
+    for path in [p for p in changed if is_build_output(p)]:
+        del changed[path]
     for item in git(top, "ls-files", "--others", "--exclude-standard", "-z").stdout.split(b"\0"):
         path = text_of(item)
-        if path and not path.endswith("/") and path not in changed:
+        if path and not path.endswith("/") and path not in changed and not is_build_output(path):
             changed[path] = "A"
 
     repo = Repo(top, mb, conf)
@@ -2688,6 +2705,12 @@ def run(argv):
         groups = groups_for(repo, changed, kinds)
         notes.extend(repo.warns)
 
+    if of("code") and not conf.get("groups") and not of("deps", "ci"):
+        notes.append("MODULE TESTS: no group lines in agent_repo.conf, cannot plan")   # audit-small-gaps b
+    if str(conf.get("real_data", "")).strip() == "none":
+        found = real_data_now(top)
+        if found:
+            notes.append("REAL DATA: a read-only source is now found (%s); set real_data=%s in agent_repo.conf" % (found, found))
     guard = []
     if of("code", "style", "text", "rule"):
         if not guard_listed:
