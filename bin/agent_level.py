@@ -2791,7 +2791,7 @@ def run(argv):
     related, groups = [], []
     if of("code", "style", "text", "rule"):
         related = related_tests(repo, changed, kinds)
-        w = weight_of("related", measured, conf)
+        w = None if is_linked(repo) else weight_of("related", measured, conf)   # a linked set is small by design; the old key measured a wide set
         if is_heavy(w):
             net.append(("RELATED TESTS", w, ""))
         elif related:
