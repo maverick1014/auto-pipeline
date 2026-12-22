@@ -2369,6 +2369,8 @@ def changed_names(repo, path, status):
             for i in range(min(no, len(rows)) - 1, -1, -1):
                 m = (SHELL_LABEL if shell else PY_DEF).match(rows[i])
                 if not m:
+                    if not shell and rows[i] and not rows[i][0].isspace() and not rows[i].startswith(("#", ")", "]", "}")):
+                        break   # a module-level line that is no def: it belongs to no function above it
                     continue
                 if shell:
                     names.update(x for x in m.group(1).split("|") if len(x) >= 3)
@@ -2492,10 +2494,14 @@ def related_tests(repo, changed, kinds):
             more = contract_classes(repo, tests, path)
             add_classes(found, cls, hit)
             add_classes(found, cls, more)
-            if hit or more or task_has_tests:
-                continue
             stem = os.path.splitext(os.path.basename(path))[0].replace("-", "_")
             own = [t for t in tests if os.path.basename(t) == "test_%s.py" % stem]
+            # a touched test covers this file only when it is its own test file or names the file
+            mod = [needle(os.path.basename(path)), needle(os.path.splitext(os.path.basename(path))[0]), needle(stem)]
+            covered = any(os.path.basename(t) == "test_%s.py" % stem or any(m.search(body_without_comments(repo, t)) for m in mod)
+                          for t in set(found) | set(cls))
+            if hit or more or covered:
+                continue
             if own:
                 found.update(own)
                 continue
