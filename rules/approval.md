@@ -17,6 +17,7 @@ R8 (owner approval)
   - "stop", "don't publish", "先别发" or a refusal cancels the yes from that point
   - Kept: the words are still verified as his typed words (or a registered CEO's, or a relay the tool verifies); every use prints the OWNER WORDS line with the quote and the `--means`
   - A block removal (`todo checks --remove`) stays one block per call; one yes whose question names several blocks covers each named block of the same task, one call per block (owner-yes-multiblock); a later removal under the same yes is refused when the question does not name its block, or holds a keep, negation or question word (keep, not, don't, do not, no, need, without, except, but, 保留, 不要, 不用, 需要, 别); PR REVIEW and OWNER SIGN are never removed; OWNER SIGN stays exact
+  - The first `todo checks --remove` under a yes is refused when the verified question does not name its block (owner 2026-12-22); with no question (his own full sentence) the words stand
   - `--question` is the whole item with its `N. ` prefix; without it the refusal says the prefix is needed (never matched without it)
   - Exception (owner 2026-12-16): the store release skills (`release-appstore`, `release-playstore`) need his word at each store step; one yes never covers a later store step
 - A short answer ("ok", "proceed", "1. ok", "1A") to a numbered question that names the whole action is a full yes, read with `--question`; he never has to write a long sentence (rules/human.md H3)

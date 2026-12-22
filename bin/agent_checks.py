@@ -349,6 +349,12 @@ def _block_action(command, block):
 KEEP_WORDS = re.compile(r"(?<![A-Z0-9'])(KEEP|NOT|DON'T|DO NOT|NO|NEED|WITHOUT|EXCEPT|BUT)(?![A-Z0-9'])|\u4fdd\u7559|\u4e0d\u8981|\u4e0d\u7528|\u9700\u8981|\u522b")
 
 
+def _names_block(question, block):
+    """True when the question holds the block name as a whole word (A-Z and digits around it do not count)."""
+    q = " ".join((question or "").split()).upper()
+    return re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9])" % re.escape(block.upper()), q) is not None
+
+
 def _block_pair_ok(norm, question, held, value, command):
     """True when the question (the canonical assistant line) names this block and every claim held is a removal of a block it names,
     same task (owner-yes-multiblock); or names both DATA CHECK and OWNER SIGN as words, every claim held is one of the two
@@ -356,7 +362,7 @@ def _block_pair_ok(norm, question, held, value, command):
     q = norm(question or "").upper()
 
     def named(w):
-        return re.search(r"(?<![A-Z0-9])%s(?![A-Z0-9])" % re.escape(w), q) is not None
+        return _names_block(q, w)
     # owner-yes-multiblock: one question naming several blocks: each named block is removed by its own call, same task
     if command == "todo checks" and value["block"] and named(value["block"]) and not KEEP_WORDS.search(q) and all(
             c.get("command") == "todo checks" and c.get("block") and named(norm(c["block"]))
@@ -785,6 +791,9 @@ def cmd_todo_checks(ctx, a):
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
                              question, relayed, leader)
         question = question or verify_owner.canon or None
+        if verify_owner.canon and not _names_block(verify_owner.canon, block):    # owner 2026-12-22: the yes must name the block
+            raise Refuse("todo checks: the question must name the block %s (e.g. \"Remove %s (what it is)?\"); nothing changed"
+                         % (block, block))
         claim_approval(ctx, "todo checks: ", "todo checks", name, quote, typed, means, question, block)
         new = [b for b in old if b != block]
         at = field_index(f, "checks")
