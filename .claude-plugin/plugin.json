@@ -13,10 +13,11 @@
     "runtime": {
       "type": "string",
       "title": "Basic: Runtime",
-      "description": "How this machine runs agents. auto works it out, orca uses Orca terminals, plain and cloud use subagents only.",
+      "description": "How this machine runs agents. auto works it out, orca uses Orca terminals, terminal uses macOS Terminal.app windows, plain and cloud use subagents only.",
       "options": [
         "auto",
         "orca",
+        "terminal",
         "plain",
         "cloud"
       ],
