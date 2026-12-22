@@ -2672,6 +2672,30 @@ class TestApprovalPromptKey(ApprovalCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("removed DB CHECK", self.todo())
 
+    LEAKS = ("1. Don\u2019t remove FLOW CHECK; UI CHECK? A. yes",
+             "1. Remove FLOW CHECK. UI CHECK stays? A. yes",
+             "1. Remove only FLOW CHECK, leave UI CHECK? A. yes",
+             "1. \u53bb\u6389 FLOW CHECK\uff0cUI CHECK \u7559\u7740\uff1fA. \u597d",
+             "1. Remove FLOW CHECK, UI CHECK runs anyway? A. yes")
+
+    def test_multi_block_allow_list_refuses_the_leaking_questions(self):
+        for q in self.LEAKS:
+            with self.subTest(q=q):
+                self.ok("todo", "checks", "t", "FLOW CHECK,UI CHECK")
+                self.assertEqual(self.remove("FLOW CHECK", question=q, quote="ok").returncode, 0)
+                r = self.remove("UI CHECK", question=q, quote="ok")
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("already used", r.stderr)
+
+    def test_multi_block_allow_list_accepts_a_plain_list_in_either_language(self):
+        for q in ("1. Remove FLOW CHECK and UI CHECK? A. yes B. no, run them",
+                  "1. \u53bb\u6389 FLOW CHECK \u548c UI CHECK\uff1fA. \u597d"):
+            with self.subTest(q=q):
+                self.ok("todo", "checks", "t", "FLOW CHECK,UI CHECK")
+                self.assertEqual(self.remove("FLOW CHECK", question=q, quote="ok").returncode, 0)
+                r = self.remove("UI CHECK", question=q, quote="ok")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_multi_block_pr_review_and_owner_sign_stay_refused(self):
         q = "1. Remove FLOW CHECK, PR REVIEW and OWNER SIGN for t? A. yes B. wait"
         self.ok("todo", "checks", "t", "FLOW CHECK")
