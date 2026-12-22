@@ -1245,6 +1245,20 @@ class TestAnswerLetter(OwnerOrderCase):
         self.write([assistant(asked, ago(6)), owner(prompt, ago(5))])
         return self.verify(quote, "--question", question).returncode
 
+    ROUND11_DIGIT_NO = ("1 2 no", "9 9 no", "1 2 B", "(1) 2 wait", "1 0 no")
+
+    def test_round11_a_second_number_does_not_hide_a_no_under_a_numbered_question(self):
+        for quote in self.ROUND11_DIGIT_NO:
+            for k in range(3):
+                with self.subTest(quote=quote, spelling=k, q="P"):
+                    q = self.spellings(quote)[k]
+                    self.assertEqual(self.verdict(q, q, PUBLISH_Q, PUBLISH_Q), 1)
+        for quote in ("2 1 no", "2 1B"):
+            for k in range(3):
+                with self.subTest(quote=quote, spelling=k, q="item 2"):
+                    q = self.spellings(quote)[k]
+                    self.assertEqual(self.verdict(q, q, TWO_Q, TWO_Q.splitlines()[1]), 1)
+
     def test_round10b_every_refuse_and_pass_reads_the_same_in_three_spellings(self):
         refuse = [(q, q, PUBLISH_Q, PUBLISH_Q) for q in (
             list(self.ROUND8_LETTER) + list(self.ROUND9_SHORT_NO) + list(self.ROUND9_LOWER)
