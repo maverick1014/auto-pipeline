@@ -721,8 +721,7 @@ def numbered_verdict_n(prompt, snip, quote, question, before, records=None, stam
         return got
     first = re.match(r"\s*([0-9]+)", unicodedata.normalize("NFKC", quote))
     n = force_n if force_n is not None else (int(first.group(1)) if first else got[1])
-    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS) \
-            and not (NODOT_NUMBER.match(quote) or LETTER_NUMBER.match(quote)):     # "4K export ok" keeps its own (plain) path
+    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
         yes, letter = short_yes(quote, n)     # a short answer: the accept list, nothing else is a yes
     else:
         letter, yes = letter_choice(quote, n), True     # a long answer: only a letter run ("1B ...") is read; its words are --means
@@ -950,15 +949,17 @@ def long_fallthrough(quote, question, prompt=None):
         return None
     n = lead[0]
     asked = item_lead(clean_text(question or "").lstrip())
-    if asked and asked[0] != n:     # the question is numbered and the answer is for another number: nothing is asked
+    long_quote = width(quote) >= conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS)
+    if long_quote and asked and asked[0] != n:     # the question is numbered and the answer is for another number: nothing is asked
         return n, "%d: this question asks item %d, not item %d" % (n, asked[0], n)
     if lead[2]:
         return n, "%d: the answer chooses option %s; only A or a plain ok approves it (a different letter is a choice, not a yes)" % (n, lead[2])
-    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS):
+    if width(quote) < conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS) \
+            and not (NODOT_NUMBER.match(quote) or LETTER_NUMBER.match(quote) or lead[1][:1].isdigit()):     # "4K export ok" keeps its own (plain) path
         yes, letter = short_yes("%d. %s" % (n, lead[1]), n)
         if not yes or letter:
             return n, "%d: only A or a plain ok approves it%s" % (n, " (option %s is a choice, not a yes)" % letter if letter else " (nothing else counts as a yes)")
-    for line in quote_lines(prompt, quote):
+    for line in quote_lines(prompt, quote) if long_quote else ():     # a short quote inside a longer prompt is refused as a whole prompt
         if line != quote:
             return n, "%d: the quote is only part of his line; it must be his whole numbered line" % n
     if prompt and other_line_starts(prompt, n, skip=quote):
@@ -1141,7 +1142,7 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                         and (snip_text == quote or quote in quote_lines(cut2, quote)):
                     kind, cause, claim = numbered_claim(cut2, snip_text, quote, question, before, kind, records, stamps)   # a long numbered answer too
                 if kind in ("owner", "longer") and question is not None and not isinstance(claim, tuple) and claim != "unasked":
-                    cause = long_fallthrough(quote, question, cut2) or cause
+                    cause = cause or long_fallthrough(quote, question, cut2)
                     if cause:
                         kind = "longer"
                 if kind == "longer" and cause:
@@ -1476,7 +1477,7 @@ def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
                 and (cut_norm == quote or quote in quote_lines(cut, quote)):
             kind, cause, claim = numbered_claim(cut, cut_norm, quote, question, before, kind, records, stamps)   # a long numbered answer too
         if kind in ("owner", "longer") and question is not None and not isinstance(claim, tuple) and claim != "unasked":
-            cause = long_fallthrough(quote, question, cut) or cause
+            cause = cause or long_fallthrough(quote, question, cut)
             if cause:
                 kind = "longer"
         if kind == "longer" and cause:
