@@ -17,6 +17,8 @@ CASES = {
     # owner 2026-11-26 (TELL 9b0472cb): "can you teach me about xxxxx", "can you explain to me"
     "/auto-pipeline:design-plan": ["rethink", "redesign", "think again", "plan the design", "重新想", "重新设计", "重新规划", "规划一下"],
     "/auto-pipeline:teach-me": ["teach me", "explain to me", "can you explain", "教我", "解释一下", "给我讲讲"],
+    "/auto-pipeline:spec-page": ["artifact", "artifect", "spec page", "introduce", "introduction", "presentation",
+                                 "proposal", "explainer", "做页面", "介绍", "演示", "提案"],
 }
 
 
@@ -78,6 +80,37 @@ class TestTeacherKeyword(unittest.TestCase):
         with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as fh:
             rows = [l for l in fh.read().splitlines() if l.startswith("| `/auto-pipeline:teach-me` |")]
         self.assertTrue(any("teach me, explain to me, can you explain, 教我, 解释一下, 给我讲讲" in r for r in rows), rows)
+
+
+class TestSpecPageKeyword(unittest.TestCase):
+    """Owner 2026-12-22: a human-read page made as an Artifact must use the spec-page skill (spec-page-trigger)."""
+
+    def lines(self, prompt):
+        rc, out, err = run(prompt)
+        self.assertEqual((rc, err), (0, ""))
+        return [l for l in out.strip().splitlines() if "spec-page" in l]
+
+    def test_his_sentences_point_to_the_skill(self):
+        for prompt in ("do a artifect that is intorducing this plugin", "帮我做一个介绍页"):
+            with self.subTest(prompt=prompt):
+                ls = self.lines(prompt)
+                self.assertEqual(len(ls), 1)
+                self.assertIn("run skill /auto-pipeline:spec-page", ls[0])
+
+    def test_a_bug_fix_sentence_gets_nothing(self):
+        self.assertEqual(self.lines("fix the login bug"), [])
+
+    def test_the_readme_row(self):
+        with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as fh:
+            rows = [l for l in fh.read().splitlines() if l.startswith("| `/auto-pipeline:spec-page` | artifact")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("artifact, artifect, spec page, introduce, introduction, presentation, proposal, explainer, "
+                      "做页面, 介绍, 演示, 提案", rows[0])
+
+    def test_skill_and_rule_say_every_artifact_page(self):
+        for parts in (("skills", "spec-page", "SKILL.md"), ("rules", "ui.md")):
+            with open(os.path.join(HERE, "..", *parts), encoding="utf-8") as fh:
+                self.assertIn("any human-read page made as an Artifact", fh.read().replace("Any", "any"), parts)
 
 
 # md-slim-principles C 9: the owner's publish or skip words -> rules/approval.md (the cases), rules/routing.md
