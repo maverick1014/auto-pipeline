@@ -900,10 +900,10 @@ class TestBounceKeptCopy(GateBase):
 
     def test_a_refused_gate_keeps_the_kept_copy_current(self):
         self.refused_gate()
-        with open(self.kept()) as fh:
-            self.assertEqual(fh.read(), self.todo())
         r = self.af("idea", "list")
         self.assertNotIn("changed outside the scripts", r.stdout + r.stderr)
+        with open(self.kept()) as fh:
+            self.assertEqual(fh.read(), self.todo())
 
     def test_a_hand_edit_still_warns_once(self):
         self.refused_gate()
