@@ -2173,16 +2173,16 @@ class TestApprovalPrinted(ApprovalCase):
 
     def test_a8_the_gate_prints_the_removal_and_the_sign(self):
         self.ok("todo", "checks", "t", "UI CHECK,OWNER SIGN")
-        self.ok("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", "1B", "--question",
-                "1. Run the UI CHECK for t? A. yes B. no, leave it out", "--means", "leave out UI CHECK for t")
+        self.ok("todo", "checks", "t", "--remove", "UI CHECK", "--owner-quote", "1A", "--question",
+                "1. Run the UI CHECK for t? A. no, leave it out B. yes", "--means", "leave out UI CHECK for t")
         self.ok("check", "t", "OWNER SIGN", "pass", "--by", "owner", "--owner-quote", "yes, the new roles are fine",
                 "--means", "sign the new roles of t")
         self.all_pass()
         r = self.gate()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         lines = r.stdout.splitlines()
-        skip = 'OWNER WORDS skip UI CHECK: "1B" (typed 2026-11-26 08:40) read as: leave out UI CHECK for t' \
-               ' | question: "1. Run the UI CHECK for t? A. yes B. no, leave it out"'
+        skip = 'OWNER WORDS skip UI CHECK: "1A" (typed 2026-11-26 08:40) read as: leave out UI CHECK for t' \
+               ' | question: "1. Run the UI CHECK for t? A. no, leave it out B. yes"'
         sign = 'OWNER WORDS OWNER SIGN: "yes, the new roles are fine" (typed 2026-11-26 08:40) read as: sign the new roles of t'
         self.assertIn(skip, lines)
         self.assertIn(sign, lines)

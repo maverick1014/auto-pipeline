@@ -1031,6 +1031,298 @@ class TestConfKeys(unittest.TestCase):
 
 
 
+# ================================================================== owner-answer-letter: the chosen letter counts
+
+PUBLISH_Q = "1. Publish the export total fix straight to production? A. yes B. wait for my review"
+REMOVE_Q = "1. Remove FLOW CHECK and UI CHECK for t? A. both B. only the first one"
+TWO_Q = REMOVE_Q + "\n2. Publish t straight to production? A. yes B. wait for my review"
+
+
+class TestAnswerLetter(OwnerOrderCase):
+    """An answer to a numbered question is a yes only as a plain ok or the letter A (the recommendation); any other
+    letter is a choice, never a yes, and the refusal names it."""
+
+    def refused(self, asked, quote, question, letter):
+        self.write([assistant(asked, ago(6)), owner(quote, ago(5))])
+        line = self.assertReason(self.verify(quote, "--question", question))
+        self.assertIn('option %s' % letter, line)
+        self.assertIn("only A or a plain ok approves", line)
+        return line
+
+    def accepted(self, asked, quote, question):
+        dt = ago(5)
+        path = self.write([assistant(asked, ago(6)), owner(quote, dt)])
+        self.assertVerified(self.verify(quote, "--question", question), path, dt)
+
+    def test_1b_is_not_a_yes_for_a_publish(self):
+        self.refused(PUBLISH_Q, "1B", PUBLISH_Q, "B")
+
+    def test_1b_is_not_a_yes_for_a_block_removal(self):
+        self.refused(REMOVE_Q, "1B", REMOVE_Q, "B")
+
+    def test_1c_with_a_word_and_spaced_or_dotted_forms_are_not_a_yes(self):
+        for quote, letter in (("1C wait", "C"), ("1 B", "B"), ("1 B later", "B"), ("1. B", "B"), ("1b", "B"), ("\uff11\uff22", "B")):
+            with self.subTest(quote=quote):
+                self.refused(PUBLISH_Q, quote, PUBLISH_Q, letter)
+
+    def test_a_and_a_plain_ok_are_a_yes(self):
+        for quote in ("1A", "1a", "1 A", "1. A", "1. ok", "1 ok", "1 yes", "1 \u597d", "1 \u53ef\u4ee5", "1 \u540c\u610f", "1. \u597d\u7684", "1. OK"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    def not_a_yes(self, quotes, letter=None):
+        for quote in quotes:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                line = self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+                self.assertIn("only A or a plain ok approves", line)
+                if letter:
+                    self.assertIn("option " + letter, line)
+
+    def test_lowercase_after_a_separator_is_a_letter(self):
+        for quote, letter in (("1. b", "B"), ("1.b", "B"), ("1)b", "B"), ("1:b", "B"), ("1\u3001b", "B"),
+                              ("1\uff0e\uff42", "B"), ("1. c wait", "C")):
+            self.not_a_yes([quote], letter)
+
+    def test_words_that_are_not_a_yes(self):
+        self.not_a_yes(["1 no", "1 wait", "1 not ok", "1 A no", "1 \u4e0d\u8981", "1 \u5148\u7b49", "1. proceed"])
+        self.not_a_yes(["1 J"], "J")
+        self.not_a_yes(["1 Z"], "Z")
+
+    def test_a_letter_that_is_not_first_is_not_a_yes(self):
+        self.not_a_yes(["1 ok B", "1 ok, B", "1 option B", "1 \u9009B", "1 (B)", "1 = B"], "B")
+        self.not_a_yes(["1 BA", "1.A B"])
+
+    def test_two_answers_for_one_item_is_not_a_yes(self):
+        self.not_a_yes(["1A 1B"], "B")
+
+    # round 7 (owner 2026-12-22, "when the meaning is it then is ok"): the long-word refusal tests of rounds 3-6 (LONG_NO,
+    # ROUND5_REFUSE and the single-line ROUND6_FORMS) are removed on purpose. The tool verifies his typed words for item N; the
+    # meaning of a long answer (a no, a wait, another option) is read by the main manager into --means.
+    LONG_WORDS_ARE_VERIFIED = ("1 please publish it now thanks", "1 ok publish it, the C drive backup is done",
+                               "1 wait, I want to review it first ok", "1 no, I do not want this published",
+                               "1. ok, wait until I review it first", "1 option B, wait for my review please",
+                               "(1) wait for my review before publish", "1 ok, n\u200bo, wait for my review")
+
+    def test_a_long_answer_is_verified_by_its_words_the_meaning_is_means(self):
+        for quote in self.LONG_WORDS_ARE_VERIFIED:
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    def test_a_long_yes_still_passes(self):
+        for quote in ("1 ok go ahead and publish it now please", "1. yes publish it straight to production"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    def test_round5_a_number_nobody_asked_is_no_yes(self):
+        for quote, q in (("9 no, do not publish this yet please", PUBLISH_Q),
+                         ("3 no, do not publish this yet please", TWO_Q.splitlines()[0]),
+                         ("3 no, do not publish this yet please", TWO_Q.splitlines()[1])):
+            with self.subTest(quote=quote, q=q):
+                asked = TWO_Q if q in TWO_Q else q
+                self.write([assistant(asked, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", q))
+
+    def test_round5_a_short_i_agree_names_no_option_i(self):
+        self.write([assistant(PUBLISH_Q, ago(6)), owner("1 I agree", ago(5))])
+        line = self.assertReason(self.verify("1 I agree", "--question", PUBLISH_Q))
+        self.assertNotIn("option I", line)
+
+    ROUND6_WHOLE_LINE = (
+        ("1 ok publish it straight to production? no, wait for my review", "1 ok publish it straight to production"),
+        ("1. yes publish it straight to production, but wait for my review", "1. yes publish it straight to production"),
+        ("1. yes publish it straight to production \u2014 just kidding, do not", "1. yes publish it straight to production"),
+        ("1. yes publish it straight to production? B", "1. yes publish it straight to production"),
+        ("1. yes publish it straight to production\n1. no wait, review first", "1. yes publish it straight to production"))
+    ROUND6_FORMS = (
+        "(1) wait for my review before publish", "1- maybe publish it later after review", "#1 maybe publish it later after review",
+        "**1.** wait for my review before publish", "Q1. wait for my review before publish", "1, maybe publish it later after review",
+        "1; wait for my review before publish", "1/ wait for my review before publish",
+        "item 1: maybe publish it later after review", "1\ufe0f\u20e3 maybe publish it later after review",
+        "\u2460 maybe publish it later after review", "\u4e00\u3001 maybe publish it later after review",
+        "\u200b1 maybe publish it later after review", "1 ok, n\u200bo, wait for my review")
+
+    def test_round6_the_owner_whole_line_is_judged_not_the_quote(self):
+        for prompt, quote in self.ROUND6_WHOLE_LINE:
+            with self.subTest(prompt=prompt):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round6_a_trimmed_part_of_his_line_is_refused_in_every_number_form(self):
+        for form in self.ROUND6_FORMS:
+            with self.subTest(form=form):
+                prompt = form + ", thanks a lot"
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
+                self.assertReason(self.verify(form, "--question", PUBLISH_Q))
+
+    def test_round6_plain_yeses_still_pass(self):
+        for quote in ("(1) ok go ahead and publish it now please", "1 ok go ahead and publish it now please"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    ROUND8_SECOND_LINE = (("1. yes publish it straight to production\n%sno wait, review first", ("Q1. ", "\u2460 ", "\u200b1. ", "item 1: ")),
+                          ("%syes publish it straight to production\n1. no wait, review first",
+                           ("(1) ", "#1 ", "Q1. ", "\u2460 ", "\u200b1. ", "1 ")))
+    ROUND8_LETTER = ("(1)B publish it straight to production now", "(1) B publish it straight to production", "#1B publish it straight to production",
+                     "Q1. B publish it straight to production", "1\ufe0f\u20e3 B publish it straight to production",
+                     "\u200b1B publish it straight to production", "1- B publish it straight to production",
+                     "\u4e00\u3001B publish it straight to production", "3A yes publish it straight to production")
+
+    def test_round8_another_line_with_the_same_number_in_any_form_is_refused(self):
+        for pattern, forms in self.ROUND8_SECOND_LINE:
+            for form in forms:
+                with self.subTest(pattern=pattern, form=form):
+                    prompt = pattern % form
+                    self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
+                    quote = prompt.splitlines()[0]
+                    self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round8_a_letter_after_any_number_form_or_an_unasked_number_is_refused(self):
+        for quote in self.ROUND8_LETTER:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    ROUND9_SHORT_NO = ("(1) no", "#1 wait", "Q1. no", "(1) C", "1- B", "item 1: B", "**1.** B", "1\u3002B", "\u30101\u3011B", "#1 B",
+                       "(1)B", "Q1. B")
+    ROUND9_LOWER = ("(1) b keep it as is, do not publish please", "(1)b keep it as is, do not publish please",
+                    "#1b keep it as is, do not publish please", "Q1b keep it as is, do not publish please",
+                    "1-b keep it as is, do not publish please", "1\u3002b keep it as is, do not publish please",
+                    "(1) c keep it as is, do not publish", "1 . B keep it as is, do not publish please",
+                    "1 ) B keep it as is, do not publish", "1 . B, keep it as is, do not publish")
+
+    def test_round9_a_short_answer_led_by_any_number_form_follows_the_short_rule(self):
+        for quote in self.ROUND9_SHORT_NO:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+        for quote in ("(1) A", "#1 ok", "Q1. \u597d", "\u30101\u3011A"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    def test_round9_a_lower_case_letter_after_a_number_form_is_a_letter(self):
+        for quote in self.ROUND9_LOWER:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round9_a_bulleted_second_line_with_the_same_number_counts(self):
+        for bullet in ("\u2022", "\u00b7", "\u25e6", "\u25aa", "\u2023"):
+            with self.subTest(bullet=bullet):
+                prompt = "1. yes publish it straight to production\n" + bullet + " 1. no wait, review first"
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(prompt, ago(5))])
+                self.assertReason(self.verify(prompt.splitlines()[0], "--question", PUBLISH_Q))
+
+    def test_round10_a_short_answer_for_a_number_nobody_asked_is_refused(self):
+        for quote in ("9 no", "3 ok", "3 \u597d", "(3) ok", "#3 A", "Q3. ok", "\u2462 ok"):
+            with self.subTest(quote=quote, q="P"):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+        for quote in ("(3) ok", "3 ok", "9 no"):
+            with self.subTest(quote=quote, q="item1 of two"):
+                self.write([assistant(TWO_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", TWO_Q.splitlines()[0]))
+
+    def test_round10_a_circled_fullwidth_or_zero_width_number_follows_the_short_rule(self):
+        for quote in ("\u2460 no", "\uff11 no", "\u200b1 no"):
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+
+    def test_round10_short_and_long_yeses_still_pass(self):
+        for quote in ("1A", "1 ok", "\uff11\uff21", "(1) A", "#1 ok", "Q1. \u597d", "\u30101\u3011A", "1. ok", "1 \u597d", "1a",
+                      "\u2460 ok", "1 please publish it now thanks", "(1) ok go ahead and publish it now please"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    @staticmethod
+    def spellings(text):
+        """plain, full-width ASCII digits, a zero-width space before the text."""
+        wide = "".join(chr(ord(c) + 0xFEE0) if "0" <= c <= "9" else c for c in text)
+        return (text, wide, "\u200b" + text)
+
+    def verdict(self, prompt, quote, asked, question):
+        self.write([assistant(asked, ago(6)), owner(prompt, ago(5))])
+        return self.verify(quote, "--question", question).returncode
+
+    ROUND11_DIGIT_NO = ("1 2 no", "9 9 no", "1 2 B", "(1) 2 wait", "1 0 no")
+
+    def test_round11_a_second_number_does_not_hide_a_no_under_a_numbered_question(self):
+        for quote in self.ROUND11_DIGIT_NO:
+            for k in range(3):
+                with self.subTest(quote=quote, spelling=k, q="P"):
+                    q = self.spellings(quote)[k]
+                    self.assertEqual(self.verdict(q, q, PUBLISH_Q, PUBLISH_Q), 1)
+        for quote in ("2 1 no", "2 1B"):
+            for k in range(3):
+                with self.subTest(quote=quote, spelling=k, q="item 2"):
+                    q = self.spellings(quote)[k]
+                    self.assertEqual(self.verdict(q, q, TWO_Q, TWO_Q.splitlines()[1]), 1)
+
+    def test_round12_a_second_number_never_makes_a_run_of_items(self):
+        two = TWO_Q.splitlines()
+        ten = "1. Rename the report? Recommendation: yes\n10. Publish it? Recommendation: yes"
+        cases = [(q, PUBLISH_Q, PUBLISH_Q) for q in ("9 2 ok", "3 1 ok", "9 9 ok", "2 2 ok", "9 1 A", "9 1A", "(9) 1 ok", "#9 1 \u597d", "9 1. ok")]
+        cases += [(q, TWO_Q, two[0]) for q in ("3 1 ok", "2 1 ok", "2 2 ok")]
+        cases += [(q, TWO_Q, two[1]) for q in ("1 2 ok", "3 2 ok", "1 1 ok")]
+        cases += [(q, ten, ten.splitlines()[k]) for q in ("1 2 ok", "1 0 ok") for k in (0, 1)]
+        for quote, asked, question in cases:
+            for k in range(3):
+                with self.subTest(quote=quote, spelling=k, question=question[:12]):
+                    q = self.spellings(quote)[k]
+                    self.assertEqual(self.verdict(q, q, asked, question), 1)
+
+    def test_round10b_every_refuse_and_pass_reads_the_same_in_three_spellings(self):
+        refuse = [(q, q, PUBLISH_Q, PUBLISH_Q) for q in (
+            list(self.ROUND8_LETTER) + list(self.ROUND9_SHORT_NO) + list(self.ROUND9_LOWER)
+            + ["9 no", "3 ok", "3 \u597d", "(3) ok", "#3 A", "Q3. ok", "\u2462 ok", "\u2460 no", "1 no", "1 B"])]
+        refuse += [(f + ", thanks a lot", f, PUBLISH_Q, PUBLISH_Q) for f in self.ROUND6_FORMS]     # a trimmed part of his line
+        refuse += [(p, q, PUBLISH_Q, PUBLISH_Q) for p, q in self.ROUND6_WHOLE_LINE]
+        refuse += [("1. yes publish it straight to production\n" + b + " 1. no wait, review first",
+                    "1. yes publish it straight to production", PUBLISH_Q, PUBLISH_Q) for b in ("\u2022", "\u2460")]
+        refuse += [(q, q, TWO_Q, TWO_Q.splitlines()[0]) for q in ("(3) ok", "3 ok", "9 no")]
+        passes = [(q, q, PUBLISH_Q, PUBLISH_Q) for q in (
+            "1A", "1 ok", "(1) A", "#1 ok", "Q1. \u597d", "\u30101\u3011A", "1. ok", "1 \u597d", "1a",
+            "1 please publish it now thanks", "(1) ok go ahead and publish it now please", "1 ok go ahead and publish it now please",
+            "1. yes publish it straight to production")]
+        passes += [("2. publish direct after done, others wait for my review", "2. publish direct after done, others wait for my review",
+                    TWO_Q, TWO_Q.splitlines()[1])]
+        for rows, want in ((refuse, 1), (passes, 0)):
+            for prompt, quote, asked, question in rows:
+                for k in range(3):
+                    sp, sq = self.spellings(prompt)[k], self.spellings(quote)[k]
+                    with self.subTest(quote=quote, spelling=k, want=want):
+                        self.assertEqual(self.verdict(sp, sq, asked, question), want)
+
+    def test_a_long_yes_with_wait_for_the_others_still_passes(self):
+        item2 = TWO_Q.splitlines()[1]
+        self.accepted(item2, "2. publish direct after done, others wait for my review", item2)
+
+    def test_a_note_after_a_wrong_run_names_no_option_a(self):
+        for quote in ("1A 2A wait", "1.A B"):
+            with self.subTest(quote=quote):
+                self.write([assistant(TWO_Q, ago(6)), owner(quote, ago(5))])
+                line = self.assertReason(self.verify(quote, "--question", TWO_Q.splitlines()[0]))
+                self.assertNotIn("option A", line)
+
+    def test_the_accept_list(self):
+        for quote in ("1 ok", "1. ok ya", "1 \u597d\u7684", "1A", "1 a", "\uff11\uff21", "1. OK!", "1 okay", "1 y", "1 \u884c",
+                      "1. ok please", "1 yes thanks", "1 \u597d\u5427", "1 ok\u3002"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
+    def test_a_removal_with_a_is_a_yes(self):
+        self.accepted(REMOVE_Q, "1A", REMOVE_Q)
+
+    def test_1a_2b_splits_by_item(self):
+        self.accepted(TWO_Q, "1A 2B", TWO_Q.splitlines()[0])
+        self.refused(TWO_Q, "1A 2B", TWO_Q.splitlines()[1], "B")
+
+    def test_1b_2a_splits_by_item(self):
+        self.refused(TWO_Q, "1B 2A", TWO_Q.splitlines()[0], "B")
+        self.accepted(TWO_Q, "1B 2A", TWO_Q.splitlines()[1])
+
+
 # ================================================================== approval-design: short answers (section 53 A4, A5, A9)
 
 class TestShortAnswer(OwnerOrderCase):
@@ -1817,13 +2109,15 @@ class TestNumberedNoDot(OwnerOrderCase):
                 q = "1. Which time? Recommendation: 10:30"
                 self.assertVerified(self.verify(prompt, "--question", q), path, dt)
 
-    def test_a_number_before_a_digit_is_a_plain_answer(self):
+    def test_a_number_before_a_digit_is_a_plain_answer(self):     # round 12: now asserts a refusal under a numbered question
         asked = "1. Rename the report? Recommendation: yes\n10. Publish it? Recommendation: yes"
         q10 = "10. Publish it? Recommendation: yes"
         dt = ago(5)
         path = self.write([assistant(asked, ago(6)), owner("1 2 ok", dt)])
         got = self.verify("1 2 ok", "--question", q10, "--with-id", "1")
-        self.assertEqual(got.returncode, 0, got.stdout)
+        # round 12 (main manager, fail closed): no rule makes "1 2 ok" a run of items; under a numbered question a short
+        # number-led quote is a yes only when its lead number is the asked item, so "1 2 ok" under item 10 is refused
+        self.assertEqual(got.returncode, 1, got.stdout)
         self.assertNotIn("item: 1\n", got.stdout + "\n")
 
     def test_a_mid_turn_wrapper_inside_a_tool_result_is_never_the_owner(self):
@@ -2440,7 +2734,7 @@ class TestCeoRepoItems(OwnerOrderCase):
         import agent_owner_order as oo
         self.assertEqual([n for n, _ in oo.message_layout(self.MSG)[1]], [1, 2])
         for prompt, item, q in (("1. ok", "1", None), ("1A", "1", "Keep the old API for v1 clients?"),
-                                ("2. ok", "2", None), ("2B", "2", "Rename the export column?")):
+                                ("2. ok", "2", None), ("2A", "2", "Rename the export column?")):
             with self.subTest(prompt):
                 self.write([assistant(self.MSG, ago(6)), owner(prompt, ago(5))])
                 r = self.verify(prompt, "--with-id", "1", *(("--question", q) if q else ()))
@@ -2473,7 +2767,7 @@ class TestCeoSameNumberAcrossRepos(OwnerOrderCase):
         self.assertEqual(self.go(self.MSG, "2A", self.Q_A).returncode, 1)
 
     def test_distinct_numbers_bind(self):
-        for prompt, q, item in (("1A", self.Q_A, "1"), ("2B", self.Q_B, "2"), ("\uff11\uff21", self.Q_A, "1")):
+        for prompt, q, item in (("1A", self.Q_A, "1"), ("2A", self.Q_B, "2"), ("\uff11\uff21", self.Q_A, "1")):
             r = self.go(self.MSG2, prompt, q)
             self.assertEqual(r.returncode, 0, (prompt, r.stdout))
             self.assertIn("item: " + item, self.out_lines(r))
@@ -2489,7 +2783,7 @@ class TestMultiAnswerAndLongNumbered(TestCeoSameNumberAcrossRepos):
     MSG12 = ("## To decide\n1. " + TestCeoSameNumberAcrossRepos.Q_A + "  \n   A. keep it  \n   B. drop it  \n2. " + TestCeoSameNumberAcrossRepos.Q_B + "  \n   A. yes  \n   B. no  ")
 
     def test_one_line_multi_answer_binds_the_token_of_the_item(self):
-        for prompt in ("1A 2B", "1A, 2B", "1A\uff0c2B", "1A 2B - go on", "\uff11\uff21 \uff12\uff22"):
+        for prompt in ("1A 2A", "1A, 2A", "1A\uff0c2A", "1A 2A - go on", "\uff11\uff21 \uff12\uff21"):
             for q, item in ((self.Q_A, "1"), (self.Q_B, "2")):
                 r = self.go(self.MSG12, prompt, q)
                 self.assertEqual(r.returncode, 0, (prompt, q, r.stdout))
@@ -2503,7 +2797,7 @@ class TestMultiAnswerAndLongNumbered(TestCeoSameNumberAcrossRepos):
 
     def test_a_long_numbered_answer_checks_the_number(self):
         long_a = "1A keep the old API for v1 clients, they still use it"
-        long_b = "1. ok but please keep the old API until the next release"
+        long_b = "1. ok and please keep the old API until the next release"
         for prompt in (long_a, long_b):
             r = self.go(self.MSG2, prompt, self.Q_A)
             self.assertEqual(r.returncode, 0, (prompt, r.stdout))
@@ -2535,7 +2829,7 @@ class TestPlainYesesStayPlain(TestMultiAnswerAndLongNumbered):
         self.assertEqual(self.go(self.MSG12, p, self.Q_B).returncode, 1)
 
     def test_a_dash_or_slash_run(self):
-        for prompt in ("1A-2B", "1A/2B"):
+        for prompt in ("1A-2A", "1A/2A"):
             self.assertEqual(self.go(self.MSG12, prompt, self.Q_B).returncode, 0, prompt)
 
 
