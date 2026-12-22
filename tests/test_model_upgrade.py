@@ -106,6 +106,13 @@ class TestModelUpgrade(unittest.TestCase):
         self.assertEqual((r.stdout, r.returncode), ("", 0))
         self.assertEqual(open(self.p.path).read(), before)
 
+    def test_sonnet_in_a_deciding_key_is_not_an_old_pick(self):
+        self.p.store({"task_manager": "sonnet-5:high"})   # below the floor, never a plugin pick for this key
+        before = open(self.p.path).read()
+        self.assertEqual(self.p.cli("upgrade-models").stdout, "")
+        self.assertEqual(open(self.p.path).read(), before)
+        self.assertEqual(self.p.cli("get", "task_manager").stdout, "opus-5.6:high\n")
+
     def test_second_run_changes_nothing(self):
         self.p.store({"main_manager": "opus-5.5:high", "task_manager": "opus-5.5:medium"})
         self.assertEqual(len(self.p.cli("upgrade-models").stdout.splitlines()), 2)

@@ -475,6 +475,8 @@ def _newest_other(env):
 def _upgraded(key, raw):
     """RAW as the 5.6 value when it is exactly an old plugin-shipped model value of a model key, else RAW."""
     if key in UPGRADE_KEYS and isinstance(raw, str) and raw in MODEL_UPGRADES:
+        if raw.startswith("sonnet-") and key != "helper_model":
+            return raw   # Sonnet was never a pick of a deciding role: that value is custom, and stays refused
         return MODEL_UPGRADES[raw]
     return raw
 
@@ -501,8 +503,8 @@ def upgrade_models(env=None):
     lines = []
     for key in UPGRADE_KEYS:
         old = options.get(key)
-        if isinstance(old, str) and old in MODEL_UPGRADES:
-            options[key] = MODEL_UPGRADES[old]
+        if isinstance(old, str) and _upgraded(key, old) != old:
+            options[key] = _upgraded(key, old)
             lines.append("SETTINGS: %s %s -> %s (old plugin default, upgraded)" % (key, old, options[key]))
     if not lines:
         return []
