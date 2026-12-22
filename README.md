@@ -33,8 +33,8 @@ Cloud sessions (claude.ai/code): the agent handles them with cloud-pack. Nothing
 
 ## With or without Orca
 
-- With Orca: the main manager opens task managers in their own terminals and worktrees, and runs several in parallel.
-- Without Orca (plain Claude Code): the main manager does the work itself with subagents, one task at a time, no extra terminals.
+- With Orca: big tasks get a task manager each, in its own terminal and worktree, and several run in parallel. Small tasks run as fast-lane deputies, side by side, each in its own worktree.
+- Without Orca (plain Claude Code): the main manager runs a big task itself, with worker subagents, no extra terminals. Small tasks still run in parallel as fast-lane deputies, each in its own worktree and branch.
 
 ## Commands
 
