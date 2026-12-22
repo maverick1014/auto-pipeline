@@ -6,11 +6,14 @@
 # defines the five functions below and runs nothing; run directly, it
 # dispatches one verb.
 #
-#   bin/agent-runtime.sh kind                              orca | plain | cloud
+#   bin/agent-runtime.sh kind                              orca | terminal | plain | cloud
 #   bin/agent-runtime.sh ps                                the worktree JSON, or nothing
 #   bin/agent-runtime.sh browser                           chrome | headless | none
-#   bin/agent-runtime.sh launch <path> <title> <command>   open a terminal (orca only)
-#   bin/agent-runtime.sh close <handle>                    close a terminal (orca only)
+#   bin/agent-runtime.sh launch [--tab] <path> <title> <command>   open a pane (orca) or a Terminal window (terminal); prints the id
+#   bin/agent-runtime.sh read <window id>                  the contents of a Terminal window (terminal only)
+#   bin/agent-runtime.sh close <handle>                    close a pane (orca) or a Terminal window (terminal)
+#   bin/agent-runtime.sh osa <what> [args]                 the AppleScript text only, runs nothing (the tests read it)
+#   bin/agent-runtime.sh new-id "<ids old>" "<ids new>"    the one window id that is new
 #   bin/agent-runtime.sh -h                                this help
 #
 # KIND is worked out fresh on every script run (every start of a script), never
@@ -26,7 +29,13 @@
 #      answers inside 3 seconds                        -> orca
 #      cut off at 3 seconds -> one more try, 3 seconds -> orca
 #      (a busy Orca can miss one window)
-#   4. anything else                                   -> plain
+#   4. no orca, macOS (uname Darwin; AGENT_RUNTIME_OS for a test) and
+#      TERM_PROGRAM=Apple_Terminal                     -> terminal
+#   5. anything else                                   -> plain
+# terminal (macOS Terminal.app): launch opens a new window (no Accessibility needed); `launch --tab` makes a tab with
+# cmd-T through System Events (needs Accessibility for Terminal, else error 1002). The id launch prints is the
+# Terminal window id; read and close take it. osascript is only called from here, and the script text is built by
+# functions (_rt_osa_*) that the tests read as text. A Terminal session uses the default Claude home, an Orca pane its own profile home.
 # The retry in step 3 is for a timeout only: an orca that answers fast with an
 # error (app not running) is a real answer, plain at once, one call, no retry.
 # `auto`, an empty value, a missing line, or any other value all fall through
@@ -105,17 +114,26 @@ _runtime_probe_orca() {
 runtime_kind() {
   local value rc
   case "${AGENT_RUNTIME:-}" in
-    orca|plain|cloud) printf '%s\n' "$AGENT_RUNTIME"; return 0;;
+    orca|terminal|plain|cloud) printf '%s\n' "$AGENT_RUNTIME"; return 0;;
   esac
   value=$(_runtime_conf_value)
   case "$value" in
-    orca|plain|cloud) printf '%s\n' "$value"; return 0;;
+    orca|terminal|plain|cloud) printf '%s\n' "$value"; return 0;;
   esac
   if [ "${CLAUDE_CODE_REMOTE:-}" = "true" ]; then
     echo cloud
     return 0
   fi
-  _runtime_probe_kind
+  value=$(_runtime_probe_kind)
+  if [ "$value" = plain ] && [ "$(_rt_os)" = Darwin ] && [ "${TERM_PROGRAM:-}" = Apple_Terminal ]; then
+    value=terminal
+  fi
+  printf '%s\n' "$value"
+}
+
+# The operating system (AGENT_RUNTIME_OS is for a test only).
+_rt_os() {
+  if [ -n "${AGENT_RUNTIME_OS:-}" ]; then printf '%s\n' "$AGENT_RUNTIME_OS"; else uname -s 2>/dev/null; fi
 }
 
 # Steps 3 and 4 only (no setting, no env): orca when `orca worktree ps --json` answers, else plain.
@@ -145,10 +163,12 @@ runtime_ps() {
 # ---- launch / close ---------------------------------------------------------
 
 runtime_launch() {
-  local path title run_cmd kind
+  local path title run_cmd kind tab=0
+  if [ "${1:-}" = "--tab" ]; then tab=1; shift; fi
   path=$1; title=$2; run_cmd=$3
   kind=$(runtime_kind)
   case "$kind" in
+    terminal) _rt_terminal_launch "$tab" "$path" "$title" "$run_cmd"; return $?;;
     orca)
       local out rc handle
       rc=0
@@ -195,7 +215,252 @@ runtime_close() {
   handle=$1
   case "$(runtime_kind)" in
     orca) orca terminal close --terminal "$handle" --json;;
+    terminal) _rt_id_ok "$handle" || return 1
+      _rt_terminal_close "$handle";;
     *) return 0;;
+  esac
+}
+
+# ---- terminal (macOS Terminal.app) ------------------------------------------
+# AppleScript text is built here and only here. Variable names avoid every reserved word (`before` and
+# `after` are reserved: error -2741), so the id lists are oldIds and newIds.
+
+# A string as an AppleScript string literal: backslash and double quote escaped, fenced in double quotes.
+_rt_q() {
+  local v=$1
+  v=${v//\\/\\\\}
+  v=${v//\"/\\\"}
+  printf '"%s"' "$v"
+}
+
+_rt_id_ok() {
+  case "${1:-}" in ''|*[!0-9]*) echo "runtime: not a Terminal window id: ${1:-}" >&2; return 1;; esac
+}
+
+_rt_osa_ids() {
+  printf '%s\n' 'tell application "Terminal" to get id of every window'
+}
+
+# cmd-T in the frontmost Terminal window (needs Accessibility for Terminal, else error 1002).
+_rt_osa_cmd_t() {
+  cat <<'EOF'
+tell application "System Events"
+  if (name of first application process whose frontmost is true) is not "Terminal" then error "Terminal is not frontmost"
+  keystroke "t" using command down
+end tell
+EOF
+}
+
+# A new window: do script with no target opens one, and it is the front window then.
+_rt_osa_launch_window() {
+  local line
+  line="cd $(printf '%q' "$1") && $3"
+  cat <<EOF
+tell application "Terminal"
+  set newTab to do script $(_rt_q "$line")
+  set custom title of newTab to $(_rt_q "$2")
+  return id of front window
+end tell
+EOF
+}
+
+# Into tab 1 of the window id the caller worked out as the NEW one (never "selected tab of" the manager's window).
+_rt_osa_launch_in() {
+  local line
+  _rt_id_ok "$1" || return 1
+  line="cd $(printf '%q' "$4") && $3"
+  cat <<EOF
+tell application "Terminal"
+  set newTab to do script $(_rt_q "$line") in tab 1 of window id $1
+  set custom title of newTab to $(_rt_q "$2")
+  return $1
+end tell
+EOF
+}
+
+_rt_osa_read() {
+  _rt_id_ok "$1" || return 1
+  printf '%s\n' "tell application \"Terminal\" to get contents of tab 1 of window id $1"
+}
+
+_rt_osa_activate() {
+  printf '%s\n' 'tell application "Terminal" to activate'
+}
+
+_rt_osa_frontmost() {
+  printf '%s\n' 'tell application "System Events" to get name of first application process whose frontmost is true'
+}
+
+_rt_osa_tty() {
+  _rt_id_ok "$1" || return 1
+  printf '%s\n' "tell application \"Terminal\" to get tty of tab 1 of window id $1"
+}
+
+_rt_osa_close() {
+  _rt_id_ok "$1" || return 1
+  printf '%s\n' "tell application \"Terminal\" to close window id $1 saving no"
+}
+
+# The one id in the second list that is not in the first ("12, 15" style lists). Fails on none or several.
+_rt_new_id() {
+  local id found="" n=0 old
+  old=",$(printf '%s' "$1" | tr -d ' '),"
+  for id in $(printf '%s' "$2" | tr -d ' ' | tr ',' ' '); do
+    case "$old" in *",$id,"*) ;; *) found=$id; n=$((n + 1));; esac
+  done
+  if [ "$n" -ne 1 ]; then
+    echo "runtime: expected one new Terminal window, saw $n" >&2
+    return 1
+  fi
+  printf '%s\n' "$found"
+}
+
+# Runs one script; a failure prints its message, with the Accessibility hint for error 1002.
+_rt_osa_run() {
+  local out rc=0
+  out=$(osascript -e "$1" 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$out" in
+      *1002*|*"not allowed"*) echo "runtime: grant Accessibility to Terminal (System Settings > Privacy & Security > Accessibility), then retry: $out" >&2;;
+      *) echo "runtime: osascript failed: $out" >&2;;
+    esac
+    return 1
+  fi
+  printf '%s\n' "$out"
+}
+
+# Terminal to the front, and wait (bounded) until it is: cmd-T goes to the frontmost app, so it is never sent otherwise.
+_rt_front_terminal() {
+  local i=0 front=""
+  _rt_osa_run "$(_rt_osa_activate)" >/dev/null || return 1
+  while [ "$i" -lt 10 ]; do
+    front=$(_rt_osa_run "$(_rt_osa_frontmost)") || return 1
+    [ "$front" = Terminal ] && return 0
+    i=$((i + 1))
+    sleep "${AGENT_RUNTIME_POLL_S:-0.3}"
+  done
+  echo "runtime: Terminal did not come to the front (front app: ${front:-unknown}); no keystroke sent" >&2
+  return 1
+}
+
+# The processes on one tty that are targets: every one but the login and the tab's own shell (the shell whose PPID
+# is the login pid). Nested shells (a tool shell, `bash script.sh`) are targets: a shell left on the tty makes
+# Terminal raise the "terminate running processes?" sheet. Output: one pid per line. Live finding (macOS): `pkill -t`
+# and `pgrep -t` match nothing (exit 1) while `ps -t` lists the tty fine, so ps is the one source. comm is a full path
+# on macOS and may hold spaces: it is the rest of the line after pid and ppid, reduced to its basename.
+_rt_tty_procs() {
+  ps -t "$1" -o pid=,ppid=,comm= 2>/dev/null | awk '
+    { pid=$1; ppid=$2; c=$0
+      sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", c); sub(/[ \t]+$/, "", c)
+      sub(/^-/, "", c); n=split(c, a, "/"); c=a[n]; sub(/^-/, "", c)
+      P[NR]=pid; PP[NR]=ppid; C[NR]=c; if (c == "login") L[pid]=1 }
+    END { for (i=1; i<=NR; i++) {
+            if (C[i] == "login") continue
+            if (PP[i] in L && C[i] ~ /^(zsh|bash|sh|fish|dash|ksh|tcsh)$/) continue
+            print P[i] } }'
+}
+
+_rt_signal_tty() {
+  local sig=$1 tty=$2 pids
+  pids=$(_rt_tty_procs "$tty")
+  [ -n "$pids" ] || return 0
+  # shellcheck disable=SC2086
+  "${AGENT_RUNTIME_KILL:-/bin/kill}" "-$sig" $pids >/dev/null 2>&1 || true
+}
+
+_rt_tty_wait_clear() {
+  local tty=$1 i=0
+  while [ "$i" -lt 20 ]; do
+    [ -z "$(_rt_tty_procs "$tty")" ] && return 0
+    i=$((i + 1))
+    sleep "${AGENT_RUNTIME_POLL_S:-0.2}"
+  done
+  return 1
+}
+
+# The controlling tty of this process, else of the first ancestor that has one ("ttysNNN", or nothing).
+_rt_own_tty() {
+  local pid=$$ t i=0
+  while [ "$i" -lt 30 ] && [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
+    t=$(ps -o tty= -p "$pid" 2>/dev/null | tr -d ' ')
+    case "$t" in ''|'??'|'?') ;; *) printf '%s\n' "${t#/dev/}"; return 0;; esac
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')
+    i=$((i + 1))
+  done
+  return 0
+}
+
+# Close a window whose session still runs. Terminal asks "terminate running processes?" and a sheet that is up is
+# never dismissed by killing the process, so the order is: read the tty, end the processes on that tty only
+# (TERM, wait, KILL for leftovers), only then close, then check the id is gone. No dialog is ever clicked.
+_rt_terminal_close() {
+  local id=$1 s tty ids own
+  s=$(_rt_osa_tty "$id") || return 1
+  tty=$(_rt_osa_run "$s") || return 1
+  case "$tty" in
+    /dev/ttys[0-9]*) tty=${tty#/dev/};;
+    *) echo "runtime: no tty for Terminal window $id (got: $tty)" >&2; return 1;;
+  esac
+  case "$tty" in *[!a-z0-9]*) echo "runtime: odd tty name: $tty" >&2; return 1;; esac
+  own=$(_rt_own_tty)
+  if [ -n "$own" ] && [ "$own" = "$tty" ]; then
+    echo "runtime: window $id is the window this command runs in ($tty); close it by hand" >&2
+    return 1
+  fi
+  _rt_signal_tty TERM "$tty"
+  if ! _rt_tty_wait_clear "$tty"; then
+    _rt_signal_tty KILL "$tty"
+    _rt_tty_wait_clear "$tty" || true
+  fi
+  s=$(_rt_osa_close "$id") || return 1
+  _rt_osa_run "$s" >/dev/null 2>&1 || true   # an error here is fine when the id is gone below
+  ids=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
+  case ",$(printf '%s' "$ids" | tr -d ' ')," in
+    *",$id,"*) echo "runtime: Terminal window $id is still open after close (a dialog may be waiting)" >&2; return 1;;
+  esac
+  return 0
+}
+
+_rt_terminal_launch() {
+  local tab=$1 path=$2 title=$3 run_cmd=$4 oldIds newIds id s
+  command -v osascript >/dev/null 2>&1 || { echo "runtime: osascript not found (terminal needs macOS)" >&2; return 1; }
+  if [ "$tab" != 1 ]; then
+    _rt_osa_run "$(_rt_osa_launch_window "$path" "$title" "$run_cmd")"
+    return $?
+  fi
+  oldIds=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
+  _rt_front_terminal || return 1
+  _rt_osa_run "$(_rt_osa_cmd_t)" >/dev/null || return 1
+  newIds=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
+  id=$(_rt_new_id "$oldIds" "$newIds") || return 1
+  s=$(_rt_osa_launch_in "$id" "$title" "$run_cmd" "$path") || return 1
+  _rt_osa_run "$s" >/dev/null || return 1
+  printf '%s\n' "$id"
+}
+
+runtime_read() {
+  case "$(runtime_kind)" in
+    terminal)
+      local s
+      s=$(_rt_osa_read "$1") || return 1
+      _rt_osa_run "$s";;
+    *) echo "runtime: read needs the terminal runtime" >&2; return 1;;
+  esac
+}
+
+# The text only, for the tests: osa <what> [args].
+_rt_osa_text() {
+  case "${1:-}" in
+    launch-window) [ $# -eq 4 ] && _rt_osa_launch_window "$2" "$3" "$4";;
+    launch-in) [ $# -eq 4 ] && _rt_osa_launch_in "$2" "$3" "$4" "/tmp";;
+    ids) _rt_osa_ids;;
+    activate) _rt_osa_activate;;
+    frontmost) _rt_osa_frontmost;;
+    tty) [ $# -eq 2 ] && _rt_osa_tty "$2";;
+    cmd-t) _rt_osa_cmd_t;;
+    read) [ $# -eq 2 ] && _rt_osa_read "$2";;
+    close) [ $# -eq 2 ] && _rt_osa_close "$2";;
+    *) return 2;;
   esac
 }
 
@@ -243,13 +508,14 @@ runtime_browser() {
 # `usage`, and a sourced function definition would silently replace theirs.
 _runtime_usage() {
   cat <<'EOF'
-agent-runtime.sh — which runtime this agent is in (orca | plain | cloud).
+agent-runtime.sh — which runtime this agent is in (orca | terminal | plain | cloud).
 
-  bin/agent-runtime.sh kind                              orca | plain | cloud
+  bin/agent-runtime.sh kind                              orca | terminal | plain | cloud
   bin/agent-runtime.sh ps                                the worktree JSON, or nothing
   bin/agent-runtime.sh browser                           chrome | headless | none
-  bin/agent-runtime.sh launch <path> <title> <command>   open a terminal (orca only)
-  bin/agent-runtime.sh close <handle>                    close a terminal (orca only)
+  bin/agent-runtime.sh launch [--tab] <path> <title> <command>   open a pane (orca) or a Terminal window (terminal; --tab a tab); prints the id
+  bin/agent-runtime.sh read <window id>                  the contents of a Terminal window (terminal only)
+  bin/agent-runtime.sh close <handle>                    close a pane (orca) or a Terminal window (terminal)
   bin/agent-runtime.sh -h                                this help
 EOF
 }
@@ -262,7 +528,13 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     probe) _runtime_probe_kind;;
     ps) runtime_ps;;
     browser) runtime_browser;;
-    launch) shift; [ $# -eq 3 ] || { _runtime_usage; exit 2; }; runtime_launch "$1" "$2" "$3";;
+    launch) shift
+      if [ "${1:-}" = "--tab" ]; then [ $# -eq 4 ] || { _runtime_usage; exit 2; }
+      else [ $# -eq 3 ] || { _runtime_usage; exit 2; }; fi
+      runtime_launch "$@";;
+    read) shift; [ $# -eq 1 ] || { _runtime_usage; exit 2; }; runtime_read "$1";;
+    osa) shift; _rt_osa_text "$@";;
+    new-id) shift; [ $# -eq 2 ] || { _runtime_usage; exit 2; }; _rt_new_id "$1" "$2";;
     close) shift; [ $# -eq 1 ] || { _runtime_usage; exit 2; }; runtime_close "$1";;
     *) _runtime_usage; exit 2;;
   esac

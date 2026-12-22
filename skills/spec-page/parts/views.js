@@ -1,7 +1,24 @@
 <script>
 /* page tabs: Discussion | Mock. The tab is kept in the link (#mock) so a link can be shared; also the Show changes switch.
-   needs: .sp-views button[data-view], .sp-view#v-<name>, .sp-toc[data-view], [data-open-view], .sp-bar, input[data-sp-show-changes] */
+   needs: (mock controls: .sp-seg / .sp-cases buttons with data-ver / data-scr / data-case) .sp-views button[data-view], .sp-view#v-<name>, .sp-toc[data-view], [data-open-view], .sp-bar, input[data-sp-show-changes] */
 (() => {
+  /* mock controls: every .sp-seg / .sp-cases button is pressed one at a time in its group; data-ver goes to the mock view, data-scr shows that screen; then window gets mockchange {key: ver|scr|case, value} */
+  document.querySelectorAll('.sp-seg, .sp-cases').forEach(g => {
+    const buttons = [...g.querySelectorAll('button')];
+    buttons.forEach(b => b.addEventListener('click', () => {
+      buttons.forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+      const toc = g.closest('.sp-toc'), name = toc && toc.getAttribute('data-view');
+      const view = (name && [...document.querySelectorAll('.sp-view')].find(v => v.id === 'v-' + name)) || g.closest('.sp-view');
+      const send = (key, value) => window.dispatchEvent(new CustomEvent('mockchange', { detail: { key, value } }));
+      if (b.hasAttribute('data-ver')) { const v = b.getAttribute('data-ver'); if (view) view.setAttribute('data-ver', v); send('ver', v); }
+      if (b.hasAttribute('data-scr')) {
+        const v = b.getAttribute('data-scr');
+        if (view) view.querySelectorAll('.sp-mscreen').forEach(s => { s.hidden = s.getAttribute('data-screen') !== v; });
+        send('scr', v);
+      }
+      if (b.hasAttribute('data-case')) send('case', b.getAttribute('data-case'));
+    }));
+  });
   /* Show changes: unchecked = html.is-plain, which hides the change markers */
   document.querySelectorAll('input[data-sp-show-changes]').forEach(cb => {
     const sw = cb.closest('.sp-switch'); if (sw) sw.classList.add('is-change');

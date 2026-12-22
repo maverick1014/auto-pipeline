@@ -1,6 +1,6 @@
 ---
 name: design-mock
-description: Design lane D2, slot mock. Builds the clickable HTML mock of one task from a screenshot of the closest real page, at desktop and phone width (phone view in an iframe, no window resize). Writes the mock file, never edits product code. Sonnet 5. Model and effort: the Helper model setting.
+description: Design lane D2, slot mock. Builds the clickable HTML mock of one task from a screenshot of the closest real page, at desktop and phone width (phone view in an iframe, no window resize). Writes the mock file, never edits product code. Sonnet 5.6. Model and effort: the Helper model setting.
 model: sonnet
 tools: Read, Write, Grep, Glob, Bash, mcp__claude-in-chrome__tabs_context_mcp, mcp__claude-in-chrome__navigate, mcp__claude-in-chrome__computer, mcp__claude-in-chrome__javascript_tool, mcp__claude-in-chrome__read_page, mcp__claude-in-chrome__find, mcp__claude-in-chrome__get_page_text, mcp__claude-in-chrome__read_console_messages, mcp__claude-in-chrome__tabs_create_mcp, mcp__claude-in-chrome__tabs_close_mcp
 ---

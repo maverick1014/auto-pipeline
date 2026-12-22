@@ -4,7 +4,7 @@
 # Diff = working tree of this git repo vs `git merge-base <ref> HEAD` (tracked + untracked, not ignored).
 # stdout, in this order: BLOCKS: PR REVIEW first, then the triggered tool blocks, table order[, OWNER SIGN]; one "FILE <path>: <kind>[+<kind>] (<reason>)"
 #   per file (kinds: code style text rule asset deps ci migration schema data-script, +core); one detail line per
-#   block (DIFF SCAN findings indented); notes; NOT TRIGGERED; NET (heavy over the check_budget_s; RELATED TESTS and MODULE TESTS whose measured weight is
+#   block (DIFF SCAN findings indented; a block may add lines, e.g. DB CHECK: copy ...); notes; NOT TRIGGERED; NET (heavy over the check_budget_s; RELATED TESTS and MODULE TESTS whose measured weight is
 #   light_test_s s or light_test_mb MB or more: the release run or the nightly); BRIEF PICKS last (EXAMPLES TEST, FLOW CHECK, UI CHECK, REAL DATA COUNT).
 #   Weights: agent_test_weights.json in the git common dir, then weight.<key> in agent_repo.conf (keys related, group.<folder>, full).
 #   MODULE TESTS: the groups of the modules that use a changed file; deps, lockfile, CI or test config: every module (owner signs).

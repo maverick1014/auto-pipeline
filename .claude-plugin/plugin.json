@@ -2,7 +2,7 @@
   "name": "auto-pipeline",
   "author": { "name": "dev" },
   "description": "Agent pipeline rules, scripts, agents, skills and a startup quiz gate for any repo",
-  "version": "0.72.3",
+  "version": "0.72.4",
   "userConfig": {
     "language": {
       "type": "string",
@@ -13,10 +13,11 @@
     "runtime": {
       "type": "string",
       "title": "Basic: Runtime",
-      "description": "How this machine runs agents. auto works it out, orca uses Orca terminals, plain and cloud use subagents only.",
+      "description": "How this machine runs agents. auto works it out, orca uses Orca terminals, terminal uses macOS Terminal.app windows, plain and cloud use subagents only.",
       "options": [
         "auto",
         "orca",
+        "terminal",
         "plain",
         "cloud"
       ],
@@ -33,42 +34,42 @@
       "title": "Models: Main manager model",
       "description": "Model and effort of the main manager. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
       "options": [
-        "opus-5.5:high",
-        "opus-5.5:xhigh"
+        "opus-5.6:high",
+        "opus-5.6:xhigh"
       ],
-      "default": "opus-5.5:high"
+      "default": "opus-5.6:high"
     },
     "task_manager": {
       "type": "string",
       "title": "Models: Task manager model",
       "description": "Model and effort of a task manager. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
       "options": [
-        "opus-5.5:high",
-        "opus-5.5:xhigh"
+        "opus-5.6:high",
+        "opus-5.6:xhigh"
       ],
-      "default": "opus-5.5:high"
+      "default": "opus-5.6:high"
     },
     "reviewer_model": {
       "type": "string",
       "title": "Models: Reviewer model",
       "description": "Model and effort of the reviewer of every diff. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
       "options": [
-        "opus-5.5:high",
-        "opus-5.5:xhigh"
+        "opus-5.6:high",
+        "opus-5.6:xhigh"
       ],
-      "default": "opus-5.5:high"
+      "default": "opus-5.6:high"
     },
     "helper_model": {
       "type": "string",
       "title": "Models: Helper model",
       "description": "Model and effort of the fast-lane deputy, the merge deputy, the check deputy and every worker. Form: model-name:effort.",
       "options": [
-        "sonnet-5:medium",
-        "sonnet-5:low",
-        "sonnet-5:high",
-        "opus-5.5:medium"
+        "sonnet-5.6:medium",
+        "sonnet-5.6:low",
+        "sonnet-5.6:high",
+        "opus-5.6:medium"
       ],
-      "default": "sonnet-5:medium"
+      "default": "sonnet-5.6:medium"
     },
     "max_usage_percent": {
       "type": "number",

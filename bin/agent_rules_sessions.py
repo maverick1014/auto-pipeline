@@ -473,6 +473,8 @@ def cmd_sessions(args):
                            lambda rel: any(glob_match(g, rel) for g in uig)))
         else:
             notes.append((uidoc, "ui_paths is empty in agent_repo.conf"))
+    elif agent_rules_lint.conf_facts(root).get("ui_standard", "").strip():
+        notes.append((uidoc, "WARNING: the file named by ui_standard in agent_repo.conf does not exist"))
     if os.path.isfile(os.path.join(root, "ARCHITECTURE.md")):
         scopes.append(("ARCHITECTURE.md", "code edit without the map", is_code))
     for adr in sorted(d for d in default_rule_docs(root) if d.startswith("docs/adr/")):

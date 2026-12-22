@@ -924,7 +924,9 @@ def start_batch(argv):
         try:
             if ac is None:
                 raise ImportError("no agent_conf")
-            lines = ac.migrate(project)
+            lines = [l for l in ac.upgrade_models() if "cannot be read as JSON" not in l]   # the warn section says that one
+            lines += ac.migrate(project)
+            lines += ac.sync_root()   # after the move, so a moved value counts; never raises
         except ImportError:
             lines = []
         except Exception as exc:

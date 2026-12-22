@@ -3,6 +3,7 @@ Read when: a task has a new page, a re-layout or a mock, or runs a FLOW CHECK, U
 
 W2. UI
 - Clickable mock first (prototype artifact)
+- Any human-read page made as an Artifact uses the `spec-page` skill
 - Start from a screenshot of the existing real page (Claude in Chrome); change only what the task changes. Never imagine a page from scratch when one exists. Same layout, components, theme
 - No existing page to screenshot → the mock follows the project's current style (theme, components); the agent proceeds without asking
 - Task touches an existing page → the mock is that page unchanged (screenshot or copy of the real page) plus only the delta, marked. No new layout. Owner: "the last time the v3 migration page is good already, just use back tat page"

@@ -6,6 +6,7 @@ The names and the order of the blocks come from agent_blocks.py (the one table).
 """
 
 import fnmatch
+import glob
 import io
 import json
 import os
@@ -79,9 +80,9 @@ NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "ru
 # approvals (conf-docs-only). A key is unsafe when it is one of CONF_UNSAFE_KEYS, contains a CONF_UNSAFE_PART, or starts
 # with a CONF_UNSAFE_PREFIX. Run commands (full_cmd, related_cmd, build_cmd), nightly_auto, edge, display and time keys are safe.
 CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "prerelease_branch", "core_paths", "level3_paths", "level4_paths",
-                    "guard_tests", "api_paths", "ui_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
+                    "guard_tests", "api_paths", "ui_paths", "contract_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
                     "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos",
-                    "sync_union", "scan_marks", "protect_branches", "deploy_branch", "related_not_run", "ui_standard")
+                    "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard", "review_docs")
 CONF_UNSAFE_PARTS = ("skip",)
 CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader")
 
@@ -185,6 +186,40 @@ def first_glob(globs, path):
         if glob_match(glob, path):
             return glob
     return None
+
+
+def review_docs_for(conf, changed):
+    """The docs of the repo fact review_docs for the changed paths, in entry order, no repeats. An entry is
+    <globs>:<docs>; a globs item that is the name of a glob fact (api_paths, ui_paths, core_paths, rule_docs) means that fact's globs."""
+    docs = []
+    for entry in conf.get("review_docs", "").split(";"):
+        head, _, tail = entry.partition(":")
+        globs = []
+        for item in split_globs(head):
+            globs += split_globs(conf.get(item, "")) if item in ("api_paths", "ui_paths", "core_paths", "rule_docs") else [item]
+        if any(first_glob(globs, p) is not None for p in changed):
+            for d in [x.strip() for x in tail.split(",") if x.strip()]:
+                if d not in docs and agent_conf.review_doc_ok(d):
+                    docs.append(d)
+    return docs
+
+
+def counterpart_lines(root):
+    """Lines naming the other side of a parent-child pair and its contract_paths, so the reviewer reads both sides.
+    Never raises."""
+    try:
+        import agent_child
+        pairs = [("child " + n, p) for n, p in agent_child.children(root)]
+        parent = agent_child.parent_of(root)
+        if parent:
+            pairs.append(("parent", parent))
+        out = []
+        for who, path in pairs:
+            globs = agent_child.values(path).get("contract_paths", "").strip()
+            out.append("  counterpart %s %s: %s" % (who, path, "contract_paths " + globs if globs else "no contract_paths declared"))
+        return out or ["  counterpart: none assigned"]
+    except Exception:
+        return ["  counterpart: none assigned"]
 
 
 def split_globs(value):
@@ -1337,7 +1372,24 @@ def is_ci(path):
         (parts[0] == ".circleci" and len(parts) > 1)
 
 
+def real_data_now(top):
+    """The name (never a value) detect_real_data finds now, else "". Never raises."""
+    try:
+        import agent_repo_init
+        found = agent_repo_init.detect_real_data(main_root(top))
+        return "" if found == "none" else found
+    except Exception:
+        return ""
+
+
+def is_build_output(path):
+    """__pycache__ folders and *.pyc files: Python build output, never a file of the check (audit-small-gaps d)."""
+    return "__pycache__" in path.split("/") or path.endswith((".pyc", ".pyo"))
+
+
 def is_rule(path):
+    if is_build_output(path):
+        return False
     if os.path.basename(path) in RULE_NAMES:
         return True
     parts = path.split("/")
@@ -2612,7 +2664,7 @@ def run(argv):
         i += 2
     for item in git(top, "ls-files", "--others", "--exclude-standard", "-z").stdout.split(b"\0"):
         path = text_of(item)
-        if path and not path.endswith("/") and path not in changed:
+        if path and not path.endswith("/") and path not in changed and not is_build_output(path):
             changed[path] = "A"
 
     repo = Repo(top, mb, conf)
@@ -2670,6 +2722,12 @@ def run(argv):
         groups = groups_for(repo, changed, kinds)
         notes.extend(repo.warns)
 
+    if of("code") and not conf.get("groups") and not of("deps", "ci"):
+        notes.append("MODULE TESTS: no group lines in agent_repo.conf, cannot plan")   # audit-small-gaps b
+    if str(conf.get("real_data", "")).strip() == "none":
+        found = real_data_now(top)
+        if found:
+            notes.append("REAL DATA: a read-only source is now found (%s); set real_data=%s in agent_repo.conf" % (found, found))
     guard = []
     if of("code", "style", "text", "rule"):
         if not guard_listed:
@@ -2693,6 +2751,11 @@ def run(argv):
             signs.append(("DB CHECK", [p for p, _ in yes]))
         else:
             triggered["DB CHECK"] = "%s | owner signs: no (adds only)" % ", ".join(db)
+        if conf.get("db_copy"):
+            extra.setdefault("DB CHECK", []).append("DB CHECK: copy %s%s" % (
+                conf["db_copy"], ", runbook " + conf["db_runbook"] if conf.get("db_runbook") else ""))
+        else:
+            extra.setdefault("DB CHECK", []).append("DB CHECK: no db_copy fact; ask the main manager, never invent a copy")
     if of("data-script"):
         triggered["DATA CHECK"] = ", ".join(of("data-script"))
         signs.append(("DATA CHECK", of("data-script")))
@@ -2725,6 +2788,21 @@ def run(argv):
         triggered["SECURITY"] = ", ".join(api)
         if ui:
             triggered["CONTRACT CHECK"] = ", ".join(sorted(set(api + ui)))
+    rdocs = review_docs_for(conf, changed)
+    if ui:
+        uidoc = conf.get("ui_standard", "").strip()
+        if uidoc and not os.path.isfile(os.path.join(top, uidoc)):
+            notes.append("WARNING: ui_standard file %s does not exist (repo fact ui_standard); the UI diff is read against no standard" % uidoc)
+        elif not uidoc and not os.path.isfile(os.path.join(top, "UI_STANDARD.md")):
+            found = sorted(f for f in glob.glob(os.path.join(top, "docs", "*UI_STANDARD*.md")) if os.path.isfile(f))
+            if found:
+                rel = "docs/" + os.path.basename(found[0])
+                notes.append("ui_standard not set; %s found: set ui_standard=%s" % (rel, rel))
+    contract_globs = split_globs(conf.get("contract_paths", ""))
+    contract = sorted(p for p in changed if first_glob(contract_globs, p) is not None)
+    if contract:   # the surface shared with a parent or child repo (child-contract-check)
+        triggered["CONTRACT CHECK"] = ", ".join(sorted(set(contract + (api + ui if api and ui else []))))
+        extra["CONTRACT CHECK"] = counterpart_lines(main_root(top))
     if signs:
         order = agent_blocks.NAMES
         signs.sort(key=lambda s: order.index(s[0]))
@@ -2737,7 +2815,7 @@ def run(argv):
     if as_json:
         data = {"blocks": blocks, "sign": ["%s (%s)" % (b, ", ".join(f)) for b, f in signs],
                 "files": dict((p, {"kinds": kinds[p][0].split("+"), "reason": kinds[p][1]}) for p in sorted(kinds)),
-                "findings": findings, "related": related, "guard": guard, "net": heavy_names}
+                "review_docs": rdocs, "findings": findings, "related": related, "guard": guard, "net": heavy_names}
         sys.stdout.write(json.dumps(data, indent=2) + "\n")
         return 0
 
@@ -2753,6 +2831,8 @@ def run(argv):
     if "OWNER SIGN" in triggered:
         out.append("OWNER SIGN: %s" % triggered["OWNER SIGN"])
     out += notes
+    if rdocs:
+        out.append("REVIEW DOCS: %s" % ", ".join(rdocs))
     if rest:
         out.append("NOT TRIGGERED: %s" % ", ".join(rest))
     for name, n, how in heavy:
