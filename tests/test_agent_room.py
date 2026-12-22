@@ -44,6 +44,17 @@ class NetCase(ScriptCase):
     def gitdir(self):
         return self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
 
+    def auto(self, value):
+        """Set the repo fact nightly_auto (off by default since nightly-default-off) and commit it."""
+        conf = os.path.join(self.repo.dir, "agent_repo.conf")
+        with open(conf) as fh:
+            lines = [l for l in fh.read().splitlines() if not l.startswith("nightly_auto")]
+        lines.append("nightly_auto=" + value)
+        with open(conf, "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "auto " + value)
+
     def setUp(self):
         super().setUp()
         self.git("branch", "-M", "main")

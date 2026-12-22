@@ -1058,16 +1058,16 @@ def watch_alive(root):
 
 
 def auto_on(root, warn=False):
-    """The repo fact nightly_auto (agent_repo.conf): on (default) or off. An unknown value counts as on, one warning line."""
+    """The repo fact nightly_auto (agent_repo.conf): off (default) or on. Unset or empty is off. An unknown value counts as off, one warning line."""
     try:
         value = agent_conf.repo_conf(root)[0].get("nightly_auto", "").strip().lower()
     except Exception:
         value = ""
-    if value == "off":
-        return False
-    if value not in ("", "on") and warn:
-        sys.stderr.write("NIGHTLY: nightly_auto=%s in agent_repo.conf is not on or off, treated as on\n" % value)
-    return True
+    if value == "on":
+        return True
+    if value not in ("", "off") and warn:
+        sys.stderr.write("NIGHTLY: nightly_auto=%s in agent_repo.conf is not on or off, treated as off\n" % value)
+    return False
 
 
 def due(cwd):
@@ -1075,7 +1075,7 @@ def due(cwd):
     if not full_cmd(root):
         return False
     if not auto_on(root, warn=True):
-        return False                                    # nightly_auto=off: only a start by hand or by the flow runs
+        return False                                    # nightly_auto not on (the default): only a start by hand or by the flow runs
     st = read_status(gitdir)
     if running(st):
         return False
@@ -3385,7 +3385,7 @@ def main(argv):
     if not argv or argv[0] == "--status":
         print(status_line(read_status(common_dir(cwd))))
         if not auto_on(main_root(cwd)):
-            print("NIGHTLY: the automatic nightly is off (nightly_auto=off in agent_repo.conf); a run starts by hand or at batch end and release")
+            print("NIGHTLY: the automatic nightly is off (nightly_auto is not on in agent_repo.conf; off is the default); a run starts by hand or at batch end and release")
         return 0
     if argv[0] == "--start":
         return start(cwd, "--wait" in argv[1:])

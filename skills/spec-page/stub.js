@@ -6,7 +6,10 @@
   if (window.claude.use) return;
   const NOW = new Date().toISOString();
   const data = {
-    decisions: { d1: { choice: 'approve', note: 'Fine as drawn. Start with the rye.', by: 'stub-baker', at: NOW } },
+    decisions: {
+      d1: { choice: 'approve', note: 'Fine as drawn. Start with the rye.', by: 'stub-baker', at: NOW },
+      q1: { choice: 'approve', note: 'Fine as drawn. Start with the rye.', by: 'stub-baker', at: NOW },
+    },
     results: { t1: { r: 'pass', note: 'Opened and loaded', by: 'stub-baker', at: NOW } },
   };
   const listeners = {};

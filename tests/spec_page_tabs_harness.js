@@ -6,6 +6,9 @@
 // Scenarios centre-main / centre-plain: one .sp-diagram box 375 px wide holding an svg drawn 1200 px wide;
 // centre-main marks the main column on the svg (data-sp-main-x="300", px from the svg's left edge).
 // Prints also scrollLeft (the box's scrollLeft after load).
+// Round 4, scenarios centre-table-fit / centre-table-wide / centre-table-plain: one .sp-tablewrap box 375 px wide
+// holding a table 900 px wide (no diagram box). fit: tinted headers (th.is-diff, th.is-clear) at 500-620 and 620-740;
+// wide: tinted headers at 300-560 and 560-900; plain: no tinted header. Prints tableLeft (the wrap's scrollLeft after load).
 'use strict';
 const fs = require('fs');
 const [, , file, scenario] = process.argv;
@@ -95,12 +98,31 @@ const box = {
   querySelector: sel => (/svg|data-sp-main-x/.test(sel) && (sel.indexOf('data-sp-main-x') < 0 || 'data-sp-main-x' in svgAttrs) ? svg : null),
   querySelectorAll: sel => (/svg|data-sp-main-x/.test(sel) && (sel.indexOf('data-sp-main-x') < 0 || 'data-sp-main-x' in svgAttrs) ? [svg] : []),
 };
+const TINT = { 'centre-table-fit': [[500, 120], [620, 120]], 'centre-table-wide': [[300, 260], [560, 340]], 'centre-table-plain': [] }[scenario] || [];
+const wrapCls = new Set(['sp-tablewrap']);
+const wrap = {
+  clientWidth: 375, scrollWidth: 900, scrollLeft: 0, offsetLeft: 0, hidden: false,
+  classList: { contains: c => wrapCls.has(c), add() {}, remove() {}, toggle() {} },
+  matches: sel => /sp-tablewrap/.test(sel),
+  getBoundingClientRect: () => ({ left: 0, width: 375, top: 0, height: 200 }),
+};
+const table = { tagName: 'TABLE', offsetLeft: 0, offsetWidth: 900, getBoundingClientRect: () => ({ left: 0 - wrap.scrollLeft, width: 900, top: 0, height: 200 }) };
+const ths = TINT.map(([x, w], i) => ({
+  tagName: 'TH', offsetLeft: x, offsetWidth: w, offsetParent: table,
+  classList: { contains: c => c === (i ? 'is-clear' : 'is-diff'), add() {}, remove() {}, toggle() {} },
+  matches: sel => sel.indexOf(i ? 'is-clear' : 'is-diff') >= 0,
+  getBoundingClientRect: () => ({ left: x - wrap.scrollLeft, width: w, right: x + w - wrap.scrollLeft, top: 0, height: 30 }),
+}));
+const tintSel = sel => /is-diff|is-clear/.test(sel);
+wrap.querySelectorAll = sel => (tintSel(sel) ? ths : /table/.test(sel) ? [table] : []);
+wrap.querySelector = sel => wrap.querySelectorAll(sel)[0] || null;
 const docListeners = {};
-const boxes = /^centre/.test(scenario || '') ? [box] : [];
+const boxes = /^centre-(main|plain)/.test(scenario || '') ? [box] : [];
+const wraps = /^centre-table/.test(scenario || '') ? [wrap] : [];
 global.document = {
   documentElement: root, scrollingElement: root, body: root,
   querySelector: sel => (sel === '.sp-bar' ? bar : null),
-  querySelectorAll: sel => (/sp-diagram|sp-figure/.test(sel) ? boxes : []),
+  querySelectorAll: sel => [].concat(/sp-diagram|sp-figure/.test(sel) ? boxes : [], /sp-tablewrap/.test(sel) ? wraps : []),
   getElementById: id => secs.find(s => s.id === id) || null,
   addEventListener: (t, fn) => { (docListeners[t] = docListeners[t] || []).push(fn); },
 };
@@ -124,4 +146,4 @@ if (scenario === 'bottom') {            // the reader scrolls to the end
   links[4].click(); advance(3000); out.push(lit());
   userScroll(1200); advance(2000); out.push(lit());
 }
-process.stdout.write(JSON.stringify({ lit: out, barH: rootVars['--sp-bar-h'] || null, scrollLeft: box.scrollLeft }) + '\n');
+process.stdout.write(JSON.stringify({ lit: out, barH: rootVars['--sp-bar-h'] || null, scrollLeft: box.scrollLeft, tableLeft: wrap.scrollLeft }) + '\n');

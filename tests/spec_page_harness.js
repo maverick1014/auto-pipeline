@@ -12,6 +12,9 @@
 // status ({id: text of the card's .sp-dec-status}), glance ({id: text of [data-sp-glance=id]}), msg (text of #sp-dec-msg),
 // rows ({id of each tr with an id: hidden true/false}), scrolled (ids scrollIntoView was called on, in order),
 // hint ({text, hidden} of .sp-fhint, null when there is none).
+// Round 4: "probe": [{"sel": "<selector>", "attr": "<name>" | "hidden" | "text"}] prints probe: one list per
+// item (the value of each matching element, in document order); "listen": ["<event>"] prints events: every
+// event of those types fired on window, in order, as {type, detail}. Tables: tr.cells, td.cellIndex, td.colSpan.
 // Events bubble from the target through its parents to document and window (click, input).
 //
 // The stub DOM parses the page's markup (script, style and title bodies are
@@ -63,6 +66,12 @@ class El {
     };
   }
   get children() { return this.childNodes.filter(n => n.nodeType === 1); }
+  get cells() { return this.children.filter(n => n.tagName === "TD" || n.tagName === "TH"); }
+  get rows() { return walk(this, []).filter(n => n.tagName === "TR"); }
+  get tHead() { return this.children.find(n => n.tagName === "THEAD") || null; }
+  get tBodies() { return this.children.filter(n => n.tagName === "TBODY"); }
+  get cellIndex() { return this.parentNode ? this.parentNode.cells.indexOf(this) : -1; }
+  get colSpan() { return Math.max(1, parseInt(this.attrs.colspan || "1", 10) || 1); }
   get id() { return this.attrs.id || ""; }
   set id(v) { this.attrs.id = String(v); }
   get className() { return this.attrs.class || ""; }
@@ -189,6 +198,7 @@ const claude = { use: async n => (n === "db" ? db : n === "user" ? user : null) 
 
 const sandbox = {
   document, console, claude, Promise, Date, JSON, Math, Object, Array, Set, Map, String, Number, Proxy, Event: class { constructor(t) { this.type = t; } },
+  CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o ? o.detail : null; } },
   setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
   addEventListener: (t, f) => { (winListeners[t] = winListeners[t] || []).push(f); }, removeEventListener() {},
   dispatchEvent: e => { (winListeners[e.type] || []).slice().forEach(f => f(e)); }, scrollTo() {}, scrollBy() {}, location: { hash: "" }, history: { replaceState() {} },
@@ -197,6 +207,8 @@ const sandbox = {
 };
 sandbox.window = sandbox;
 vm.createContext(sandbox);
+const events = [];
+(scenario.listen || []).forEach(t => sandbox.addEventListener(t, e => events.push({ type: e.type, detail: e.detail === undefined ? null : e.detail })));
 for (const el of walk(doc, [])) {
   if (el.tagName === "SCRIPT" && el.code && !("src" in el.attrs)) {
     try { vm.runInContext(el.code, sandbox, { timeout: 5000 }); } catch (e) { process.stderr.write("script error: " + e.message + "\n"); }
@@ -227,6 +239,9 @@ const settle = () => {
     out.by[id] = by ? by.textContent : null;
     out.status[id] = st ? st.textContent : null;
   });
+  out.events = events;
+  out.probe = (scenario.probe || []).map(p => document.querySelectorAll(p.sel).map(el =>
+    p.attr === "hidden" ? el.hidden : p.attr === "text" ? el.textContent : el.getAttribute(p.attr)));
   process.stdout.write(JSON.stringify(out) + "\n");
 };
 setImmediate(settle);

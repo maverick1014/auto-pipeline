@@ -737,6 +737,56 @@ class TestSecurityContract(BlocksCase):
         self.assertNotIn("SECURITY", got)
         self.assertNotIn("CONTRACT CHECK", got)
 
+    # ---- child-contract-check: contract_paths names the surface shared with a parent or child repo
+    def twin(self, conf_here, conf_other):
+        """A counterpart folder with its own agent_repo.conf; {OTHER} in conf_here is its path, {HERE} in conf_other ours."""
+        other = tempfile.mkdtemp(prefix="twin_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", other])
+        here = os.path.realpath(self.repo.dir)
+        other = os.path.realpath(other)
+        with open(os.path.join(other, "agent_repo.conf"), "w") as fh:
+            fh.write(conf_other.replace("{HERE}", here))
+        return other, conf_here.replace("{OTHER}", other)
+
+    CHILD_FILE = ({"src/fix_job.ts": "a()\n"}, {"src/fix_job.ts": "b()\n"})
+    OTHER_FILE = ({"src/misc.ts": "a()\n"}, {"src/misc.ts": "b()\n"})
+
+    def test_contract_path_plans_contract_check_and_prints_the_child(self):
+        other, conf = self.twin("contract_paths=src/fix_*.ts\nchild_repos=mig:{OTHER}\n",
+                                "parent_repo={HERE}\ncontract_paths=server/result/**,server/job.ts\n")
+        r = self.case(self.CHILD_FILE, conf=conf)
+        self.assertIn("CONTRACT CHECK", self.blocks(r))
+        self.assertEqual(self.detail(r, "CONTRACT CHECK"), "src/fix_job.ts")
+        self.assertNotIn("SECURITY", self.blocks(r))
+        self.assertIn("  counterpart child mig %s: contract_paths server/result/**,server/job.ts" % other, r.stdout)
+
+    def test_contract_path_prints_the_parent_on_the_child_side(self):
+        other, conf = self.twin("contract_paths=src/fix_*.ts\nparent_repo={OTHER}\n",
+                                "child_repos=mig:{HERE}\ncontract_paths=apps/api/job/**\n")
+        r = self.case(self.CHILD_FILE, conf=conf)
+        self.assertIn("CONTRACT CHECK", self.blocks(r))
+        self.assertIn("  counterpart parent %s: contract_paths apps/api/job/**" % other, r.stdout)
+
+    def test_diff_outside_the_contract_paths_plans_nothing(self):
+        other, conf = self.twin("contract_paths=src/fix_*.ts\nchild_repos=mig:{OTHER}\n",
+                                "parent_repo={HERE}\ncontract_paths=server/**\n")
+        r = self.case(self.OTHER_FILE, conf=conf)
+        self.assertNotIn("CONTRACT CHECK", self.blocks(r))
+        self.assertNotIn("counterpart", r.stdout)
+
+    def test_no_contract_fact_keeps_the_old_trigger_and_prints_no_counterpart(self):
+        r = self.case(self.CHILD_FILE)
+        self.assertNotIn("CONTRACT CHECK", self.blocks(r))
+        TestKinds.tearDown_repo(self)
+        r2 = self.case(self.API, self.WEB)
+        self.assertIn("CONTRACT CHECK", self.blocks(r2))
+        self.assertNotIn("counterpart", r2.stdout)
+
+    def test_contract_path_without_a_counterpart_says_so(self):
+        r = self.case(self.CHILD_FILE, conf="contract_paths=src/fix_*.ts\n")
+        self.assertIn("CONTRACT CHECK", self.blocks(r))
+        self.assertIn("  counterpart: none assigned", r.stdout)
+
     def test_the_blocks_are_tool_blocks_in_table_order_and_listed_when_not_triggered(self):
         r = self.case(self.WEB)
         self.assertIn("SECURITY", self.not_triggered(r))

@@ -1,5 +1,5 @@
 <style>
-/* page-specific (prefix nf-): slot chips, the mock screens (fixed light colours: they are pictures of a screen), tinted panels */
+/* page-specific (prefix nf-): slot chips, the mock screens (fixed light colours: they are pictures of a screen) */
 .nf-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .nf-slot { font: 600 13px/1 var(--font-sans); padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .nf-slot small { display: block; margin-top: 3px; font: 500 11px/1 var(--font-sans); color: var(--ink-muted); }
@@ -8,9 +8,6 @@
 .nf-slot.nf-full { background: var(--surface-sunk); color: var(--ink-muted); text-decoration: line-through; }
 .nf-slot.nf-pick { background: var(--brand); border-color: var(--brand); color: var(--on-brand-ink); }
 .nf-slot.nf-pick small { color: var(--on-brand-ink); }
-.nf-panel-yes { background: var(--success-tint); border-color: transparent; } .nf-panel-yes h3 { color: var(--success); }
-.nf-panel-no { background: var(--danger-tint); border-color: transparent; } .nf-panel-no h3 { color: var(--danger); }
-.nf-panel-note { background: var(--surface-sunk); }
 .nf-chartbox { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; }
 .nf-chartbox > div { min-width: 420px; }
 
@@ -40,8 +37,8 @@
 .nf-btn:disabled { background: #c9ccd1; cursor: not-allowed; }
 .nf-btn.nf-small { padding: 7px 10px; font-size: 12px; }
 .nf-btn.nf-ghost { background: var(--a-bg); color: var(--a-brand); border: 1px solid var(--a-brand); }
-.nf-tw { overflow-x: auto; padding-top: 10px; }
-.nf-tw table { min-width: 560px; font-size: 13px; }
+.nf-app .sp-tablewrap { background: var(--a-bg); border-color: var(--a-line); }
+.nf-app .sp-table { font-size: 13px; }
 .nf-app .sp-table th { background: var(--a-sunk); color: var(--a-mut); border-bottom: 1px solid var(--a-line); }
 .nf-app .sp-table td { border-bottom: 1px solid var(--a-line); }
 .nf-app tr.nf-grp td { background: var(--a-brand-tint); font-weight: 700; color: var(--a-brand); }
@@ -127,6 +124,11 @@
         <li>Slots, shops and numbers are made-up examples</li>
       </ul>
     </div>
+    <div class="sp-pair">
+      <div class="sp-panel is-yes"><h3>In phase 1</h3><ul class="sp-points is-small"><li>Pick a shop, a day, then a slot at checkout</li><li>Full slots cannot be picked</li></ul></div>
+      <div class="sp-panel is-no"><h3>Not in phase 1</h3><ul class="sp-points is-small"><li>Changing the slot after ordering (S1)</li><li>Slots for home delivery</li></ul></div>
+    </div>
+    <div class="sp-panel is-neutral"><h3>Stays the same</h3><ul class="sp-points is-small"><li>Prices, basket and payment work as today</li></ul></div>
   </section>
 
   <section id="works">
@@ -350,7 +352,7 @@
             <div class="nf-new sp-change nf-tiles3" data-change="NEW">
               <div><span class="nf-sub">Next slot</span><b>09:15</b></div><div><span class="nf-sub">Booked in that slot</span><b>5 of 8</b></div><div><span class="nf-sub">Late now</span><b>1</b></div>
             </div>
-            <div class="nf-tw"><table class="sp-table is-wide">
+            <div class="sp-tablewrap"><table class="sp-table is-wide">
               <thead><tr><th class="nf-new sp-change" data-change="NEW">Slot</th><th>Order</th><th>Customer</th><th>Items</th><th class="nf-old">Placed</th><th>Status</th><th></th></tr></thead>
               <tbody id="nf-pick">
                 <tr class="nf-grp nf-new"><td colspan="7">09:00 · 2 of 8 booked</td></tr>
@@ -374,7 +376,7 @@
         <div class="sp-mbody">
           <div class="nf-app">
             <div class="nf-line"><h4>Bake list · Sat 19 Dec</h4><span class="nf-sub">Mill Street, Riverside, Station Road</span></div>
-            <div class="nf-tw"><table class="sp-table is-wide">
+            <div class="sp-tablewrap"><table class="sp-table is-wide">
               <thead><tr><th>Product</th><th>Total online</th><th class="nf-new sp-change" data-change="NEW">Before 8</th><th class="nf-new">8 to 9</th><th class="nf-new">9 to 10</th><th class="nf-new">10 or later</th></tr></thead>
               <tbody>
                 <tr><td>Sourdough loaf</td><td>64</td><td class="nf-new">10</td><td class="nf-new">22</td><td class="nf-new">20</td><td class="nf-new">12</td></tr>
@@ -400,20 +402,10 @@ window.addEventListener('DOMContentLoaded', () => {
   const host = document.getElementById('nf-chart');
   if (host && window.SpecUI) window.SpecUI.columnChart(host, { categories: ['7 am', '8 am', '9 am', '10 am', '11 am', '12 pm', '1 pm'], series: [{ name: 'Online pickups', values: [6, 18, 38, 29, 17, 9, 5] }], height: 220, label: 'Online pickups by hour on an average Saturday' });
 });
-/* Mock tab: screen switcher, Today / Proposed, Show changes, a working slot picker */
+/* Mock tab: a working slot picker; the views part switches screens and Today / Proposed and fires mockchange */
 (() => {
   const root = document.getElementById('v-mock'); if (!root) return;
-  const scrBtns = [...document.querySelectorAll('#mock-ctl [data-scr]')], verBtns = [...document.querySelectorAll('#mock-ctl [data-ver]')];
-  const st = { scr: '1', ver: 'new' };
-  const apply = () => {
-    root.dataset.ver = st.ver;
-    root.querySelectorAll('.sp-mscreen').forEach(s => { s.hidden = s.dataset.screen !== st.scr; });
-    scrBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scr === st.scr)));
-    verBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ver === st.ver)));
-  };
-  scrBtns.forEach(b => b.addEventListener('click', () => { st.scr = b.dataset.scr; apply(); }));
-  verBtns.forEach(b => b.addEventListener('click', () => { st.ver = b.dataset.ver; apply(); }));
-
+  const st = { ver: 'new' };
   /* slot picker (screen 1) */
   const days = [['Sat', '19 Dec', 0], ['Sun', '20 Dec', 0], ['Mon', '21 Dec', 0], ['Tue', '22 Dec', 0], ['Fri', '25 Dec', 1]];
   const daysEl = document.getElementById('nf-days'), grid = document.getElementById('nf-grid'), closed = document.getElementById('nf-closed'), sum = document.getElementById('nf-sum'), pay = document.getElementById('nf-pay');
@@ -440,11 +432,11 @@ window.addEventListener('DOMContentLoaded', () => {
     sum.textContent = slot ? 'Pickup: Mill Street, ' + days[day][0] + ' ' + days[day][1] + ', ' + slot : 'Pickup: choose a time';
     pay.disabled = st.ver === 'new' && !slot;
   };
-  verBtns.forEach(b => b.addEventListener('click', draw));
+  window.addEventListener('mockchange', e => { if (e.detail.key === 'ver') { st.ver = e.detail.value; draw(); } });
   /* collect buttons (screen 2) */
   root.querySelectorAll('[data-collect]').forEach(b => b.addEventListener('click', () => {
     const tr = b.closest('tr'); tr.classList.add('nf-done'); tr.children[5].innerHTML = '<span class="nf-tag nf-ok">Collected</span>'; b.remove();
   }));
-  draw(); apply();
+  draw();
 })();
 </script>
