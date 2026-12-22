@@ -113,6 +113,13 @@ class TestTwoRepoGate(TwoRepo):
         self.passes_gate(self.child)
         self.assertIn("child repo gate: EXAMPLES TEST", self.run_gate(self.child).stdout)
 
+    def test_a_child_only_task_keeps_every_brief_block(self):
+        self.ok("todo", "checks", "t", "EXAMPLES TEST")
+        self.git("checkout", "-q", "-b", "kid-only", cwd=self.child)       # the parent has no branch of this name
+        self.git("push", "-q", "-u", "origin", "kid-only", cwd=self.child)
+        self.all_pass(self.c, 1)
+        self.blocks_gate(self.child, "EXAMPLES TEST: missing")
+
 
 if __name__ == "__main__":
     unittest.main()

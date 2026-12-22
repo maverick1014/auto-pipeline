@@ -1697,12 +1697,28 @@ def on_branch(d, at, head, own):
     return bool(full) and (full == head or full in own)
 
 
+def parent_has_branch(root, d, opts):
+    """gate-two-repo: the parent repo has a branch of this task (the gated branch's name, local or origin)."""
+    names = [opts.get("--branch"), git_line(d, "rev-parse", "--abbrev-ref", "HEAD")]
+    for n in names:
+        if not n or n == "HEAD":
+            continue
+        for ref in ("refs/heads/%s" % n, "refs/remotes/origin/%s" % n):
+            if git_line(root, "rev-parse", "--verify", "-q", ref):
+                return True
+    return False
+
+
+_PLACE = {}
+
+
 def commit_place(d, at, head, own):
     """gate-two-repo: "on" when `at` is the head or a commit of the branch, "known" when this repo has it, else "unknown"."""
-    full = git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % at)
-    if not full:
-        return "unknown"
-    return "on" if full == head or full in own else "known"
+    key = (d, at, head)
+    if key not in _PLACE:
+        full = git_line(d, "rev-parse", "--verify", "-q", "%s^{commit}" % at)
+        _PLACE[key] = "unknown" if not full else ("on" if full == head or full in own else "known")
+    return _PLACE[key]
 
 
 def sign_delta(d, signed, head):
@@ -1932,9 +1948,10 @@ def _cmd_gate(ctx, a):
     brief_sign = brief_sign or SIGN in set(rec_blocks) - set(gone) \
         or ("--checks" in opts and SIGN in set(parse_list(opts["--checks"], True)))
     # gate-two-repo: the gate of a child repo's branch takes a brief block of the parent's todo line only when the child's
-    # own diff plans it (agent-level) or the caller asks it by --checks; the parent's gate keeps them all
+    # own diff plans it (agent-level) or the caller asks it by --checks, and only when the parent has its own branch of the task; the parent's
+    # gate and a child-only task keep them all
     cd_, rd_ = common_dir(d), common_dir(ctx["root"])
-    if cd_ and rd_ and os.path.realpath(cd_) != os.path.realpath(rd_):
+    if cd_ and rd_ and os.path.realpath(cd_) != os.path.realpath(rd_) and parent_has_branch(ctx["root"], d, opts):
         explicit = set(parse_list(opts["--checks"], True)) if "--checks" in opts else set()
         drop = (CHILD_GATE_DROPS & planned) - set(tools) - explicit
         if drop:
