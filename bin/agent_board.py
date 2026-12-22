@@ -540,6 +540,7 @@ class Board:
         self.todo_rows = {}     # task name -> its todo row (the agents under it show on it, never as rows)
         self.unconfirmed = 0    # target rows that got the "not confirmed" warning
         self.warned = {}        # task name -> minutes (None: unknown) of each "not confirmed" row
+        self.blocked_since = {}  # prompt-answer-owner: task name -> when its prompt was first seen
         self.blocked = {}       # prompt-trap: task name -> minutes its pane has sat on a permission prompt
         self.unconfirmed_names = []  # and their task names
         self.watch_setup()
@@ -618,6 +619,7 @@ class Board:
             p = minutes(parse_time(entry["prompt"]), self.now)
             if p is not None:
                 self.blocked[t["name"]] = p
+                self.blocked_since[t["name"]] = entry["prompt"]
                 stuck = PROMPT_WARN[self.lang] % p
         if not self.w_live or entry.get("watched") is False:
             warn = True
@@ -1452,6 +1454,11 @@ def board_warnings(root, plugin, now):
             out.append("WARN not confirmed %s%s -> read its pane or its newest state line, then fix the record or "
                        "the agent" % (name, "" if n is None else " (%dm)" % n))
     for name, n in sorted(board.blocked.items(), key=lambda kv: (-kv[1], kv[0])):
+        step = owner_step(board, name)
+        if step is not None:
+            if step:
+                out.append(step)
+            continue
         out.append("WARN blocked on prompt %s (%d min) -> %s" % (name, n, prompt_advice(board, name)))
     out += idle
     for path in board.w_orphans:
@@ -1459,8 +1466,40 @@ def board_warnings(root, plugin, now):
     return out
 
 
+PROMPT_SAID = "agent_prompt_said.txt"
+BLOCKED_LINE = re.compile(r"^PROMPT BLOCKED (.+?): .*?\| choice (\S+) \| why (.*?)(?: \| (\d{4}-\d\d-\d\d \d\d:\d\d))?$")
+
+
+def owner_step(board, name):
+    """prompt-answer-owner: Orca refused the parent's keypress (agent_prompt_blocked) and the parent logged its decision
+    (PROMPT BLOCKED <pane>: ... | choice <c> | why <why>) at or after the prompt appeared. None = no such decision (the
+    normal warning); "" = the owner step was already shown for this pane and prompt; else the one owner step line."""
+    since = (board.blocked_since or {}).get(name, "")
+    found = None
+    for line in read_lines(os.path.join(board.root, "agent_state.txt")):
+        m = BLOCKED_LINE.match(line.strip())
+        if m and m.group(1) == name and (not since or (m.group(4) or "") >= since):
+            found = m
+    if found is None:
+        return None
+    key = "%s | %s" % (name, since)
+    said = os.path.join(board.root, PROMPT_SAID)
+    if key in read_lines(said):
+        return ""
+    try:
+        with open(said, "a", encoding="utf-8") as fh:
+            fh.write(key + "\n")
+    except OSError:
+        pass
+    return "OWNER STEP press %s in %s: parent approved because %s" % (found.group(2), name, found.group(3))
+
+
 PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the command is within the task, log it "
-              "(agent-file.sh state add), then send the choice by its option number (orca terminal send)")
+              "(agent-file.sh state add), then send the choice by its option number (orca terminal send); wrong -> "
+              "reject: tell the child to cancel and do it another way, with the reason; Orca refuses "
+              "(agent_prompt_blocked) -> never fake a keypress, log PROMPT BLOCKED <pane>: <prompt> | "
+              "agent_prompt_blocked | choice <c> | why <why> (the board then shows one owner step); cannot decide "
+              "-> one owner question")
 PROMPT_HUMAN = ("tell the human: only a human answers a permission prompt (then add the missing allow rule or "
                 "change the command)")
 
