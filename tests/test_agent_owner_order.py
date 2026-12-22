@@ -1070,6 +1070,38 @@ class TestAnswerLetter(OwnerOrderCase):
             with self.subTest(quote=quote):
                 self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
 
+    def not_a_yes(self, quotes, letter=None):
+        for quote in quotes:
+            with self.subTest(quote=quote):
+                self.write([assistant(PUBLISH_Q, ago(6)), owner(quote, ago(5))])
+                line = self.assertReason(self.verify(quote, "--question", PUBLISH_Q))
+                self.assertIn("only A or a plain ok approves", line)
+                if letter:
+                    self.assertIn("option " + letter, line)
+
+    def test_lowercase_after_a_separator_is_a_letter(self):
+        for quote, letter in (("1. b", "B"), ("1.b", "B"), ("1)b", "B"), ("1:b", "B"), ("1\u3001b", "B"),
+                              ("1\uff0e\uff42", "B"), ("1. c wait", "C")):
+            self.not_a_yes([quote], letter)
+
+    def test_words_that_are_not_a_yes(self):
+        self.not_a_yes(["1 no", "1 wait", "1 not ok", "1 A no", "1 \u4e0d\u8981", "1 \u5148\u7b49", "1. proceed"])
+        self.not_a_yes(["1 J"], "J")
+        self.not_a_yes(["1 Z"], "Z")
+
+    def test_a_letter_that_is_not_first_is_not_a_yes(self):
+        self.not_a_yes(["1 ok B", "1 ok, B", "1 option B", "1 \u9009B", "1 (B)", "1 = B"], "B")
+        self.not_a_yes(["1 BA", "1.A B"])
+
+    def test_two_answers_for_one_item_is_not_a_yes(self):
+        self.not_a_yes(["1A 1B"], "B")
+
+    def test_the_accept_list(self):
+        for quote in ("1 ok", "1. ok ya", "1 \u597d\u7684", "1A", "1 a", "\uff11\uff21", "1. OK!", "1 okay", "1 y", "1 \u884c",
+                      "1. ok please", "1 yes thanks", "1 \u597d\u5427", "1 ok\u3002"):
+            with self.subTest(quote=quote):
+                self.accepted(PUBLISH_Q, quote, PUBLISH_Q)
+
     def test_a_removal_with_a_is_a_yes(self):
         self.accepted(REMOVE_Q, "1A", REMOVE_Q)
 
