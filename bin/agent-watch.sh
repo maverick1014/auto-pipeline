@@ -69,8 +69,8 @@ done
 # plain is tried 3 times; plain all 3 -> exit 1.
 . "$(dirname "$0")/agent-runtime.sh"
 EXPLICIT=""
-case "${AGENT_RUNTIME:-}" in orca|plain|cloud) EXPLICIT=1 ;; esac
-case "$(_runtime_conf_value 2>/dev/null)" in orca|plain|cloud) EXPLICIT=1 ;; esac
+case "${AGENT_RUNTIME:-}" in orca|terminal|plain|cloud) EXPLICIT=1 ;; esac
+case "$(_runtime_conf_value 2>/dev/null)" in orca|terminal|plain|cloud) EXPLICIT=1 ;; esac
 [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] && EXPLICIT=1
 KIND=$(runtime_kind 2>/dev/null)
 if [ "$KIND" = plain ] && [ -z "$EXPLICIT" ]; then
@@ -86,6 +86,7 @@ if [ "$KIND" = plain ] && [ -z "$EXPLICIT" ]; then
   fi
 fi
 case "$KIND" in
+  terminal) echo "watch: not used in terminal mode; Terminal sessions are watched and closed by hand (bin/agent-runtime.sh read <window id>)"; exit 0 ;;
   plain|cloud) echo "watch: not used in $KIND mode"; exit 0 ;;
 esac
 

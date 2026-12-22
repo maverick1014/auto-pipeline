@@ -771,6 +771,8 @@ class ScriptRepo:
         env.pop("CLAUDE_PROJECT_DIR", None)
         env.pop("CLAUDE_CODE_REMOTE", None)
         env.pop("AGENT_RUNTIME", None)
+        env.pop("TERM_PROGRAM", None)      # terminal-runtime: a run inside Terminal.app must not turn plain tests into terminal
+        env.pop("AGENT_RUNTIME_OS", None)
         env.pop("AGENT_START_DEDUPE_SEC", None)
         # a test run started inside an Orca pane must not rename that pane
         env.pop("ORCA_TERMINAL_HANDLE", None)
