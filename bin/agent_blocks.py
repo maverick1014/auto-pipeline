@@ -31,7 +31,9 @@ BLOCKS = [
     _b("RELATED TESTS", "tool", "code, text or rule files changed",
        "only the LIGHT tests (measured) that import or name the changed files. Style-only change of a "
        "shared component: the component's own tests. Rule text: the tests that name the changed section. "
-       "A heavy one goes to the release run or the nightly"),
+       "Class level: the classes the task added or changed, the classes that call the changed code, never a whole big file (`related_scope=wide` in the repo file turns it off). "
+       "A heavy one goes to the release run or the nightly. The pass line names the test files run "
+       "(--evidence or --tests-file), a count alone is refused"),
     _b("MODULE TESTS", "tool",
        "code used by other modules changed, or dependencies, lockfile, CI or test config changed",
        "the tests of every module that uses the changed code, light module groups only; a dependency, "
@@ -39,7 +41,8 @@ BLOCKS = [
        "run or the nightly",
        "a dependency, lockfile, CI or test-config change"),
     _b("GUARD TESTS", "tool", "code or text changed",
-       "the repo's tree-scanning tests (listed in the repo file)"),
+       "the repo's tree-scanning tests (listed in the repo file); only when a rule file "
+       "(rules/, skills/, agents/, PRINCIPLES.md, GLOSSARY.md) is touched, and then only the guard classes that name it"),
     _b("DB CHECK", "tool", "a migration or schema file is in the diff",
        "dry run on a data copy, counts before and after, rollback plan",
        "only when the migration changes or removes data or columns"),
@@ -58,9 +61,10 @@ BLOCKS = [
        "the reviewer checks, as its own result line, that the front end uses the shared response types "
        "(or the same field names and types as the API)"),
     _b("EXAMPLES TEST", "brief", "behaviour or logic changes",
-       "failing tests first, written from the examples in the requirement doc; they cover the fitting "
-       "lines of the repo's edge list. Money and permission rules: the owner approves the examples "
-       "before code"),
+       "failing tests first, written from the examples in the requirement doc, red run kept (the pass line "
+       "names it: red <sha>, red-run <path>, or no-red: <why>); they cover the fitting "
+       "lines of the repo's edge list. Money and permission rules: the owner approves the examples before code. "
+       "Permission, approval or gate logic: spec review first (below)"),
     _b("FLOW CHECK", "brief", "what a user does changes",
        "someone who did not build it runs 1 normal path + 1 error path: only the approved items, a "
        "15-minute time box, extra finds go to the ideas file"),

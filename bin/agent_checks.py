@@ -1009,6 +1009,122 @@ def cmd_todo_bounce(ctx, a):
     print("todo bounce: %s (by %s)" % (task, source))
 
 
+PATHLIKE = re.compile(r"^(?:~?/)?(?:[\w.@+-]+/)*[\w.@+-]+\.[A-Za-z][A-Za-z0-9]{0,4}$")
+TEST_BASE = re.compile(r"(?i)^test_[\w.@+-]*\.\w+$|_test\.\w+$|\.(?:test|spec)\.\w+$")
+TEST_DIRS = ("tests", "test", "__tests__")
+RUNNERS = ("run2.py", "conftest.py", "__init__.py")
+NOT_CODE = ("md", "txt", "log", "out", "json", "csv", "rst", "html")
+TEST_MODULE = re.compile(r"(?i)^test_\w+$|^\w+_test$")
+DOTTED = re.compile(r"^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+$")
+
+
+def is_test_path(path):
+    """A path is a test file by its own name: test_*.x, *_test.x, *.test.x, *.spec.x, or inside a tests/, test/ or __tests__/
+    folder; a doc or data extension (md, txt, ...) never is. rules/tests.md, agent-test-run.sh, spec-page.md are not."""
+    parts = path.split("/")
+    if parts[-1].rsplit(".", 1)[-1].lower() in NOT_CODE:
+        return False
+    if parts[-1] in RUNNERS:
+        return False
+    return bool(TEST_BASE.search(parts[-1])) or any(d in TEST_DIRS for d in parts[:-1])
+
+
+def test_name_paths(word):
+    """(name as typed, the paths it can mean, explicit) for a word shaped like a test file name, else None. explicit = a
+    path with a folder (a typo there is refused); a bare file name, a run2 module name and a dotted name (module.Class,
+    tests.test_x) are soft: when they name no real file they are ignored as plain words. name:line and pytest node ids
+    (file::Class::test) lose their tail."""
+    w = word.strip("()[]{}\"'`,;").rstrip(":.")
+    w = re.sub(r"::.*$", "", w)
+    w = re.sub(r"(?::\d+)+$", "", w)
+    if PATHLIKE.match(w):
+        if not is_test_path(w) and not TEST_BASE.search(w):
+            return None
+        if "/" in w:
+            return (w, [w], True) if is_test_path(w) else None
+        return (w, [w, "tests/" + w], False) if TEST_BASE.search(w) and w.rsplit(".", 1)[-1].lower() not in NOT_CODE else None
+    if TEST_MODULE.match(w):
+        return w, ["tests/%s.py" % w, "test/%s.py" % w, "%s.py" % w], False
+    if DOTTED.match(w):
+        parts = w.split(".")
+        if any(re.match(r"(?i)^tests?$|^test_|_test$", part) for part in parts):
+            paths = ["/".join(parts[:n]) + ".py" for n in range(len(parts), 0, -1)]
+            return w, paths + ["tests/" + x for x in paths if not x.startswith("tests/")], False
+    return None
+
+
+def test_files(text, folders):
+    """(found, missing): the test file names in a text, in order, once each; found = the file exists (absolute, home-relative,
+    or under one of the folders), missing = an explicit path that is a test file by its name but does not exist. Soft names
+    (method names, module.Class, plain words) that name no real file are ignored."""
+    found, missing, seen = [], [], set()
+    for word in re.split(r"[\s,;|]+", text):
+        got = test_name_paths(word)
+        if not got or got[0] in seen:
+            continue
+        seen.add(got[0])
+        name, paths, explicit = got
+        ok = False
+        for path in paths:
+            path = os.path.expanduser(path)
+            if os.path.isfile(path) if os.path.isabs(path) else any(os.path.isfile(os.path.join(f, path)) for f in folders if f):
+                ok = True
+                break
+        if ok:
+            found.append(name)
+        elif explicit:
+            missing.append(name)
+    return found, missing
+
+
+def test_file_names(text, folders=()):
+    """The existing test file names in a text (test_files)."""
+    return test_files(text, list(folders))[0]
+
+
+def tests_file_names(path, folders=()):
+    """The names listed in a --tests-file, or a refusal text."""
+    try:
+        with open(os.path.expanduser(path), errors="replace") as fh:
+            found, missing = test_files(fh.read(), folders)
+    except OSError:
+        return None, "check: --tests-file %s cannot be read" % path
+    if missing:
+        return None, "check: --tests-file %s names test files that do not exist: %s" % (path, " ".join(missing))
+    if not found:
+        return None, "check: --tests-file %s names no test file" % path
+    return found, ""
+
+
+RED_LEAD = r"(?:^|[\s(,;|\"'\[])"
+RED_CAND = re.compile(r"(?i)" + RED_LEAD + r"red(?:-run)?(?:\s+at)?[\s:]+([^\s\"'\])]+)")
+NO_RED = re.compile(r"(?i)" + RED_LEAD + r"no-red:(.*)")
+
+
+def red_token_ok(folder, tok):
+    """A red token is a real commit of this repo (7-40 hex) or an existing file (absolute, ~/, ./, ../ or relative to the folder)."""
+    tok = tok.rstrip(":,;.")
+    if re.fullmatch(r"[0-9a-fA-F]{7,40}", tok) and git_line(folder, "rev-parse", "--verify", "-q", tok.lower() + "^{commit}"):
+        return True
+    path = os.path.expanduser(tok)
+    return os.path.isfile(path if os.path.isabs(path) else os.path.join(folder, path))
+
+
+def red_proof_missing(folder, block, verdict, evidence):
+    """examples-red-proof: an EXAMPLES TEST pass names a red run (red <sha> of this repo, red-run <path> of a file that
+    exists) or says no-red: <why> (5 non-space characters). Filed lines are never re-checked."""
+    if block != "EXAMPLES TEST" or verdict != "pass":
+        return None
+    if any(red_token_ok(folder, m.group(1)) for m in RED_CAND.finditer(evidence)):
+        return None
+    for m in NO_RED.finditer(evidence):
+        if len(re.sub(r"\s", "", m.group(1).rstrip("\"')]"))) >= 5:
+            return None
+    return ("check: an EXAMPLES TEST pass needs proof of a red run in --evidence: \"red <sha>: N failed\" "
+            "(a commit of this repo where the new tests failed) or \"red-run <path>\" (an existing saved result file); "
+            "a guard test that was already green: \"no-red: <why>\"")
+
+
 def cmd_check(ctx, a):
     if len(a) < 3:
         raise Refuse("check: usage: check \"<task>\" \"<BLOCK>\" pass|fail --by <who> --evidence \"<text>\"")
@@ -1021,11 +1137,29 @@ def cmd_check(ctx, a):
         raise Refuse("check: the result is pass or fail (got: %s)" % verdict)
     opts, i = {}, 0
     while i < len(rest):
-        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--relayed-by-leader") and i + 1 < len(rest):
+        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--relayed-by-leader", "--tests-file") and i + 1 < len(rest):
             opts[rest[i]] = rest[i + 1]
             i += 2
         else:
             raise Refuse("check: unknown or incomplete option: %s" % rest[i])
+    related = block == "RELATED TESTS" and verdict == "pass"
+    if "--tests-file" in opts and not related:
+        raise Refuse("check: --tests-file belongs to a RELATED TESTS pass only")
+    if related:       # related-tests-names: the line names the test files that ran, in the evidence or in a list file
+        listed = opts.get("--tests-file")
+        folders = [ctx["state"], ctx["root"], os.getcwd()]
+        if listed:
+            _, why = tests_file_names(listed, folders)
+            if why:
+                raise Refuse(why)
+            opts["--evidence"] = (opts.get("--evidence", "").strip() + " | " if opts.get("--evidence", "").strip() else "") \
+                + "tests list: " + listed
+        elif test_files(opts.get("--evidence", ""), folders)[1]:
+            raise Refuse("check: a RELATED TESTS pass names test files that do not exist: %s"
+                         % " ".join(test_files(opts.get("--evidence", ""), folders)[1]))
+        elif not test_files(opts.get("--evidence", ""), folders)[0]:
+            raise Refuse("check: a RELATED TESTS pass names the test files that ran: put their names in --evidence "
+                         "(agent-test-run.sh prints a TEST FILES line to paste) or give --tests-file <list file>; a count alone is refused")
     sign_pass = block == SIGN and verdict == "pass"
     if sign_pass:
         if not opts.get("--owner-quote", "").strip():
@@ -1050,6 +1184,9 @@ def cmd_check(ctx, a):
             raise Refuse("check: %s must not hold a line break" % k)
     if " | " in opts["--by"]:
         raise Refuse("check: --by must not hold \" | \"")
+    miss = red_proof_missing(ctx["state"], block, verdict, opts["--evidence"])
+    if miss:
+        raise Refuse(miss)
     sha = commit_of(ctx["state"], opts.get("--commit"))      # a bad --commit refuses before the claim is made
     if sign_pass:
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),

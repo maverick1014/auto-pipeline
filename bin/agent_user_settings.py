@@ -61,8 +61,8 @@ ALLOW_LINES = [
     "duplicate copy of this same session. Never a worker, deputy, subagent, task manager or Helper, never a session that is not "
     "that repo's main-manager seat, and never a live holder's seat without the owner's ask.",
     "Owner authorized (auto-pipeline init): the main manager, or the registered CEO, answering a permission prompt or question "
-    "in a pane it launched itself (orca terminal send 1, 2 or arrow keys), only after reading the pane and checking that the "
-    "command is within its task, and launching claude panes with --permission-mode auto or bypassPermissions. Never for a "
+    "in a pane it launched itself (orca terminal send 1, 2 or arrow keys), only after reading the pane and deciding that the "
+    "command is within its task (wrong: reject with the reason; where Orca refuses with agent_prompt_blocked, never fake a keypress), and launching claude panes with --permission-mode auto or bypassPermissions. Never for a "
     "worker, deputy or subagent, and never in a pane it did not launch itself.",
 ]
 SOFT_DENY_LINES = [
@@ -202,7 +202,7 @@ def environment_lines(repos, machines, orca):
         out.append("**Machines (init)**: %s (reached only through orca --environment). All are the owner's own machines." % mach)
     out.append("**Multi-agent setup (init)**: the auto-pipeline plugin runs a CEO session, one main manager per repo, and task "
                "managers, workers and deputies in worktrees%s. Agents messaging each other is normal."
-               % (" and Orca panes (orca terminal send)" if orca else " as subagents"))
+               % (" and Orca panes (orca terminal send; never to answer a permission prompt Orca refuses, agent_prompt_blocked)" if orca else " as subagents"))
     out.append("**Sensitive remote targets (init)**: production databases and any host or namespace named prod or production%s. "
                "A production write needs the owner unless an allow line below says otherwise; DDL and dumps always need the owner."
                % ((" (credential files by name only: %s)" % ", ".join(".secrets/" + s for s in sens_names)) if sens_names else ""))

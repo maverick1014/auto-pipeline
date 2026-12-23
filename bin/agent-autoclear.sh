@@ -13,7 +13,7 @@
 # a human at step 3 -> once quiet, back to step 1.
 # Never clears a chat with an open /goal (owner 2026-12-18): before step 2 and before step 4 it asks
 # `agent-owner-order.sh goal-open`; open or unreadable -> one "AUTO CLEAR skipped" line, nothing typed, exit 0.
-# Types: 2 the save prompt, 4 /clear, 6 the continue prompt (a cleared chat has no open goal to re-type).
+# Types: 2 the save prompt, 4 /clear, 6 the continue prompt (a main manager's one adds the watch restart step; a cleared chat has no open goal to re-type).
 # Appends "AUTO CLEAR done | <date>" or "AUTO CLEAR failed at step <n>: <code> | <date>".
 # AGENT_FAKE_NOW="YYYY-MM-DD HH:MM" replaces the clock (tests). Missing arguments: usage, exit 2.
 
@@ -214,6 +214,9 @@ done
 goal_check
 type_text 4 "/clear"
 prep 5
-type_text 6 "CLEARED: continue from agent_state.txt (S8)."
+CONT="CLEARED: continue from agent_state.txt (S8)."
+# watch-rearm: a main manager's watch from before the clear cannot wake the new context reliably
+[ "$SPAWNED" = 1 ] || CONT="$CONT Hard step: restart the watch now with Bash run_in_background: $PLUGIN_ROOT/bin/agent-watch.sh --all (never start it with &)."
+type_text 6 "$CONT"
 add "AUTO CLEAR done"
 exit 0

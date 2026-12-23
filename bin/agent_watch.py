@@ -1797,7 +1797,11 @@ PROMPT_NO = re.compile(r"^\d\. No\b")
 PROMPT_MARK = re.compile(r"^\u276f\s*\d\.\s")
 HUMAN_ONLY = "tell the human: only a human answers a permission prompt (then add the missing allow rule or change the command)"
 PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the command is within the task, log it "
-              "(agent-file.sh state add), then send the choice by its option number (orca terminal send)")
+              "(agent-file.sh state add), then send the choice by its option number (orca terminal send); wrong -> "
+              "reject: tell the child to cancel and do it another way, with the reason; Orca refuses "
+              "(agent_prompt_blocked) -> never fake a keypress, log PROMPT BLOCKED <pane>: <prompt> | "
+              "agent_prompt_blocked | choice <c> | why <why> (the board then shows one owner step); cannot decide "
+              "-> one owner question")
 
 
 def prompt_advice(own):

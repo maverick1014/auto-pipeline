@@ -310,7 +310,7 @@ if fake_clock_ok; then NOW=$AGENT_FAKE_NOW; else NOW=$(date '+%Y-%m-%d %H:%M'); 
 # a moved repo (no agent file tracked, the ignore line agent_completed.txt): the kept copies in <git common dir>/agent-files-kept.
 # A repo that still tracks an agent file is not moved: nothing here runs for it (grep first, git ls-files only when the line is there).
 AF_FIVE="agent_todo.txt agent_ideas.txt agent_worktree.txt agent_completed.txt agent_estimate.txt"
-KEPT_DIR=""; KEPT_SNAP=""
+KEPT_DIR=""; KEPT_SNAP=""; KEPT_DIFF=" "   # KEPT_DIFF: files that differed from their kept copy at start under a read-only command
 # snap_of <var> <file>...: one cksum start over the existing files of $ROOT (in the given order) in <var>, one line each
 snap_of() {
   local _v=$1 _f _o="" _l=()
@@ -367,6 +367,7 @@ kept_start() {   # restore a missing working copy from its kept copy; say (never
       case "${1:-}:${2:-}" in files:restore) continue;; esac
       if kept_readonly "$@"; then
         echo "WARNING: $ROOT/$f differs from its kept copy $k (changed outside the scripts); left as it is" >&2
+        KEPT_DIFF="$KEPT_DIFF$f=$(cksum < "$k" 2>/dev/null | tr -d ' ') "   # (file=cksum of the kept copy) if this run writes it after all (a refused gate, check fail), kept_end saves the old kept copy first
       else
         kept_save "$f" "$@"
       fi
@@ -375,8 +376,8 @@ kept_start() {   # restore a missing working copy from its kept copy; say (never
   snap_of KEPT_SNAP $AF_FIVE
   return 0
 }
-kept_end() {     # a run that ended 0 copies each of the five files it changed to its kept copy
-  local f l now=""
+kept_end() {     # a run, whatever its exit code (a refusal can write too), copies each of the five files it changed to its kept copy
+  local f l c now=""
   [ -n "$KEPT_DIR" ] || return 0
   [ -d "$KEPT_DIR" ] || mkdir -p "$KEPT_DIR" 2>/dev/null || return 0
   snap_of now $AF_FIVE
@@ -384,6 +385,9 @@ kept_end() {     # a run that ended 0 copies each of the five files it changed t
     [ -n "$l" ] || continue
     case $'\n'"$KEPT_SNAP"$'\n' in *$'\n'"$l"$'\n'*) continue;; esac
     f=${l##*/}
+    # a hand edit, then a run that wrote: keep the old kept copy first, unless a parallel run already moved it since start
+    case "$KEPT_DIFF" in *" $f="*) c=${KEPT_DIFF#*" $f="}; c=${c%% *}
+      [ -f "$KEPT_DIR/$f" ] && [ "$(cksum < "$KEPT_DIR/$f" 2>/dev/null | tr -d ' ')" = "$c" ] && kept_save "$f";; esac
     cp -p "$ROOT/$f" "$KEPT_DIR/$f.tmp.$$" 2>/dev/null && mv "$KEPT_DIR/$f.tmp.$$" "$KEPT_DIR/$f"
   done <<< "$now"
   return 0
@@ -428,8 +432,8 @@ SHARE_COMMITS=1
 share_exit() {
   local rc=$?
   trap - EXIT
+  kept_end   # also after a refusal (exit 1): a refused gate or failed check has written bounce fields into agent_todo.txt
   if [ "$rc" -eq 0 ]; then
-    kept_end
     if [ "$SHARE_COMMITS" = 1 ]; then
       share_snap
       if [ -n "$SHARE_SNAP$SHARE_NOW" ] && [ "$SHARE_NOW" != "$SHARE_SNAP" ]; then

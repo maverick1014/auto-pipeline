@@ -30,5 +30,7 @@ Never
 - Run the full suite. Use a browser.
 - Edit agent_*.txt by hand. Use `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh`.
 
+Resumed (SendMessage) for a fix round or a re-check: a second handback may not reach the caller, so ALSO write the report as a state block (`${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh state block`, first line `REPORT <task> round <n>: CHECK PASS|CHECK FAIL ...`, then the same report) in your worktree agent_state.txt, then hand back as usual.
+
 Report (H3), first line exactly `CHECK PASS <name>: PR REVIEW` or `CHECK FAIL <name>: PR REVIEW: <why>`. Then: the evidence (what you read, with the expected and the real result), the fix order when it failed. What to decide (or "nothing"). The main manager decides; your verdict is evidence.
 Your final message (the hand-back) is the full report itself, never a placeholder or a pointer to it.

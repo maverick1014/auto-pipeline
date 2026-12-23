@@ -861,6 +861,9 @@ class Sweep(object):
             done = self.orca_act(["worktree", "rm", "--worktree",
                                   "path:" + path, "--json"])
         else:
+            # A fast-lane subagent's worktree is locked by git. This worktree is already SAFE (clean, pushed,
+            # merged, no live agent), so the lock is only the harness's: unlock it, then remove it. Never --force.
+            self.git("worktree", "unlock", path)   # not locked: git says so, nothing changes
             done = self.git("worktree", "remove", path).ok
         if not done:
             self.keep("worktree " + path, "this machine", "remove failed",
