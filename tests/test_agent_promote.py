@@ -1279,3 +1279,90 @@ class TestG6ReleaseWhileProductionIsCheckedOut(PromoteCase):
         self.assertIn("release: not run: local main is checked out in %s; switch that checkout to the working branch "
                       "(section 33 of requirements/check-blocks.md), then run bin/agent-release.sh --push" % os.path.realpath(self.repo.dir),
                       [l.replace(self.repo.dir, os.path.realpath(self.repo.dir)) for l in r.stdout.splitlines()])
+
+
+class TestReleaseChangedTestsBar(PromoteCase):
+    """release-changed-tests-bar: release_full_run=off (default): the publish needs the related tests of what changed
+    since the last release, no full run; =on: the nightly bar as before."""
+
+    LINE = "release: no full run (release_full_run=off): %s"
+
+    def gate_pass(self, task, sha=None):
+        r = self.af("check", task, "RELATED TESTS", "pass", "--by", task + " Deputy", "--evidence", OKF,
+                    "--commit", sha or self.tip)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def related_stub(self, rc=0):
+        """A related_cmd outside the repo that logs its arguments; returns (the log path, the conf text)."""
+        log = os.path.join(self.repo.base, "related.log")
+        script = os.path.join(self.repo.base, "related.sh")
+        with open(script, "w") as fh:
+            fh.write("#!/bin/sh\necho \"$@\" >> %s\nexit %d\n" % (log, rc))
+        return log, "version=1\nrelated_cmd=sh %s {tests}\n" % script
+
+    def direct_code(self, conf):
+        self.commit_wb({"agent_repo.conf": conf}, "conf")
+        self.commit_wb({"src/b.py": "b = 1\n", "tests/test_b.py": "import b\n"}, "direct fix")
+
+    def test_off_all_tasks_gated_publishes_without_a_nightly(self):
+        self.gate_pass("feat-a")
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(self.LINE % "1 tasks with related tests green", r.stdout.splitlines())
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_off_a_task_whose_related_tests_failed_is_refused(self):
+        r = self.af("check", "feat-a", "RELATED TESTS", "fail", "--by", "feat-a Deputy", "--evidence", "1 failed",
+                    "--commit", self.tip)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_off_an_untested_direct_code_commit_runs_the_related_tests_once(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(self.LINE % "1 tasks with related tests green, 1 direct commits tested", r.stdout.splitlines())
+        with open(log) as fh:
+            self.assertEqual(len(fh.read().splitlines()), 1)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_off_a_red_related_run_of_a_direct_commit_refuses(self):
+        log, conf = self.related_stub(rc=1)
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("refused", r.stdout)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_off_a_docs_only_direct_commit_runs_nothing(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.commit_wb({"agent_repo.conf": conf}, "conf")
+        self.commit_wb({"README.md": "hello\n"}, "docs")
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(self.LINE % "1 tasks with related tests green", r.stdout.splitlines())
+        self.assertFalse(os.path.exists(log))
+
+    def test_on_needs_the_nightly_as_before(self):
+        self.commit_wb({"agent_repo.conf": "version=1\nrelease_full_run=on\n"}, "conf")
+        self.gate_pass("feat-a")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("the last nightly is not green", r.stdout)
+        self.green()
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("release: no full run", r.stdout)
+
+    def test_release_ok_off_says_the_same(self):
+        self.gate_pass("feat-a")
+        self.git("fetch", "-q", "origin")
+        r = self.repo.run("agent-nightly.sh", "--release-ok")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(self.LINE % "1 tasks with related tests green", r.stdout.splitlines())
