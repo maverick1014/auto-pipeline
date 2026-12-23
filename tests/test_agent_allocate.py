@@ -209,11 +209,11 @@ class TestExamples(AllocateCase):
         self.assertTrue(line.startswith("local "), line)
         self.assertEqual(self.orca_calls(), [])
 
-    def test_the_old_full_run_machine_is_read_as_the_list(self):
+    def test_the_old_full_run_machine_is_not_read_any_more(self):
         self.machine("box-one", free=9000)
-        self.repo.set_conf("full_run_machine", "box-one")
+        self.repo._settings(lambda options: options.__setitem__("full_run_machine", "box-one"))   # a leftover value
         line = self.alloc("test")
-        self.assertTrue(line.startswith("box-one "), line)
+        self.assertTrue(line.startswith("local "), line)
 
     def test_the_mb_goes_to_the_room_rule(self):
         self.alloc("test", "--mb", "900")

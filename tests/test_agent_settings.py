@@ -1039,7 +1039,6 @@ ORDER = [
     ("data_branch", "Team: Data branch", "string", "ap-data"),
     # owner 2026-11-26 (nightly-on-machine): a personal environment name, never in a repo file
     ("extra_machines", "Load: Extra machines", "string", ""),   # machine-pool 2026-12-17
-    ("full_run_machine", "Load: Full run machine (old)", "string", ""),
     ("test_run_never_remote", "Tests: never send these repos to another machine", "string", ""),
     ("ceo_watch_min", "CEO: Watch every (min)", "number", 5),
     # owner 2026-11-26 (leader-relay, TELL 2d1f9c06): empty = an approval relayed by Leader is refused
@@ -1595,6 +1594,50 @@ class TestMigration(unittest.TestCase):
         out = self.migrate()
         self.assertEqual(self.configure_calls(), [])
         self.assertFalse([l for l in out if "language" in l], out)
+
+    # owner 2026-12-23 "remove it": the old Full run machine setting is gone; its value moves into Extra machines
+    def test_the_old_setting_is_gone_and_not_read(self):
+        self.assertNotIn("full_run_machine", agent_conf.BY_KEY)
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".claude-plugin", "plugin.json")
+        with open(path) as fh:
+            self.assertNotIn("full_run_machine", json.load(fh)["userConfig"])
+        self.h.configure({"full_run_machine": "box-one"})
+        self.assertEqual(agent_conf.extra_machines(self.h.env()), [])
+
+    def test_an_old_value_with_no_extra_machines_is_moved(self):
+        self.h.configure({"full_run_machine": "box-one"})
+        out = self.migrate()
+        self.assertEqual(json.loads(self.configure_calls()[0]["stdin"]), {"extra_machines": "box-one"})
+        self.assertIn('settings: moved "Full run machine (old)" box-one into "Extra machines"', out)
+        self.assertEqual(self.h.options()["extra_machines"], "box-one")
+        self.assertEqual(self.migrate(), [])                      # said once
+
+    def test_an_old_value_is_not_moved_when_extra_machines_has_one(self):
+        self.h.configure({"full_run_machine": "box-one", "extra_machines": "box-two"})
+        out = self.migrate()
+        self.assertEqual(self.configure_calls(), [])
+        self.assertEqual(len(out), 1, out)
+        self.assertIn('"Full run machine (old)" box-one is ignored', out[0])
+        self.assertEqual(self.h.options()["extra_machines"], "box-two")
+        self.assertEqual(self.migrate(), [])                      # said once
+
+    def test_a_failed_move_of_the_old_value_is_said_again_at_the_next_start(self):
+        self.h.configure({"full_run_machine": "box-one"})
+        self.h.claude_mode("fail")
+        marker = os.path.join(self.h.cfg, "auto-pipeline-migrated.json")
+        for _ in range(2):
+            out = "\n".join(self.migrate())
+            self.assertIn("SETTINGS MOVE FAILED:", out)
+            self.assertIn("boom", out)
+            self.assertIn('"box-one"', out)
+            self.assertFalse(os.path.exists(marker))
+        self.h.claude_mode("ok")
+        self.assertIn('settings: moved "Full run machine (old)" box-one into "Extra machines"', self.migrate())
+
+    def test_no_old_value_says_nothing(self):
+        self.h.configure({"extra_machines": "box-two"})
+        self.assertEqual(self.migrate(), [])
+        self.assertEqual(self.configure_calls(), [])
 
     # owner 1A 2026-11-25: the old level paths go into the repo's own agent_repo.conf, never Configure
     def repo_conf(self):

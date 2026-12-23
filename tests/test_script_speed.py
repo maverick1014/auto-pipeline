@@ -448,10 +448,10 @@ class TestConfGetMany(ScriptCase):
         self.assertEqual((one.returncode, one.stderr), (2, "unknown setting: no_such_key\n"))
 
     def test_a_value_with_a_line_break_is_the_bare_key(self):
-        self.repo.set_conf("full_run_machine", "box\none")
-        self.assertEqual(self.get("full_run_machine").stdout, "box\none\n")
-        r = self.get("full_run_machine", "language")
-        self.assertEqual((r.returncode, r.stdout), (0, "full_run_machine\nlanguage=en\n"))
+        self.repo.set_conf("extra_machines", "box\none")
+        self.assertEqual(self.get("extra_machines").stdout, "box\none\n")
+        r = self.get("extra_machines", "language")
+        self.assertEqual((r.returncode, r.stdout), (0, "extra_machines\nlanguage=en\n"))
 
     def test_the_usage_names_the_many_key_form(self):
         r = subprocess.run([sys.executable, self.repo.plugin_path("bin", "agent_conf.py")], capture_output=True,

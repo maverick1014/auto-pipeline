@@ -14,7 +14,7 @@
 #                                       --release-ok is ok on a red run when every failed entry has a label
 #   agent-nightly.sh --machines         the reachable paired machines, one name per line; a paired one that did not answer: one
 #                                       line starting NIGHTLY: after the names
-#   agent-nightly.sh --where            where the full run goes now: local | remote | refused (full_run_where, setting "Full run machine")
+#   agent-nightly.sh --where            where the full run goes now: local | remote | refused (full_run_where, setting "Extra machines")
 #   agent-nightly.sh --misses           selection misses, then "misses: <n> since <date>"
 #
 # Files in the git common dir: agent_nightly.json, agent_selection_misses.txt. Logic: agent_nightly.py.

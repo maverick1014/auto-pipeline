@@ -1399,7 +1399,7 @@ watch_live() {
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; } && [ -x "$PLUGIN_ROOT/bin/agent-nightly.sh" ] && nightly_maybe_due; then
   if ! watch_live; then
     if ( cd "$PROJECT_ROOT" 2>/dev/null && "$PLUGIN_ROOT/bin/agent-nightly.sh" --due ) >/dev/null 2>&1 </dev/null; then
-      # nightly-on-machine: a repo whose full run goes to the connected machine (full_run_where, "Full run machine"):
+      # nightly-on-machine: a repo whose full run goes to the connected machine (full_run_where, "Extra machines"):
       # --start itself places it there (or says in one line why not); no local room check, no "a machine runs it" line
       nl_where=$(cd "$PROJECT_ROOT" 2>/dev/null && "$PLUGIN_ROOT/bin/agent-nightly.sh" --where 2>/dev/null </dev/null) || nl_where=""
       if [ "$nl_where" = remote ] || [ "$nl_where" = refused ]; then
