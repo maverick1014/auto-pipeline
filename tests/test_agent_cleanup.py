@@ -2302,16 +2302,6 @@ class TestDataBranchStays(SweepCase):
         self.assertNotIn("ap-data", out)
 
 
-class TestRemoteListsToo(unittest.TestCase):
-    """Re-check defect I: a paired machine's terminal list is checked for truncation like the local one."""
-
-    def test_gather_machine_checks_the_list(self):
-        src = read("bin", "agent_cleanup.py")
-        body = src[src.index("    def gather_machine("):]
-        body = body[:body.index("\n    def ", 10)]
-        self.assertIn("list_complete(", body)
-
-
 class TestLockedSubagentWorktree(CleanupCase):
     """promote-merge-cleanup: a fast-lane subagent's worktree is locked by git; --apply unlocks a clean, merged one
     before removing it, and never touches a dirty or unmerged one."""
@@ -2348,24 +2338,3 @@ class TestLockedSubagentWorktree(CleanupCase):
         self.assertTrue(self.is_locked(path))
         self.assertTrue(self.has_local(branch))
 
-
-class TestMergeAfterPromoteIsAScript(unittest.TestCase):
-    """promote-merge-cleanup: after a production promote the todo line may be closed, so the board guard refuses a
-    launched merge deputy (it names no open task). skills/merge step 4 ends a production task with scripts only."""
-
-    def prod_part(self):
-        text = read("skills", "merge", "SKILL.md")
-        line = [l for l in text.splitlines() if l.startswith("4. ")][0]
-        part = line[line.index("Target production:"):]
-        return part[:part.index("Brief of the merge deputy")]
-
-    def test_no_merge_deputy_is_launched_after_promote(self):
-        prod = self.prod_part()
-        self.assertNotIn("merge-deputy", prod)
-        self.assertNotIn("a merge deputy does the rest", prod)
-
-    def test_the_main_manager_closes_and_cleans_with_scripts(self):
-        prod = self.prod_part()
-        self.assertIn("todo done", prod)
-        self.assertIn("--merge <merge hash>", prod)
-        self.assertIn("the sweep of step 5", prod)

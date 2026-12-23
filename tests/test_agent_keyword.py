@@ -76,11 +76,6 @@ class TestTeacherKeyword(unittest.TestCase):
     def test_a_sentence_without_the_phrases(self):
         self.assertEqual(self.lines("i am not sure the watch runs, please check it"), [])
 
-    def test_the_readme_row(self):
-        with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as fh:
-            rows = [l for l in fh.read().splitlines() if l.startswith("| `/auto-pipeline:teach-me` |")]
-        self.assertTrue(any("teach me, explain to me, can you explain, 教我, 解释一下, 给我讲讲" in r for r in rows), rows)
-
 
 class TestSpecPageKeyword(unittest.TestCase):
     """Owner 2026-12-22: a human-read page made as an Artifact must use the spec-page skill (spec-page-trigger)."""
@@ -99,30 +94,6 @@ class TestSpecPageKeyword(unittest.TestCase):
 
     def test_a_bug_fix_sentence_gets_nothing(self):
         self.assertEqual(self.lines("fix the login bug"), [])
-
-    def test_the_readme_row(self):
-        with open(os.path.join(HERE, "..", "README.md"), encoding="utf-8") as fh:
-            rows = [l for l in fh.read().splitlines() if l.startswith("| `/auto-pipeline:spec-page` | artifact")]
-        self.assertEqual(len(rows), 1)
-        self.assertIn("artifact, artifect, spec page, introduce, introduction, presentation, proposal, explainer, "
-                      "做页面, 介绍, 演示, 提案", rows[0])
-
-    def test_skill_and_rule_say_every_artifact_page(self):
-        for parts in (("skills", "spec-page", "SKILL.md"), ("rules", "ui.md")):
-            with open(os.path.join(HERE, "..", *parts), encoding="utf-8") as fh:
-                self.assertIn("any human-read page made as an Artifact", fh.read().replace("Any", "any"), parts)
-
-
-class TestSpecPageEnglish(unittest.TestCase):
-    """Owner 2026-12-22: every spec page is English unless the person asks for another language."""
-
-    def test_skill_writing_section_says_english_by_default(self):
-        with open(os.path.join(HERE, "..", "skills", "spec-page", "SKILL.md"), encoding="utf-8") as fh:
-            s = fh.read()
-        w = s[s.index("## 3. Writing"):s.index("## 4.")]
-        self.assertIn("written in English by default", w)
-        self.assertIn("even when the Language setting is another language", w)
-        self.assertIn("only when the person asks", w)
 
 
 # md-slim-principles C 9: the owner's publish or skip words -> rules/approval.md (the cases), rules/routing.md
@@ -209,20 +180,3 @@ class TestDesignPlanSkill(unittest.TestCase):
             self.assertIn("/auto-pipeline:design-plan", out)
         self.assertNotIn("design-plan", run("fix the bug in the parser")[1])
 
-    def test_skill_holds_the_five_steps_and_the_two_quotes(self):
-        t = self.skill()
-        self.assertTrue(t.startswith("---\nname: design-plan\n"))
-        self.assertIn("Use when", t.split("---")[1])
-        for q in ("you dont consider my own idea first. You just base on the flow and think will do.",
-                  "then cannot make use the result of 25 nov as the prove that migration no problem ya. "
-                  "because that on is only migrate those company alreayd being verified as no problem"):
-            self.assertIn(q, t)
-        for n in range(1, 6):
-            self.assertRegex(t, r"(?m)^%d\. " % n)
-        for w in ("flow-diagram", "question", "Recommendation", "建议", "decide"):
-            self.assertIn(w, t)
-
-    def test_skill_is_listed_for_readers(self):
-        for path in (("README.md",), ("rules", "map.md")):
-            with open(os.path.join(HERE, "..", *path)) as f:
-                self.assertIn("design-plan", f.read(), path)

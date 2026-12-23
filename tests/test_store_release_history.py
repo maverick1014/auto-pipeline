@@ -424,18 +424,6 @@ class Ex12Docs(unittest.TestCase):
         with open(os.path.join(ROOT, *p)) as fh:
             return fh.read()
 
-    def test_skills(self):
-        for n in ("release-playstore", "release-appstore"):
-            t = self.read("skills", n, "SKILL.md")
-            self.assertIn("## Release history", t)
-            self.assertIn("store_release_history", t)
-            self.assertIn("store-release-history.py", t)
-            for w in ("record", "gate", "never", "not recorded"):
-                self.assertIn(w, t)
-
-    def test_rules(self):
-        self.assertIn("store_release_history", self.read("rules", "setup.md"))
-        self.assertIn("bin/store-release-history.py", self.read("rules", "map.md"))
 
     def test_script_is_covered_by_the_no_company_glob(self):
         names = [os.path.basename(p) for p in glob.glob(os.path.join(ROOT, "bin", "store-*"))]

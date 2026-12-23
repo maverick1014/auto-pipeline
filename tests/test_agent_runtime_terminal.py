@@ -388,21 +388,5 @@ class TestSeams(TerminalCase):
         self.assertEqual(self.repo.calls(), [])
 
 
-class TestRulesText(unittest.TestCase):
-    def read(self, rel):
-        with open(os.path.join(HERE, "..", rel)) as fh:
-            return fh.read()
-
-    def test_setup_names_the_terminal_runtime(self):
-        self.assertRegex(self.read("rules/setup.md"), r"(?i)runtime.*terminal")
-
-    def test_traps_has_the_three_traps_and_the_profile_split(self):
-        t = self.read("rules/traps.md")
-        self.assertIn("window id", t)
-        self.assertIn("before", t)
-        self.assertIn("Deliver", t)
-        self.assertIn("~/.claude", t)
-
-
 if __name__ == "__main__":
     unittest.main()

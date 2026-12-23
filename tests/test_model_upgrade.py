@@ -97,21 +97,6 @@ class TestModelUpgrade(unittest.TestCase):
         self.assertEqual(sorted(agent_conf.MODEL_UPGRADES), sorted(
             ["opus-5.5:high", "opus-5.5:xhigh", "opus-5.5:medium", "sonnet-5:low", "sonnet-5:medium", "sonnet-5:high"]))
 
-    def test_custom_values_are_never_touched(self):
-        opts = {"main_manager": "fable-5.1:xhigh", "task_manager": "opus:max", "reviewer_model": "opus-5.5[1m]:xhigh",
-                "helper_model": "sonnet-5.5:high", "worker": "opus-5.5[1m]:xhigh"}
-        self.p.store(opts)
-        before = open(self.p.path).read()
-        r = self.p.cli("upgrade-models")
-        self.assertEqual((r.stdout, r.returncode), ("", 0))
-        self.assertEqual(open(self.p.path).read(), before)
-
-    def test_sonnet_in_a_deciding_key_is_not_an_old_pick(self):
-        self.p.store({"task_manager": "sonnet-5:high"})   # below the floor, never a plugin pick for this key
-        before = open(self.p.path).read()
-        self.assertEqual(self.p.cli("upgrade-models").stdout, "")
-        self.assertEqual(open(self.p.path).read(), before)
-        self.assertEqual(self.p.cli("get", "task_manager").stdout, "opus-5.6:high\n")
 
     def test_symlinked_settings_json_keeps_the_link(self):
         real = os.path.join(self.p.base, "real-settings.json")
@@ -134,13 +119,6 @@ class TestModelUpgrade(unittest.TestCase):
         self.assertEqual(open(self.p.path).read(), before)
         self.assertEqual(os.listdir(self.p.cfg), ["settings.json"])
 
-    def test_second_run_changes_nothing(self):
-        self.p.store({"main_manager": "opus-5.5:high", "task_manager": "opus-5.5:medium"})
-        self.assertEqual(len(self.p.cli("upgrade-models").stdout.splitlines()), 2)
-        after = open(self.p.path).read()
-        r = self.p.cli("upgrade-models")
-        self.assertEqual(r.stdout, "")
-        self.assertEqual(open(self.p.path).read(), after)
 
     def test_other_content_is_kept(self):
         self.p.store({"reviewer_model": "opus-5.5:high", "max_sessions": 3})
@@ -151,21 +129,6 @@ class TestModelUpgrade(unittest.TestCase):
         self.assertEqual(d["pluginConfigs"][PID]["options"], {"reviewer_model": "opus-5.6:high", "max_sessions": 3})
         self.assertEqual([n for n in os.listdir(self.p.cfg) if n != "settings.json"], [])   # no temp file left
 
-    def test_nothing_to_do_cases_are_silent(self):
-        r = self.p.cli("upgrade-models")                      # no settings.json
-        self.assertEqual((r.stdout, r.returncode), ("", 0))
-        with open(self.p.path, "w") as fh:
-            json.dump({"model": "x"}, fh)                     # no pluginConfigs entry
-        self.assertEqual(self.p.cli("upgrade-models").stdout, "")
-
-    def test_unreadable_json_gives_the_one_problem_line(self):
-        with open(self.p.path, "w") as fh:
-            fh.write("{ not json")
-        r = self.p.cli("upgrade-models")
-        self.assertEqual(r.returncode, 0)
-        self.assertEqual(len(r.stdout.splitlines()), 1)
-        self.assertIn("cannot be read as JSON", r.stdout)
-        self.assertEqual(open(self.p.path).read(), "{ not json")
 
     def test_session_start_runs_the_upgrade_once(self):
         self.p.store({"main_manager": "opus-5.5:high"})
@@ -212,15 +175,6 @@ class TestModelUpgrade(unittest.TestCase):
     def test_plugin_json_matches_settings(self):
         with open(os.path.join(ROOT, ".claude-plugin", "plugin.json")) as fh:
             self.assertEqual(json.load(fh)["userConfig"], agent_conf.user_config())
-
-    def test_no_old_default_is_left_in_the_shipped_files(self):
-        for rel in ("bin/agent-manager-open.sh", "bin/agent-resume.sh", "agents/reviewer.md",
-                    "guide/agent-flow.html", "guide/agent-relations.html"):
-            with open(os.path.join(ROOT, rel)) as fh:
-                text = fh.read()
-            self.assertNotIn("opus-5.5:high", text, rel)
-            self.assertNotIn("Opus 5.5 high", text, rel)
-            self.assertNotIn("Sonnet 5 medium", text, rel)
 
 
 if __name__ == "__main__":

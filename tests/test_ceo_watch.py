@@ -529,11 +529,6 @@ class Printed(unittest.TestCase):
         with open(os.path.join(ROOT, "bin", "agent-start.sh")) as fh:
             self.assertIn("agent-ceo-watch.sh", fh.read())
 
-    def test_rules_have_the_line(self):
-        for name in ("ceo.md", "setup.md"):
-            with open(os.path.join(ROOT, "rules", name)) as fh:
-                self.assertIn("ceo_watch_min", fh.read())
-
 
 if __name__ == "__main__":
     unittest.main()

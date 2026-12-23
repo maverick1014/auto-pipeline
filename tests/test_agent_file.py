@@ -758,7 +758,6 @@ class TestFilesAndLines(DataCase):
         self.assertIn("t1 | big", self.read("agent_todo.txt"))
 
 
-
 from sharedrepo import SharedScriptCase  # noqa: E402
 
 
@@ -1589,12 +1588,6 @@ class StageCase(QuietDone, tb.BoardCase):
     def board_row(self, name, *args, now=STAGE_NOW, cwd=None):
         return self.row(self.rows(*args, now=now, cwd=cwd), task=name)
 
-    def progress(self, name, **kw):
-        return self.board_row(name, **kw)["Progress"]
-
-    def done_by(self, name, **kw):
-        return self.board_row(name, **kw)["Done by"]
-
 
 class TestStageRecord(StageCase):
     def test_the_field_on_the_todo_line(self):
@@ -2357,21 +2350,6 @@ class TestEstimateClockDoneWarning(EstimateClockCase):
         r = self.af("todo", "done", "a", "--type", "script", "--lane", "fast", now="2026-11-20 09:00")
         self.assertEqual(self.data_of("a")["work"], "480")
         self.assertNotIn("no wait recorded", r.stderr)
-
-
-class TestEstimateClockHeader(unittest.TestCase):
-    def test_the_header_says_it(self):
-        with open(os.path.join(HERE, os.pardir, "bin", "agent-file.sh")) as fh:
-            head = fh.read().split("\nset -eu\n", 1)[0]
-        self.assertIn("builder done, waiting for pick-up", head)
-        self.assertIn("review queue", head)
-        self.assertIn("with no wait recorded", head)
-
-    def test_rules_time_says_it(self):
-        with open(os.path.join(HERE, os.pardir, "rules", "time.md")) as fh:
-            text = fh.read()
-        self.assertIn("Queue time (the report stage, a second fast-lane review) is wait, not work; "
-                      "the tool records it by itself", text)
 
 
 if __name__ == "__main__":

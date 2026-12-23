@@ -339,20 +339,12 @@ class TestRuleText(unittest.TestCase):
         with open(os.path.join(ROOT, *p), encoding="utf-8") as fh:
             return fh.read()
 
-    def test_w17_names_the_header_and_the_model_ok_record(self):
-        text = self.read("PRINCIPLES.md")
-        w17 = text[text.index("## W17."):text.index("## Read when")]
-        self.assertIn("MODEL OK", w17)
-        self.assertRegex(w17, r"not the `YOU:` start text")
 
     def test_the_hook_is_registered(self):
         with open(os.path.join(ROOT, "hooks", "hooks.json")) as fh:
             hooks = json.load(fh)
         cmds = [h["command"] for g in hooks["hooks"]["UserPromptSubmit"] for h in g["hooks"]]
         self.assertTrue(any("agent_model.py" in c and "hook" in c for c in cmds), cmds)
-
-    def test_the_detail_is_in_a_rule_file(self):
-        self.assertIn("MODEL OK", self.read("rules", "roles.md"))
 
 
 if __name__ == "__main__":

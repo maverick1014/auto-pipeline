@@ -31,8 +31,6 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from test_agent_guard import GuardCase  # noqa: E402
 
-SHIP = [".claude-plugin", "hooks", "bin", "skills", "agents", "PRINCIPLES.md", "rules", "GLOSSARY.md", "NOTICE.md"]
-
 
 # ================================================================== 1. the guard
 
@@ -325,12 +323,6 @@ class TestFilesCheck(FilesCheckCase):
         self.assertEqual(blob_sha(b"x\n"), subprocess.run(["git", "hash-object", "--stdin"], input="x\n",
                                                           capture_output=True, text=True).stdout.strip())
 
-
-class TestStartRunsIt(unittest.TestCase):
-
-    def test_the_start_runs_the_files_check(self):
-        with open(os.path.join(ROOT, "bin", "agent-start.sh")) as fh:
-            self.assertRegex(fh.read(), r"agent-version\.sh[\"']?\s+files")
 
 if __name__ == "__main__":
     unittest.main()

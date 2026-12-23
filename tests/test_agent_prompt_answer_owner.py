@@ -70,20 +70,5 @@ class TestWatchWording(unittest.TestCase):
         self.assertIn("agent_prompt_blocked", own)
 
 
-class TestRuleText(unittest.TestCase):
-    def test_w15_has_the_steps(self):
-        w = read("rules", "watch.md")
-        for need in ("Permission mode", "reject", "with the reason", "PROMPT ANSWER", "agent_prompt_blocked",
-                     "PROMPT BLOCKED", "OWNER STEP", "never fake a person's keypress",
-                     "cannot decide", "one owner question"):
-            self.assertIn(need, w, need)
-
-    def test_ceo_text_matches(self):
-        c = read("rules", "ceo.md")
-        self.assertIn("reject", c)
-        self.assertIn("agent_prompt_blocked", c)
-        self.assertIn("never fake a person's keypress", c)
-
-
 if __name__ == "__main__":
     unittest.main()

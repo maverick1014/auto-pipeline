@@ -304,22 +304,5 @@ class TestWatchSignal(tw.WatchCase):
         self.assertIn("DESIGN CANCELLED", read("bin", "agent_watch.py"))
 
 
-class TestText(unittest.TestCase):
-    def test_design_cancelled_stands_next_to_design_done(self):
-        for parts in (("skills", "dispatch", "SKILL.md"), ("bin", "agent-start.sh"), ("GLOSSARY.md",), ("rules", "roles.md")):
-            self.assertIn("DESIGN CANCELLED", read(*parts), parts)
-
-    def test_principles_names_state_block(self):
-        line = [l for l in read("PRINCIPLES.md").splitlines() if l.startswith("- A state line:")][0]
-        self.assertIn("agent-file.sh state block", line)
-
-    def test_design_lane_skill_has_the_cancel_step(self):
-        self.assertIn('design cancel "<task>"', read("skills", "design-lane", "SKILL.md"))
-
-    def test_dispatch_2c_handles_design_cancelled(self):
-        c = [l for l in read("skills", "dispatch", "SKILL.md").splitlines() if l.startswith("2c. ")][0]
-        self.assertIn("DESIGN CANCELLED", c)
-
-
 if __name__ == "__main__":
     unittest.main()

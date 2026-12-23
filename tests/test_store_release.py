@@ -20,7 +20,6 @@ ROOT = os.path.dirname(HERE)
 PLAY = os.path.join(ROOT, "bin", "store-play-release.sh")
 IOS = os.path.join(ROOT, "bin", "store-ios-upload.sh")
 K16 = os.path.join(ROOT, "bin", "store-check-16kb.py")
-SKILLS = [os.path.join(ROOT, "skills", n, "SKILL.md") for n in ("release-playstore", "release-appstore")]
 
 PLAY_FACTS = {
     "store_android_package": "com.example.app",
@@ -264,48 +263,6 @@ class Example6Bash32(unittest.TestCase):
             self.assertIsNone(re.search(r"\$\{[A-Za-z_]+(,,|\^\^)", code))
 
 
-class Example7Skills(unittest.TestCase):
-    def read(self, p):
-        with open(p) as fh:
-            return fh.read()
-
-    def test_frontmatter(self):
-        for p in SKILLS:
-            m = re.match(r"---\n(.*?)\n---\n", self.read(p), re.S)
-            self.assertIsNotNone(m, p)
-            self.assertRegex(m.group(1), r"(?m)^name: release-(playstore|appstore)$")
-            self.assertRegex(m.group(1), r"(?m)^description: .{20,}")
-
-    def test_gates_and_switches(self):
-        play, ios = (self.read(p) for p in SKILLS)
-        for text in (play, ios):
-            self.assertIn("owner", text.lower())
-            self.assertIn("store_demo_check", text)
-            self.assertIn("agent_repo.conf", text)
-        self.assertIn("PLAY_PUBLISH=0", play)
-        self.assertIn("PLAY_RESUME=1", play)
-        self.assertIn("Save and publish", play)
-        self.assertIn("IOS_DELIVER=0", ios)
-        self.assertIn("2.3.10", ios)
-        self.assertIn("submit for review", ios.lower())
-        self.assertIn("store_export_compliance", ios)
-
-    def test_every_fact_named_in_the_skills(self):
-        text = self.read(SKILLS[0]) + self.read(SKILLS[1])
-        for f in ("store_app_dir", "store_build_args", "store_android_package", "store_play_dev_id", "store_play_app_id",
-                  "store_play_account", "store_play_notes_langs", "store_ios_bundle", "store_ios_apple_id",
-                  "store_ios_team", "store_ios_notes_langs", "store_keystore_where", "store_symbols_dir"):
-            self.assertIn(f, text)
-
-    def test_map_and_setup_lines(self):
-        m = self.read(os.path.join(ROOT, "rules", "map.md"))
-        s = self.read(os.path.join(ROOT, "rules", "setup.md"))
-        for w in ("release-playstore", "release-appstore", "bin/store-play-release.sh", "bin/store-ios-upload.sh",
-                  "bin/store-check-16kb.py"):
-            self.assertIn(w, m)
-        self.assertIn("store_play_dev_id", s)
-
-
 class FakeOrca(Work):
     """A PATH with an orca that always fails, and a stub opener that records every call."""
 
@@ -454,23 +411,6 @@ class FixIos(Work):
         self.assertIn("--dart-define=A=b", r.stdout)
 
 
-class FixSkillText(unittest.TestCase):
-    def read(self, p):
-        with open(p) as fh:
-            return fh.read()
-
-    def test_play_skill_gates_and_dry_run(self):
-        play = self.read(SKILLS[0])
-        for w in ("PLAY_OWNER_OK", "--dry-run", "alpha, beta and production", "burns", "Add from library",
-                  "last guard", "release name", "500", "licence"):
-            self.assertIn(w, play, w)
-
-    def test_ios_skill_lessons(self):
-        ios = self.read(SKILLS[1])
-        for w in ("Sending analysis", "empty draft", "500", "licence", "--dry-run"):
-            self.assertIn(w, ios, w)
-
-
 TRACK = os.path.join(ROOT, "bin", "store-check-track.py")
 
 
@@ -540,22 +480,6 @@ class R2IosFactsFirst(Work):
             lines = [l for l in (r.stdout + r.stderr).splitlines() if l.strip()]
             self.assertEqual(len(lines), 1, lines)
             self.assertIn(gone, lines[0])
-
-
-class R3R4SkillText(unittest.TestCase):
-    def read(self, p):
-        with open(p) as fh:
-            return fh.read()
-
-    def test_ios_wording(self):
-        ios = self.read(SKILLS[1])
-        for w in ("ContentDelivery", "Stop", "no number was burned", "did not block twice; check it, do not assume"):
-            self.assertIn(w, ios, w)
-
-    def test_play_track_check_and_managed_save(self):
-        play = self.read(SKILLS[0])
-        for w in ("store-check-track.py", "heading", "fails closed", "finish those tracks by hand"):
-            self.assertIn(w, play, w)
 
 
 if __name__ == "__main__":

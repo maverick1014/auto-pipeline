@@ -1466,6 +1466,54 @@ def _ceo_norm(t):
     return re.sub(r"[^a-z:]", "", t.lower())
 
 
+_RE_BENIGN_WORD = re.compile(
+    r"(?<![\w{}'\"\\])(?:last_assistant_message|assistants|assistant|assisted|assist|assign-child-repo)(?![\w{}'\"\\])")
+
+
+def _strip_benign(w, text):
+    """w without its benign words, but only when the whole command is one simple read command: none of $ ` | < > ;
+    & ( ) [ * ? or a newline (a glob can pick letters out of a benign word), and the first word (after an optional time) is grep, rg, ls, cat, head, tail, wc or stat.
+    Anything else could rewrite a benign word into the command, so w stays unchanged and the old block holds."""
+    if re.search(r"[$`|<>;&()\[*?\n]", text) or not re.match(r"\s*(?:time\s+)?(?:grep|rg|ls|cat|head|tail|wc|stat)\s", text):
+        return w
+    return _RE_BENIGN_WORD.sub(" ", w)
+
+
+def _ceo_old_fallback(text):
+    """The old fallback, kept so nothing it blocked gets through: the plugin path and the letters "assi" in the
+    normalised text, after whole literal brace-free benign words are removed from the raw text."""
+    n = _ceo_norm(_strip_benign(text, text))
+    return "autopipel" in n and "assi" in n
+
+
+_RE_WORD_SPLIT =re.compile(r"\$\{IFS\}|\$IFS|[\s;&|<>()]+")
+
+
+def _ceo_fallback_hit(text):
+    """The whole command is over the brace cap: split it into shell words (whitespace, ; & | < > ( ), ${IFS}), expand
+    each word on its own and run the exact match on every variant. A single word that is still over the cap and
+    holds the letters of the assign name in order (braces removed) is blocked, fail closed."""
+    for w in _RE_WORD_SPLIT.split(text):
+        if not w:
+            continue
+        variants = _brace_variants(w)
+        if variants is None:
+            low = _strip_benign(w, text).lower()
+            if re.search("a.*?s.*?s.*?i.*?g.*?n.*?c.*?e.*?o", re.sub(r"[^a-z]", "", low)):
+                return True
+            while True:  # a group may hold any text: a sequence like {a..z} stands for every letter
+                low2 = re.sub(r"\{[^{}]*\}", "*", low)
+                if low2 == low:
+                    break
+                low = low2
+            if re.search(r"\*?".join("(?:%s|\\*)" % c for c in "assignceo"), re.sub(r"[^a-z*]", "", low)):
+                return True
+        elif any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
+                 for n in map(_ceo_norm, variants)):
+            return True
+    return False
+
+
 def ceo_command_block(payload):
     """BLOCK line when an agent's Bash command or SendMessage text holds the owner's CEO command: the prompt hook
     takes a header-less typed prompt as the owner's, so an agent must never put it into a pane or a message.
@@ -1478,8 +1526,7 @@ def ceo_command_block(payload):
         hit = bool(RE_CEO_CMD.search(text))
         variants = None if hit else _brace_variants(text)
         if not hit and variants is None:
-            n = _ceo_norm(text)
-            hit = "autopipel" in n and "assi" in n
+            hit = _ceo_old_fallback(text) or _ceo_fallback_hit(text)
         elif not hit:
             hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                       for n in map(_ceo_norm, variants))

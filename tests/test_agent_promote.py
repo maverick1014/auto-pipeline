@@ -913,18 +913,6 @@ class TestF13OneProductionBranch(unittest.TestCase):
         import agent_conf
         self.assertEqual(agent_conf.production_branch(d), "master")
 
-    def test_everyone_uses_it(self):
-        for f in ("agent_promote.py", "agent_checks.py", "agent_repo_init.py", "agent_cleanup.py", "agent_nightly.py"):
-            with self.subTest(file=f):
-                self.assertIn("production_branch(", read("bin", f))
-
-
-class TestA5PromoteUsage(unittest.TestCase):
-    def test_usage(self):
-        head = read("bin", "agent-promote.sh").split("\nset ")[0]
-        line = [l for l in head.splitlines() if "--task" in l][0]
-        self.assertNotIn("--owner-quote", line)
-
 
 class TestW1PromoteSeesTheTasksLines(PromoteCase):
     """Found by the walk: the deputy's and reviewer's lines live in the task's worktree, not in the main repo."""

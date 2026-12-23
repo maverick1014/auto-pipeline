@@ -1887,6 +1887,276 @@ def body_without_comments(repo, path):
     return text if len(text) == len(body) else body
 
 
+# test-purge-standard slice 2: rubbish tests (a word-check of a doc text, a count pin of a doc or a table) in the added
+# lines of a test file. A doc is tied to the assert by a read in the same test function (or in setUp / at module level);
+# a result made from the doc (to_html(md)) is not the doc.
+RUBBISH_EXT = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".dart")
+DOC_NAME = re.compile(r"""["'`][^"'`\n]*(?:\.(?:md|html?)\b|SKILL|\b(?:rules|skills|agents)/)[^"'`\n]*["'`]|["'](?:rules|skills|agents)["']""")
+READ_CALL = re.compile(r"\b(?:read\w*|open|load\w*)\s*\(|\.read_text\(|readFileSync|readAsString|\bFile\(|\?raw")
+ASSIGN = re.compile(r"^\s*(?:(?:final|const|var|let|late|String|export)\s+)*((?:self\.)?\w+)\s*=(?!=)\s*(.*?);?\s*$")
+IMPORT_RAW = re.compile(r"^\s*import\s+(\w+)\s+from\s+[\"'][^\"']*\?raw[\"']")
+WITH_AS = re.compile(r"\bas\s+(\w+)\s*:")
+TEXT_OF = r"(?:\.(?:read|readlines|lower|upper|strip|splitlines|split|decode)\([^()]*\))*"
+PY_SETUP = re.compile(r"^(\s*)(?:async\s+)?def\s+(\w+)")
+JS_SETUP = re.compile(r"^\s*(?:beforeEach|beforeAll|setUp|setUpAll|describe|group)\b")
+JS_TEST = re.compile(r"^\s*(?:it|test|testWidgets)\b")
+CONTAINS_MARK = re.compile(
+    r"\bassert(?:Not)?(?:In|Regex|Contains|RegexpMatches)\(|\bassert(?:True|False)\(\s*[^()]*?\bin\b|\bassert\s+.*\bin\b"
+    r"|\.(?:toContain|toMatch|toInclude|toContainEqual|includes|contains|startsWith|endsWith)\(|\bcontains\(|\bmatches\(")
+ASSERT_WORD = re.compile(r"assert|expect")
+KEEP = re.compile(r"(?:#|//)\s*keep:\s*\S")
+INT = re.compile(r"\d+")
+UPPER_TABLE = re.compile(r"^(?:\w+\.)*[A-Z][A-Z0-9_]+$")
+
+
+def split_args(text, i):
+    """([top-level arguments], index after the closing paren) of the call whose '(' is text[i]; None if unbalanced."""
+    depth, args, start, quote, k = 0, [], i + 1, None, i
+    while k < len(text):
+        c = text[k]
+        if quote:
+            if c == "\\":
+                k += 1
+            elif c == quote:
+                quote = None
+        elif c in "\"'`":
+            quote = c
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                args.append(text[start:k])
+                return args, k + 1
+        elif c == "," and depth == 1:
+            args.append(text[start:k])
+            start = k + 1
+        k += 1
+    return None
+
+
+def named(text, name):
+    return re.search(r"(?<![\w.])%s(?!\w)" % re.escape(name), text) is not None
+
+
+PRODUCED = re.compile(r"\bself\.(?:tmp\w*|project|repo|target|dir|out\w*|work\w*|t)\b"
+                      r"|\b(?:tmp|temp)(?:_\w*|dir\w*|file\w*)?\b|\btempfile\b|\b(?:work_?dir|out_?dir|output_?dir|sandbox|cwd)\b",
+                      re.I)
+
+
+def is_read(line, tags):
+    if PRODUCED.search(line) or any(k == "prod" and named(line, n) for n, k in tags.items()):
+        return False   # a file the test's own sandbox made (the tool's output) is behaviour, not a doc
+    if re.search(r"\bload\w*\([^()]*,\s*(?:\{|\w+=|[A-Za-z_]\w*\s*\))", line):
+        return False   # load_template(name, data) renders; it does not read
+    return bool(READ_CALL.search(line)) and (bool(DOC_NAME.search(line))
+                                             or any(k == "path" and named(line, n) for n, k in tags.items()))
+
+
+def doc_value(rhs, tags):
+    """'text' when the right side reads a doc or is a doc text, 'path' when it names a doc, else None."""
+    if is_read(rhs, tags):
+        return "text"
+    if re.match(r"^(\S+?)%s$" % TEXT_OF, rhs.strip()):
+        base = re.match(r"^(\S+?)(?:\.(?:read|readlines|lower|upper|strip|splitlines|split|decode)\([^()]*\))*$", rhs.strip())
+        if base and tags.get(base.group(1)) == "text":
+            return "text"
+    if PRODUCED.search(rhs) or any(k == "prod" and named(rhs, n) for n, k in tags.items()):
+        return "prod"
+    if DOC_NAME.search(rhs):
+        return "path"
+    return None
+
+
+def doc_tags(rows, wanted):
+    """{line no: {name: 'text' | 'path'}} just before each wanted line, by test function."""
+    shared, local, mode, def_indent, snap, module = {}, {}, "shared", None, {}, {}
+    for n, row in enumerate(rows, 1):
+        strip = row.strip()
+        if strip and not strip.startswith(("#", "//")):
+            indent = len(row) - len(row.lstrip())
+            m = PY_SETUP.match(row)
+            if re.match(r"^\s*class\s+\w+", row):
+                shared, local, mode, def_indent = dict(module), {}, "shared", None
+            elif m:
+                shared_def = m.group(2).lower().startswith("setup")
+                mode, def_indent = ("shared" if shared_def else "local"), len(m.group(1))
+                if not shared_def:
+                    local = {}
+            elif JS_TEST.match(row):
+                mode, local, def_indent = "local", {}, indent
+            elif JS_SETUP.match(row):
+                mode, local, def_indent = "shared", {}, None
+            elif def_indent is not None and indent <= def_indent and not strip.startswith(("@", ")", "]", "}")):
+                mode, def_indent = "shared", None
+        shared.update(module)
+        view = dict(shared)
+        view.update(local)
+        if n in wanted:
+            snap[n] = dict((k, v) for k, v in view.items() if v)
+        if not strip or strip.startswith(("#", "//")):
+            continue
+        target = shared if mode == "shared" else local
+        if mode == "shared" and indent == 0:
+            target = module
+            shared.update(module)
+        m = IMPORT_RAW.match(row)
+        if m:
+            target[m.group(1)] = "text"
+            continue
+        if "with " in row or "async with" in row:
+            m = WITH_AS.search(row)
+            if m and is_read(row, view):
+                target[m.group(1)] = "text"
+                continue
+        m = ASSIGN.match(row)
+        if m and not ASSERT_WORD.search(row.split("=")[0]):
+            target[m.group(1)] = doc_value(m.group(2), view)
+    return snap
+
+
+def enclosing_call(code, pos):
+    """The name of the call whose argument list holds code[pos], '' when none."""
+    depth = 0
+    for k in range(pos - 1, -1, -1):
+        c = code[k]
+        if c in ")]}":
+            depth += 1
+        elif c in "([{":
+            if depth == 0:
+                m = re.search(r"([\w.]*)\s*$", code[:k])
+                return m.group(1).split(".")[-1] if c == "(" and m else ""
+            depth -= 1
+    return ""
+
+
+ASSERT_CALL = re.compile(r"^(?:assert\w*|expect|require|ok)$")
+
+
+def doc_subject(text, code, tags):
+    """True when the line holds a doc itself as the subject of its assert: an inline read, or a tagged text name that is a
+    direct argument of the assert call (a result made from it, to_html(md), is not the doc)."""
+    if is_read(text, tags):
+        return True
+    for name, kind in tags.items():
+        if kind != "text":
+            continue
+        for m in re.finditer(r"(?<![\w.])%s(?!\w)" % re.escape(name), code):
+            before = code[:m.start()].rstrip()
+            after = code[m.end():].lstrip()
+            if after.startswith(".") and not re.match(r"\.(?:lower|upper|strip|includes|contains|startsWith|endsWith)\b", after):
+                continue
+            call = enclosing_call(code, m.start())
+            if ASSERT_CALL.match(call):
+                if call in ("assertIn", "assertNotIn"):
+                    ok = before.endswith(",")   # only the container (2nd argument) is the doc, not the needle
+                else:
+                    ok = before.endswith(("(", ","))
+                if ok:
+                    return True
+            if re.search(r"\bin$", before) and (not call or ASSERT_CALL.match(call)):
+                return True
+    return False
+
+
+TEXT_OPS = r"(?:\.(?:split|splitlines|strip|lower|upper|readlines|read|trim|decode|toString)\([^()]*\)|\.lines)*"
+
+
+def is_doc_expr(thing, tags):
+    """The doc itself or the doc through text operations; a doc passed into any other call is a result, not the doc."""
+    thing = thing.strip()
+    if re.match(r"^[\w.]*\b(?:read\w*|open|load\w*|File|Path)\b", thing) and is_read(thing, tags):
+        return True
+    for name, kind in tags.items():
+        if kind == "text" and re.match(r"^%s%s$" % (re.escape(name), TEXT_OPS), thing):
+            return True
+    m = re.match(r"^re\.(?:findall|finditer|split)\(", thing)
+    if m:
+        got = split_args(thing, m.end() - 1)
+        return bool(got) and any(is_doc_expr(a, tags) for a in got[0])
+    return False
+
+
+def doc_counted(thing, tags, table_ok=True):
+    thing = thing.strip()
+    return is_doc_expr(thing, tags) or bool(table_ok and UPPER_TABLE.match(thing))
+
+
+def counted_thing(subject, whole):
+    """The thing a count expression counts, or None."""
+    subject = subject.strip()
+    if whole:
+        return subject
+    m = re.match(r"^len\((.*)\)$", subject, re.S)
+    if m:
+        return m.group(1)
+    m = re.match(r"^(.*)\.count\(.*\)$", subject, re.S)
+    if m:
+        return m.group(1)
+    m = re.match(r"^(.*)\.(?:length|count|size)$", subject, re.S)
+    return m.group(1) if m else None
+
+
+def count_pins(line, tags):
+    """True when the line asserts a literal number against a count of a doc, a doc read or an UPPER_CASE table."""
+    found = []
+    for m in re.finditer(r"\b(assert(?:Equals?|Count\w*)|expect)\(", line):
+        got = split_args(line, m.end() - 1)
+        if not got:
+            continue
+        args, end = got
+        args = [a.strip() for a in args]
+        if m.group(1) == "expect":
+            rest = line[end:]
+            t = re.match(r"\s*\.(toBe|toEqual|toStrictEqual|toHaveLength)\(\s*(\d+)\s*\)", rest)
+            if t:
+                found.append((args[0], t.group(1) == "toHaveLength"))
+            elif len(args) >= 2:
+                d = re.fullmatch(r"(?:equals\(\s*)?(\d+)\s*\)?|hasLength\(\s*\d+\s*\)", args[1])
+                if d:
+                    found.append((args[0], args[1].startswith("hasLength")))
+        elif len(args) >= 2:
+            if INT.fullmatch(args[1]):
+                found.append((args[0], False))
+            elif INT.fullmatch(args[0]):
+                found.append((args[1], False))
+    m = re.match(r"^\s*assert\s+(.+?)\s*==\s*(\d+)\s*(?:,.*)?$", line) or re.match(r"^\s*assert\s+(\d+)\s*==\s*(.+?)\s*$", line)
+    if m:
+        a, b = m.group(1), m.group(2)
+        found.append((b if INT.fullmatch(a) else a, False))
+    for subject, whole in found:
+        thing = counted_thing(subject, whole)
+        if thing is not None and doc_counted(thing, tags, not re.search(r"\.count\(", subject)):
+            return True
+    return False
+
+
+def rubbish_tests(repo, path, status, removed, added):
+    """['word-check test: path:no' / 'count pin: path:no'] of the added lines of one test file."""
+    if status == "D" or ext_of(path) not in RUBBISH_EXT or not in_test_place(path) or not added:
+        return []
+    masked = code_lines(repo, path) or {}
+    rows = (repo.content(path) or "").split("\n")
+    moved = set(t.strip() for _, t in removed)
+    tags = doc_tags(rows, set(no for no, _ in added))
+    out = []
+    for no, text in added:
+        if text.strip() in moved or not text.strip():
+            continue
+        code = masked.get(no, text)
+        if not ASSERT_WORD.search(code):
+            continue
+        before = rows[no - 2] if 2 <= no <= len(rows) + 1 else ""
+        if KEEP.search(text) or KEEP.search(before):
+            continue
+        here = tags.get(no, {})
+        if count_pins(text, here):
+            out.append("count pin: %s:%d" % (path, no))
+        elif CONTAINS_MARK.search(text) and doc_subject(text, code, here):
+            out.append("word-check test: %s:%d" % (path, no))
+    return out
+
+
 def diff_scan(repo, changed, kinds, scope):
     out = []
     for path in sorted(changed):
@@ -1901,6 +2171,7 @@ def diff_scan(repo, changed, kinds, scope):
                 gone = test_names(removed) - test_names(added)
                 for name in sorted(gone):
                     out.append("removed test: %s: %s" % (path, name))
+            out.extend(rubbish_tests(repo, path, status, removed, added))
             masked = code_lines(repo, path) if status != "D" else None
             for no, text in added:
                 text = (masked or {}).get(no, text)

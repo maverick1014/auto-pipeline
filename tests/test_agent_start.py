@@ -1019,21 +1019,6 @@ class TestAutoResume(SharedRepoMixin, StartCase):
         self.assertNotIn("=== auto resume ===", out)
 
 
-class TestGitignore(unittest.TestCase):
-    def test_agent_monitor_txt_is_ignored(self):
-        root = os.path.dirname(HERE)
-        with open(os.path.join(root, ".gitignore")) as fh:
-            lines = [l.strip() for l in fh]
-        self.assertIn("agent_monitor.txt", lines)
-
-    def test_the_half_written_sweep_file_is_ignored_too(self):
-        """A sweep killed mid-write leaves agent_monitor.txt.tmp.<pid> behind."""
-        root = os.path.dirname(HERE)
-        with open(os.path.join(root, ".gitignore")) as fh:
-            lines = [l.strip() for l in fh]
-        self.assertIn("agent_monitor.txt.tmp.*", lines)
-
-
 def tree(root):
     """Every file under root, .git included, with its bytes."""
     out = {}
@@ -3076,17 +3061,6 @@ class TestTheReleasePathIsThePluginInstalledNow(CleanCase):
             fh.write("#!/bin/sh\n")
         self.assertEqual(self.release_lines(self.repo.plugin),
                          ["! %s/bin/agent-start.sh --release" % self.repo.plugin])
-
-
-class TestTheScriptHeader(unittest.TestCase):
-    def header(self):
-        return "\n".join(read("bin", "agent-start.sh").splitlines()[:20])
-
-    def test_the_usage_block_lists_clean(self):
-        self.assertIn("--clean", self.header())
-
-    def test_release_is_no_longer_called_the_last_step(self):
-        self.assertNotIn("last step", self.header())
 
 
 def write(path, text):

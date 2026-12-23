@@ -397,41 +397,6 @@ class TestShimRunsTheRealCity(OutsideCase):
         self.assertIn("CITY: not running", shim("status").stdout)
 
 
-class TestDocs(unittest.TestCase):
-    def text(self, *parts):
-        return read_text(os.path.join(ROOT, *parts))
-
-    def test_requirement(self):
-        text = self.text("requirements", "city.md")
-        self.assertIn("## Anywhere", text)
-        section = text[text.index("## Anywhere"):]
-        section = section[:section.index("\n## ", 1)] if "\n## " in section[1:] else section
-        for word in ("~/.local/bin/agent-city", "install-shim",
-                     "AGENT_CITY_LANG", "AGENT_CITY_PLUGIN_ROOT"):
-            self.assertIn(word, section)
-
-    def test_init_skill_asks_then_installs(self):
-        text = self.text("skills", "init", "SKILL.md")
-        self.assertIn("install-shim", text)
-        self.assertIn("yes", text.lower())
-
-    def test_city_skill_names_the_plain_terminal_command(self):
-        text = self.text("skills", "city", "SKILL.md")
-        self.assertIn("install-shim", text)
-        self.assertIn("`agent-city start`", text)
-
-    def test_readme_lists_the_shim(self):
-        self.assertIn("bin/agent-city-shim", self.text("rules", "map.md"))   # md-slim-principles: the map moved to rules/map.md
-
-
-class TestCityScriptWorld(unittest.TestCase):
-    def test_start_passes_the_world_file(self):
-        with open(os.path.join(BIN, "agent-city.sh")) as fh:
-            text = fh.read()
-        self.assertTrue(re.search(r'--world "\$CITY_HOME/world\.json"', text),
-                        'agent-city.sh start must pass --world "$CITY_HOME/world.json"')
-
-
 def read(*parts):
     with open(os.path.join(ROOT, *parts)) as fh:
         return fh.read()
@@ -441,22 +406,6 @@ class TestF8ShortCityCommand(unittest.TestCase):
     def setUp(self):
         self.readme = read("rules", "map.md")   # md-slim-principles: the map moved to rules/map.md
 
-    def test_readme_uses_the_short_command(self):
-        self.assertIsNone(re.search(r"\./bin/agent-city\.sh [a-z]", self.readme))
-        self.assertIsNone(re.search(r"(?m)^\s*\./agent-city\.sh [a-z]", self.readme))
-        self.assertRegex(self.readme, r"(?m)^agent-city start\b")
-
-    def test_readme_says_once_how_to_get_it(self):
-        lines = [l for l in self.readme.splitlines() if "agent-city.sh install-shim" in l]
-        self.assertEqual(len(lines), 1, lines)
-        self.assertRegex(lines[0], r"(?i)once|one time")
-
-    def test_readme_keeps_the_bin_list(self):
-        for row in ("  bin/agent-city.sh       starts/stops the agent city visualiser",
-                    "  bin/agent-city-shim     the ~/.local/bin/agent-city command",
-                    "  bin/agent-city-hook.sh  hook that feeds the city"):
-            with self.subTest(row=row):
-                self.assertIn(row, self.readme)
 
     def help(self):
         repo = ScriptRepo()

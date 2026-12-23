@@ -890,8 +890,6 @@ class BlendCase(EstimateCase):
             found[label] = hits[0]
         return found
 
-    def zero_rows(self, out):
-        return [r for r in self.lines(out) if re.match(r"^big .+\s0\s+-\s+-\s+-\s*$", r)]
 
     def winner(self, out):
         w = [r for r in self.lines(out) if r.startswith("winner: ")]
@@ -1445,14 +1443,6 @@ class TestSuspectConf(unittest.TestCase):
         self.assertEqual((ac.CONSTANTS["estimate_suspect_work_min"], ac.CONSTANTS["estimate_shared_rows"],
                           ac.CONSTANTS["estimate_shared_work_min"], ac.CONSTANTS["estimate_shared_gap_min"]),
                          (480, 3, 60, 3))
-
-    def test_not_hard_coded_in_the_estimator(self):
-        with open(os.path.join(ROOT, "bin", "agent_estimate.py")) as fh:
-            src = fh.read()
-        self.assertNotRegex(src, r"(?<![0-9.])480(?![0-9])")
-        for key in ("estimate_suspect_work_min", "estimate_shared_rows", "estimate_shared_work_min",
-                    "estimate_shared_gap_min"):
-            self.assertIn(key, src)
 
 
 if __name__ == "__main__":
