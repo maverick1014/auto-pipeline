@@ -353,7 +353,10 @@ class TestSetting(unittest.TestCase):
     def test_default_and_empty_list(self):
         import agent_conf
         self.assertEqual(agent_conf.BY_KEY["extra_machines"]["default"], "")
-        self.assertEqual(agent_conf.extra_machines({}), [])
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:          # a bare temp HOME: never this machine's settings
+            env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude")}
+            self.assertEqual(agent_conf.extra_machines(env), [])
 
 
 class TestSafetyNet(unittest.TestCase):
