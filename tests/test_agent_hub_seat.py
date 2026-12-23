@@ -593,13 +593,13 @@ class TestCdThroughVariables(BashCase):
     """MF-E: the folder of a cd is expanded like every other path; an unresolved one fails closed for git writes and promote."""
 
     def home(self):
-        return {"HOME": self.repo.base}
+        return {"HUB_TEST_BASE": self.repo.base}
 
     def test_same_command_variable(self):
         self.assertBlocked(self.bsh("M=%s; cd $M && git commit -am x" % self.mgd), "main checkout")
 
     def test_home_variable(self):
-        self.assertBlocked(self.bsh("cd $HOME/mgd && git commit -am x", extra_env=self.home()), "main checkout")
+        self.assertBlocked(self.bsh("cd $HUB_TEST_BASE/mgd && git commit -am x", extra_env=self.home()), "main checkout")
 
     def test_unresolved_variable(self):
         self.assertBlocked(self.bsh("cd $NOPE_CD_VAR && git commit -am x"), "unresolved")
@@ -614,7 +614,7 @@ class TestCdThroughVariables(BashCase):
         self.assertBlocked(self.bsh('cd "$(pwd)/.." && git commit -am x'), "unresolved")
 
     def test_promote_after_a_cd_through_a_variable(self):
-        self.assertBlocked(self.bsh("cd $HOME/mgd && agent-promote.sh --sync", extra_env=self.home()),
+        self.assertBlocked(self.bsh("cd $HUB_TEST_BASE/mgd && agent-promote.sh --sync", extra_env=self.home()),
                            "never promotes or merges")
 
     def test_promote_after_an_unresolved_cd(self):
