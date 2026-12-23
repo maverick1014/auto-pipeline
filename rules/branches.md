@@ -18,20 +18,22 @@ R8 (branches, the net, release)
 - After two weeks the owner reads the selection miss count and decides whether the nightly goes too
 - With `nightly_auto` on, the watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
 - The repo fact `nightly_auto` (agent_repo.conf): `off` (default: no automatic nightly) or `on` (the nightly starts by itself); `--start`, the batch-end run, `--release-ok` and the release run never depend on it
-- A release needs a green full run on the tip of the working branch (or on its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; no other pre-release run
-- A release also takes a green re-run on the tip (after a sync of production: see the sync line below)
+- The repo fact `release_full_run` (agent_repo.conf), the test bar of a release: `off` (default, owner 2026-12-23: no full run) or `on`; `--release-ok` and the publish follow it
+- `off`: each task merged since the last release needs a RELATED TESTS pass at its merged head; a task without one, and a code commit of no task, gets its related tests run once (`agent_level.py check`); red blocks
+- `off` prints `release: no full run (release_full_run=off): <n> tasks with related tests green[, <m> direct commits tested]`; a value other than on|off counts as on
+- `on`: a release needs a green full run on the tip (or its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; a green re-run counts (see the sync line)
 - A docs-only change merges and publishes with no test run, no full run (owner 2026-12-16); paths: `is_docs_only_path`; agent_repo.conf except `CONF_UNSAFE_KEYS` (`bin/agent_level.py`)
-- A red full run whose failures are all "test out of date" (each cited) does not block the release (owner 2026-12-15); a note or an unlabeled entry still blocks
+- With `on`: a red full run whose failures are all "test out of date" (each cited) does not block the release (owner 2026-12-15); a note or an unlabeled entry still blocks
 - Only a failed test (one that maps to a test file) can be labeled, never a note or a "not run" row
 - Label each: `agent-nightly.sh --outdated "<entry>" --cite "<sha | requirements/<file>.md:<line>>" --todo <task>`; todo add a small fix task first, it runs after the merge
 - Then `--release-ok` is ok and names each entry with its todo; `--failures` shows the label
 - A "real break" blocks: fixer task, then the full run (`--rerun` when only tests and documents changed)
-- His verified words can skip the full run once, for that one commit (his words must be a prompt of their own): `agent-promote.sh ... --skip-full-run-quote "<his words>"` (printed as `OWNER WORDS skip full run`)
+- With `on`, his verified words can skip the full run once, for that one commit (a prompt of their own): `agent-promote.sh ... --skip-full-run-quote "<his words>"` (printed as `OWNER WORDS skip full run`)
 - The skip words have their own `--skip-time "<t>"`, `--skip-question "<q>"`, `--skip-relayed-from <folder>` (each optional, each only narrows): they verify apart from the publish words, even from another repo
-- `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
+- `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks the release bar (`off`: the related tests above; `on`: that a green run covers the commit)
 - The full run starts only when no other test run is live on its machine: one waiting line, at most 30 minutes, then it starts with a note
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
-- The connected machine is a machine of the person's setting "Load: Extra machines" (Orca environment names; the old "Full run machine" is read when that is empty); it is never written into a repo file
+- The connected machine is a machine of the person's setting "Load: Extra machines" (Orca environment names); it is never written into a repo file
 - `agent-nightly.sh --start` then cuts a worktree of the exact commit there (Orca only), runs `full_cmd` there and records it only when that machine reports the commit it ran
 - Optional repo fact `full_setup_cmd` (agent_repo.conf, read from the commit like `full_cmd`, e.g. `pnpm install --frozen-lockfile`): the connected machine runs it first in the fresh worktree, before `full_cmd`
 - Optional repo fact `full_link_files` (relative paths, e.g. `lib/config.dart`): the local run symlinks these ignored files into its scratch tree; the connected machine uses `full_setup_cmd`
@@ -48,7 +50,7 @@ R8 (branches, the net, release)
 - Other people publish to the production branch meanwhile: it is merged into the working branch at the start of a batch and again before a publish (`agent-promote.sh --sync`; `agent-nightly.sh --start` syncs first)
 - The back-merge is `agent-promote.sh --sync` only: it merges `origin/<production branch>`, never a branch merely named production
 - An unrelated tracked edit in the main checkout does not stop the sync; an edit in a file the merge changes does (the sync names it)
-- After a sync the publish needs no new full run when every merge of production since the green run is clean (no conflict outside documents); a conflict resolved by hand in any other file -> the full run
+- With `on`, after a sync the publish needs no new full run when every merge of production since the green run is clean (no conflict outside documents); a conflict resolved by hand in any other file -> the full run
 - A sync conflict only in files of the repo fact `sync_union` keeps both sides' lines (working branch first); any other conflict: the sync waits
 - Batches: tasks given together merge into the working branch; when the last one of the batch is merged, ONE full suite runs on the working branch (`agent-nightly.sh --start`)
 - A red batch run goes to a new fixer agent, never back to the builder
@@ -56,9 +58,9 @@ R8 (branches, the net, release)
 - Production from the working branch: only on the owner's approval (verified words) and only from a green commit: `agent-promote.sh --owner-quote "<his words>" --means "<what you read>"`
 - A CEO-relayed publish: tested 2026-12-16 (probe and real sessions); the script is the whole command (`cd <dir> &&`, `2>&1` fine; `| tail` was refused) and an allow rule matches its path (rules/ceo.md)
 - A repo with a release build runs it right after, so merged to production = published
-- RELEASE RUN: the full suite runs once on the working branch before such a publish (the batch run on that commit counts)
+- RELEASE RUN (`on` only): the full suite runs once on the working branch before such a publish (the batch run on that commit counts)
 - Release run failures: `agent-nightly.sh --failures` names, for each failing test, the merge that introduced it (it runs that test across the merges since the last green run)
-- A red full run whose fix changed only test files and documents: `agent-nightly.sh --rerun` (failed + changed + guard + doc-reading tests); green counts for the publish; any code change needs the full run
+- With `on`, a red full run whose fix changed only test files and documents: `agent-nightly.sh --rerun` (failed + changed + guard + doc-reading tests); green counts for the publish; any code change needs the full run
 - `full_cmd` prints `FAIL: <repo-relative test file> [text]` per failing file (a re-run needs it); repo fact `related_not_run` = the text `related_cmd` prints for a file it did not run (re-run red)
 - A step that fails without naming files prints `FAIL: <step> exit <n>` (no file: full run); repo facts `rerun_cmd` (default related_cmd) and `scan_marks` (tests that scan the tree join the re-run)
 - Repo fact `rerun_skip=<glob>,<glob>`: matching files the re-run adds are dropped (a failed or changed one that matches refuses)

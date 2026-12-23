@@ -642,7 +642,7 @@ class Housekeep(object):
         if subprocess.call([script, "--due"], cwd=self.root, env=env, stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60) != 0:
             return
-        # nightly-on-machine: a full run placed on the connected machine (full_run_where, "Full run machine") is
+        # nightly-on-machine: a full run placed on the connected machine (full_run_where, "Extra machines") is
         # started by --start itself: it runs there, or says in one line why it does not (never here)
         where = subprocess.run([script, "--where"], cwd=self.root, env=env, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True,

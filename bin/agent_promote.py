@@ -563,8 +563,11 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
                 return 1
             out(skip_line(skipped))
         else:
-            out("refused: %sthe last nightly is not green on the tip of %s" % (
-                "production moved on (merged in by the sync above) and " if kind == "merged" else "", wb))
+            import agent_release_bar
+            what = ("the related tests of what changed since the last release are not all green" if
+                    not agent_release_bar.full_run_on(root) else "the last nightly is not green")
+            out("refused: %s%s on the tip of %s" % (
+                "production moved on (merged in by the sync above) and " if kind == "merged" else "", what, wb))
             return 1
     checked = tip                                  # the commit the nightly and the skip words were about
     tip = bump_working(root, wb, tip)              # promote-full-bump: the plugin repo's patch bump, on both branches

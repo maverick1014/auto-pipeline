@@ -1040,6 +1040,51 @@ def ceo_body(obj, state):
     return body if stamp is not None and stamp >= live[1] else None
 
 
+def chain_before(entries, parents, obj):
+    """owner-order-resubmit: -> (texts, stamps) of the assistant records on the parentUuid chain of the prompt OBJ
+    since the last prompt on that chain; None when the record carries no usable chain (file order then).
+    A prompt that is not on the chain (abandoned, edited or rewound sibling) closes nothing."""
+    cur = obj.get("parentUuid")
+    if not isinstance(cur, str) or cur not in parents:
+        return None
+    anc = set()
+    while isinstance(cur, str) and cur and cur not in anc:
+        anc.add(cur)
+        cur = parents.get(cur)
+    texts, stamps = [], []
+    for kind, uuid, text, stamp in entries:
+        if uuid not in anc:
+            continue
+        if kind == "c":
+            texts, stamps = [], []
+        else:
+            texts.append(text)
+            stamps.append(stamp)
+    return texts, stamps
+
+
+def replaced_by(prompts, parents, idx, obj):
+    """owner-order-resubmit: the epoch of a LATER owner prompt that forked from the same point as the prompt OBJ
+    (its chain, over logicalParentUuid, meets OBJ's chain but does not hold OBJ): the owner abandoned, edited or rewound OBJ; None when it stands."""
+    mine, parent = obj.get("uuid"), obj.get("parentUuid")
+    if not isinstance(mine, str) or not isinstance(parent, str) or parent not in parents:
+        return None
+    def walk(start):
+        seen, cur = set(), start
+        while isinstance(cur, str) and cur and cur not in seen:
+            seen.add(cur)
+            cur = parents.get(cur)
+        return seen
+    own = walk(parent)
+    for j, uuid, up, epoch in prompts:
+        if j <= idx or uuid == mine or not isinstance(up, str) or up not in parents:
+            continue
+        anc = walk(up)
+        if anc & own and mine not in anc:     # the same conversation tree, and this prompt is not on its way
+            return epoch
+    return None
+
+
 def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
     """-> (owner matches in window, owner matches older, other hits, folders).
 
@@ -1066,12 +1111,21 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
         except OSError:
             continue
         pending, pending_t = [], []
+        parents, entries, prompts, objs = {}, [], [], []
         caveat = False
         with fh:
             for raw in fh:
                 try:
-                    obj = json.loads(raw)
+                    objs.append(json.loads(raw))
                 except Exception:
+                    objs.append(None)
+            for n, obj in enumerate(objs):
+                if isinstance(obj, dict) and isinstance(obj.get("uuid"), str):
+                    parents[obj["uuid"]] = obj.get("parentUuid") or obj.get("logicalParentUuid")
+                    if obj.get("type") == "user" and base_kind(obj, content_parts(obj.get("message"))[2]) is None:
+                        prompts.append((n, obj["uuid"], obj.get("parentUuid"), parse_ts(obj.get("timestamp") or "")))
+            for idx, obj in enumerate(objs):
+                if obj is None:
                     continue
                 if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant", "attachment"):
                     continue
@@ -1095,13 +1149,21 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                 if obj.get("type") == "assistant":
                     pending.append(text)
                     pending_t.append(parse_ts(obj.get("timestamp") or ""))
+                    entries.append(("a", obj.get("uuid"), text, pending_t[-1]))
                 elif queued is not None or args is not None or base_kind(obj, has_result) is None:
+                    chained = chain_before(entries, parents, obj)
+                    if chained is not None:
+                        pending, pending_t = chained
                     before = "\n".join(pending)
                     records, stamps, pending, pending_t = pending, pending_t, [], []
+                    entries.append(("c", obj.get("uuid"), "", None))
                 elif cbody is not None:     # ceo-relay-letter: the question a CEO answer follows; his message does not consume it
-                    before, records, stamps = "\n".join(pending), list(pending), list(pending_t)
+                    chained = chain_before(entries, parents, obj)
+                    cpend, cstamp = (pending, pending_t) if chained is None else chained
+                    before, records, stamps = "\n".join(cpend), list(cpend), list(cstamp)
                     if question is not None and item_lead(clean_text(question).lstrip()):
-                        pending, pending_t = [], []     # a relayed answer to a numbered question closes it like an owner prompt
+                        pending, pending_t = [], []
+                        entries.append(("c", obj.get("uuid"), "", None))     # a relayed answer to a numbered question closes it like an owner prompt
                 epoch = parse_ts(obj.get("timestamp") or "")
                 if epoch is None or epoch > now + 60:
                     continue
@@ -1141,6 +1203,11 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                 if ceo_only and kind != "ceo":
                     continue
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
+                if kind == "owner" and queued is None and cbody is None:
+                    rep = replaced_by(prompts, parents, idx, obj)
+                    if rep is not None:     # fail closed: a prompt the owner replaced is no answer
+                        others.append(("replaced",) + hit[:5] + (rep, None))
+                        continue
                 claim = None
                 cq = cp = cs = None
                 if kind == "owner":     # ONE cleaned text for every number/letter check
@@ -1208,6 +1275,11 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
     if not folders:
         homes = ", ".join(shown(h) for h in config_homes())
         return "no transcript for %s on this machine (looked in: %s)%s" % (repo, homes, retention_tail())
+    replaced = [o for o in others if o[0] == "replaced"]
+    if replaced and not unasked:
+        newest = max(replaced, key=lambda o: o[1])
+        return ("the owner prompt at %s was replaced by a later prompt at %s: it counts as nothing"
+                % (minute_of(newest[1]), minute_of(newest[6])))
     if unasked:
         near = unasked[-1][7] if len(unasked[-1]) > 7 else None
         if near:

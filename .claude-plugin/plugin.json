@@ -2,7 +2,7 @@
   "name": "auto-pipeline",
   "author": { "name": "dev" },
   "description": "Agent pipeline rules, scripts, agents, skills and a startup quiz gate for any repo",
-  "version": "0.72.5",
+  "version": "0.72.6",
   "userConfig": {
     "language": {
       "type": "string",
@@ -204,12 +204,6 @@
       "type": "string",
       "title": "Load: Extra machines",
       "description": "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file.",
-      "default": ""
-    },
-    "full_run_machine": {
-      "type": "string",
-      "title": "Load: Full run machine (old)",
-      "description": "Old single machine; read as a one-item Extra machines list when that is empty. Use Extra machines. Personal: never written into a repo file.",
       "default": ""
     },
     "test_run_never_remote": {
