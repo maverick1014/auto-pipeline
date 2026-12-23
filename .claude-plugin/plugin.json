@@ -209,7 +209,7 @@
     "extra_machine_ssh": {
       "type": "string",
       "title": "Load: Extra machine ssh hosts",
-      "description": "ssh alias per Extra machine (comma separated <machine name>=<alias>; an alias alone is a machine reached by ssh only). Used when Orca does not answer for that machine: Orca first, then ssh (ssh -o BatchMode=yes <alias>, key auth, alias in your ssh config). Empty = Orca only. Personal: never written into a repo file.",
+      "description": "ssh alias per Extra machine: <name>=<alias>, comma separated (an alias alone is an ssh-only machine). Used when Orca does not answer for it. Empty = Orca only. Personal: never in a repo file.",
       "default": ""
     },
     "test_run_never_remote": {

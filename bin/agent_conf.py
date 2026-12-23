@@ -127,7 +127,7 @@ SETTINGS = [
     _s("extra_machines", "Load: Extra machines", "string", "",
        "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file."),
     _s("extra_machine_ssh", "Load: Extra machine ssh hosts", "string", "",
-       "ssh alias per Extra machine (comma separated <machine name>=<alias>; an alias alone is a machine reached by ssh only). Used when Orca does not answer for that machine: Orca first, then ssh (ssh -o BatchMode=yes <alias>, key auth, alias in your ssh config). Empty = Orca only. Personal: never written into a repo file."),
+       "ssh alias per Extra machine: <name>=<alias>, comma separated (an alias alone is an ssh-only machine). Used when Orca does not answer for it. Empty = Orca only. Personal: never in a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
