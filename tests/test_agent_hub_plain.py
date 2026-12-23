@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import test_agent_guard as tg  # noqa: E402
 from scripthelp import ScriptCase, ScriptRepo  # noqa: E402
 from test_agent_child_repo import load, put_conf  # noqa: E402
 
@@ -159,6 +160,31 @@ class TestInitHub(PlainHub):
         r = self.repo.run("agent-init.sh", "--hub", "mgd:%s/nope" % self.mgd, d, cwd=self.repo.base)
         self.assertEqual(r.returncode, 1)
         self.assertFalse(os.path.exists(os.path.join(d, "agent_repo.conf")))
+
+
+class TestPlainGuard(tg.GuardCase):
+    """The guard works in a plain-folder hub: its lock is in .auto-pipeline, its board is the folder's."""
+
+    def setUp(self):
+        super().setUp()
+        self.plain = os.path.join(self.repo.base, "plainhub")
+        os.makedirs(os.path.join(self.plain, ".auto-pipeline"))
+        for f in ("agent_todo.txt", "agent_completed.txt", "agent_ideas.txt", "agent_worktree.txt"):
+            open(os.path.join(self.plain, f), "w").close()
+        put_conf(self.plain, "managed_repos=")
+        with open(os.path.join(self.plain, "agent_todo.txt"), "w") as fh:
+            fh.write(tg.todo("fix-x") + "\n")
+        with open(os.path.join(self.plain, ".auto-pipeline", "agent_main.lock"), "w") as fh:
+            fh.write("%d 2026-11-20 16:00 s-main term_main\n" % LIVE)
+
+    def test_main_in_a_plain_hub_is_checked_against_its_board(self):
+        self.assertBlocked(self.pre_agent("ghost Worker 1: x", cwd=self.plain), "not an open todo task")
+
+    def test_its_open_task_is_allowed(self):
+        self.assertAllowed(self.pre_agent("fix-x Deputy", stype="auto-pipeline:fast-lane-deputy", cwd=self.plain))
+
+    def test_another_session_is_not_main_there(self):
+        self.assertAllowed(self.pre_agent("ghost Worker 1: x", cwd=self.plain, pid=OTHER))
 
 
 if __name__ == "__main__":
