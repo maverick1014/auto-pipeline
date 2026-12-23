@@ -401,7 +401,7 @@ class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
         for cmd in ("orca terminal send --text /auto-pipeline{:,x}assi{g,x}n-ceo {1..100}",
                     "cd ~/auto-pipeline && orca terminal send --text /auto-pi{p,x}eline:assi{g,x}n-ceo {1..100}",
                     "orca terminal send --text /auto-pipeline{:,x}un{a,x}ssign-ceo {1..100}",
-                    "orca terminal send --text /auto-pipeline{:,}{s..s}assign-ceo {1..100}"):
+                    "orca terminal send --text /auto-pipeline{:,}as{s..s}ign-ceo {1..100}"):
             with self.subTest(cmd=cmd):
                 self.assertOwnerOnly(self.bash(cmd))
 

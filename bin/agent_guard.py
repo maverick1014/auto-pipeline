@@ -1466,28 +1466,31 @@ def _ceo_norm(t):
     return re.sub(r"[^a-z:]", "", t.lower())
 
 
-def _ceo_fallback_hit(text, n):
-    """The expansion gave up: true when the command names the assign script (also unassign). Else each word, every
-    brace group a wildcard for any text, is cut at every start and tested (letters and ':' only, as the exact
-    match) as a pattern against the assign names; it needs a wildcard and 15 literal characters of the name."""
-    if "assignceo" in n:
-        return True
-    t = text
-    while True:
-        t2 = re.sub(r"\{[^{}]*\}", "*", t)
-        if t2 == t:
-            break
-        t = t2
-    names = ("autopipeline:" + "assign" + "ceo", "autopipeline:" + "unassign" + "ceo")
-    for tok in t.split():
-        s = re.sub(r"[^a-z:*]", "", tok.lower())
-        for i in range(len(s)):
-            part = s[i:]
-            if "*" not in part or len(part.replace("*", "")) < 15:
-                continue
-            rx = ".*".join(re.escape(x) for x in re.sub(r"\*+", "*", part).split("*"))
-            if any(re.match(rx, w) for w in names):
+_RE_WORD_SPLIT = re.compile(r"\$\{IFS\}|\$IFS|[\s;&|<>()]+")
+
+
+def _ceo_fallback_hit(text):
+    """The whole command is over the brace cap: split it into shell words (whitespace, ; & | < > ( ), ${IFS}), expand
+    each word on its own and run the exact match on every variant. A single word that is still over the cap and
+    holds the letters of the assign name in order (braces removed) is blocked, fail closed."""
+    for w in _RE_WORD_SPLIT.split(text):
+        if not w:
+            continue
+        variants = _brace_variants(w)
+        if variants is None:
+            low = w.lower()
+            if re.search("a.*?s.*?s.*?i.*?g.*?n.*?c.*?e.*?o", re.sub(r"[^a-z]", "", low)):
                 return True
+            while True:  # a group may hold any text: a sequence like {a..z} stands for every letter
+                low2 = re.sub(r"\{[^{}]*\}", "*", low)
+                if low2 == low:
+                    break
+                low = low2
+            if re.search(r"\*?".join("(?:%s|\\*)" % c for c in "assignceo"), re.sub(r"[^a-z*]", "", low)):
+                return True
+        elif any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
+                 for n in map(_ceo_norm, variants)):
+            return True
     return False
 
 
@@ -1503,8 +1506,7 @@ def ceo_command_block(payload):
         hit = bool(RE_CEO_CMD.search(text))
         variants = None if hit else _brace_variants(text)
         if not hit and variants is None:
-            n = _ceo_norm(text)
-            hit = _ceo_fallback_hit(text, n)
+            hit = _ceo_fallback_hit(text)
         elif not hit:
             hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                       for n in map(_ceo_norm, variants))
