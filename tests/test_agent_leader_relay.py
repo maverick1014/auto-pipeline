@@ -1523,8 +1523,8 @@ class TestSettingAndTexts(unittest.TestCase):
         self.assertEqual(agent_conf.CONSTANTS["leader_transcript_max_mb"], 200)
 
     def test_the_count_is_23(self):
-        self.assertIn("29 auto-pipeline settings", self.read("bin", "agent_conf.py"))
-        self.assertIn("29 settings", self.read("rules", "setup.md"))
+        self.assertIn("28 auto-pipeline settings", self.read("bin", "agent_conf.py"))
+        self.assertIn("28 settings", self.read("rules", "setup.md"))
 
     def test_the_usage_texts_name_the_option(self):
         head = self.read("bin", "agent-owner-order.sh")
