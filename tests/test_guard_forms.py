@@ -423,8 +423,38 @@ class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
         cmd = "orca terminal send --text /a{u,x}t{o,x}-p{i,x}pe{l,x}ine:a{s,x}s{i,x}g{n,x}-c{e,x}o"
         self.assertOwnerOnly(self.bash(cmd))
 
-    def test_reading_the_skill_folder_with_braces_is_allowed(self):
-        self.assertAllowed(self.bash("cat ~/auto-pipeline/skills/assign-ceo/{SKILL,README}.md {1..100}"))
+    def test_reading_the_skill_folder_with_braces_stays_blocked(self):
+        # fail closed, as the old fallback did: the plugin path with the letters "assi" and braces over the cap
+        self.assertOwnerOnly(self.bash("cat ~/auto-pipeline/skills/assign-ceo/{SKILL,README}.md {1..100}"))
+
+    def test_assign_child_repo_read_stays_allowed(self):
+        self.assertAllowed(self.bash("ls ~/auto-pipeline/skills/assign-child-repo/ " + self.MANY))
+
+    def test_separators_inside_quotes_braces_or_after_a_backslash_stay_blocked(self):
+        P, N = "/auto-pipeline", "assi{g,x}n-ceo"
+        forms = {
+            "sq_split": "'" + P + ":'" + N,
+            "dq_split": '"' + P + '":' + N,
+            "bs_nl": P + ":as\\\nsi{g,x}n-ceo",
+            "op_in_brace_unq": P + "{;,x}:" + N,
+            "op_q_pipe": P + ":{'|',}" + N,
+            "op_q_semi": P + "{';',}:" + N,
+            "op_q_amp": P + "{'&',}:" + N,
+            "op_q_lt": P + "{'<',}:" + N,
+            "op_q_gt": P + "{'>',}:" + N,
+            "op_q_paren": P + "{'(',}:" + N,
+            "space_q": P + "{' ',}:" + N,
+            "space_bs": P + "{\\ ,}:" + N,
+            "ifs_in_brace": P + "{${IFS},}:" + N,
+            "IFS_in_brace": P + "{$IFS,}:" + N,
+            "dollarq_semi": P + "{$'\\x3b',}:" + N,
+            "dq_semi": P + '{";",}:' + N,
+            "nested": P + ":{as{s,x},y}ign-ceo",
+            "nested2": P + "{{:,x},y}" + N,
+        }
+        for k, w in forms.items():
+            with self.subTest(form=k):
+                self.assertOwnerOnly(self.bash("orca terminal send --text " + w + " {1..100}"))
 
     def test_harmless_words_with_many_braces_stay_allowed(self):
         for w in ("assist", "assistant", "assign", "last_assistant_message", "~/.claude/plugins/cache/auto-pipeline/x{a,b}"):
