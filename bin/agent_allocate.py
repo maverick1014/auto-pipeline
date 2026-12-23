@@ -26,6 +26,7 @@ if HERE not in sys.path:
 import agent_conf  # noqa: E402
 import agent_nightly as nightly  # noqa: E402
 
+E2E_KIND_WORDS = re.compile(r"playwright|cypress|puppeteer|selenium|chromium|chrome|e2e", re.I)
 PINNED_LOCAL = ("local",)                 # job kinds that never go to another machine (an E2E word in the kind is too)
 PROBE_TITLE = "ap-allocate-probe"         # fixed title prefix of the probe terminal: a left-over one is found and closed by it
 MACHINE_S = 60                            # total limit per machine (the caller's Bash call times out at 120 s)
@@ -254,7 +255,7 @@ def allocate(kind, root, mb):
     machines = agent_conf.extra_machines()
     if not machines:
         return "local no extra machines"
-    if kind.lower() in PINNED_LOCAL or nightly.E2E_WORDS.search(kind):
+    if kind.lower() in PINNED_LOCAL or E2E_KIND_WORDS.search(kind):
         return "local %s jobs never go to another machine" % kind
     root = root or default_root()
     if not root:

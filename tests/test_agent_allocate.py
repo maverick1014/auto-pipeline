@@ -409,7 +409,7 @@ class TestKindWords(unittest.TestCase):
         from unittest import mock
         with mock.patch.object(aa.agent_conf, "extra_machines", return_value=["m1"]), \
                 mock.patch.object(aa, "one_machine", return_value=("m1", {"skip": "no room: test"})), \
-                mock.patch.object(aa, "probe_local", return_value={"ok": True, "why": ""}), \
+                mock.patch.object(aa, "probe_local", return_value={"ok": True, "why": "", "free": 500, "cores": 8, "ram_mb": 8000}), \
                 mock.patch.object(aa, "never_remote", return_value=False):
             return aa.allocate(kind, "/tmp", "100")
 
