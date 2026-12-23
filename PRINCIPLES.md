@@ -65,5 +65,5 @@ Before the flow the main manager writes the requirement doc (fast lane: the brie
 - Long state, compaction, /clear, resume, model pick, worker brief: `rules/context.md`
 - An agent_* file, an idea, a doc: `rules/files.md`
 - Push denied, message held, pane send lost, Linux outside Orca, locked screen, MODE MISMATCH, STALE PLUGIN: `rules/traps.md`
-- Setup, a setting, a cloud pack: `rules/setup.md`. Which script does a job: run `agent-file.sh map`
+- Setup, a setting, a cloud pack: `rules/setup.md`. Which script does a job: `rules/map.md`, run `agent-file.sh map`
 - Route a task, close case, the todo board, the question list: `rules/routing.md`, `rules/close-case.md`, `rules/board.md`, `rules/questions.md`

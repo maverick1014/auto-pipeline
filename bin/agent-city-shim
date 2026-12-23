@@ -1,5 +1,5 @@
 #!/bin/sh
-# agent-city shim — the `agent-city` command for a plain terminal: runs the newest installed plugin's agent-city.sh.
+# auto-pipeline agent-city shim
 # Copied to $HOME/.local/bin/agent-city by `agent-city.sh install-shim`, so
 # `agent-city ...` works in a plain terminal, from any folder, even outside
 # a repo (requirements/city.md, "Anywhere"). Only Claude sessions get the
