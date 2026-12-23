@@ -2028,6 +2028,38 @@ class TestDiffScan(BlocksCase):
         self.flags("tests/test_a.py", ["def test_a(self):", "    out = run_gate()", '    self.assertIn("GATE PASS", out)',
                                        "    self.assertEqual(len(out), 1)"], [])
 
+    def test_a_bare_rules_skills_agents_word_is_no_doc(self):
+        py, ts, dart = "tests/test_a.py", "tests/a.test.ts", "test/a_test.dart"
+        cases = [
+            (py, ["def test_a(self):", '    data = load_fixture("agents")', '    self.assertIn("alice", data)']),
+            (py, ["def test_a(self):", '    self.assertIn("approve", load_permissions(role, "agents"))']),
+            (ts, ["it('a', () => {", "  const d = loadFixture('agents')", "  expect(d).toContain('alice')", "})"]),
+            (ts, ["it('a', () => {", "  expect(readConfig('rules')).toContain('x')", "})"]),
+            (dart, ["test('a', () {", "  final j = loadJson('rules');", "  expect(j, contains('x'));", "});"]),
+        ]
+        for path, lines in cases:
+            with self.subTest(lines=lines):
+                self.assertEqual(self.rubbish(path, "\n".join(lines) + "\n"), [])
+
+    def test_a_bare_word_with_a_path_part_after_it_is_still_a_doc(self):
+        self.flags("tests/test_a.py", [
+            "def test_a(self):", '    self.assertIn("x", read("rules", "setup.md"))',
+            '    t = self.read("skills", "init", "SKILL.md")', '    self.assertIn("y", t)'],
+            [(1, "word-check test"), (3, "word-check test")])
+
+    def test_load_of_a_doc_name_is_a_read_whatever_follows(self):
+        self.flags("tests/test_a.py", [
+            "def test_a(self):", '    t = load_text("PRINCIPLES.md", enc)', '    self.assertIn("never", t)'],
+            [(2, "word-check test")])
+
+    def test_load_of_a_template_name_is_a_render(self):
+        py = "tests/test_a.py"
+        for first in ("index.html", "mail.hbs", "page.j2"):
+            with self.subTest(first=first):
+                got = self.rubbish(py, "\n".join(["def test_a(self):", '    t = load_template("%s", ctx)' % first,
+                                                  '    self.assertIn("Hi", t)']) + "\n")
+                self.assertEqual(got, [])
+
     def test_real_behaviour_asserts_are_not_flagged(self):
         py = "tests/test_a.py"
         cases = [
