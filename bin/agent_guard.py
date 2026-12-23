@@ -837,6 +837,9 @@ def decide_agent(ctx, desc, stype):
     if pd:
         if pd[0] in opens:
             return Decision(pd[1], pd[0], pd[2], block=work_block(ctx, pd[0]))
+        if pd[0] == "batch" and pd[1] == "reviewer" and stype == "auto-pipeline:reviewer":
+            # the BATCH REVIEW before a publish: a reviewer for the key "batch", which is no todo task
+            return Decision(pd[1], "batch", pd[2])
         if not ro:
             ct = child_task(ctx, pd[0], pd[2])
             if ct:
@@ -1762,6 +1765,141 @@ def secret_warn_add(text):
         _SECRET_WARN["line"] = (_SECRET_WARN["line"] + " | " + text) if _SECRET_WARN["line"] else text
 
 
+# ------------------------------------------------------------------ never-rules guards
+# requirements/never-rules-guards.md: four "never" rules the guard enforces; each message says what to do instead.
+
+RE_AGENT_FILE = re.compile(r"^agent_[A-Za-z0-9_.-]*\.txt$", re.I)
+RE_RM_OK = re.compile(r"#\s*rm-guard:\s*ok\s+\S")                   # a reviewed exception (tests/rmguard.py)
+RE_RM_SAFE = re.compile(r"\$\{[A-Za-z_][A-Za-z_0-9]*:\?[^}]*\}")
+RE_RM_VAR = re.compile(r"\$[A-Za-z_0-9@*#?{]")
+NEVER_AGENT_FILE = ("board guard: agent_*.txt files are written only through bin/agent-file.sh: run "
+                    "bin/agent-file.sh <command> instead of a Write, Edit, redirect, tee or sed -i")
+NEVER_RESET = ("board guard: git reset --hard never runs in the main checkout (it wipes uncommitted work): "
+               "work in a worktree, or save the work first with git stash push -u -m <tag>")
+NEVER_DASH_C = ("board guard: rm, rmdir or mv inside bash -c / sh -c / zsh -c: the permission checker cannot see "
+                "into it; run it as its own command")
+NEVER_RM_VAR = ("board guard: rm on a variable path: write ${VAR:?} (rm -rf \"${OUT:?}/cache\") so an empty "
+                "variable cannot reach /")
+
+
+def _is_agent_file(path):
+    return bool(path) and bool(RE_AGENT_FILE.match(os.path.basename(str(path).rstrip("/"))))
+
+
+def _walk(command, base=None, depth=0, in_shell=False, out=None):
+    """Simple commands of one Bash line as dicts {name, args, redirs, base, in_shell}: the `cd` prefix moves
+    `base`; the inner text of bash -c / sh -c / eval is walked too (in_shell True for the shell -c ones)."""
+    out = [] if out is None else out
+    segs, words, redirs, swallow = [], [], [], False
+    for t in _tokens(_strip_heredocs(command)):
+        if t[0] == "sep":
+            segs.append((words, redirs))
+            words, redirs, swallow = [], [], False
+        elif t[0] == "redir":
+            swallow = t[1]
+        elif swallow:
+            op, swallow = swallow, False
+            if ">" in op and not (op.endswith("&") and (t[1].isdigit() or t[1] == "-")):
+                redirs.append(t[1])
+        else:
+            words.append(t[1])
+    segs.append((words, redirs))
+    for w, redirs in segs:
+        while w and (w[0] in _SKIP_PREFIX or RE_ASSIGN.match(w[0])):
+            w = w[1:]
+        name = os.path.basename(w[0]).lower() if w else ""
+        args = w[1:]
+        if name == "cd":
+            dirs = [a for a in args if a != "--" and not (a.startswith("-") and a != "-")]
+            if dirs:
+                base = _rel(base, dirs[0])
+            continue
+        out.append({"name": name, "args": args, "redirs": redirs, "base": base, "in_shell": in_shell})
+        if depth < 4 and name:
+            inner, shell = None, False
+            if name in _SHELLS:
+                for k, a in enumerate(args):
+                    if re.match(r"^-[A-Za-z]*c[A-Za-z]*$", a):
+                        rest = [x for x in args[k + 1:] if not x.startswith("-")]
+                        inner, shell = (rest[0] if rest else None), True
+                        break
+            elif name == "eval":
+                inner = " ".join(args)
+            if inner:
+                _walk(inner, base, depth + 1, in_shell or shell, out)
+    return out
+
+
+def _is_main_checkout(directory):
+    """True when `directory` is inside the main worktree of a repo (git common dir == <toplevel>/.git)."""
+    try:
+        r = subprocess.run(["git", "-C", directory, "rev-parse", "--path-format=absolute", "--show-toplevel",
+                            "--git-common-dir"], capture_output=True, text=True, timeout=3)
+        top, common = r.stdout.strip().splitlines()[:2]
+    except Exception:
+        return False
+    return r.returncode == 0 and os.path.realpath(common) == os.path.realpath(os.path.join(top, ".git"))
+
+
+def _reset_dir(cmd, cwd):
+    """(is `git reset --hard`, the folder it runs in) for one git command."""
+    args, d, sub, k = cmd["args"], cwd, None, 0
+    if cmd["base"]:
+        d = os.path.join(d, os.path.expanduser(cmd["base"]))
+    while k < len(args):
+        a = args[k]
+        if a == "-C" and k + 1 < len(args):
+            d = os.path.join(d, os.path.expanduser(args[k + 1]))
+            k += 1
+        elif a in ("-c", "--git-dir", "--work-tree", "--namespace") and k + 1 < len(args):
+            k += 1
+        elif not a.startswith("-"):
+            sub = a
+            break
+        k += 1
+    hard = sub == "reset" and "--hard" in args[k + 1:]
+    return hard, d
+
+
+def never_block(payload):
+    """A BLOCK line when this PreToolUse call breaks one of the four never rules, else None."""
+    tool = payload.get("tool_name")
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    if tool in WRITE_TOOLS:
+        return NEVER_AGENT_FILE if _is_agent_file(tin.get(WRITE_TOOLS[tool])) else None
+    if tool != "Bash":
+        return None
+    command = str(tin.get("command") or "")
+    cwd = payload.get("cwd") or os.getcwd()
+    cmds = _walk(command)
+    for c in cmds:                                              # 1. agent_*.txt: redirect, tee, sed -i, perl -i
+        name, args = c["name"], c["args"]
+        targets = list(c["redirs"])
+        plain = [a for a in args if not a.startswith("-")]
+        if name == "tee":
+            targets += plain
+        elif name in ("sed", "perl") and any(re.match(r"^-[A-Za-z]*i", o) and not o.startswith("--")
+                                             or o.startswith("--in-place") for o in args if o.startswith("-")):
+            targets += plain
+        if any(_is_agent_file(t) for t in targets):
+            return NEVER_AGENT_FILE
+    for c in cmds:                                              # 2. git reset --hard in the main checkout
+        if c["name"] == "git" and "--hard" in c["args"]:
+            hard, d = _reset_dir(c, cwd)
+            if hard and _is_main_checkout(d):
+                return NEVER_RESET
+    for c in cmds:                                              # 3. rm, rmdir, mv inside a shell -c string
+        if c["in_shell"] and c["name"] in ("rm", "rmdir", "mv"):
+            return NEVER_DASH_C
+    if not RE_RM_OK.search(command):
+        for c in cmds:                                          # 4. rm on a variable path without ${VAR:?}
+            if c["name"] in ("rm", "rmdir"):
+                for a in c["args"]:
+                    if not a.startswith("-") and RE_RM_VAR.search(RE_RM_SAFE.sub("", a).replace("$$", "")):
+                        return NEVER_RM_VAR
+    return None
+
+
 def secret_print_block(command, cwd=None):
     """secret-print-guard: a refusal line when the command would print the content of .env, .env.* or .secrets/*."""
     try:
@@ -1788,7 +1926,7 @@ def handle(payload):
     ops = []
     kind = None
     if ev == "PreToolUse" and (tool in WRITE_TOOLS or tool == "Bash"):
-        blocked = protected_block(payload)
+        blocked = protected_block(payload) or never_block(payload)
         if blocked:
             return ("BLOCK", blocked)
     if ev == "PreToolUse" and tool in ("Read", "Grep"):
