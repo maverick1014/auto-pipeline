@@ -51,6 +51,7 @@ Touches another repo? → W12: keep your part, send the peer main manager the cr
    ```
    orca worktree create --name <name> --branch <name> --repo path:<main repo> --base-branch <base branch> --no-parent --json
    orca terminal create --worktree path:<worktree path> --title "<name> Task Manager" --command "AGENT_ROLE=task-manager claude --name '<name> Task Manager' --model '<model>' --effort <effort> --permission-mode <mode>" --json
+   A hub task (the todo line has `repo <name>`, W12): the hub marks the worktree (`agent-file.sh hub mark <worktree path>`; the guard also does it after `worktree create`), and the command starts with `AGENT_ROLE=task-manager AP_HUB=<hub path> claude ...`, so the task manager, its workers and deputies are hub sessions: no write in the managed main checkout, no merge, no push of a non-`hub-` ref.
    orca terminal wait --terminal <handle> --for tui-idle --timeout-ms 90000 --json
    ```
    The branch is named by the task (`--branch <name>`); never a prefix from the machine or the account.

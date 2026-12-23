@@ -967,6 +967,16 @@ def managed_repo_dirs(hub_dir):
         return []
 
 
+def _in_managed_path(path, hub):
+    """The main folder of the managed repo of HUB that holds PATH (its .git included), else ''."""
+    real = os.path.realpath(path)
+    for m in managed_repo_dirs(hub):
+        m = os.path.realpath(m)
+        if real == m or real.startswith(m.rstrip("/") + "/"):
+            return m
+    return ""
+
+
 def _managed_hit(d, pd):
     """(top, common, main) of the managed repo of the hub PD that holds folder D, else None."""
     d = os.path.realpath(d)
@@ -983,68 +993,327 @@ def _managed_hit(d, pd):
     return os.path.realpath(lines[0]), os.path.realpath(lines[1]), os.path.realpath(mains[0])
 
 
-def _git_sub_dir(c, cwd):
-    """(subcommand, folder it runs in) of one parsed git command."""
-    args, d, k, sub = c["args"], cwd, 0, None
-    if c["base"]:
-        d = os.path.join(d, os.path.expanduser(c["base"]))
+def _marker_hub(d):
+    """The hub named by the agent_hub marker in the git dir of the worktree that holds folder D (a file read, no git
+    start), when that hub lists the worktree's repo; else ''. The marker is written by `agent-file.sh hub mark`."""
+    try:
+        d = os.path.realpath(d)
+        for _ in range(12):
+            dot = os.path.join(d, ".git")
+            if os.path.isfile(dot):
+                with open(dot, encoding="utf-8", errors="replace") as fh:
+                    line = fh.readline().strip()
+                if not line.startswith("gitdir:"):
+                    return ""
+                gd = line[7:].strip()
+                gd = gd if os.path.isabs(gd) else os.path.join(d, gd)
+                with open(os.path.join(gd, "agent_hub"), encoding="utf-8", errors="replace") as fh:
+                    hub = fh.readline().strip()
+                if not hub or "managed_repos=" not in _conf_text(hub):
+                    return ""
+                rc, wl = git(d, "worktree", "list", "--porcelain")
+                main = next((l[9:] for l in wl.split("\n") if l.startswith("worktree ")), "") if rc == 0 else ""
+                ok = main and any(os.path.realpath(main) == os.path.realpath(p) for p in managed_repo_dirs(hub))
+                return hub if ok else ""
+            if os.path.exists(dot) or d == os.path.dirname(d):
+                return ""
+            d = os.path.dirname(d)
+    except OSError:
+        pass
+    return ""
+
+
+def session_hub(payload):
+    """The hub this session belongs to, else ''. A session of the hub itself (CLAUDE_PROJECT_DIR is the hub), a session
+    that carries AP_HUB (the dispatch line of a hub task), or one whose folder is a worktree the hub marked."""
+    for key in ("CLAUDE_PROJECT_DIR", "AP_HUB"):
+        v = os.environ.get(key, "")
+        if v and "managed_repos=" in _conf_text(v):
+            return v
+    for d in (str(payload.get("cwd") or ""), os.environ.get("CLAUDE_PROJECT_DIR", "")):
+        hub = _marker_hub(d) if d else ""
+        if hub:
+            return hub
+    return ""
+
+
+HUB_MERGE_MSG = ("board guard: the hub never promotes or merges a managed repo: end the task with "
+                 "agent-file.sh hub end \"<task>\" (push + PR).")
+RE_GH_MERGE = re.compile(r"/pulls/\d+/merge\b|/merges\b")
+HUB_VALUE_FLAGS = {"push": ("-o", "--push-option", "--receive-pack", "--exec", "--repo"),
+                   "branch": ("-u", "--set-upstream-to", "--contains", "--sort", "--format", "--points-at", "--merged",
+                              "--no-merged"),
+                   "tag": ("-m", "-F", "-u", "--message", "--file", "--contains", "--sort", "--format"),
+                   "config": ("--file", "-f", "--blob"), "notes": ("-m", "-F", "-C", "-c", "--ref", "--message", "--file")}
+RE_HEX = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def _gh_words(args):
+    """The subcommand words of a gh call, its global flags (-R/--repo and any other -flag) skipped."""
+    out, k = [], 0
+    while k < len(args):
+        a = args[k]
+        if a in ("-R", "--repo"):
+            k += 2
+            continue
+        if a.startswith("-"):
+            k += 1
+            continue
+        out.append(a)
+        k += 1
+    return out
+
+
+def _positional(rest, sub=""):
+    vals = HUB_VALUE_FLAGS.get(sub, ())
+    out, k = [], 0
+    while k < len(rest):
+        a = rest[k]
+        if a == "--":
+            out += rest[k + 1:]
+            break
+        if a.startswith("-") and a != "-":
+            if a in vals:
+                k += 1
+        else:
+            out.append(a)
+        k += 1
+    return out
+
+
+def _hubish(name):
+    n = name.lstrip("+")
+    for pre in ("refs/heads/", "refs/tags/", "refs/remotes/origin/", "origin/"):
+        if n.startswith(pre):
+            n = n[len(pre):]
+            break
+    return n.startswith("hub-")
+
+
+def _git_kind(sub, rest):
+    """None (read only) | write | ref | push | worktree-add: what a hub session's git command does."""
+    flags = [a.split("=", 1)[0] for a in rest if a.startswith("-")]
+    pos = _positional(rest, sub)
+    if sub == "push":
+        return "push"
+    if sub in HUB_GIT_WRITES or sub in ("gc", "prune"):
+        return "write"
+    if sub == "update-ref":
+        return "ref"
+    if sub == "branch":
+        wf = ("-d", "-D", "-m", "-M", "-c", "-C", "--delete", "--move", "--copy", "-f", "--force", "--edit-description",
+              "-u", "--set-upstream-to", "--unset-upstream", "-t", "--track", "--no-track")
+        if any(f in wf for f in flags):
+            return "ref"
+        if pos and not any(f in ("--list", "-l") for f in flags):
+            return "ref"
+        return None
+    if sub == "tag":
+        if any(f in ("-d", "--delete", "-a", "-s", "-f", "--force", "-m", "-F", "-u") for f in flags):
+            return "ref"
+        if pos and not any(f in ("-l", "--list", "-v", "--verify") for f in flags):
+            return "ref"
+        return None
+    if sub == "symbolic-ref":
+        return "ref" if (len(pos) >= 2 or any(f in ("-d", "--delete", "-m") for f in flags)) else None
+    if sub == "worktree":
+        first = pos[0] if pos else ""
+        return None if first == "list" else ("worktree-add" if first == "add" else "write")
+    if sub == "config":
+        if any(f in ("--unset", "--unset-all", "--add", "--replace-all", "--edit", "-e", "--rename-section",
+                     "--remove-section") for f in flags):
+            return "write"
+        if any(f in ("--get", "--get-all", "--get-regexp", "--list", "-l", "--get-urlmatch", "--get-color") for f in flags):
+            return None
+        return "write" if len(pos) >= 2 else None
+    if sub == "notes":
+        return None if (not pos or pos[0] in ("list", "show")) else "write"
+    return None
+
+
+def _git_parse(c, cwd):
+    """(sub, rest, work dirs, git dirs, unresolved) of one parsed git command: -C, --git-dir, --work-tree (both
+    spellings) and the GIT_DIR / GIT_WORK_TREE words in front of it."""
+    args = c["args"]
+    d = os.path.join(cwd, os.path.expanduser(c["base"])) if c["base"] else cwd
+    work, gits, unresolved, k, sub = None, [], False, 0, None
+
+    def val(v):
+        nonlocal unresolved
+        v = os.path.expandvars(os.path.expanduser(v))
+        if "$" in v or "`" in v:
+            unresolved = True
+        return v
+    for w in c.get("env", []):
+        name, _, v = w.partition("=")
+        if name == "GIT_DIR":
+            gits.append(os.path.join(d, val(v)))
+        elif name == "GIT_WORK_TREE":
+            work = os.path.join(d, val(v))
     while k < len(args):
         a = args[k]
         if a == "-C" and k + 1 < len(args):
-            d = os.path.join(d, os.path.expanduser(args[k + 1]))
+            d = os.path.join(d, val(args[k + 1]))
             k += 1
-        elif a in ("-c", "--git-dir", "--work-tree", "--namespace") and k + 1 < len(args):
+        elif a == "--git-dir" and k + 1 < len(args):
+            gits.append(os.path.join(d, val(args[k + 1])))
+            k += 1
+        elif a == "--work-tree" and k + 1 < len(args):
+            work = os.path.join(d, val(args[k + 1]))
+            k += 1
+        elif a.startswith("--git-dir="):
+            gits.append(os.path.join(d, val(a.split("=", 1)[1])))
+        elif a.startswith("--work-tree="):
+            work = os.path.join(d, val(a.split("=", 1)[1]))
+        elif a in ("-c", "--namespace") and k + 1 < len(args):
             k += 1
         elif not a.startswith("-"):
             sub = a
             break
         k += 1
-    return sub, d
+    rest = args[k + 1:] if sub else []
+    return sub, rest, [work or d], gits, unresolved
+
+
+def _dir_problem(d, pd):
+    """A refusal text when a write in folder D breaks the hub's rule for a managed repo, else None."""
+    hit = _managed_hit(d, pd)
+    if not hit:
+        return None
+    top, common, main = hit
+    if common == os.path.join(top, ".git") or main == top:
+        return ("board guard: %s is the main checkout of a repo the hub manages: the hub works there only in its "
+                "own worktree on a branch hub-<task>." % one_line(top)[:120])
+    rc, br = git(os.path.realpath(d) if os.path.isdir(d) else top, "rev-parse", "--abbrev-ref", "HEAD")
+    if not br.strip().startswith("hub-"):
+        return ("board guard: %s is on branch %s: the hub works in a managed repo only on a branch hub-<task>."
+                % (one_line(top)[:120], br.strip() or "(none)"))
+    return None
+
+
+def _path_problem(path, cwd, pd):
+    p = os.path.expanduser(os.path.expandvars(path))
+    if not p:
+        return None
+    p = p if os.path.isabs(p) else os.path.join(cwd, p)
+    real = os.path.realpath(p)
+    m = _in_managed_path(real, pd)
+    if m and (real == os.path.join(m, ".git") or real.startswith(os.path.join(m, ".git") + "/")):
+        return ("board guard: %s is in the git dir of a repo the hub manages: the hub never writes it." % one_line(real)[:120])
+    return _dir_problem(real if os.path.isdir(real) else os.path.dirname(real), pd)
+
+
+def _new_branch_problem(rest):
+    for k, a in enumerate(rest):
+        name = None
+        if a in ("-b", "-B", "-c", "-C", "--orphan") and k + 1 < len(rest):
+            name = rest[k + 1]
+        elif a.startswith("--orphan="):
+            name = a.split("=", 1)[1]
+        if name is not None and not name.startswith("hub-"):
+            return ("board guard: a new branch %s in a repo the hub manages must be named hub-<task>." % one_line(name)[:80])
+    return None
+
+
+def _push_problem(rest, d):
+    flags = [a for a in rest if a.startswith("-")]
+    for f in flags:
+        if f in ("--all", "--mirror", "--tags", "--prune") or f.startswith("--all"):
+            return "board guard: git push %s in a repo the hub manages is refused: push only hub-<task> refs." % f
+    pos = _positional(rest, "push")
+    specs = pos[1:]
+    if not specs:
+        return ("board guard: git push with no refspec in a repo the hub manages is refused: name it, "
+                "git push origin hub-<task>.")
+    for spec in specs:
+        sp = spec.lstrip("+")
+        src, colon, dst = sp.partition(":")
+        if not colon:
+            dst = src
+        if dst == "HEAD" and not colon or sp == "HEAD":
+            rc, br = git(d, "rev-parse", "--abbrev-ref", "HEAD")
+            dst = br.strip()
+        if dst.startswith("refs/heads/"):
+            dst = dst[len("refs/heads/"):]
+        if not dst.startswith("hub-"):
+            return ("board guard: git push of %s in a repo the hub manages is refused: push only hub-<task> refs."
+                    % one_line(spec)[:80])
+    return None
+
+
+def _ref_problem(rest, sub=""):
+    for a in _positional(rest, sub):
+        if not (_hubish(a) or a == "HEAD" or RE_HEX.match(a)):
+            return ("board guard: %s is not a hub-<task> ref: the hub changes only hub-<task> branches and tags in a "
+                    "repo it manages." % one_line(a)[:80])
+    return None
+
+
+def _git_problem(c, cwd, pd):
+    sub, rest, works, gits, unresolved = _git_parse(c, cwd)
+    kind = _git_kind(sub, rest) if sub else None
+    if kind is None:
+        return None
+    if unresolved:
+        return ("board guard: git %s with an unresolved $VAR path in a hub session: write the folder out "
+                "(the hub cannot tell which repo it is)." % sub)
+    here = any(_managed_hit(w, pd) or _in_managed_path(w, pd) for w in works) or \
+        any(_in_managed_path(g, pd) for g in gits)
+    if kind == "push":
+        return _push_problem(rest, works[0]) if here else None
+    if kind == "worktree-add":
+        return _new_branch_problem(rest) if here else None
+    for w in works:
+        p = _dir_problem(w, pd)
+        if p:
+            return p
+    for g in gits:
+        m = _in_managed_path(g, pd)
+        if m:
+            return ("board guard: %s is the git dir of the main checkout of a repo the hub manages: the hub works there "
+                    "only in its own worktree on a branch hub-<task>." % one_line(g)[:120])
+    if here and sub in ("checkout", "switch"):
+        return _new_branch_problem(rest)
+    if here and kind == "ref":
+        return _ref_problem(rest, sub)
+    return None
 
 
 def hub_write_block(payload):
-    """hub-repo-mode: a session of a hub never writes in a managed repo's main checkout, and in one of its worktrees
-    only on a branch hub-<task>; it never promotes or merges there (agent-promote.sh, gh pr merge). A BLOCK line, else None."""
-    pd = os.environ.get("CLAUDE_PROJECT_DIR", "")
-    if not pd or "managed_repos=" not in _conf_text(pd):
+    """hub-repo-mode: a session of a hub (the hub itself, a session of its tasks) never writes in a managed repo's main
+    checkout or git dir, in one of its worktrees only on a branch hub-<task>; it changes only hub-<task> refs, pushes
+    only hub-<task> refs, and never promotes or merges there. A BLOCK line, else None."""
+    pd = session_hub(payload)
+    if not pd:
         return None
     tool = payload.get("tool_name")
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     cwd = payload.get("cwd") or os.getcwd()
-    where, ends = [], []
     if tool in WRITE_TOOLS:
         path = str(tin.get(WRITE_TOOLS[tool]) or "")
-        if path:
-            path = os.path.expanduser(path)
-            where.append(os.path.dirname(path if os.path.isabs(path) else os.path.join(cwd, path)))
-    elif tool == "Bash":
-        for c in _walk(str(tin.get("command") or "")):
-            d = os.path.join(cwd, os.path.expanduser(c["base"])) if c["base"] else cwd
-            if os.path.basename(c["name"]) == "agent-promote.sh" or (
-                    c["name"] == "gh" and c["args"][:2] == ["pr", "merge"]):
-                ends.append(d)
-            elif c["name"] == "git":
-                sub, d = _git_sub_dir(c, cwd)
-                if sub in HUB_GIT_WRITES:
-                    where.append(d)
-    else:
+        return _path_problem(path, cwd, pd) if path else None
+    if tool != "Bash":
         return None
-    for d in ends:
-        if _managed_hit(d, pd):
-            return ("board guard: the hub never promotes or merges a managed repo: end the task with "
-                    "agent-file.sh hub end \"<task>\" (push + PR).")
-    for d in where:
-        hit = _managed_hit(d, pd)
-        if not hit:
-            continue
-        top, common, main = hit
-        if common == os.path.join(top, ".git") or main == top:
-            return ("board guard: %s is the main checkout of a repo the hub manages: the hub works there only in its "
-                    "own worktree on a branch hub-<task>." % one_line(top)[:120])
-        rc, br = git(os.path.realpath(d) if os.path.isdir(d) else top, "rev-parse", "--abbrev-ref", "HEAD")
-        if not br.strip().startswith("hub-"):
-            return ("board guard: %s is on branch %s: the hub works in a managed repo only on a branch hub-<task>."
-                    % (one_line(top)[:120], br.strip() or "(none)"))
+    command = str(tin.get("command") or "")
+    for c in _walk(command):
+        name = c["name"]
+        d = os.path.join(cwd, os.path.expanduser(c["base"])) if c["base"] else cwd
+        if name == "gh":
+            words = _gh_words(c["args"])
+            if words[:2] == ["pr", "merge"] or (words[:1] == ["api"] and any(RE_GH_MERGE.search(a) for a in c["args"])):
+                return HUB_MERGE_MSG
+        if name == "agent-promote.sh" or (name in _SHELLS and any(
+                os.path.basename(a) == "agent-promote.sh" for a in c["args"])):
+            if _managed_hit(d, pd) or _in_managed_path(d, pd):
+                return HUB_MERGE_MSG
+        if name == "git":
+            p = _git_problem(c, cwd, pd)
+            if p:
+                return p
+    for t in bash_write_targets(command):
+        p = _path_problem(t, cwd, pd)
+        if p:
+            return p
     return None
 
 
@@ -1052,8 +1321,8 @@ def decide_worktree(ctx, name, repo=""):
     if ctx["role"] != "main" or not name:
         return Decision("", "", "")
     opens, why = read_todo(ctx["main"])
-    if repo.startswith("path:") and any(os.path.realpath(repo[5:]) == os.path.realpath(p)
-                                         for p in managed_repo_dirs(ctx["main"])):
+    own_hub = (not repo) or (repo.startswith("path:") and os.path.realpath(repo[5:]) == os.path.realpath(ctx["main"]))
+    if not own_hub and managed_repo_dirs(ctx["main"]):
         if not name.startswith("hub-"):
             return Decision("", "", "", block='board guard: worktree "%s" in a repo the hub manages must be named '
                                               'hub-<task>.' % q(name))
@@ -1949,7 +2218,10 @@ def _walk(command, base=None, depth=0, in_shell=False, out=None):
             words.append(t[1])
     segs.append((words, redirs))
     for w, redirs in segs:
+        pre = []
         while w and (w[0] in _SKIP_PREFIX or RE_ASSIGN.match(w[0])):
+            if RE_ASSIGN.match(w[0]):
+                pre.append(w[0])
             w = w[1:]
         name = os.path.basename(w[0]).lower() if w else ""
         args = w[1:]
@@ -1958,7 +2230,7 @@ def _walk(command, base=None, depth=0, in_shell=False, out=None):
             if dirs:
                 base = _rel(base, dirs[0])
             continue
-        out.append({"name": name, "args": args, "redirs": redirs, "base": base, "in_shell": in_shell})
+        out.append({"name": name, "args": args, "redirs": redirs, "base": base, "in_shell": in_shell, "env": pre})
         if depth < 4 and name:
             inner, shell = None, False
             if name in _SHELLS:
@@ -2222,6 +2494,12 @@ def handle(payload):
                 h = opts.get("terminal", "")
                 if h:
                     run_edit(ctx, mut_remove(lambda d, h=h: d.get("pane") == h))
+            elif op == "wt_create" and ctx["role"] == "main" and not payload.get("agent_id") and managed_repo_dirs(ctx["main"]):
+                for made in paths:      # hub-repo-mode: a worktree of a managed repo is marked as the hub's (never tracked)
+                    try:
+                        child_module().hub_mark(ctx["main"], made)
+                    except Exception:
+                        pass
             elif op == "wt_rm":
                 w = path_value(opts.get("worktree", ""))
                 if w and "$" not in w:

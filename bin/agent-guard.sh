@@ -72,6 +72,15 @@ if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
     case "$_hl" in managed_repos=*) hub=1; break;; esac
   done 2>/dev/null <"$CLAUDE_PROJECT_DIR/agent_repo.conf"
 fi
+# the sessions of a hub task (task manager, workers, deputies): AP_HUB, or the project dir is a worktree the hub marked
+if [ -z "$hub" ]; then
+  if [ -n "${AP_HUB:-}" ]; then hub=1
+  elif [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -f "$CLAUDE_PROJECT_DIR/.git" ]; then
+    read -r _hg < "$CLAUDE_PROJECT_DIR/.git" 2>/dev/null || true
+    _hg=${_hg#gitdir: }
+    [ -f "$_hg/agent_hub" ] && hub=1
+  fi
+fi
 shopt -s nocasematch   # file names ignore case on macOS: no spelling of a protected word skips python
 re_rg='"tool_name"[[:space:]]*:[[:space:]]*"(Read|Grep)"'
 if [[ $p =~ $re_rg ]]; then

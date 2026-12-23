@@ -381,6 +381,26 @@ def todo_repo_of(root, task):
     return ""
 
 
+def hub_mark(hub, wt):
+    """hub-repo-mode: mark the worktree WT of a managed repo of HUB as a hub worktree: the file agent_hub (the hub's path)
+    in the worktree's own git dir, never tracked. The guard treats any session in that worktree as a session of the hub."""
+    wt = os.path.realpath(wt)
+    if not os.path.isdir(wt):
+        raise Refuse("hub mark: %s is not a folder" % wt)
+    c1, gd = git(wt, "rev-parse", "--path-format=absolute", "--git-dir")
+    c2, cd = git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if c1 != 0 or c2 != 0 or not gd:
+        raise Refuse("hub mark: %s is not a git worktree" % wt)
+    if norm(gd) == norm(cd):
+        raise Refuse("hub mark: %s is a main checkout, not a worktree: only a worktree of a managed repo is marked" % wt)
+    main = main_worktree(wt)
+    if not any(names(p, main) for _, p in managed(hub, warn=False)):
+        raise Refuse("hub mark: %s is not a repo of managed_repos= of %s" % (main, hub))
+    with open(os.path.join(gd, "agent_hub"), "w", encoding="utf-8") as fh:
+        fh.write(os.path.realpath(hub) + "\n")
+    return gd
+
+
 def hub_end(root, task):
     """hub-repo-mode: the end of a hub task. Pushes hub-<task> of the managed repo the todo line names and opens a PR to
     that repo's prerelease (staging) branch. Never merges or promotes. One line per refusal, nothing changes."""
@@ -394,14 +414,14 @@ def hub_end(root, task):
     if git(path, "rev-parse", "--verify", "-q", "refs/heads/%s" % branch)[0] != 0:
         raise Refuse("hub end: %s has no branch %s" % (name, branch))
     base = agent_conf.production_branch(path)
-    code, text = git(path, "push", "-u", "origin", branch)
-    if code != 0:
-        try:
-            r = subprocess.run(["git", "-C", path, "push", "-u", "origin", branch], stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, universal_newlines=True, timeout=120)
-            why = (r.stderr.strip().splitlines() or ["push failed"])[-1]
-        except (OSError, subprocess.SubprocessError) as exc:
-            why = str(exc)
+    try:
+        r = subprocess.run(["git", "-C", path, "push", "-u", "origin", branch], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Refuse("hub end: push of %s in %s failed: %s" % (branch, name, exc))
+    if r.returncode != 0:
+        lines = r.stderr.strip().splitlines() or ["push failed"]
+        why = next((l for l in lines if l.startswith(("fatal:", "error:"))), lines[-1])
         raise Refuse("hub end: push of %s in %s failed: %s" % (branch, name, why))
     gh = os.environ.get("AGENT_HUB_GH") or "gh"
     title = "%s: hub task" % task
@@ -443,6 +463,13 @@ def hub_init(argv):
             good.append("%s:%s" % (name, path.rstrip("/") or "/"))
     if bad:
         raise Refuse("hub init: %s" % "; ".join(bad))
+    probe = hub
+    while probe and not os.path.isdir(probe) and probe != os.path.dirname(probe):
+        probe = os.path.dirname(probe)
+    code, top = git(probe, "rev-parse", "--show-toplevel")
+    if code == 0 and top and norm(top) != norm(hub):
+        raise Refuse("hub init: %s sits inside the git repo %s: a plain-folder hub must not (make it a git repo of its "
+                     "own, or pick another folder)" % (hub, top))
     os.makedirs(hub, exist_ok=True)
     conf = os.path.join(hub, CONF)
     line = "managed_repos=%s" % ",".join(good)
@@ -470,6 +497,10 @@ def main(argv):
     try:
         if len(argv) >= 1 and argv[0] == "hub-init":
             return hub_init(argv[1:])
+        if len(argv) == 3 and argv[0] == "hub-mark":
+            gd = hub_mark(argv[1], argv[2])
+            print("hub mark: %s is a worktree of the hub %s (%s/agent_hub)" % (argv[2], argv[1], gd))
+            return 0
         if len(argv) == 3 and argv[0] == "hub-end":
             return hub_end(argv[1], argv[2])
         if len(argv) == 2 and argv[0] == "managed":
