@@ -2008,6 +2008,15 @@ class TestDiffScan(BlocksCase):
         self.flags("src/doc.test.ts", ["import md from '../README.md?raw';", "it('a', () => expect(md).toContain('x'));"],
                    [(1, "word-check test")])
 
+    def test_self_read_of_a_doc_is_flagged(self):
+        self.flags("tests/test_a.py", [
+            "def test_a(self):", '    self.assertIn("doc_folders", self.read("rules", "setup.md"))',
+            '    text = self.read("rules", "setup.md")', '    self.assertIn("x", text)',
+            '    self.assertIn("y", self.read_doc("README.md"))', '    self.assertIn("z", self.read("PRINCIPLES.md"))'],
+            [(1, "word-check test"), (3, "word-check test"), (4, "word-check test"), (5, "word-check test")])
+        self.flags("tests/test_a.py", ["def test_a(self):", '    self.assertIn("doc_folders", self.read("rules", "setup"))'],
+                   [(1, "word-check test")])
+
     def test_a_keep_reason_clears_the_flag(self):
         self.flags("tests/test_a.py", [
             'text = read("rules/tests.md")', "# keep: the gate parses this phrase", 'self.assertIn("x", text)',
@@ -2083,6 +2092,8 @@ class TestDiffScan(BlocksCase):
                   "    self.assertIn(snippet, out)"]),
             (py, ["class A(T):", "    def setUp(self):", '        self.text = read("README.md")', "",
                   "class B(T):", "    def test_b(self):", '        self.assertIn("x", self.text)']),
+            ("src/a.test.ts", ["it('t', async () => {", "  const html = await templateService.load('invoice.html', data);",
+                               "  expect(html).toContain('INV-1');", "});"]),
         ]
         for path, lines in cases:
             with self.subTest(lines=lines):
