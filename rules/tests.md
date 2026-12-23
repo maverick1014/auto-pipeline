@@ -32,5 +32,5 @@ W20. Standard
 - A rule-wording change is a doc change: no test run, no EXAMPLES TEST
 - Tests that run in seconds run on the laptop
 - Rubbish: never written, deleted when found. Word-check tests (assert a phrase is in a rule, skill, doc or page text), internal count pins (a number of lines, rules or entries), doc tests, tests named after a task or fix round (kept only when they check behaviour, renamed by what they check), duplicates, tests of removed features, demos
-- DIFF SCAN flags an added word-check test or count pin unless its line carries `# keep: <reason>`
+- DIFF SCAN flags an added word-check test or count pin unless the line, or the line before it, carries `# keep: <reason>` (`// keep: <reason>` in JS, TS and Dart)
 - Code with zero callers is deleted too. Requirement docs stay
