@@ -1063,6 +1063,24 @@ def chain_before(entries, parents, obj):
     return texts, stamps
 
 
+def replaced_by(prompts, parents, idx, obj):
+    """owner-order-resubmit: the epoch of a LATER owner prompt that forked from the same point as the prompt OBJ
+    (its chain holds OBJ's parent but not OBJ): the owner abandoned, edited or rewound OBJ; None when it stands."""
+    mine, parent = obj.get("uuid"), obj.get("parentUuid")
+    if not isinstance(mine, str) or not isinstance(parent, str) or parent not in parents:
+        return None
+    for j, uuid, up, epoch in prompts:
+        if j <= idx or uuid == mine or not isinstance(up, str):
+            continue
+        anc, cur = set(), up
+        while isinstance(cur, str) and cur and cur not in anc:
+            anc.add(cur)
+            cur = parents.get(cur)
+        if parent in anc and mine not in anc:
+            return epoch
+    return None
+
+
 def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
     """-> (owner matches in window, owner matches older, other hits, folders).
 
@@ -1089,16 +1107,22 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
         except OSError:
             continue
         pending, pending_t = [], []
-        parents, entries = {}, []
+        parents, entries, prompts, objs = {}, [], [], []
         caveat = False
         with fh:
             for raw in fh:
                 try:
-                    obj = json.loads(raw)
+                    objs.append(json.loads(raw))
                 except Exception:
-                    continue
+                    objs.append(None)
+            for n, obj in enumerate(objs):
                 if isinstance(obj, dict) and isinstance(obj.get("uuid"), str):
-                    parents[obj["uuid"]] = obj.get("parentUuid")
+                    parents[obj["uuid"]] = obj.get("parentUuid") or obj.get("logicalParentUuid")
+                    if obj.get("type") == "user" and base_kind(obj, content_parts(obj.get("message"))[2]) is None:
+                        prompts.append((n, obj["uuid"], obj.get("parentUuid"), parse_ts(obj.get("timestamp") or "")))
+            for idx, obj in enumerate(objs):
+                if obj is None:
+                    continue
                 if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant", "attachment"):
                     continue
                 queued = queued_prompt(obj) if obj.get("type") == "attachment" else None
@@ -1175,6 +1199,11 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                 if ceo_only and kind != "ceo":
                     continue
                 hit = (epoch, mtime, path, snippet(snip_text, quote), record_id(obj), None, None)
+                if kind == "owner" and queued is None and cbody is None:
+                    rep = replaced_by(prompts, parents, idx, obj)
+                    if rep is not None:     # fail closed: a prompt the owner replaced is no answer
+                        others.append(("replaced",) + hit[:5] + (rep, None))
+                        continue
                 claim = None
                 cq = cp = cs = None
                 if kind == "owner":     # ONE cleaned text for every number/letter check
@@ -1242,6 +1271,11 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
     if not folders:
         homes = ", ".join(shown(h) for h in config_homes())
         return "no transcript for %s on this machine (looked in: %s)%s" % (repo, homes, retention_tail())
+    replaced = [o for o in others if o[0] == "replaced"]
+    if replaced and not unasked:
+        newest = max(replaced, key=lambda o: o[1])
+        return ("the owner prompt at %s was replaced by a later prompt at %s: it counts as nothing"
+                % (minute_of(newest[1]), minute_of(newest[6])))
     if unasked:
         near = unasked[-1][7] if len(unasked[-1]) > 7 else None
         if near:
