@@ -839,3 +839,50 @@ class TestLeftOutEnv(unittest.TestCase):
 
     def test_no_last_green_leaves_nothing_out(self):
         self.assertEqual(self.env_after("bin/agent-file.sh", green=False), "")
+
+
+    def test_the_fact_is_the_commits_not_the_working_trees(self):
+        import agent_nightly
+        d, g, base = self.repo()
+        with open(os.path.join(d, "bin", "agent-file.sh"), "a") as fh:
+            fh.write("# x\n")
+        g("commit", "-qam", "change")
+        tip = g("rev-parse", "HEAD").stdout.strip()
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("related_cmd=x\n")        # the working tree lost the fact: the commit still has it
+        self.assertIn("AGENT_TEST_LEFT_OUT=", agent_nightly.left_out_env(d, {"last_green": base}, tip))
+
+    def test_the_remote_run_gets_the_same_prefix(self):
+        import agent_nightly
+        d, g, base = self.repo()
+        with open(os.path.join(d, "agent_repo.conf"), "a") as fh:
+            fh.write("full_cmd=python3 tests/run2.py\n")
+        g("commit", "-qam", "full cmd")
+        tip = g("rev-parse", "HEAD").stdout.strip()
+        cmd = "AGENT_TEST_LEFT_OUT='tests/test_agent_city_*.py' python3 tests/run2.py"
+        seen = []
+
+        class Stop(Exception):
+            pass
+
+        def fake_script(token, key, cmd_b64, *a, **k):
+            seen.append(cmd_b64)
+            raise Stop()
+
+        def fake_orca(args, timeout):
+            if args[0] == "worktree" and args[1] == "create":
+                return {"result": {"worktree": {"path": "/x"}}}, ""
+            return {"result": {"handle": "h"}}, ""
+
+        saved = (agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale)
+        agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale = fake_orca, fake_script, lambda *a: None
+        old = os.environ.pop("AGENT_NIGHTLY_CMD", None)
+        try:
+            with self.assertRaises(Stop):
+                agent_nightly.remote_try(d, "pc", tip, cmd)
+        finally:
+            agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale = saved
+            if old is not None:
+                os.environ["AGENT_NIGHTLY_CMD"] = old
+        import base64
+        self.assertEqual(base64.b64decode(seen[0]).decode(), cmd)
