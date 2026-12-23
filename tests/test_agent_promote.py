@@ -1308,6 +1308,16 @@ class TestReleaseChangedTestsBar(PromoteCase):
             self.put("agent_repo.conf", "version=1\nrelease_full_run=off\n")
             self.assertFalse(agent_release_bar.full_run_on(d))
 
+    def review(self, sha=None):
+        r = self.af("check", "batch", "BATCH REVIEW", "pass", "--by", "reviewer", "--evidence", OKF,
+                    "--commit", sha or self.tip)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def promote(self, *extra):
+        """These cases are about the related run: the BATCH REVIEW of the tip is filed first (TestBatchReview tests it)."""
+        self.review()
+        return super().promote(*extra)
+
     def gate_pass(self, task, sha=None):
         r = self.af("check", task, "RELATED TESTS", "pass", "--by", task + " Deputy", "--evidence", OKF,
                     "--commit", sha or self.tip)
@@ -1473,6 +1483,7 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
         self.git("switch", "-q", self.wb)
         self.git("merge", "-q", "--no-ff", "side", "-m", "Merge branch side")
         self.git("push", "-q", "origin", self.wb)
+        self.tip = self.git("rev-parse", self.wb)
         r = self.promote()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn(self.LINE % "1 tasks with related tests green, 1 direct commits tested", r.stdout.splitlines())
@@ -1523,6 +1534,7 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
         self.base_gated()
         self.git("branch", "base1", self.wb)                    # the range is then the asset commit alone
         self.commit_wb({"assets/pic.png": "png\n"}, "asset change")
+        self.review()
         ok, line = agent_release_bar.check(self.repo.dir, self.tip, "base1")
         self.assertFalse(ok, line)
         self.assertIn("no RELATED TESTS", line)
@@ -1560,6 +1572,7 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
                 self.commit_wb({"agent_repo.conf": conf}, "conf")    # the stub script is rewritten each time
             self.commit_wb({"src/b%d.py" % rc: "b = 1\n", "tests/test_b%d.py" % rc: "import b%d\n" % rc}, "direct %d" % rc)
             self.git("fetch", "-q", "origin")
+            self.review()
             ok, line = agent_release_bar.check(self.repo.dir, self.tip, "main")
             self.assertEqual(ok, rc == 0, line)
             self.assertEqual(self.leftovers(), ([], 0))
@@ -1586,10 +1599,7 @@ class TestBatchReview(TestReleaseChangedTestsBar):
     test_on_needs_the_nightly_as_before = None
     test_release_ok_off_says_the_same = None
 
-    def review(self, sha=None):
-        r = self.af("check", "batch", "BATCH REVIEW", "pass", "--by", "reviewer", "--evidence", OKF,
-                    "--commit", sha or self.tip)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+    promote = PromoteCase.promote
 
     def test_direct_commits_with_no_review_are_refused_and_named(self):
         log, conf = self.related_stub()

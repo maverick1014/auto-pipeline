@@ -23,7 +23,8 @@ TASK_MERGE = re.compile(r"^Merge (.+) \(W8\)$")
 VERSION_BUMP = re.compile(r"^Release \S+: version bump only$")
 RELATED_LINE = re.compile(r"^RELATED TESTS: (.*?) \| run: (.*)$", re.M)
 GUARD_LINE = re.compile(r"^GUARD TESTS: (.*?) \| run: (.*)$", re.M)
-WT_NAME = "agent_release_wt_%d"
+BATCH_TASK = "batch"                 # the task key of the BATCH REVIEW line (rules/checks.md)
+WT_NAME ="agent_release_wt_%d"
 
 
 def full_run_on(root, warn=False):
@@ -164,6 +165,12 @@ def check(root, tip, prod):
             continue                         # the version bump
         elif not docs_only_range(root, "%s^1..%s" % (sha, sha) if len(parents) > 1 else "%s^..%s" % (sha, sha)):
             direct.append(sha)
+    if direct:
+        res = task_result(root, BATCH_TASK, "BATCH REVIEW")
+        at = resolve(root, res[1]) if res and res[1] else ""
+        if not res or res[0] != "pass" or not at or git(root, "merge-base", "--is-ancestor", direct[-1], at)[0] != 0:
+            return False, ("NIGHTLY: release not ok: %d direct commits need a BATCH REVIEW pass (task %s) at or after the "
+                           "newest of them (%s)" % (len(direct), BATCH_TASK, ", ".join(s[:7] for s in direct)))
     if untested or direct:
         ok, why = related_run(root, tip, ref)
         if not ok:

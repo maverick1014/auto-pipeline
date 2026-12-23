@@ -1243,7 +1243,7 @@ def read_results_file(path, task, best, n=0, since="", until="", where=None, off
     except IOError:
         return best
     head = "CHECK %s " % task
-    names = block_names() + [SIGN] + net_names()
+    names = block_names() + [SIGN, BATCH_REVIEW] + net_names()
     for i, l in enumerate(lines):
         l = l.lstrip()                      # a REPORT carries its CHECK lines indented
         if not l.startswith(head):
