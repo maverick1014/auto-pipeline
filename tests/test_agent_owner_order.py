@@ -1495,10 +1495,35 @@ class TestResubmittedPrompt(OwnerOrderCase):
         self.assertVerified(self.verify("1. ok"), path, ago(5))
 
     def test_abandoned_different_answer_does_not_count(self):
+        # the abandoned "1. no" was replaced by "1. ok": the no never counts, the ok does
         lines, b = self.chain("1. no", "1. ok")
         path = self.write(lines)
+        line = self.assertReason(self.verify("1. no", "--question", self.Q))
+        self.assertIn("replaced by a later prompt at", line)
         self.assertVerified(self.verify("1. ok", "--question", self.Q), path, ago(5))
         self.assertVerified(self.verify("1. ok"), path, ago(5))
+
+    def test_abandoned_ok_replaced_by_no_is_refused(self):
+        lines, b = self.chain("1. ok", "1. no")
+        self.write(lines)
+        for extra in (("--question", self.Q), ()):
+            line = self.assertReason(self.verify("1. ok", *extra))
+            self.assertIn("replaced by a later prompt at", line)
+
+    def test_abandoned_prefix_itself_is_refused(self):
+        lines, b = self.chain("1. o", "1. ok")
+        self.write(lines)
+        line = self.assertReason(self.verify("1. o", "--question", self.Q))
+        self.assertIn("replaced by a later prompt at", line)
+
+    def test_question_before_an_auto_compact_is_found(self):
+        ask = assistant(self.ASK, ago(9))
+        cb = dict(_base("system", ago(8), subtype="compact_boundary", content="Conversation compacted"),
+                  parentUuid=None, logicalParentUuid=ask["uuid"])
+        summ = dict(compact("summary", ago(8)), parentUuid=cb["uuid"])
+        ok = dict(owner(self.HEAD + "1. ok", ago(5)), parentUuid=summ["uuid"])
+        path = self.write([ask, cb, summ, ok])
+        self.assertVerified(self.verify("1. ok", "--question", self.Q), path, ago(5))
 
 
 class TestTheQuestionIsWhole(OwnerOrderCase):
