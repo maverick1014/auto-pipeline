@@ -1895,7 +1895,7 @@ ASSIGN = re.compile(r"^\s*(?:(?:final|const|var|let|late|String)\s+)*(\w+)\s*=[^
 LIT = r"""(?:"[^"\n]*"|'[^'\n]*'|`[^`\n]*`)"""
 WORD_ASSERT = re.compile(
     r"assert(?:Not)?(?:In|Regex)\(\s*" + LIT + r"|\bassert(?:True|False)?\(?\s*" + LIT + r"\s+(?:not\s+)?in\b"
-    r"|\.(?:toContain|toMatch|toInclude|toContainEqual)\(\s*/?" + LIT[:0] + r"[\"'`/]"
+    r"|\.(?:toContain|toMatch|toInclude|toContainEqual)\(\s*[\"'`/]"
     r"|\.includes\(\s*" + LIT + r"|\bcontains\(\s*" + LIT + r"|\bexpect\(\s*" + LIT + r"\s*,\s*(?:isIn|contains)")
 COUNT_SUBJECT = r"[\w.\[\]()]*(?:lines?|rules?|entries|files?)\w*"
 COUNT_PIN = re.compile(
