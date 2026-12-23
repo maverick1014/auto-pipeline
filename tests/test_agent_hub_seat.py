@@ -706,5 +706,69 @@ class TestFindAndRmTamper(BashCase):
         self.assertAllowed(self.tm("rm -f %s/a.txt" % self.wt))
 
 
+# ------------------------------------------------------------------ round 5: ${NAME:?}, pushd, mv into the hub
+
+class TestRequiredVariableForm(BashCase):
+    """${NAME:?} and ${NAME:?msg} resolve to the same-command variable or the environment, else fail closed: the form
+    the base rm guard asks for must not be refused by the hub guard."""
+
+    def work(self, command):
+        return self.bsh(command, cwd=self.wt)
+
+    def test_rm_with_the_required_form_in_the_own_worktree(self):
+        self.assertAllowed(self.work('OUT=build; rm -rf "${OUT:?}/cache"'))
+
+    def test_the_message_form(self):
+        self.assertAllowed(self.work('OUT=build; rm -rf "${OUT:?out is not set}/cache"'))
+
+    def test_mkdir_with_the_variable_set(self):
+        self.assertAllowed(self.work('D=build; mkdir -p "${D:?}"'))
+
+    def test_a_managed_folder_through_the_required_form_is_checked(self):
+        self.assertBlocked(self.work('M=%s; echo x > "${M:?}/a"' % self.mgd), "main checkout")
+
+    def test_an_unset_variable_fails_closed(self):
+        self.assertBlocked(self.work('rm -rf "${NOPE_REQ_VAR:?}/x"'), "unresolved")
+
+    def test_the_environment_value_is_used(self):
+        r = self.bsh('echo x > "${HUB_REQ_BASE:?}/a"', cwd=self.wt, extra_env={"HUB_REQ_BASE": self.mgd})
+        self.assertBlocked(r, "main checkout")
+
+
+class TestPushd(BashCase):
+    def test_pushd_into_the_main_checkout_then_a_git_write(self):
+        self.assertBlocked(self.bsh("pushd %s && git commit -am x" % self.mgd), "main checkout")
+
+    def test_pushd_through_an_unresolved_variable(self):
+        self.assertBlocked(self.bsh("pushd $NOPE_PUSHD_VAR && git commit -am x"), "unresolved")
+
+    def test_pushd_then_a_write_target(self):
+        self.assertBlocked(self.bsh("pushd %s && echo x > a.txt" % self.mgd), "main checkout")
+
+    def test_pushd_then_promote(self):
+        self.assertBlocked(self.bsh("pushd %s && agent-promote.sh --sync" % self.mgd), "never promotes or merges")
+
+    def test_pushd_into_the_hub_worktree_is_allowed(self):
+        self.assertAllowed(self.bsh("pushd %s && git commit -am x" % self.wt))
+
+
+class TestMvIntoTheHub(BashCase):
+    def marked(self, command):
+        r = self.repo.run("agent-file.sh", "hub", "mark", self.wt, cwd=self.hub)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return self.pre_bash(command, cwd=self.wt, extra_env={"CLAUDE_PROJECT_DIR": self.wt}, role="task-manager")
+
+    def test_a_file_moved_into_the_hub_folder_is_not_a_move_of_the_hub(self):
+        self.assertAllowed(self.marked("mv a.txt %s" % self.hub))
+        self.assertAllowed(self.marked("mv -t %s a.txt" % self.hub))
+
+    def test_the_hub_folder_as_a_source_is_still_refused(self):
+        r = self.marked("mv %s %s-old" % (self.hub, self.hub))
+        self.assertBlocked(r, "hub folder")
+
+    def test_the_hub_conf_as_a_source_is_still_refused(self):
+        self.assertBlocked(self.marked("mv %s/agent_repo.conf x.conf" % self.hub), "hub")
+
+
 if __name__ == "__main__":
     unittest.main()
