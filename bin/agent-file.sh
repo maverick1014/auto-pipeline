@@ -100,6 +100,7 @@
 #   agent-file.sh worker off <n>                              -> remove WORKER <n>
 #   agent-file.sh context-stats [--last N] [--dir <transcript folder>] [--match <text>] [--skip <text>]   -> (each message.id once; --match/--skip keep or drop transcript folders whose path holds the text, e.g. --skip worktrees for manager numbers) the average context per call (input + cache read + cache creation) over the last N calls (200) of the transcripts, read only (the context guard's before/after)
 #   agent-file.sh board [--self] [--full]                     -> the table of everything open (/auto-pipeline:todo): 4 columns (task, what, status with its percent, one done-by time: the p85 one); --full: today's 10 columns (agents, debugging); --self: this session's task only
+#   agent-file.sh map                                         -> one row per bin/ script and per skill: its name and its one-line job (the first line of its own header, a skill's description); "(no header)" when a script has none; read only, needs no project
 #   agent-file.sh state block                                 -> a block on stdin goes into agent_state.txt as it is, " | <date time>" on its first line only, then one blank line; an empty block or a line that state add refuses: refused, file unchanged
 #   agent-file.sh state add "<line>"                         -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)
 #   agent-file.sh tell "<task>" "[<model> <effort>] <msg>"    -> the block "TELL <sha8> ..." at the end of that task's agent_state.txt, then one pointer line into its TM pane (rules D1-D8, requirements/one-watcher.md); prints "TELL OK <task> <sha8>"
@@ -285,6 +286,7 @@ DATA_TYPES="page server script docs cloud app data mixed"
 DATA_KEYS="repo type lane mock est work wait clock bounces workers files lines tests adds guess level typed est0 added built stages slices wsplit bsplit by"
 OPT_CMD="todo done"   # the prefix of a refusal from done_opts; backfill sets it to "backfill"
 case "$0" in */*) AF_DIR=${0%/*}; [ -n "$AF_DIR" ] || AF_DIR=/;; *) AF_DIR=.;; esac   # dirname "$0" without a start
+[ "${1:-}" != map ] || exec python3 "$AF_DIR/agent_map.py" "$AF_DIR/.."   # map: read only, needs no project (agent_map.py)
 . "$AF_DIR/agent-roots.sh"
 roots_read
 ROOT="$PROJECT_ROOT"

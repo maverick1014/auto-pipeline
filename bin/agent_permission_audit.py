@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""agent_permission_audit.py: `agent-init.sh --permission-audit [--days N]`.
+"""agent_permission_audit.py: the permission audit of `agent-init.sh --permission-audit [--days N]`: which commands asked for a yes.
 
 Read only. Scans the Claude Code transcripts (CLAUDE_CONFIG_DIR/projects, default
 ~/.claude/projects, plus the Orca profile dirs <orca>/claude-profiles/*/home/projects)

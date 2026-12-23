@@ -10,9 +10,9 @@ These rules look like candidates to leave the text, but no script or hook refuse
 2. "Never `git reset --hard` in the main checkout" (PRINCIPLES.md, Never). No hook or script mentions it (grep over `bin/` and `hooks/`). Recommendation: A, keep it; a Bash guard refusing `git reset --hard` in the main checkout would let it leave.
 3. "Never put `rm`, `rmdir` or `mv` inside a `bash -c` / `sh -c` string" (rules/resources.md, W7, base line 15). The plugin refuses nothing here; Claude Code's own permission checker prompts, and an agent cannot answer the prompt. Recommendation: A, keep it; a guard message "call a script file or use `agent-test-run.sh --lock <name>`" would let it leave.
 4. "`rm` on a variable path uses `${VAR:?}`" (rules/traps.md, W16). Enforced only for this repo's own scripts (`tests/test_rm_var_guard.py`) and as a warning in `bin/agent_permission_audit.py`; agents in other repos are not guarded. Recommendation: A, keep it.
-5. `rules/map.md` (66 lines: every script, every skill, every command). Round 1 cut it to 3 lines on the argument that each script's header says what it does. The coordinator decided (option A): it is restored unchanged, and the cut stays here as your question. Recommendation: A, keep it restored; if you want it shorter, an `agent-file.sh map` printed from the script headers gives the list without a second copy to keep current.
+5. `rules/map.md` (66 lines: every script, every skill, every command). DONE by `script-map-generated` (owner 2026-12-23, "C, direct do it"): the list is now printed from the scripts' own headers and the skills' descriptions by `agent-file.sh map` (`bin/agent_map.py`); rules/map.md keeps its Read when line and one pointer. Nothing is left to decide.
 6. The table of check blocks stays (17 lines, generated from `bin/agent_blocks.py`, the biggest single block left). I shortened the wording of 4 cells (PR REVIEW, MODULE TESTS, UI CHECK and the RELATED TESTS tail) inside `bin/agent_blocks.py` (same meaning, same block names and triggers; the one phrase `tests/test_agent_level.py` pins, "its cost follows the diff size", stays) so the rule text and the tool still match. Round 2 restored four cells (SECURITY, EXAMPLES TEST, RELATED TESTS, GUARD TESTS) to the base words; the table is now close to the base text. Recommendation: A, accept.
-7. The line target is MISSED: 363 lines against 313 (38.6%), because rules/map.md was restored (item 5). Words are 54%. The owner chooses: (a) accept 38.6%; (b) approve the map.md cut of item 5, which brings it back near 300 lines; (c) approve further cuts: the TELL FAIL steps (rules/routing.md), the prompt-answer steps (rules/watch.md W15) and the take-over exceptions (rules/roles.md W10) are the longest rules no script refuses. Recommendation: A, accept 38.6% unless he wants (b).
+7. The line target is MET after `script-map-generated`: 299 lines against 313 (31.8%; was 363 = 38.6% while rules/map.md was restored). Words: 25644 -> 12721 (49.6%, `wc -w` of PRINCIPLES.md + rules/*.md). Options (a), (b) are closed by the map cut; (c) further cuts (the TELL FAIL steps in rules/routing.md, the prompt-answer steps in rules/watch.md W15, the take-over exceptions in rules/roles.md W10) are not needed for the target.
 
 Decided by me, shout if you disagree:
 - Lines that describe how a script works (the nightly options, the approval claim-record mechanics, the settings keys, the file table, the watch internals) are "script-documented", not rules; each row names the script and the token I grepped for. They are not on the list above because an agent has nothing to judge in them.
@@ -36,7 +36,7 @@ Count used before and after: the non-blank lines of `PRINCIPLES.md` + `rules/*.m
 | rules/cross-repo.md | 25 | 9 | 765 | 419 |
 | rules/files.md | 61 | 13 | 1174 | 512 |
 | rules/human.md | 47 | 12 | 1234 | 618 |
-| rules/map.md | 66 | 66 | 1539 | 1539 |
+| rules/map.md | 66 | 2 | 1539 | 47 |
 | rules/output.md | 33 | 13 | 388 | 311 |
 | rules/questions.md | 20 | 6 | 482 | 250 |
 | rules/resources.md | 38 | 10 | 1185 | 615 |
@@ -49,9 +49,11 @@ Count used before and after: the non-blank lines of `PRINCIPLES.md` + `rules/*.m
 | rules/ui.md | 27 | 8 | 486 | 401 |
 | rules/watch.md | 27 | 8 | 1039 | 545 |
 | rules/worktrees.md | 41 | 8 | 782 | 437 |
-| total | 940 | 363 | 25644 | 13864 |
+| total | 940 | 299 | 25644 | 12721 |
 
 Target: under one third of 940 = 313 lines. After: 363 lines (38.6%). Words: 25644 -> 13864 (54%): after round 2 (rules/map.md restored, coordinator decision A) the line count is NOT under one third (target 313); the word count is not either. The coordinator asks the owner about the target. Strictest reading: count every section title (a `## ` heading) as a line too: before = 940 + 9 = 949, after = 363 + 55 = 418, that is 44%, not under one third. The stated count (titles not counted) is used before and after, as the brief asks; the audit's about 780 could not be reproduced, this count gives 940.
+
+Update `script-map-generated`: rules/map.md is cut to 2 lines (Read when + the pointer to `agent-file.sh map`), so the count is now 299 lines (31.8%), under 313. The old "After: 363" text above is the state before this cut.
 
 ## The table
 
@@ -322,12 +324,16 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/human.md:48 | 1 | Nothing open: keep the heading, one line: none (zh 无) | kept: H3 b2/b3: nothing open -> keep the heading, one line none |
 | rules/human.md:49 | 1 | Every question the main manager puts to the owner in a decide section  | kept: H3 b3: every question recorded with park add |
 | rules/human.md:50-51 | 2 | Few numbers. One table at most, five rows or fewer, unless the human a | kept: H3 last bullet: few numbers, one table; nothing else in a report |
-| rules/map.md:2 | 1 | Read when: you need which script, skill or command does a job. Rules:  | kept: Read when: restored unchanged (round 2) |
-| rules/map.md:4 | 1 | Agent skills: /auto-pipeline:dispatch (route one task), /auto-pipel | kept: rules/map.md restored unchanged (round 2, coordinator decision A); the cut is owner list 5 |
-| rules/map.md:6 | 1 |  | kept: kept as a plain line: code-fence marker of the restored map.md |
-| rules/map.md:7-50 | 44 | Scripts, not agents (cost no tokens): | kept: rules/map.md restored unchanged (round 2) |
-| rules/map.md:52 | 1 |  | kept: kept as a plain line: code-fence marker of the restored map.md |
-| rules/map.md:53-70 | 18 | ./bin/agent-start.sh             # rules, resources, quiz. No work unt | kept: rules/map.md restored unchanged (round 2) |
+| rules/map.md:2 | 1 | Read when: you need which script, skill or command does a job. Rules:  | kept: Read when unchanged |
+| rules/map.md:4 (agent skills list) | 1 | Agent skills: /auto-pipeline:dispatch ... /auto-pipeline:release-appstore | said once: the job of each skill is its `description:` in skills/<name>/SKILL.md, printed by `agent-file.sh map`; the arguments (`all`, `--remove`, `<repo-name>`) are in each SKILL.md |
+| rules/map.md:4 (rules/ceo.md read first by the CEO, one per machine) | 1 | Rules file rules/ceo.md: read first by the CEO ... (one per machine) | moved: rules/ceo.md, Identity bullet |
+| rules/map.md:4 (second session becomes a task manager, W10) | 1 | A second session in a repo becomes a task manager by itself (W10) | said once: rules/roles.md W10 already says it |
+| rules/map.md:4 (design agents `agents/design-<slot>.md`, `design done`) | 1 | /auto-pipeline:design-lane (the Design Helper's skill; agents ...) | moved: skills/design-lane/SKILL.md (the agents line); `design done` was already in agent-file.sh and the skill |
+| rules/map.md:6, 52 | 2 | code-fence markers | dropped: the list they fenced is gone |
+| rules/map.md:7-50 (promote: `--paired "<child>: <plan>"`, `--task`, `--sync`, patch bump) | 1 | bin/agent-promote.sh the working branch to production ... | moved: `--paired` to rules/branches.md (Production bullet); the plugin-repo patch bump to the bin/agent-promote.sh header; `--owner-quote`, `--task`, `--sync` were already in that header |
+| rules/map.md:7-50 (nightly: `--release-ok`, `--rerun`, clean merges of production) | 1 | bin/agent-nightly.sh ... | moved: "also ok after clean merges of production since the green run" to the bin/agent-nightly.sh header; the options were already there |
+| rules/map.md:7-50 (the other 42 script rows: start quiz size, room subcommands, owner-order, settings, cleanup, housekeep, watch, tell, init, cloud-pack, city, hooks, design-slots, rules-lint, release, store scripts, update/reload) | 42 | one row per script | said once: each fact was grepped in the script's own header (or the python module it calls) and found; the job line is now printed by `agent-file.sh map` from that header; no second copy |
+| rules/map.md:53-70 (the command lines: time, data, eta, estimate `--guess`/`--why`, backtest, retrain, next, checks gate, nightly flags, ceo board, board, questions, city) | 18 | ./bin/agent-start.sh ... agent-city start | said once: every command is in the usage header of bin/agent-file.sh (or its own script header: the `--guess` without `--why` refusal included), printed by `agent-file.sh` with no argument; `agent-file.sh map` is the pointer to the script |
 | rules/output.md:2 | 1 | Read when: you shape a reply a human reads. E1-E4 are the "Section E"  | kept: Read when (shortened) |
 | rules/output.md:4 | 1 | E1. Shape | kept: kept as a plain line: the start script cuts rules/output.md at the line E1. Shape |
 | rules/output.md:5-24 | 20 | For every reply a human reads | kept: E1 (E1-E4 stay plain lines, the start script cuts at 'E1. Shape'; 'restate state every turn' restored in round 2): the shape lines, merged into 5 bullets; the pre-send check lines folded into 'No preamble, no recap, no closer' |
