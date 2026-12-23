@@ -10,6 +10,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import unittest
 
@@ -19,7 +20,7 @@ if HERE not in sys.path:
 
 import test_agent_guard as tg  # noqa: E402
 from scripthelp import ScriptCase, ScriptRepo  # noqa: E402
-from test_agent_child_repo import load, put_conf  # noqa: E402
+from test_agent_child_repo import load, put_conf, put_lock  # noqa: E402
 
 LIVE = os.getpid()
 OTHER = os.getppid()
@@ -185,6 +186,44 @@ class TestPlainGuard(tg.GuardCase):
 
     def test_another_session_is_not_main_there(self):
         self.assertAllowed(self.pre_agent("ghost Worker 1: x", cwd=self.plain, pid=OTHER))
+
+
+class TestPlainHubManagedWorktree(TestPlainGuard):
+    """A plain-folder hub session in a worktree of a managed repo is the hub's main manager (guard and roots)."""
+
+    def setUp(self):
+        super().setUp()
+        self.mgd = os.path.join(self.repo.base, "mgd2")
+        os.mkdir(self.mgd)
+        for f in ("agent_todo.txt", "agent_completed.txt", "agent_ideas.txt", "agent_worktree.txt"):
+            open(os.path.join(self.mgd, f), "w").close()
+        self.repo.git_init(self.mgd)
+        put_conf(self.plain, "managed_repos=mgd2:%s" % self.mgd, mode="w")
+        self.wt = os.path.join(self.repo.base, "wt-plain")
+        subprocess.run(["git", "-C", self.mgd, "worktree", "add", "-q", "-b", "hub-fix-x", self.wt], check=True,
+                       capture_output=True)
+
+    def test_main_in_a_plain_hub_is_checked_against_its_board(self):
+        pass
+
+    def test_its_open_task_is_allowed(self):
+        pass
+
+    def test_another_session_is_not_main_there(self):
+        pass
+
+    def test_worktree_session_is_main_of_the_plain_hub(self):
+        r = self.pre_agent("ghost Worker 1: x", cwd=self.wt, extra_env={"CLAUDE_PROJECT_DIR": self.plain})
+        self.assertBlocked(r, "not an open todo task")
+
+    def test_roots_role_in_the_worktree_is_main(self):
+        put_lock(self.mgd, OTHER)
+        cmd = '. "%s/agent-roots.sh"; roots_read "$1"; role_read; echo "ROLE=$role"' % self.repo.plugin_bin
+        env = dict(os.environ, CLAUDE_PID=str(LIVE), CLAUDE_PROJECT_DIR=self.plain)
+        env.pop("AGENT_ROLE", None)
+        r = subprocess.run(["bash", "-c", cmd, "_", self.wt], cwd=self.wt, env=env, capture_output=True, text=True,
+                           timeout=30)
+        self.assertIn("ROLE=main", r.stdout)
 
 
 if __name__ == "__main__":
