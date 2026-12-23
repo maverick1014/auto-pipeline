@@ -5,6 +5,7 @@ Started by agent-level.sh:  agent_level.py <cwd> check --base <ref> [--scope "<g
 The names and the order of the blocks come from agent_blocks.py (the one table).
 """
 
+import ast
 import fnmatch
 import glob
 import io
@@ -2434,50 +2435,97 @@ def add_classes(whole, cls, more):
             cls.setdefault(t, set()).update(names)
 
 
-def import_aliases(body):
-    """{alias: original name} of the "import X as Y" lines of a python file."""
-    return {m.group(2): m.group(1) for m in re.finditer(r"^\s*from\s+[\w.]+\s+import\s+(\w+)\s+as\s+(\w+)", body or "", re.M)}
-
-
-def strips_inherited(body, start):
-    """True when the class at line START is decorated by a function of this file that sets or deletes attributes of the class
-    (a decorator like only_own, which blanks the inherited test methods)."""
-    rows = (body or "").split("\n")
-    i = start - 2
-    while i >= 0 and rows[i].startswith("@"):
-        d = re.match(r"@(\w+)", rows[i])
-        m = re.search(r"^def\s+%s\s*\(.*?(?=^\S)" % re.escape(d.group(1)), body + "\nx", re.M | re.S) if d else None
-        if m and re.search(r"\b(?:setattr|delattr)\(", m.group(0)):
-            return True
-        i -= 1
+def blanks_tests(func):
+    """True when a decorator function clearly blanks test methods: setattr(cls, name, None) or delattr(...)."""
+    for n in ast.walk(func):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+            if n.func.id == "delattr":
+                return True
+            if n.func.id == "setattr" and len(n.args) == 3 and isinstance(n.args[2], ast.Constant) and n.args[2].value is None:
+                return True
     return False
 
 
+def module_files(repo, path, module, level):
+    """The python files an "from MODULE import" of the file PATH may mean ([] when none is in the repo)."""
+    folder = os.path.dirname(path)
+    parts = [p for p in (module or "").split(".") if p]
+    if level:
+        root = folder
+        for _ in range(level - 1):
+            root = os.path.dirname(root)
+        want = [os.path.join(root, *parts) + ".py", os.path.join(root, *parts, "__init__.py")]
+        return [f for f in repo.files() if f in want]
+    tail = os.path.join(*parts) if parts else ""
+    if not tail:
+        return []
+    names = [tail + ".py", os.path.join(tail, "__init__.py")]
+    found = [f for f in repo.files() if any(f == n or f.endswith(os.sep + n) for n in names)]
+    near = [f for f in found if os.path.dirname(f) == folder]
+    return near or found
+
+
 def class_has_tests(repo, path, name, seen=None):
-    """False for a helper class unittest would run no test in: no test_ method of its own, none inherited from a base in the
-    same file or in a python file of the same folder (an "import X as Y" base is followed under X), none left after a
-    decorator that blanks the inherited ones. A base found nowhere is taken to have tests (never drop a real class)."""
+    """False only when CERTAIN that unittest runs no test in the class: no test method (def or assignment named test*) of
+    its own, none inherited from a base the repo's files show (a base imported "from X import A as B" is followed to X's
+    file), and no decorator that is not understood. Every unclear case (a parse failure, a missing file or class, an
+    unknown base, a setattr of the class anywhere in the file, a decorator that sets anything) is True."""
     seen = set() if seen is None else seen
     if (path, name) in seen:
         return False
     seen.add((path, name))
-    body = repo.content(path) or ""
-    mine = next((c for c in py_classes(body) if c["name"] == name), None)
-    if mine is None:
+    body = repo.content(path)
+    if body is None:
         return True
-    if re.search(r"^\s+(?:async\s+)?def\s+test\w*\s*\(", mine["text"], re.M):
+    try:
+        tree = ast.parse(body)
+    except (SyntaxError, ValueError):
         return True
-    if strips_inherited(body, mine["start"]):
+    mine = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name]
+    if len(mine) != 1 or sum(1 for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == name) != 1:
+        return True
+    cls = mine[0]
+    for n in cls.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test"):
+            return True
+        targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AnnAssign) else []
+        if any(isinstance(t, ast.Name) and t.id.startswith("test") for t in targets):
+            return True
+    for n in ast.walk(tree):    # a setattr of the class from outside it: a test generator
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "setattr" and n.args \
+                and isinstance(n.args[0], ast.Name) and n.args[0].id == name:
+            return True
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    blanked = False
+    for d in cls.decorator_list:
+        func = funcs.get(d.id) if isinstance(d, ast.Name) else None
+        if func is None or not blanks_tests(func):
+            return True
+        blanked = True
+    if blanked:
         return False
-    folder = os.path.dirname(path)
-    aliases = import_aliases(body)
-    for base in mine["bases"]:
-        base = aliases.get(base, base)
-        if base in ("object", "TestCase"):
+    imported = {}
+    for n in tree.body:
+        if isinstance(n, ast.ImportFrom):
+            for a in n.names:
+                imported[a.asname or a.name] = (n.module, n.level, a.name)
+    local = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
+    for b in cls.bases:
+        if isinstance(b, ast.Attribute) and b.attr == "TestCase" and isinstance(b.value, ast.Name) and b.value.id == "unittest":
             continue
-        homes = [path] + [f for f in repo.files() if ext_of(f) == ".py" and os.path.dirname(f) == folder and f != path]
-        found = [h for h in homes if any(c["name"] == base for c in py_classes(repo.content(h) or ""))]
-        if not found or any(class_has_tests(repo, h, base, seen) for h in found):
+        if not isinstance(b, ast.Name):
+            return True
+        if b.id in ("object", "TestCase") and b.id not in imported and b.id not in local:
+            continue
+        if b.id in imported:    # the import wins over a local class of the same name defined later or earlier
+            module, level, orig = imported[b.id]
+            homes = module_files(repo, path, module, level)
+            if not homes or any(class_has_tests(repo, h, orig, seen) for h in homes):
+                return True
+        elif b.id in local:
+            if class_has_tests(repo, path, b.id, seen):
+                return True
+        else:
             return True
     return False
 
