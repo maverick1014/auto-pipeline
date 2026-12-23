@@ -1246,6 +1246,17 @@ class TestF2TheGuardWritesTheRecord(GuardCase):
                 self.assertBlocked(self.pre_agent("batch Merge", stype=st))
         self.assertEqual([r for r in self.records() if r.get("task") == "batch"], [])
 
+    def test_the_batch_exception_is_exact(self):
+        self.make_main()
+        self.put_todo("t")
+        for desc, st in (("Batch Reviewer: x", "auto-pipeline:reviewer"),
+                         ("BATCH reviewer: x", "auto-pipeline:reviewer"),
+                         ("batch Reviewer: x", "reviewer"),
+                         ("batch Reviewer: x", "other-plugin:reviewer")):
+            with self.subTest(desc=desc, st=st):
+                self.assertBlocked(self.pre_agent(desc, stype=st))
+        self.assertEqual([r for r in self.records() if str(r.get("task")).lower() == "batch"], [])
+
     def test_an_unknown_task_reviewer_is_still_refused(self):
         self.make_main()
         self.put_todo("t")
