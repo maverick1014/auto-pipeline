@@ -1709,7 +1709,7 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
         'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; S=$(printf %%s \'%s\' | base64 -d); K=$(printf %%s \'%s\' | base64 -d); O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64, setup_b64, skip_b64),
         "printf '@@NIGHTLY-%s %s\\n' BEGIN \"$T\"",
         ('if git fetch -q origin %s && git checkout -q --detach FETCH_HEAD; then :; else '
-         'printf \'@@NIGHTLY-FETCH %%s failed\\n\' "$T"; printf \'@@NIGHTLY-END %%s\\n\' "$T"; exit 1; fi'
+         'printf \'@@NIGHTLY-FETCH %%s failed\\n\' "$T"; rm -f .nightly-run.pgid; printf \'@@NIGHTLY-END %%s\\n\' "$T"; exit 1; fi'
          % shlex.quote(fetch_ref)) if fetch_ref else ':',
         SERIAL_LOCK if serial else ':',
         'R=$(git rev-parse HEAD)',
@@ -1725,7 +1725,7 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
         '[ -x "$G" ] || G=$(ls -d "$HOME"/.claude/plugins/cache/*/auto-pipeline/*/bin/agent-test-run.sh 2>/dev/null '
         '| sort -V | tail -n 1)',
     ]) + [
-        ('[ -n "$G" ] && [ -x "$G" ] || { printf \'@@NIGHTLY-NOGATE %s\\n\' "$T"; '
+        ('[ -n "$G" ] && [ -x "$G" ] || { rm -f .nightly-run.pgid; printf \'@@NIGHTLY-NOGATE %s\\n\' "$T"; '
          'printf \'@@NIGHTLY-END %s\\n\' "$T"; exit 1; }') if gate else ':',
         idle_shell(idle_s) if idle_s and not gate else ':',
         ('printf \'@@NIGHTLY-WRAP %s %s %s\\n\' "$T" "$WK" "$(printf %s "$G" | LC_ALL=C tr -cd \' -~\' | sed \'s/@/@ /g\')"')
