@@ -2081,7 +2081,7 @@ class TestDiffScan(BlocksCase):
             ("test/w_test.dart", ["final md = File('test/fixtures/sample.md').readAsStringSync();",
                                   "void m() { test('h', () { expect(parseMarkdown(md).length, 3); }); }"]),
             (py, ["def test_a(self):", '    self.assertOk(self.run_tool(self.workdir))',
-                  '    text = self.read("AGENTS.md")', '    self.assertIn("x", text)']),
+                  '    text = open(os.path.join(self.workdir, "AGENTS.md")).read()', '    self.assertIn("x", text)']),
             (py, ["def test_a(self):", '    out = os.path.join(workDir, "page.html")', "    page = open(out).read()",
                   '    self.assertIn("x", page)']),
             (py, ["def test_a(self):", '    tpl = open("app/templates/invoice.html").read()', "    out = render(tpl)",

@@ -1891,7 +1891,7 @@ def body_without_comments(repo, path):
 # lines of a test file. A doc is tied to the assert by a read in the same test function (or in setUp / at module level);
 # a result made from the doc (to_html(md)) is not the doc.
 RUBBISH_EXT = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".dart")
-DOC_NAME = re.compile(r"""["'`][^"'`\n]*(?:\.(?:md|html?)\b|SKILL|\b(?:rules|skills|agents)/)[^"'`\n]*["'`]""")
+DOC_NAME = re.compile(r"""["'`][^"'`\n]*(?:\.(?:md|html?)\b|SKILL|\b(?:rules|skills|agents)/)[^"'`\n]*["'`]|["'](?:rules|skills|agents)["']""")
 READ_CALL = re.compile(r"\b(?:read\w*|open|load\w*)\s*\(|\.read_text\(|readFileSync|readAsString|\bFile\(|\?raw")
 ASSIGN = re.compile(r"^\s*(?:(?:final|const|var|let|late|String|export)\s+)*((?:self\.)?\w+)\s*=(?!=)\s*(.*?);?\s*$")
 IMPORT_RAW = re.compile(r"^\s*import\s+(\w+)\s+from\s+[\"'][^\"']*\?raw[\"']")
@@ -1939,7 +1939,7 @@ def named(text, name):
     return re.search(r"(?<![\w.])%s(?!\w)" % re.escape(name), text) is not None
 
 
-PRODUCED = re.compile(r"\bself\.(?:tmp\w*|project|repo|target|dir|out\w*|work\w*|read\w*|t)\b"
+PRODUCED = re.compile(r"\bself\.(?:tmp\w*|project|repo|target|dir|out\w*|work\w*|t)\b"
                       r"|\b(?:tmp|temp)(?:_\w*|dir\w*|file\w*)?\b|\btempfile\b|\b(?:work_?dir|out_?dir|output_?dir|sandbox|cwd)\b",
                       re.I)
 
@@ -1947,7 +1947,7 @@ PRODUCED = re.compile(r"\bself\.(?:tmp\w*|project|repo|target|dir|out\w*|work\w*
 def is_read(line, tags):
     if PRODUCED.search(line) or any(k == "prod" and named(line, n) for n, k in tags.items()):
         return False   # a file the test's own sandbox made (the tool's output) is behaviour, not a doc
-    if re.search(r"\bload\w*\([^()]*,\s*(?:\{|\w+=)", line):
+    if re.search(r"\bload\w*\([^()]*,\s*(?:\{|\w+=|[A-Za-z_]\w*\s*\))", line):
         return False   # load_template(name, data) renders; it does not read
     return bool(READ_CALL.search(line)) and (bool(DOC_NAME.search(line))
                                              or any(k == "path" and named(line, n) for n, k in tags.items()))
