@@ -1471,9 +1471,12 @@ _RE_BENIGN_WORD = re.compile(
 
 
 def _strip_benign(w, text):
-    """w without its benign words, but only when the whole command holds no $, backtick or | (the shell could
-    rewrite a benign word into the command with a trim, a substitution or sed); else w unchanged."""
-    return w if re.search(r"[$`|]", text) else _RE_BENIGN_WORD.sub(" ", w)
+    """w without its benign words, but only when the whole command is one simple read command: none of $ ` | < > ;
+    & ( ) or a newline, and the first word (after an optional time) is grep, rg, ls, cat, head, tail, wc or stat.
+    Anything else could rewrite a benign word into the command, so w stays unchanged and the old block holds."""
+    if re.search(r"[$`|<>;&()\n]", text) or not re.match(r"\s*(?:time\s+)?(?:grep|rg|ls|cat|head|tail|wc|stat)\s", text):
+        return w
+    return _RE_BENIGN_WORD.sub(" ", w)
 
 
 def _ceo_old_fallback(text):

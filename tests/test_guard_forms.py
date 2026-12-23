@@ -387,7 +387,7 @@ class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
         self.assertIn("only the owner types", r.stderr)
 
     def test_timing_command_grepping_last_assistant_message_is_allowed(self):
-        cmd = ("time grep -c last_assistant_message ~/.claude/plugins/cache/auto-pipeline/x/log.jsonl; echo "
+        cmd = ("time grep -c last_assistant_message ~/.claude/plugins/cache/auto-pipeline/x/log.jsonl "
                + self.MANY)
         self.assertAllowed(self.bash(cmd))
 
