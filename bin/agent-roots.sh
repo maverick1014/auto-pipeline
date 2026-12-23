@@ -118,6 +118,18 @@ roots_read() {
   esac
   [ -n "$PROJECT_GITDIR" ] || { PROJECT_GITDIR="$PROJECT_ROOT/.auto-pipeline"; _ok=0; }
   [ -n "$STATE_DIR" ] || { STATE_DIR=$PROJECT_CWD; _ok=0; }
+  # a plain-folder hub (hub-repo-mode, no git): the nearest folder up whose agent_repo.conf has managed_repos= is the root
+  if [ "$_ok" = 0 ] && ! git -C "$PROJECT_CWD" rev-parse --git-dir >/dev/null 2>&1; then
+    _wl=$PROJECT_CWD
+    while [ -n "$_wl" ] && [ "$_wl" != / ]; do
+      if [ -f "$_wl/agent_repo.conf" ]; then
+        while IFS= read -r _l || [ -n "$_l" ]; do
+          case "$_l" in managed_repos=*) PROJECT_ROOT=$_wl; PROJECT_GITDIR="$_wl/.auto-pipeline"; STATE_DIR=$_wl; break 2;; esac
+        done 2>/dev/null <"$_wl/agent_repo.conf"
+      fi
+      _wl=${_wl%/*}
+    done
+  fi
   if [ "$_ok" = 1 ]; then
     export AP_ROOTS_CWD="$PROJECT_CWD" AP_ROOTS_ROOT="$PROJECT_ROOT" \
            AP_ROOTS_GITDIR="$PROJECT_GITDIR" AP_ROOTS_STATE="$STATE_DIR"
@@ -256,7 +268,7 @@ _ap_hub_seat() {
   [ -n "$_has" ] || return 0
   _hub=$(python3 "$PLUGIN_ROOT/bin/agent_child.py" hub-of "$PROJECT_ROOT" "$_pd" 2>/dev/null) || return 0
   [ -n "$_hub" ] || return 0
-  _gc=$(git -C "$_hub" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  _gc=$(git -C "$_hub" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _gc="$_hub/.auto-pipeline"
   [ -f "$_gc/agent_main.lock" ] || return 0
   read -r _pl _ < "$_gc/agent_main.lock" 2>/dev/null || true
   if [ -n "$_pl" ] && [ "$_pl" = "$ME" ] && kill -0 "$_pl" 2>/dev/null; then role=main; hub_seat=1; fi

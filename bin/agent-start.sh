@@ -1568,6 +1568,7 @@ fi
 # C44: the working branch: made (and pushed) here, the checkout is never switched here. Main manager or takeover only.
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; }; then
   wb_name=$(printf '%s' "$B_WB")
+  [ -e "$PROJECT_ROOT/.git" ] || wb_name=""      # a plain-folder hub (hub-repo-mode): no git, no working branch
   wb_have=no
   if [ -n "$wb_name" ]; then
     wb_made=""

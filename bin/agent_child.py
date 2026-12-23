@@ -165,11 +165,18 @@ def problems(root):
     return out
 
 
+def state_dir(root):
+    """Where the seat lock, the closed list and the watch status of ROOT live: the git common dir, else (a plain-folder
+    hub, no git) <root>/.auto-pipeline, as agent-roots.sh PROJECT_GITDIR. Every lock reader uses it."""
+    code, gd = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if code == 0 and gd:
+        return gd
+    return os.path.join(root, ".auto-pipeline")
+
+
 def lock_pid(root):
     """The live pid in <git common dir>/agent_main.lock (first word), else None."""
-    code, gd = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if code != 0 or not gd:
-        return None
+    gd = state_dir(root)
     try:
         with open(os.path.join(gd, "agent_main.lock"), encoding="utf-8", errors="replace") as fh:
             pid = int(fh.read().split()[0])
@@ -413,8 +420,56 @@ def hub_end(root, task):
     return 0
 
 
+def hub_init(argv):
+    """hub-repo-mode: agent-init.sh --hub <entries> [<dir>]. Writes managed_repos= and the empty agent files; no git."""
+    if not argv or len(argv) > 2 or argv[0].startswith("-"):
+        raise Refuse("usage: agent-init.sh --hub <name>:<abs path>[,<name>:<abs path>...] [<dir>]")
+    hub = os.path.abspath(argv[1]) if len(argv) == 2 else os.getcwd()
+    good, bad, seen = [], [], set()
+    for item in argv[0].split(","):
+        item = item.strip()
+        name, sep, path = item.partition(":")
+        name, path = name.strip(), path.strip()
+        if not (sep and name and path) or not os.path.isabs(path):
+            bad.append("%s: not <name>:<abs path>" % (item or "(empty)"))
+        elif not os.path.isdir(path):
+            bad.append("%s: %s does not exist" % (name, path))
+        elif name in seen:
+            bad.append("%s: listed twice" % name)
+        elif os.path.exists(hub) and norm(path) == norm(hub):
+            bad.append("%s: that is the hub itself" % name)
+        else:
+            seen.add(name)
+            good.append("%s:%s" % (name, path.rstrip("/") or "/"))
+    if bad:
+        raise Refuse("hub init: %s" % "; ".join(bad))
+    os.makedirs(hub, exist_ok=True)
+    conf = os.path.join(hub, CONF)
+    line = "managed_repos=%s" % ",".join(good)
+    try:
+        with open(conf, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        lines = []
+    if line in lines:
+        said = "managed_repos= already set"
+    else:
+        keep = [l for l in lines if not l.strip().startswith("managed_repos=")]
+        with open(conf, "w", encoding="utf-8") as fh:
+            fh.write("".join(l + "\n" for l in keep + [line]))
+        said = "wrote %s" % line
+    for f in ("agent_todo.txt", "agent_completed.txt", "agent_ideas.txt", "agent_worktree.txt"):
+        if not os.path.exists(os.path.join(hub, f)):
+            open(os.path.join(hub, f), "a").close()
+    print("hub init: %s in %s; agent files ready%s" % (said, conf,
+          "" if os.path.exists(os.path.join(hub, ".git")) else " (no git here: the seat lives in .auto-pipeline)"))
+    return 0
+
+
 def main(argv):
     try:
+        if len(argv) >= 1 and argv[0] == "hub-init":
+            return hub_init(argv[1:])
         if len(argv) == 3 and argv[0] == "hub-end":
             return hub_end(argv[1], argv[2])
         if len(argv) == 2 and argv[0] == "managed":

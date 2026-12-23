@@ -929,6 +929,16 @@ def decide_pane(ctx, title):
                           'agent-file.sh todo add first.' % q(title))
 
 
+def plain_hub(cwd):
+    """The nearest folder up from CWD whose agent_repo.conf has managed_repos= (a hub with no git), else ''."""
+    d = os.path.realpath(cwd) if os.path.isdir(cwd) else ""
+    while d and d != "/":
+        if "managed_repos=" in _conf_text(d):
+            return d
+        d = os.path.dirname(d)
+    return ""
+
+
 def hub_for(main):
     """The hub folder when this session's CLAUDE_PROJECT_DIR is a hub that lists the repo MAIN, else ''."""
     pd = os.environ.get("CLAUDE_PROJECT_DIR", "")
@@ -1066,25 +1076,35 @@ def make_context(payload):
     if not isinstance(cwd, str) or not cwd:
         cwd = os.getcwd()
     rc, out = git(cwd, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
-    if rc != 0:
+    plain = ""
+    if rc not in (0, None):
+        plain = plain_hub(cwd)       # a hub that is a plain folder: no git, its seat and files in the folder
+        if not plain:
+            return None
+    elif rc != 0:
         return None
-    lines = out.split("\n")
-    if len(lines) < 3 or not lines[0]:
-        return None
-    folder, gitdir, common = lines[0], lines[1], lines[2]
-    rc, out = git(cwd, "worktree", "list", "--porcelain")
-    main = None
-    if rc == 0:
-        for line in out.split("\n"):
-            if line.startswith("worktree "):
-                main = line[9:]
-                break
+    if plain:
+        folder, gitdir, common, main = plain, os.path.join(plain, ".auto-pipeline"), os.path.join(plain, ".auto-pipeline"), plain
+    else:
+        lines = out.split("\n")
+        if len(lines) < 3 or not lines[0]:
+            return None
+        folder, gitdir, common = lines[0], lines[1], lines[2]
+        rc, out = git(cwd, "worktree", "list", "--porcelain")
+        main = None
+        if rc == 0:
+            for line in out.split("\n"):
+                if line.startswith("worktree "):
+                    main = line[9:]
+                    break
     managed_main = ""
     if main:
         hub = hub_for(main)
         if hub:      # hub-repo-mode: a hub session in a managed repo's worktree works on the hub's board and seat
             rc, hc = git(hub, "rev-parse", "--path-format=absolute", "--git-common-dir")
-            if rc == 0 and hc.strip() and os.path.isfile(os.path.join(hub, "agent_todo.txt")):
+            if rc != 0 or not hc.strip():
+                hc = os.path.join(hub, ".auto-pipeline")      # a plain-folder hub: no git, state_dir
+            if rc is not None and os.path.isfile(os.path.join(hub, "agent_todo.txt")):
                 managed_main, main, common = main, hub, hc.strip()
     if not main or not os.path.isfile(os.path.join(main, "agent_todo.txt")):
         return None

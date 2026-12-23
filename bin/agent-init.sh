@@ -7,6 +7,12 @@
 #   bin/agent-init.sh --permission-audit [--days N]
 #                                  read only: denied tool calls of the last N days (default min(21, cleanupPeriodDays))
 #                                  from the transcripts, grouped, with a fix hint each
+#   bin/agent-init.sh --hub <name>:<abs path>[,<name>:<abs path>...] [<dir>]
+#                                  hub-repo-mode: make <dir> (default: the current folder; created when missing) a hub: writes
+#                                  the managed_repos= fact into its agent_repo.conf and creates the empty agent files. A plain
+#                                  folder stays one (no git init, nothing pushed). A bad entry (not <name>:<abs path>, the path
+#                                  not an existing folder, a name twice, the hub itself): one line, exit 1, nothing written.
+#                                  Idempotent. Nothing else of init runs.
 #   bin/agent-init.sh --mode ... / --auto-update ...
 #                                  gone: exit 2, one line naming where settings live
 #                                  (/plugin -> Installed -> auto-pipeline -> Configure)
@@ -103,6 +109,7 @@ set -eu
 case "${1:-}" in
   -h|--help) awk 'NR > 1 { if (/^#/) print; else exit }' "$0"; exit 0;;
   --permission-audit) shift; exec nice python3 "$(dirname "$0")/agent_permission_audit.py" "$@";;
+  --hub) shift; exec python3 "$(dirname "$0")/agent_child.py" hub-init "$@";;
 esac
 
 # Plugin on/off per repo or per user. Python does the JSON. Args: all|selected,
