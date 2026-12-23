@@ -2438,8 +2438,7 @@ COUNT_SCRIPT = r"""
 import json, os, sys, unittest
 top, rel = sys.argv[1], sys.argv[2]
 folder = os.path.dirname(os.path.join(top, rel))
-os.chdir(top)
-sys.path.insert(0, os.getcwd())     # as tests/run2.py and `python -m unittest` have it
+sys.path.insert(0, os.getcwd())     # (the cwd is the folder above the tests, set by the caller) as tests/run2.py and `python -m unittest` have it
 sys.path.insert(0, folder)
 mod = os.path.splitext(os.path.basename(rel))[0]
 out = {}
@@ -2458,11 +2457,15 @@ COUNT_TIMEOUT = 20
 
 
 def loader_counts(top, path, names):
-    """{class name: tests the unittest loader finds in it} for the classes NAMES of the test file PATH, from a short python3 -I
+    """{class name: tests the unittest loader finds in it} for the classes NAMES of the test file PATH, from a short python3
     subprocess that imports the file the way tests/run2.py does. A class it could not count (the import failed, it is no
     unittest class, the run timed out) has no entry: the caller keeps it."""
     try:
-        done = subprocess.run([sys.executable, "-I", "-c", COUNT_SCRIPT, top, path] + list(names), cwd=top,
+        folder = os.path.dirname(os.path.join(top, path))
+        env = dict(os.environ)    # as tests/run2.py unittest_env: PYTHONPATH = the tests folder + the inherited one
+        env["PYTHONPATH"] = os.pathsep.join([folder] + [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p])
+        env.pop("AGENT_FULL_RUN", None)     # a run of named files has no AGENT_FULL_RUN
+        done = subprocess.run([sys.executable, "-c", COUNT_SCRIPT, top, path] + list(names), cwd=os.path.dirname(folder), env=env,
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               universal_newlines=True, timeout=COUNT_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
