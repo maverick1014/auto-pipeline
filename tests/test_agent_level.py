@@ -4126,6 +4126,25 @@ class TestRelatedClasses(unittest.TestCase):
                         out[name] = []
         return out
 
+    HELPER = {"tests/scripthelp.py": "import unittest\n\n\nclass ScriptCase(unittest.TestCase):\n    pass\n",
+              "tests/test_agent_helper.py": ("from scripthelp import ScriptCase\n\n\nclass RootsCase(ScriptCase):\n    pass\n\n\n"
+                                            "class _NotSetUpCase(RootsCase):\n    def setUp(self):\n        self.x = 1\n\n\n"
+                                            "class TestReal(_NotSetUpCase):\n    def test_a(self):\n        pass\n\n\n"
+                                            "class TestInherits(TestReal):\n    pass\n")}
+
+    def test_a_changed_helper_base_class_is_never_selected_only_its_test_subclasses(self):
+        # live 0.72.6: _NotSetUpCase / _PlainCase (no test_ method, own or inherited) came back as "0 tests ran" = red
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_helper.py"].replace("self.x = 1", "self.x = 2")
+        out = self.run_change({"tests/test_agent_helper.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_helper.py::TestInherits", "tests/test_agent_helper.py::TestReal"], out)
+
+    def test_a_class_with_inherited_tests_in_the_same_file_stays_selected(self):
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_helper.py"].replace("class TestInherits(TestReal):\n    pass", "class TestInherits(TestReal):\n    x = 1")
+        out = self.run_change({"tests/test_agent_helper.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_helper.py::TestInherits"], out)
+
     def test_a_changed_function_selects_only_the_classes_that_call_it(self):
         out = self.run_change({"bin/agent_y.py": self.BASE["bin/agent_y.py"].replace("compute():\n    return 1", "compute():\n    return 2")})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py::TestCompute"], out)
