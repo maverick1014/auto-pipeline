@@ -829,7 +829,29 @@ class ScriptRepo:
                 env["AGENT_FAKE_CLAUDE_PID"] = env["CLAUDE_PID"]
         return env
 
+    auto_batch_review = True       # a test that sets it False files no BATCH REVIEW before --release-ok (TestBatchReview)
+
+    def file_batch_review(self):
+        """direct-lane-small: a BATCH REVIEW pass at HEAD from a reviewer the main manager launched for task batch, so a
+        --release-ok test that commits straight to the working branch still tests what it was written for."""
+        import json as _json
+        d = self.dir
+        head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        gd = subprocess.run(["git", "-C", d, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            capture_output=True, text=True).stdout.strip()
+        with open(os.path.join(gd, "agent_launches.jsonl"), "a") as fh:
+            fh.write(_json.dumps({"task": "batch", "type": "reviewer", "by": "main",
+                                  "at": time.strftime("%Y-%m-%d %H:%M")}) + "\n")
+        with open(os.path.join(gd, "info", "exclude"), "a") as fh:           # a later `git add -A` must not take the line
+            fh.write("\nagent_state.txt\n")
+        r = self.run("agent-file.sh", "check", "batch", "BATCH REVIEW", "pass", "--by", "reviewer",
+                          "--evidence", "ok " + os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_agent_checks.py"),
+                          "--commit", head)
+        assert r.returncode == 0, r.stdout + r.stderr
+
     def run(self, script, *args, **kwargs):
+        if script == "agent-nightly.sh" and "--release-ok" in args and self.auto_batch_review:
+            self.file_batch_review()
         env = self._env(kwargs.pop("env", None))
         stdin = kwargs.pop("stdin", None)
         argv = [self.script_path(script)] + list(args)

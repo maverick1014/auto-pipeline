@@ -1682,6 +1682,7 @@ class TestBatchReview(TestReleaseChangedTestsBar):
         self.direct_code(conf + "release_full_run=on\n")
         self.git("fetch", "-q", "origin")
         from unittest import mock
+        self.repo.auto_batch_review = False
         with mock.patch.dict(os.environ, {"AGENT_RELEASE_FULL_RUN": "on"}):
             r = self.repo.run("agent-nightly.sh", "--release-ok")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
