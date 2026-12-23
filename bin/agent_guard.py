@@ -1466,6 +1466,32 @@ def _ceo_norm(t):
     return re.sub(r"[^a-z:]", "", t.lower())
 
 
+def _ceo_fallback_hit(text, n):
+    """The expansion gave up: true only when the command names the assign script (also unassign): its letters
+    ("assignceo"), or a word "auto-pipeline:<pieces>" whose pieces between brace groups fit that name in order."""
+    if "assignceo" in n:
+        return True
+    t = text
+    while True:
+        t2 = re.sub(r"\{[^{}]*\}", "*", t)
+        if t2 == t:
+            break
+        t = t2
+    for tok in t.split():
+        m = re.search(r"autopipel[a-z*]*:([a-z*]+)", re.sub(r"[^a-z:*]", "", tok.lower()))
+        pieces = [p for p in m.group(1).split("*") if p] if m and "*" in m.group(0) else []
+        pos = 0
+        for p in pieces:
+            pos = "unassignceo".find(p, pos)
+            if pos < 0:
+                break
+            pos += len(p)
+        else:
+            if pieces:
+                return True
+    return False
+
+
 def ceo_command_block(payload):
     """BLOCK line when an agent's Bash command or SendMessage text holds the owner's CEO command: the prompt hook
     takes a header-less typed prompt as the owner's, so an agent must never put it into a pane or a message.
@@ -1479,7 +1505,7 @@ def ceo_command_block(payload):
         variants = None if hit else _brace_variants(text)
         if not hit and variants is None:
             n = _ceo_norm(text)
-            hit = "assignceo" in n  # also matches unassignceo: only a command naming the assign script
+            hit = _ceo_fallback_hit(text, n)
         elif not hit:
             hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                       for n in map(_ceo_norm, variants))
