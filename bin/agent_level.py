@@ -2434,12 +2434,87 @@ def add_classes(whole, cls, more):
             cls.setdefault(t, set()).update(names)
 
 
-def entries(whole, cls):
-    """The sorted entries: a whole file, or <file>::<Class> for a file that is not whole."""
+COUNT_SCRIPT = r"""
+import json, os, sys, unittest
+top, rel = sys.argv[1], sys.argv[2]
+folder = os.path.dirname(os.path.join(top, rel))
+sys.path.insert(0, os.getcwd())     # (the cwd is the folder above the tests, set by the caller) as tests/run2.py and `python -m unittest` have it
+mod = os.path.splitext(os.path.basename(rel))[0]
+out = {}
+try:
+    module = __import__(mod)
+    for name in sys.argv[3:]:
+        try:
+            obj = getattr(module, name, None)
+            if isinstance(obj, type) and not issubclass(obj, unittest.TestCase):
+                out[name] = 0    # a plain class (a mixin): run2 by name says "not a test" = 0 tests ran
+                continue
+            out[name] = unittest.defaultTestLoader.loadTestsFromName(mod + "." + name).countTestCases()
+        except BaseException:
+            out[name] = None
+except BaseException:
+    pass
+sys.stdout.write("\n@@COUNTS@@" + json.dumps(out) + "\n")
+"""
+COUNT_TIMEOUT = 20
+
+
+def loader_counts(top, path, names):
+    """{class name: tests the unittest loader finds in it} for the classes NAMES of the test file PATH, from a short python3
+    subprocess that imports the file the way tests/run2.py does. A class it could not count (the import failed, it is no
+    unittest class, the run timed out) has no entry: the caller keeps it."""
+    try:
+        folder = os.path.dirname(os.path.join(top, path))
+        env = dict(os.environ)    # as tests/run2.py unittest_env: PYTHONPATH = the tests folder + the inherited one
+        env["PYTHONPATH"] = os.pathsep.join([folder] + [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p])
+        env.pop("AGENT_FULL_RUN", None)     # a run of named files has no AGENT_FULL_RUN
+        done = subprocess.run([sys.executable, "-c", COUNT_SCRIPT, top, path] + list(names), cwd=os.path.dirname(folder), env=env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              universal_newlines=True, timeout=COUNT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    for line in reversed((done.stdout or "").splitlines()):
+        if line.startswith("@@COUNTS@@"):
+            try:
+                return {k: v for k, v in json.loads(line[len("@@COUNTS@@"):]).items() if isinstance(v, int)}
+            except ValueError:
+                return {}
+    return {}
+
+
+def runnable_classes(top, path, names):
+    """The subset of NAMES the loader finds at least one test in, or could not count (fail safe: run2 then says as today)."""
+    counts = loader_counts(top, path, sorted(names))
+    return {n for n in names if counts.get(n, 1) > 0}
+
+
+def runnable_by_file(repo, cls):
+    """{test file: kept class names}: one loader run per test file, in parallel, the answers cached on the repo."""
+    cache = repo.__dict__.setdefault("_runnable", {})
+    todo = [(t, frozenset(n)) for t, n in cls.items() if (t, frozenset(n)) not in cache]
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for key, kept in zip(todo, pool.map(lambda k: runnable_classes(repo.top, k[0], k[1]), todo)):
+                cache[key] = kept
+    return {t: cache[(t, frozenset(n))] for t, n in cls.items()}
+
+
+def runs_unittest(repo):
+    """True when the repo's related test command runs on unittest (tests/run2.py or python3 -m unittest), never pytest: the
+    count filter is the loader's own, so it is applied only where that loader runs the tests. Unknown command: False."""
+    cmd = str(repo.conf.get("related_cmd", ""))
+    return "pytest" not in cmd and bool(re.search(r"run2\.py|-m\s+unittest\b", cmd))
+
+
+def entries(whole, cls, repo=None):
+    """The sorted entries: a whole file, or <file>::<Class> for a file that is not whole. With the repo, a class the unittest
+    loader finds no test in (a helper base: the runner says "0 tests ran" for it, red) is left out; its test subclasses stay."""
     out = set(whole)
-    for t, names in cls.items():
-        if t not in whole:
-            out.update("%s::%s" % (t, n) for n in names)
+    left = {t: names for t, names in cls.items() if t not in whole}
+    kept = runnable_by_file(repo, left) if repo is not None and runs_unittest(repo) else left
+    for t, names in left.items():
+        out.update("%s::%s" % (t, n) for n in names if n in kept[t])
     return sorted(out)
 
 
@@ -2465,7 +2540,7 @@ def guard_items(repo, listed, changed, kinds):
                     hit = re.search(r"(?:read|join)\([^)\n]*[\"']%s[\"']" % re.escape(name), c["text"])
                 if hit:
                     cls.setdefault(g, set()).add(c["name"])
-    return entries(cls_files, cls)
+    return entries(cls_files, cls, repo)
 
 
 def related_tests(repo, changed, kinds):
@@ -2577,7 +2652,7 @@ def related_tests(repo, changed, kinds):
             elif not generic and any(references(repo, t, x, wre, q) for x, q, wre in pats_any):
                 found.add(t)
     found |= quiz_pins(repo, changed, tests)
-    return entries(found, cls) if linked else sorted(found)
+    return entries(found, cls, repo) if linked else sorted(found)
 
 
 def guards_of(repo, listed, changed, kinds):

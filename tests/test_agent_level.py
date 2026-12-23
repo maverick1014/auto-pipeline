@@ -4071,7 +4071,7 @@ class TestRelatedClasses(unittest.TestCase):
     classes that call the changed code, the contract classes, and only the guard classes that name a touched rule file.
     related_scope=wide turns it off."""
 
-    CONF = ("related_cmd=python3 run {tests}\nguard_tests=tests/test_rules_text.py,tests/test_rules_structure.py\n"
+    CONF = ("related_cmd=python3 tests/run2.py {tests}\nguard_tests=tests/test_rules_text.py,tests/test_rules_structure.py\n"
             "rule_docs=PRINCIPLES.md,GLOSSARY.md,rules/*.md,agents/*.md,skills/*/SKILL.md\n")
     BASE = {
         "bin/agent_y.py": "def compute():\n    return 1\n\n\ndef other():\n    return 1\n\n\nTEST_NAME = 1\n",
@@ -4083,8 +4083,9 @@ class TestRelatedClasses(unittest.TestCase):
         "tests/test_agent_y.py": ("import agent_y\n\n\nclass TestCompute(object):\n    def test_a(self):\n        agent_y.compute()\n\n\n"
                                  "class TestOther(object):\n    def test_b(self):\n        pass\n\n\n"
                                  "class TestOtherSub(TestOther):\n    pass\n"),
-        "tests/test_agent_shell.py": ("class TestCheck(object):\n    def test_a(self):\n        run('agent-file.sh', 'check', 'a')\n\n\n"
-                                      "class TestTodo(object):\n    def test_b(self):\n        run('agent-file.sh', 'todo', 'a')\n"),
+        "tests/test_agent_shell.py": ("import unittest\n\n\n"
+                                      "class TestCheck(unittest.TestCase):\n    def test_a(self):\n        run('agent-file.sh', 'check', 'a')\n\n\n"
+                                      "class TestTodo(unittest.TestCase):\n    def test_b(self):\n        run('agent-file.sh', 'todo', 'a')\n"),
         "tests/test_agent_namer.py": "# mentions agent_y.py and compute only in passing\nimport agent_z\ncompute = 1\n",
         "tests/test_rules_text.py": ("from x import read\n\n\nclass TestR8Table(object):\n    def test_a(self):\n        read('rules', 'checks.md')\n"
                                      "        read('bin', 'agent_blocks.py')\n\n\n"
@@ -4125,6 +4126,140 @@ class TestRelatedClasses(unittest.TestCase):
                     if out[name][:2] == ["none", "found"]:
                         out[name] = []
         return out
+
+    HELPER = {
+        "tests/scripthelp.py": "import unittest\n\n\nclass ScriptCase(unittest.TestCase):\n    pass\n",
+        "tests/test_agent_helper.py": (
+            "from scripthelp import ScriptCase\n\n\nclass RootsCase(ScriptCase):\n    pass\n\n\n"
+            "class _NotSetUpCase(RootsCase):\n    def setUp(self):\n        self.x = 1\n\n\n"
+            "class TestReal(_NotSetUpCase):\n    def test_a(self):\n        pass\n\n\n"
+            "class TestInherits(TestReal):\n    pass\n"),
+        "tests/test_agent_mixin.py": (
+            "import unittest\n\n\nclass _Fixture:\n    x = 1\n\n    def helper(self):\n        pass\n\n\n"
+            "class TestWithMixin(_Fixture, unittest.TestCase):\n    def test_a(self):\n        pass\n"),
+        "tests/test_agent_boardx.py": "import unittest\n\n\nclass BoardCase(unittest.TestCase):\n    def helper(self):\n        pass\n",
+        "tests/test_agent_inputs.py": (
+            "import unittest\nimport test_agent_boardx as tb\n\n\n"
+            "class InputCase(tb.BoardCase):\n    def setUp(self):\n        self.x = 1\n\n\n"
+            "class TestInput(InputCase):\n    def test_a(self):\n        pass\n"),
+        "tests/test_agent_decor.py": (
+            "import unittest\n\n\ndef only_own(cls):\n    own = set(vars(cls))\n    for n in dir(cls):\n"
+            "        if n.startswith('test') and n not in own:\n            setattr(cls, n, None)\n    return cls\n\n\n"
+            "class TestGate(unittest.TestCase):\n    def test_a(self):\n        pass\n\n\n"
+            "@only_own\nclass Gate(TestGate):\n    def setUp(self):\n        self.x = 1\n\n\n"
+            "class TestG1(Gate):\n    def test_b(self):\n        pass\n"),
+    }
+
+    # the shapes of a class that has tests no source reading finds (reviewer rounds 2 and 3)
+    SHAPES = (
+        "import unittest\n\n\n"
+        "class TestS1(unittest.TestCase):\n    x = 1\n\n\ndef _fn(self):\n    pass\n\n\nTestS1.test_x = _fn\n\n\n"
+        "def add(cls):\n    setattr(cls, 'test_y', _fn)\n\n\n"
+        "class TestS2(unittest.TestCase):\n    x = 1\n\n\nadd(TestS2)\n\n\n"
+        "def gen(cls):\n    setattr(cls, 'test_z', _fn)\n    delattr(cls, 'old') if hasattr(cls, 'old') else None\n    return cls\n\n\n"
+        "@gen\nclass TestS3(unittest.TestCase):\n    x = 1\n\n\n"
+        "class Meta(type):\n    def __new__(m, name, bases, ns):\n        ns['test_m'] = _fn\n        return super().__new__(m, name, bases, ns)\n\n\n"
+        "class TestS4(unittest.TestCase, metaclass=Meta):\n    x = 1\n\n\n"
+        "class TestS5(unittest.TestCase):\n    x = 1\n    for _n in ('a', 'b'):\n        locals()['test_' + _n] = _fn\n\n\n"
+        "class Base(unittest.TestCase):\n    def __init_subclass__(cls, **kw):\n        super().__init_subclass__(**kw)\n"
+        "        setattr(cls, 'test_k', _fn)\n\n\n"
+        "class TestS6(Base):\n    x = 1\n\n\n"
+        "class TestS7(unittest.TestCase):\n    x = 1\n    if x:\n        def test_n(self):\n            pass\n")
+
+    def test_a_changed_helper_base_class_is_never_selected_only_its_test_subclasses(self):
+        # live 0.72.6: _NotSetUpCase / _PlainCase (no test_ method, own or inherited) came back as "0 tests ran" = red
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_helper.py"].replace("self.x = 1", "self.x = 2")
+        out = self.run_change({"tests/test_agent_helper.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_helper.py::TestInherits", "tests/test_agent_helper.py::TestReal"], out)
+
+    def test_a_pytest_repo_keeps_every_class_the_count_filter_is_for_unittest_only(self):
+        # round 6: in pytest a plain "class TestFoo:" with a test_ method holds a test
+        src = "class TestFoo:\n    x = 1\n\n    def test_a(self):\n        pass\n"
+        self.BASE = dict(self.BASE, **{"tests/test_pyt.py": src})
+        conf = self.CONF.replace("related_cmd=python3 tests/run2.py {tests}", "related_cmd=python3 -m pytest {tests}")
+        self.assertIn("pytest", conf)
+        out = self.run_change({"tests/test_pyt.py": src.replace("x = 1", "x = 2")}, conf=conf)
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_pyt.py::TestFoo"], out)
+
+    def test_a_plain_mixin_class_is_never_selected_only_its_test_subclass(self):
+        # round 5: a class that is no TestCase ("_TestPluginRootFixture"): run2 says "returned ... not a test" = 0 tests ran
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_mixin.py"].replace("x = 1", "x = 2")
+        out = self.run_change({"tests/test_agent_mixin.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_mixin.py::TestWithMixin"], out)
+
+    def test_a_helper_with_a_module_attribute_base_is_never_selected(self):
+        # round 3: InputCase(tb.BoardCase), "import test_agent_board as tb": the loader counts 0 tests
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_inputs.py"].replace("self.x = 1", "self.x = 2")
+        out = self.run_change({"tests/test_agent_inputs.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_inputs.py::TestInput"], out)
+
+    def test_a_class_whose_tests_need_a_module_on_pythonpath_is_still_selected(self):
+        # round 4: run2 runs with PYTHONPATH = the tests folder + the inherited one and no -I; the count must see the same
+        extra = tempfile.mkdtemp(prefix="pp_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", extra])
+        with open(os.path.join(extra, "optdep_zz.py"), "w") as fh:
+            fh.write("ON = True\n")
+        old = os.environ.get("PYTHONPATH")
+        os.environ["PYTHONPATH"] = extra + (os.pathsep + old if old else "")
+        self.addCleanup(lambda: os.environ.__setitem__("PYTHONPATH", old) if old is not None else os.environ.pop("PYTHONPATH", None))
+        src = ("import unittest\ntry:\n    import optdep_zz\n    ON = optdep_zz.ON\nexcept ImportError:\n    ON = False\n\n\n"
+               "class TestOpt(unittest.TestCase):\n    x = 1\n\n\ndef _fn(self):\n    pass\n\n\nif ON:\n    TestOpt.test_a = _fn\n")
+        self.BASE = dict(self.BASE, **{"tests/test_agent_opt.py": src})
+        out = self.run_change({"tests/test_agent_opt.py": src.replace("x = 1", "x = 2")})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_opt.py::TestOpt"], out)
+
+    def test_a_class_blanked_by_a_decorator_is_not_selected_its_subclass_is(self):
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_decor.py"].replace("self.x = 1", "self.x = 2")
+        out = self.run_change({"tests/test_agent_decor.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_decor.py::TestG1"], out)
+
+    def test_a_class_with_inherited_tests_in_the_same_file_stays_selected(self):
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_helper.py"].replace("class TestInherits(TestReal):\n    pass", "class TestInherits(TestReal):\n    x = 1")
+        out = self.run_change({"tests/test_agent_helper.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_helper.py::TestInherits"], out)
+
+    def test_a_class_that_gets_its_tests_in_an_odd_way_is_kept(self):
+        self.BASE = dict(self.BASE, **{"tests/test_agent_shapes.py": self.SHAPES})
+        out = self.run_change({"tests/test_agent_shapes.py": self.SHAPES.replace("x = 1", "x = 2")})
+        got = out.get("RELATED TESTS", [])
+        for n in range(1, 8):
+            with self.subTest(shape=n):
+                self.assertIn("tests/test_agent_shapes.py::TestS%d" % n, got, out)
+
+    def test_a_class_with_tests_is_kept_and_a_class_without_is_dropped_in_every_test_file_of_this_repo(self):
+        # the guard, both directions: for every unittest class of the repo's own tests/, the selection keeps it
+        # exactly when the loader counts a test in it (no fail-open, no empty class kept)
+        import glob as _glob
+        import importlib
+        import unittest as _u
+        import agent_level
+        top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        me = os.path.basename(__file__)
+        files = sorted(os.path.relpath(f, top) for f in _glob.glob(os.path.join(top, "tests", "test_*.py"))
+                       if os.path.basename(f) != me)
+        wrong = []
+        for f in files:
+            try:
+                mod = importlib.import_module(os.path.basename(f)[:-3])
+            except BaseException:
+                continue
+            real = {}
+            with open(os.path.join(top, f), encoding="utf-8", errors="replace") as fh:
+                classes = agent_level.py_classes(fh.read())
+            for c in classes:
+                obj = getattr(mod, c["name"], None)
+                if isinstance(obj, type):
+                    real[c["name"]] = _u.TestLoader().loadTestsFromTestCase(obj).countTestCases() if issubclass(obj, _u.TestCase) else 0
+            kept = agent_level.runnable_classes(top, f, sorted(real))
+            for name, n in real.items():
+                if (n > 0) != (name in kept):
+                    wrong.append((f, name, n, name in kept))
+        self.assertEqual(wrong, [])
 
     def test_a_changed_function_selects_only_the_classes_that_call_it(self):
         out = self.run_change({"bin/agent_y.py": self.BASE["bin/agent_y.py"].replace("compute():\n    return 1", "compute():\n    return 2")})

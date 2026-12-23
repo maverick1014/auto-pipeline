@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 from scripthelp import ScriptCase, ScriptRepo, BIN  # noqa: E402
@@ -36,6 +37,12 @@ class MemDirCase(ScriptCase):
         os.makedirs(os.path.join(self.repo.base, "real-projects"))
         self.real = os.path.realpath(os.path.join(self.repo.base, "real-projects"))
         self.settings = os.path.join(self.project, ".claude", "settings.local.json")
+        # the machine's own global ignore list (it may already name settings.local.json) must not decide these tests
+        empty = os.path.join(self.repo.base, "no-global-config")
+        os.makedirs(empty)
+        patch = mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": os.devnull, "XDG_CONFIG_HOME": empty, "HOME": empty})
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def link(self):
         os.symlink(self.real, os.path.join(self.cfg, "projects"))
