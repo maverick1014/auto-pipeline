@@ -119,6 +119,65 @@ class TestOrcaAbsent(SshNightly):
             argv = agent_remote.ssh_argv(ENV)
         self.assertEqual(argv[argv.index("--") + 1], self.ALIAS)
 
+    def test_a_fake_setsid_on_the_path_is_used_for_the_run(self):
+        """The Linux branch: when `setsid` exists on the machine, the run is started through it."""
+        log = os.path.join(self.repo.base, "setsid.log")
+        self.repo.stub_tool("setsid", '#!/bin/sh\necho "setsid $*" >> %s\nexec "$@"\n' % log)
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.status_file()["result"], "green", self.status_file())
+        self.assertIn(".nightly-run.sh", open(log).read())
+        self.assertEqual(self.ssh_worktrees(), [])
+
+    def remove_through_stub(self, path):
+        from unittest import mock
+        import agent_remote
+        stub = os.path.join(self.repo.bin, "ssh")
+        with mock.patch.object(agent_remote, "alias", return_value=self.ALIAS), \
+                mock.patch.object(agent_remote, "ssh_argv", lambda name, cmd="sh -s": [stub, "--", self.ALIAS, cmd]), \
+                mock.patch.dict(os.environ, {"ORCA_STUB_DIR": self.repo.orca_dir}):
+            return agent_remote.worktree_remove(ENV, path)
+
+    def stale_worktree(self, pgid_of, name="stale-one"):
+        folder = os.path.join(self.ssh_home(), ".claude", "agent-remote-worktrees", name)
+        os.makedirs(folder)
+        with open(os.path.join(folder, ".nightly-run.pgid"), "w") as fh:
+            fh.write(str(pgid_of))
+        return folder
+
+    def alive(self, pid):
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def test_a_stale_pgid_of_an_unrelated_live_group_is_never_killed(self):
+        other = subprocess.Popen(["sleep", "100"], start_new_session=True)
+        self.addCleanup(other.kill)
+        folder = self.stale_worktree(other.pid)
+        self.assertEqual(self.remove_through_stub(folder), "")
+        self.assertFalse(os.path.exists(folder))
+        self.assertIsNone(other.poll(), "an unrelated group was killed")
+
+    def test_a_group_whose_leader_is_gone_is_killed_when_its_processes_run_under_the_worktree(self):
+        folder = self.stale_worktree(0)
+        leader = subprocess.Popen(["sh", "-c", "(sleep 100; : %s/mark) & echo $! > %s/child.pid; exit 0" % (folder, folder)],
+                                  start_new_session=True)
+        leader.wait()
+        with open(os.path.join(folder, ".nightly-run.pgid"), "w") as fh:
+            fh.write(str(leader.pid))
+        child = int(open(os.path.join(folder, "child.pid")).read())
+        self.assertTrue(self.alive(child))
+        self.assertEqual(self.remove_through_stub(folder), "")
+        import time
+        end = time.time() + 5
+        while self.alive(child) and time.time() < end:
+            time.sleep(0.2)
+        if self.alive(child):
+            os.kill(child, 9)
+            self.fail("the leftover run process of the worktree is still alive")
+
 
 class TestOrcaUp(SshNightly):
     def test_orca_answers_ssh_is_never_called(self):
