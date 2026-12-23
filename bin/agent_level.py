@@ -1891,7 +1891,7 @@ def body_without_comments(repo, path):
 # lines of a test file. A doc is tied to the assert by a read in the same test function (or in setUp / at module level);
 # a result made from the doc (to_html(md)) is not the doc.
 RUBBISH_EXT = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".dart")
-DOC_NAME = re.compile(r"""["'`][^"'`\n]*(?:\.(?:md|html?)\b|SKILL|\b(?:rules|skills|agents)/)[^"'`\n]*["'`]|["'](?:rules|skills|agents)["']\s*,\s*[^\s)]""")   # a bare word is a doc path part only with another part after it
+DOC_NAME = re.compile(r"""["'`][^"'`\n]*(?:\.(?:md|html?)\b|SKILL|\b(?:rules|skills|agents)/)[^"'`\n]*["'`]|["'](?:rules|skills|agents)["']\s*,\s*[^\s)]|(?:\bjoin|\bPath)\s*\([^()]*["'](?:rules|skills|agents)["']\s*\)|/\s*["'](?:rules|skills|agents)["']""")   # a bare word is a doc path part with another part after it, or in a path join / Path() / "/" 
 TEMPLATE_NAME = re.compile(r"\.(?:html?|hbs|handlebars|j2|jinja2?|tmpl|mustache|ejs|pug)\b")
 READ_CALL = re.compile(r"\b(?:read\w*|open|load\w*)\s*\(|\.read_text\(|readFileSync|readAsString|\bFile\(|\?raw")
 ASSIGN = re.compile(r"^\s*(?:(?:final|const|var|let|late|String|export)\s+)*((?:self\.)?\w+)\s*=(?!=)\s*(.*?);?\s*$")
@@ -1948,7 +1948,7 @@ PRODUCED = re.compile(r"\bself\.(?:tmp\w*|project|repo|target|dir|out\w*|work\w*
 def is_read(line, tags):
     if PRODUCED.search(line) or any(k == "prod" and named(line, n) for n, k in tags.items()):
         return False   # a file the test's own sandbox made (the tool's output) is behaviour, not a doc
-    m = re.search(r"\bload\w*\(\s*([^(),]*),[^()]*,?\s*(?:\{|\w+=|[A-Za-z_]\w*\s*\))", line)
+    m = re.search(r"\bload\w*\(\s*([^(),]*)(?:,[^()]*)?,\s*(?:(?<!\$)\{|\w+=|[A-Za-z_]\w*\s*\))", line)
     if m and not (DOC_NAME.search(m.group(1)) and not TEMPLATE_NAME.search(m.group(1))):
         return False   # load_template(name, data) renders; it does not read. A doc name first (.md) is a read.
     return bool(READ_CALL.search(line)) and (bool(DOC_NAME.search(line))
