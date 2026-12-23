@@ -126,6 +126,8 @@ SETTINGS = [
        "Branch for the shared agent files; the repo value wins. Any branch works, production too: then they live under .ap-data/ there, it needs an origin, and a commit can start a deploy."),
     _s("extra_machines", "Load: Extra machines", "string", "",
        "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file."),
+    _s("extra_machine_ssh", "Load: Extra machine ssh hosts", "string", "",
+       "ssh alias per Extra machine (comma separated <machine name>=<alias>; an alias alone is a machine reached by ssh only). Used when Orca does not answer for that machine: Orca first, then ssh (ssh -o BatchMode=yes <alias>, key auth, alias in ~/.ssh/config). Empty = Orca only. Personal: never written into a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
@@ -906,10 +908,23 @@ def _resolve(key, env):
     return setting["default"], "default"
 
 
+def extra_machine_ssh(env=None):
+    """{machine name: ssh alias} of the setting "Extra machine ssh hosts" (`name=alias`; an alias alone names itself)."""
+    hosts = {}
+    for item in str(get("extra_machine_ssh", env) or "").replace("\n", ",").split(","):
+        name, _, alias = item.partition("=")
+        name, alias = name.strip(), (alias.strip() or name.strip())
+        if name and name not in hosts:
+            hosts[name] = alias
+    return hosts
+
+
 def extra_machines(env=None):
-    """The Extra machines list (0..N Orca environment names, in order, no repeats)."""
+    """The Extra machines list (0..N names, in order, no repeats): the Orca environment names, then the machines
+    only the ssh setting names."""
     names = []
-    for item in str(get("extra_machines", env) or "").replace("\n", ",").split(","):
+    listed = str(get("extra_machines", env) or "").replace("\n", ",").split(",")
+    for item in listed + list(extra_machine_ssh(env)):
         if item.strip() and item.strip() not in names:
             names.append(item.strip())
     return names

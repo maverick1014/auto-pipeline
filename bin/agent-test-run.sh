@@ -9,7 +9,7 @@
 # A wait is capped by AGENT_TEST_RUN_WAIT_S (default 3600), then exit 3 with the ROOM line. Exit code = the command's.
 #
 #   agent-test-run.sh --key <key> --remote-ok -- <command...>   (deputies and workers pass --remote-ok)
-# The run goes to the connected machine (the first of the "Extra machines" setting) through Orca: the tree, uncommitted too, as a temp commit
+# The run goes to the connected machine (the first of the "Extra machines" setting) through Orca, else ssh (agent_remote.py): the tree, uncommitted too, as a temp commit
 # on refs/agent-run/<...> of origin; output (last 150 lines), exit code and weight come back; ref, worktree and terminal are removed on
 # every exit. Any problem (no machine, no room there, push refused, no clone there) runs it HERE with one
 # "TEST RUN <key>: runs here: <why>" line. Never remote: --local-only, browser E2E, a repo named in the Configure setting

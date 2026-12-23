@@ -85,7 +85,7 @@ class TestOrcaAbsent(SshNightly):
                        capture_output=True)
         r = self.nightly("--start", "--wait")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.status_file()["result"], "green")
+        self.assertEqual(self.status_file()["result"], "green", (self.status_file(), self.ssh_calls()))
         self.assertEqual(self.ssh_worktrees(), [])
 
 

@@ -22,8 +22,9 @@ while i < len(args):
     host, rest = a, args[i + 1:]
     break
 D = os.environ["ORCA_STUB_DIR"]
+data = sys.stdin.read()
 with open(os.path.join(D, "ssh.log"), "a") as fh:
-    fh.write("CALL\t%s\t%s\n" % (host, " ".join(rest)))
+    fh.write("CALL\t%s\t%s\t%s\n" % (host, " ".join(rest), data.strip().replace("\n", " ; ")[:300]))
 state = os.path.join(D, "ssh", host or "-")
 if not os.path.isdir(state) or os.path.exists(os.path.join(state, "down")):
     sys.stderr.write("ssh: connect to host %s port 22: Connection refused\n" % host)
@@ -32,7 +33,8 @@ home = os.path.join(state, "home")
 env = dict(os.environ, HOME=home)
 env.pop("CLAUDE_CONFIG_DIR", None)
 os.chdir(home)
-os.execve("/bin/sh", ["sh", "-c", " ".join(rest) or "true"], env)
+import subprocess
+sys.exit(subprocess.run(["sh", "-c", " ".join(rest) or "true"], input=data, universal_newlines=True, env=env).returncode)
 '''
 
 ROOM = """#!/bin/sh
