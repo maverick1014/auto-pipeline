@@ -1152,5 +1152,31 @@ class TestRunsOnlyTheNamedClasses(TestSplitKeepsInheritedClasses):
         self.assertEqual(out.returncode, 1, out.stdout + out.stderr)
 
 
+class TestLeftOutGroupInTheFullRun(unittest.TestCase):
+    """city-tests-when-needed: AGENT_TEST_LEFT_OUT drops matching test files from the full run only."""
+
+    def listing(self, only, left):
+        d = tempfile.mkdtemp(prefix="left_out_")
+        self.addCleanup(shutil.rmtree, d, True)
+        for n in ("test_agent_city_page.py", "test_agent_shell.py"):
+            with open(os.path.join(d, n), "w") as fh:
+                fh.write("")
+        old = os.environ.get("AGENT_TEST_LEFT_OUT")
+        os.environ["AGENT_TEST_LEFT_OUT"] = left
+        try:
+            return load_run2().test_files(d, only)
+        finally:
+            if old is None:
+                os.environ.pop("AGENT_TEST_LEFT_OUT", None)
+            else:
+                os.environ["AGENT_TEST_LEFT_OUT"] = old
+
+    def test_the_full_run_drops_the_matching_files_and_keeps_the_others(self):
+        self.assertEqual(self.listing([], "tests/test_agent_city_*.py"), ["test_agent_shell"])
+
+    def test_named_files_ignore_it(self):
+        self.assertEqual(self.listing(["test_agent_city_page.py"], "tests/test_agent_city_*.py"), ["test_agent_city_page"])
+
+
 if __name__ == "__main__":
     unittest.main()

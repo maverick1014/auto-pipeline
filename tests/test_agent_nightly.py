@@ -801,3 +801,41 @@ class TestC23(Machines):
         self.assertEqual(r.stdout.split(), ["pc1"])
         self.assertIn("machines(", read("bin", "agent_housekeep.py"))
         self.assertIn("--machines", read("bin", "agent-start.sh"))
+
+
+class TestLeftOutEnv(unittest.TestCase):
+    """city-tests-when-needed: the nightly names the test group left out when its paths are untouched since the last green commit."""
+
+    def repo(self):
+        d = tempfile.mkdtemp(prefix="left_env_")
+        self.addCleanup(shutil.rmtree, d, True)
+        g = lambda *a: subprocess.run(["git", "-C", d] + list(a), check=True, capture_output=True, text=True)
+        g("init", "-q")
+        g("config", "user.email", "t@t")
+        g("config", "user.name", "t")
+        os.makedirs(os.path.join(d, "bin"))
+        for rel, body in (("agent_repo.conf", "test_group_city=tests/test_agent_city_*.py : bin/agent_city.py\n"),
+                          ("bin/agent_city.py", "X = 1\n"), ("bin/agent-file.sh", "echo 1\n")):
+            with open(os.path.join(d, rel), "w") as fh:
+                fh.write(body)
+        g("add", "-A")
+        g("commit", "-q", "-m", "base")
+        return d, g, g("rev-parse", "HEAD").stdout.strip()
+
+    def env_after(self, rel, green=True):
+        import agent_nightly
+        d, g, base = self.repo()
+        with open(os.path.join(d, rel), "a") as fh:
+            fh.write("# x\n")
+        g("commit", "-qam", "change")
+        tip = g("rev-parse", "HEAD").stdout.strip()
+        return agent_nightly.left_out_env(d, {"last_green": base} if green else {}, tip)
+
+    def test_a_change_outside_the_paths_leaves_the_group_out(self):
+        self.assertEqual(self.env_after("bin/agent-file.sh"), "AGENT_TEST_LEFT_OUT='tests/test_agent_city_*.py' ")
+
+    def test_a_change_of_a_path_leaves_nothing_out(self):
+        self.assertEqual(self.env_after("bin/agent_city.py"), "")
+
+    def test_no_last_green_leaves_nothing_out(self):
+        self.assertEqual(self.env_after("bin/agent-file.sh", green=False), "")
