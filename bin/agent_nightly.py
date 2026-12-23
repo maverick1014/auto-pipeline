@@ -1541,7 +1541,7 @@ def plan(root):
         return "local", ""
     if where == "either":
         if not env:
-            return "local", "NIGHTLY: runs here: no full run machine set"
+            return "local", "NIGHTLY: runs here: no Extra machines set"
         if not reachable(env):
             return "local", "NIGHTLY: runs here: the machine %s missed its check (orca terminal list, 15 s)" % env
         return "remote", env
@@ -2190,7 +2190,7 @@ def remote_refusal(root, key, argv, flags):
         return "a browser E2E run stays on this machine"
     env = machine_name()
     if not env:
-        return "no full run machine set"
+        return "no Extra machines set"
     if not url:
         return "the repo has no origin to carry the temp ref"
     if not reachable(env):

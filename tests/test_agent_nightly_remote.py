@@ -860,7 +860,7 @@ class TestWhere(RemoteCase):
         self.where("either")
         r = self.nightly("--start", "--wait")
         self.assertEqual([l for l in r.stdout.splitlines() if "runs here" in l],
-                         ["NIGHTLY: runs here: no full run machine set"])
+                         ["NIGHTLY: runs here: no Extra machines set"])
 
     def test_either_with_no_worktree_there_says_why_it_runs_here(self):
         self.where("either")

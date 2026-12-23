@@ -1621,6 +1621,19 @@ class TestMigration(unittest.TestCase):
         self.assertEqual(self.h.options()["extra_machines"], "box-two")
         self.assertEqual(self.migrate(), [])                      # said once
 
+    def test_a_failed_move_of_the_old_value_is_said_again_at_the_next_start(self):
+        self.h.configure({"full_run_machine": "box-one"})
+        self.h.claude_mode("fail")
+        marker = os.path.join(self.h.cfg, "auto-pipeline-migrated.json")
+        for _ in range(2):
+            out = "\n".join(self.migrate())
+            self.assertIn("SETTINGS MOVE FAILED:", out)
+            self.assertIn("boom", out)
+            self.assertIn('"box-one"', out)
+            self.assertFalse(os.path.exists(marker))
+        self.h.claude_mode("ok")
+        self.assertIn('settings: moved "Full run machine (old)" box-one into "Extra machines"', self.migrate())
+
     def test_no_old_value_says_nothing(self):
         self.h.configure({"extra_machines": "box-two"})
         self.assertEqual(self.migrate(), [])
