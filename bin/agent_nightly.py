@@ -3267,6 +3267,10 @@ def release_ok(cwd):
         ok, line = agent_release_bar.check(root, tip_of(root), production_branch(root))
         print(line)
         return 0 if ok else 1
+    ok, line = agent_release_bar.batch_review(root, tip_of(root), production_branch(root))   # direct-lane-small: both paths
+    if not ok:
+        print(line)
+        return 1
     accept = released_commits(root)
     target = accept[-1] if accept else ""
     st = read_status(gitdir)

@@ -34,8 +34,8 @@ R8. Check blocks
 | REAL DATA COUNT | brief | a rule, limit or validation is added or tightened, or a list, print or export changes | one read-only count on real data: how many existing records would be refused, and the largest real size. No read access: skipped with one printed line, never silently | no |
 
 - BATCH REVIEW (direct lane, rules/routing.md): no plan block, no task. Direct commits = commits since the last release that belong to no task and are not docs-only
-- Before a publish with direct commits, one launched reviewer reads them as one diff: `agent-file.sh check batch "BATCH REVIEW" pass|fail --by <who> --commit <head>`
-- The release bar refuses a publish whose newest direct commit is after the `batch` pass commit, and names the direct commits; a release with none needs no line
+- Before a publish with direct commits, one reviewer the main manager launched for task `batch` reads them as one diff: `agent-file.sh check batch "BATCH REVIEW" pass|fail --by <who> --commit <head>`
+- The bar (release_full_run on or off) refuses a publish with no such pass at or after the newest direct commit, or a pass by the main manager or with no launch record; it names the commits
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment; it also prints `REVIEW DOCS: ...` (repo fact `review_docs`): the reviewer opens each doc named
 - DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths, settings lines in added text and paths; cut to 3 chars; `privacy_allow`, setting `private_names`
 - Repo facts (rules/setup.md): `api_paths`, `ui_paths`, `contract_paths` plan SECURITY, CONTRACT CHECK (gate refuses without the line); `db_copy`, `db_runbook` name DB CHECK's copy, runbook (unset: ask)
