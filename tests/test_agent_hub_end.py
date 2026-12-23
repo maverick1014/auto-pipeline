@@ -186,5 +186,26 @@ class TestEndOnePush(EndCase):
         self.assertIn("fatal", msg)
 
 
+class TestXargsWrapper(HubCase):
+    """MF-D: xargs (and its flags) in front of gh or agent-promote.sh changes nothing."""
+
+    def bash(self, command, cwd=None):
+        return self.pre_bash(command, cwd=cwd or self.hub, extra_env=self.env)
+
+    def test_xargs_gh_pr_merge(self):
+        for cmd in ("echo 7 | xargs gh pr merge", "echo 7 | xargs -n1 gh pr merge", "echo 7 | xargs -I{} gh pr merge {}",
+                    "echo 7 | xargs -0 -r gh -R o/r pr merge", "echo 7 | xargs -P 2 -n 1 gh pr merge --squash"):
+            self.assertBlocked(self.bash(cmd), "never promotes or merges")
+
+    def test_xargs_promote(self):
+        self.assertBlocked(self.bash("echo x | xargs /p/bin/agent-promote.sh --sync", cwd=self.mgd), "never promotes or merges")
+        self.assertBlocked(self.bash("echo x | xargs bash /p/bin/agent-promote.sh --sync", cwd=self.mgd),
+                           "never promotes or merges")
+
+    def test_xargs_of_something_else_is_allowed(self):
+        self.assertAllowed(self.bash("echo 7 | xargs -n1 echo"))
+        self.assertAllowed(self.bash("echo 7 | xargs gh pr view"))
+
+
 if __name__ == "__main__":
     unittest.main()

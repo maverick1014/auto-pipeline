@@ -262,7 +262,8 @@ class TestGitRefCommands(BashCase):
         self.assertAllowed(self.bsh("git -C %s tag" % self.mgd))
 
     def test_worktree_remove_but_not_list_or_add(self):
-        self.refused("git -C %s worktree remove --force %s" % (self.mgd, self.wt))
+        git(self.mgd, "worktree", "add", "-q", "-b", "feature-q", os.path.join(self.repo.base, "wt-q"))
+        self.refused("git -C %s worktree remove --force %s/wt-q" % (self.mgd, self.repo.base))
         self.assertAllowed(self.bsh("git -C %s worktree list" % self.mgd))
         self.assertAllowed(self.bsh("git -C %s worktree add -b hub-z %s/wt-z" % (self.mgd, self.repo.base)))
 
@@ -418,6 +419,172 @@ class TestHubInitInsideAnotherRepo(BashCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(len((r.stderr or r.stdout).strip().splitlines()), 1)
         self.assertFalse(os.path.exists(os.path.join(d, "agent_repo.conf")))
+
+
+# ------------------------------------------------------------------ round 3: the next bypass forms (PR REVIEW fail)
+
+class TestWorktreeRemoveMove(BashCase):
+    """MF-A: worktree remove / move go through the same check as a write: only a hub-* worktree may be removed or moved."""
+
+    def other(self, branch="feature-y"):
+        path = os.path.join(self.repo.base, "wt-" + branch)
+        git(self.mgd, "worktree", "add", "-q", "-b", branch, path)
+        return path
+
+    def test_remove_of_a_non_hub_worktree_from_a_hub_worktree(self):
+        other = self.other()
+        r = self.bsh("git -C %s worktree remove --force %s" % (self.wt, other))
+        self.assertBlocked(r, "hub-")
+
+    def test_move_of_a_non_hub_worktree(self):
+        other = self.other()
+        r = self.bsh("git -C %s worktree move %s %s/moved" % (self.wt, other, self.repo.base))
+        self.assertBlocked(r, "hub-")
+
+    def test_remove_of_the_main_checkout(self):
+        r = self.bsh("git -C %s worktree remove --force %s" % (self.wt, self.mgd))
+        self.assertBlocked(r, "main checkout")
+
+    def test_remove_of_a_hub_worktree_is_allowed_from_the_main_checkout(self):
+        two = self.other("hub-two")
+        self.assertAllowed(self.bsh("git -C %s worktree remove --force %s" % (self.mgd, two)))
+
+    def test_remove_of_a_hub_worktree_from_another_hub_worktree(self):
+        two = self.other("hub-two")
+        self.assertAllowed(self.bsh("git -C %s worktree remove %s" % (self.wt, two)))
+
+    def test_list_stays_allowed(self):
+        self.assertAllowed(self.bsh("git -C %s worktree list" % self.wt))
+
+
+class TestWritesThroughAVariable(BashCase):
+    """MF-B: NAME=value and export NAME=value of the same command are resolved; an unresolved $ fails closed."""
+
+    def test_assignment_then_redirect(self):
+        self.assertBlocked(self.bsh("M=%s; echo x > $M/a.txt" % self.mgd), "main checkout")
+
+    def test_export_and_and(self):
+        self.assertBlocked(self.bsh("export M=%s && echo x > $M/a.txt" % self.mgd), "main checkout")
+
+    def test_braces_and_cp(self):
+        self.assertBlocked(self.bsh("M=%s && cp /etc/hosts ${M}/a.txt" % self.mgd), "main checkout")
+
+    def test_a_git_path_through_a_variable_is_resolved(self):
+        self.assertBlocked(self.bsh("M=%s; git -C $M commit -am x" % self.mgd), "main checkout")
+
+    def test_a_variable_of_a_safe_folder_is_allowed(self):
+        self.assertAllowed(self.bsh("H=%s; echo x > $H/n.txt" % self.hub))
+
+    def test_unresolved_variable_target_fails_closed(self):
+        self.assertBlocked(self.bsh("echo x > $NO_SUCH_VAR_X/a.txt"), "unresolved")
+
+    def test_command_substitution_target_fails_closed(self):
+        self.assertBlocked(self.bsh("echo x > $(pwd)/a.txt"), "unresolved")
+        self.assertBlocked(self.bsh("echo x > `pwd`/a.txt"), "unresolved")
+
+    def test_without_the_hub_nothing_changes(self):
+        self.assertAllowed(self.bsh("echo x > $NO_SUCH_VAR_X/a.txt", env=False))
+
+
+class TestMarkerTamper(BashCase):
+    """MF-C: a session cannot un-mark itself or edit the hub's facts; the real hub manager may edit the facts."""
+
+    def setUp(self):
+        super().setUp()
+        r = self.repo.run("agent-file.sh", "hub", "mark", self.wt, cwd=self.hub)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.gd = git(self.wt, "rev-parse", "--path-format=absolute", "--git-dir")
+
+    def tm(self, command, cwd=None, extra=None):
+        env = {"CLAUDE_PROJECT_DIR": self.wt}
+        env.update(extra or {})
+        return self.pre_bash(command, cwd=cwd or self.wt, extra_env=env, role="task-manager")
+
+    def tm_edit(self, path, extra=None):
+        env = {"CLAUDE_PROJECT_DIR": self.wt}
+        env.update(extra or {})
+        return self.hook({"hook_event_name": "PreToolUse", "tool_name": "Edit", "tool_input": {"file_path": path},
+                          "tool_use_id": self.tid()}, cwd=self.wt, extra_env=env, role="task-manager")
+
+    def test_rm_through_a_substitution(self):
+        self.assertBlocked(self.tm('rm "$(git rev-parse --git-dir)/agent_hub"'), "unresolved")
+
+    def test_rm_by_path(self):
+        self.assertBlocked(self.tm("rm %s/agent_hub" % self.gd), "marker")
+
+    def test_edit_of_the_marker(self):
+        self.assertBlocked(self.tm_edit(os.path.join(self.gd, "agent_hub")), "marker")
+
+    def test_the_hub_manager_never_removes_it_either(self):
+        self.assertBlocked(self.bsh("rm %s/agent_hub" % self.gd), "marker")
+
+    def test_edit_of_the_hub_conf(self):
+        self.assertBlocked(self.tm_edit(os.path.join(self.hub, "agent_repo.conf")), "hub")
+
+    def test_sed_in_place_of_the_hub_conf(self):
+        self.assertBlocked(self.tm("sed -i s/mgd/x/ %s/agent_repo.conf" % self.hub), "hub")
+
+    def test_edit_of_a_managed_conf_of_the_hub(self):
+        self.assertBlocked(self.tm_edit(os.path.join(self.hub, "managed", "mgd.conf")), "hub")
+
+    def test_ap_hub_only_session_is_refused_too(self):
+        r = self.pre_bash("echo x >> %s/agent_repo.conf" % self.hub, cwd=self.repo.base,
+                          extra_env={"CLAUDE_PROJECT_DIR": self.repo.base, "AP_HUB": self.hub})
+        self.assertBlocked(r, "hub")
+
+    def test_the_hub_manager_may_edit_its_conf(self):
+        r = self.hook({"hook_event_name": "PreToolUse", "tool_name": "Edit",
+                       "tool_input": {"file_path": os.path.join(self.hub, "agent_repo.conf")},
+                       "tool_use_id": self.tid()}, cwd=self.hub, extra_env=self.env)
+        self.assertAllowed(r)
+
+    def terminal(self, command_text):
+        cmd = 'orca terminal create --worktree path:%s --title "fix-x Task Manager" --command "%s"' % (self.wt, command_text)
+        return self.pre_bash(cmd, cwd=self.hub, extra_env=self.env)
+
+    def test_terminal_into_a_marked_worktree_needs_ap_hub(self):
+        self.assertBlocked(self.terminal("AGENT_ROLE=task-manager claude"), "AP_HUB")
+
+    def test_terminal_with_ap_hub_is_allowed(self):
+        self.assertAllowed(self.terminal("AGENT_ROLE=task-manager AP_HUB=%s claude" % self.hub))
+
+
+class TestPushToAManagedRepoFromElsewhere(BashCase):
+    """A push whose remote is a managed repo (path, file:// URL, its origin URL, a remote name for either) is a push from it."""
+
+    def test_by_path(self):
+        self.assertBlocked(self.bsh("git push %s hub-fix-x:staging" % self.mgd), "push")
+
+    def test_by_file_url(self):
+        self.assertBlocked(self.bsh("git push file://%s hub-fix-x:staging" % self.mgd), "push")
+
+    def test_by_origin_url(self):
+        git(self.mgd, "remote", "add", "origin", "https://example.invalid/o/mgd.git")
+        self.assertBlocked(self.bsh("git push https://example.invalid/o/mgd.git hub-fix-x:staging"), "push")
+
+    def test_by_a_remote_name(self):
+        git(self.hub, "remote", "add", "mg", self.mgd)
+        self.assertBlocked(self.bsh("git push mg hub-fix-x:staging"), "push")
+
+    def test_a_hub_destination_is_allowed(self):
+        self.assertAllowed(self.bsh("git push %s hub-fix-x:hub-fix-x" % self.mgd))
+
+    def test_another_repo_is_not_this_guard(self):
+        other = os.path.join(self.repo.base, "elsewhere")
+        os.mkdir(other)
+        self.assertAllowed(self.bsh("git push %s main:main" % other))
+
+
+class TestFetchRefspec(BashCase):
+    def test_a_non_hub_local_destination_is_refused(self):
+        self.assertBlocked(self.bsh("git -C %s fetch . hub-fix-x:feature" % self.wt), "fetch")
+        self.assertBlocked(self.bsh("git -C %s fetch origin +main:main" % self.wt), "fetch")
+
+    def test_hub_and_remote_tracking_destinations_are_allowed(self):
+        self.assertAllowed(self.bsh("git -C %s fetch . hub-fix-x:hub-copy" % self.wt))
+        self.assertAllowed(self.bsh("git -C %s fetch origin" % self.wt))
+        self.assertAllowed(self.bsh("git -C %s fetch origin main:refs/remotes/origin/main" % self.wt))
+        self.assertAllowed(self.bsh("git -C %s fetch origin main" % self.wt))
 
 
 if __name__ == "__main__":
