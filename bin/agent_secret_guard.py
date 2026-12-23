@@ -126,13 +126,23 @@ def cut_heredocs(s):
         for m in rx.finditer(line):
             if line[max(0, m.start() - 1):m.start()] == "<":
                 continue
-            pend.append((m.group(1) == "-", next(g for g in m.groups()[1:] if g is not None)))
-        for strip, delim in pend:
+            pend.append((m.group(1) == "-", next(g for g in m.groups()[1:] if g is not None),
+                         m.group(4) is not None, m.span()))
+        lifts = []
+        for strip, delim, expands, span in pend:
+            body = []
             while i < len(lines):
-                body = lines[i].rstrip("\r")
+                row = lines[i].rstrip("\r")
                 i += 1
-                if (body.lstrip("\t") if strip else body) == delim:
+                if (row.lstrip("\t") if strip else row) == delim:
                     break
+                body.append(row)
+            text = " ".join(body)
+            if expands and ("$(" in text or "`" in text):
+                lifts.append((span, text))          # an unquoted heredoc body expands $( ) and `...` like a here-string
+        for (a, b), text in reversed(lifts):
+            line = line[:a] + '<<< "' + re.sub(r'["\\]', " ", text) + '"' + line[b:]
+        out[-1] = line
     return "\n".join(out)
 
 
@@ -661,6 +671,10 @@ class Check:
             return True
         return False
 
+    def sub_only_taint(self, w):
+        """True when a $( ) or `...` inside the word w reads a secret (a variable is not looked at)."""
+        return any(self.sub_taint(int(m.group(1))) for m in RE_SUB.finditer(w))
+
     def sub_taint(self, i):
         if i not in self.memo:
             self.memo[i] = False
@@ -714,6 +728,8 @@ class Check:
             elif op == "<<<" and self.word_taint(t):
                 stdin_t = True
         out = self.command(words, assigns, stdin_t, st["r"])
+        by_sub = any(self.sub_only_taint(x) for x in words) or \
+            any(op == "<<<" and self.sub_only_taint(t) for op, t in st["r"])
         # where does stdout go
         dest = None
         for op, t in st["r"]:
@@ -726,6 +742,9 @@ class Check:
         if dest is not None:
             if dest in VISIBLE_DEV:
                 return out
+            if out and by_sub:
+                # a value read inside $( ) or `...` and written by the command: refused like a printed one
+                raise Stop()
             if out:
                 self.tfiles.add(os.path.normpath(dest))
             return False
