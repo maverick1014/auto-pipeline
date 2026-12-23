@@ -427,7 +427,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/setup.md:4 | 1 | Numbers that are not settings are fixed constants in bin/agent_conf.p | kept: setup top bullet: fixed constants in agent_conf.py |
 | rules/setup.md:6 | 1 | S1. Settings | section title: now a `##` heading (headings are not counted) |
 | rules/setup.md:7-8 | 2 | Settings live only in /plugin -> Installed -> auto-pipeline -> Configu | kept: S1 b1: settings only in Configure |
-| rules/setup.md:9 | 1 | ~/.claude/settings.json is the one shared root of the settings (ever | script-documented: bin/agent-settings.sh (take <key>) |
+| rules/setup.md:9 | 1 | the user .claude folder/settings.json is the one shared root of the settings (ever | script-documented: bin/agent-settings.sh (take <key>) |
 | rules/setup.md:10 | 1 | Configure holds the 28 settings | script-documented: bin/agent_conf.py (SETTINGS) |
 | rules/setup.md:11 | 1 | Repo facts (core paths, guard tests, test commands, edges, real-data a | kept: S1 b3: repo facts live in agent_repo.conf |
 | rules/setup.md:12-24 | 13 | Repo facts child_repos=<name>:<abs path>[,...] (parent) and parent_ | script-documented: bin/agent_conf.py (child_repos, api_paths, review_docs, db_copy, contract_paths, doc_folders, kept_docs, registry_files, not_db_paths, protect_branches, prerelease_branch, test_group_, rule_docs, ui_standard) |
@@ -497,7 +497,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/traps.md:19 | 1 | An rm / rmdir on a variable path always uses ${VAR:?} (rm -rf "${S: | kept: W16 b7: rm on a variable path (this repo's own test: tests/test_rm_var_guard.py; the user-side warning: bin/agent_permission_audit.py) |
 | rules/traps.md:20-21 | 2 | The secret guard reads the command text (and the Read and Grep tools): | kept: W16 b8: guard limits |
 | rules/traps.md:22 | 1 | Terminal.app runtime: a native tab is its own AppleScript window, and  | kept: W16 b9: Terminal.app window ids |
-| rules/traps.md:23 | 1 | Terminal sessions use ~/.claude, Orca sessions their Orca profile ho | kept: W16 b9: two settings copies |
+| rules/traps.md:23 | 1 | Terminal sessions use the user .claude folder, Orca sessions their Orca profile ho | kept: W16 b9: two settings copies |
 | rules/ui.md:2 | 1 | Read when: a task has a new page, a re-layout or a mock, or runs a FLO | kept: Read when (shortened) |
 | rules/ui.md:4 | 1 | W2. UI | section title: now a `##` heading (headings are not counted) |
 | rules/ui.md:5-12 | 8 | Clickable mock first (prototype artifact) | kept: W2 b1: mock first, only for a new page or a re-layout, screenshots of the real page, no mock for a row or column |
