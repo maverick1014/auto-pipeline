@@ -792,3 +792,34 @@ class TestEnvCopy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SUBST_REFUSED = [
+    "echo $(cat .env) > y", "echo $(cat .env) >> y", "echo `cat .env` > y", "echo \"$(cat .env)\" > y",
+    "printf '%s' $(cat .env) > y", "echo $(cat .env) 2>&1 > y", "echo $(<.env) > y",
+    "echo $(cat .env) | tee y", "echo $(cat .env) | cat", "echo $(cat .env) | tee -a y",
+    "cat <<< $(cat .env) > y", "cat > y <<< $(cat .env)",
+    "cat <<EOF\n$(cat .env)\nEOF", "cat > y <<EOF\n$(cat .env)\nEOF", "cat > y <<EOF\nkey: `cat .env`\nEOF",
+    "cat <<-EOF\n\t$(cat .env)\nEOF", "tee y <<EOF\n$(cat .secrets/db)\nEOF",
+]
+SUBST_ALLOWED = [
+    "echo $(date) > y", "X=$(git rev-parse HEAD)", "echo $(git rev-parse HEAD) > y", "echo `date` | tee y",
+    "cat > y <<EOF\nnow: $(date)\nEOF", "cat <<'EOF'\n$(cat .env)\nEOF", "cat > y <<'EOF'\n`cat .env`\nEOF",
+    "X=$(cat .env)", "V=$(grep '^KEY=' .env | cut -d= -f2-); psql \"$V\"", "cp .env /tmp/copy", "cat .env > y",
+]
+
+
+class TestSubstitutionReachesRedirect(unittest.TestCase):
+    """secret-subst-redirect: a secret read inside $( ) or backticks is refused whatever follows it."""
+
+    def test_each_refused_form(self):
+        for cmd in SUBST_REFUSED:
+            with self.subTest(cmd=cmd):
+                got = sg.secret_block(cmd)
+                self.assertIsNotNone(got, cmd)
+                self.assertTrue(got.startswith("secret guard: refused"), got)
+
+    def test_each_allowed_form(self):
+        for cmd in SUBST_ALLOWED:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(sg.secret_block(cmd), cmd)
