@@ -27,6 +27,7 @@ The old key=value files (a repo agent.conf, the user file) are read only by migr
 to move their values into Configure once.
 """
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -1023,7 +1024,7 @@ def repo_conf(project_root):
     (the last value of a repeated key wins). "groups": [(module, command)] from group.<module>=, in file
     order. Old level3_paths and level4_paths are read as core paths (joined into core_paths). A bad glob
     list is left out with one warning. Never raises."""
-    found, notes, groups, old = {}, [], [], []
+    found, notes, groups, old, test_groups = {}, [], [], [], []
     try:
         with open(os.path.join(project_root, REPO_FILE), "r", encoding="utf-8") as fh:
             body = fh.read()
@@ -1041,6 +1042,10 @@ def repo_conf(project_root):
             groups.append((key[6:], value))
         elif key.startswith("weight.") and len(key) > 7:
             weights[key[7:]] = value
+        elif key.startswith("test_group_") and ":" in value:   # test_group_<name>=<test files> : <paths> (city-tests-when-needed)
+            files, _, paths = value.partition(":")
+            test_groups.append((key[11:], [i.strip() for i in files.split(",") if i.strip()],
+                                [i.strip() for i in paths.split(",") if i.strip()]))
         else:
             values[key] = value
     for key in REPO_V1_SINGLE + REPO_KEYS:
@@ -1091,9 +1096,24 @@ def repo_conf(project_root):
     if core:
         found["core_paths"] = ",".join(core)
     found["groups"] = groups
+    found["test_groups"] = test_groups
     found["weights"] = weights
     found["design"] = dict(design_keys(project_root)[0])
     return found, notes
+
+
+def paths_hit(globs, path):
+    """True when PATH is one of GLOBS: the same file, a file inside a listed folder, or a fnmatch of it."""
+    return any(path == g or path.startswith(g.rstrip("/") + "/") or fnmatch.fnmatchcase(path, g) for g in globs)
+
+
+def groups_left_out(conf, changed):
+    """The test file globs of every test_group_<name> fact whose paths the CHANGED paths do not touch (city-tests-when-needed)."""
+    out = []
+    for _name, files, paths in conf.get("test_groups", []):
+        if not any(paths_hit(paths + files, p) for p in changed):   # a changed test file of the group runs too
+            out += files
+    return out
 
 
 # ------------------------------------------------------------------ show

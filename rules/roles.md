@@ -2,7 +2,7 @@
 Read when: you need a role's full duties, a defect must go back to its builder, you are a second session in a repo, you open a terminal for an agent, name a session, or message another session.
 
 W6. Roles
-- Main manager (the "Main manager model" setting) = the main chat. Assigns tasks, talks to the human, reports, accepts decisions, brainstorms. Nothing else, except: it writes the requirement doc (R1) and it runs the task itself with subagents on plain or cloud (W7) (decided by the main manager 2026-11-26; the owner can veto)
+- Main manager (the "Main manager model" setting) = the main chat. Assigns tasks, talks to the human, reports, accepts decisions, brainstorms. Nothing else, except: it writes the requirement doc (R1) and it runs the task itself with subagents on plain or cloud (W7) (decided by the main manager 2026-11-26; the owner can veto); it may edit a direct-lane change itself (rules/routing.md), the one exception to "managers never write product code"
 - Fast-lane deputy (the "Helper model" setting) = `agents/fast-lane-deputy.md`, new one per small task: works in its own git worktree, asks its questions first, writes the example tests of a small logic task, runs its blocks, pushes a branch; never merges: a merge deputy merges after the main manager's PR REVIEW and the gate
 - Merge deputy (the "Helper model" setting) = `agents/merge-deputy.md`. Merges, then deletes branch and worktree after the main manager's PR REVIEW and the gate, in both lanes (a fast-lane deputy never merges)
 - Reviewer (Reviewer model, default opus-5.6:high) = `agents/reviewer.md`: PR REVIEW of every full-lane task, CORE REVIEW, SECURITY and CONTRACT CHECK (fast lane: rules/checks.md); read only; a fail is a fix order to the builder
