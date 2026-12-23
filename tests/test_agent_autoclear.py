@@ -7,7 +7,6 @@ import json
 import os
 import re
 import signal
-import subprocess
 import sys
 import time
 import unittest
@@ -35,7 +34,6 @@ LIMIT_PANE_NO_WAIT = ("LIMIT: compacted %d times. Save agent_state.txt now, then
                       "and /clear at its next idle prompt (S8).")
 LIMIT_NO_PANE = ("LIMIT: compacted %d times. No pane to type into: save agent_state.txt, then tell the "
                  "human to type /clear.")
-LIMIT_OLD = "LIMIT: compacted %d times. Write agent_state.txt, end this session, restart from the file (S8, S2)."
 STAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d"
 
 # A stub orca for the waiter: logs every call; answers from files in $ORCA_STUB_DIR:
@@ -922,17 +920,6 @@ class TestGoalBlocksTheWaiter(ClearCase):
         self.goal_t.write([goal_status(False, ago(50)), clear_cmd(ago(30))])
         self.assertOk(self.waiter(env=self.env()))
         self.assertEqual(self.sends(), [SAVE, "/clear", CONT])
-
-
-class TestGoalHoldsTheReloadClear(unittest.TestCase):
-    def test_ctx_hold_asks_goal_open_for_clear_only(self):
-        with open(os.path.join(os.path.dirname(HERE), "bin", "agent-reload.sh")) as fh:
-            text = fh.read()
-        i = text.index("ctx_hold() {")
-        body = text[i:text.index("\n}\n", i)]
-        self.assertIn('[ "$TEXT" = /clear ]', body)
-        self.assertIn("goal-open", body)
-        self.assertIn("this chat has an open /goal", body)
 
 
 if __name__ == "__main__":

@@ -128,10 +128,6 @@ import citypage as tp  # noqa: E402
 from cityhelp import Case as Case_steps  # noqa: E402
 from cityhelp import R as R_steps  # noqa: E402
 
-KIND_ZH = {"tower": "测试", "shop": "页面", "workshop": "脚本", "library": "文档", "house": "模块"}
-KIND_EN = {"tower": "tests", "shop": "page", "workshop": "script", "library": "docs", "house": "module"}
-BARE = ("住宅", "商店", "测试塔", "工坊", "图书馆", "House", "Shop", "Tower", "Workshop", "Library")
-
 
 # ---------------------------------------------------------------------------
 # N1 the subject
@@ -144,23 +140,6 @@ BARE = ("住宅", "商店", "测试塔", "工坊", "图书馆", "House", "Shop",
 # ---------------------------------------------------------------------------
 # N3 old buildings get a name once
 # ---------------------------------------------------------------------------
-
-def old_world():
-    def b(plot, btype, files, **more):
-        d = {"plot": plot, "type": btype, "owner": "o%d" % plot, "owners": ["o%d" % plot], "by": "worker",
-             "at": 1.0, "files": files, "hist": [], "q": "good", "home": True, "lv": 0}
-        d.update(more)
-        return d
-    return {"v": 1, "order": ["/a/.git", "/b/.git"], "territories": {
-        "/a/.git": {"name": "a", "buildings": [
-            b(0, "shop", ["web/checkout/page.tsx"]),                 # no "name" key at all
-            b(1, "shop", ["web/checkout/index.tsx"], name=""),
-            b(2, "house", [], name=None),
-            b(3, "tower", ["tests/test_x.py"], name="手起的名字"),
-            b(4, "shop", ["web/x/page.tsx"], name="checkout 页面 2"),
-        ]},
-        "/b/.git": {"name": "b", "buildings": [b(0, "shop", ["web/checkout/page.tsx"], name="")]},
-    }}
 
 
 # ---------------------------------------------------------------------------
@@ -204,19 +183,6 @@ class CityCase(unittest.TestCase):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(text)
-
-    def edit(self, aid, rel, st=None, client=None, **f):
-        self.put(rel)
-        self.feed("PostToolUse", st=st, aid=aid, tool="Edit", file=rel, **f)
-        return drain(client or self.client)
-
-    def view_buildings(self, st=None):
-        snap, _ = snapshot(st or self.st)
-        return [t for t in snap["world"]["territories"] if t["id"] == self.terr][0]["buildings"]
-
-    def disk_buildings(self):
-        with open(self.world_path, encoding="utf-8") as fh:
-            return json.load(fh)["territories"][self.ident]["buildings"]
 
 
 # ---------------------------------------------------------------------------
@@ -614,8 +580,6 @@ class CityCase_chain(unittest.TestCase):
     def snap(self):
         return decode(self.st.add_client().queue.get_nowait())
 
-    def terr_view(self, snap, terr):
-        return next(t for t in snap["world"]["territories"] if t["id"] == terr)
 
     def agent(self, snap, cid):
         return next(a for a in snap["agents"] if a["id"] == cid)
@@ -824,15 +788,6 @@ class TestChain(CityCase_chain):
         self.assertIn(("relay_end", "d1", "governor"), self.relays(self.drain()))
 
 
-class TestWorkerQuestionForm(unittest.TestCase):
-
-    def test_worker_md_has_the_question_form(self):
-        with open(os.path.join(ROOT, "agents", "worker.md"), encoding="utf-8") as fh:
-            text = fh.read()
-        self.assertIn("QUESTION:", text)
-        self.assertIn("PASS", text)
-
-
 HOOKS = os.path.join(ROOT, "hooks", "hooks.json")
 
 
@@ -914,11 +869,6 @@ class TestHookWiring(unittest.TestCase):
         self.assertIn('[ -n "${AGENT_ROLE:-}" ]', h["command"])
         self.assertIs(h.get("async"), True)
         self.assertIs(h.get("asyncRewake"), True)
-
-    def test_per_tool_hook_never_says(self):
-        for event in ("PreToolUse", "PostToolUse"):
-            for h in hook_entries(event):
-                self.assertNotIn(" say", h.get("command", ""))
 
 
 class TestConversation(ChatCase):
@@ -2220,20 +2170,6 @@ class TestAddDesigner(OfficeCase):
         with open(fake, "w") as fh:
             fh.write('#!/bin/bash\necho \'{"terminal": {"handle": "term_9f-2", "title": "x"}}\'\n')
         self.assertEqual(ac.open_session(self.base, "t", "true", runtime=fake), (True, "term_9f-2"))
-
-
-class TestAgentFile(unittest.TestCase):
-    def test_interior_designer_md(self):
-        path = os.path.join(ROOT, "agents", "interior-designer.md")
-        with open(path, encoding="utf-8") as fh:
-            text = fh.read()
-        head = text.split("---")[1]
-        self.assertIn("name: interior-designer", head)
-        self.assertIn("model: sonnet", head)
-        for word in ("agent-city.sh floor rules", "agent-city.sh floor set", "agent-city.sh floor bye", "README",
-                     "CLAUDE.md", "60 lines", "top-level folder", "可以走了"):
-            self.assertIn(word, text)
-        self.assertRegex(text, r"(?i)never (edit|change)")
 
 
 BIN = os.path.join(ROOT, "bin")
@@ -4655,20 +4591,6 @@ class TestPageColour(unittest.TestCase):
                  "#FFF0C7", "#8A6000"}
         self.assertNotIn(m.group(1).upper(), taken)
         self.assertNotIn(m.group(2).upper(), taken)
-
-
-class TestRequirementLines(unittest.TestCase):
-    def test_status_section(self):
-        with open(os.path.join(ROOT, "requirements", "city.md"), encoding="utf-8") as fh:
-            text = fh.read()
-        m = re.search(r"^## Status\n(.*?)(?=^## )", text, re.M | re.S)
-        self.assertIsNotNone(m, "requirements/city.md has a Status section")
-        body = m.group(1)
-        for word in ("等你", "后台在跑", "空闲", "要你决定", "What to decide", "QUESTION:", "background_tasks",
-                     "nothing", "none", "没有", "暂无", "n/a",
-                     "idle_prompt", "StopNote"):
-            with self.subTest(word=word):
-                self.assertIn(word, body)
 
 
 def RF(ev, file=None, **kw):

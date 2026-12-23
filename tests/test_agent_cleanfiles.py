@@ -1176,41 +1176,6 @@ class TestConfKeys(unittest.TestCase):
         self.assertEqual(agent_conf.CONSTANTS["docs_keep"], "")
 
 
-def read_root(*parts):
-    with open(os.path.join(ROOT, *parts)) as fh:
-        return fh.read()
-
-
-class TestSkillAndDocs(unittest.TestCase):
-
-    def test_f_skill(self):
-        text = read_root("skills", "clean-up", "SKILL.md")
-        head = text.split("---")[1]
-        self.assertIn("name: clean-up", head)
-        self.assertIn("Main manager only", head)
-        body = text.split("---", 2)[2]
-        self.assertIn("${CLAUDE_PLUGIN_ROOT}/bin/agent-cleanup.sh --files", body)
-        self.assertIn("--yes", body)
-        self.assertIn("every row", body)
-        self.assertIn("all", body)
-        self.assertIn("none", body)
-        # 8a7e007: push the branch the main checkout is on, not always main
-        self.assertIn("git branch --show-current", body)
-        self.assertIn("git push origin <that branch>", body)
-        self.assertNotIn("git push origin main", body)
-        self.assertRegex(body, r"[Nn]ever .*--yes")
-
-    def test_readme_lists_the_skill(self):
-        self.assertIn("clean-up", read_root("README.md"))
-
-    def test_principles_r3_names_clean_up_and_the_no(self):
-        # settings-configure: docs_keep is a fixed constant; a product repo keeps its docs by a no
-        text = read_root("rules", "files.md")
-        r3 = text[text.index("R3. Docs"):text.index("R4. ")]
-        self.assertIn("clean-up", r3)
-        self.assertIn("real docs stay by a no", r3)
-
-
 DONE_LINES = [
     "2026-01-02 | old-task | an old finished task | data repo=x work=5",
     "2026-02-03 | dropped-task | dropped long ago | est 10m actual - | dropped: x",

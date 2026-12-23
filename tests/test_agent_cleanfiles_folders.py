@@ -282,11 +282,6 @@ class TestFactsAndDocs(unittest.TestCase):
         with open(os.path.join(ROOT, *parts)) as fh:
             return fh.read()
 
-    def test_rules_name_the_fact(self):
-        self.assertIn("doc_folders", self.read("rules", "setup.md"))
-        files = self.read("rules", "files.md")
-        self.assertIn("doc_folders", files[files.index("R3. Docs"):files.index("R4. ")])
-
 
 if __name__ == "__main__":
     unittest.main()

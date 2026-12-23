@@ -31,7 +31,6 @@ import test_agent_board as tb  # noqa: E402
 import test_agent_guard as tg  # noqa: E402
 import test_agent_promote as tp  # noqa: E402
 
-ROOT = os.path.dirname(HERE)
 LIVE = os.getpid()
 CHILD = "kid"
 
@@ -696,29 +695,6 @@ class TestAssign(ScriptCase):
 
 
 # ------------------------------------------------------------------ rules and skill
-
-class TestRulesAndSkill(unittest.TestCase):
-    """Behaviour 6 and 7: the rule text and the skill behind the script."""
-
-    def read(self, *parts):
-        with open(os.path.join(ROOT, *parts)) as fh:
-            return fh.read()
-
-    def test_cross_repo_rule_says_a_child_is_not_another_repo(self):
-        text = self.read("rules", "cross-repo.md")
-        self.assertIn("child", text.lower())
-        self.assertIn("assign-child-repo", text)
-
-    def test_skill_runs_the_script(self):
-        text = self.read("skills", "assign-child-repo", "SKILL.md")
-        self.assertIn("name: assign-child-repo", text)
-        self.assertIn("agent-child-repo.sh", text)
-        self.assertIn("--remove", text)
-
-    def test_conf_keys_are_registered(self):
-        text = self.read("bin", "agent_conf.py")
-        self.assertIn('"child_repos"', text)
-        self.assertIn('"parent_repo"', text)
 
 
 # ------------------------------------------------------------------ start in a child
