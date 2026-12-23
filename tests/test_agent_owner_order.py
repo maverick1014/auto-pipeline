@@ -1469,6 +1469,107 @@ class TestQuestionBeforeTheAnswer(OwnerOrderCase):
         self.assertIn("not in the assistant message before", r.stdout)
 
 
+class TestResubmittedPrompt(OwnerOrderCase):
+    """owner-order-resubmit: the owner pressed Enter too early ("...\\n1. o"), then typed the prompt again
+    ("...\\n1. ok"); both records share one parentUuid. The abandoned prompt is not on the chain of the
+    resubmitted one: it never hides the assistant message before it."""
+
+    ASK = "## 要你决定\n**1. PR #720 可以不等页面检查就合并吗？** 建议：可以。\n**2. 要不要发版？** 建议：等。"
+    Q = "PR #720 可以不等页面检查就合并吗？"
+    HEAD = "for the store release what is hte progress ?\n"
+
+    def chain(self, first, second):
+        ask = assistant(self.ASK, ago(8))
+        a = dict(owner(self.HEAD + first, ago(6)), parentUuid=ask["uuid"])
+        b = dict(owner(self.HEAD + second, ago(5)), parentUuid=ask["uuid"])
+        return [ask, a, b], b
+
+    def test_resubmit_verifies_with_question(self):
+        lines, b = self.chain("1. o", "1. ok")
+        path = self.write(lines)
+        self.assertVerified(self.verify("1. ok", "--question", self.Q), path, ago(5))
+
+    def test_resubmit_verifies_without_question(self):
+        lines, b = self.chain("1. o", "1. ok")
+        path = self.write(lines)
+        self.assertVerified(self.verify("1. ok"), path, ago(5))
+
+    def test_abandoned_different_answer_does_not_count(self):
+        # the abandoned "1. no" was replaced by "1. ok": the no never counts, the ok does
+        lines, b = self.chain("1. no", "1. ok")
+        path = self.write(lines)
+        line = self.assertReason(self.verify("1. no", "--question", self.Q))
+        self.assertIn("replaced by a later prompt at", line)
+        self.assertVerified(self.verify("1. ok", "--question", self.Q), path, ago(5))
+        self.assertVerified(self.verify("1. ok"), path, ago(5))
+
+    def test_abandoned_ok_replaced_by_no_is_refused(self):
+        lines, b = self.chain("1. ok", "1. no")
+        self.write(lines)
+        for extra in (("--question", self.Q), ()):
+            line = self.assertReason(self.verify("1. ok", *extra))
+            self.assertIn("replaced by a later prompt at", line)
+
+    def test_abandoned_prefix_itself_is_refused(self):
+        lines, b = self.chain("1. o", "1. ok")
+        self.write(lines)
+        line = self.assertReason(self.verify("1. o", "--question", self.Q))
+        self.assertIn("replaced by a later prompt at", line)
+
+    def test_question_before_an_auto_compact_is_found(self):
+        ask = assistant(self.ASK, ago(9))
+        cb = dict(_base("system", ago(8), subtype="compact_boundary", content="Conversation compacted"),
+                  parentUuid=None, logicalParentUuid=ask["uuid"])
+        summ = dict(compact("summary", ago(8)), parentUuid=cb["uuid"])
+        ok = dict(owner(self.HEAD + "1. ok", ago(5)), parentUuid=summ["uuid"])
+        path = self.write([ask, cb, summ, ok])
+        self.assertVerified(self.verify("1. ok", "--question", self.Q), path, ago(5))
+
+
+    def compact_after(self, prev, minutes, logical=True):
+        cb = dict(_base("system", ago(minutes), subtype="compact_boundary", content="Conversation compacted"),
+                  parentUuid=None)
+        if logical:
+            cb["logicalParentUuid"] = prev["uuid"]
+        summ = dict(compact("summary", ago(minutes)), parentUuid=cb["uuid"])
+        return cb, summ
+
+    def test_p7_a_later_prompt_forked_further_up_replaces_it(self):
+        ask0 = assistant("Which release?", ago(14))
+        plan = dict(owner("plan release", ago(13)), parentUuid=ask0["uuid"])
+        askq = dict(assistant(self.ASK, ago(12)), parentUuid=plan["uuid"])
+        ok = dict(owner("1. ok", ago(10)), parentUuid=askq["uuid"])
+        forget = dict(owner("forget all that, start with something else", ago(5)), parentUuid=ask0["uuid"])
+        self.write([ask0, plan, askq, ok, forget])
+        line = self.assertReason(self.verify("1. ok", "--question", self.Q))
+        self.assertIn("replaced by a later prompt at", line)
+
+    def _later_after_compact(self, logical):
+        ask = assistant(self.ASK, ago(14))
+        ok = dict(owner("1. ok", ago(12)), parentUuid=ask["uuid"])
+        work = dict(assistant("working", ago(11)), parentUuid=ok["uuid"])
+        cb, summ = self.compact_after(work, 9, logical)
+        summ["parentUuid"] = cb["uuid"]
+        nxt = dict(owner("next, please carry on with the other thing", ago(5)), parentUuid=summ["uuid"])
+        return self.write([ask, ok, work, cb, summ, nxt])
+
+    def test_p8_a_normal_next_prompt_after_a_compact_keeps_it(self):
+        path = self._later_after_compact(True)
+        self.assertVerified(self.verify("1. ok", "--question", self.Q), path, ago(12))
+
+    def test_p9_a_boundary_without_logical_parent_keeps_it(self):
+        path = self._later_after_compact(False)
+        self.assertVerified(self.verify("1. ok", "--question", self.Q), path, ago(12))
+
+    def test_a_missing_parent_keeps_it(self):
+        ok = dict(owner("1. ok", ago(12)), parentUuid="gone-1")
+        ask = assistant(self.ASK, ago(14))
+        nxt = dict(owner("another prompt, long enough", ago(5)), parentUuid="gone-2")
+        self.write([ask, ok, nxt])
+        r = self.verify("1. ok", "--question", self.Q)
+        self.assertNotIn("replaced", r.stdout)
+
+
 class TestTheQuestionIsWhole(OwnerOrderCase):
     """FIX ORDER 2 S2 (TELL f68297ca): the question is a WHOLE line or sentence of that assistant message, or its
     numbered key line; a fragment is refused."""
