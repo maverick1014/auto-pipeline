@@ -24,3 +24,10 @@ Evaluation (read-only, file:line evidence): hub-repo-mode Review, 2026-12-23 (st
 - A managed repo with no agent_repo.conf: facts read from <hub>/managed/<name>.conf.
 - v4-plus with child_repos=v4-migration after the migration release: read as managed, one warning; promote still asks --paired for v4-migration.
 - lark-autopilot as a plain folder: agent-start takes the seat in .auto-pipeline, a second start sees it live, the board reads and writes; no git command runs there.
+
+## Paired repos (owner 2026-12-23: "dont just do a special case for this, it should be a skill or what that can be reuse and people known")
+- An official, general plugin feature, not a v4-plus special case: any repo may name repos that must keep in step with its publishes (repo fact `paired_repos=<name>:<abs path>[,...]`).
+- A skill `/auto-pipeline:pair-repo` adds or removes a pair (it replaces the pairing part of assign-child-repo; shows the fact, writes it through a script, commits on the working branch), listed in `agent-file.sh map` and documented in rules/setup.md and rules/branches.md (the `--paired` publish rule).
+- Promote of a repo with paired repos needs `--paired "<repo>: <plan>"` or `none (<why>)` for each, exactly as children need today; independent of hubs and of who manages the repo.
+- Migration: v4-plus child_repos=v4-migration becomes paired_repos=v4-migration (pairing) and, if lark-autopilot manages both, managed_repos in the hub. One hub level only (no hub of hubs).
+- Example: a repo with `paired_repos=other:/path`, promote without --paired: refused, naming other; with `--paired "other: none (no schema change)"`: allowed and logged.
