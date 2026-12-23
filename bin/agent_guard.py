@@ -1048,6 +1048,7 @@ XARGS_VALUE_FLAGS = ("-I", "-J", "-L", "-n", "-P", "-s", "-E", "-d", "-a", "-R",
 
 
 RE_DEFAULT_WORD = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]*)\}")
+RE_REQUIRED_WORD = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):\?[^}]*\}")
 RE_SHELL_C = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
 HUB_WRAPPERS = {"xargs": XARGS_VALUE_FLAGS, "timeout": ("-s", "-k", "--signal", "--kill-after"),
                 "nice": ("-n", "--adjustment"), "nohup": (), "time": ("-f", "-o", "--format", "--output"),
@@ -1101,6 +1102,8 @@ def _assigned(command, env=None, depth=0):
 def _expand(v, venv):
     """V with the same-command variables, ${NAME:-word}, the environment and ~ resolved; an unset $TMPDIR is /tmp."""
     v = RE_DEFAULT_WORD.sub(lambda m: (venv or {}).get(m.group(1)) or os.environ.get(m.group(1)) or m.group(2), v)
+    # ${NAME:?} / ${NAME:?msg} (the form the rm guard asks for): the value, or left as it is (unresolved) when unset
+    v = RE_REQUIRED_WORD.sub(lambda m: (venv or {}).get(m.group(1)) or os.environ.get(m.group(1)) or m.group(0), v)
     v = os.path.expandvars(os.path.expanduser(expand_vars(v, venv or {})))
     return re.sub(r"\$\{TMPDIR\}|\$TMPDIR\b", "/tmp", v)
 
@@ -1518,9 +1521,12 @@ def hub_write_block(payload):
                             return ("board guard: find with -delete or -exec rm over %s would reach the hub, its marker "
                                     "or a managed git dir: refused." % one_line(x)[:80])
             if name in ("rm", "rmdir", "mv", "unlink", "shred"):
-                for x in c["args"]:
-                    if x.startswith("-"):
-                        continue
+                a = c["args"]
+                srcs = [x for k, x in enumerate(a) if not x.startswith("-") and not (k and a[k - 1] in ("-t", "--target-directory"))]
+                if name == "mv" and not any(x in ("-t", "--target-directory") or x.startswith("--target-directory=")
+                                            for x in a):
+                    srcs = srcs[:-1]          # the destination of a mv is a place, not something moved
+                for x in srcs:
                     xe = _expand(x, venv)
                     if not RE_UNRESOLVED.search(xe) and _reaches_hub(os.path.realpath(os.path.join(d, xe)), pd, False):
                         return "board guard: %s is the hub folder (or holds it): a hub task never removes or moves it." \
@@ -1858,7 +1864,7 @@ def _scan(command, base, depth, out, hits):
             continue
         name = os.path.basename(w[0]).lower()
         args = w[1:]
-        if name == "cd":
+        if name in ("cd", "pushd"):
             dirs = [a for a in args if a != "--" and not (a.startswith("-") and a != "-")]
             if dirs:
                 base = _rel(base, dirs[0])
@@ -2454,7 +2460,7 @@ def _walk(command, base=None, depth=0, in_shell=False, out=None):
             w = w[1:]
         name = os.path.basename(w[0]).lower() if w else ""
         args = w[1:]
-        if name == "cd":
+        if name in ("cd", "pushd"):
             dirs = [a for a in args if a != "--" and not (a.startswith("-") and a != "-")]
             if dirs:
                 base = _rel(base, dirs[0])
