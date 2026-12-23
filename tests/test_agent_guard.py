@@ -1224,6 +1224,33 @@ class TestF2TheGuardWritesTheRecord(GuardCase):
         recs = [r for r in self.records() if r.get("task") == "t"]
         self.assertEqual([(r["type"], r["by"]) for r in recs], [("reviewer", "main")])
 
+    def test_batch_review_reviewer_is_allowed_with_no_batch_todo(self):
+        self.make_main()
+        self.put_todo("t")
+        r = self.pre_agent("batch Reviewer: BATCH REVIEW of direct commits", stype="auto-pipeline:reviewer")
+        self.assertAllowed(r)
+
+    def test_batch_review_reviewer_writes_a_launch_record_for_batch(self):
+        self.make_main()
+        self.put_todo("t")
+        self.pre_agent("batch Reviewer: BATCH REVIEW of direct commits", stype="auto-pipeline:reviewer")
+        recs = [r for r in self.records() if r.get("task") == "batch"]
+        self.assertEqual([(r["type"], r["by"]) for r in recs], [("reviewer", "main")])
+
+    def test_batch_named_deputies_are_still_refused(self):
+        self.make_main()
+        self.put_todo("t")
+        for st in ("auto-pipeline:merge-deputy", "auto-pipeline:fast-lane-deputy", "general-purpose"):
+            with self.subTest(st=st):
+                self.assertBlocked(self.pre_agent("batch Deputy: x", stype=st))
+                self.assertBlocked(self.pre_agent("batch Merge", stype=st))
+        self.assertEqual([r for r in self.records() if r.get("task") == "batch"], [])
+
+    def test_an_unknown_task_reviewer_is_still_refused(self):
+        self.make_main()
+        self.put_todo("t")
+        self.assertBlocked(self.pre_agent("nothere Reviewer: x", stype="auto-pipeline:reviewer"))
+
     def test_a_check_deputy_launched_by_a_task_manager_is_not_the_main_managers(self):
         self.put_todo("t")
         self.pre_agent("t Check", stype="auto-pipeline:check-deputy", role="task-manager")
