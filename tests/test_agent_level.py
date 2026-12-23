@@ -1954,6 +1954,54 @@ class TestDiffScan(BlocksCase):
         self.assertFalse(any("a.test.js" in g for g in got), got)
 
 
+    def rubbish(self, path, added):
+        r = self.run_case({path: "X = 1\n"}, {path: "X = 1\n" + added})
+        return [g for g in self.findings(r) if g.startswith(("word-check test", "count pin"))]
+
+    def test_a_py_word_check_is_flagged(self):
+        got = self.rubbish("tests/test_a.py", 'def test_a(self):\n    self.assertIn("never", read("PRINCIPLES.md"))\n'
+                           '    text = read("rules/tests.md")\n    self.assertIn(\'x\', text)\n')
+        self.assertEqual(got, ["word-check test: tests/test_a.py:3", "word-check test: tests/test_a.py:5"])
+
+    def test_a_py_count_pin_is_flagged(self):
+        got = self.rubbish("tests/test_a.py", "def test_a(self):\n    self.assertEqual(len(rules), 42)\n"
+                           "    assert len(entries) == 7\n")
+        self.assertEqual(got, ["count pin: tests/test_a.py:3", "count pin: tests/test_a.py:4"])
+
+    def test_a_js_contain_on_a_md_is_flagged(self):
+        got = self.rubbish("src/doc.test.js", "const md = fs.readFileSync('README.md', 'utf8');\n"
+                           "it('a', () => { expect(md).toContain('never'); });\n"
+                           "it('b', () => { expect(lines.length).toBe(17); });\n")
+        self.assertEqual(got, ["word-check test: src/doc.test.js:3", "count pin: src/doc.test.js:4"])
+
+    def test_a_dart_contains_on_a_doc_is_flagged(self):
+        got = self.rubbish("test/doc_test.dart", "final doc = File('docs/guide.md').readAsStringSync();\n"
+                           "void main() { test('a', () { expect(doc, contains('never')); }); }\n"
+                           "void m2() { expect(files.length, 5); }\n")
+        self.assertEqual(got, ["word-check test: test/doc_test.dart:3", "count pin: test/doc_test.dart:4"])
+
+    def test_a_keep_reason_clears_the_flag(self):
+        got = self.rubbish("tests/test_a.py", 'text = read("rules/tests.md")\n'
+                           '# keep: the gate parses this phrase\nself.assertIn("x", text)\n'
+                           "self.assertEqual(len(rules), 42)  # keep: the table size is the contract\n")
+        self.assertEqual(got, [])
+        got = self.rubbish("src/doc.test.js", "const md = fs.readFileSync('README.md');\n"
+                           "expect(md).toContain('x'); // keep: the loader reads this\n")
+        self.assertEqual(got, [])
+
+    def test_a_behaviour_assert_is_not_flagged(self):
+        got = self.rubbish("tests/test_a.py", 'out = run_gate()\nself.assertIn("GATE PASS", out)\n'
+                           "self.assertEqual(len(out), 1)\n")
+        self.assertEqual(got, [])
+
+    def test_a_fixture_string_and_a_moved_line_are_not_flagged(self):
+        got = self.rubbish("tests/test_a.py", 'FIX = "self.assertEqual(len(rules), 42)"\n')
+        self.assertEqual(got, [])
+        r = self.run_case({"tests/test_a.py": "self.assertEqual(len(rules), 42)\nY = 1\n"},
+                          {"tests/test_a.py": "Y = 1\nself.assertEqual(len(rules), 42)\n"})
+        self.assertFalse([g for g in self.findings(r) if g.startswith("count pin")])
+
+
 class TestReviewDbSign(BlocksCase):
     """Defect 8: unsure = sign. A migration signs unless it only adds."""
 
