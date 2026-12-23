@@ -396,3 +396,20 @@ class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
 
     def test_unresolved_brace_hidden_assign_name_is_blocked(self):
         self.assertOwnerOnly(self.bash("orca terminal send --text /auto-pipeline:ass{,}ign-{,}ceo " + self.MANY))
+
+    def test_brace_over_colon_or_pipeline_letters_is_blocked(self):
+        for cmd in ("orca terminal send --text /auto-pipeline{:,x}assi{g,x}n-ceo {1..100}",
+                    "cd ~/auto-pipeline && orca terminal send --text /auto-pi{p,x}eline:assi{g,x}n-ceo {1..100}",
+                    "orca terminal send --text /auto-pipeline{:,x}un{a,x}ssign-ceo {1..100}",
+                    "orca terminal send --text /auto-pipeline{:,}{s..s}assign-ceo {1..100}"):
+            with self.subTest(cmd=cmd):
+                self.assertOwnerOnly(self.bash(cmd))
+
+    def test_second_match_in_one_word_is_blocked(self):
+        cmd = ("orca terminal send --text /auto-pipeline:x${IFS}/auto-pi{p,x}eline:assi{g,x}n-ceo " + self.MANY)
+        self.assertOwnerOnly(self.bash(cmd))
+
+    def test_harmless_words_with_many_braces_stay_allowed(self):
+        for w in ("assist", "assistant", "assign", "last_assistant_message", "~/.claude/plugins/cache/auto-pipeline/x{a,b}"):
+            with self.subTest(w=w):
+                self.assertAllowed(self.bash("echo " + w + " " + self.MANY))
