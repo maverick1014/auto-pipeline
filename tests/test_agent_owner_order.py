@@ -1469,6 +1469,38 @@ class TestQuestionBeforeTheAnswer(OwnerOrderCase):
         self.assertIn("not in the assistant message before", r.stdout)
 
 
+class TestResubmittedPrompt(OwnerOrderCase):
+    """owner-order-resubmit: the owner pressed Enter too early ("...\\n1. o"), then typed the prompt again
+    ("...\\n1. ok"); both records share one parentUuid. The abandoned prompt is not on the chain of the
+    resubmitted one: it never hides the assistant message before it."""
+
+    ASK = "## 要你决定\n**1. PR #720 可以不等页面检查就合并吗？** 建议：可以。\n**2. 要不要发版？** 建议：等。"
+    Q = "PR #720 可以不等页面检查就合并吗？"
+    HEAD = "for the store release what is hte progress ?\n"
+
+    def chain(self, first, second):
+        ask = assistant(self.ASK, ago(8))
+        a = dict(owner(self.HEAD + first, ago(6)), parentUuid=ask["uuid"])
+        b = dict(owner(self.HEAD + second, ago(5)), parentUuid=ask["uuid"])
+        return [ask, a, b], b
+
+    def test_resubmit_verifies_with_question(self):
+        lines, b = self.chain("1. o", "1. ok")
+        path = self.write(lines)
+        self.assertVerified(self.verify("1. ok", "--question", self.Q), path, ago(5))
+
+    def test_resubmit_verifies_without_question(self):
+        lines, b = self.chain("1. o", "1. ok")
+        path = self.write(lines)
+        self.assertVerified(self.verify("1. ok"), path, ago(5))
+
+    def test_abandoned_different_answer_does_not_count(self):
+        lines, b = self.chain("1. no", "1. ok")
+        path = self.write(lines)
+        self.assertVerified(self.verify("1. ok", "--question", self.Q), path, ago(5))
+        self.assertVerified(self.verify("1. ok"), path, ago(5))
+
+
 class TestTheQuestionIsWhole(OwnerOrderCase):
     """FIX ORDER 2 S2 (TELL f68297ca): the question is a WHOLE line or sentence of that assistant message, or its
     numbered key line; a fragment is refused."""
