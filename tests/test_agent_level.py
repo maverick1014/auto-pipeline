@@ -4083,8 +4083,9 @@ class TestRelatedClasses(unittest.TestCase):
         "tests/test_agent_y.py": ("import agent_y\n\n\nclass TestCompute(object):\n    def test_a(self):\n        agent_y.compute()\n\n\n"
                                  "class TestOther(object):\n    def test_b(self):\n        pass\n\n\n"
                                  "class TestOtherSub(TestOther):\n    pass\n"),
-        "tests/test_agent_shell.py": ("class TestCheck(object):\n    def test_a(self):\n        run('agent-file.sh', 'check', 'a')\n\n\n"
-                                      "class TestTodo(object):\n    def test_b(self):\n        run('agent-file.sh', 'todo', 'a')\n"),
+        "tests/test_agent_shell.py": ("import unittest\n\n\n"
+                                      "class TestCheck(unittest.TestCase):\n    def test_a(self):\n        run('agent-file.sh', 'check', 'a')\n\n\n"
+                                      "class TestTodo(unittest.TestCase):\n    def test_b(self):\n        run('agent-file.sh', 'todo', 'a')\n"),
         "tests/test_agent_namer.py": "# mentions agent_y.py and compute only in passing\nimport agent_z\ncompute = 1\n",
         "tests/test_rules_text.py": ("from x import read\n\n\nclass TestR8Table(object):\n    def test_a(self):\n        read('rules', 'checks.md')\n"
                                      "        read('bin', 'agent_blocks.py')\n\n\n"

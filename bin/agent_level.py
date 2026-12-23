@@ -2439,13 +2439,16 @@ import json, os, sys, unittest
 top, rel = sys.argv[1], sys.argv[2]
 folder = os.path.dirname(os.path.join(top, rel))
 sys.path.insert(0, os.getcwd())     # (the cwd is the folder above the tests, set by the caller) as tests/run2.py and `python -m unittest` have it
-sys.path.insert(0, folder)
 mod = os.path.splitext(os.path.basename(rel))[0]
 out = {}
 try:
-    __import__(mod)
+    module = __import__(mod)
     for name in sys.argv[3:]:
         try:
+            obj = getattr(module, name, None)
+            if isinstance(obj, type) and not issubclass(obj, unittest.TestCase):
+                out[name] = 0    # a plain class (a mixin): run2 by name says "not a test" = 0 tests ran
+                continue
             out[name] = unittest.defaultTestLoader.loadTestsFromName(mod + "." + name).countTestCases()
         except BaseException:
             out[name] = None
