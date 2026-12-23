@@ -1308,8 +1308,11 @@ class TestReleaseChangedTestsBar(PromoteCase):
             self.put("agent_repo.conf", "version=1\nrelease_full_run=off\n")
             self.assertFalse(agent_release_bar.full_run_on(d))
 
-    def review(self, sha=None):
-        r = self.af("check", "batch", "BATCH REVIEW", "pass", "--by", "reviewer", "--evidence", OKF,
+    def review(self, sha=None, verdict="pass", by="reviewer", launch=True):
+        """A BATCH REVIEW line; by default a reviewer launched by the main manager for task batch is on record."""
+        if launch:
+            tcr.main_launched(self.repo.dir, "batch")
+        r = self.af("check", "batch", "BATCH REVIEW", verdict, "--by", by, "--evidence", OKF,
                     "--commit", sha or self.tip)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
@@ -1631,3 +1634,55 @@ class TestBatchReview(TestReleaseChangedTestsBar):
         self.assertIn("BATCH REVIEW", r.stdout)
         self.assertIn(self.tip[:7], r.stdout)
         self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_a_pass_with_no_launch_record_is_refused(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        self.review(launch=False)
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BATCH REVIEW", r.stdout)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_a_pass_by_the_main_manager_is_refused(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        self.review(by="main")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BATCH REVIEW", r.stdout)
+
+    def test_a_fail_newer_than_the_pass_is_refused(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        self.review()
+        self.review(verdict="fail")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BATCH REVIEW", r.stdout)
+
+    def test_a_review_at_a_rebased_commit_is_refused(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        self.review()
+        self.git("commit", "-q", "--amend", "-m", "direct fix reworded")
+        self.git("push", "-q", "-f", "origin", self.wb)
+        self.tip = self.git("rev-parse", self.wb)
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BATCH REVIEW", r.stdout)
+
+    def test_with_release_full_run_on_direct_commits_still_need_the_review(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf + "release_full_run=on\n")
+        self.git("fetch", "-q", "origin")
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"AGENT_RELEASE_FULL_RUN": "on"}):
+            r = self.repo.run("agent-nightly.sh", "--release-ok")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BATCH REVIEW", r.stdout)
