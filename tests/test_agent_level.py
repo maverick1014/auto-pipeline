@@ -1982,16 +1982,17 @@ class TestDiffScan(BlocksCase):
         self.flags("src/doc.test.js", [
             "const md = fs.readFileSync('README.md', 'utf8');",
             "it('a', () => { expect(md).toContain('never'); });",
-            "it('b', () => { const lines = md.split('\\n'); expect(lines.length).toBe(17); });"],
-            [(1, "word-check test"), (2, "count pin")])
+            "const lines = md.split('\\n');", "it('b', () => { expect(lines.length).toBe(17); });"],
+            [(1, "word-check test"), (3, "count pin")])
 
     def test_a_dart_contains_on_a_doc_is_flagged(self):
         self.flags("test/doc_test.dart", [
             "final doc = File('docs/guide.md').readAsStringSync();",
             "void main() { test('a', () { expect(doc, contains('never')); }); }",
-            "void m2() { test('b', () { final lines = doc.split('\\n'); expect(lines.length, 5); }); }",
+            "final lines = doc.split('\\n');",
+            "void m2() { test('b', () { expect(lines.length, 5); }); }",
             "void m3() { test('c', () { expect(doc.contains('x'), isTrue); }); }"],
-            [(1, "word-check test"), (2, "count pin"), (3, "word-check test")])
+            [(1, "word-check test"), (3, "count pin"), (4, "word-check test")])
 
     def test_misses_the_review_found_are_flagged(self):
         self.flags("tests/test_a.py", [
@@ -2034,7 +2035,7 @@ class TestDiffScan(BlocksCase):
             (py, ["def test_a(self):", "    entries = ledger.post(inv)", "    assert len(entries) == 2"]),
             (py, ["def test_a(self):", "    line_items = invoice.lines", "    self.assertEqual(len(line_items), 3)"]),
             (py, ["def test_a(self):", "    profiles = list_profiles()", "    self.assertEqual(len(profiles), 3)"]),
-            (py, ["def test_doc(self):", '    text = read("README.md")', '    self.assertIn("x", text)', "",
+            (py, ["def test_doc(self):", '    text = read("README.md")', '    self.assertEqual(text, "x")', "",
                   "def test_cli(self):", '    text = run_cli("status")', '    self.assertIn("GATE PASS", text)']),
             (py, ["def test_a(self):", '    r = self.run_case({"docs/a.md": "already done"})',
                   '    self.assertIn("DIFF SCAN", r.stdout)']),
