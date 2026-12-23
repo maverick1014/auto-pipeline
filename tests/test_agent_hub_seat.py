@@ -842,5 +842,51 @@ class TestWriteTargetsOutsideAHub(BashCase):
         self.assertEqual(self.targets("popd; echo > x", strict=True), ["$UNKNOWN_DIR/x"])
 
 
+# ------------------------------------------------------------------ round 7: a subshell gives the base back
+
+class TestSubshellBase(BashCase):
+    """(...) and $(...) restore the folder, the stack and the previous folder at the closing parenthesis."""
+
+    def test_cd_in_a_subshell_then_a_git_write(self):
+        self.assertBlocked(self.bsh("(cd %s); git commit -am x" % self.wt, cwd=self.mgd), "main checkout")
+
+    def test_cd_in_a_subshell_then_a_redirect(self):
+        self.assertBlocked(self.bsh("(cd %s); echo x > a.txt" % self.wt, cwd=self.mgd), "main checkout")
+
+    def test_subshell_and_then_a_merge(self):
+        self.assertBlocked(self.bsh("(cd %s && make) && git merge foo" % self.wt, cwd=self.mgd), "main checkout")
+
+    def test_the_npm_test_form(self):
+        self.assertBlocked(self.bsh("(cd %s && npm test); git add -A && git commit -m x" % self.wt, cwd=self.mgd),
+                           "main checkout")
+
+    def test_pushd_in_a_subshell(self):
+        self.assertBlocked(self.bsh("( pushd %s ); git commit -am x" % self.wt, cwd=self.mgd), "main checkout")
+
+    def test_command_substitution_gives_the_base_back(self):
+        self.assertBlocked(self.bsh("echo $(cd /tmp && pwd); echo x > a.txt", cwd=self.mgd), "main checkout")
+
+    def test_inside_the_subshell_the_cd_still_counts(self):
+        self.assertBlocked(self.bsh("(cd %s && git commit -am x)" % self.mgd, cwd=self.wt), "main checkout")
+
+    def test_in_the_own_worktree_it_is_allowed(self):
+        self.assertAllowed(self.bsh("(cd sub && make); git commit -am x", cwd=self.wt))
+
+    def test_dirs_c_makes_the_stack_unknown(self):
+        self.assertBlocked(self.bsh("pushd /tmp; dirs -c; popd; echo x > a.txt", cwd=self.wt), "unresolved")
+
+
+class TestSubshellTargetsOutsideAHub(BashCase):
+    def targets(self, command, **kw):
+        from test_agent_child_repo import load
+        return load(self.repo.plugin_bin, "agent_guard").bash_write_targets(command, **kw)
+
+    def test_the_base_comes_back_after_the_parenthesis(self):
+        self.assertEqual(self.targets("(cd /tmp/zz && echo > x); echo > y"), ["/tmp/zz/x", "y"])
+
+    def test_without_a_subshell_it_stays(self):
+        self.assertEqual(self.targets("cd /tmp/zz && echo > x; echo > y"), ["/tmp/zz/x", "/tmp/zz/y"])
+
+
 if __name__ == "__main__":
     unittest.main()
