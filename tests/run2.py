@@ -43,6 +43,7 @@ whose marker names a process that is gone (or another process now) is removed; a
 """
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -121,7 +122,8 @@ def test_files(tests_dir, only):
     names = sorted(n[:-3] for n in os.listdir(tests_dir)
                    if n.startswith("test_") and n.endswith(".py"))
     if not only:
-        return names
+        left = os.environ.get("AGENT_TEST_LEFT_OUT", "").split()   # city-tests-when-needed: the nightly names a group left out
+        return [n for n in names if not any(fnmatch.fnmatchcase("tests/%s.py" % n, g) for g in left)]
     want = [o[:-3] if o.endswith(".py") else o for o in only]
     want = [os.path.basename(w) for w in want]
     missing = [w for w in want if w not in names]

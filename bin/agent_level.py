@@ -84,7 +84,7 @@ CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "prerele
                     "test_run_remote", "test_run_never_remote", "full_run_where", "release_full_run", "ceo_repos",
                     "related_scope", "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard", "review_docs")
 CONF_UNSAFE_PARTS = ("skip",)
-CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader")
+CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader", "test_group_")
 
 
 def conf_key_safe(key):
@@ -3006,6 +3006,8 @@ def run(argv):
     related, groups = [], []
     if of("code", "style", "text", "rule"):
         related = related_tests(repo, changed, kinds)
+        out = agent_conf.groups_left_out(conf, changed)   # city-tests-when-needed: a group whose paths the diff does not touch
+        related = [t for t in related if not agent_conf.paths_hit(out, t.split("::")[0])]
         w = None if is_linked(repo) else weight_of("related", measured, conf)   # a linked set is small by design; the old key measured a wide set
         if is_heavy(w):
             net.append(("RELATED TESTS", w, ""))

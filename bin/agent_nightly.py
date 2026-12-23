@@ -1600,6 +1600,19 @@ def remote_name(root, commit):
     return "nightly-%s-%s-%s" % (repo_label(root), commit[:7], host_tag(root))
 
 
+def left_out_env(root, prev, commit):
+    """city-tests-when-needed: AGENT_TEST_LEFT_OUT='<test globs>' before the full command when a test_group_<name> fact has
+    none of its paths changed since the last green commit (none known: nothing left out)."""
+    green = (prev or {}).get("last_green", "")
+    if not green or not commit:
+        return ""
+    changed = git(root, "diff", "--name-only", green, commit).splitlines()
+    if not changed:
+        return ""
+    out = agent_conf.groups_left_out(agent_conf.repo_conf(root)[0], changed)
+    return "AGENT_TEST_LEFT_OUT='%s' " % " ".join(out) if out else ""
+
+
 def conf_at(root, commit, key):
     """A single value of agent_repo.conf as committed in COMMIT (the remote runs that file's full_cmd)."""
     body = git(root, "show", "%s:agent_repo.conf" % commit)
@@ -2488,6 +2501,7 @@ def do_run(cwd, rerun=False):
         # runner-integrity2 B4: the command of the commit the run runs, not the main checkout's working tree
         # (the remote run reads it so too); a commit without agent_repo.conf or full_cmd keeps the tree's command
         cmd = conf_at(root, commit, "full_cmd") or cmd
+        cmd = left_out_env(root, prev, commit) + cmd
     base = {"started": now().strftime(FMT), "commit": commit, "finished": "", "result": "running", "failed": [],
             "last_green": (prev or {}).get("last_green", ""), "pid": os.getpid(), "prev": prev}
     base.update(extra)
