@@ -427,6 +427,25 @@ class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
         # fail closed, as the old fallback did: the plugin path with the letters "assi" and braces over the cap
         self.assertOwnerOnly(self.bash("cat ~/auto-pipeline/skills/assign-ceo/{SKILL,README}.md {1..100}"))
 
+    def test_benign_word_rewritten_by_the_shell_stays_blocked(self):
+        P, M = "/auto-pipeline", " {1..100}"
+        forms = {
+            "glued_semi": "assist;printf '%s\\n' " + P + ":assi{g,x}n-ceo" + M,
+            "sed_assist": "printf '%s\\n' " + P + ":assist | sed s/st/gn-ceo/" + M,
+            "trim_assist": "y=" + P + ":assist; printf '%s\\n' \"${y%st}gn-ceo\"" + M,
+            "trim_assisted": "y=" + P + ":assisted; printf '%s\\n' \"${y%sted}gn-ceo\"" + M,
+            "subst_assistant": "y=" + P + ":assistant; printf '%s\\n' \"${y/stant/gn-ceo}\"" + M,
+            "trim_unq": "y=" + P + ":assist; printf '%s\\n' ${y%st}gn-ceo" + M,
+            "child_repo": "y=" + P + ":assign-child-repo; printf '%s\\n' ${y%-child-repo}-ceo" + M,
+            "tr_assist": "printf '%s\\n' " + P + ":assist-ceo | sed s/st-/gn-/" + M,
+            "sed_many_first": "echo {1..100} >/dev/null; printf '%s\\n' " + P + ":assist | sed s/st/gn-ceo/",
+            "cmdsub": "y=" + P + ":assist; echo {1..100} >/dev/null; printf '%s\\n' \"$(echo ${y%st})gn-ceo\"",
+            "orca_shape": "y=" + P + ":assist; orca terminal send --terminal t1 --text \"${y%st}gn-ceo\"" + M,
+        }
+        for k, c in forms.items():
+            with self.subTest(form=k):
+                self.assertOwnerOnly(self.bash(c))
+
     def test_assign_child_repo_read_stays_allowed(self):
         self.assertAllowed(self.bash("ls ~/auto-pipeline/skills/assign-child-repo/ " + self.MANY))
         self.assertAllowed(self.bash("ls ~/auto-pipeline/skills/assign-child-repo/" + self.MANY))
