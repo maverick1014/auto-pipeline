@@ -6,6 +6,7 @@
 #       branch tip, production must be an ancestor; then push the tip to origin/<production>, the local production ref follows,
 #       the checkout stays on the working branch; the release build (bin/agent-release.sh --push) runs right after.
 #       --paired "<child>: <plan>" (once per child repo; or "<child>: none (<why>)"): a repo with child_repos refuses to publish without it; prints a CHILD TASK line per child after.
+#       in the plugin repo both the full publish and --task bump the patch version when it is not above the release branch.
 #       --skip-full-run-quote "<words>": when the nightly is not ok, his separate verified words skip the full run for this publish, for this commit only;
 #         the skip words may have their own [--skip-time <t>] [--skip-question "<q>"] [--skip-relayed-from <folder>] (each optional, each only narrows);
 #   agent-promote.sh --task "<task>" --branch <branch> [--results <file>] [--paired "<child>: <plan>"]...
