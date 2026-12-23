@@ -442,6 +442,17 @@ class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
             "cmdsub": "y=" + P + ":assist; echo {1..100} >/dev/null; printf '%s\\n' \"$(echo ${y%st})gn-ceo\"",
             "orca_shape": "y=" + P + ":assist; orca terminal send --terminal t1 --text \"${y%st}gn-ceo\"" + M,
         }
+        A, M, NL = P + ":assist", "echo {1..100} >/dev/null; ", "\n"
+        forms.update({
+            "herestr_sed": M + "sed s/st/gn-ceo/ <<< " + A,
+            "procsub_sed": M + "sed s/st/gn-ceo/ <(echo " + A + ")",
+            "file_sedi": M + "echo " + A + " > f; sed -i.bak s/st/gn-ceo/ f; cat f",
+            "xargs_file": M + "echo " + A + " > f; sed s/st/gn-ceo/ f > g; xargs printf '%s\\n' < g",
+            "heredoc_sed": M + "sed s/st/gn-ceo/ <<EOT" + NL + A + NL + "EOT",
+            "tr_and": M + "echo " + P + ":assis-ceo > f && tr s g < f > g && cat g",
+            "read_heredoc": M + "read y <<EOT" + NL + A + NL + "EOT" + NL + "echo y",
+            "printf_v": M + "printf -v y '%s' " + A + "; declare -p y",
+        })
         for k, c in forms.items():
             with self.subTest(form=k):
                 self.assertOwnerOnly(self.bash(c))
