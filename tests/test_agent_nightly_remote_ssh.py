@@ -187,6 +187,46 @@ class TestOrcaAbsent(SshNightly):
             self.assertFalse(os.path.exists(folder))
         self.assertIsNone(other.poll())
 
+    PROCPS_PS = """#!/bin/sh
+# a procps-like ps: -a lists only processes that have a terminal (the ssh run has none), x is not accepted there
+for a in "$@"; do
+  case "$a" in
+    -A) exec /bin/ps "$@";;
+  esac
+done
+for a in "$@"; do
+  case "$a" in
+    -ax|-xa) echo "error: unsupported option (BSD syntax mixed with -)" >&2; exit 1;;
+    -a) exit 0;;
+  esac
+done
+exec /bin/ps "$@"
+"""
+
+    def test_the_gone_leader_group_is_found_with_a_ps_that_lists_tty_less_processes_only_for_dash_A(self):
+        from unittest import mock
+        fake = os.path.join(self.repo.base, "fakeps")
+        os.makedirs(fake)
+        path = os.path.join(fake, "ps")
+        with open(path, "w") as fh:
+            fh.write(self.PROCPS_PS)
+        os.chmod(path, 0o755)
+        folder = self.stale_worktree(0)
+        leader = subprocess.Popen(["sh", "-c", "(sleep 100; : %s/mark) & echo $! > %s/child.pid; exit 0" % (folder, folder)],
+                                  start_new_session=True)
+        leader.wait()
+        with open(os.path.join(folder, ".nightly-run.pgid"), "w") as fh:
+            fh.write(str(leader.pid))
+        child = int(open(os.path.join(folder, "child.pid")).read())
+        self.addCleanup(lambda: self.alive(child) and os.kill(child, 9))
+        with mock.patch.dict(os.environ, {"PATH": fake + os.pathsep + os.environ["PATH"]}):
+            self.assertEqual(self.remove_through_stub(folder), "")
+        import time
+        end = time.time() + 5
+        while self.alive(child) and time.time() < end:
+            time.sleep(0.2)
+        self.assertFalse(self.alive(child), "the leftover run process was not found with ps -A")
+
 
 class TestOrcaUp(SshNightly):
     def test_orca_answers_ssh_is_never_called(self):
