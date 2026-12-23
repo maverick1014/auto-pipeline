@@ -886,3 +886,34 @@ class TestLeftOutEnv(unittest.TestCase):
                 os.environ["AGENT_NIGHTLY_CMD"] = old
         import base64
         self.assertEqual(base64.b64decode(seen[0]).decode(), cmd)
+
+    def test_no_full_cmd_at_the_commit_the_remote_gets_the_whole_command(self):
+        import agent_nightly
+        import base64
+        d, g, base = self.repo()          # its agent_repo.conf has no full_cmd
+        cmd = "AGENT_TEST_LEFT_OUT='tests/test_agent_city_*.py' python3 tests/run2.py"
+        seen = []
+
+        class Stop(Exception):
+            pass
+
+        def fake_script(token, key, cmd_b64, *a, **k):
+            seen.append(cmd_b64)
+            raise Stop()
+
+        def fake_orca(args, timeout):
+            if args[0] == "worktree" and args[1] == "create":
+                return {"result": {"worktree": {"path": "/x"}}}, ""
+            return {"result": {"handle": "h"}}, ""
+
+        saved = (agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale)
+        agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale = fake_orca, fake_script, lambda *a: None
+        old = os.environ.pop("AGENT_NIGHTLY_CMD", None)
+        try:
+            with self.assertRaises(Stop):
+                agent_nightly.remote_try(d, "pc", base, cmd)
+        finally:
+            agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale = saved
+            if old is not None:
+                os.environ["AGENT_NIGHTLY_CMD"] = old
+        self.assertEqual(base64.b64decode(seen[0]).decode(), cmd)
