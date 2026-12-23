@@ -790,8 +790,6 @@ class TestEnvCopy(unittest.TestCase):
         self.assertIsNone(sg.secret_block("bin/agent-secret.sh env-copy .env /tmp/x --set A=%s" % FAKE))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 SUBST_REFUSED = [
@@ -823,3 +821,7 @@ class TestSubstitutionReachesRedirect(unittest.TestCase):
         for cmd in SUBST_ALLOWED:
             with self.subTest(cmd=cmd):
                 self.assertIsNone(sg.secret_block(cmd), cmd)
+
+
+if __name__ == "__main__":
+    unittest.main()
