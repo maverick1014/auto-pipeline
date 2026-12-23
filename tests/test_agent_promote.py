@@ -1572,3 +1572,52 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
         warns = [l for l in r.stderr.splitlines() if l.startswith("SETTINGS:") and "release_full_run" in l]
         self.assertEqual(len(warns), 1, r.stderr)
         self.assertNotIn("release: no full run", r.stdout)
+
+
+class TestBatchReview(TestReleaseChangedTestsBar):
+    """direct-lane-small: direct commits since the last release need a BATCH REVIEW pass at or after the newest."""
+
+    test_unset_is_off_and_the_fact_wins_over_the_test_default = None
+    test_off_all_tasks_gated_publishes_without_a_nightly = None
+    test_off_a_task_whose_related_tests_failed_is_refused = None
+    test_off_an_untested_direct_code_commit_runs_the_related_tests_once = None
+    test_off_a_red_related_run_of_a_direct_commit_refuses = None
+    test_off_a_docs_only_direct_commit_runs_nothing = None
+    test_on_needs_the_nightly_as_before = None
+    test_release_ok_off_says_the_same = None
+
+    def review(self, sha=None):
+        r = self.af("check", "batch", "BATCH REVIEW", "pass", "--by", "reviewer", "--evidence", OKF,
+                    "--commit", sha or self.tip)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_direct_commits_with_no_review_are_refused_and_named(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BATCH REVIEW", r.stdout)
+        self.assertIn(self.tip[:7], r.stdout)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_a_review_at_the_newest_direct_commit_allows_the_publish(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        self.review()
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_a_direct_commit_after_the_review_is_refused(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        self.review()
+        self.commit_wb({"src/c.py": "c = 1\n", "tests/test_c.py": "import c\n"}, "direct two")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("BATCH REVIEW", r.stdout)
+        self.assertIn(self.tip[:7], r.stdout)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
