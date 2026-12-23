@@ -1039,6 +1039,7 @@ ORDER = [
     ("data_branch", "Team: Data branch", "string", "ap-data"),
     # owner 2026-11-26 (nightly-on-machine): a personal environment name, never in a repo file
     ("extra_machines", "Load: Extra machines", "string", ""),   # machine-pool 2026-12-17
+    ("extra_machine_ssh", "Load: Extra machine ssh hosts", "string", ""),   # remote-ssh-transport 2026-12-23
     ("test_run_never_remote", "Tests: never send these repos to another machine", "string", ""),
     ("ceo_watch_min", "CEO: Watch every (min)", "number", 5),
     # owner 2026-11-26 (leader-relay, TELL 2d1f9c06): empty = an approval relayed by Leader is refused
@@ -1594,6 +1595,15 @@ class TestMigration(unittest.TestCase):
         out = self.migrate()
         self.assertEqual(self.configure_calls(), [])
         self.assertFalse([l for l in out if "language" in l], out)
+
+    # remote-ssh-transport: the ssh alias of a machine, next to its name; an alias alone is an ssh-only machine
+    def test_the_ssh_hosts_setting_maps_names_to_aliases_and_adds_ssh_only_machines(self):
+        env = self.h.env()
+        self.assertEqual(agent_conf.extra_machine_ssh(env), {})
+        self.h.configure({"extra_machines": "box-one, box-two", "extra_machine_ssh": "box-one=alias-one, alias-three"})
+        env = self.h.env()
+        self.assertEqual(agent_conf.extra_machine_ssh(env), {"box-one": "alias-one", "alias-three": "alias-three"})
+        self.assertEqual(agent_conf.extra_machines(env), ["box-one", "box-two", "alias-three"])
 
     # owner 2026-12-23 "remove it": the old Full run machine setting is gone; its value moves into Extra machines
     def test_the_old_setting_is_gone_and_not_read(self):

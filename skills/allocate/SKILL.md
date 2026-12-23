@@ -11,4 +11,4 @@ Run `${CLAUDE_PLUGIN_ROOT}/bin/agent-allocate.sh <job kind> --repo <repo path> [
 - `queue`: no machine has room. The job waits on the board; ask again when room appears.
 - Browser E2E, repos in "Tests: never send these repos to another machine", and anything pinned to local always answer `local`.
 
-`${CLAUDE_PLUGIN_ROOT}/bin/agent-allocate.sh --list` shows this machine and each Extra machine: repos found there and size (cores, RAM, disk). Read only. The machines are set in /plugin -> Installed -> auto-pipeline -> Configure -> Load: Extra machines (comma separated Orca environment names). Never ssh.
+`${CLAUDE_PLUGIN_ROOT}/bin/agent-allocate.sh --list` shows this machine and each Extra machine: repos found there and size (cores, RAM, disk). Read only. The machines are set in /plugin -> Installed -> auto-pipeline -> Configure -> Load: Extra machines (comma separated machine names; Orca environments, or names reached by ssh through Load: Extra machine ssh hosts when Orca does not answer).
