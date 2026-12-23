@@ -334,11 +334,22 @@ kept_readonly() {   # a command that never writes one of the five agent files
   case "${1:-}:${2:-}" in data:*|repos:*|eta:*|estimate:*|estimate-train:*|estimate-train-run:*|backtest:*|helper-task:*|board:*|park:*|owner-todo:*|worker:*|questions:*|ask:*|decide:*|youdo:*|answer:*|drop:*|ceo:*|state:*|context-stats:*|tell:*|heartbeat:*|todo:level|check:*|checks:*|next:*|edge:*|model:*|seat:*|show:*|time:*|idea:list|files:*) return 0;; esac
   return 1
 }
-kept_save() {   # kept_save <file>: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
-  local f=$1 k="$KEPT_DIR/$1" stamp n=0 dst old i=0
-  stamp=$(date '+%Y%m%d-%H%M%S'); dst="$KEPT_DIR/$f.before-$stamp"
-  while [ -e "$dst" ]; do n=$((n+1)); dst="$KEPT_DIR/$f.before-$stamp-$n"; done
-  if cp "$k" "$dst" 2>/dev/null; then
+kept_save() {   # kept_save <file> [cksum]: keep the old kept copy as <file>.before-<time>[-n] before anything is written, say it, sweep
+  # atomic: copy to a temp file, check its cksum (the recorded one, else the kept copy's own before the copy), then link it
+  # to a name nobody has (ln never overwrites; on a clash try -2, -3 ...); a kept copy that moved meanwhile is not saved
+  local f=$1 k="$KEPT_DIR/$1" want=${2:-} stamp n=1 dst old i=0 tmp="$KEPT_DIR/$1.tmp.save.$$" saved=0
+  stamp=$(date '+%Y%m%d-%H%M%S')
+  [ -n "$want" ] || want=$(cksum < "$k" 2>/dev/null | tr -d ' ')
+  if cp "$k" "$tmp" 2>/dev/null && [ -n "$want" ] && [ "$(cksum < "$tmp" 2>/dev/null | tr -d ' ')" = "$want" ]; then
+    dst="$KEPT_DIR/$f.before-$stamp"
+    while [ "$n" -lt 1000 ]; do
+      if ln "$tmp" "$dst" 2>/dev/null; then saved=1; break; fi
+      [ -e "$dst" ] || break   # not a name clash: give up
+      n=$((n+1)); dst="$KEPT_DIR/$f.before-$stamp-$n"
+    done
+  fi
+  rm -f "$tmp"
+  if [ "$saved" = 1 ]; then
     echo "WARNING: $ROOT/$f differs from its kept copy (changed outside the scripts); the old kept copy is saved as $dst; put it back with: agent-file.sh files restore $f" >&2
     # sweep: older than 7 days, except the newest 5 by mtime
     while IFS= read -r old; do
@@ -369,7 +380,7 @@ kept_start() {   # restore a missing working copy from its kept copy; say (never
         echo "WARNING: $ROOT/$f differs from its kept copy $k (changed outside the scripts); left as it is" >&2
         KEPT_DIFF="$KEPT_DIFF$f=$(cksum < "$k" 2>/dev/null | tr -d ' ') "   # (file=cksum of the kept copy) if this run writes it after all (a refused gate, check fail), kept_end saves the old kept copy first
       else
-        kept_save "$f" "$@"
+        kept_save "$f"
       fi
     fi
   done
@@ -387,7 +398,7 @@ kept_end() {     # a run, whatever its exit code (a refusal can write too), copi
     f=${l##*/}
     # a hand edit, then a run that wrote: keep the old kept copy first, unless a parallel run already moved it since start
     case "$KEPT_DIFF" in *" $f="*) c=${KEPT_DIFF#*" $f="}; c=${c%% *}
-      [ -f "$KEPT_DIR/$f" ] && [ "$(cksum < "$KEPT_DIR/$f" 2>/dev/null | tr -d ' ')" = "$c" ] && kept_save "$f";; esac
+      [ -f "$KEPT_DIR/$f" ] && [ "$(cksum < "$KEPT_DIR/$f" 2>/dev/null | tr -d ' ')" = "$c" ] && kept_save "$f" "$c";; esac
     cp -p "$ROOT/$f" "$KEPT_DIR/$f.tmp.$$" 2>/dev/null && mv "$KEPT_DIR/$f.tmp.$$" "$KEPT_DIR/$f"
   done <<< "$now"
   return 0
