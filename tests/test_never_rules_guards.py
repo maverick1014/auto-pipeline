@@ -115,7 +115,7 @@ class RmVariable(NeverCase):
                 self.refused(self.bash(cmd), self.MSG)
 
     def test_allowed(self):
-        for cmd in ('rm -rf "${OUT:?}/cache"', "rm -rf build", 'rm -f "${A:?unset}" "${B:?}/x"', "rm -rf ~/x",
+        for cmd in ('rm -rf "${OUT:?}/cache"', "rm -rf build", 'rm -f "${A:?unset}" "${B:?}/x"', "rm -rf ./x",
                     'echo "$OUT"', 'rm -f "$x"  # rm-guard: ok reviewed'):
             with self.subTest(cmd=cmd):
                 self.allowed(self.bash(cmd))
