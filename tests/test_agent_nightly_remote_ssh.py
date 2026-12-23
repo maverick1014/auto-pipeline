@@ -88,6 +88,35 @@ class TestOrcaAbsent(SshNightly):
         self.assertEqual(self.status_file()["result"], "green", (self.status_file(), self.ssh_calls()))
         self.assertEqual(self.ssh_worktrees(), [])
 
+    def test_a_timeout_leaves_no_suite_process_on_the_machine(self):
+        """The ssh client is killed at the limit; the suite on the machine must die with its whole process group."""
+        pidfile = os.path.join(self.repo.base, "suite.pid")
+        cmd = "echo $$ > %s; exec sleep 300" % pidfile
+        r = self.nightly("--start", "--wait", env={"AGENT_NIGHTLY_REMOTE_TIMEOUT_S": "3", "AGENT_NIGHTLY_CMD": cmd})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertRegex(self.status_file()["failed"][0], r"timed out")
+        self.assertTrue(os.path.exists(pidfile), "the suite started on the machine")
+        pid = int(open(pidfile).read().strip())
+        import signal
+        import time
+        end = time.time() + 10
+        alive = True
+        while alive and time.time() < end:
+            try:
+                os.kill(pid, 0)
+                time.sleep(0.2)
+            except OSError:
+                alive = False
+        if alive:
+            os.kill(pid, signal.SIGKILL)
+        self.assertFalse(alive, "the suite process %d is still running after the cleanup" % pid)
+        self.assertEqual(self.ssh_worktrees(), [])
+
+    def test_the_ssh_argument_list_ends_options_before_the_alias(self):
+        import agent_remote
+        argv = agent_remote.ssh_argv(ENV)
+        self.assertEqual(argv[argv.index("--") + 1], self.ALIAS)
+
 
 class TestOrcaUp(SshNightly):
     def test_orca_answers_ssh_is_never_called(self):
