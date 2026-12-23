@@ -1047,41 +1047,104 @@ XARGS_VALUE_FLAGS = ("-I", "-J", "-L", "-n", "-P", "-s", "-E", "-d", "-a", "-R",
                      "--replace", "--delimiter", "--arg-file", "--max-lines", "--max-chars", "--eof")
 
 
-def _assigned(command):
-    """{NAME: value} of the NAME=value and export NAME=value words of one Bash text, in order (literal values only)."""
-    env = {}
+RE_DEFAULT_WORD = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]*)\}")
+RE_SHELL_C = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
+HUB_WRAPPERS = {"xargs": XARGS_VALUE_FLAGS, "timeout": ("-s", "-k", "--signal", "--kill-after"),
+                "nice": ("-n", "--adjustment"), "nohup": (), "time": ("-f", "-o", "--format", "--output"),
+                "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "command": ()}
+
+
+def _relative_glob(w):
+    return bool(w) and w[0] not in "/~-" and not RE_UNRESOLVED.search(w) and "(" not in w and ".." not in w.split("/")
+
+
+def _assigned(command, env=None, depth=0):
+    """{NAME: value} of the NAME=value / export NAME=value words of one Bash text (inner `sh -c` texts too), in order.
+    Safe unresolved forms: a variable set from mktemp is a temp path; a `for` variable over relative globs is a
+    relative path (the first glob)."""
+    env = {} if env is None else env
     try:
-        for words in split_commands(command):
-            aw = words[1:] if words and words[0] == "export" else words
+        cmds = split_commands(command)
+        for i, words in enumerate(cmds):
+            if not words:
+                continue
+            if words[0] == "for" and len(words) >= 4 and words[2] == "in":
+                vals = words[3:]
+                if all(_relative_glob(w) for w in vals):
+                    env[words[1]] = vals[0]
+                else:
+                    env.pop(words[1], None)
+                continue
+            aw = words[1:] if words[0] == "export" else words
             if aw and all(RE_ASSIGN.match(x) for x in aw):
+                nxt = cmds[i + 1][0] if i + 1 < len(cmds) and cmds[i + 1] else ""
                 for x in aw:
                     name, _, val = x.partition("=")
+                    if val == "" and os.path.basename(nxt) == "mktemp":
+                        env[name] = "/tmp/_mktemp"
+                        continue
                     val = expand_vars(val, env)
                     if val and not RE_UNRESOLVED.search(val):
                         env[name] = val
                     else:
                         env.pop(name, None)
+            elif depth < 3 and os.path.basename(words[0]) in _SHELLS:
+                for k, a in enumerate(words):
+                    if RE_SHELL_C.match(a) and k + 1 < len(words):
+                        _assigned(words[k + 1], env, depth + 1)
+                        break
     except Exception:
         pass
     return env
 
 
 def _expand(v, venv):
-    return os.path.expandvars(os.path.expanduser(expand_vars(v, venv or {})))
+    """V with the same-command variables, ${NAME:-word}, the environment and ~ resolved; an unset $TMPDIR is /tmp."""
+    v = RE_DEFAULT_WORD.sub(lambda m: (venv or {}).get(m.group(1)) or os.environ.get(m.group(1)) or m.group(2), v)
+    v = os.path.expandvars(os.path.expanduser(expand_vars(v, venv or {})))
+    return re.sub(r"\$\{TMPDIR\}|\$TMPDIR\b", "/tmp", v)
 
 
 def _unwrap(c):
-    """A parsed command with a leading xargs (and its flags) taken off: the command xargs runs."""
-    while c["name"] == "xargs":
+    """A parsed command with its leading wrappers (xargs, timeout, nice, nohup, time, stdbuf, command) and their flags
+    taken off: the command they run."""
+    for _ in range(8):
+        flags = HUB_WRAPPERS.get(c["name"])
+        if flags is None:
+            return c
         args, i = c["args"], 0
         while i < len(args) and args[i].startswith("-") and args[i] != "--":
-            i += 2 if args[i] in XARGS_VALUE_FLAGS else 1
+            i += 2 if args[i] in flags else 1
         if i < len(args) and args[i] == "--":
+            i += 1
+        if c["name"] == "timeout" and i < len(args):
             i += 1
         if i >= len(args):
             return dict(c, name="", args=[])
         c = dict(c, name=os.path.basename(args[i]).lower(), args=args[i + 1:])
     return c
+
+
+def _base_dir(c, cwd, venv):
+    """(folder a command runs in after its cd prefixes, True when that folder is unresolved)."""
+    b = c.get("base")
+    if not b:
+        return cwd, False
+    v = _expand(b, venv)
+    return os.path.join(cwd, v), bool(RE_UNRESOLVED.search(v))
+
+
+def _reaches_hub(real, pd, with_git=True):
+    """True when the folder REAL is the hub, an ancestor of it, or (with_git) is, holds or sits in a managed git dir."""
+    hubreal = os.path.realpath(pd)
+    if real == hubreal or hubreal.startswith(real.rstrip("/") + "/"):
+        return True
+    if with_git:
+        for m in managed_repo_dirs(pd):
+            g = os.path.join(os.path.realpath(m), ".git")
+            if real == g or real.startswith(g + "/") or g.startswith(real.rstrip("/") + "/"):
+                return True
+    return False
 
 
 HUB_MERGE_MSG = ("board guard: the hub never promotes or merges a managed repo: end the task with "
@@ -1186,8 +1249,8 @@ def _git_parse(c, cwd, venv=None):
     """(sub, rest, work dirs, git dirs, unresolved) of one parsed git command: -C, --git-dir, --work-tree (both
     spellings) and the GIT_DIR / GIT_WORK_TREE words in front of it."""
     args = c["args"]
-    d = os.path.join(cwd, os.path.expanduser(c["base"])) if c["base"] else cwd
     work, gits, unresolved, k, sub = None, [], False, 0, None
+    d = cwd
 
     def val(v):
         nonlocal unresolved
@@ -1195,6 +1258,8 @@ def _git_parse(c, cwd, venv=None):
         if RE_UNRESOLVED.search(v):
             unresolved = True
         return v
+    if c.get("base"):
+        d = os.path.join(cwd, val(c["base"]))
     for w in c.get("env", []):
         name, _, v = w.partition("=")
         if name == "GIT_DIR":
@@ -1418,22 +1483,62 @@ def hub_write_block(payload):
             if mh and not (m and os.path.realpath(m.group(1)) == os.path.realpath(mh)):
                 return ("board guard: %s is a hub worktree: start its Claude with AP_HUB=%s in --command "
                         "(AGENT_ROLE=task-manager AP_HUB=<hub> claude ...)." % (one_line(wtp)[:100], mh))
-    for c in _walk(command):
-        c = _unwrap(c)
+
+    def check(c0, depth=0):
+        c = _unwrap(c0)
         name = c["name"]
-        d = os.path.join(cwd, os.path.expanduser(c["base"])) if c["base"] else cwd
+        d, bad = _base_dir(c, cwd, venv)
         if name == "gh":
             words = _gh_words(c["args"])
             if words[:2] == ["pr", "merge"] or (words[:1] == ["api"] and any(RE_GH_MERGE.search(a) for a in c["args"])):
                 return HUB_MERGE_MSG
         if name == "agent-promote.sh" or (name in _SHELLS and any(
                 os.path.basename(a) == "agent-promote.sh" for a in c["args"])):
-            if _managed_hit(d, pd) or _in_managed_path(d, pd):
+            if bad or _managed_hit(d, pd) or _in_managed_path(d, pd):
                 return HUB_MERGE_MSG
         if name == "git":
             p = _git_problem(c, cwd, pd, venv)
             if p:
                 return p
+        if via != "project":
+            if name == "find":
+                a = c["args"]
+                acts = any(x == "-delete" for x in a) or any(
+                    x in ("-exec", "-execdir", "-ok", "-okdir") and k + 1 < len(a)
+                    and os.path.basename(a[k + 1]) in ("rm", "rmdir", "unlink", "shred", "mv") for k, x in enumerate(a))
+                if acts:
+                    starts = []
+                    for x in a:
+                        if x.startswith(("-", "(", "!")):
+                            break
+                        starts.append(x)
+                    for x in starts or ["."]:
+                        xe = _expand(x, venv)
+                        if RE_UNRESOLVED.search(xe) or _reaches_hub(os.path.realpath(os.path.join(d, xe)), pd):
+                            return ("board guard: find with -delete or -exec rm over %s would reach the hub, its marker "
+                                    "or a managed git dir: refused." % one_line(x)[:80])
+            if name in ("rm", "rmdir", "mv", "unlink", "shred"):
+                for x in c["args"]:
+                    if x.startswith("-"):
+                        continue
+                    xe = _expand(x, venv)
+                    if not RE_UNRESOLVED.search(xe) and _reaches_hub(os.path.realpath(os.path.join(d, xe)), pd, False):
+                        return "board guard: %s is the hub folder (or holds it): a hub task never removes or moves it." \
+                            % one_line(x)[:80]
+        if name in _SHELLS and c0["name"] != name and depth < 3:     # sh -c behind xargs / timeout / ...
+            for k, a in enumerate(c["args"]):
+                if RE_SHELL_C.match(a) and k + 1 < len(c["args"]):
+                    for sc in _walk(c["args"][k + 1], c.get("base"), 0, True):
+                        r = check(sc, depth + 1)
+                        if r:
+                            return r
+                    break
+        return None
+
+    for c in _walk(command):
+        r = check(c)
+        if r:
+            return r
     for t in bash_write_targets(command):
         p = _path_problem(t, cwd, pd, venv, via)
         if p:
