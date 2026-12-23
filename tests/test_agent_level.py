@@ -4319,3 +4319,41 @@ class TestRelatedClasses(unittest.TestCase):
         out = self.run_change({"tests/test_agent_y.py": self.BASE["tests/test_agent_y.py"].replace("pass\n\n\nclass TestOtherSub", "pass  # x\n\n\nclass TestOtherSub")},
                               conf=self.CONF + "related_scope=wide\n")
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_y.py"], out)
+
+
+class TestTestGroupWhenPathsChange(unittest.TestCase):
+    """city-tests-when-needed: test_group_<name>=<test files> : <paths> in agent_repo.conf. The group's test files are left
+    out of the related tests when the diff touches none of its paths; touching one runs them as today."""
+
+    CITY = ("import agent_city\n\n\nclass TestCity(object):\n    def test_a(self):\n"
+            "        run('agent-file.sh', 'check')\n        read('hooks/hooks.json')\n")
+    BASE = {
+        "bin/agent_city.py": "X = 1\n",
+        "bin/agent-file.sh": "#!/bin/sh\necho one\n",
+        "hooks/hooks.json": "{\"a\": 1}\n",
+        "tests/test_agent_city_page.py": CITY,
+        "tests/test_agent_shell.py": "class TestShell(object):\n    def test_a(self):\n        run('agent-file.sh', 'check')\n",
+    }
+    CONF = ("related_cmd=python3 tests/run2.py {tests}\n"
+            "test_group_city=tests/test_agent_city_*.py : bin/agent_city.py, hooks/hooks.json, skills/city\n")
+    run_change = TestRelatedClasses.run_change
+
+    def pick(self, changes, conf=None):
+        return self.run_change(changes, conf=self.CONF if conf is None else conf).get("RELATED TESTS", [])
+
+    def test_a_diff_outside_the_paths_selects_no_city_test(self):
+        out = self.pick({"bin/agent-file.sh": "#!/bin/sh\necho two\n"})
+        self.assertIn("tests/test_agent_shell.py", out)
+        self.assertFalse([t for t in out if "city" in t], out)
+
+    def test_a_diff_of_the_city_module_selects_the_city_tests(self):
+        out = self.pick({"bin/agent_city.py": "X = 2\n"})
+        self.assertTrue([t for t in out if "test_agent_city_page" in t], out)
+
+    def test_a_diff_of_hooks_json_selects_the_city_tests(self):
+        out = self.pick({"hooks/hooks.json": "{\"a\": 2}\n"})
+        self.assertTrue([t for t in out if "test_agent_city_page" in t], out)
+
+    def test_a_repo_with_no_such_fact_selects_as_today(self):
+        out = self.pick({"bin/agent-file.sh": "#!/bin/sh\necho two\n"}, conf="related_cmd=python3 tests/run2.py {tests}\n")
+        self.assertTrue([t for t in out if "test_agent_city_page" in t], out)
