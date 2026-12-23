@@ -770,5 +770,77 @@ class TestMvIntoTheHub(BashCase):
         self.assertBlocked(self.marked("mv %s/agent_repo.conf x.conf" % self.hub), "hub")
 
 
+# ------------------------------------------------------------------ round 6: popd and cd - move the base back
+
+class TestDirectoryStack(BashCase):
+    """pushd / popd / cd - keep a directory stack; an unknown earlier folder fails closed in a hub session."""
+
+    def test_pushd_popd_then_a_git_write_from_the_main_checkout(self):
+        self.assertBlocked(self.bsh("pushd /tmp; popd; git merge foo", cwd=self.mgd), "main checkout")
+
+    def test_pushd_popd_then_a_redirect_from_the_main_checkout(self):
+        self.assertBlocked(self.bsh("pushd /tmp && popd && echo x > a.txt", cwd=self.mgd), "main checkout")
+
+    def test_cd_then_cd_dash_from_the_main_checkout(self):
+        self.assertBlocked(self.bsh("cd /tmp; cd -; echo x > a.txt", cwd=self.mgd), "main checkout")
+
+    def test_nested_pushd_popd(self):
+        self.assertBlocked(self.bsh("pushd /tmp; pushd /var; popd; popd; echo x > a.txt", cwd=self.mgd),
+                           "main checkout")
+
+    def test_popd_returns_to_the_folder_before_the_pushd(self):
+        self.assertBlocked(self.bsh("cd %s; pushd /tmp; popd; echo x > a.txt" % self.mgd, cwd=self.hub), "main checkout")
+
+    def test_in_the_own_worktree_all_of_it_is_allowed(self):
+        self.assertAllowed(self.bsh("pushd /tmp; popd; echo x > a.txt", cwd=self.wt))
+        self.assertAllowed(self.bsh("cd /tmp; cd -; git commit -am x", cwd=self.wt))
+
+    def test_popd_with_no_pushd_is_unresolved(self):
+        self.assertBlocked(self.bsh("popd; echo x > a.txt", cwd=self.wt), "unresolved")
+        self.assertBlocked(self.bsh("popd && git commit -am x", cwd=self.wt), "unresolved")
+
+    def test_pushd_plus_n_and_pushd_n_are_unresolved(self):
+        self.assertBlocked(self.bsh("pushd +1 && git commit -am x", cwd=self.wt), "unresolved")
+        self.assertBlocked(self.bsh("pushd -n /tmp; git commit -am x", cwd=self.wt), "unresolved")
+
+    def test_cd_dash_with_no_earlier_cd_is_unresolved(self):
+        self.assertBlocked(self.bsh("cd - && git commit -am x", cwd=self.wt), "unresolved")
+
+    def test_promote_after_an_unknown_base(self):
+        self.assertBlocked(self.bsh("popd; agent-promote.sh --sync", cwd=self.wt), "never promotes or merges")
+
+    def test_read_only_git_after_an_unknown_base_is_allowed(self):
+        self.assertAllowed(self.bsh("popd; git status", cwd=self.wt))
+
+    def test_outside_a_hub_the_base_is_not_a_question(self):
+        self.assertAllowed(self.bsh("pushd /tmp; popd; echo x > a.txt", cwd=self.mgd, env=False))
+
+
+class TestWriteTargetsOutsideAHub(BashCase):
+    """bash_write_targets keeps today's reading when the earlier folder is unknown (the cwd), and follows the stack."""
+
+    def targets(self, command, **kw):
+        from test_agent_child_repo import load
+        mod = load(self.repo.plugin_bin, "agent_guard")
+        return mod.bash_write_targets(command, **kw)
+
+    def test_popd_returns_to_the_start(self):
+        self.assertEqual(self.targets("pushd /tmp/zz; popd; echo > x"), ["x"])
+
+    def test_inside_the_pushd(self):
+        self.assertEqual(self.targets("pushd /tmp/zz; echo > x"), ["/tmp/zz/x"])
+
+    def test_cd_dash_returns(self):
+        self.assertEqual(self.targets("cd /tmp/zz; cd -; echo > x"), ["x"])
+
+    def test_unknown_folder_is_the_cwd_outside_a_hub(self):
+        self.assertEqual(self.targets("popd; echo > x"), ["x"])
+        self.assertEqual(self.targets("cd -; echo > x"), ["x"])
+        self.assertEqual(self.targets("pushd +1; echo > x"), ["x"])
+
+    def test_unknown_folder_is_unresolved_in_a_hub(self):
+        self.assertEqual(self.targets("popd; echo > x", strict=True), ["$UNKNOWN_DIR/x"])
+
+
 if __name__ == "__main__":
     unittest.main()
