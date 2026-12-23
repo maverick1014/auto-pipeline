@@ -837,6 +837,9 @@ def decide_agent(ctx, desc, stype):
     if pd:
         if pd[0] in opens:
             return Decision(pd[1], pd[0], pd[2], block=work_block(ctx, pd[0]))
+        if pd[0] == "batch" and pd[1] == "reviewer" and stype == "auto-pipeline:reviewer":
+            # the BATCH REVIEW before a publish: a reviewer for the key "batch", which is no todo task
+            return Decision(pd[1], "batch", pd[2])
         if not ro:
             ct = child_task(ctx, pd[0], pd[2])
             if ct:
