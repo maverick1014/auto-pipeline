@@ -2066,7 +2066,7 @@ class TestMemoryGate(unittest.TestCase):
             conf = json.load(fh)["userConfig"]
         self.assertNotIn("heavy_test_slots", conf)
         self.assertNotIn("max_agents", conf)
-        self.assertEqual(len(conf), 29)   # + Private names (fullrun-fix-1217c), + Extra machines (machine-pool), + Never-send-repos list (deputy test runs), + Reviewer model (owner 2A), Working branch, Auto clear after quiet, + 3 Team (agent-files), + Leader transcript folder (leader-relay), + Full run machine (nightly-on-machine)
+        self.assertEqual(len(conf), 28)   # + Private names (fullrun-fix-1217c), + Extra machines (machine-pool), + Never-send-repos list (deputy test runs), + Reviewer model (owner 2A), Working branch, Auto clear after quiet, + 3 Team (agent-files), + Leader transcript folder (leader-relay), - Full run machine (owner 2026-12-23)
 
 
 class TestKeepTheResultLines(unittest.TestCase):
@@ -2874,7 +2874,6 @@ class TestUserConfig(unittest.TestCase):
             "city_port": "number", "city_idle_min": "number",   # owner 1A: no Danger paths
             "task_files": "string", "task_take": "string", "data_branch": "string",   # agent-files 2026-11-26
             "extra_machines": "string",   # machine-pool 2026-12-17
-            "full_run_machine": "string",   # nightly-on-machine 2026-11-26
             "test_run_never_remote": "string",   # deputy test runs on the connected machine 2026-12-10
             "ceo_watch_min": "number", "leader_transcript_folder": "string",   # leader-relay 2026-11-26 (TELL 2d1f9c06)
             "private_names": "string"}   # fullrun-fix-1217c: was the retired agent.conf fact

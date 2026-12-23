@@ -206,12 +206,6 @@
       "description": "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file.",
       "default": ""
     },
-    "full_run_machine": {
-      "type": "string",
-      "title": "Load: Full run machine (old)",
-      "description": "Old single machine; read as a one-item Extra machines list when that is empty. Use Extra machines. Personal: never written into a repo file.",
-      "default": ""
-    },
     "test_run_never_remote": {
       "type": "string",
       "title": "Tests: never send these repos to another machine",

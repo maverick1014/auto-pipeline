@@ -93,6 +93,12 @@ class CountCase(Counts, ScriptCase):
 class TestStartCounts(CountCase):
     script = "agent-start.sh"
 
+    def setUp(self):
+        super().setUp()
+        self.repo.fake_home()   # never the person's real $HOME: its Configure, ceo.json and registry change what start does
+        # and never this machine's own orca: start asks it for worktrees, terminals and machines (7 starts here)
+        self.repo.stub_tool("orca", "#!/bin/bash\nexit 1\n")
+
     def hook(self, source="startup"):
         return json.dumps({"session_id": "sid-speed", "transcript_path": "/tmp/x.jsonl", "cwd": self.repo.cwd,
                            "hook_event_name": "SessionStart", "source": source})
@@ -108,6 +114,14 @@ class TestStartCounts(CountCase):
         self.assertOk(r)
         self.assertIn("ROLE: main manager", r.stdout)
         self.assertStarts(starts, 52, python3=6)   # 48 + 4: session-cleanup (2b1ad6f) drops a gone Helper at start
+
+    def test_main_manager_by_hand_with_an_extra_machine_set(self):
+        # measured: a set "Extra machines" adds no start (45 both ways, orca stubbed); the same bar as the empty case
+        env = {"CLAUDE_PID": NOBODY, "CLAUDE_PLUGIN_OPTION_EXTRA_MACHINES": "maverick-pc2"}
+        r, starts = self.counted("agent-start.sh", env=env)
+        self.assertOk(r)
+        self.assertIn("ROLE: main manager", r.stdout)
+        self.assertStarts(starts, 49, python3=5)
 
     def test_task_manager(self):
         r, starts = self.counted("agent-start.sh", env=TASK)
@@ -434,10 +448,10 @@ class TestConfGetMany(ScriptCase):
         self.assertEqual((one.returncode, one.stderr), (2, "unknown setting: no_such_key\n"))
 
     def test_a_value_with_a_line_break_is_the_bare_key(self):
-        self.repo.set_conf("full_run_machine", "box\none")
-        self.assertEqual(self.get("full_run_machine").stdout, "box\none\n")
-        r = self.get("full_run_machine", "language")
-        self.assertEqual((r.returncode, r.stdout), (0, "full_run_machine\nlanguage=en\n"))
+        self.repo.set_conf("extra_machines", "box\none")
+        self.assertEqual(self.get("extra_machines").stdout, "box\none\n")
+        r = self.get("extra_machines", "language")
+        self.assertEqual((r.returncode, r.stdout), (0, "extra_machines\nlanguage=en\n"))
 
     def test_the_usage_names_the_many_key_form(self):
         r = subprocess.run([sys.executable, self.repo.plugin_path("bin", "agent_conf.py")], capture_output=True,

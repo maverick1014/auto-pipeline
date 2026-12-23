@@ -117,7 +117,8 @@ COPY_BIN = [
     "agent-board-warn.sh",   # check-blocks: board warnings into the main manager's context (hook)
     "agent-nightly.sh",      # check-blocks section 15: the nightly run, selection misses, release-ok
     "agent_nightly.py",
-    "agent-test-run.sh",     # check-blocks section 15: light or heavy by measured weight
+    "agent_release_bar.py",  # release-changed-tests-bar: release_ok without a full run (agent_nightly imports it)
+    "agent-test-run.sh",    # check-blocks section 15: light or heavy by measured weight
     "agent-room.sh",         # check-blocks section 24: the memory gate and the reservation list
     "agent-allocate.sh", "agent_allocate.py",   # machine-pool: the queue waiter
     "agent-child-repo.sh", "agent_child.py",    # child-repo: the parent-child facts, assign and remove
@@ -761,6 +762,7 @@ class ScriptRepo:
         # a cleanup sweep run by any test fetches and pushes only to the
         # fixture's own origin, and never waits long on a stub
         env.pop("AGENT_CLEANUP_DONE", None)
+        env.setdefault("AGENT_RELEASE_FULL_RUN", "on")    # release-changed-tests-bar: the older release tests keep the nightly bar; its own tests set off
         env.setdefault("AGENT_NO_TMP_SWEEP", "1")     # housekeep's temp sweep (machine-health): never on the real temp folder
         env.setdefault("AGENT_CLEANUP_TIMEOUT", "3")
         env.pop("ORCA_STUB_SLEEP", None)
