@@ -353,7 +353,10 @@ class TestSetting(unittest.TestCase):
     def test_default_and_empty_list(self):
         import agent_conf
         self.assertEqual(agent_conf.BY_KEY["extra_machines"]["default"], "")
-        self.assertEqual(agent_conf.extra_machines({}), [])
+        import tempfile
+        with tempfile.TemporaryDirectory() as home:          # a bare temp HOME: never this machine's settings
+            env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude")}
+            self.assertEqual(agent_conf.extra_machines(env), [])
 
 
 class TestSafetyNet(unittest.TestCase):
@@ -399,6 +402,26 @@ class TestSafetyNet(unittest.TestCase):
             aa.allocate("test", "/tmp", "100")
             took = time.time() - t0
         self.assertLess(took, 2.5, took)
+
+
+class TestKindWords(unittest.TestCase):
+    """allocate() with an extra machine set: an e2e kind word stays local, other kinds go on (no E2E_WORDS crash)."""
+
+    def _run(self, kind):
+        import agent_allocate as aa
+        from unittest import mock
+        with mock.patch.object(aa.agent_conf, "extra_machines", return_value=["m1"]), \
+                mock.patch.object(aa, "one_machine", return_value=("m1", {"skip": "no room: test"})), \
+                mock.patch.object(aa, "probe_local", return_value={"ok": True, "why": "", "free": 500, "cores": 8, "ram_mb": 8000}), \
+                mock.patch.object(aa, "never_remote", return_value=False):
+            return aa.allocate(kind, "/tmp", "100")
+
+    def test_pane_goes_on_to_the_normal_path(self):
+        self.assertNotIn("never go to another machine", self._run("pane"))
+
+    def test_e2e_words_stay_local(self):
+        for kind in ("e2e", "playwright", "browser-e2e", "Cypress", "chrome"):
+            self.assertIn("never go to another machine", self._run(kind), kind)
 
 
 if __name__ == "__main__":
