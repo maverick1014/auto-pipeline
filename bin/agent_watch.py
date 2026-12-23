@@ -313,8 +313,9 @@ def read_lines(path):
 
 
 class Target:
-    def __init__(self, name, path, machine="", repo=""):
+    def __init__(self, name, path, machine="", repo="", repo_name=""):
         self.name, self.path, self.machine = name, path, machine
+        self.repo_name = repo_name   # hub-repo-mode: the managed repo the task is worked in (todo field `repo`), else ""
         self.repo = repo        # the main folder of the repo whose files hold this task
 
 
@@ -355,6 +356,7 @@ def read_targets(ctx):
 def read_own_targets(ctx):
     """A1: [Target] in order: worktree lines (working, final), then todo lines with an `on` field."""
     todo_on = {}
+    todo_repo = {}
     todo_names = []
     for line in read_lines(ctx.file("agent_todo.txt")):
         parts = line.split(" | ")
@@ -363,11 +365,12 @@ def read_own_targets(ctx):
             continue
         todo_names.append(name)
         for f in parts[3:]:
+            if f.startswith("repo ") and name not in todo_repo:
+                todo_repo[name] = f[5:].strip()
             if f.startswith("on "):
                 machine, _, path = f[3:].strip().partition(" ")
                 if name not in todo_on:
                     todo_on[name] = (machine.strip(), path.strip())
-                break
     targets, wt_names = [], set()
     for line in read_lines(ctx.file("agent_worktree.txt")):
         parts = [p.strip() for p in line.split(" | ")]
@@ -378,14 +381,14 @@ def read_own_targets(ctx):
             continue
         wt_names.add(name)
         if status in ("working", "final"):
-            targets.append(Target(name, path, todo_on.get(name, ("", ""))[0], ctx.main))
+            targets.append(Target(name, path, todo_on.get(name, ("", ""))[0], ctx.main, todo_repo.get(name, "")))
     for name in todo_names:
         if name in wt_names or name not in todo_on:
             continue
         machine, path = todo_on[name]
         if machine and path:
             wt_names.add(name)
-            targets.append(Target(name, path, machine, ctx.main))
+            targets.append(Target(name, path, machine, ctx.main, todo_repo.get(name, "")))
     return targets
 
 

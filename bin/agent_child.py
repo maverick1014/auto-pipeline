@@ -360,6 +360,10 @@ def remove(name):
 
 def main(argv):
     try:
+        if len(argv) == 2 and argv[0] == "managed":
+            for name, path in managed(argv[1], warn=False):
+                print("%s %s" % (name, path))
+            return 0
         if len(argv) == 3 and argv[0] == "hub-of":
             print(hub_of(argv[1], argv[2])[0])
             return 0

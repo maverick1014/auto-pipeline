@@ -64,7 +64,8 @@
 #   agent-file.sh backfill <name> [--dry-run] [--force] <todo done options>   -> set the data of one finished line
 #   agent-file.sh data [--what] [<repo path>...]              -> table: one row per finished task, every repo on this machine
 #   agent-file.sh repos                                       -> read only: real paths one per line: this repo, then world.json territories; each once, a missing folder is skipped
-#   agent-file.sh todo cross "<name>" <repo>                  -> the todo line says the other repo of a two-repo task: " | cross <repo>" (replaced in place, else appended)
+#   agent-file.sh todo repo "<name>" <managed repo>           -> hub-repo-mode: the todo line names the managed repo (managed_repos=) it is worked in: " | repo <name>" (replaced in place, else appended); the board row reads "[<name>] <task>"
+#   agent-file.sh todo cross "<name>" <repo>                -> the todo line says the other repo of a two-repo task: " | cross <repo>" (replaced in place, else appended)
 #   agent-file.sh estimate --lane fast|full --mock yes|no --type <t> [--name <name>] [--guess <m>] "<what>"   -> work minutes, range, like tasks
 #   agent-file.sh backtest [--tasks]                          -> the estimator against the rubric and the todo est, rolling
 #   agent-file.sh estimate-train [--force]                    -> the daily training: only 00:00-06:00 local, once per day and machine (stamp in the git dir), nice 19, skipped with one logged line when agent-room.sh says no room, killed after 20 min; todo add/done never train
@@ -1436,6 +1437,25 @@ todo_cross() {
   echo "todo cross: $name -> $repo"
 }
 
+# todo_repo <name> <managed repo name>: hub-repo-mode, " | repo <name>" on the hub's todo line (replaced in place, else appended)
+todo_repo() {
+  local name="${1:-}" repo="${2:-}" line
+  [ -n "$name" ] || refuse "todo repo: needs a todo name"
+  line=$(first "$TODO" "$name")
+  [ -n "$line" ] || refuse "no todo line named: $name"
+  [ -n "$repo" ] && [ $# -le 2 ] || refuse "todo repo: needs one managed repo name"
+  python3 "$AF_DIR/agent_child.py" managed "$ROOT" 2>/dev/null | cut -d' ' -f1 | grep -qxF -- "$repo" \
+    || refuse "todo repo: $repo is not in managed_repos= of this repo"
+  NEW="repo $repo" awk -F' \\| ' -v OFS=' | ' -v k="$name" '
+    $1 "" == k "" && !hit {
+      hit = 1; wi = 0
+      for (i = 4; i <= NF; i++) if (!wi && $i ~ /^repo /) wi = i
+      if (wi) $wi = ENVIRON["NEW"]; else $(NF + 1) = ENVIRON["NEW"]
+    }
+    { print }' "$TODO" > "$TODO.tmp" && mv "$TODO.tmp" "$TODO"
+  echo "todo repo: $name -> $repo"
+}
+
 # --- park, worker (agent_state.txt of the folder this session is in)
 STATE_FILE="$STATE_DIR/agent_state.txt"
 # todo_beat <name> "<work>m <text>"
@@ -2228,6 +2248,8 @@ case "${1:-}:${2:-}" in
     shift 2; todo_where "$@";;
   todo:cross)
     shift 2; todo_cross "$@";;
+  todo:repo)
+    shift 2; todo_repo "$@";;
   todo:level)
     shift 2; todo_level "$@";;
   todo:checks)
