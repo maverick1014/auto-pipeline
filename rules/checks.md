@@ -3,16 +3,13 @@ Read when: you plan the blocks of a task, run one, write its result line, gate a
 
 R8. Check blocks
 - Owner 2026-11-25: "let other agents verify the outcome of the code instead of letting test cases do it"; tests only show old things still work and cost memory and time; an urgent fix must not wait for a test flow
-- PR REVIEW, the main check of every task: an agent that did not build it reads the diff against the approved requirement
 - Fast lane (built by a `<task> Deputy`, no task manager): the main manager is the reviewer. Its PR REVIEW line (`--by` its name) counts with no launched reviewer; no FLOW CHECK or UI CHECK is asked
 - Fast lane, a reviewer (CORE REVIEW) only when the diff touches money, permissions, deleting data, publish, or the start or hook scripts; a planned SECURITY or CONTRACT CHECK needs one too
-- It asks: does it do what was asked, nothing else; are the edge list lines covered; is no check deleted; no secret; its cost follows the diff size, one more reason for small tasks
 - A fix round fixes blockers only; a should-fix that affects the result → `todo add` (a task, fixed), an optional one → `idea add`; not a fix order (owner 2026-11-27, 2026-12-16)
 - A docs-only change (documents, agent files, not the rule files) needs no test run (owner 2026-12-16); paths: `is_docs_only_path`; agent_repo.conf except `CONF_UNSAFE_KEYS` (`bin/agent_level.py`)
 - A diff of only `.md` files (no `bin/` or `tests/` change) is reviewed at opus-5.5:medium: the one downgrade of the Reviewer model setting
 - A run or browser check (FLOW CHECK, UI CHECK) comes on top only when what the user sees or does changed: only the approved items, a 15-minute time box (`verify_box_min`), extra finds go to the ideas file
 - Owner 2026-11-25: "only do the necessary thing when needed, dont do extra thing. and dont do less thing"
-- No levels: each check is a block with a trigger; a task runs the blocks whose trigger fires, nothing else
 - The one table, source `bin/agent_blocks.py`; this table, the skills and the quiz are tested against it:
 
 | Block | Picked | Trigger | What runs | Owner signs |
@@ -33,6 +30,9 @@ R8. Check blocks
 | UI CHECK | brief | what a user sees changes: new page, re-layout, size or responsive change | compare with the approved mock or the before screenshot, desktop and phone width. Style change of a shared component: look at a few different usages only. A 15-minute time box, extra finds go to the ideas file | no |
 | REAL DATA COUNT | brief | a rule, limit or validation is added or tightened, or a list, print or export changes | one read-only count on real data: how many existing records would be refused, and the largest real size. No read access: skipped with one printed line, never silently | no |
 
+- BATCH REVIEW (direct lane, rules/routing.md): no plan block, no todo task; the CHECK line uses the key `batch`. Direct commits = commits since the last release that belong to no task and are not docs-only
+- Before a publish with direct commits, one reviewer the main manager launched for task `batch` reads them as one diff: `agent-file.sh check batch "BATCH REVIEW" pass|fail --by <who> --commit <head>`
+- The bar (release_full_run on or off) refuses a publish with no such pass at or after the newest direct commit, or a pass by the main manager or with no launch record; it names the commits
 - Picked tool: `agent-level.sh check --base <ref>` decides them from the real diff, no judgment; it also prints `REVIEW DOCS: ...` (repo fact `review_docs`): the reviewer opens each doc named
 - DIFF SCAN on a public origin (gh failing = public) fails on other repos' names, memory file names, home paths, settings lines in added text and paths; cut to 3 chars; `privacy_allow`, setting `private_names`
 - Repo facts (rules/setup.md): `api_paths`, `ui_paths`, `contract_paths` plan SECURITY, CONTRACT CHECK (gate refuses without the line); `db_copy`, `db_runbook` name DB CHECK's copy, runbook (unset: ask)

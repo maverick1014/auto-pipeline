@@ -23,6 +23,7 @@ TASK_MERGE = re.compile(r"^Merge (.+) \(W8\)$")
 VERSION_BUMP = re.compile(r"^Release \S+: version bump only$")
 RELATED_LINE = re.compile(r"^RELATED TESTS: (.*?) \| run: (.*)$", re.M)
 GUARD_LINE = re.compile(r"^GUARD TESTS: (.*?) \| run: (.*)$", re.M)
+BATCH_TASK = "batch"                 # the task key of the BATCH REVIEW line (rules/checks.md)
 WT_NAME = "agent_release_wt_%d"
 
 
@@ -133,20 +134,69 @@ def related_run(root, tip, ref):
         git(root, "worktree", "prune")
 
 
-def check(root, tip, prod):
-    """(ok, line): the release_full_run=off bar for the working branch tip against the production branch prod."""
-    ref = None
+def prod_ref(root, prod):
     for cand in ("refs/remotes/origin/" + prod, "refs/heads/" + prod):
         if git(root, "rev-parse", "--verify", "-q", cand + "^{commit}")[0] == 0:
-            ref = cand
-            break
+            return cand
+    return None
+
+
+def kind_of(root, ref, sha, parents, subject):
+    """"task" (a W8 merge), "skip" (a sync of production, the version bump, a docs-only commit) or "direct"."""
+    one = "%s^1..%s" % (sha, sha) if len(parents) > 1 else "%s^..%s" % (sha, sha)
+    if TASK_MERGE.match(subject):
+        return "task"
+    if len(parents) > 1 and git(root, "merge-base", "--is-ancestor", parents[1], ref)[0] == 0:
+        return "skip"
+    if len(parents) <= 1 and VERSION_BUMP.match(subject) and only_version(root, sha):
+        return "skip"
+    return "skip" if docs_only_range(root, one) else "direct"
+
+
+def direct_commits(root, ref, tip):
+    """The commits since ref that belong to no task and are not docs-only, oldest first."""
+    return [sha for sha, parents, subject in commits(root, ref, tip) if kind_of(root, ref, sha, parents, subject) == "direct"]
+
+
+def batch_review(root, tip, prod):
+    """direct-lane-small: (ok, why). Direct commits need a BATCH REVIEW pass of task `batch` at or after the newest of
+    them, written by a reviewer the main manager launched for that task (a record dated at or before the pass), not by
+    the main manager. Used on both release paths (release_full_run on and off)."""
+    ref = prod_ref(root, prod)
+    if not ref or not tip:
+        return True, ""                      # the caller's own check says there is no production branch or tip
+    direct = direct_commits(root, ref, tip)
+    if not direct:
+        return True, ""
+    import agent_checks
+    res = agent_checks.read_results([os.path.join(root, "agent_state.txt")], BATCH_TASK).get("BATCH REVIEW")
+    at = resolve(root, res[3]) if res and res[3] else ""
+    why = ""
+    if not res or res[0] != "pass":
+        why = "no BATCH REVIEW pass"
+    elif agent_checks.by_main_manager(res[1]):
+        why = "the BATCH REVIEW pass is by the main manager"
+    elif not agent_checks.launched(agent_checks.read_launches(agent_checks.common_dir(root), BATCH_TASK), "reviewer", res[4]):
+        why = "no reviewer launched by the main manager for task %s before the BATCH REVIEW pass" % BATCH_TASK
+    elif not at or git(root, "merge-base", "--is-ancestor", direct[-1], at)[0] != 0 \
+            or git(root, "merge-base", "--is-ancestor", at, tip)[0] != 0:
+        why = "the BATCH REVIEW pass is not at or after the newest direct commit"
+    if why:
+        return False, "NIGHTLY: release not ok: %d direct commits need a BATCH REVIEW (task %s): %s (%s)" % (
+            len(direct), BATCH_TASK, why, ", ".join(x[:7] for x in direct))
+    return True, ""
+
+
+def check(root, tip, prod):
+    """(ok, line): the release_full_run=off bar for the working branch tip against the production branch prod."""
+    ref = prod_ref(root, prod)
     if not ref or not tip:
         return False, "NIGHTLY: release not ok: no production branch %s or no working branch tip to compare" % prod
     tasks, untested, direct = [], [], []
     for sha, parents, subject in commits(root, ref, tip):
-        m = TASK_MERGE.match(subject)
-        if m:
-            task, head = m.group(1), parents[1] if len(parents) > 1 else sha
+        kind = kind_of(root, ref, sha, parents, subject)
+        if kind == "task":
+            task, head = TASK_MERGE.match(subject).group(1), parents[1] if len(parents) > 1 else sha
             tasks.append(task)
             if docs_only_range(root, "%s^1..%s" % (sha, sha) if len(parents) > 1 else "%s^..%s" % (sha, sha)):
                 continue                     # the gate asks no test run for a document change
@@ -158,12 +208,12 @@ def check(root, tip, prod):
             at = resolve(root, res[1]) if res and res[1] else ""
             if not res or res[0] != "pass" or at not in (resolve(root, head), sha):
                 untested.append(task)        # no pass at its merged head: its tests run below, like a direct commit
-        elif len(parents) > 1 and git(root, "merge-base", "--is-ancestor", parents[1], ref)[0] == 0:
-            continue                         # a sync of production
-        elif len(parents) <= 1 and VERSION_BUMP.match(subject) and only_version(root, sha):
-            continue                         # the version bump
-        elif not docs_only_range(root, "%s^1..%s" % (sha, sha) if len(parents) > 1 else "%s^..%s" % (sha, sha)):
+        elif kind == "direct":
             direct.append(sha)
+    if direct:
+        ok, why = batch_review(root, tip, prod)
+        if not ok:
+            return False, why
     if untested or direct:
         ok, why = related_run(root, tip, ref)
         if not ok:
