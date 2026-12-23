@@ -1958,47 +1958,120 @@ class TestDiffScan(BlocksCase):
         r = self.run_case({path: "X = 1\n"}, {path: "X = 1\n" + added})
         return [g for g in self.findings(r) if g.startswith(("word-check test", "count pin"))]
 
-    def test_a_py_word_check_is_flagged(self):
-        got = self.rubbish("tests/test_a.py", 'def test_a(self):\n    self.assertIn("never", read("PRINCIPLES.md"))\n'
-                           '    text = read("rules/tests.md")\n    self.assertIn(\'x\', text)\n')
-        self.assertEqual(got, ["word-check test: tests/test_a.py:3", "word-check test: tests/test_a.py:5"])
+    def flags(self, path, lines, want):
+        """want = [(index in lines, 'word-check test' | 'count pin')]; the file has one line before the added ones."""
+        got = self.rubbish(path, "\n".join(lines) + "\n")
+        self.assertEqual(got, ["%s: %s:%d" % (k, path, i + 2) for i, k in want])
 
-    def test_a_py_count_pin_is_flagged(self):
-        got = self.rubbish("tests/test_a.py", "def test_a(self):\n    self.assertEqual(len(rules), 42)\n"
-                           "    assert len(entries) == 7\n")
-        self.assertEqual(got, ["count pin: tests/test_a.py:3", "count pin: tests/test_a.py:4"])
+    def test_a_py_word_check_is_flagged(self):
+        self.flags("tests/test_a.py", [
+            "def test_a(self):", '    self.assertIn("never", read("PRINCIPLES.md"))',
+            '    text = read("rules/tests.md")', "    self.assertIn('x', text)"],
+            [(1, "word-check test"), (3, "word-check test")])
+
+    def test_a_py_count_pin_on_a_doc_or_a_table_is_flagged(self):
+        self.flags("tests/test_a.py", [
+            "def test_a(self):", '    text = read("rules/tests.md")',
+            '    self.assertEqual(len(re.findall(r"^- ", text, re.M)), 12)', "    assert len(RULES) == 7",
+            '    self.assertEqual(text.count("- "), 42)', "    self.assertEqual(len(text.splitlines()), 120)",
+            '    self.assertEqual(len(mod.TABLE), 42, "msg")', "    self.assertEqual(42, len(RULES))"],
+            [(2, "count pin"), (3, "count pin"), (4, "count pin"), (5, "count pin"), (6, "count pin"),
+             (7, "count pin")])
 
     def test_a_js_contain_on_a_md_is_flagged(self):
-        got = self.rubbish("src/doc.test.js", "const md = fs.readFileSync('README.md', 'utf8');\n"
-                           "it('a', () => { expect(md).toContain('never'); });\n"
-                           "it('b', () => { expect(lines.length).toBe(17); });\n")
-        self.assertEqual(got, ["word-check test: src/doc.test.js:3", "count pin: src/doc.test.js:4"])
+        self.flags("src/doc.test.js", [
+            "const md = fs.readFileSync('README.md', 'utf8');",
+            "it('a', () => { expect(md).toContain('never'); });",
+            "it('b', () => { const lines = md.split('\\n'); expect(lines.length).toBe(17); });"],
+            [(1, "word-check test"), (2, "count pin")])
 
     def test_a_dart_contains_on_a_doc_is_flagged(self):
-        got = self.rubbish("test/doc_test.dart", "final doc = File('docs/guide.md').readAsStringSync();\n"
-                           "void main() { test('a', () { expect(doc, contains('never')); }); }\n"
-                           "void m2() { expect(files.length, 5); }\n")
-        self.assertEqual(got, ["word-check test: test/doc_test.dart:3", "count pin: test/doc_test.dart:4"])
+        self.flags("test/doc_test.dart", [
+            "final doc = File('docs/guide.md').readAsStringSync();",
+            "void main() { test('a', () { expect(doc, contains('never')); }); }",
+            "void m2() { test('b', () { final lines = doc.split('\\n'); expect(lines.length, 5); }); }",
+            "void m3() { test('c', () { expect(doc.contains('x'), isTrue); }); }"],
+            [(1, "word-check test"), (2, "count pin"), (3, "word-check test")])
+
+    def test_misses_the_review_found_are_flagged(self):
+        self.flags("tests/test_a.py", [
+            "def setUp(self):", '    self.text = read("PRINCIPLES.md")', "",
+            "def test_a(self):", '    self.assertIn(PHRASE, self.text)',
+            '    self.assertRegex(self.text, r"never")', '    assert "never" in self.text',
+            '    self.assertTrue("never" in self.text)'],
+            [(4, "word-check test"), (5, "word-check test"), (6, "word-check test"), (7, "word-check test")])
+        self.flags("tests/test_a.py", [
+            'DOC = ROOT / "PRINCIPLES.md"', "", "def test_a(self):", '    self.assertIn("never", DOC.read_text())',
+            '    with open("PRINCIPLES.md") as f:', "        text = f.read()", '    self.assertIn("never", text)'],
+            [(3, "word-check test"), (6, "word-check test")])
+        self.flags("src/doc.test.ts", ["import md from '../README.md?raw';", "it('a', () => expect(md).toContain('x'));"],
+                   [(1, "word-check test")])
 
     def test_a_keep_reason_clears_the_flag(self):
-        got = self.rubbish("tests/test_a.py", 'text = read("rules/tests.md")\n'
-                           '# keep: the gate parses this phrase\nself.assertIn("x", text)\n'
-                           "self.assertEqual(len(rules), 42)  # keep: the table size is the contract\n")
-        self.assertEqual(got, [])
-        got = self.rubbish("src/doc.test.js", "const md = fs.readFileSync('README.md');\n"
-                           "expect(md).toContain('x'); // keep: the loader reads this\n")
-        self.assertEqual(got, [])
+        self.flags("tests/test_a.py", [
+            'text = read("rules/tests.md")', "# keep: the gate parses this phrase", 'self.assertIn("x", text)',
+            "self.assertEqual(len(RULES), 42)  # keep: the table size is the contract"], [])
+        self.flags("src/doc.test.js", ["const md = fs.readFileSync('README.md');",
+                                       "expect(md).toContain('x'); // keep: the loader reads this"], [])
 
     def test_a_behaviour_assert_is_not_flagged(self):
-        got = self.rubbish("tests/test_a.py", 'out = run_gate()\nself.assertIn("GATE PASS", out)\n'
-                           "self.assertEqual(len(out), 1)\n")
-        self.assertEqual(got, [])
+        self.flags("tests/test_a.py", ["def test_a(self):", "    out = run_gate()", '    self.assertIn("GATE PASS", out)',
+                                       "    self.assertEqual(len(out), 1)"], [])
+
+    def test_real_behaviour_asserts_are_not_flagged(self):
+        py = "tests/test_a.py"
+        cases = [
+            (py, ["def test_a(self):", '    out = subprocess.run(["bin/x"], capture_output=True, text=True).stdout',
+                  '    self.assertIn("GATE PASS", out)']),
+            (py, ["def test_a(self):", '    r = client.get("/api/x")', '    self.assertIn("id", r.json())']),
+            (py, ["def test_a(self):", '    out = run_gate(["--file", "agent_state.md"])', '    self.assertIn("PASS", out)']),
+            (py, ["def test_a(self):", '    self.write("notes.md", "x")', "    out = load_notes(self.tmp)",
+                  '    self.assertIn("x", out)']),
+            (py, ["def test_a(self):", '    html = render("index.html")', '    self.assertIn("<h1>Hi</h1>", html)']),
+            (py, ["def test_a(self):", "    files = export(self.tmp)", "    self.assertEqual(len(files), 2)"]),
+            (py, ["def test_a(self):", "    rows = fetch_rows(db)", "    self.assertEqual(len(rows), 3)"]),
+            (py, ["def test_a(self):", "    lines = out.splitlines()", "    self.assertEqual(len(lines), 2)"]),
+            (py, ["def test_a(self):", "    entries = ledger.post(inv)", "    assert len(entries) == 2"]),
+            (py, ["def test_a(self):", "    line_items = invoice.lines", "    self.assertEqual(len(line_items), 3)"]),
+            (py, ["def test_a(self):", "    profiles = list_profiles()", "    self.assertEqual(len(profiles), 3)"]),
+            (py, ["def test_doc(self):", '    text = read("README.md")', '    self.assertIn("x", text)', "",
+                  "def test_cli(self):", '    text = run_cli("status")', '    self.assertIn("GATE PASS", text)']),
+            (py, ["def test_a(self):", '    r = self.run_case({"docs/a.md": "already done"})',
+                  '    self.assertIn("DIFF SCAN", r.stdout)']),
+            (py, ["def test_a(self):", '    payload = {"path": "docs/a.md"}', "    out = post(payload)",
+                  '    self.assertIn("ok", out)']),
+            (py, ["def test_parse(self):", '    md = open("fixtures/in.md").read()', "    html = to_html(md)",
+                  '    self.assertIn("<h1>", html)']),
+            (py, ["def test_parse(self):", '    md = open("fixtures/in.md").read()', '    self.assertIn("<h1>", to_html(md))']),
+            (py, ["def test_cli(self):", '    r = self.run_cli(["--doc", "README.md"], payload=1)',
+                  '    self.assertIn("GATE PASS", r.stdout)', "", "def test_other(self):", "    out = gate()",
+                  '    self.assertIn("DONE", out)']),
+            (py, ["def test_a(self):", '    text = read("README.md")', "    text = run_cli(text)",
+                  '    self.assertIn("GATE PASS", text)']),
+            ("src/a.test.tsx", ["render(<App/>);", "expect(screen.getByText('Welcome')).toBeInTheDocument();",
+                                "expect(container.innerHTML).toContain('Welcome');"]),
+            ("src/a.test.ts", ["const res = await request(app).get('/api/x');", "expect(res.text).toContain('ok');"]),
+            ("src/a.test.ts", ["const html = await page.content(); // loads index.html",
+                               "expect(html).toContain('Welcome');"]),
+            ("src/a.test.ts", ["await page.goto('http://localhost/index.html');",
+                               "expect(await page.content()).toContain('Welcome');"]),
+            ("src/a.test.ts", ["const r = await upload({ file: 'notes.md', thread: 1 });",
+                               "expect(r.body).toContain('saved');"]),
+            ("src/a.test.ts", ["const files = await upload(['a.png','b.png']);", "expect(files).toHaveLength(2);"]),
+            ("src/a.test.ts", ["const lineItems = buildInvoice(x).lines;", "expect(lineItems.length).toBe(3);"]),
+            ("test/w_test.dart", ["await tester.pumpWidget(App());", "expect(find.text('Welcome'), findsOneWidget);"]),
+            ("test/w_test.dart", ["final files = await exportAll();", "expect(files.length, 2);"]),
+            ("test/w_test.dart", ["final f = File('test/fixtures/sample.html').readAsStringSync();",
+                                  "final parsed = parse(f);", "expect(parsed.title, contains('Sample'));"]),
+        ]
+        for path, lines in cases:
+            with self.subTest(lines=lines):
+                self.flags(path, lines, [])
 
     def test_a_fixture_string_and_a_moved_line_are_not_flagged(self):
-        got = self.rubbish("tests/test_a.py", 'FIX = "self.assertEqual(len(rules), 42)"\n')
-        self.assertEqual(got, [])
-        r = self.run_case({"tests/test_a.py": "self.assertEqual(len(rules), 42)\nY = 1\n"},
-                          {"tests/test_a.py": "Y = 1\nself.assertEqual(len(rules), 42)\n"})
+        self.flags("tests/test_a.py", ['FIX = "self.assertEqual(len(RULES), 42)"'], [])
+        r = self.run_case({"tests/test_a.py": "self.assertEqual(len(RULES), 42)\nY = 1\n"},
+                          {"tests/test_a.py": "Y = 1\nself.assertEqual(len(RULES), 42)\n"})
         self.assertFalse([g for g in self.findings(r) if g.startswith("count pin")])
 
 
