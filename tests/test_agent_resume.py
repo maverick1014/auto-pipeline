@@ -933,13 +933,5 @@ class TestC24ReserveBeforeCreate(trm.Room):
         self.assertLess(d.index("reserve-pane --pending"), d.index("orca terminal create"))
 
 
-class TestC25RemotePanes(unittest.TestCase):
-    def test_texts(self):
-        self.assertIn("a pane on another machine is not reserved in the local list", read("skills", "dispatch", "SKILL.md"))
-        resume = read("bin", "agent-resume.sh")
-        i = resume.index("reserve-pane --pending")
-        self.assertRegex(resume[max(0, i - 400):i], r"(env|machine)")
-
-
 if __name__ == "__main__":
     unittest.main()

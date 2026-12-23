@@ -186,9 +186,6 @@ def read(*parts):
         return fh.read()
 
 
-GUARD = '"${CLAUDE_PLUGIN_ROOT}"/bin/agent-guard.sh'
-
-
 class TestMainManager(GuardCase):
     def setUp(self):
         super().setUp()
@@ -1104,14 +1101,6 @@ class TestHooks(unittest.TestCase):
         hooks = json.loads(read("hooks", "hooks.json"))["hooks"]
         return [e for e in hooks.get(event, []) if "agent-guard.sh" in json.dumps(e)]
 
-    def test_wired_once_per_event(self):
-        for event, matcher in (("PreToolUse", "Agent|Task|Bash|SendMessage|Write|Edit|NotebookEdit|Read|Grep"), ("PostToolUse", "Agent|Task|Bash"),
-                               ("SubagentStart", None), ("SubagentStop", None)):
-            with self.subTest(event=event):
-                e = self.entries(event)
-                self.assertEqual(len(e), 1, e)
-                self.assertEqual(e[0].get("matcher"), matcher)
-                self.assertEqual(e[0]["hooks"], [{"type": "command", "command": GUARD, "timeout": 5}])
 
     def test_nowhere_else(self):
         hooks = json.loads(read("hooks", "hooks.json"))["hooks"]

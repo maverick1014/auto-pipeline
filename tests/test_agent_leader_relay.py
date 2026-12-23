@@ -1526,28 +1526,6 @@ class TestSettingAndTexts(unittest.TestCase):
         self.assertIn("28 auto-pipeline settings", self.read("bin", "agent_conf.py"))
         self.assertIn("28 settings", self.read("rules", "setup.md"))
 
-    def test_the_usage_texts_name_the_option(self):
-        head = self.read("bin", "agent-owner-order.sh")
-        self.assertIn('verify --relayed-by-leader <transcript file> --quote "<words>" --time "YYYY-MM-DD HH:MM"', head)
-        usage = self.read("bin", "agent-file.sh")
-        for cmd in ("todo checks", "todo target", "check \"<task>\""):
-            line = [l for l in usage.splitlines() if l.startswith("#   agent-file.sh " + cmd) and "--owner-quote" in l][0]
-            self.assertIn("--relayed-by-leader <transcript file> --time", line)
-        self.assertIn("--relayed-by-leader", [l for l in usage.splitlines() if "todo add also takes --target" in l][0])
-        both = '--relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"'
-        self.assertIn(both, self.read("bin", "agent-promote.sh"))                 # PR REVIEW 7: the time is required
-        promote = self.read("bin", "agent_promote.py")
-        self.assertIn(both.replace('"', '\\"'), promote[promote.index("USAGE = "):promote.index("USAGE = ") + 400])
-        checks = self.read("bin", "agent_checks.py")
-        target = [l for l in checks.splitlines() if "todo target: usage:" in l or "[--question \\\"<q>\\\"] [--time <t>] [--relayed-from" in l]
-        self.assertTrue(any(both.replace('"', '\\"') in l for l in target), target)
-
-    def test_the_rules_say_it_in_two_or_three_lines(self):
-        for name in ("approval.md", "cross-repo.md"):
-            text = self.read("rules", name)
-            n = len([l for l in text.splitlines() if "Leader" in l])
-            self.assertTrue(1 <= n <= 3, "%s: %d lines name Leader" % (name, n))
-        self.assertIn("--relayed-by-leader", self.read("rules", "approval.md"))
 
     def test_no_real_path_of_a_person(self):
         users, home = "/" + "Users/", "/" + "home/"

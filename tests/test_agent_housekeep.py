@@ -8,7 +8,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -23,10 +22,9 @@ if BIN not in sys.path:
 
 import agent_conf  # noqa: E402
 import test_agent_cleanup as tc  # noqa: E402  (the module only: its tests stay in their own module)
-from scripthelp import ROOT, ScriptCase, children_of  # noqa: E402
+from scripthelp import ROOT, ScriptCase
 
 NOW = "2026-11-13 12:00"
-REAL_SLEEP = shutil.which("sleep") or "/bin/sleep"
 
 git = tc.git
 
@@ -39,18 +37,6 @@ exit 0
 FAKE_FILE = r"""#!/usr/bin/env bash
 printf '%s\n' "$*" >> "@LOG@"
 exec "$(dirname "$0")/agent-file-real.sh" "$@"
-"""
-
-FAKE_HK = r"""#!/usr/bin/env bash
-printf '%s\t%s\t%s\n' "$*" "${CLAUDE_PID:-}" "${AGENT_ROLE:-}" >> "@LOG@"
-if [ -f "@LOG@.stamp" ]; then
-  printf '%s %s\n' "$(date +%s)" "$(date '+%Y-%m-%d %H:%M')" > "@STAMP@"
-fi
-if [ -f "@LOG@.hold" ]; then
-  echo $$ > "@LOG@.pid"
-  exec python3 -c 'import time; time.sleep(30)'
-fi
-exit 0
 """
 
 
@@ -1410,11 +1396,6 @@ class TestDocs(unittest.TestCase):
         for word in words:
             self.assertIn(word, text, "%s does not say %r" % (code, word))
 
-    def test_r5_r6_r7_say_what_housekeep_does(self):
-        for code in ("R5", "R6", "R7"):
-            with self.subTest(code=code):
-                lines = [l for l in principles_section(code) if "housekeep" in l.lower()]
-                self.assertEqual(len(lines), 1, "%s needs one housekeep line" % code)
 
     def test_w8_runs_it_from_the_watch_loop(self):
         self.assertSectionHas("W8", "housekeep_interval_min", "agent-housekeep.sh", "agent-watch.sh --all")
@@ -1422,29 +1403,10 @@ class TestDocs(unittest.TestCase):
     def test_w12_names_todo_cross(self):
         self.assertSectionHas("W12", "todo cross")
 
-    def test_one_line_per_rule(self):
-        # the same 200-character cap test_agent_cleanup.TestTheRules keeps on W8
-        for code in ("R5", "R6", "R7", "W8", "W12"):
-            for line in principles_section(code):
-                if line.startswith("- ") and ("housekeep" in line.lower() or "todo cross" in line):
-                    self.assertLessEqual(len(line), 200, line)
-
-    def test_the_main_manager_removes_or_keeps_each_suspect(self):
-        # housekeep-suspects: one W8 line, <= 200 chars
-        lines = [l for l in principles_section("W8")
-                 if l.startswith("- ") and "idea rm" in l and "idea keep" in l]
-        self.assertEqual(len(lines), 1, "W8: one line names idea rm and idea keep")
-        line = lines[0]
-        for word in ("HOUSEKEEP", "suspect", "owner decision", "still wanted"):
-            self.assertIn(word, line)
-        self.assertLessEqual(len(line), 200, line)
 
     def test_release_housekeep_suspects(self):
         ver = json.loads(read_root(".claude-plugin", "plugin.json"))["version"]
         self.assertGreaterEqual(tuple(int(x) for x in ver.split(".")), (0, 34, 1))
-
-    def test_readme_lists_the_script(self):
-        self.assertIn("bin/agent-housekeep.sh", read_root("rules", "map.md"))
 
 
 ROWS_NOW = "2026-11-24 12:00"

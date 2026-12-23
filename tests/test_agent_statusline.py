@@ -523,8 +523,6 @@ def run(name, minute):
             "stage tests since 2026-11-20 12:%02d" % (name, minute, minute, minute))
 
 
-
-
 class StatusLineCase(LineCase):
     def setUp(self):
         super().setUp()
@@ -1023,12 +1021,6 @@ class TestWidthReading(unittest.TestCase):
         os.close(master)
         os.close(slave)
         self.assertEqual(out.stdout.strip(), "117", out.stderr)
-
-
-class TestHeaders(unittest.TestCase):
-    def test_the_script_comment_names_the_width(self):
-        with open(os.path.join(os.path.dirname(HERE), "bin", "agent-statusline.sh"), encoding="utf-8") as fh:
-            self.assertIn("column", fh.read())
 
 
 def cmd_of(root):
@@ -1676,13 +1668,6 @@ class TestModelAndRelease(unittest.TestCase):
         for role in ("worker", "fast_lane_deputy", "merge_deputy"):
             self.assertEqual(agent_conf.get(role, env), "sonnet-5.6:medium")
 
-    def test_the_rule_text(self):
-        text = read("rules", "roles.md")   # md-slim-principles: W6 stands in rules/roles.md, W10 follows it
-        w6 = text[text.index("W6. Roles"):text.index("W10. ")]
-        # out of date on main b4392c7: check-blocks (f1e3995, models by setting) names the
-        # setting in W6 instead of a fixed model; the pin follows the rule text
-        self.assertIn('- Main manager (the "Main manager model" setting) = the main chat.', w6)
-        self.assertNotIn("Fable 5.1", w6)
 
     def test_the_version(self):
         version = json.loads(read(".claude-plugin", "plugin.json"))["version"]

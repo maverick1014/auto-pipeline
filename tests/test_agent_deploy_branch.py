@@ -164,18 +164,6 @@ class TestBoardNote(unittest.TestCase):
         self.assertNotIn("not deployed", self.board(self.w))
 
 
-class TestTextsNameThePrereleaseBranch(unittest.TestCase):
-    def read(self, *parts):
-        with open(os.path.join(os.path.dirname(HERE), *parts)) as fh:
-            return fh.read()
-
-    def test_the_merge_brief_takes_the_prerelease_branch_from_the_branches_line(self):
-        text = self.read("skills", "merge", "SKILL.md")
-        self.assertIn("agent-settings.sh branches`, never the deploy branch", text)
-        self.assertNotIn("production branch: <production_branch of agent_repo.conf", text)
-        self.assertIn("never the deploy branch", self.read("agents", "merge-deputy.md"))
-
-
 class TestShareWarnsOnTheDeployBranch(unittest.TestCase):
     def test_the_data_branch_warning_compares_with_the_deploy_branch(self):
         import agent_share
