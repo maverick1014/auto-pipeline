@@ -2072,6 +2072,18 @@ class TestDiffScan(BlocksCase):
             "const RULES = join(__dirname, '..', 'rules');", "it('a', () => {",
             "  const t = readFileSync(join(RULES, f), 'utf8');", "  expect(t).toContain('x');", "});"],
             [(3, "word-check test")])
+        self.flags("tests/test_a.py", [
+            'RULES = ROOT.joinpath("rules")', "def test_a(self):",
+            "    text = (RULES / name).read_text()", '    self.assertIn("never", text)'],
+            [(3, "word-check test")])
+        self.flags("tests/test_a.py", [
+            'RULES = os.path.join(os.path.dirname(__file__), "..", "rules")', "def test_a(self):",
+            "    text = open(os.path.join(RULES, name)).read()", '    self.assertIn("never", text)'],
+            [(3, "word-check test")])
+        self.flags("tests/a.test.ts", [
+            "const RULES = path.resolve(__dirname, '..', 'rules');", "it('a', () => {",
+            "  const t = readFileSync(path.join(RULES, f), 'utf8');", "  expect(t).toContain('x');", "});"],
+            [(3, "word-check test")])
 
     def test_load_of_a_template_name_is_a_render(self):
         py = "tests/test_a.py"
