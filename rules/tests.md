@@ -2,6 +2,7 @@
 Read when: you write, pick or run a test, or fix a bug a review or check found.
 
 R8 (tests)
+- Standard (owner 2026-12-23, strict; binds every repo with the plugin): W9
 - Tests stay as a cheap guard: light related tests in every task; a bug that a review or check finds gets a small test with its fix (W3)
 
 W3. TDD
@@ -25,3 +26,11 @@ S5. Test runs
 - Measured weights live per machine (`agent_test_weights.json` in the git common dir); `agent_repo.conf` `weight.<key>` lines are seeds only
 - Every test run caps its own parallelism, e.g. `jest --maxWorkers=2`, `flutter test -j 2`
 - Every test run that can run in the background runs in the background by default (Bash `run_in_background`)
+
+W9. Standard
+- Tests first, with a red proof, only for money, permission, approval and gate logic. Other code: a behaviour test when it pays
+- A rule-wording change is a doc change: no test run, no EXAMPLES TEST
+- Tests that run in seconds run on the laptop
+- Rubbish: never written, deleted when found. Word-check tests (assert a phrase is in a rule, skill, doc or page text), internal count pins (a number of lines, rules or entries), doc tests, tests named after a task or fix round (kept only when they check behaviour, renamed by what they check), duplicates, tests of removed features, demos
+- DIFF SCAN flags an added word-check test or count pin unless its line carries `# keep: <reason>`
+- Code with zero callers is deleted too. Requirement docs stay
