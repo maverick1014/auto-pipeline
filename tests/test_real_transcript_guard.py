@@ -10,6 +10,7 @@ agent-name, mode, session-owner, file-history-snapshot). scripthelp.real_transcr
     detector   the guard's own pattern flags a hand-written transcript and passes the helper and the comment
 """
 
+import glob
 import json
 import os
 import re
@@ -80,6 +81,17 @@ class TestTheHelper(unittest.TestCase):
 
 
 class TestTheGuard(unittest.TestCase):
+
+    def test_no_test_writes_a_transcript_without_the_helper(self):
+        found = []
+        for path in sorted(glob.glob(os.path.join(HERE, "*.py"))):
+            if os.path.basename(path) in ("scripthelp.py", os.path.basename(__file__)):
+                continue
+            with open(path, encoding="utf-8") as fh:
+                for n in hand_written(fh.read().splitlines()):
+                    found.append("%s:%d" % (os.path.basename(path), n))
+        self.assertEqual(found, [], "write a transcript with scripthelp.real_transcript, or say why on the line "
+                                     "above: '%s <why>'" % ODD)
 
     def test_the_detector_flags_a_hand_written_transcript_and_passes_the_exceptions(self):
         hand = ['with open(os.path.join(d, "s1.jsonl"), "w") as fh:']

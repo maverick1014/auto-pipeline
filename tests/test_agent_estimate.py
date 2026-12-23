@@ -176,6 +176,11 @@ class EstimateCase(ScriptCase):
             data["checked_date"] = date
         self.write("agent_estimate.txt", json.dumps(data, indent=1) + "\n")
 
+    def store_stats(self):
+        """What the daily training does after the retrain (estimate-runner-cheap): `measure` stores the numbers
+        that `estimate` reads (p50/p85 errors, the fits) in the model file."""
+        res = self.af_in_process(("measure",), {"AGENT_FAKE_NOW": NOW})
+        self.assertEqual(res.returncode, 0, res.stderr)
 
     def model_text(self):
         return self.repo.read("agent_estimate.txt")
