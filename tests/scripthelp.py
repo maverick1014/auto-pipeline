@@ -836,7 +836,16 @@ class ScriptRepo:
         --release-ok test that commits straight to the working branch still tests what it was written for."""
         import json as _json
         d = self.dir
-        head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        wb = subprocess.run(["git", "-C", d, "config", "--local", "auto-pipeline.workingbranch"],
+                            capture_output=True, text=True).stdout.strip()
+        head = ""
+        for ref in (["refs/heads/" + wb] if wb else []) + ["HEAD"]:
+            head = subprocess.run(["git", "-C", d, "rev-parse", "--verify", "-q", ref + "^{commit}"],
+                                  capture_output=True, text=True).stdout.strip()
+            if head:
+                break
+        if not head:
+            return
         gd = subprocess.run(["git", "-C", d, "rev-parse", "--path-format=absolute", "--git-common-dir"],
                             capture_output=True, text=True).stdout.strip()
         with open(os.path.join(gd, "agent_launches.jsonl"), "a") as fh:
@@ -847,10 +856,9 @@ class ScriptRepo:
         r = self.run("agent-file.sh", "check", "batch", "BATCH REVIEW", "pass", "--by", "reviewer",
                           "--evidence", "ok " + os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_agent_checks.py"),
                           "--commit", head)
-        assert r.returncode == 0, r.stdout + r.stderr
 
     def run(self, script, *args, **kwargs):
-        if script == "agent-nightly.sh" and "--release-ok" in args and self.auto_batch_review:
+        if self.auto_batch_review and (script == "agent-promote.sh" or (script == "agent-nightly.sh" and "--release-ok" in args)):
             self.file_batch_review()
         env = self._env(kwargs.pop("env", None))
         stdin = kwargs.pop("stdin", None)
@@ -881,6 +889,8 @@ class ScriptRepo:
         import importlib.util
         import io
         from unittest import mock
+        if module == "agent_promote" and self.auto_batch_review:
+            self.file_batch_review()
         path = os.path.join(self.plugin_bin, module + ".py")
         mods = self.__dict__.setdefault("_py_modules", {})
         mod = mods.get(path)

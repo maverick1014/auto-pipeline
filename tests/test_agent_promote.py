@@ -1592,6 +1592,10 @@ class TestBatchReview(TestReleaseChangedTestsBar):
 
     promote = PromoteCase.promote
 
+    def setUp(self):
+        super().setUp()
+        self.repo.auto_batch_review = False       # these cases file their own reviews
+
     def test_direct_commits_with_no_review_are_refused_and_named(self):
         log, conf = self.related_stub()
         self.gate_pass("feat-a")
@@ -1670,7 +1674,6 @@ class TestBatchReview(TestReleaseChangedTestsBar):
         self.direct_code(conf + "release_full_run=on\n")
         self.git("fetch", "-q", "origin")
         from unittest import mock
-        self.repo.auto_batch_review = False
         with mock.patch.dict(os.environ, {"AGENT_RELEASE_FULL_RUN": "on"}):
             r = self.repo.run("agent-nightly.sh", "--release-ok")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
