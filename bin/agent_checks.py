@@ -2413,7 +2413,7 @@ def cmd_model_ok(ctx, a):
 
 def cmd_seat_takeover(ctx, a):
     """seat takeover --holder <pid> --owner-quote Q --means M [--question X] [--time T]: the owner asked, in THIS session, to
-    move the seat of a live main manager (rules/roles.md W10 a). His words are verified in this session's own transcript, claimed
+    move the seat of a live main manager (rules/roles.md W10). His words are verified in this session's own transcript, claimed
     once per holder (one sentence moves the seat once), and one line is kept in agent_seat_takeover.log. Run by agent-start.sh."""
     opts, i = {}, 0
     while i < len(a):
