@@ -1534,18 +1534,18 @@ def hub_write_block(payload):
         if name in _SHELLS and c0["name"] != name and depth < 3:     # sh -c behind xargs / timeout / ...
             for k, a in enumerate(c["args"]):
                 if RE_SHELL_C.match(a) and k + 1 < len(c["args"]):
-                    for sc in _walk(c["args"][k + 1], c.get("base"), 0, True):
+                    for sc in _walk(c["args"][k + 1], c.get("base"), 0, True, None, True):
                         r = check(sc, depth + 1)
                         if r:
                             return r
                     break
         return None
 
-    for c in _walk(command):
+    for c in _walk(command, strict=True):
         r = check(c)
         if r:
             return r
-    for t in bash_write_targets(command):
+    for t in bash_write_targets(command, strict=True):
         p = _path_problem(t, cwd, pd, venv, via)
         if p:
             return p
@@ -1841,7 +1841,36 @@ def _wrapped_assign(w):
     return False
 
 
-def _scan(command, base, depth, out, hits):
+UNKNOWN_DIR = "$UNKNOWN_DIR"       # the folder of a popd / cd - nobody can know: unresolved in a hub session
+_NOTSET = object()
+
+
+def _cd_step(name, args, base, prev, stack, strict):
+    """(new base, new previous folder) after one cd / pushd / popd; STACK is the pushd stack. The earlier folder that
+    cannot be known (popd with no pushd, pushd +N / -n, cd - with no earlier cd) is UNKNOWN_DIR when STRICT (a hub
+    session fails closed on it), else None (the cwd: what the readers always did)."""
+    unk = UNKNOWN_DIR if strict else None
+    dirs = [a for a in args if a != "--" and not (a.startswith("-") and a != "-")]
+    flags = [a for a in args if a.startswith("-") and a not in ("-", "--")]
+    plus = any(re.match(r"^\+\d+$", a) for a in args)
+    if name == "popd":
+        if flags or plus or not stack:
+            return unk, base
+        return stack.pop(), base
+    if name == "pushd":
+        stack.append(base)
+        if flags or plus or not dirs:
+            return unk, base
+        return _rel(base, dirs[0]), base
+    if dirs == ["-"]:
+        return (unk if prev is _NOTSET else prev), base
+    if dirs:
+        return _rel(base, dirs[0]), base
+    return base, prev
+
+
+def _scan(command, base, depth, out, hits, strict=False):
+    stack, prev = [], _NOTSET
     segs, words, redirs, swallow = [], [], [], False
     for t in _tokens(_strip_heredocs(command)):
         if t[0] == "sep":
@@ -1864,10 +1893,8 @@ def _scan(command, base, depth, out, hits):
             continue
         name = os.path.basename(w[0]).lower()
         args = w[1:]
-        if name in ("cd", "pushd"):
-            dirs = [a for a in args if a != "--" and not (a.startswith("-") and a != "-")]
-            if dirs:
-                base = _rel(base, dirs[0])
+        if name in ("cd", "pushd", "popd"):
+            base, prev = _cd_step(name, args, base, prev, stack, strict)
             continue
         if _assign_hit(name, args) or _wrapped_assign(w):
             hits.append(name)
@@ -1882,7 +1909,7 @@ def _scan(command, base, depth, out, hits):
             elif name == "eval":
                 inner = " ".join(args)
             if inner:
-                _scan(inner, base, depth + 1, out, hits)
+                _scan(inner, base, depth + 1, out, hits, strict)
         add = lambda ts: out.extend(_rel(base, x) for x in ts)  # noqa: E731
         opts = [a for a in args if a.startswith("-") and a != "-"]
         plain = [a for a in args if not (a.startswith("-") and a != "-")]
@@ -1950,11 +1977,11 @@ def _scan(command, base, depth, out, hits):
             add([a[3:] for a in args if a.startswith("of=")])
 
 
-def bash_write_targets(command, hits=None):
+def bash_write_targets(command, hits=None, strict=False):
     """Paths one Bash line writes to (the destinations only; reads are never listed). `hits` collects the
     names of CEO assign-path commands found."""
     out = []
-    _scan(command, None, 0, out, [] if hits is None else hits)
+    _scan(command, None, 0, out, [] if hits is None else hits, strict)
     return out
 
 
@@ -2434,10 +2461,11 @@ def _is_agent_file(path):
     return bool(path) and bool(RE_AGENT_FILE.match(os.path.basename(str(path).rstrip("/"))))
 
 
-def _walk(command, base=None, depth=0, in_shell=False, out=None):
+def _walk(command, base=None, depth=0, in_shell=False, out=None, strict=False):
     """Simple commands of one Bash line as dicts {name, args, redirs, base, in_shell}: the `cd` prefix moves
     `base`; the inner text of bash -c / sh -c / eval is walked too (in_shell True for the shell -c ones)."""
     out = [] if out is None else out
+    stack, prev = [], _NOTSET
     segs, words, redirs, swallow = [], [], [], False
     for t in _tokens(_strip_heredocs(command)):
         if t[0] == "sep":
@@ -2460,10 +2488,8 @@ def _walk(command, base=None, depth=0, in_shell=False, out=None):
             w = w[1:]
         name = os.path.basename(w[0]).lower() if w else ""
         args = w[1:]
-        if name in ("cd", "pushd"):
-            dirs = [a for a in args if a != "--" and not (a.startswith("-") and a != "-")]
-            if dirs:
-                base = _rel(base, dirs[0])
+        if name in ("cd", "pushd", "popd"):
+            base, prev = _cd_step(name, args, base, prev, stack, strict)
             continue
         out.append({"name": name, "args": args, "redirs": redirs, "base": base, "in_shell": in_shell, "env": pre})
         if depth < 4 and name:
@@ -2477,7 +2503,7 @@ def _walk(command, base=None, depth=0, in_shell=False, out=None):
             elif name == "eval":
                 inner = " ".join(args)
             if inner:
-                _walk(inner, base, depth + 1, in_shell or shell, out)
+                _walk(inner, base, depth + 1, in_shell or shell, out, strict)
     return out
 
 
