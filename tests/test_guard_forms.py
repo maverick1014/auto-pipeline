@@ -409,6 +409,23 @@ class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
         cmd = ("orca terminal send --text /auto-pipeline:x${IFS}/auto-pi{p,x}eline:assi{g,x}n-ceo " + self.MANY)
         self.assertOwnerOnly(self.bash(cmd))
 
+    def test_trailing_text_in_the_same_word_is_blocked(self):
+        for tail in (";ls", "&&echo", "|cat", ">/dev/null", "${IFS}Enter"):
+            for name in ("assi{g,x}n-ceo", "un{a,x}ssign-ceo"):
+                cmd = "orca terminal send --text /auto-pipeline{:,x}" + name + tail + " {1..100}"
+                with self.subTest(cmd=cmd):
+                    self.assertOwnerOnly(self.bash(cmd))
+
+    def test_plugin_path_inside_a_brace_alternative_is_blocked(self):
+        self.assertOwnerOnly(self.bash("orca terminal send --text {x,/auto-pipeline}:assi{g,x}n-ceo {1..100}"))
+
+    def test_many_small_groups_in_one_word_are_blocked(self):
+        cmd = "orca terminal send --text /a{u,x}t{o,x}-p{i,x}pe{l,x}ine:a{s,x}s{i,x}g{n,x}-c{e,x}o"
+        self.assertOwnerOnly(self.bash(cmd))
+
+    def test_reading_the_skill_folder_with_braces_is_allowed(self):
+        self.assertAllowed(self.bash("cat ~/auto-pipeline/skills/assign-ceo/{SKILL,README}.md {1..100}"))
+
     def test_harmless_words_with_many_braces_stay_allowed(self):
         for w in ("assist", "assistant", "assign", "last_assistant_message", "~/.claude/plugins/cache/auto-pipeline/x{a,b}"):
             with self.subTest(w=w):
