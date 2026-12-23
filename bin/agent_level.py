@@ -2434,12 +2434,36 @@ def add_classes(whole, cls, more):
             cls.setdefault(t, set()).update(names)
 
 
-def entries(whole, cls):
-    """The sorted entries: a whole file, or <file>::<Class> for a file that is not whole."""
+def class_has_tests(repo, path, name, seen=None):
+    """False for a helper class unittest would run no test in: no test_ method of its own, none inherited from a base in the
+    same file or in a python file of the same folder. A base found nowhere is taken to have tests (never drop a real class)."""
+    seen = set() if seen is None else seen
+    if (path, name) in seen:
+        return False
+    seen.add((path, name))
+    mine = next((c for c in py_classes(repo.content(path)) if c["name"] == name), None)
+    if mine is None:
+        return True
+    if re.search(r"^\s+(?:async\s+)?def\s+test\w*\s*\(", mine["text"], re.M):
+        return True
+    folder = os.path.dirname(path)
+    for base in mine["bases"]:
+        if base in ("object", "TestCase"):
+            continue
+        homes = [path] + [f for f in repo.files() if ext_of(f) == ".py" and os.path.dirname(f) == folder and f != path]
+        found = [h for h in homes if any(c["name"] == base for c in py_classes(repo.content(h) or ""))]
+        if not found or any(class_has_tests(repo, h, base, seen) for h in found):
+            return True
+    return False
+
+
+def entries(whole, cls, repo=None):
+    """The sorted entries: a whole file, or <file>::<Class> for a file that is not whole. With the repo, a helper class with no
+    test of its own or inherited is left out (the runner reports "0 tests ran" for it: red); its test subclasses stay."""
     out = set(whole)
     for t, names in cls.items():
         if t not in whole:
-            out.update("%s::%s" % (t, n) for n in names)
+            out.update("%s::%s" % (t, n) for n in names if repo is None or class_has_tests(repo, t, n))
     return sorted(out)
 
 
@@ -2465,7 +2489,7 @@ def guard_items(repo, listed, changed, kinds):
                     hit = re.search(r"(?:read|join)\([^)\n]*[\"']%s[\"']" % re.escape(name), c["text"])
                 if hit:
                     cls.setdefault(g, set()).add(c["name"])
-    return entries(cls_files, cls)
+    return entries(cls_files, cls, repo)
 
 
 def related_tests(repo, changed, kinds):
@@ -2577,7 +2601,7 @@ def related_tests(repo, changed, kinds):
             elif not generic and any(references(repo, t, x, wre, q) for x, q, wre in pats_any):
                 found.add(t)
     found |= quiz_pins(repo, changed, tests)
-    return entries(found, cls) if linked else sorted(found)
+    return entries(found, cls, repo) if linked else sorted(found)
 
 
 def guards_of(repo, listed, changed, kinds):
