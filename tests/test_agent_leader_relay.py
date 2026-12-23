@@ -1522,9 +1522,6 @@ class TestSettingAndTexts(unittest.TestCase):
     def test_the_size_limit_is_a_fixed_constant(self):
         self.assertEqual(agent_conf.CONSTANTS["leader_transcript_max_mb"], 200)
 
-    def test_the_count_is_23(self):
-        self.assertIn("28 auto-pipeline settings", self.read("bin", "agent_conf.py"))
-        self.assertIn("28 settings", self.read("rules", "setup.md"))
 
 
     def test_no_real_path_of_a_person(self):

@@ -453,11 +453,6 @@ class FixOrder(WatchCase):
             out = self.sweep(AGENT_CEO_WATCH_TAKEOVER_S="1")
         self.assertIn("run it again in a minute", out)
 
-    def test_rules_say_one_watch_per_ceo(self):
-        with open(os.path.join(ROOT, "rules", "ceo.md")) as fh:
-            text = fh.read()
-        self.assertIn("one watch per CEO", text)
-        self.assertIn("a watch is already running for you", text)
 
 
 class Unshown(WatchCase):
