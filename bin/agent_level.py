@@ -5,7 +5,6 @@ Started by agent-level.sh:  agent_level.py <cwd> check --base <ref> [--scope "<g
 The names and the order of the blocks come from agent_blocks.py (the one table).
 """
 
-import ast
 import fnmatch
 import glob
 import io
@@ -2435,108 +2434,74 @@ def add_classes(whole, cls, more):
             cls.setdefault(t, set()).update(names)
 
 
-def blanks_tests(func):
-    """True when a decorator function clearly blanks test methods: setattr(cls, name, None) or delattr(...)."""
-    for n in ast.walk(func):
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
-            if n.func.id == "delattr":
-                return True
-            if n.func.id == "setattr" and len(n.args) == 3 and isinstance(n.args[2], ast.Constant) and n.args[2].value is None:
-                return True
-    return False
+COUNT_SCRIPT = r"""
+import json, os, sys, unittest
+top, rel = sys.argv[1], sys.argv[2]
+folder = os.path.dirname(os.path.join(top, rel))
+os.chdir(top)
+sys.path.insert(0, os.getcwd())     # as tests/run2.py and `python -m unittest` have it
+sys.path.insert(0, folder)
+mod = os.path.splitext(os.path.basename(rel))[0]
+out = {}
+try:
+    __import__(mod)
+    for name in sys.argv[3:]:
+        try:
+            out[name] = unittest.defaultTestLoader.loadTestsFromName(mod + "." + name).countTestCases()
+        except BaseException:
+            out[name] = None
+except BaseException:
+    pass
+sys.stdout.write("\n@@COUNTS@@" + json.dumps(out) + "\n")
+"""
+COUNT_TIMEOUT = 20
 
 
-def module_files(repo, path, module, level):
-    """The python files an "from MODULE import" of the file PATH may mean ([] when none is in the repo)."""
-    folder = os.path.dirname(path)
-    parts = [p for p in (module or "").split(".") if p]
-    if level:
-        root = folder
-        for _ in range(level - 1):
-            root = os.path.dirname(root)
-        want = [os.path.join(root, *parts) + ".py", os.path.join(root, *parts, "__init__.py")]
-        return [f for f in repo.files() if f in want]
-    tail = os.path.join(*parts) if parts else ""
-    if not tail:
-        return []
-    names = [tail + ".py", os.path.join(tail, "__init__.py")]
-    found = [f for f in repo.files() if any(f == n or f.endswith(os.sep + n) for n in names)]
-    near = [f for f in found if os.path.dirname(f) == folder]
-    return near or found
-
-
-def class_has_tests(repo, path, name, seen=None):
-    """False only when CERTAIN that unittest runs no test in the class: no test method (def or assignment named test*) of
-    its own, none inherited from a base the repo's files show (a base imported "from X import A as B" is followed to X's
-    file), and no decorator that is not understood. Every unclear case (a parse failure, a missing file or class, an
-    unknown base, a setattr of the class anywhere in the file, a decorator that sets anything) is True."""
-    seen = set() if seen is None else seen
-    if (path, name) in seen:
-        return False
-    seen.add((path, name))
-    body = repo.content(path)
-    if body is None:
-        return True
+def loader_counts(top, path, names):
+    """{class name: tests the unittest loader finds in it} for the classes NAMES of the test file PATH, from a short python3 -I
+    subprocess that imports the file the way tests/run2.py does. A class it could not count (the import failed, it is no
+    unittest class, the run timed out) has no entry: the caller keeps it."""
     try:
-        tree = ast.parse(body)
-    except (SyntaxError, ValueError):
-        return True
-    mine = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name]
-    if len(mine) != 1 or sum(1 for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == name) != 1:
-        return True
-    cls = mine[0]
-    for n in cls.body:
-        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test"):
-            return True
-        targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AnnAssign) else []
-        if any(isinstance(t, ast.Name) and t.id.startswith("test") for t in targets):
-            return True
-    for n in ast.walk(tree):    # a setattr of the class from outside it: a test generator
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "setattr" and n.args \
-                and isinstance(n.args[0], ast.Name) and n.args[0].id == name:
-            return True
-    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
-    blanked = False
-    for d in cls.decorator_list:
-        func = funcs.get(d.id) if isinstance(d, ast.Name) else None
-        if func is None or not blanks_tests(func):
-            return True
-        blanked = True
-    if blanked:
-        return False
-    imported = {}
-    for n in tree.body:
-        if isinstance(n, ast.ImportFrom):
-            for a in n.names:
-                imported[a.asname or a.name] = (n.module, n.level, a.name)
-    local = {n.name for n in tree.body if isinstance(n, ast.ClassDef)}
-    for b in cls.bases:
-        if isinstance(b, ast.Attribute) and b.attr == "TestCase" and isinstance(b.value, ast.Name) and b.value.id == "unittest":
-            continue
-        if not isinstance(b, ast.Name):
-            return True
-        if b.id in ("object", "TestCase") and b.id not in imported and b.id not in local:
-            continue
-        if b.id in imported:    # the import wins over a local class of the same name defined later or earlier
-            module, level, orig = imported[b.id]
-            homes = module_files(repo, path, module, level)
-            if not homes or any(class_has_tests(repo, h, orig, seen) for h in homes):
-                return True
-        elif b.id in local:
-            if class_has_tests(repo, path, b.id, seen):
-                return True
-        else:
-            return True
-    return False
+        done = subprocess.run([sys.executable, "-I", "-c", COUNT_SCRIPT, top, path] + list(names), cwd=top,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              universal_newlines=True, timeout=COUNT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    for line in reversed((done.stdout or "").splitlines()):
+        if line.startswith("@@COUNTS@@"):
+            try:
+                return {k: v for k, v in json.loads(line[len("@@COUNTS@@"):]).items() if isinstance(v, int)}
+            except ValueError:
+                return {}
+    return {}
+
+
+def runnable_classes(top, path, names):
+    """The subset of NAMES the loader finds at least one test in, or could not count (fail safe: run2 then says as today)."""
+    counts = loader_counts(top, path, sorted(names))
+    return {n for n in names if counts.get(n, 1) > 0}
+
+
+def runnable_by_file(repo, cls):
+    """{test file: kept class names}: one loader run per test file, in parallel, the answers cached on the repo."""
+    cache = repo.__dict__.setdefault("_runnable", {})
+    todo = [(t, frozenset(n)) for t, n in cls.items() if (t, frozenset(n)) not in cache]
+    if todo:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for key, kept in zip(todo, pool.map(lambda k: runnable_classes(repo.top, k[0], k[1]), todo)):
+                cache[key] = kept
+    return {t: cache[(t, frozenset(n))] for t, n in cls.items()}
 
 
 def entries(whole, cls, repo=None):
-    """The sorted entries: a whole file, or <file>::<Class> for a file that is not whole. With the repo, a helper class with no
-    test of its own or inherited is left out (the runner reports "0 tests ran" for it: red); its test subclasses stay."""
+    """The sorted entries: a whole file, or <file>::<Class> for a file that is not whole. With the repo, a class the unittest
+    loader finds no test in (a helper base: the runner says "0 tests ran" for it, red) is left out; its test subclasses stay."""
     out = set(whole)
-    for t, names in cls.items():
-        if t not in whole:
-            out.update("%s::%s" % (t, n) for n in names if repo is None or class_has_tests(repo, t, n))
+    left = {t: names for t, names in cls.items() if t not in whole}
+    kept = runnable_by_file(repo, left) if repo is not None else left
+    for t, names in left.items():
+        out.update("%s::%s" % (t, n) for n in names if n in kept[t])
     return sorted(out)
 
 
