@@ -6,9 +6,10 @@
 
 Rules: no Extra machines = `local` at once, no remote call and no room call. Never remote: kind e2e or local, a repo in
 the Configure list "Tests: never send these repos to another machine". Else the room of every listed machine and of this
-one is read in parallel (the room rule `agent-room.sh check`, on a machine through ONE short Orca terminal), a machine
+one is read in parallel (the room rule `agent-room.sh check`, on a machine through ONE short Orca terminal, or one ssh
+call when Orca does not answer for it and the setting "Extra machine ssh hosts" names an alias: agent_remote.py), a machine
 without the repo or not reachable is skipped, the machine with the most free MB wins, no room anywhere = `queue`.
-Orca only, never ssh. The repo is looked up with `orca repo list --environment <name>` (no terminal needed).
+The repo is looked up with `orca repo list --environment <name>` (no terminal needed), or in the machine's home over ssh.
 """
 
 import base64
@@ -25,6 +26,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import agent_conf  # noqa: E402
 import agent_nightly as nightly  # noqa: E402
+import agent_remote as remote  # noqa: E402
 
 E2E_KIND_WORDS = re.compile(r"playwright|cypress|puppeteer|selenium|chromium|chrome|e2e", re.I)
 PINNED_LOCAL = ("local",)                 # job kinds that never go to another machine (an E2E word in the kind is too)
@@ -84,10 +86,18 @@ def repo_names(root):
 
 
 def repos_on(env, budget):
-    """(paths, why): the repo folders Orca knows on the machine, or None and the reason when it does not answer."""
+    """(paths, why): the repo folders Orca knows on the machine, else those found in its home over ssh (an alias is set);
+    None and the reason (both methods named) when neither answers. The method that answered is kept for probe_remote."""
     data, why = nightly.orca_call(["repo", "list", "--environment", env, "--json"], budget.t(20))
     if data is None:
-        return None, why
+        if not remote.alias(env):
+            return None, why
+        paths, why_ssh = remote.repo_paths(env, budget.t(20))
+        if paths is None:
+            return None, "orca: %s; %s" % (why or "no answer", why_ssh)
+        remote.note_method(env, "ssh")
+        return paths, ""
+    remote.note_method(env, "orca")
     rows = nightly.result_of(data).get("repos") or []
     return [str(r.get("path")) for r in rows if isinstance(r, dict) and r.get("path")], ""
 
@@ -152,10 +162,26 @@ def read_tail(env, handle, budget):
     return tail if isinstance(tail, list) else []
 
 
+def probe_ssh(env, path, mb, budget):
+    """The same answer as probe_remote, from ONE ssh call that runs the probe script in the repo folder PATH."""
+    rc, out, err = remote.ssh_run(env, probe_script(TOKEN, mb), budget.t(30), cwd=path)
+    pattern = re.compile(r"^APALLOC %s (\d+) (-?\d+) (\d+) (\d+) (\d+) (\S*)\s*$" % TOKEN)
+    for line in out.splitlines():
+        m = pattern.match(line.strip())
+        if m:
+            rc, free, cores, ram, disk, reason = m.groups()
+            return {"ok": rc == "0", "free": int(free), "cores": int(cores), "ram_mb": int(ram),
+                    "disk_gb": int(disk), "why": reason.replace("_", " ")}
+    return {"ok": None, "why": "no answer from the probe (%s)" % remote.ssh_why(err)}
+
+
 def probe_remote(env, path, mb, budget):
-    """The room and size of machine ENV, through one short Orca terminal on its repo folder PATH (closed after).
+    """The room and size of machine ENV, through one short Orca terminal on its repo folder PATH (closed after), or
+    through ssh when that is the method that answered for it.
     A dict {ok, free, cores, ram_mb, disk_gb, why}; ok None = the probe itself failed (why says how).
     Every call takes the time left of BUDGET; 10 s of it stay for the close."""
+    if remote.METHODS.get(env) == "ssh":
+        return probe_ssh(env, path, mb, budget)
     start = time.time()
     b64 = base64.b64encode(probe_script(TOKEN, mb).encode("utf-8")).decode("ascii")
     title = "%s-%s" % (PROBE_TITLE, TOKEN)

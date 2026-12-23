@@ -5,7 +5,7 @@
 Facts: the parent's agent_repo.conf has child_repos=<name>:<abs path>[,...], the child's has parent_repo=<abs path>.
 A pair counts only when both sides name each other.
 
-API: children(root), parent_of(root), problems(root), lock_pid(root).
+API: children(root), parent_of(root), problems(root), lock_pid(root), managed(root) (the hub's managed_repos=).
 CLI: agent_child.py parent-of <root> | children <root> | <repo-name> | --remove <repo-name> (assign, cwd in the parent).
 One refusal = one line, exit 1, nothing changes."""
 
@@ -76,6 +76,60 @@ def entries(root):
     return out
 
 
+def managed(root, warn=True):
+    """[(name, path)] of the managed_repos= of the hub ROOT (requirements/hub-repo-mode.md), checked.
+    A bad entry (no name:path, relative path, path not an existing folder, duplicate name, the hub itself) is
+    left out with one warning on stderr. Never raises; no fact gives []."""
+    out = []
+    try:
+        raw = values(root).get("managed_repos", "")
+        seen = set()
+        for item in raw.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            name, sep, path = item.partition(":")
+            name, path = name.strip(), path.strip()
+            why = ""
+            if not (sep and name and path):
+                why = "not <name>:<abs path>"
+            elif not os.path.isabs(path):
+                why = "path %s is not absolute" % path
+            elif not os.path.isdir(path):
+                why = "path %s does not exist" % path
+            elif name in seen:
+                why = "name listed twice"
+            elif names(path, root):
+                why = "that is the hub itself"
+            if why:
+                if warn:
+                    sys.stderr.write("managed_repos: %s left out: %s\n" % (item.split(":", 1)[0] or item, why))
+                continue
+            seen.add(name)
+            out.append((name, path.rstrip("/") or "/"))
+    except Exception as exc:  # never raise: the fact is advisory
+        if warn:
+            sys.stderr.write("managed_repos: not read: %s\n" % exc)
+    return out
+
+
+def hub_of(root, project_dir):
+    """(hub folder, name) when PROJECT_DIR is a hub (its agent_repo.conf has managed_repos=) that lists the repo ROOT
+    (a main worktree or any worktree of it), else ("", ""). Quiet, never raises."""
+    try:
+        if not project_dir or not os.path.isdir(project_dir):
+            return "", ""
+        hub = main_worktree(project_dir)
+        if names(hub, root):
+            return "", ""
+        for name, path in managed(hub, warn=False):
+            if names(path, root):
+                return hub, name
+    except Exception:
+        pass
+    return "", ""
+
+
 def raw_parent(root):
     return values(root).get("parent_repo", "").rstrip("/")
 
@@ -111,11 +165,18 @@ def problems(root):
     return out
 
 
+def state_dir(root):
+    """Where the seat lock, the closed list and the watch status of ROOT live: the git common dir, else (a plain-folder
+    hub, no git) <root>/.auto-pipeline, as agent-roots.sh PROJECT_GITDIR. Every lock reader uses it."""
+    code, gd = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if code == 0 and gd:
+        return gd
+    return os.path.join(root, ".auto-pipeline")
+
+
 def lock_pid(root):
     """The live pid in <git common dir>/agent_main.lock (first word), else None."""
-    code, gd = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if code != 0 or not gd:
-        return None
+    gd = state_dir(root)
     try:
         with open(os.path.join(gd, "agent_main.lock"), encoding="utf-8", errors="replace") as fh:
             pid = int(fh.read().split()[0])
@@ -304,8 +365,151 @@ def remove(name):
     return 0
 
 
+def todo_repo_of(root, task):
+    """The managed repo name on the todo line TASK of the hub ROOT (" | repo <name>"), '' when none or no line."""
+    try:
+        with open(os.path.join(root, "agent_todo.txt"), encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                f = line.rstrip("\n").split(" | ")
+                if f[0].strip() == task:
+                    for x in f[3:]:
+                        if x.startswith("repo ") and x[5:].strip():
+                            return x[5:].strip()
+                    return ""
+    except OSError:
+        pass
+    return ""
+
+
+def hub_mark(hub, wt):
+    """hub-repo-mode: mark the worktree WT of a managed repo of HUB as a hub worktree: the file agent_hub (the hub's path)
+    in the worktree's own git dir, never tracked. The guard treats any session in that worktree as a session of the hub."""
+    wt = os.path.realpath(wt)
+    if not os.path.isdir(wt):
+        raise Refuse("hub mark: %s is not a folder" % wt)
+    c1, gd = git(wt, "rev-parse", "--path-format=absolute", "--git-dir")
+    c2, cd = git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if c1 != 0 or c2 != 0 or not gd:
+        raise Refuse("hub mark: %s is not a git worktree" % wt)
+    if norm(gd) == norm(cd):
+        raise Refuse("hub mark: %s is a main checkout, not a worktree: only a worktree of a managed repo is marked" % wt)
+    main = main_worktree(wt)
+    if not any(names(p, main) for _, p in managed(hub, warn=False)):
+        raise Refuse("hub mark: %s is not a repo of managed_repos= of %s" % (main, hub))
+    with open(os.path.join(gd, "agent_hub"), "w", encoding="utf-8") as fh:
+        fh.write(os.path.realpath(hub) + "\n")
+    return gd
+
+
+def hub_end(root, task):
+    """hub-repo-mode: the end of a hub task. Pushes hub-<task> of the managed repo the todo line names and opens a PR to
+    that repo's prerelease (staging) branch. Never merges or promotes. One line per refusal, nothing changes."""
+    name = todo_repo_of(root, task)
+    if not name:
+        raise Refuse("hub end: todo line %s names no managed repo (agent-file.sh todo repo \"%s\" <name>)" % (task, task))
+    path = dict(managed(root, warn=False)).get(name)
+    if not path:
+        raise Refuse("hub end: %s is not in managed_repos= of %s" % (name, root))
+    branch = "hub-%s" % task
+    if git(path, "rev-parse", "--verify", "-q", "refs/heads/%s" % branch)[0] != 0:
+        raise Refuse("hub end: %s has no branch %s" % (name, branch))
+    base = agent_conf.production_branch(path)
+    try:
+        r = subprocess.run(["git", "-C", path, "push", "-u", "origin", branch], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, universal_newlines=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Refuse("hub end: push of %s in %s failed: %s" % (branch, name, exc))
+    if r.returncode != 0:
+        lines = r.stderr.strip().splitlines() or ["push failed"]
+        why = next((l for l in lines if l.startswith(("fatal:", "error:"))), lines[-1])
+        raise Refuse("hub end: push of %s in %s failed: %s" % (branch, name, why))
+    gh = os.environ.get("AGENT_HUB_GH") or "gh"
+    title = "%s: hub task" % task
+    try:
+        r = subprocess.run([gh, "pr", "create", "--base", base, "--head", branch, "--title", title,
+                            "--body", "Opened by the hub for task %s. The hub never merges: the owner of this repo does." % task],
+                           cwd=path, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+                           timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Refuse("hub end: %s pushed, but the PR was not opened (%s): run gh pr create --base %s --head %s in %s"
+                     % (branch, exc, base, branch, path))
+    if r.returncode != 0:
+        why = (r.stderr.strip().splitlines() or ["gh failed"])[-1]
+        raise Refuse("hub end: %s pushed, but the PR was not opened (%s)" % (branch, why))
+    print("hub end: %s pushed to %s; PR to %s: %s" % (branch, name, base, (r.stdout.strip().splitlines() or [""])[-1]))
+    return 0
+
+
+def hub_init(argv):
+    """hub-repo-mode: agent-init.sh --hub <entries> [<dir>]. Writes managed_repos= and the empty agent files; no git."""
+    if not argv or len(argv) > 2 or argv[0].startswith("-"):
+        raise Refuse("usage: agent-init.sh --hub <name>:<abs path>[,<name>:<abs path>...] [<dir>]")
+    hub = os.path.abspath(argv[1]) if len(argv) == 2 else os.getcwd()
+    good, bad, seen = [], [], set()
+    for item in argv[0].split(","):
+        item = item.strip()
+        name, sep, path = item.partition(":")
+        name, path = name.strip(), path.strip()
+        if not (sep and name and path) or not os.path.isabs(path):
+            bad.append("%s: not <name>:<abs path>" % (item or "(empty)"))
+        elif not os.path.isdir(path):
+            bad.append("%s: %s does not exist" % (name, path))
+        elif name in seen:
+            bad.append("%s: listed twice" % name)
+        elif os.path.exists(hub) and norm(path) == norm(hub):
+            bad.append("%s: that is the hub itself" % name)
+        else:
+            seen.add(name)
+            good.append("%s:%s" % (name, path.rstrip("/") or "/"))
+    if bad:
+        raise Refuse("hub init: %s" % "; ".join(bad))
+    probe = hub
+    while probe and not os.path.isdir(probe) and probe != os.path.dirname(probe):
+        probe = os.path.dirname(probe)
+    code, top = git(probe, "rev-parse", "--show-toplevel")
+    if code == 0 and top and norm(top) != norm(hub):
+        raise Refuse("hub init: %s sits inside the git repo %s: a plain-folder hub must not (make it a git repo of its "
+                     "own, or pick another folder)" % (hub, top))
+    os.makedirs(hub, exist_ok=True)
+    conf = os.path.join(hub, CONF)
+    line = "managed_repos=%s" % ",".join(good)
+    try:
+        with open(conf, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        lines = []
+    if line in lines:
+        said = "managed_repos= already set"
+    else:
+        keep = [l for l in lines if not l.strip().startswith("managed_repos=")]
+        with open(conf, "w", encoding="utf-8") as fh:
+            fh.write("".join(l + "\n" for l in keep + [line]))
+        said = "wrote %s" % line
+    for f in ("agent_todo.txt", "agent_completed.txt", "agent_ideas.txt", "agent_worktree.txt"):
+        if not os.path.exists(os.path.join(hub, f)):
+            open(os.path.join(hub, f), "a").close()
+    print("hub init: %s in %s; agent files ready%s" % (said, conf,
+          "" if os.path.exists(os.path.join(hub, ".git")) else " (no git here: the seat lives in .auto-pipeline)"))
+    return 0
+
+
 def main(argv):
     try:
+        if len(argv) >= 1 and argv[0] == "hub-init":
+            return hub_init(argv[1:])
+        if len(argv) == 3 and argv[0] == "hub-mark":
+            gd = hub_mark(argv[1], argv[2])
+            print("hub mark: %s is a worktree of the hub %s (%s/agent_hub)" % (argv[2], argv[1], gd))
+            return 0
+        if len(argv) == 3 and argv[0] == "hub-end":
+            return hub_end(argv[1], argv[2])
+        if len(argv) == 2 and argv[0] == "managed":
+            for name, path in managed(argv[1], warn=False):
+                print("%s %s" % (name, path))
+            return 0
+        if len(argv) == 3 and argv[0] == "hub-of":
+            print(hub_of(argv[1], argv[2])[0])
+            return 0
         if len(argv) == 2 and argv[0] == "parent-of":
             print(parent_of(argv[1]))
             return 0

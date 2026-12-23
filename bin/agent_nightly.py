@@ -25,6 +25,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -33,6 +34,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import agent_conf  # noqa: E402
+import agent_remote as remote  # noqa: E402
 
 FMT = "%Y-%m-%d %H:%M"
 STATUS = "agent_nightly.json"
@@ -1504,7 +1506,7 @@ class RunLock:
 
 # ------------------------------------------------------------------ the full run on a connected machine (nightly-on-machine)
 # Where it runs: the repo fact full_run_where (either | remote | local, agent_repo.conf) and the person's setting
-# "Extra machines" (Orca environment name, never in a repo file). Orca only, never ssh.
+# "Extra machines" (a name, never in a repo file). Reached through Orca, else ssh (agent_remote.py).
 
 WHERE_VALUES = ("either", "remote", "local")
 WHERE_LABEL = "connected machine"
@@ -1530,7 +1532,7 @@ def machine_name():
 
 
 def reachable(env):
-    return orca_json(["terminal", "list", "--environment", env, "--json"], 15) is not None
+    return bool(remote.method(env))
 
 
 def plan(root):
@@ -1543,13 +1545,14 @@ def plan(root):
         if not env:
             return "local", "NIGHTLY: runs here: no Extra machines set"
         if not reachable(env):
-            return "local", "NIGHTLY: runs here: the machine %s missed its check (orca terminal list, 15 s)" % env
+            return "local", "NIGHTLY: runs here: the machine %s missed its check (%s)" % (env, remote.check_note(env))
         return "remote", env
     if not env:
         return "refuse", "NIGHTLY: refused: full_run_where=remote and no machine is named: %s" % SET_LINE
     if not reachable(env):
-        return "refuse", ("NIGHTLY: refused: full_run_where=remote and the connected machine %s is not reachable; "
-                          "the run never falls back to this machine" % env)
+        return "refuse", ("NIGHTLY: refused: full_run_where=remote and the connected machine %s is not reachable%s; "
+                          "the run never falls back to this machine"
+                          % (env, " (%s)" % remote.check_note(env) if remote.alias(env) else ""))
     return "remote", env
 
 
@@ -1628,6 +1631,9 @@ def conf_at(root, commit, key):
 
 def remote_cleanup(env, path, handle, who="the next --start"):
     """Close the terminal and remove the worktree on the connected machine. A note when that did not work."""
+    if remote.METHODS.get(env) == "ssh":
+        why = remote.worktree_remove(env, path)
+        return "the remote worktree %s was not removed (%s); %s removes it" % (path, why, who) if why else ""
     if handle:
         orca_call(["terminal", "close", "--terminal", handle, "--environment", env, "--json"], 30)
     data, why = orca_call(["worktree", "rm", "--worktree", "path:" + path, "--force", "--delete-branch",
@@ -1637,16 +1643,22 @@ def remote_cleanup(env, path, handle, who="the next --start"):
     return ""
 
 
-def remote_stale(env, root):
-    """Remove the worktrees an earlier run of this repo from this machine left there (a killed run)."""
+def remote_worktrees(env):
+    """The paths of the worktrees on the machine: Orca's list, or the folder an ssh run makes them in."""
+    if remote.METHODS.get(env) == "ssh":
+        return remote.worktree_list(env)
     data, _ = orca_call(["worktree", "list", "--environment", env, "--json"], 60)
     rows = result_of(data).get("worktrees") or []
+    return [str(row["path"]) for row in rows if isinstance(rows, list) and isinstance(row, dict) and row.get("path")]
+
+
+def remote_stale(env, root):
+    """Remove the worktrees an earlier run of this repo from this machine left there (a killed run)."""
     mine, tag = "nightly-%s-" % repo_label(root), "-" + host_tag(root)
-    for row in rows if isinstance(rows, list) else []:
-        path = row.get("path") if isinstance(row, dict) else None
-        base = os.path.basename(str(path or "").rstrip("/"))
-        if path and base.startswith(mine) and base.endswith(tag):
-            remote_cleanup(env, str(path), None)
+    for path in remote_worktrees(env):
+        base = os.path.basename(path.rstrip("/"))
+        if base.startswith(mine) and base.endswith(tag):
+            remote_cleanup(env, path, None)
 
 
 def weight_key():
@@ -1697,7 +1709,7 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
         'rm -f "$0"; T=%s; F=$(printf %%s \'%s\' | base64 -d); [ -n "$F" ] || exit 1; S=$(printf %%s \'%s\' | base64 -d); K=$(printf %%s \'%s\' | base64 -d); O=$PWD/.nightly-out.log; B=$(git symbolic-ref -q --short HEAD)' % (token, cmd_b64, setup_b64, skip_b64),
         "printf '@@NIGHTLY-%s %s\\n' BEGIN \"$T\"",
         ('if git fetch -q origin %s && git checkout -q --detach FETCH_HEAD; then :; else '
-         'printf \'@@NIGHTLY-FETCH %%s failed\\n\' "$T"; printf \'@@NIGHTLY-END %%s\\n\' "$T"; exit 1; fi'
+         'printf \'@@NIGHTLY-FETCH %%s failed\\n\' "$T"; rm -f .nightly-run.pgid; printf \'@@NIGHTLY-END %%s\\n\' "$T"; exit 1; fi'
          % shlex.quote(fetch_ref)) if fetch_ref else ':',
         SERIAL_LOCK if serial else ':',
         'R=$(git rev-parse HEAD)',
@@ -1713,7 +1725,7 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
         '[ -x "$G" ] || G=$(ls -d "$HOME"/.claude/plugins/cache/*/auto-pipeline/*/bin/agent-test-run.sh 2>/dev/null '
         '| sort -V | tail -n 1)',
     ]) + [
-        ('[ -n "$G" ] && [ -x "$G" ] || { printf \'@@NIGHTLY-NOGATE %s\\n\' "$T"; '
+        ('[ -n "$G" ] && [ -x "$G" ] || { rm -f .nightly-run.pgid; printf \'@@NIGHTLY-NOGATE %s\\n\' "$T"; '
          'printf \'@@NIGHTLY-END %s\\n\' "$T"; exit 1; }') if gate else ':',
         idle_shell(idle_s) if idle_s and not gate else ':',
         ('printf \'@@NIGHTLY-WRAP %s %s %s\\n\' "$T" "$WK" "$(printf %s "$G" | LC_ALL=C tr -cd \' -~\' | sed \'s/@/@ /g\')"')
@@ -1749,6 +1761,7 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
         "rm -f \"$O.k\"; fi",
         "tail -n 3 \"$O\" | while IFS= read -r L; do L=$(printf %s \"$L\" | LC_ALL=C tr -cd ' -~' | sed 's/@/@ /g'); "
         "printf '@@NIGHTLY-TAIL %s %s\\n' \"$T\" \"$L\"; done",
+        "rm -f .nightly-run.pgid",
         "printf '@@NIGHTLY-%s %s\\n' END \"$T\"",
     ]
     return "; ".join(lines)
@@ -1885,6 +1898,104 @@ def wait_prompt(env, handle):
         time.sleep(min(poll, 1.0))
 
 
+def build_run(root, commit, cmd, job, token):
+    """(script text, key, label, idle_s): the remote script of one run, its command inside (both transports send it)."""
+    b64 = lambda text: base64.b64encode(text.encode("utf-8")).decode("ascii")
+    if job:
+        full, key = cmd, job["key"]             # a re-run: the filled related_cmd, not the commit's full_cmd
+    else:
+        lead = re.match(r"AGENT_TEST_LEFT_OUT='[^']*' ", cmd)       # the left-out prefix of the run's own command
+        c = conf_at(root, commit, "full_cmd")
+        full, key = (os.environ.get("AGENT_NIGHTLY_CMD") or ((lead.group(0) if lead else "") + c if c else cmd)), weight_key()
+    setup = conf_at(root, commit, "full_setup_cmd")
+    label = "related_cmd" if job else "full_cmd"
+    skip = (job or {}).get("skip_text", "")
+    idle_s = 0 if (job or {}).get("gate") else int(idle_cap())      # the full run waits for the machine to be idle; a deputy test run never
+    script = remote_script(token, key, b64(full), b64(setup) if setup else "", b64(skip) if skip else "",
+                           (job or {}).get("out", 0), (job or {}).get("serial", False),
+                           (job or {}).get("fetch_ref", ""), (job or {}).get("gate", False),
+                           (job or {}).get("wait_s", 60), (job or {}).get("lock", ""), idle_s)
+    return script, key, label, idle_s
+
+
+def watch_run(env, root, key, token, idle_s, read, stop, out, ended=None):
+    """Read the run's output until its END marker: `read()` gives the lines so far (None = cannot read now), `stop()`
+    interrupts the run, `ended()` (ssh) says the connection is over. The parsed markers, or None with the failure in OUT
+    (OUT["never"] when the run never began)."""
+    poll = env_seconds("AGENT_NIGHTLY_POLL_S", 5)
+    begin_s = env_seconds("AGENT_NIGHTLY_BEGIN_S", 60)
+    limit = run_limit(common_dir(root), key)
+    begin_by, end, bad, got = time.time() + begin_s, None, 0, None
+    said_wait = said_waited = False
+    while True:
+        lines = read()
+        if lines is None:
+            bad += 1
+            if bad >= 3:
+                out["failed"] = ["the connected machine: the terminal output cannot be read"]
+                return None
+        else:
+            bad = 0
+            got = parse_remote(lines, token)
+            if got["begin"] and end is None:
+                end = time.time() + limit       # the limit of the whole run counts from BEGIN
+            if got["waiting"] and not said_wait:
+                said_wait = True
+                end = (end or time.time()) + idle_s     # the idle wait is not run time
+                print("NIGHTLY: waiting: a test run is live on the machine %s; the full run starts when none is live, at most %d min"
+                      % (env, int(round(idle_s / 60.0))))
+                sys.stdout.flush()
+            if got["waited"] and not said_waited:
+                said_waited = True
+                if got["waited"].startswith("capped"):
+                    print("NIGHTLY: started after the wait cap (%d min) with a test run still live on the machine %s"
+                          % (int(round(idle_s / 60.0)), env))
+                    sys.stdout.flush()
+            if got["end"]:
+                return got
+            if ended and ended():               # the connection is over and its last lines are read: no END will come
+                if not got["begin"]:
+                    out["never"] = True
+                    out["failed"] = [NEVER % (begin_s, 1)]
+                    return None
+                return got
+        if end is None and time.time() >= begin_by:
+            stop()
+            out["never"] = True
+            out["failed"] = [NEVER % (begin_s, 1)]
+            return None
+        if end is not None and time.time() >= end:
+            stop()
+            out["failed"] = ["the connected machine: the run stopped half way, timed out after %d s" % limit]
+            return None
+        time.sleep(poll)
+
+
+def interpret_run(got, out, commit, label):
+    """Fill OUT from the markers of a finished run: the one place that turns what the machine printed into a state."""
+    if got["fetch_failed"]:
+        out.update(state="nofetch", failed=["the machine could not fetch the temp ref"])
+    elif got["nogate"]:
+        out.update(state="nogate", failed=["the test wrapper agent-test-run.sh was not found on the machine"])
+    elif got["stray"]:
+        out["failed"] = ["the connected machine: a result line outside the run's begin and end"]
+    elif got["results"] > 1:
+        out["failed"] = ["the connected machine: more than one result line for the run"]
+    elif got["commit"] is None or got["exit"] is None:
+        out["failed"] = ["the connected machine: the result line is missing or unreadable"]
+    elif got["commit"] != commit:
+        out["failed"] = ["the connected machine ran %s, not %s" % ((got["commit"] or "no commit")[:7], commit[:7])]
+    elif got["exit"] == 3 and any("ROOM" in t for t in got["tail"]):
+        out.update(state="noroom", failed=["no room on the connected machine: " + (got["tail"] or [""])[-1]])
+    else:
+        names = failed_tests("\n".join(got["fail"]))
+        names += [r for r in got["fail"] if r.startswith("... and ")][:1]     # the count line after a cut list stays
+        out.update(state="ok", weight=got["weight"], exit=got["exit"], skip=got["skip"], out_lines=got["out"], wrap=got["wrap"],
+                   failed=[] if got["exit"] == 0 else (names or ["%s exit %d" % (label, got["exit"])]))
+        if got["exit"] not in (0, 1) and not any(f.startswith(label + " exit") for f in out["failed"]):
+            out["failed"].append("%s exit %d" % (label, got["exit"]))
+
+
 def remote_try(root, env, commit, cmd, job=None):
     """One try of remote_run. JOB (a re-run): its weight key, its exact command and the not-run text. "never": True in the answer when no BEGIN marker arrived (the run did not start)."""
     out = {"state": "failed", "failed": [], "note": "", "weight": ""}
@@ -1892,6 +2003,8 @@ def remote_try(root, env, commit, cmd, job=None):
         (job or {}).get("sweep", remote_stale)(env, root)
     except Exception:
         pass
+    if remote.METHODS.get(env) == "ssh":
+        return remote_try_ssh(root, env, commit, cmd, job, out)
     data, why = orca_call(["worktree", "create", "--environment", env, "--repo", "name:" + repo_label(root),
                            "--name", (job or {}).get("name") or remote_name(root, commit), "--base-branch", (job or {}).get("base") or commit, "--no-parent",
                            "--setup", "skip", "--json"], 180)
@@ -1917,23 +2030,9 @@ def remote_try(root, env, commit, cmd, job=None):
             out["failed"] = ["the connected machine gave no terminal for the run"]
             return out
         token = uuid.uuid4().hex
+        script, key, label, idle_s = build_run(root, commit, cmd, job, token)
         # only letters, digits, + / = are typed into the remote shell: no quote of any shell can break the line
-        b64 = lambda text: base64.b64encode(text.encode("utf-8")).decode("ascii")
-        if job:
-            full, key = cmd, job["key"]             # a re-run: the filled related_cmd, not the commit's full_cmd
-        else:
-            lead = re.match(r"AGENT_TEST_LEFT_OUT='[^']*' ", cmd)       # the left-out prefix of the run's own command
-            c = conf_at(root, commit, "full_cmd")
-            full, key = (os.environ.get("AGENT_NIGHTLY_CMD") or ((lead.group(0) if lead else "") + c if c else cmd)), weight_key()
-        setup = conf_at(root, commit, "full_setup_cmd")
-        label = "related_cmd" if job else "full_cmd"
-        skip = (job or {}).get("skip_text", "")
-        idle_s = 0 if (job or {}).get("gate") else int(idle_cap())      # the full run waits for the machine to be idle; a deputy test run never
-        lines = remote_lines(b64(remote_script(token, key, b64(full), b64(setup) if setup else "",
-                                               b64(skip) if skip else "",
-                                               (job or {}).get("out", 0), (job or {}).get("serial", False),
-                                               (job or {}).get("fetch_ref", ""), (job or {}).get("gate", False),
-                                               (job or {}).get("wait_s", 60), (job or {}).get("lock", ""), idle_s)))
+        lines = remote_lines(base64.b64encode(script.encode("utf-8")).decode("ascii"))
         wait_prompt(env, handle)
         for line in lines:
             sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
@@ -1941,71 +2040,74 @@ def remote_try(root, env, commit, cmd, job=None):
             if sent is None:
                 out["failed"] = ["the connected machine did not take the command (%s)" % why]
                 return out
-        poll = env_seconds("AGENT_NIGHTLY_POLL_S", 5)
-        begin_s = env_seconds("AGENT_NIGHTLY_BEGIN_S", 60)
-        limit = run_limit(common_dir(root), key)
-        begin_by, end, bad, got = time.time() + begin_s, None, 0, None
-        said_wait = said_waited = False
-        while True:
-            lines = read_terminal(env, handle)
-            if lines is None:
-                bad += 1
-                if bad >= 3:
-                    out["failed"] = ["the connected machine: the terminal output cannot be read"]
-                    return out
-            else:
-                bad = 0
-                got = parse_remote(lines, token)
-                if got["begin"] and end is None:
-                    end = time.time() + limit       # the limit of the whole run counts from BEGIN
-                if got["waiting"] and not said_wait:
-                    said_wait = True
-                    end = (end or time.time()) + idle_s     # the idle wait is not run time
-                    print("NIGHTLY: waiting: a test run is live on the machine %s; the full run starts when none is live, at most %d min"
-                          % (env, int(round(idle_s / 60.0))))
-                    sys.stdout.flush()
-                if got["waited"] and not said_waited:
-                    said_waited = True
-                    if got["waited"].startswith("capped"):
-                        print("NIGHTLY: started after the wait cap (%d min) with a test run still live on the machine %s"
-                              % (int(round(idle_s / 60.0)), env))
-                        sys.stdout.flush()
-                if got["end"]:
-                    break
-            if end is None and time.time() >= begin_by:
-                orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--interrupt", "--json"], 30)
-                out["never"] = True
-                out["failed"] = [NEVER % (begin_s, 1)]
-                return out
-            if end is not None and time.time() >= end:
-                orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--interrupt", "--json"], 30)
-                out["failed"] = ["the connected machine: the run stopped half way, timed out after %d s" % limit]
-                return out
-            time.sleep(poll)
-        if got["fetch_failed"]:
-            out.update(state="nofetch", failed=["the machine could not fetch the temp ref"])
-        elif got["nogate"]:
-            out.update(state="nogate", failed=["the test wrapper agent-test-run.sh was not found on the machine"])
-        elif got["stray"]:
-            out["failed"] = ["the connected machine: a result line outside the run's begin and end"]
-        elif got["results"] > 1:
-            out["failed"] = ["the connected machine: more than one result line for the run"]
-        elif got["commit"] is None or got["exit"] is None:
-            out["failed"] = ["the connected machine: the result line is missing or unreadable"]
-        elif got["commit"] != commit:
-            out["failed"] = ["the connected machine ran %s, not %s" % ((got["commit"] or "no commit")[:7], commit[:7])]
-        elif got["exit"] == 3 and any("ROOM" in t for t in got["tail"]):
-            out.update(state="noroom", failed=["no room on the connected machine: " + (got["tail"] or [""])[-1]])
-        else:
-            names = failed_tests("\n".join(got["fail"]))
-            names += [r for r in got["fail"] if r.startswith("... and ")][:1]     # the count line after a cut list stays
-            out.update(state="ok", weight=got["weight"], exit=got["exit"], skip=got["skip"], out_lines=got["out"], wrap=got["wrap"],
-                       failed=[] if got["exit"] == 0 else (names or ["%s exit %d" % (label, got["exit"])]))
-            if got["exit"] not in (0, 1) and not any(f.startswith(label + " exit") for f in out["failed"]):
-                out["failed"].append("%s exit %d" % (label, got["exit"]))
+        got = watch_run(env, root, key, token, idle_s, lambda: read_terminal(env, handle),
+                        lambda: orca_call(["terminal", "send", "--environment", env, "--terminal", handle,
+                                           "--interrupt", "--json"], 30), out)
+        if got is not None:
+            interpret_run(got, out, commit, label)
         return out
     finally:
         out["note"] = remote_cleanup(env, path, handle, (job or {}).get("who", "the next --start"))
+        REMOTE.clear()
+
+
+def remote_try_ssh(root, env, commit, cmd, job, out):
+    """remote_try over ssh: a detached worktree in the machine's home, the run script sent on the ssh connection's
+    stdin and its markers read from the connection's output; the worktree is removed at the end (the same cleanup)."""
+    paths, why = remote.repo_paths(env)
+    names = {os.path.basename(main_root(root)).lower(), repo_label(root).lower()}
+    repo = next((p for p in paths or [] if os.path.basename(p.rstrip("/")).lower() in names), "")
+    if not repo:
+        out.update(state="nocreate", failed=["the connected machine could not make the worktree of %s: %s"
+                                             % (commit[:7], why or "no repo %s in its home" % repo_label(root))])
+        return out
+    path, why = remote.worktree_create(env, repo, (job or {}).get("name") or remote_name(root, commit),
+                                       (job or {}).get("base") or commit)
+    if not path:
+        out.update(state="nocreate", failed=["the connected machine could not make the worktree of %s: %s"
+                                             % (commit[:7], why)])
+        return out
+    REMOTE.update(env=env, path=path, handle=None)
+    proc = None
+    try:
+        token = uuid.uuid4().hex
+        script, key, label, idle_s = build_run(root, commit, cmd, job, token)
+        proc = subprocess.Popen(remote.ssh_argv(env, remote.run_command(path)), stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        lines, errs = [], []
+
+        def pump_err():
+            for line in proc.stderr:
+                errs.append(line.strip())
+
+        threading.Thread(target=pump_err, daemon=True).start()
+
+        def stop():
+            proc.kill()
+            remote.kill_run(env, path)
+
+        def pump():
+            for line in proc.stdout:
+                lines.append(line.rstrip("\r\n"))
+
+        reader = threading.Thread(target=pump, daemon=True)
+        reader.start()
+        try:
+            proc.stdin.write(script)
+            proc.stdin.close()
+        except OSError:
+            pass
+        got = watch_run(env, root, key, token, idle_s, lambda: list(lines), stop, out,
+                        ended=lambda: proc.poll() is not None and not reader.is_alive())
+        if got is not None:
+            interpret_run(got, out, commit, label)
+        elif out.get("never") and [e for e in errs if e]:
+            out["failed"][0] += " (ssh said: %s)" % [e for e in errs if e][-1][:160]
+        return out
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+        out["note"] = remote_cleanup(env, path, None, (job or {}).get("who", "the next --start"))
         REMOTE.clear()
 
 
@@ -2216,7 +2318,7 @@ def remote_refusal(root, key, argv, flags):
     if not url:
         return "the repo has no origin to carry the temp ref"
     if not reachable(env):
-        return "the machine %s missed its check (orca terminal list, 15 s)" % env
+        return "the machine %s missed its check (%s)" % (env, remote.check_note(env))
     return ""
 
 
@@ -2230,15 +2332,12 @@ def sweep_runs(env, root):
     origin whose pid (in the name) is no longer alive here. A live run of another deputy is never touched."""
     tag = "-" + host_tag(root)
     mine = ACTIVE_RUN_NAME + repo_label(root) + "-"
-    data, _ = orca_call(["worktree", "list", "--environment", env, "--json"], 60)
-    rows = result_of(data).get("worktrees") or []
-    for row in rows if isinstance(rows, list) else []:
-        path = row.get("path") if isinstance(row, dict) else None
-        base = os.path.basename(str(path or "").rstrip("/"))
-        if path and base.startswith(mine) and base.endswith(tag):
+    for path in remote_worktrees(env):
+        base = os.path.basename(path.rstrip("/"))
+        if base.startswith(mine) and base.endswith(tag):
             parts = base[:-len(tag)].split("-")
             if len(parts) >= 2 and parts[-2].isdigit() and not pid_alive(parts[-2]):
-                remote_cleanup(env, str(path), None)
+                remote_cleanup(env, path, None)
     rc, out, _ = run_git(root, ["ls-remote", "origin", TEMP_REFS + "*"], timeout=60)
     for line in out.splitlines() if rc == 0 else []:
         ref = line.split("\t")[-1]
@@ -2689,17 +2788,7 @@ def production_branch(root):
     return agent_conf.production_branch(root)
 
 
-def orca_json(args, timeout):
-    """The parsed JSON of one orca call, or None (not installed, a failure, not ok, timeout)."""
-    try:
-        res = subprocess.run(["orca"] + args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=timeout)
-        data = json.loads(res.stdout) if res.returncode == 0 else None
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
-    if isinstance(data, dict) and data.get("ok") is False:
-        return None
-    return data
+orca_json = remote.orca_json       # one copy, in the transport layer (agent_remote.py)
 
 
 def machines(cwd=None):

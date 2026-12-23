@@ -126,6 +126,8 @@ SETTINGS = [
        "Branch for the shared agent files; the repo value wins. Any branch works, production too: then they live under .ap-data/ there, it needs an origin, and a commit can start a deploy."),
     _s("extra_machines", "Load: Extra machines", "string", "",
        "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file."),
+    _s("extra_machine_ssh", "Load: Extra machine ssh hosts", "string", "",
+       "ssh alias per Extra machine: <name>=<alias>, comma separated (an alias alone is an ssh-only machine). Used when Orca does not answer for it. Empty = Orca only. Personal: never in a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
@@ -906,10 +908,23 @@ def _resolve(key, env):
     return setting["default"], "default"
 
 
+def extra_machine_ssh(env=None):
+    """{machine name: ssh alias} of the setting "Extra machine ssh hosts" (`name=alias`; an alias alone names itself)."""
+    hosts = {}
+    for item in str(get("extra_machine_ssh", env) or "").replace("\n", ",").split(","):
+        name, _, alias = item.partition("=")
+        name, alias = name.strip(), (alias.strip() or name.strip())
+        if name and name not in hosts:
+            hosts[name] = alias
+    return hosts
+
+
 def extra_machines(env=None):
-    """The Extra machines list (0..N Orca environment names, in order, no repeats)."""
+    """The Extra machines list (0..N names, in order, no repeats): the Orca environment names, then the machines
+    only the ssh setting names."""
     names = []
-    for item in str(get("extra_machines", env) or "").replace("\n", ",").split(","):
+    listed = str(get("extra_machines", env) or "").replace("\n", ",").split(",")
+    for item in listed + list(extra_machine_ssh(env)):
         if item.strip() and item.strip() not in names:
             names.append(item.strip())
     return names
@@ -1005,7 +1020,7 @@ def not_db_too_broad(item):
 
 REPO_V1_SINGLE = ("version", "production_branch", "prerelease_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "related_scope", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "release_full_run", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "review_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "ceo_repos", "private_names", "privacy_allow", "child_repos", "parent_repo")
+                  "full_run_where", "release_full_run", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "review_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "ceo_repos", "private_names", "privacy_allow", "child_repos", "parent_repo", "managed_repos")
 DB_COPY_OK = re.compile(r"^[A-Za-z0-9_.-]+$")       # db_copy: a name or an env var NAME
 DB_RUNBOOK_OK = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./ -]*$")   # db_runbook: a relative path
 REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "doc_folders", "kept_docs",
@@ -1018,6 +1033,25 @@ def review_doc_ok(doc):
     return not (doc.startswith(("/", "~")) or ".." in parts or ".secrets" in parts or (len(doc) > 1 and doc[1] == ":"))
 
 
+def conf_file(project_root):
+    """The agent_repo.conf to read for PROJECT_ROOT: its own; with none, for a repo the hub named by CLAUDE_PROJECT_DIR
+    manages (hub-repo-mode), <hub>/managed/<name>.conf when that exists. Never raises."""
+    own = os.path.join(project_root, REPO_FILE)
+    if os.path.isfile(own):
+        return own
+    try:
+        pd = os.environ.get("CLAUDE_PROJECT_DIR", "")
+        if pd and os.path.isfile(os.path.join(pd, REPO_FILE)):
+            import agent_child
+            hub, name = agent_child.hub_of(project_root, pd)
+            alt = os.path.join(hub, "managed", name + ".conf") if hub else ""
+            if alt and os.path.isfile(alt):
+                return alt
+    except Exception:
+        pass
+    return own
+
+
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
     build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), contract_paths (globs; the surface shared with a parent or child repo: a diff touching one plans CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), kept_docs (the same, the doc set the repo rules require; shown as kept (repo rule)), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), protect_branches (branch globs the clean-up never deletes, on top of its built-in list), deploy_branch (the one branch a host deploys from; clean-up never deletes it), db_copy (name or env var NAME of the data copy DB CHECK dry-runs on; never a secret value) and db_runbook (relative path of the migration runbook), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), review_docs (<globs or fact name>:<docs>[;...]; the rule docs a reviewer opens for a diff touching the globs), production_branch (optional; missing = the repo default branch), child_repos (<name>:<abs path>[,...]; parent side) and parent_repo (<abs path>; child side) of a child repo: plain text, see agent_child.py
@@ -1026,7 +1060,7 @@ def repo_conf(project_root):
     list is left out with one warning. Never raises."""
     found, notes, groups, old, test_groups = {}, [], [], [], []
     try:
-        with open(os.path.join(project_root, REPO_FILE), "r", encoding="utf-8") as fh:
+        with open(conf_file(project_root), "r", encoding="utf-8") as fh:
             body = fh.read()
     except Exception:
         return {"groups": groups, "weights": {}, "design": {}}, notes
@@ -1557,7 +1591,7 @@ def _repo_branch_keys(repo):
     a valid branch name is left out (repo_conf says so in a note). The first line of a key wins."""
     found, seen = {}, set()
     try:
-        with open(os.path.join(repo, REPO_FILE), encoding="utf-8", errors="replace") as fh:
+        with open(conf_file(repo), encoding="utf-8", errors="replace") as fh:
             for line in fh.read().splitlines():
                 m = re.match(r"^\s*(prerelease_branch|production_branch|deploy_branch)\s*=\s*(.*?)\s*$", line)
                 if m and m.group(1) not in seen:      # a repeated key: the first line wins (as before)
