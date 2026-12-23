@@ -3240,7 +3240,7 @@ def docs_only_line(root, st, target):
 def release_ok(cwd):
     root, gitdir = main_root(cwd), common_dir(cwd)
     import agent_release_bar         # release-changed-tests-bar: release_full_run=off (default) needs no full run
-    if not agent_release_bar.full_run_on(root):
+    if not agent_release_bar.full_run_on(root, warn=True):
         ok, line = agent_release_bar.check(root, tip_of(root), production_branch(root))
         print(line)
         return 0 if ok else 1

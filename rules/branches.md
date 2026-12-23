@@ -19,8 +19,8 @@ R8 (branches, the net, release)
 - With `nightly_auto` on, the watch's housekeep pass starts it once a day after 22:00 (`nightly_hour`) when no heavy test runs; no watch alive: the next session start, when the last run is older than 24 hours
 - The repo fact `nightly_auto` (agent_repo.conf): `off` (default: no automatic nightly) or `on` (the nightly starts by itself); `--start`, the batch-end run, `--release-ok` and the release run never depend on it
 - The repo fact `release_full_run` (agent_repo.conf), the test bar of a release: `off` (default, owner 2026-12-23: no full run) or `on`; `--release-ok` and the publish follow it
-- `off`: each task merged since the last release (`Merge <task> (W8)`) needs its gate's RELATED TESTS pass; a code commit of no task runs its related tests once (`agent_level.py check --base <production>`), green
-- `off` prints `release: no full run (release_full_run=off): <n> tasks with related tests green[, <m> direct commits tested]`; red or missing blocks
+- `off`: each task merged since the last release needs a RELATED TESTS pass at its merged head; a task without one, and a code commit of no task, gets its related tests run once (`agent_level.py check`); red blocks
+- `off` prints `release: no full run (release_full_run=off): <n> tasks with related tests green[, <m> direct commits tested]`; a value other than on|off counts as on
 - `on`: a release needs a green full run on the tip (or its parent when the tip only bumps the plugin version): the last nightly on that commit, or one background run; a green re-run counts (see the sync line)
 - A docs-only change merges and publishes with no test run, no full run (owner 2026-12-16); paths: `is_docs_only_path`; agent_repo.conf except `CONF_UNSAFE_KEYS` (`bin/agent_level.py`)
 - With `on`: a red full run whose failures are all "test out of date" (each cited) does not block the release (owner 2026-12-15); a note or an unlabeled entry still blocks

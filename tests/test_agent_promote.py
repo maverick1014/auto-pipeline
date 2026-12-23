@@ -1301,7 +1301,7 @@ class TestReleaseChangedTestsBar(PromoteCase):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AGENT_RELEASE_FULL_RUN", None)
             self.assertFalse(agent_release_bar.full_run_on(d))
-            for value, want in (("on", True), ("off", False), ("", False), ("maybe", False)):
+            for value, want in (("on", True), ("off", False), ("", False), ("maybe", True)):
                 self.put("agent_repo.conf", "version=1\nrelease_full_run=%s\n" % value)
                 self.assertEqual(agent_release_bar.full_run_on(d), want, value)
             os.environ["AGENT_RELEASE_FULL_RUN"] = "on"
@@ -1457,8 +1457,8 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
     def test_a_pass_with_no_commit_runs_the_related_tests_once(self):
         log = self.base_gated()
         self.make_task("feat-m")
-        r = self.af("check", "feat-m", "RELATED TESTS", "pass", "--by", "feat-m Deputy", "--evidence", OKF)
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(os.path.join(self.repo.dir, "agent_state.txt"), "a") as fh:      # a line that names no commit
+            fh.write("CHECK feat-m RELATED TESTS: pass | by feat-m Deputy | %s | 2026-11-25 10:00\n" % OKF)
         r = self.promote()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(len(self.lines_of(log)), 1)
@@ -1501,18 +1501,20 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
     def test_a_heavy_related_plan_is_refused(self):
         log, conf = self.related_stub()
         self.gate_pass("feat-a")
-        self.direct_code(conf + "weight.related=9999 s 9999 MB\n")
+        self.direct_code(conf + "related_scope=wide\nweight.related=9999 s 9999 MB\n")
         r = self.promote()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("RELATED TESTS", r.stdout)
         self.assertEqual(self.lines_of(log), [])
 
     def test_a_plan_with_no_related_line_is_refused(self):
+        import agent_release_bar
         self.base_gated()
-        self.commit_wb({".github/workflows/ci.yml": "on: push\n"}, "ci change")
-        r = self.promote()
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("no RELATED TESTS", r.stdout)
+        self.git("branch", "base1", self.wb)                    # the range is then the asset commit alone
+        self.commit_wb({"assets/pic.png": "png\n"}, "asset change")
+        ok, line = agent_release_bar.check(self.repo.dir, self.tip, "base1")
+        self.assertFalse(ok, line)
+        self.assertIn("no RELATED TESTS", line)
 
     def test_a_direct_rule_file_edit_runs_the_guard_tests_too(self):
         log, conf = self.related_stub()
@@ -1543,11 +1545,13 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
         self.gate_pass("feat-a")
         for rc in (0, 1):
             log, conf = self.related_stub(rc=rc)
-            self.direct_code(conf)
+            if rc == 0:
+                self.commit_wb({"agent_repo.conf": conf}, "conf")    # the stub script is rewritten each time
+            self.commit_wb({"src/b%d.py" % rc: "b = 1\n", "tests/test_b%d.py" % rc: "import b%d\n" % rc}, "direct %d" % rc)
             self.git("fetch", "-q", "origin")
             ok, line = agent_release_bar.check(self.repo.dir, self.tip, "main")
             self.assertEqual(ok, rc == 0, line)
-            self.assertEqual(self.leftovers(), ([], 1))
+            self.assertEqual(self.leftovers(), ([], 0))
 
     def test_a_misspelt_value_warns_once_and_counts_as_on(self):
         self.gate_pass("feat-a")
