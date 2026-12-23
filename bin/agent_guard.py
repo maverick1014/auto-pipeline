@@ -1467,8 +1467,9 @@ def _ceo_norm(t):
 
 
 def _ceo_fallback_hit(text, n):
-    """The expansion gave up: true only when the command names the assign script (also unassign): its letters
-    ("assignceo"), or a word "auto-pipeline:<pieces>" whose pieces between brace groups fit that name in order."""
+    """The expansion gave up: true when the command names the assign script (also unassign). Else each word, every
+    brace group a wildcard for any text, is cut at every start and tested (letters and ':' only, as the exact
+    match) as a pattern against the assign names; it needs a wildcard and 15 literal characters of the name."""
     if "assignceo" in n:
         return True
     t = text
@@ -1477,17 +1478,15 @@ def _ceo_fallback_hit(text, n):
         if t2 == t:
             break
         t = t2
+    names = ("autopipeline:" + "assign" + "ceo", "autopipeline:" + "unassign" + "ceo")
     for tok in t.split():
-        m = re.search(r"autopipel[a-z*]*:([a-z*]+)", re.sub(r"[^a-z:*]", "", tok.lower()))
-        pieces = [p for p in m.group(1).split("*") if p] if m and "*" in m.group(0) else []
-        pos = 0
-        for p in pieces:
-            pos = "unassignceo".find(p, pos)
-            if pos < 0:
-                break
-            pos += len(p)
-        else:
-            if pieces:
+        s = re.sub(r"[^a-z:*]", "", tok.lower())
+        for i in range(len(s)):
+            part = s[i:]
+            if "*" not in part or len(part.replace("*", "")) < 15:
+                continue
+            rx = ".*".join(re.escape(x) for x in re.sub(r"\*+", "*", part).split("*"))
+            if any(re.match(rx, w) for w in names):
                 return True
     return False
 
