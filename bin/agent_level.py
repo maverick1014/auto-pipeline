@@ -1887,6 +1887,64 @@ def body_without_comments(repo, path):
     return text if len(text) == len(body) else body
 
 
+# test-purge-standard slice 2: rubbish tests (a word-check of a doc text, a count pin) in the added lines of a test file
+RUBBISH_EXT = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".dart")
+DOC_NAME = re.compile(r"""["'`][^"'`\n]*(?:\.(?:md|html?)|SKILL|\b(?:rules|skills|agents)/)[^"'`\n]*["'`]""")
+DOC_READ = re.compile(r"read|open|load|File\(|readFile|cat\b", re.I)
+ASSIGN = re.compile(r"^\s*(?:(?:final|const|var|let|late|String)\s+)*(\w+)\s*=[^=]")
+LIT = r"""(?:"[^"\n]*"|'[^'\n]*'|`[^`\n]*`)"""
+WORD_ASSERT = re.compile(
+    r"assert(?:Not)?(?:In|Regex)\(\s*" + LIT + r"|\bassert(?:True|False)?\(?\s*" + LIT + r"\s+(?:not\s+)?in\b"
+    r"|\.(?:toContain|toMatch|toInclude|toContainEqual)\(\s*/?" + LIT[:0] + r"[\"'`/]"
+    r"|\.includes\(\s*" + LIT + r"|\bcontains\(\s*" + LIT + r"|\bexpect\(\s*" + LIT + r"\s*,\s*(?:isIn|contains)")
+COUNT_SUBJECT = r"[\w.\[\]()]*(?:lines?|rules?|entries|files?)\w*"
+COUNT_PIN = re.compile(
+    r"(?:assert(?:Equals?|Count)?|assertEqual)\(\s*len\(\s*" + COUNT_SUBJECT + r"\s*\)\s*,\s*\d+\s*\)"
+    r"|assert(?:Equals?)?\(\s*\d+\s*,\s*len\(\s*" + COUNT_SUBJECT + r"\s*\)\s*\)"
+    r"|^\s*assert\s+len\(\s*" + COUNT_SUBJECT + r"\s*\)\s*==\s*\d+"
+    r"|expect\(\s*" + COUNT_SUBJECT + r"\.(?:length|count)\s*\)\s*\.(?:toBe|toEqual|toStrictEqual)\(\s*\d+\s*\)"
+    r"|expect\(\s*" + COUNT_SUBJECT + r"\s*\)\s*\.toHaveLength\(\s*\d+\s*\)"
+    r"|expect\(\s*" + COUNT_SUBJECT + r"\.(?:length|count)\s*,\s*(?:equals\(\s*)?\d+\s*\)?\s*\)"
+    r"|expect\(\s*" + COUNT_SUBJECT + r"\s*,\s*hasLength\(\s*\d+\s*\)")
+ASSERT_WORD = re.compile(r"assert|expect")
+KEEP = re.compile(r"(?:#|//)\s*keep:\s*\S")
+NEAR = 12
+
+
+def rubbish_tests(repo, path, status, removed, added):
+    """['word-check test: path:no' / 'count pin: path:no'] of the added lines of one test file."""
+    if status == "D" or ext_of(path) not in RUBBISH_EXT or not in_test_place(path) or not added:
+        return []
+    masked = code_lines(repo, path) or {}
+    rows = (repo.content(path) or "").split("\n")
+    moved = set(t.strip() for _, t in removed)
+    reads, names = [], set()
+    for no, text in added:
+        if DOC_NAME.search(text) and DOC_READ.search(text):
+            reads.append(no)
+            m = ASSIGN.match(text)
+            if m:
+                names.add(m.group(1))
+    out = []
+    for no, text in added:
+        if text.strip() in moved or not text.strip():
+            continue
+        code = masked.get(no, text)
+        if not ASSERT_WORD.search(code):
+            continue
+        before = rows[no - 2] if 2 <= no <= len(rows) + 1 else ""
+        if KEEP.search(text) or KEEP.search(before):
+            continue
+        if COUNT_PIN.search(text):
+            out.append("count pin: %s:%d" % (path, no))
+        elif WORD_ASSERT.search(text):
+            on_doc = DOC_NAME.search(text) and DOC_READ.search(text)
+            on_name = any(re.search(r"(?<![\w.])%s(?!\w)" % re.escape(n), code) for n in names)
+            if on_doc or on_name or any(0 < no - r <= NEAR for r in reads):
+                out.append("word-check test: %s:%d" % (path, no))
+    return out
+
+
 def diff_scan(repo, changed, kinds, scope):
     out = []
     for path in sorted(changed):
@@ -1901,6 +1959,7 @@ def diff_scan(repo, changed, kinds, scope):
                 gone = test_names(removed) - test_names(added)
                 for name in sorted(gone):
                     out.append("removed test: %s: %s" % (path, name))
+            out.extend(rubbish_tests(repo, path, status, removed, added))
             masked = code_lines(repo, path) if status != "D" else None
             for no, text in added:
                 text = (masked or {}).get(no, text)
