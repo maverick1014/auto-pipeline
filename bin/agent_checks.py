@@ -30,6 +30,7 @@ if HERE not in sys.path:
 FALLBACK = ["DIFF SCAN", "BUILD", "RELATED TESTS", "GUARD TESTS", "DB CHECK", "DATA CHECK", "FULL SUITE",
             "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "DIFF READ", "EXAMPLES TEST", "FLOW CHECK", "UI CHECK", "REAL DATA COUNT"]
 SIGN = "OWNER SIGN"
+BATCH_REVIEW = "BATCH REVIEW"      # direct-lane-small: a result line kept under a fixed key, never planned, read by the release bar
 BUILDER_BLOCKS = ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK")
 NO_WB_NOTE = "note: no working branch stored in this clone: give --base origin/<working branch> (the brief names it)"
 DATE_RE = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"
@@ -1131,7 +1132,7 @@ def cmd_check(ctx, a):
     task, block, verdict, rest = a[0], a[1], a[2], a[3:]
     if not task.strip() or bad_text(task):
         raise Refuse("check: the task name is empty or holds \" | \" or a line break")
-    if block not in block_names() + [SIGN] + net_names():
+    if block not in block_names() + [SIGN, BATCH_REVIEW] + net_names():
         raise Refuse("check: unknown block: %s" % block)
     if verdict not in ("pass", "fail"):
         raise Refuse("check: the result is pass or fail (got: %s)" % verdict)
