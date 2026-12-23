@@ -429,6 +429,7 @@ class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
 
     def test_assign_child_repo_read_stays_allowed(self):
         self.assertAllowed(self.bash("ls ~/auto-pipeline/skills/assign-child-repo/ " + self.MANY))
+        self.assertAllowed(self.bash("ls ~/auto-pipeline/skills/assign-child-repo/" + self.MANY))
 
     def test_separators_inside_quotes_braces_or_after_a_backslash_stay_blocked(self):
         P, N = "/auto-pipeline", "assi{g,x}n-ceo"

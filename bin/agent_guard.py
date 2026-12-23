@@ -1466,7 +1466,18 @@ def _ceo_norm(t):
     return re.sub(r"[^a-z:]", "", t.lower())
 
 
-_RE_WORD_SPLIT = re.compile(r"\$\{IFS\}|\$IFS|[\s;&|<>()]+")
+_RE_BENIGN_WORD = re.compile(
+    r"(?<![\w{}'\"\\])(?:last_assistant_message|assistants|assistant|assisted|assist|assign-child-repo)(?![\w{}'\"\\])")
+
+
+def _ceo_old_fallback(text):
+    """The old fallback, kept so nothing it blocked gets through: the plugin path and the letters "assi" in the
+    normalised text, after whole literal brace-free benign words are removed from the raw text."""
+    n = _ceo_norm(_RE_BENIGN_WORD.sub(" ", text))
+    return "autopipel" in n and "assi" in n
+
+
+_RE_WORD_SPLIT =re.compile(r"\$\{IFS\}|\$IFS|[\s;&|<>()]+")
 
 
 def _ceo_fallback_hit(text):
@@ -1478,7 +1489,7 @@ def _ceo_fallback_hit(text):
             continue
         variants = _brace_variants(w)
         if variants is None:
-            low = w.lower()
+            low = _RE_BENIGN_WORD.sub(" ", w).lower()
             if re.search("a.*?s.*?s.*?i.*?g.*?n.*?c.*?e.*?o", re.sub(r"[^a-z]", "", low)):
                 return True
             while True:  # a group may hold any text: a sequence like {a..z} stands for every letter
@@ -1506,7 +1517,7 @@ def ceo_command_block(payload):
         hit = bool(RE_CEO_CMD.search(text))
         variants = None if hit else _brace_variants(text)
         if not hit and variants is None:
-            hit = _ceo_fallback_hit(text)
+            hit = _ceo_old_fallback(text) or _ceo_fallback_hit(text)
         elif not hit:
             hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                       for n in map(_ceo_norm, variants))
