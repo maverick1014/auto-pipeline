@@ -4133,6 +4133,9 @@ class TestRelatedClasses(unittest.TestCase):
             "class _NotSetUpCase(RootsCase):\n    def setUp(self):\n        self.x = 1\n\n\n"
             "class TestReal(_NotSetUpCase):\n    def test_a(self):\n        pass\n\n\n"
             "class TestInherits(TestReal):\n    pass\n"),
+        "tests/test_agent_mixin.py": (
+            "import unittest\n\n\nclass _Fixture:\n    x = 1\n\n    def helper(self):\n        pass\n\n\n"
+            "class TestWithMixin(_Fixture, unittest.TestCase):\n    def test_a(self):\n        pass\n"),
         "tests/test_agent_boardx.py": "import unittest\n\n\nclass BoardCase(unittest.TestCase):\n    def helper(self):\n        pass\n",
         "tests/test_agent_inputs.py": (
             "import unittest\nimport test_agent_boardx as tb\n\n\n"
@@ -4168,6 +4171,13 @@ class TestRelatedClasses(unittest.TestCase):
         body = self.HELPER["tests/test_agent_helper.py"].replace("self.x = 1", "self.x = 2")
         out = self.run_change({"tests/test_agent_helper.py": body})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_helper.py::TestInherits", "tests/test_agent_helper.py::TestReal"], out)
+
+    def test_a_plain_mixin_class_is_never_selected_only_its_test_subclass(self):
+        # round 5: a class that is no TestCase ("_TestPluginRootFixture"): run2 says "returned ... not a test" = 0 tests ran
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_mixin.py"].replace("x = 1", "x = 2")
+        out = self.run_change({"tests/test_agent_mixin.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_mixin.py::TestWithMixin"], out)
 
     def test_a_helper_with_a_module_attribute_base_is_never_selected(self):
         # round 3: InputCase(tb.BoardCase), "import test_agent_board as tb": the loader counts 0 tests
@@ -4233,8 +4243,8 @@ class TestRelatedClasses(unittest.TestCase):
                 classes = agent_level.py_classes(fh.read())
             for c in classes:
                 obj = getattr(mod, c["name"], None)
-                if isinstance(obj, type) and issubclass(obj, _u.TestCase):
-                    real[c["name"]] = _u.TestLoader().loadTestsFromTestCase(obj).countTestCases()
+                if isinstance(obj, type):
+                    real[c["name"]] = _u.TestLoader().loadTestsFromTestCase(obj).countTestCases() if issubclass(obj, _u.TestCase) else 0
             kept = agent_level.runnable_classes(top, f, sorted(real))
             for name, n in real.items():
                 if (n > 0) != (name in kept):
