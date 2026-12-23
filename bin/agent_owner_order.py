@@ -1065,18 +1065,22 @@ def chain_before(entries, parents, obj):
 
 def replaced_by(prompts, parents, idx, obj):
     """owner-order-resubmit: the epoch of a LATER owner prompt that forked from the same point as the prompt OBJ
-    (its chain holds OBJ's parent but not OBJ): the owner abandoned, edited or rewound OBJ; None when it stands."""
+    (its chain, over logicalParentUuid, meets OBJ's chain but does not hold OBJ): the owner abandoned, edited or rewound OBJ; None when it stands."""
     mine, parent = obj.get("uuid"), obj.get("parentUuid")
     if not isinstance(mine, str) or not isinstance(parent, str) or parent not in parents:
         return None
-    for j, uuid, up, epoch in prompts:
-        if j <= idx or uuid == mine or not isinstance(up, str):
-            continue
-        anc, cur = set(), up
-        while isinstance(cur, str) and cur and cur not in anc:
-            anc.add(cur)
+    def walk(start):
+        seen, cur = set(), start
+        while isinstance(cur, str) and cur and cur not in seen:
+            seen.add(cur)
             cur = parents.get(cur)
-        if parent in anc and mine not in anc:
+        return seen
+    own = walk(parent)
+    for j, uuid, up, epoch in prompts:
+        if j <= idx or uuid == mine or not isinstance(up, str) or up not in parents:
+            continue
+        anc = walk(up)
+        if anc & own and mine not in anc:     # the same conversation tree, and this prompt is not on its way
             return epoch
     return None
 
