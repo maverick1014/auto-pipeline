@@ -115,7 +115,7 @@ def repo_paths(name, timeout=30):
 
 def worktree_create(name, repo, wt_name, base):
     """(path, why): a detached worktree of REPO (on the machine) at BASE, made under $HOME/.claude/agent-remote-worktrees."""
-    script = ('P="$HOME/%s/%s"; mkdir -p "$(dirname "$P")"\n'
+    script = ('P="$HOME"/%s/%s; mkdir -p "$(dirname "$P")"\n'
               'git -C %s fetch -q origin >/dev/null 2>&1\n'
               'E=$(git -C %s worktree add --detach "$P" %s 2>&1) || { echo "ERR $(printf %%s "$E" | tail -n 1)"; exit 1; }\n'
               'echo "WT $P"\n') % (WORKTREES, wt_name, shell_quote(repo), shell_quote(repo), shell_quote(base))
@@ -129,7 +129,7 @@ def worktree_create(name, repo, wt_name, base):
 
 def worktree_list(name):
     """The paths of the worktrees an ssh run made on the machine (empty when none or not reachable)."""
-    script = 'for d in "$HOME/%s"/*/; do [ -e "${d}.git" ] && echo "${d%%/}"; done; true' % WORKTREES
+    script = 'for d in "$HOME"/%s/*/; do [ -e "${d}.git" ] && echo "${d%%/}"; done; true' % WORKTREES
     rc, out, _ = ssh_run(name, script, 60)
     return [l.strip() for l in out.splitlines() if l.strip().startswith("/")] if rc == 0 else []
 
@@ -137,7 +137,7 @@ def worktree_list(name):
 def worktree_remove(name, path):
     """"" when the worktree PATH (under the ssh worktree folder) and any run left in it are gone, else a short reason."""
     script = ('P=%s\n'
-              'case "$P" in "$HOME/%s/"?*) ;; *) echo "ERR not an ssh run worktree"; exit 2;; esac\n'
+              'case "$P" in "$HOME"/%s/?*) ;; *) echo "ERR not an ssh run worktree"; exit 2;; esac\n'
               'pkill -f "$P/.nightly-run.sh" 2>/dev/null\n'
               'C=$(cd "$P" 2>/dev/null && cd "$(git rev-parse --git-common-dir)" && pwd)\n'
               'cd "$HOME" || exit 1\n'
