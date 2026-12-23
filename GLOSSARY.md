@@ -29,8 +29,8 @@ _Avoid_: Helper for a worker or deputy
 **Peer**: the main manager of another repo, found as `<other repo folder> Manager` in ListAgents.
 **Parent repo**: a repo whose main manager also runs its child repos; it lists each as `child_repos=<name>:<path>` in `agent_repo.conf` (set by /auto-pipeline:assign-child-repo).
 **Child repo**: a repo run by its parent's main manager as if it were a folder of the parent (`parent_repo=<path>` in its `agent_repo.conf`); it keeps its own todo, state and conf, and its own live main manager wins its seat. One parent only, no children of its own.
-**Hub**: a repo (any folder, normally a local git repo never pushed) whose main manager works in other repos listed as `managed_repos=<name>:<abs path>` in its `agent_repo.conf`, only through its own worktrees and `hub-<task>` branches (`rules/cross-repo.md` W12).
-**Managed repo**: a repo listed in a hub's `managed_repos=`; it gets no file or commit from the hub, and its own main manager, if live, keeps its seat.
+**Hub**: a repo or plain folder whose main manager works in other repos listed as `managed_repos=<name>:<abs path>` in its `agent_repo.conf`, only through its own worktrees and `hub-<task>` branches (`rules/cross-repo.md` W12).
+**Managed repo**: a repo listed in a hub's `managed_repos=`; it gets no file or commit from the hub; the hub's work reaches it as a pushed branch and a PR, and its own main manager, if live, keeps its seat.
 **CEO**: the main-manager chat the owner registered with /auto-pipeline:assign-ceo (one per machine); it sits above the repo managers; every attested message it sends counts as owner words in every repo, as a cross-session message (SendMessage) (`rules/ceo.md`).
 
 ## Work units
