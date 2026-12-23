@@ -4071,7 +4071,7 @@ class TestRelatedClasses(unittest.TestCase):
     classes that call the changed code, the contract classes, and only the guard classes that name a touched rule file.
     related_scope=wide turns it off."""
 
-    CONF = ("related_cmd=python3 run {tests}\nguard_tests=tests/test_rules_text.py,tests/test_rules_structure.py\n"
+    CONF = ("related_cmd=python3 tests/run2.py {tests}\nguard_tests=tests/test_rules_text.py,tests/test_rules_structure.py\n"
             "rule_docs=PRINCIPLES.md,GLOSSARY.md,rules/*.md,agents/*.md,skills/*/SKILL.md\n")
     BASE = {
         "bin/agent_y.py": "def compute():\n    return 1\n\n\ndef other():\n    return 1\n\n\nTEST_NAME = 1\n",
@@ -4172,6 +4172,15 @@ class TestRelatedClasses(unittest.TestCase):
         body = self.HELPER["tests/test_agent_helper.py"].replace("self.x = 1", "self.x = 2")
         out = self.run_change({"tests/test_agent_helper.py": body})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_helper.py::TestInherits", "tests/test_agent_helper.py::TestReal"], out)
+
+    def test_a_pytest_repo_keeps_every_class_the_count_filter_is_for_unittest_only(self):
+        # round 6: in pytest a plain "class TestFoo:" with a test_ method holds a test
+        src = "class TestFoo:\n    x = 1\n\n    def test_a(self):\n        pass\n"
+        self.BASE = dict(self.BASE, **{"tests/test_pyt.py": src})
+        conf = self.CONF.replace("related_cmd=python3 tests/run2.py {tests}", "related_cmd=python3 -m pytest {tests}")
+        self.assertIn("pytest", conf)
+        out = self.run_change({"tests/test_pyt.py": src.replace("x = 1", "x = 2")}, conf=conf)
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_pyt.py::TestFoo"], out)
 
     def test_a_plain_mixin_class_is_never_selected_only_its_test_subclass(self):
         # round 5: a class that is no TestCase ("_TestPluginRootFixture"): run2 says "returned ... not a test" = 0 tests ran
