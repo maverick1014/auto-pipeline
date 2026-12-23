@@ -4176,6 +4176,21 @@ class TestRelatedClasses(unittest.TestCase):
         out = self.run_change({"tests/test_agent_inputs.py": body})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_inputs.py::TestInput"], out)
 
+    def test_a_class_whose_tests_need_a_module_on_pythonpath_is_still_selected(self):
+        # round 4: run2 runs with PYTHONPATH = the tests folder + the inherited one and no -I; the count must see the same
+        extra = tempfile.mkdtemp(prefix="pp_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", extra])
+        with open(os.path.join(extra, "optdep_zz.py"), "w") as fh:
+            fh.write("ON = True\n")
+        old = os.environ.get("PYTHONPATH")
+        os.environ["PYTHONPATH"] = extra + (os.pathsep + old if old else "")
+        self.addCleanup(lambda: os.environ.__setitem__("PYTHONPATH", old) if old is not None else os.environ.pop("PYTHONPATH", None))
+        src = ("import unittest\ntry:\n    import optdep_zz\n    ON = optdep_zz.ON\nexcept ImportError:\n    ON = False\n\n\n"
+               "class TestOpt(unittest.TestCase):\n    x = 1\n\n\ndef _fn(self):\n    pass\n\n\nif ON:\n    TestOpt.test_a = _fn\n")
+        self.BASE = dict(self.BASE, **{"tests/test_agent_opt.py": src})
+        out = self.run_change({"tests/test_agent_opt.py": src.replace("x = 1", "x = 2")})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_opt.py::TestOpt"], out)
+
     def test_a_class_blanked_by_a_decorator_is_not_selected_its_subclass_is(self):
         self.BASE = dict(self.BASE, **self.HELPER)
         body = self.HELPER["tests/test_agent_decor.py"].replace("self.x = 1", "self.x = 2")
