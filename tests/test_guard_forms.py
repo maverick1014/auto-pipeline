@@ -466,6 +466,14 @@ class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
             with self.subTest(form=k):
                 self.assertOwnerOnly(self.bash("orca terminal send --text " + w + " {1..100}"))
 
+    def test_glob_next_to_a_benign_word_is_blocked(self):
+        # a glob (chr 91 "[", 42 "*", 63 "?") can pick letters out of a benign word and match a file named after the
+        # CEO command, so the benign words are not stripped from a command that holds one
+        for g in (chr(91), chr(42), chr(63)):
+            word = (chr(91) + "assist" + chr(93)) * 4 if g == chr(91) else g + "assist" + g
+            with self.subTest(glob=g):
+                self.assertOwnerOnly(self.bash("ls -d auto-pipeline:" + word + "gn-ceo " + self.MANY))
+
     def test_harmless_words_with_many_braces_stay_allowed(self):
         for w in ("assist", "assistant", "assign", "last_assistant_message", "~/.claude/plugins/cache/auto-pipeline/x{a,b}"):
             with self.subTest(w=w):

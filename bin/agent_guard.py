@@ -1472,9 +1472,9 @@ _RE_BENIGN_WORD = re.compile(
 
 def _strip_benign(w, text):
     """w without its benign words, but only when the whole command is one simple read command: none of $ ` | < > ;
-    & ( ) or a newline, and the first word (after an optional time) is grep, rg, ls, cat, head, tail, wc or stat.
+    & ( ) [ * ? or a newline (a glob can pick letters out of a benign word), and the first word (after an optional time) is grep, rg, ls, cat, head, tail, wc or stat.
     Anything else could rewrite a benign word into the command, so w stays unchanged and the old block holds."""
-    if re.search(r"[$`|<>;&()\n]", text) or not re.match(r"\s*(?:time\s+)?(?:grep|rg|ls|cat|head|tail|wc|stat)\s", text):
+    if re.search(r"[$`|<>;&()\[*?\n]", text) or not re.match(r"\s*(?:time\s+)?(?:grep|rg|ls|cat|head|tail|wc|stat)\s", text):
         return w
     return _RE_BENIGN_WORD.sub(" ", w)
 
