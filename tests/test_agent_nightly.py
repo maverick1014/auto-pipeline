@@ -801,3 +801,119 @@ class TestC23(Machines):
         self.assertEqual(r.stdout.split(), ["pc1"])
         self.assertIn("machines(", read("bin", "agent_housekeep.py"))
         self.assertIn("--machines", read("bin", "agent-start.sh"))
+
+
+class TestLeftOutEnv(unittest.TestCase):
+    """city-tests-when-needed: the nightly names the test group left out when its paths are untouched since the last green commit."""
+
+    def repo(self):
+        d = tempfile.mkdtemp(prefix="left_env_")
+        self.addCleanup(shutil.rmtree, d, True)
+        g = lambda *a: subprocess.run(["git", "-C", d] + list(a), check=True, capture_output=True, text=True)
+        g("init", "-q")
+        g("config", "user.email", "t@t")
+        g("config", "user.name", "t")
+        os.makedirs(os.path.join(d, "bin"))
+        for rel, body in (("agent_repo.conf", "test_group_city=tests/test_agent_city_*.py : bin/agent_city.py\n"),
+                          ("bin/agent_city.py", "X = 1\n"), ("bin/agent-file.sh", "echo 1\n")):
+            with open(os.path.join(d, rel), "w") as fh:
+                fh.write(body)
+        g("add", "-A")
+        g("commit", "-q", "-m", "base")
+        return d, g, g("rev-parse", "HEAD").stdout.strip()
+
+    def env_after(self, rel, green=True):
+        import agent_nightly
+        d, g, base = self.repo()
+        with open(os.path.join(d, rel), "a") as fh:
+            fh.write("# x\n")
+        g("commit", "-qam", "change")
+        tip = g("rev-parse", "HEAD").stdout.strip()
+        return agent_nightly.left_out_env(d, {"last_green": base} if green else {}, tip)
+
+    def test_a_change_outside_the_paths_leaves_the_group_out(self):
+        self.assertEqual(self.env_after("bin/agent-file.sh"), "AGENT_TEST_LEFT_OUT='tests/test_agent_city_*.py' ")
+
+    def test_a_change_of_a_path_leaves_nothing_out(self):
+        self.assertEqual(self.env_after("bin/agent_city.py"), "")
+
+    def test_no_last_green_leaves_nothing_out(self):
+        self.assertEqual(self.env_after("bin/agent-file.sh", green=False), "")
+
+
+    def test_the_fact_is_the_commits_not_the_working_trees(self):
+        import agent_nightly
+        d, g, base = self.repo()
+        with open(os.path.join(d, "bin", "agent-file.sh"), "a") as fh:
+            fh.write("# x\n")
+        g("commit", "-qam", "change")
+        tip = g("rev-parse", "HEAD").stdout.strip()
+        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
+            fh.write("related_cmd=x\n")        # the working tree lost the fact: the commit still has it
+        self.assertIn("AGENT_TEST_LEFT_OUT=", agent_nightly.left_out_env(d, {"last_green": base}, tip))
+
+    def test_the_remote_run_gets_the_same_prefix(self):
+        import agent_nightly
+        d, g, base = self.repo()
+        with open(os.path.join(d, "agent_repo.conf"), "a") as fh:
+            fh.write("full_cmd=python3 tests/run2.py\n")
+        g("commit", "-qam", "full cmd")
+        tip = g("rev-parse", "HEAD").stdout.strip()
+        cmd = "AGENT_TEST_LEFT_OUT='tests/test_agent_city_*.py' python3 tests/run2.py"
+        seen = []
+
+        class Stop(Exception):
+            pass
+
+        def fake_script(token, key, cmd_b64, *a, **k):
+            seen.append(cmd_b64)
+            raise Stop()
+
+        def fake_orca(args, timeout):
+            if args[0] == "worktree" and args[1] == "create":
+                return {"result": {"worktree": {"path": "/x"}}}, ""
+            return {"result": {"handle": "h"}}, ""
+
+        saved = (agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale)
+        agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale = fake_orca, fake_script, lambda *a: None
+        old = os.environ.pop("AGENT_NIGHTLY_CMD", None)
+        try:
+            with self.assertRaises(Stop):
+                agent_nightly.remote_try(d, "pc", tip, cmd)
+        finally:
+            agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale = saved
+            if old is not None:
+                os.environ["AGENT_NIGHTLY_CMD"] = old
+        import base64
+        self.assertEqual(base64.b64decode(seen[0]).decode(), cmd)
+
+    def test_no_full_cmd_at_the_commit_the_remote_gets_the_whole_command(self):
+        import agent_nightly
+        import base64
+        d, g, base = self.repo()          # its agent_repo.conf has no full_cmd
+        cmd = "AGENT_TEST_LEFT_OUT='tests/test_agent_city_*.py' python3 tests/run2.py"
+        seen = []
+
+        class Stop(Exception):
+            pass
+
+        def fake_script(token, key, cmd_b64, *a, **k):
+            seen.append(cmd_b64)
+            raise Stop()
+
+        def fake_orca(args, timeout):
+            if args[0] == "worktree" and args[1] == "create":
+                return {"result": {"worktree": {"path": "/x"}}}, ""
+            return {"result": {"handle": "h"}}, ""
+
+        saved = (agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale)
+        agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale = fake_orca, fake_script, lambda *a: None
+        old = os.environ.pop("AGENT_NIGHTLY_CMD", None)
+        try:
+            with self.assertRaises(Stop):
+                agent_nightly.remote_try(d, "pc", base, cmd)
+        finally:
+            agent_nightly.orca_call, agent_nightly.remote_script, agent_nightly.remote_stale = saved
+            if old is not None:
+                os.environ["AGENT_NIGHTLY_CMD"] = old
+        self.assertEqual(base64.b64decode(seen[0]).decode(), cmd)
