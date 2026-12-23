@@ -9,18 +9,18 @@ Evaluation (read-only, file:line evidence): hub-repo-mode Review, 2026-12-23 (st
 
 ## Design
 1. Fact, hub conf only: `managed_repos=<name>:<abs path>[,...]`. One-sided: the managed repo gets no tracked file and no commit (untracked agent_state.txt in a hub worktree and .git/info/exclude are allowed).
-2. The hub may be any folder. If it is not a git repo, `agent-init.sh --hub` runs a local `git init` (no remote, never pushed): the plugin keeps kept copies, locks, root finding and the ap-data history in git, one code path (evaluation B).
+2. The hub may be a plain folder or a git repo (owner B). No git: seat lock, closed list and watch status in `<hub>/.auto-pipeline` (one `state_dir(root)` helper used by every lock reader), agent files stay in the folder (`files move` refuses in one line), no ap-data, no working branch, root found by walking up to the folder whose agent_repo.conf has `managed_repos=`. Git hub: as today, local only.
 3. The hub manager is the main manager of the hub only. In a managed repo it acts only through its own worktrees and branches (`hub-<task>`), never that repo's main checkout, working branch or seat. W12 "never edit another repo" and "a child with a live manager gets a peer task" do not apply to a managed repo for the hub's manager. Every other rule stays (failing test first, workers, reviewer, checks, staging + open PR, never merge main; two managers in one repo = separate worktrees, the second to merge resolves the conflict).
 4. Todo lines live on the hub board with the repo named. Facts for a managed repo: its own agent_repo.conf, else `<hub>/managed/<name>.conf`.
 5. Promote of a managed repo whose own manager is live: sent to it as a peer task (only the promote); else the hub promotes.
 6. Replaces parent/child: one release reads `child_repos=` as `managed_repos=` with a warning and `agent-child-repo.sh --to-hub` converts (removes `parent_repo=` from the child); the next release removes the child-repo code and the assign-child-repo skill. `--paired` reads managed_repos, so v4-plus (managing v4-migration) keeps the re-vendor guard; MIG_SCHEMA_DRIFT is v4-migration runtime code and is unaffected.
 
 ## Slices
-1. managed_repos fact + parser. 2. Rule text (W12, setup, glossary). 3. Guard and roots role: hub-main via CLAUDE_PROJECT_DIR, no live-seat refusal in managed repos. 4. Watch, board, merge lookup, CONTRACT CHECK counterpart read managed repos. 5. Promote: --paired from managed repos; peer task when the managed seat is live. 6. managed/<name>.conf. 7. Migration (alias + --to-hub, v4-plus/v4-migration convert). 8. `agent-init.sh --hub`.
+1. managed_repos fact + parser. 2. Rule text (W12, setup, glossary). 3. Guard and roots role: hub-main via CLAUDE_PROJECT_DIR, no live-seat refusal in managed repos. 4. Watch, board, merge lookup, CONTRACT CHECK counterpart read managed repos. 5. Promote: --paired from managed repos; peer task when the managed seat is live. 6. managed/<name>.conf. 7. Migration (alias + --to-hub, v4-plus/v4-migration convert). 8. No-git hub (state_dir, root walk-up, skip working branch) + `agent-init.sh --hub`.
 
 ## Examples
 - Hub conf `managed_repos=v4-plus:/Users/maverick/v4-plus`: the hub manager opens worktree hub-fix-x in v4-plus while v4-plus Manager is live: allowed; v4-plus main checkout untouched.
 - The same from a non-hub repo: refused (W12).
 - A managed repo with no agent_repo.conf: facts read from <hub>/managed/<name>.conf.
 - v4-plus with child_repos=v4-migration after the migration release: read as managed, one warning; promote still asks --paired for v4-migration.
-- lark-autopilot not a git repo: `agent-init.sh --hub` makes it one, no remote; nothing is pushed.
+- lark-autopilot as a plain folder: agent-start takes the seat in .auto-pipeline, a second start sees it live, the board reads and writes; no git command runs there.
