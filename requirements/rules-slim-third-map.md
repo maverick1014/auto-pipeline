@@ -78,7 +78,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | PRINCIPLES.md:41 | 1 | Never wait for the human, except: the kick-off round, a mock yes, an O | kept: W1 'Never wait for the human' |
 | PRINCIPLES.md:42-43 | 2 | Unknown → pick default, log it, continue. Only owner-level or irrevers | kept: W1 'Unknown -> pick a default; a rule and reality collide' |
 | PRINCIPLES.md:44 | 1 | A gap that affects the result → 'todo add' (R6); only optional ideas → | kept: W1 'A gap that affects the result' |
-| PRINCIPLES.md:47 | 1 | R2. Secrets: '.secrets/' (git-ignored), read only; never write, print, | kept: Never: R2 anchor kept; the printing forms are also refused by bin/agent_secret_guard.py :: "read the value into a variable: V=$(grep '^KEY=' .env / cut -d= -f2-)" |
+| PRINCIPLES.md:47 | 1 | R2. Secrets: '.secrets/' (git-ignored), read only; never write, print, | kept: Never: R2 anchor kept; the printing forms are also refused by bin/agent_secret_guard.py :: "read the value into a variable" (its HINT line, which also names the names-only and env-copy forms) |
 | PRINCIPLES.md:48-49 | 2 | Builders never verify their own work: they ship a click path, someone  | kept: Never: builders never verify, never fail silently |
 | PRINCIPLES.md:50 | 1 | 'agent_*.txt' are written only through 'bin/agent-file.sh' (R5) | kept (For the owner): Never: 'agent_*.txt only through agent-file.sh' (no hook refuses a direct write: owner list 1) |
 | PRINCIPLES.md:51 | 1 | Never 'git reset --hard' in the main checkout: it wipes uncommitted wo | kept (For the owner): Never: 'git reset --hard' (no hook refuses it: owner list 2) |
