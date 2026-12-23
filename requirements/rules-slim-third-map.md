@@ -12,7 +12,7 @@ These rules look like candidates to leave the text, but no script or hook refuse
 4. "`rm` on a variable path uses `${VAR:?}`" (rules/traps.md, W16). Enforced only for this repo's own scripts (`tests/test_rm_var_guard.py`) and as a warning in `bin/agent_permission_audit.py`; agents in other repos are not guarded. Recommendation: A, keep it.
 5. `rules/map.md` (66 lines: every script, every skill, every command). Round 1 cut it to 3 lines on the argument that each script's header says what it does. The coordinator decided (option A): it is restored unchanged, and the cut stays here as your question. Recommendation: A, keep it restored; if you want it shorter, an `agent-file.sh map` printed from the script headers gives the list without a second copy to keep current.
 6. The table of check blocks stays (17 lines, generated from `bin/agent_blocks.py`, the biggest single block left). I shortened the wording of 4 cells (PR REVIEW, MODULE TESTS, UI CHECK and the RELATED TESTS tail) inside `bin/agent_blocks.py` (same meaning, same block names and triggers; the one phrase `tests/test_agent_level.py` pins, "its cost follows the diff size", stays) so the rule text and the tool still match. Round 2 restored four cells (SECURITY, EXAMPLES TEST, RELATED TESTS, GUARD TESTS) to the base words; the table is now close to the base text. Recommendation: A, accept.
-7. The line count is met (see "The count") but the word count is not under one third: many new lines are long bullets that took in several old lines, and every judgement rule you did not list as droppable stayed. Recommendation: A, accept the line target. If you also want words under one third, the next cuts need your yes: the TELL FAIL steps (rules/routing.md), the prompt-answer steps (rules/watch.md W15) and the take-over exceptions (rules/roles.md W10) are the longest rules that no script refuses.
+7. The line target is MISSED: 363 lines against 313 (38.6%), because rules/map.md was restored (item 5). Words are 54%. The owner chooses: (a) accept 38.6%; (b) approve the map.md cut of item 5, which brings it back near 300 lines; (c) approve further cuts: the TELL FAIL steps (rules/routing.md), the prompt-answer steps (rules/watch.md W15) and the take-over exceptions (rules/roles.md W10) are the longest rules no script refuses. Recommendation: A, accept 38.6% unless he wants (b).
 
 Decided by me, shout if you disagree:
 - Lines that describe how a script works (the nightly options, the approval claim-record mechanics, the settings keys, the file table, the watch internals) are "script-documented", not rules; each row names the script and the token I grepped for. They are not on the list above because an agent has nothing to judge in them.
@@ -39,7 +39,7 @@ Count used before and after: the non-blank lines of `PRINCIPLES.md` + `rules/*.m
 | rules/map.md | 66 | 66 | 1539 | 1539 |
 | rules/output.md | 33 | 13 | 388 | 311 |
 | rules/questions.md | 20 | 6 | 482 | 250 |
-| rules/resources.md | 38 | 10 | 1185 | 598 |
+| rules/resources.md | 38 | 10 | 1185 | 615 |
 | rules/roles.md | 45 | 18 | 1624 | 845 |
 | rules/routing.md | 35 | 14 | 1127 | 842 |
 | rules/setup.md | 46 | 12 | 1733 | 490 |
@@ -49,9 +49,9 @@ Count used before and after: the non-blank lines of `PRINCIPLES.md` + `rules/*.m
 | rules/ui.md | 27 | 8 | 486 | 401 |
 | rules/watch.md | 27 | 8 | 1039 | 545 |
 | rules/worktrees.md | 41 | 8 | 782 | 437 |
-| total | 940 | 363 | 25644 | 13847 |
+| total | 940 | 363 | 25644 | 13864 |
 
-Target: under one third of 940 = 313 lines. After: 363 lines (38.6%). Words: 25644 -> 13847 (54%): after round 2 (rules/map.md restored, owner decision A) the line count is NOT under one third (target 313); the word count is not either. The coordinator asks the owner about the target. Strictest reading: count every section title (a `## ` heading) as a line too: before = 940 + 9 = 949, after = 363 + 55 = 418, that is 44%, not under one third. The stated count (titles not counted) is used before and after, as the brief asks; the audit's about 780 could not be reproduced, this count gives 940.
+Target: under one third of 940 = 313 lines. After: 363 lines (38.6%). Words: 25644 -> 13864 (54%): after round 2 (rules/map.md restored, coordinator decision A) the line count is NOT under one third (target 313); the word count is not either. The coordinator asks the owner about the target. Strictest reading: count every section title (a `## ` heading) as a line too: before = 940 + 9 = 949, after = 363 + 55 = 418, that is 44%, not under one third. The stated count (titles not counted) is used before and after, as the brief asks; the audit's about 780 could not be reproduced, this count gives 940.
 
 ## The table
 
@@ -323,7 +323,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/human.md:49 | 1 | Every question the main manager puts to the owner in a decide section  | kept: H3 b3: every question recorded with park add |
 | rules/human.md:50-51 | 2 | Few numbers. One table at most, five rows or fewer, unless the human a | kept: H3 last bullet: few numbers, one table; nothing else in a report |
 | rules/map.md:2 | 1 | Read when: you need which script, skill or command does a job. Rules:  | kept: Read when: restored unchanged (round 2) |
-| rules/map.md:4 | 1 | Agent skills: /auto-pipeline:dispatch (route one task), /auto-pipel | kept: rules/map.md restored unchanged (round 2, owner decision A); the cut is owner list 5 |
+| rules/map.md:4 | 1 | Agent skills: /auto-pipeline:dispatch (route one task), /auto-pipel | kept: rules/map.md restored unchanged (round 2, coordinator decision A); the cut is owner list 5 |
 | rules/map.md:6 | 1 |  | kept: kept as a plain line: code-fence marker of the restored map.md |
 | rules/map.md:7-50 | 44 | Scripts, not agents (cost no tokens): | kept: rules/map.md restored unchanged (round 2) |
 | rules/map.md:52 | 1 |  | kept: kept as a plain line: code-fence marker of the restored map.md |
@@ -351,7 +351,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/resources.md:2 | 1 | Read when: before a run, build, pane or agent starts; you place a job  | kept: Read when (shortened) |
 | rules/resources.md:4 | 1 | W7 (placement) | section title: now a `##` heading (headings are not counted) |
 | rules/resources.md:5-7 | 3 | Placement: every job goes to a connected machine first (the one with t | kept: W7 b1: placement, allocate |
-| rules/resources.md:8 | 1 | Subagents (deputies, reviewers) run in this session; a batch for anoth | said once: W7 b1 (subagents / a batch for another machine = same sentence) |
+| rules/resources.md:8 | 1 | Subagents (deputies, reviewers) run in this session; a batch for anoth | kept: W7 b1: subagents run in this session, a batch for another machine goes to ONE session there (clause restored in round 3) |
 | rules/resources.md:9-11 | 3 | The automatic nightly starts only where there is room, else it says so | kept: W7 b3: automatic nightly never runs locally while a machine exists; one test run at a time |
 | rules/resources.md:12-13 | 2 | A deputy or worker on the laptop runs its tests and type checks with  | kept: W7 b2: --remote-ok, --remote-only |
 | rules/resources.md:14 | 1 | A heavy job that must run alone: agent-test-run.sh --key <key> --lock | kept: W7 b2: --lock |
