@@ -23,7 +23,7 @@ ROOT=/work; KEPT_DIR=$1; mode=$2; shift 2
 date() { echo 20260101-120000; }
 case $mode in
   clash)   # another run takes the name first: any cp/ln that ends on an unused .before- name finds it taken
-    race() { local last=${!#}; case $last in *.before-*) [ -e "$last" ] || echo OTHER > "$last";; esac; }
+    race() { local last=${!#}; case $last in *.before-*) [ -e "$KEPT_DIR/raced" ] || { : > "$KEPT_DIR/raced"; echo OTHER > "$last"; };; esac; }
     cp() { race "$@"; command cp "$@"; }
     ln() { race "$@"; command ln "$@"; }
     mv() { race "$@"; command mv "$@"; } ;;
