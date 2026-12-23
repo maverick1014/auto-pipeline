@@ -30,16 +30,17 @@ BLOCKS = [
     _b("RELATED TESTS", "tool", "code, text or rule files changed",
        "only the LIGHT tests (measured) that import or name the changed files: the classes the task added or "
        "changed and the classes that call the changed code, never a whole big file (`related_scope=wide` in the "
-       "repo file turns it off); rule text: the tests that name the changed section. A heavy one goes to the "
-       "release run or the nightly. The pass line names the test files run, a count alone is refused"),
+       "repo file turns it off). Style-only change of a shared component: the component's own tests. Rule text: "
+       "the tests that name the changed section. A heavy one goes to the release run or the nightly. The pass "
+       "line names the test files run (--evidence or --tests-file), a count alone is refused"),
     _b("MODULE TESTS", "tool",
        "code used by other modules changed, or dependencies, lockfile, CI or test config changed",
        "the tests of every module that uses the changed code (a dependency, lockfile, CI or test-config "
        "change: every module), light groups only; a heavy group goes to the release run or the nightly",
        "a dependency, lockfile, CI or test-config change"),
     _b("GUARD TESTS", "tool", "code or text changed",
-       "the repo's tree-scanning tests (listed in the repo file); for a rule file (rules/, skills/, agents/, "
-       "PRINCIPLES.md, GLOSSARY.md) only the guard classes that name it"),
+       "the repo's tree-scanning tests (listed in the repo file); only when a rule file "
+       "(rules/, skills/, agents/, PRINCIPLES.md, GLOSSARY.md) is touched, and then only the guard classes that name it"),
     _b("DB CHECK", "tool", "a migration or schema file is in the diff",
        "dry run on a data copy, counts before and after, rollback plan",
        "only when the migration changes or removes data or columns"),
@@ -52,14 +53,14 @@ BLOCKS = [
        "a permission change"),
     _b("SECURITY", "tool", "a path in the repo fact api_paths is touched",
        "the PR REVIEW reviewer checks, as its own result line: every new or changed endpoint checks login "
-       "and permission, data is scoped to the tenant, input is validated, no secret or personal data in logs "
+       "and permission, data is scoped to the tenant or company, input is validated, no secret or personal data in logs "
        "or responses"),
     _b("CONTRACT CHECK", "tool", "one diff touches a path in api_paths and a path in ui_paths, or a path in contract_paths",
        "the reviewer checks, as its own result line, that the front end uses the shared response types "
        "(or the same field names and types as the API)"),
     _b("EXAMPLES TEST", "brief", "behaviour or logic changes",
        "failing tests first, from the examples in the requirement doc, red run kept (the pass line names it: "
-       "red <sha>, red-run <path>, or no-red: <why>); they cover the repo's edge list. Money and permission "
+       "red <sha>, red-run <path>, or no-red: <why>); they cover the fitting lines of the repo's edge list. Money and permission "
        "rules: the owner approves the examples before code; permission, approval or gate logic: spec review "
        "first. Not for a rule-text-only change"),
     _b("FLOW CHECK", "brief", "what a user does changes",

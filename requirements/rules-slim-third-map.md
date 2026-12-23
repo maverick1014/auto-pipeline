@@ -8,10 +8,10 @@ These rules look like candidates to leave the text, but no script or hook refuse
 
 1. "`agent_*.txt` are written only through `bin/agent-file.sh`" (PRINCIPLES.md, Never). The brief's example says the guard refuses a direct write. I checked: it does not. `bin/agent_guard.py` protects only transcripts, the plugin cache, a pack's bin, the CEO registry and the owner-word records (`PROTECT_WHY`); `bin/agent-file.sh` only notices a hand edit at the next write and restores from its kept copy. Recommendation: A, keep the line; add a write guard for `agent_*.txt` (message: "write it with `bin/agent-file.sh`") as a follow-up task, then the line can leave.
 2. "Never `git reset --hard` in the main checkout" (PRINCIPLES.md, Never). No hook or script mentions it (grep over `bin/` and `hooks/`). Recommendation: A, keep it; a Bash guard refusing `git reset --hard` in the main checkout would let it leave.
-3. "Never put `rm`, `rmdir` or `mv` inside a `bash -c` / `sh -c` string" (rules/resources.md, W7). The plugin refuses nothing here; Claude Code's own permission checker prompts, and an agent cannot answer the prompt. Recommendation: A, keep it; a guard message "call a script file or use `agent-test-run.sh --lock <name>`" would let it leave.
+3. "Never put `rm`, `rmdir` or `mv` inside a `bash -c` / `sh -c` string" (rules/resources.md, W7, base line 15). The plugin refuses nothing here; Claude Code's own permission checker prompts, and an agent cannot answer the prompt. Recommendation: A, keep it; a guard message "call a script file or use `agent-test-run.sh --lock <name>`" would let it leave.
 4. "`rm` on a variable path uses `${VAR:?}`" (rules/traps.md, W16). Enforced only for this repo's own scripts (`tests/test_rm_var_guard.py`) and as a warning in `bin/agent_permission_audit.py`; agents in other repos are not guarded. Recommendation: A, keep it.
-5. `rules/map.md` (66 lines: every script, every skill, every command). I treated it as a lookup list, not a rule: each script says what it does in its own header, each skill in its description, and `bin/agent-file.sh` lists every subcommand. It is now the Read when line and 2 bullets that point there. It is a deletion no script enforces, so it is on this list. Recommendation: A, accept; if you want the list back as one table, a `agent-file.sh map` printed from the script headers would give it without a second copy to keep current.
-6. The table of check blocks stays (17 lines, generated from `bin/agent_blocks.py`, the biggest single block left). I shortened the wording of 7 cells inside `bin/agent_blocks.py` (same meaning, same block names and triggers; the one phrase `tests/test_agent_level.py` pins, "its cost follows the diff size", stays) so the rule text and the tool still match. Recommendation: A, accept.
+5. `rules/map.md` (66 lines: every script, every skill, every command). Round 1 cut it to 3 lines on the argument that each script's header says what it does. The coordinator decided (option A): it is restored unchanged, and the cut stays here as your question. Recommendation: A, keep it restored; if you want it shorter, an `agent-file.sh map` printed from the script headers gives the list without a second copy to keep current.
+6. The table of check blocks stays (17 lines, generated from `bin/agent_blocks.py`, the biggest single block left). I shortened the wording of 4 cells (PR REVIEW, MODULE TESTS, UI CHECK and the RELATED TESTS tail) inside `bin/agent_blocks.py` (same meaning, same block names and triggers; the one phrase `tests/test_agent_level.py` pins, "its cost follows the diff size", stays) so the rule text and the tool still match. Round 2 restored four cells (SECURITY, EXAMPLES TEST, RELATED TESTS, GUARD TESTS) to the base words; the table is now close to the base text. Recommendation: A, accept.
 7. The line count is met (see "The count") but the word count is not under one third: many new lines are long bullets that took in several old lines, and every judgement rule you did not list as droppable stayed. Recommendation: A, accept the line target. If you also want words under one third, the next cuts need your yes: the TELL FAIL steps (rules/routing.md), the prompt-answer steps (rules/watch.md W15) and the take-over exceptions (rules/roles.md W10) are the longest rules that no script refuses.
 
 Decided by me, shout if you disagree:
@@ -29,29 +29,29 @@ Count used before and after: the non-blank lines of `PRINCIPLES.md` + `rules/*.m
 | rules/approval.md | 46 | 14 | 1950 | 634 |
 | rules/board.md | 24 | 4 | 545 | 150 |
 | rules/branches.md | 67 | 11 | 1787 | 545 |
-| rules/ceo.md | 33 | 11 | 1813 | 594 |
-| rules/checks.md | 66 | 32 | 2074 | 1378 |
+| rules/ceo.md | 33 | 12 | 1813 | 658 |
+| rules/checks.md | 66 | 32 | 2074 | 1402 |
 | rules/close-case.md | 16 | 7 | 436 | 289 |
 | rules/context.md | 28 | 10 | 538 | 312 |
 | rules/cross-repo.md | 25 | 9 | 765 | 419 |
 | rules/files.md | 61 | 13 | 1174 | 512 |
-| rules/human.md | 47 | 12 | 1234 | 598 |
-| rules/map.md | 66 | 3 | 1539 | 107 |
-| rules/output.md | 33 | 13 | 388 | 307 |
+| rules/human.md | 47 | 12 | 1234 | 618 |
+| rules/map.md | 66 | 66 | 1539 | 1539 |
+| rules/output.md | 33 | 13 | 388 | 311 |
 | rules/questions.md | 20 | 6 | 482 | 250 |
 | rules/resources.md | 38 | 10 | 1185 | 598 |
 | rules/roles.md | 45 | 18 | 1624 | 845 |
-| rules/routing.md | 35 | 14 | 1127 | 817 |
-| rules/setup.md | 46 | 12 | 1733 | 477 |
+| rules/routing.md | 35 | 14 | 1127 | 842 |
+| rules/setup.md | 46 | 12 | 1733 | 490 |
 | rules/tests.md | 30 | 10 | 673 | 435 |
 | rules/time.md | 23 | 6 | 432 | 213 |
 | rules/traps.md | 21 | 10 | 614 | 442 |
-| rules/ui.md | 27 | 8 | 486 | 390 |
+| rules/ui.md | 27 | 8 | 486 | 401 |
 | rules/watch.md | 27 | 8 | 1039 | 545 |
 | rules/worktrees.md | 41 | 8 | 782 | 437 |
-| total | 940 | 299 | 25644 | 12254 |
+| total | 940 | 363 | 25644 | 13847 |
 
-Target: under one third of 940 = 313 lines. After: 299 lines (31.8%). Words: 25644 -> 12254 (48%): the line target is met, the word count is not under one third (many lines are long bullets that merged old lines). Strictest reading: count every section title (a `## ` heading) as a line too: before = 940 + 9 = 949, after = 299 + 55 = 354, that is 37%, not under one third. The stated count (titles not counted) is used before and after, as the brief asks; the audit's about 780 could not be reproduced, this count gives 940.
+Target: under one third of 940 = 313 lines. After: 363 lines (38.6%). Words: 25644 -> 13847 (54%): after round 2 (rules/map.md restored, owner decision A) the line count is NOT under one third (target 313); the word count is not either. The coordinator asks the owner about the target. Strictest reading: count every section title (a `## ` heading) as a line too: before = 940 + 9 = 949, after = 363 + 55 = 418, that is 44%, not under one third. The stated count (titles not counted) is used before and after, as the brief asks; the audit's about 780 could not be reproduced, this count gives 940.
 
 ## The table
 
@@ -195,8 +195,10 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/ceo.md:27 | 1 | Prompt answers (owner's words 2026-12-17, relayed by the registered CE | kept: CEO b6: prompt answers (the same text was in roles.md and watch.md: one place now, watch.md W15) |
 | rules/ceo.md:28 | 1 | The CEO sends owner-word orders itself; its subagents never message ot | kept: CEO b2: its subagents never message other sessions (bin/agent_guard.py blocks it) |
 | rules/ceo.md:29 | 1 | Limit of a relayed yes: the plugin takes the CEO's attested message as | kept: CEO b7: Claude Code does not count a peer message as the user's approval; a harness refusal on a relayed yes |
-| rules/ceo.md:30-32 | 3 | Publish scripts (agent-promote.sh, agent-release.sh): tested 2026- | script-documented: requirements/ceo-relay-limits.md (auto-mode classifier) |
-| rules/ceo.md:33 | 1 | Relay flag, one rule: the CEO's attested message in the repo's chat co | kept: CEO b2: no relay flag, the attested message counts (verify prints 'by: CEO order (owner words)') |
+| rules/ceo.md:30 | 1 | Publish scripts (agent-promote.sh, agent-release.sh): tested 2026- | script-documented: requirements/ceo-relay-limits.md (auto-mode classifier) |
+| rules/ceo.md:31 | 1 | So the owner sets an allow rule that matches the path the agent really | kept: CEO b7: the script is the whole command; cd <dir> && and 2>&1 fine, / tail, ; echo, trailing && refused (restored in round 2; branches.md points here) |
+| rules/ceo.md:32 | 1 | Merges (gh pr merge): tested 2026-12-16 in a real auto-mode session  | script-documented: requirements/ceo-relay-limits.md (auto-mode classifier) |
+| rules/ceo.md:33 | 1 | Relay flag, one rule: the CEO's attested message in the repo's chat co | kept: CEO b2: relay flag, one rule: no flag, never --relayed-by-leader (restored in round 2) |
 | rules/ceo.md:34 | 1 | Known limit: a * in an allow rule can also match a longer command; k | kept: CEO b7: allow rules per repo and as narrow as the step |
 | rules/ceo.md:35 | 1 | A CEO-relayed owner order that needs an edit Claude Code forbids on a  | kept: CEO b8: CEO-EDIT line |
 | rules/checks.md:2 | 1 | Read when: you plan the blocks of a task, run one, write its result li | kept: Read when (shortened) |
@@ -209,7 +211,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/checks.md:11 | 1 | A run or browser check (FLOW CHECK, UI CHECK) comes on top only when w | kept: R8 b3: run or browser check only when what the user sees or does changed |
 | rules/checks.md:12 | 1 | Owner 2026-11-25: "only do the necessary thing when needed, dont do ex | kept: R8 intro: owner quote |
 | rules/checks.md:13 | 1 | The one table, source bin/agent_blocks.py; this table, the skills an | said once: R8 intro: 'the one table' sentence |
-| rules/checks.md:15-32 | 17 | / Block / Picked / Trigger / What runs / Owner signs / | kept: R8 table: the same 17 lines, generated from bin/agent_blocks.py (the long cells were shortened in the tool, same meaning) |
+| rules/checks.md:15-32 | 17 | / Block / Picked / Trigger / What runs / Owner signs / | kept: R8 table (round 2: SECURITY, EXAMPLES TEST, RELATED TESTS and GUARD TESTS cells back to the base words): the same 17 lines, generated from bin/agent_blocks.py (the long cells were shortened in the tool, same meaning) |
 | rules/checks.md:33-35 | 3 | BATCH REVIEW (direct lane, rules/routing.md): no plan block, no todo t | kept: R8 BATCH REVIEW bullet; the bar refusing a publish with no pass is bin/agent_release_bar.py |
 | rules/checks.md:36 | 1 | Picked tool: agent-level.sh check --base <ref> decides them from the | kept: R8 b1: agent-level.sh check picks the blocks (it prints the REVIEW DOCS lines itself) |
 | rules/checks.md:37 | 1 | DIFF SCAN on a public origin (gh failing = public) fails on other repo | script-documented: bin/agent_privacy_scan.py (privacy_allow) |
@@ -313,27 +315,27 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/human.md:29 | 1 | Decide shape (owner 2026-12-17): ask "<q>" --opt "A ..." --opt "B ... | kept: H3 b3: the option shape of ask |
 | rules/human.md:30-31 | 2 | With a live CEO (agent-ceo.sh show = live, checked each time) owner  | kept: H3 b4: with a live CEO the questions go to the CEO |
 | rules/human.md:32 | 1 | Every open question is repeated in the decide section of every reply u | kept: H3 b3 / b5: every open question repeated |
-| rules/human.md:33-36 | 4 | Each question stands alone: a reader who sees only that line knows wha | kept: H3 b6: each question stands alone, id AND title |
-| rules/human.md:37-40 | 4 | The recommendation names the reply as one short answer: A (the recom | kept: H3 b6: recommendation A or a plain ok; never a long sentence |
+| rules/human.md:33-36 | 4 | Each question stands alone: a reader who sees only that line knows wha | kept: H3 b6: each question stands alone, id AND title; 'one or two lines, no long explanation' restored in round 2 |
+| rules/human.md:37-40 | 4 | The recommendation names the reply as one short answer: A (the recom | kept: H3 b6: recommendation A or a plain ok; never a long sentence; 'short explanation only when he must know it' restored in round 2 |
 | rules/human.md:41 | 1 | The decide section is normally none: the brief, the rules and his word | kept: H3 b3: the decide section is normally none |
 | rules/human.md:42-47 | 6 | Ask test: a question goes in only when one of these holds | kept: H3 b3: the ask test and the never-a-question list |
 | rules/human.md:48 | 1 | Nothing open: keep the heading, one line: none (zh 无) | kept: H3 b2/b3: nothing open -> keep the heading, one line none |
 | rules/human.md:49 | 1 | Every question the main manager puts to the owner in a decide section  | kept: H3 b3: every question recorded with park add |
 | rules/human.md:50-51 | 2 | Few numbers. One table at most, five rows or fewer, unless the human a | kept: H3 last bullet: few numbers, one table; nothing else in a report |
-| rules/map.md:2 | 1 | Read when: you need which script, skill or command does a job. Rules:  | kept: Read when (shortened) |
-| rules/map.md:4 | 1 | Agent skills: /auto-pipeline:dispatch (route one task), /auto-pipel | script-documented: skills/*/SKILL.md (the skill list: each skill's own description) |
-| rules/map.md:6 | 1 |  | dropped: code-fence marker of the removed script list |
-| rules/map.md:7-50 | 44 | Scripts, not agents (cost no tokens): | script-documented: bin/* (every script's own header comment; the six most called are named in the new map.md; see owner list 3) |
-| rules/map.md:52 | 1 |  | dropped: code-fence marker of the removed script list |
-| rules/map.md:53-70 | 18 | ./bin/agent-start.sh             # rules, resources, quiz. No work unt | script-documented: bin/agent-file.sh (backtest) |
+| rules/map.md:2 | 1 | Read when: you need which script, skill or command does a job. Rules:  | kept: Read when: restored unchanged (round 2) |
+| rules/map.md:4 | 1 | Agent skills: /auto-pipeline:dispatch (route one task), /auto-pipel | kept: rules/map.md restored unchanged (round 2, owner decision A); the cut is owner list 5 |
+| rules/map.md:6 | 1 |  | kept: kept as a plain line: code-fence marker of the restored map.md |
+| rules/map.md:7-50 | 44 | Scripts, not agents (cost no tokens): | kept: rules/map.md restored unchanged (round 2) |
+| rules/map.md:52 | 1 |  | kept: kept as a plain line: code-fence marker of the restored map.md |
+| rules/map.md:53-70 | 18 | ./bin/agent-start.sh             # rules, resources, quiz. No work unt | kept: rules/map.md restored unchanged (round 2) |
 | rules/output.md:2 | 1 | Read when: you shape a reply a human reads. E1-E4 are the "Section E"  | kept: Read when (shortened) |
-| rules/output.md:4 | 1 | E1. Shape | section title: now a `##` heading (headings are not counted) |
-| rules/output.md:5-24 | 20 | For every reply a human reads | kept: E1: the shape lines, merged into 5 bullets; the pre-send check lines folded into 'No preamble, no recap, no closer' |
-| rules/output.md:26 | 1 | E2. Owner overrides | section title: now a `##` heading (headings are not counted) |
+| rules/output.md:4 | 1 | E1. Shape | kept: kept as a plain line: the start script cuts rules/output.md at the line E1. Shape |
+| rules/output.md:5-24 | 20 | For every reply a human reads | kept: E1 (E1-E4 stay plain lines, the start script cuts at 'E1. Shape'; 'restate state every turn' restored in round 2): the shape lines, merged into 5 bullets; the pre-send check lines folded into 'No preamble, no recap, no closer' |
+| rules/output.md:26 | 1 | E2. Owner overrides | kept: kept as a plain line: the start script cuts rules/output.md at the line E1. Shape |
 | rules/output.md:27-31 | 5 | These win over E1 | kept: E2 (one bullet) |
-| rules/output.md:33 | 1 | E3. Concise | section title: now a `##` heading (headings are not counted) |
+| rules/output.md:33 | 1 | E3. Concise | kept: kept as a plain line: the start script cuts rules/output.md at the line E1. Shape |
 | rules/output.md:34-35 | 2 | Cut narration, state plainly; full detail on request | kept: E3 (one bullet) |
-| rules/output.md:37 | 1 | E4. Keyword hooks | section title: now a `##` heading (headings are not counted) |
+| rules/output.md:37 | 1 | E4. Keyword hooks | kept: kept as a plain line: the start script cuts rules/output.md at the line E1. Shape |
 | rules/output.md:38 | 1 | A keyword hook (bin/agent-keyword.sh) only points to a skill or a rule | kept: E4 |
 | rules/questions.md:2 | 1 | Read when: the human asks for the pending questions, or says he answer | kept: Read when (shortened) |
 | rules/questions.md:4 | 1 | W18. Question list | section title: now a `##` heading (headings are not counted) |
@@ -353,7 +355,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/resources.md:9-11 | 3 | The automatic nightly starts only where there is room, else it says so | kept: W7 b3: automatic nightly never runs locally while a machine exists; one test run at a time |
 | rules/resources.md:12-13 | 2 | A deputy or worker on the laptop runs its tests and type checks with  | kept: W7 b2: --remote-ok, --remote-only |
 | rules/resources.md:14 | 1 | A heavy job that must run alone: agent-test-run.sh --key <key> --lock | kept: W7 b2: --lock |
-| rules/resources.md:15 | 1 | Never put rm, rmdir or mv inside a bash -c / sh -c string or | kept: W7 b4: never rm/rmdir/mv in bash -c (not enforced by the plugin: the harness prompts: owner list 4) |
+| rules/resources.md:15 | 1 | Never put rm, rmdir or mv inside a bash -c / sh -c string or | kept: W7 b4: never rm/rmdir/mv in bash -c (not enforced by the plugin: the harness prompts: owner list 3) |
 | rules/resources.md:17 | 1 | S3. Resource guard | section title: now a `##` heading (headings are not counted) |
 | rules/resources.md:18-19 | 2 | A run (a test command, a build, a new agent pane) starts when need <=  | kept: S3 b1 (limit, health limits) |
 | rules/resources.md:20-21 | 2 | A new agent, pane, nightly or full run is also refused while swap is o | kept: S3 b1 (swap and pressure limits, pane MB) |
@@ -403,13 +405,13 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/routing.md:4 | 1 | W9. Task routing (main manager, before every dispatch) | section title: now a `##` heading (headings are not counted) |
 | rules/routing.md:5-6 | 2 | Read agent_worktree.txt first | kept: W9 b1: read agent_worktree.txt, ask every unclear point; an approved task needs no new question |
 | rules/routing.md:7 | 1 | Small: one agent, one slice, no new page, no whole-page re-layout. Big | kept: W9 b2: small and big |
-| rules/routing.md:8 | 1 | Direct lane (owner 2026-12-23): a change of 30 lines or less in 1 or 2 | kept: W9 b3: direct lane |
+| rules/routing.md:8 | 1 | Direct lane (owner 2026-12-23): a change of 30 lines or less in 1 or 2 | kept: W9 b3: direct lane (round 2: 'no merge agent' and 'or touches such a path' restored) |
 | rules/routing.md:9 | 1 | A builder (task manager or deputy) reads the code it will change, then | kept: W9 b4: builder questions, QUESTIONS: |
 | rules/routing.md:10 | 1 | Design lane: a big task whose scope is a new module, a new page family | kept: W9 b5: design lane |
 | rules/routing.md:11 | 1 | Big task: the task manager sends a kick-off report before it builds: i | kept: W9 b5: kick-off report |
 | rules/routing.md:12 | 1 | A task on permission, approval or gate logic (recognised in rules/chec | kept: W9 b6: permission/approval/gate logic: spec review first |
 | rules/routing.md:13-14 | 2 | Small task (fast lane) → a new deputy subagent in its own git worktree | kept: W9 b2: small task = new deputy in its own worktree, side by side (the '21 tasks, median 22 minutes' evidence dropped) |
-| rules/routing.md:15-17 | 3 | A new task gets its own branch and its own agent, also when it touches | kept: W9 b7: own branch; a follow-up goes to the live manager; a manager in its final stage is not disturbed |
+| rules/routing.md:15-17 | 3 | A new task gets its own branch and its own agent, also when it touches | kept: W9 b7: own branch; a follow-up goes to the live manager; a manager in its final stage: hold the task until it finishes (restored in round 2) |
 | rules/routing.md:18 | 1 | Otherwise → new worktree (W7). Never an Orca worktree and a task manag | kept: W9 b2: never an Orca worktree and a task manager for a small task |
 | rules/routing.md:19 | 1 | todo done <X> releases every task queued after X | script-documented: bin/agent-file.sh (release_queued) |
 | rules/routing.md:20 | 1 | The main manager runs agent-file.sh next at every wake (a report, a  | kept: W9 b10: agent-file.sh next at every wake |
@@ -430,7 +432,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/setup.md:9 | 1 | the user .claude folder/settings.json is the one shared root of the settings (ever | script-documented: bin/agent-settings.sh (take <key>) |
 | rules/setup.md:10 | 1 | Configure holds the 28 settings | script-documented: bin/agent_conf.py (SETTINGS) |
 | rules/setup.md:11 | 1 | Repo facts (core paths, guard tests, test commands, edges, real-data a | kept: S1 b3: repo facts live in agent_repo.conf |
-| rules/setup.md:12-24 | 13 | Repo facts child_repos=<name>:<abs path>[,...] (parent) and parent_ | script-documented: bin/agent_conf.py (child_repos, api_paths, review_docs, db_copy, contract_paths, doc_folders, kept_docs, registry_files, not_db_paths, protect_branches, prerelease_branch, test_group_, rule_docs, ui_standard) |
+| rules/setup.md:12-24 | 13 | Repo facts child_repos=<name>:<abs path>[,...] (parent) and parent_ | script-documented: (round 2: the text now names where sync_union, brand_color and store_* are described) bin/agent_conf.py (child_repos, api_paths, review_docs, db_copy, contract_paths, doc_folders, kept_docs, registry_files, not_db_paths, protect_branches, prerelease_branch, test_group_, rule_docs, ui_standard) |
 | rules/setup.md:25 | 1 | Store release facts (the release-playstore and release-appstore skills | script-documented: bin/store-play-release.sh (store_) |
 | rules/setup.md:26 | 1 | Design slot facts (/auto-pipeline:design-slots, bin/agent-design-sl | script-documented: bin/agent-design-slots.sh (design.<slot>) |
 | rules/setup.md:27 | 1 | New terminals use the "Permissions: Permission mode" setting, default  | kept: S1 b2: new terminals use the Permission mode setting as is |
@@ -501,7 +503,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/ui.md:2 | 1 | Read when: a task has a new page, a re-layout or a mock, or runs a FLO | kept: Read when (shortened) |
 | rules/ui.md:4 | 1 | W2. UI | section title: now a `##` heading (headings are not counted) |
 | rules/ui.md:5-12 | 8 | Clickable mock first (prototype artifact) | kept: W2 b1: mock first, only for a new page or a re-layout, screenshots of the real page, no mock for a row or column |
-| rules/ui.md:13 | 1 | A design-lane task (W9): the design lane's mock slot makes the mock  | kept: W2 b3: design-lane mock slot |
+| rules/ui.md:13 | 1 | A design-lane task (W9): the design lane's mock slot makes the mock  | kept: W2 b3: design-lane mock slot; 'every task there that changes what a user sees has one' restored in round 2 |
 | rules/ui.md:14-16 | 2 | The approved mock is the acceptance criterion of the task | kept: W2 b1: the approved mock is the acceptance criterion; then real code |
 | rules/ui.md:17 | 1 | W5. Web UI testing | section title: now a `##` heading (headings are not counted) |
 | rules/ui.md:18-20 | 3 | Claude in Chrome, not Playwright, on orca and plain | kept: W5 b1: Claude in Chrome; the check deputy drives; others write the click path |
