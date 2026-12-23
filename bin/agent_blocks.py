@@ -21,7 +21,7 @@ def _b(name, picked, trigger, runs, sign="no"):
 BLOCKS = [
     _b("PR REVIEW", "tool", "every task",
        "an agent that did not build it reads the diff against the approved requirement: what was asked and "
-       "nothing else, edge list lines covered, no check deleted, no secret"),
+       "nothing else, edge list lines covered, no check deleted, no secret; its cost follows the diff size"),
     _b("DIFF SCAN", "tool", "every task",
        "the tool scans the diff: files outside the task's scope, deleted or skipped tests, secrets, "
        "debug leftovers"),

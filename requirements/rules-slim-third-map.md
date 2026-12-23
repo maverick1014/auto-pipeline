@@ -11,7 +11,7 @@ These rules look like candidates to leave the text, but no script or hook refuse
 3. "Never put `rm`, `rmdir` or `mv` inside a `bash -c` / `sh -c` string" (rules/resources.md, W7). The plugin refuses nothing here; Claude Code's own permission checker prompts, and an agent cannot answer the prompt. Recommendation: A, keep it; a guard message "call a script file or use `agent-test-run.sh --lock <name>`" would let it leave.
 4. "`rm` on a variable path uses `${VAR:?}`" (rules/traps.md, W16). Enforced only for this repo's own scripts (`tests/test_rm_var_guard.py`) and as a warning in `bin/agent_permission_audit.py`; agents in other repos are not guarded. Recommendation: A, keep it.
 5. `rules/map.md` (66 lines: every script, every skill, every command). I treated it as a lookup list, not a rule: each script says what it does in its own header, each skill in its description, and `bin/agent-file.sh` lists every subcommand. It is now 2 lines that point there. It is a deletion no script enforces, so it is on this list. Recommendation: A, accept; if you want the list back as one table, a `agent-file.sh map` printed from the script headers would give it without a second copy to keep current.
-6. The table of check blocks stays (17 lines, generated from `bin/agent_blocks.py`, the biggest single block left). I shortened the wording of 8 cells inside `bin/agent_blocks.py` (same meaning, same block names and triggers) so the rule text and the tool still match. Recommendation: A, accept.
+6. The table of check blocks stays (17 lines, generated from `bin/agent_blocks.py`, the biggest single block left). I shortened the wording of 7 cells inside `bin/agent_blocks.py` (same meaning, same block names and triggers; the one phrase `tests/test_agent_level.py` pins, "its cost follows the diff size", stays) so the rule text and the tool still match. Recommendation: A, accept.
 7. The line count is met (see "The count") but the word count is not under one third: many new lines are long bullets that took in several old lines, and every judgement rule you did not list as droppable stayed. Recommendation: A, accept the line target. If you also want words under one third, the next cuts need your yes: the TELL FAIL steps (rules/routing.md), the prompt-answer steps (rules/watch.md W15) and the take-over exceptions (rules/roles.md W10) are the longest rules that no script refuses.
 
 Decided by me, shout if you disagree:
@@ -30,7 +30,7 @@ Count used before and after: the non-blank lines of `PRINCIPLES.md` + `rules/*.m
 | rules/board.md | 24 | 4 | 545 | 150 |
 | rules/branches.md | 67 | 11 | 1787 | 545 |
 | rules/ceo.md | 33 | 11 | 1813 | 594 |
-| rules/checks.md | 66 | 32 | 2074 | 1372 |
+| rules/checks.md | 66 | 32 | 2074 | 1378 |
 | rules/close-case.md | 16 | 7 | 436 | 289 |
 | rules/context.md | 28 | 10 | 538 | 312 |
 | rules/cross-repo.md | 25 | 9 | 765 | 419 |
@@ -49,9 +49,9 @@ Count used before and after: the non-blank lines of `PRINCIPLES.md` + `rules/*.m
 | rules/ui.md | 27 | 8 | 486 | 390 |
 | rules/watch.md | 27 | 8 | 1039 | 545 |
 | rules/worktrees.md | 41 | 8 | 782 | 437 |
-| total | 940 | 299 | 25644 | 12248 |
+| total | 940 | 299 | 25644 | 12254 |
 
-Target: under one third of 940 = 313 lines. After: 299 lines (31.8%). Words: 25644 -> 12248 (48%): the line target is met, the word count is not under one third (many lines are long bullets that merged old lines).
+Target: under one third of 940 = 313 lines. After: 299 lines (31.8%). Words: 25644 -> 12254 (48%): the line target is met, the word count is not under one third (many lines are long bullets that merged old lines).
 
 ## The table
 

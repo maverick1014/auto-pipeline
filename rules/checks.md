@@ -6,7 +6,7 @@ Owner 2026-11-25: "let other agents verify the outcome of the code instead of le
 
 | Block | Picked | Trigger | What runs | Owner signs |
 |---|---|---|---|---|
-| PR REVIEW | tool | every task | an agent that did not build it reads the diff against the approved requirement: what was asked and nothing else, edge list lines covered, no check deleted, no secret | no |
+| PR REVIEW | tool | every task | an agent that did not build it reads the diff against the approved requirement: what was asked and nothing else, edge list lines covered, no check deleted, no secret; its cost follows the diff size | no |
 | DIFF SCAN | tool | every task | the tool scans the diff: files outside the task's scope, deleted or skipped tests, secrets, debug leftovers | no |
 | BUILD | tool | code changed | lint + type-check or syntax check of the app that was touched | no |
 | RELATED TESTS | tool | code, text or rule files changed | only the LIGHT tests (measured) that import or name the changed files: the classes the task added or changed and the classes that call the changed code, never a whole big file (`related_scope=wide` in the repo file turns it off); rule text: the tests that name the changed section. A heavy one goes to the release run or the nightly. The pass line names the test files run, a count alone is refused | no |
