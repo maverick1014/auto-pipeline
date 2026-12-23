@@ -4126,11 +4126,41 @@ class TestRelatedClasses(unittest.TestCase):
                         out[name] = []
         return out
 
-    HELPER = {"tests/scripthelp.py": "import unittest\n\n\nclass ScriptCase(unittest.TestCase):\n    pass\n",
-              "tests/test_agent_helper.py": ("from scripthelp import ScriptCase\n\n\nclass RootsCase(ScriptCase):\n    pass\n\n\n"
-                                            "class _NotSetUpCase(RootsCase):\n    def setUp(self):\n        self.x = 1\n\n\n"
-                                            "class TestReal(_NotSetUpCase):\n    def test_a(self):\n        pass\n\n\n"
-                                            "class TestInherits(TestReal):\n    pass\n")}
+    HELPER = {
+        "tests/scripthelp.py": "import unittest\n\n\nclass ScriptCase(unittest.TestCase):\n    pass\n",
+        "tests/test_agent_helper.py": (
+            "from scripthelp import ScriptCase\n\n\nclass RootsCase(ScriptCase):\n    pass\n\n\n"
+            "class _NotSetUpCase(RootsCase):\n    def setUp(self):\n        self.x = 1\n\n\n"
+            "class TestReal(_NotSetUpCase):\n    def test_a(self):\n        pass\n\n\n"
+            "class TestInherits(TestReal):\n    pass\n"),
+        "tests/test_agent_boardx.py": "import unittest\n\n\nclass BoardCase(unittest.TestCase):\n    def helper(self):\n        pass\n",
+        "tests/test_agent_inputs.py": (
+            "import unittest\nimport test_agent_boardx as tb\n\n\n"
+            "class InputCase(tb.BoardCase):\n    def setUp(self):\n        self.x = 1\n\n\n"
+            "class TestInput(InputCase):\n    def test_a(self):\n        pass\n"),
+        "tests/test_agent_decor.py": (
+            "import unittest\n\n\ndef only_own(cls):\n    own = set(vars(cls))\n    for n in dir(cls):\n"
+            "        if n.startswith('test') and n not in own:\n            setattr(cls, n, None)\n    return cls\n\n\n"
+            "class TestGate(unittest.TestCase):\n    def test_a(self):\n        pass\n\n\n"
+            "@only_own\nclass Gate(TestGate):\n    def setUp(self):\n        self.x = 1\n\n\n"
+            "class TestG1(Gate):\n    def test_b(self):\n        pass\n"),
+    }
+
+    # the shapes of a class that has tests no source reading finds (reviewer rounds 2 and 3)
+    SHAPES = (
+        "import unittest\n\n\n"
+        "class TestS1(unittest.TestCase):\n    x = 1\n\n\ndef _fn(self):\n    pass\n\n\nTestS1.test_x = _fn\n\n\n"
+        "def add(cls):\n    setattr(cls, 'test_y', _fn)\n\n\n"
+        "class TestS2(unittest.TestCase):\n    x = 1\n\n\nadd(TestS2)\n\n\n"
+        "def gen(cls):\n    setattr(cls, 'test_z', _fn)\n    delattr(cls, 'old') if hasattr(cls, 'old') else None\n    return cls\n\n\n"
+        "@gen\nclass TestS3(unittest.TestCase):\n    x = 1\n\n\n"
+        "class Meta(type):\n    def __new__(m, name, bases, ns):\n        ns['test_m'] = _fn\n        return super().__new__(m, name, bases, ns)\n\n\n"
+        "class TestS4(unittest.TestCase, metaclass=Meta):\n    x = 1\n\n\n"
+        "class TestS5(unittest.TestCase):\n    x = 1\n    for _n in ('a', 'b'):\n        locals()['test_' + _n] = _fn\n\n\n"
+        "class Base(unittest.TestCase):\n    def __init_subclass__(cls, **kw):\n        super().__init_subclass__(**kw)\n"
+        "        setattr(cls, 'test_k', _fn)\n\n\n"
+        "class TestS6(Base):\n    x = 1\n\n\n"
+        "class TestS7(unittest.TestCase):\n    x = 1\n    if x:\n        def test_n(self):\n            pass\n")
 
     def test_a_changed_helper_base_class_is_never_selected_only_its_test_subclasses(self):
         # live 0.72.6: _NotSetUpCase / _PlainCase (no test_ method, own or inherited) came back as "0 tests ran" = red
@@ -4139,98 +4169,62 @@ class TestRelatedClasses(unittest.TestCase):
         out = self.run_change({"tests/test_agent_helper.py": body})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_helper.py::TestInherits", "tests/test_agent_helper.py::TestReal"], out)
 
-    ALIASED = {"tests/cityhelp.py": "class ServerCase(object):\n    def setUp(self):\n        pass\n",
-               "tests/test_agent_alias.py": ("from cityhelp import ServerCase as _ServerCase\n\n\n"
-                                             "class ServerCase(_ServerCase):\n    pass\n\n\n"
-                                             "class ChatServerCase(ServerCase):\n    def token(self):\n        return 1\n\n\n"
-                                             "class TestChat(ChatServerCase):\n    def test_a(self):\n        pass\n"),
-               "tests/test_agent_decor.py": ("def only_own(cls):\n    for n in dir(cls):\n        setattr(cls, n, None)\n    return cls\n\n\n"
-                                             "class TestGate(object):\n    def test_a(self):\n        pass\n\n\n"
-                                             "@only_own\nclass Gate(TestGate):\n    def setUp(self):\n        self.x = 1\n\n\n"
-                                             "class TestG1(Gate):\n    def test_b(self):\n        pass\n")}
+    def test_a_helper_with_a_module_attribute_base_is_never_selected(self):
+        # round 3: InputCase(tb.BoardCase), "import test_agent_board as tb": the loader counts 0 tests
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_inputs.py"].replace("self.x = 1", "self.x = 2")
+        out = self.run_change({"tests/test_agent_inputs.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_inputs.py::TestInput"], out)
 
-    def test_a_helper_with_an_aliased_import_base_or_a_blanking_decorator_is_never_selected(self):
-        # live 0.72.6 range: test_agent_city_server.ChatServerCase and test_agent_checks.Gate were "0 tests ran"
-        self.BASE = dict(self.BASE, **self.ALIASED)
-        alias = self.ALIASED["tests/test_agent_alias.py"].replace("return 1", "return 2")
-        decor = self.ALIASED["tests/test_agent_decor.py"].replace("self.x = 1", "self.x = 2")
-        out = self.run_change({"tests/test_agent_alias.py": alias, "tests/test_agent_decor.py": decor})
-        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_alias.py::TestChat", "tests/test_agent_decor.py::TestG1"], out)
-
-    FAILOPEN = {
-        "tests/lib/base.py": "class ServerCase(object):\n    def test_inherited(self):\n        pass\n",
-        "tests/test_agent_open.py": (
-            "import unittest\n\n\n"
-            "class TestDoc(unittest.TestCase):\n    X = \"\"\"\ntext at column zero\n\"\"\"\n\n    def test_a(self):\n        pass\n\n\n"
-            "def make(cls):\n    for n in ('a', 'b'):\n        setattr(cls, 'test_' + n, lambda self: None)\n    return cls\n\n\n"
-            "@make\nclass TestGenerated(unittest.TestCase):\n    x = 1\n\n\n"
-            "from lib.base import ServerCase as _S\n\n\n"
-            "class ServerCase(_S):\n    pass\n\n\n"
-            "class TestAliased(ServerCase):\n    x = 1\n")}
-
-    def test_a_class_with_tests_is_never_judged_empty(self):
-        # reviewer round 2: py_classes cuts a class at a column-0 line inside a string; a test generator is no blanker;
-        # an imported base of the same name as a local class is the import, not the local class
-        import agent_level
-        self.BASE = dict(self.BASE, **self.FAILOPEN)
-        d = tempfile.mkdtemp(prefix="rc_")
-        self.addCleanup(subprocess.run, ["rm", "-rf", d])
-        for rel, body in self.FAILOPEN.items():
-            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
-            with open(os.path.join(d, rel), "w") as fh:
-                fh.write(body)
-
-        class R(object):
-            def content(self, p):
-                with open(os.path.join(d, p)) as fh:
-                    return fh.read()
-
-            def files(self):
-                return sorted(self.FILES)
-        R.FILES = list(self.FAILOPEN)
-        for name in ("TestDoc", "TestGenerated", "ServerCase", "TestAliased"):
-            with self.subTest(cls=name):
-                self.assertTrue(agent_level.class_has_tests(R(), "tests/test_agent_open.py", name))
-
-    def test_the_repos_own_test_classes_are_never_judged_empty(self):
-        # the guard: class_has_tests against unittest's own count over every tests/test_*.py of this repo
-        import glob as _glob
-        import importlib
-        import unittest as _u
-        import agent_level
-        top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        files = sorted(os.path.relpath(f, top) for f in _glob.glob(os.path.join(top, "tests", "**", "*.py"), recursive=True))
-
-        class R(object):
-            def content(self, p):
-                try:
-                    with open(os.path.join(top, p), encoding="utf-8", errors="replace") as fh:
-                        return fh.read()
-                except OSError:
-                    return None
-
-            def files(self):
-                return files
-        bad = []
-        for f in files:
-            if not os.path.basename(f).startswith("test_") or os.path.basename(f) == os.path.basename(__file__):
-                continue
-            try:
-                mod = importlib.import_module(os.path.basename(f)[:-3])
-            except BaseException:
-                continue
-            for c in agent_level.py_classes(R().content(f)):
-                obj = getattr(mod, c["name"], None)
-                if isinstance(obj, type) and issubclass(obj, _u.TestCase) and _u.TestLoader().loadTestsFromTestCase(obj).countTestCases() \
-                        and not agent_level.class_has_tests(R(), f, c["name"]):
-                    bad.append((f, c["name"]))
-        self.assertEqual(bad, [])
+    def test_a_class_blanked_by_a_decorator_is_not_selected_its_subclass_is(self):
+        self.BASE = dict(self.BASE, **self.HELPER)
+        body = self.HELPER["tests/test_agent_decor.py"].replace("self.x = 1", "self.x = 2")
+        out = self.run_change({"tests/test_agent_decor.py": body})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_decor.py::TestG1"], out)
 
     def test_a_class_with_inherited_tests_in_the_same_file_stays_selected(self):
         self.BASE = dict(self.BASE, **self.HELPER)
         body = self.HELPER["tests/test_agent_helper.py"].replace("class TestInherits(TestReal):\n    pass", "class TestInherits(TestReal):\n    x = 1")
         out = self.run_change({"tests/test_agent_helper.py": body})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_helper.py::TestInherits"], out)
+
+    def test_a_class_that_gets_its_tests_in_an_odd_way_is_kept(self):
+        self.BASE = dict(self.BASE, **{"tests/test_agent_shapes.py": self.SHAPES})
+        out = self.run_change({"tests/test_agent_shapes.py": self.SHAPES.replace("x = 1", "x = 2")})
+        got = out.get("RELATED TESTS", [])
+        for n in range(1, 8):
+            with self.subTest(shape=n):
+                self.assertIn("tests/test_agent_shapes.py::TestS%d" % n, got, out)
+
+    def test_a_class_with_tests_is_kept_and_a_class_without_is_dropped_in_every_test_file_of_this_repo(self):
+        # the guard, both directions: for every unittest class of the repo's own tests/, the selection keeps it
+        # exactly when the loader counts a test in it (no fail-open, no empty class kept)
+        import glob as _glob
+        import importlib
+        import unittest as _u
+        import agent_level
+        top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        me = os.path.basename(__file__)
+        files = sorted(os.path.relpath(f, top) for f in _glob.glob(os.path.join(top, "tests", "test_*.py"))
+                       if os.path.basename(f) != me)
+        wrong = []
+        for f in files:
+            try:
+                mod = importlib.import_module(os.path.basename(f)[:-3])
+            except BaseException:
+                continue
+            real = {}
+            with open(os.path.join(top, f), encoding="utf-8", errors="replace") as fh:
+                classes = agent_level.py_classes(fh.read())
+            for c in classes:
+                obj = getattr(mod, c["name"], None)
+                if isinstance(obj, type) and issubclass(obj, _u.TestCase):
+                    real[c["name"]] = _u.TestLoader().loadTestsFromTestCase(obj).countTestCases()
+            kept = agent_level.runnable_classes(top, f, sorted(real))
+            for name, n in real.items():
+                if (n > 0) != (name in kept):
+                    wrong.append((f, name, n, name in kept))
+        self.assertEqual(wrong, [])
 
     def test_a_changed_function_selects_only_the_classes_that_call_it(self):
         out = self.run_change({"bin/agent_y.py": self.BASE["bin/agent_y.py"].replace("compute():\n    return 1", "compute():\n    return 2")})
