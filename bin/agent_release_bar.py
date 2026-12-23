@@ -87,7 +87,7 @@ def only_version(root, sha):
 def related_run(root, tip, ref):
     """Run the related tests (and the guard tests of the plan) of the whole change since ref, in a short-lived
     worktree of tip. Returns (ok, reason). Only an explicit `RELATED TESTS: none found | run: -` runs nothing and is
-    green; a plan with no RELATED TESTS line or a heavy one (NET) is refused."""
+    green; a plan with no RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused."""
     gitdir = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")[1] or os.path.join(root, ".git")
     wt = os.path.join(gitdir, WT_NAME % os.getpid())
     if git(root, "worktree", "add", "-q", "--detach", wt, tip)[0] != 0:
@@ -109,6 +109,9 @@ def related_run(root, tip, ref):
             return False, "the plan's RELATED TESTS line names no command to run"
         else:
             cmds.append(m.group(2).strip())
+        net = [l for l in plan.stdout.splitlines() if l.startswith("NET: GUARD TESTS")]
+        if net:
+            return False, "the plan's guard tests are too heavy to run here (%s)" % net[0][:90]
         g = GUARD_LINE.search(plan.stdout)
         if g and g.group(2).strip() not in ("", "-"):
             cmds.append(g.group(2).strip())
