@@ -432,8 +432,9 @@ def announce(root):
 
 
 def place(root):
-    """Where the files in git go: ("data", <data branch>) or ("tree", None). The one place that says it."""
-    if facts(root)["task_place"] == "tree":
+    """Where the files in git go: ("data", <data branch>) or ("tree", None). The one place that says it. A folder with
+    no git (a plain-folder hub, hub-repo-mode) has no ap-data: always the tree."""
+    if not os.path.exists(os.path.join(root, ".git")) or facts(root)["task_place"] == "tree":
         return ("tree", None)
     return ("data", branch(root))
 
@@ -1162,7 +1163,7 @@ def cmd_show(root):
     f = facts(root)
     kind, branch = place(root)
     say("files: task_files=%s task_take=%s place=%s" % (f["task_files"], f["task_take"], branch if kind == "data" else "tree"))
-    shared = in_git_files(root)
+    shared = in_git_files(root) if os.path.exists(os.path.join(root, ".git")) else []
     for n in AGENT_FILES:
         say("%s: %s" % (n, "in git" if n in shared else "local"))
     return 0
@@ -1376,6 +1377,9 @@ def add_empty_task_files(root, shared):
 
 
 def move(root):
+    if not os.path.exists(os.path.join(root, ".git")):
+        sys.stderr.write("files move: no git in %s (a plain folder): the agent files stay in the folder\n" % root)
+        return 1
     if place(root)[0] == "tree":
         say("files move: the task files stay in the code tree (task_place=tree), nothing moves")
         return 0

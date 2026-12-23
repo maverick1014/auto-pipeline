@@ -733,7 +733,7 @@ class Board:
         t = {"name": f[0].strip(), "size": f[1].strip() if len(f) > 1 else "", "what": f[2] if len(f) > 2 else "", "est": None,
              "opened": None, "wkind": None, "wsince": None, "wnote": "", "waited": 0,
              "machine": None, "path": None, "stage": None, "since": None, "wis": 0, "level": None, "checks": None,
-             "who": None, "owner": None, "after": None, "wrun": None, "started": None, "swaited": 0, "beat": "", "slog": [], "p50": None, "added": None, "design": False}
+             "who": None, "owner": None, "after": None, "wrun": None, "started": None, "swaited": 0, "beat": "", "slog": [], "p50": None, "added": None, "design": False, "repo": None}
         for x in f[3:]:
             if x.strip() == "design":      # phase-a-design-lane: the Design Helper works; "designed" ends it
                 t["design"] = True
@@ -783,6 +783,10 @@ class Board:
             m = re.match(r"started (%s)(?: after (\d+)m waited)?$" % DATE, x.strip())
             if m and t["started"] is None and parse_time(m.group(1)):
                 t["started"], t["swaited"] = m.group(1), int(m.group(2) or 0)
+                continue
+            m = re.match(r"repo (\S+)$", x.strip())
+            if m and t["repo"] is None:       # hub-repo-mode: the managed repo this task is worked in
+                t["repo"] = m.group(1)
                 continue
             m = re.match(r"level (\d+|[A-D])$", x)
             if m and t["level"] is None:
@@ -992,7 +996,8 @@ class Board:
             where = "-" if kind == "queue" else self.worktree_where(t["name"], wt_lines)
             if where is None:
                 where = self.where_here(own_dir) if own_dir else "-"
-        self.add(group, when, t["name"] + (" [%s]" % t["owner"] if t["owner"] else ""), t["what"] or "-", status, where,
+        label = ("[%s] " % t["repo"] if t["repo"] else "") + t["name"] + (" [%s]" % t["owner"] if t["owner"] else "")
+        self.add(group, when, label, t["what"] or "-", status, where,
                  est=est, work=work, wait=wait_cell, done=done, progress=progress,
                  level=checks_cell(t), info=info, plain=t["name"], extra=short)
         self.todo_rows.setdefault(t["name"], self.rows[-1])
