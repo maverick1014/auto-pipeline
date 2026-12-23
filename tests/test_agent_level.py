@@ -2052,6 +2052,27 @@ class TestDiffScan(BlocksCase):
             "def test_a(self):", '    t = load_text("PRINCIPLES.md", enc)', '    self.assertIn("never", t)'],
             [(2, "word-check test")])
 
+    def test_load_with_a_doc_path_built_from_parts_is_a_read(self):
+        self.flags("tests/test_a.py", [
+            "def test_a(self):", '    t = load_text(ROOT, "rules/" + name)', '    self.assertIn("never", t)'],
+            [(2, "word-check test")])
+        self.flags("tests/a.test.ts", [
+            "it('a', () => {", "  const t = loadText(dir, 'docs/guide.md' + suffix);", "  expect(t).toContain('x');", "});"],
+            [(2, "word-check test")])
+        self.flags("tests/a.test.ts", [
+            "it('a', () => {", "  const t = loadText(dir, `rules/${name}`);", "  expect(t).toContain('x');", "});"],
+            [(2, "word-check test")])
+
+    def test_a_bare_word_in_a_path_join_is_still_a_doc(self):
+        self.flags("tests/test_a.py", [
+            'RULES = os.path.join(ROOT, "rules")', "def test_a(self):",
+            "    text = open(os.path.join(RULES, name)).read()", '    self.assertIn("never", text)'],
+            [(3, "word-check test")])
+        self.flags("tests/a.test.ts", [
+            "const RULES = join(__dirname, '..', 'rules');", "it('a', () => {",
+            "  const t = readFileSync(join(RULES, f), 'utf8');", "  expect(t).toContain('x');", "});"],
+            [(3, "word-check test")])
+
     def test_load_of_a_template_name_is_a_render(self):
         py = "tests/test_a.py"
         for first in ("index.html", "mail.hbs", "page.j2"):
