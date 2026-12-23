@@ -178,6 +178,15 @@ class TestOrcaAbsent(SshNightly):
             os.kill(child, 9)
             self.fail("the leftover run process of the worktree is still alive")
 
+    def test_a_pgid_file_that_is_no_number_or_not_above_1_is_ignored(self):
+        other = subprocess.Popen(["sleep", "100"])         # our own group: a "kill -1" or "kill 0" style group kill would hit it
+        self.addCleanup(other.kill)
+        for n, value in enumerate(("1", "0", "-5", "12x", "", "1 2")):
+            folder = self.stale_worktree(value, name="stale-%d" % n)
+            self.assertEqual(self.remove_through_stub(folder), "")
+            self.assertFalse(os.path.exists(folder))
+        self.assertIsNone(other.poll())
+
 
 class TestOrcaUp(SshNightly):
     def test_orca_answers_ssh_is_never_called(self):

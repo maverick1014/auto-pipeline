@@ -80,7 +80,16 @@ def ssh_argv(name, remote_cmd="sh -s"):
 
 
 KILL_GROUP = ('G=$(cat "$P/.nightly-run.pgid" 2>/dev/null)\n'
-              'if [ -n "$G" ]; then kill -TERM -- "-$G" 2>/dev/null; sleep 1; kill -KILL -- "-$G" 2>/dev/null; fi\n')
+              'case "$G" in ""|*[!0-9]*) G="";; *) [ "$G" -gt 1 ] || G="";; esac\n'
+              'if [ -n "$G" ]; then OK=""\n'
+              '  if kill -0 "$G" 2>/dev/null; then\n'
+              '    case "$(ps -o args= -p "$G" 2>/dev/null)" in *"$P/.nightly-run.sh"*) OK=1;; esac\n'
+              '  else\n'
+              '    ps -ax -o pgid= -o args= 2>/dev/null | awk -v g="$G" -v p="$P/" '
+              '\'$1==g && index($0,p)>0 {f=1} END{exit !f}\' && OK=1\n'
+              '  fi\n'
+              '  if [ -n "$OK" ]; then kill -TERM -- "-$G" 2>/dev/null; sleep 1; kill -KILL -- "-$G" 2>/dev/null; fi\n'
+              'fi\n')       # only a group that is still this run's: its leader runs the script, or its members run under the worktree
 PY_SETSID = ('import os,sys;os.setpgrp();open(".nightly-run.pgid","w").write(str(os.getpid()));'
              'os.execvp("bash",["bash",sys.argv[1]])')
 

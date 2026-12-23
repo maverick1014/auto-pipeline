@@ -1761,6 +1761,7 @@ def remote_script(token, key="nightly", cmd_b64="", setup_b64="", skip_b64="", o
         "rm -f \"$O.k\"; fi",
         "tail -n 3 \"$O\" | while IFS= read -r L; do L=$(printf %s \"$L\" | LC_ALL=C tr -cd ' -~' | sed 's/@/@ /g'); "
         "printf '@@NIGHTLY-TAIL %s %s\\n' \"$T\" \"$L\"; done",
+        "rm -f .nightly-run.pgid",
         "printf '@@NIGHTLY-%s %s\\n' END \"$T\"",
     ]
     return "; ".join(lines)
