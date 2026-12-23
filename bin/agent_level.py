@@ -2500,12 +2500,19 @@ def runnable_by_file(repo, cls):
     return {t: cache[(t, frozenset(n))] for t, n in cls.items()}
 
 
+def runs_unittest(repo):
+    """True when the repo's related test command runs on unittest (tests/run2.py or python3 -m unittest), never pytest: the
+    count filter is the loader's own, so it is applied only where that loader runs the tests. Unknown command: False."""
+    cmd = str(repo.conf.get("related_cmd", ""))
+    return "pytest" not in cmd and bool(re.search(r"run2\.py|-m\s+unittest\b", cmd))
+
+
 def entries(whole, cls, repo=None):
     """The sorted entries: a whole file, or <file>::<Class> for a file that is not whole. With the repo, a class the unittest
     loader finds no test in (a helper base: the runner says "0 tests ran" for it, red) is left out; its test subclasses stay."""
     out = set(whole)
     left = {t: names for t, names in cls.items() if t not in whole}
-    kept = runnable_by_file(repo, left) if repo is not None else left
+    kept = runnable_by_file(repo, left) if repo is not None and runs_unittest(repo) else left
     for t, names in left.items():
         out.update("%s::%s" % (t, n) for n in names if n in kept[t])
     return sorted(out)
