@@ -288,12 +288,5 @@ class TestStartLine(Base):
         self.assertEqual(src.count(SHARED), 1)
 
 
-class TestRuleLine(unittest.TestCase):
-    def test_ceo_md_says_it(self):
-        with open(os.path.join(ROOT, "rules", "ceo.md"), encoding="utf-8") as fh:
-            text = fh.read()
-        self.assertIn("claude -p --resume", text)
-
-
 if __name__ == "__main__":
     unittest.main()

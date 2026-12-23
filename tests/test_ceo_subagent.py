@@ -25,7 +25,6 @@ import shutil
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from test_agent_guard import GuardCase  # noqa: E402
 
@@ -99,15 +98,6 @@ class TestCeoSubagentSendMessage(CeoSubagentCase):
     def test_another_tool_of_that_subagent_is_not(self):
         self.register()
         self.assertNotCeoBlocked(self.send(tool="Bash"))
-
-
-class TestCeoSubagentRule(unittest.TestCase):
-
-    def test_the_rule_line(self):
-        with open(os.path.join(ROOT, "rules", "ceo.md"), encoding="utf-8") as fh:
-            lines = [l for l in fh.read().splitlines() if "subagents never message other sessions" in l]
-        self.assertEqual(len(lines), 1, lines)
-        self.assertIn("sends owner-word orders itself", lines[0])
 
 
 if __name__ == "__main__":

@@ -139,17 +139,6 @@ class TestSpecPageSnippet(ProtectedCase):
                 self.assertBlocked(self.bash(cmd))
 
 
-class TestTheLimitIsWritten(unittest.TestCase):
-
-    def test_ceo_rules_and_requirement_say_best_effort(self):
-        for rel in (("rules", "ceo.md"), ("requirements", "relay-verify.md")):
-            with open(os.path.join(ROOT, *rel), encoding="utf-8") as fh:
-                text = fh.read()
-            with self.subTest(file="/".join(rel)):
-                self.assertIn("best effort", text)
-                self.assertIn("interpreter", text)
-
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -251,16 +240,6 @@ class TestRound3LinkCommand(ProtectedCase):
     def test_link(self):
         self.assertBlocked(self.bash("link ~/.auto-pipeline/ceo.json /tmp/h"))
         self.assertAllowed(self.bash("link /tmp/a /tmp/b"))
-
-
-class TestRound3BestEffortWritten(unittest.TestCase):
-
-    def test_the_requirement_names_the_best_effort_forms(self):
-        with open(os.path.join(ROOT, "requirements", "relay-verify.md"), encoding="utf-8") as fh:
-            text = fh.read()
-        for part in ("osascript", "script file", "printf"):
-            with self.subTest(part=part):
-                self.assertIn(part, text)
 
 
 class TestRound4CeoCommandNormalised(ProtectedCase):

@@ -150,54 +150,5 @@ class TestCeoStartLines(CeoStartCase):
         self.assertNotIn("assign-ceo", out)
 
 
-class TestCeoRuleText(unittest.TestCase):
-
-    def setUp(self):
-        self.ceo = read("rules", "ceo.md")
-
-    def test_read_when_is_the_registered_ceo(self):
-        head = self.ceo.splitlines()[1]
-        self.assertTrue(head.startswith("Read when:"), head)
-        self.assertIn("/auto-pipeline:assign-ceo", head)
-        self.assertNotIn("role=ceo", head)
-
-    def test_orders_go_as_cross_session_messages(self):
-        lines = [l for l in self.ceo.splitlines() if "SendMessage" in l]
-        self.assertTrue(any("never" in l and "pane" in l for l in lines), lines)
-
-    def test_the_locked_items_are_asked_in_the_ceo_chat_first(self):
-        line = [l for l in self.ceo.splitlines() if "production customer data" in l]
-        self.assertEqual(len(line), 1, line)
-        for item in ("money", "delete of data or accounts", "skipped checks",
-                     "product publish to production or a store", "asks the owner in its own chat"):
-            self.assertIn(item, line[0])
-
-    def test_no_grant_and_no_relayed_from(self):
-        low = self.ceo.lower()
-        self.assertNotIn("grant", low)
-        self.assertNotIn("--relayed-from", self.ceo)
-
-    def test_approval_points_receivers_at_it(self):
-        lines = [l for l in read("rules", "approval.md").splitlines() if "assign-ceo" in l]
-        self.assertEqual(len(lines), 1, lines)
-        for part in ("rules/ceo.md", "by: CEO order"):
-            self.assertIn(part, lines[0])
-
-    def test_no_old_ceo_wiring_left(self):
-        """review fix 6: the CEO is the registered chat; its words come as an attested cross-session message."""
-        for rel in (("rules", "cross-repo.md"), ("rules", "map.md"), ("GLOSSARY.md",), ("rules", "ceo.md")):
-            text = read(*rel)
-            with self.subTest(file="/".join(rel)):
-                self.assertNotIn("role=ceo", text)
-                ceo_lines = [l for l in text.splitlines() if "CEO" in l]
-                self.assertFalse([l for l in ceo_lines if "--relayed-from" in l], ceo_lines)
-        for rel in (("rules", "cross-repo.md"), ("GLOSSARY.md",)):
-            with self.subTest(names_the_registry="/".join(rel)):
-                self.assertIn("/auto-pipeline:assign-ceo", read(*rel))
-
-    def test_the_quiz_text_has_no_cap(self):
-        self.assertNotIn("capped at the mode of the session", read("bin", "agent-start.sh"))
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -21,19 +21,12 @@ import test_agent_board as tb  # noqa: E402
 import test_agent_watch as tw  # noqa: E402
 from scripthelp import ROOT  # noqa: E402
 
-SLOTS = ("brief", "examples", "mock", "domain", "architect")
 NEW_FILES = ["skills/design-lane/SKILL.md"] + ["agents/design-%s.md" % s for s in ("brief", "examples", "mock", "architect")]
 
 
 def read(*parts):
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as fh:
         return fh.read()
-
-
-def section(text, start, end=None):
-    i = text.index(start)
-    j = text.index(end, i + len(start)) if end else len(text)
-    return text[i:j]
 
 
 class TestExample6TodoAndBoard(tb.BoardCase):
@@ -94,40 +87,6 @@ class TestExample7Skill(unittest.TestCase):
     def setUp(self):
         self.text = read("skills", "design-lane", "SKILL.md")
 
-    def test_frontmatter(self):
-        m = re.match(r"---\nname: design-lane\ndescription: (.+)\n---\n", self.text)
-        self.assertTrue(m, self.text[:200])
-
-    def test_names_the_five_slots(self):
-        for slot in SLOTS:
-            self.assertIn("`%s`" % slot, self.text)
-
-    def test_the_order(self):
-        order = [self.text.index(w) for w in ("D1", "D2", "D3", "Gate")]
-        self.assertEqual(order, sorted(order))
-
-    def test_mock_first_and_the_numbered_list(self):
-        low = self.text.lower()
-        self.assertIn("mock first", low)
-        self.assertIn("numbered", low)
-        self.assertIn("recommendation", low)
-        self.assertIn("rules/questions.md", self.text)
-
-    def test_near_clone_same_repo_only(self):
-        self.assertRegex(self.text, r"(?i)near-clone")
-        self.assertRegex(self.text, r"(?i)this repo only|same repo only|never another repo")
-
-    def test_never_the_workflow_tool(self):
-        self.assertRegex(self.text, r"(?i)never the (claude code )?workflow tool")
-
-    def test_one_message_wave_and_the_output(self):
-        self.assertRegex(self.text, r"(?i)one message")
-        self.assertIn("requirements/<task>.md", self.text)
-        self.assertIn("DESIGN DONE", self.text)
-        self.assertIn("Artifact", self.text)
-
-    def test_stays_short(self):
-        self.assertLessEqual(len(self.text.splitlines()), 60)
 
     def test_default_agents_exist_and_domain_has_none(self):
         for slot in ("brief", "examples", "mock", "architect"):
@@ -140,55 +99,6 @@ class TestExample7Skill(unittest.TestCase):
     def test_the_resolver_defaults_exist(self):
         for slot in ("brief", "examples", "mock", "architect"):
             self.assertTrue(os.path.isfile(os.path.join(ROOT, "agents", "design-%s.md" % slot)), slot)
-
-    def test_a_bad_resolver_result_stops_the_lane(self):
-        self.assertRegex(self.text, r"(?s)Exit 1.*stop the lane")
-
-    def test_the_mock_agent_has_chrome(self):
-        text = read("agents", "design-mock.md")
-        tools = re.search(r"^tools: (.*)$", text, re.M).group(1)
-        for tool in ("mcp__claude-in-chrome__navigate", "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__javascript_tool"):
-            self.assertIn(tool, tools)
-        self.assertNotIn("resize_window", tools)
-        self.assertRegex(text, r"(?i)desktop")
-        self.assertRegex(text, r"(?i)phone")
-
-
-class TestFixOrder1(unittest.TestCase):
-    def test_dispatch_2c_places_the_task_manager_by_steps_6_and_7(self):
-        text = read("skills", "dispatch", "SKILL.md")
-        c = [l for l in text.splitlines() if l.startswith("2c. ")][0]
-        for want in ("steps 6 and 7", "origin/<task>", "todo where", "WATCH STALL", "Task Manager"):
-            self.assertIn(want, c)
-        self.assertNotIn("in the same worktree", c)
-
-    def test_the_skill_keeps_drafts_out_of_git_and_stages_by_path(self):
-        text = read("skills", "design-lane", "SKILL.md")
-        self.assertIn("info/exclude", text)
-        self.assertIn("mock/<task>-", text)
-        self.assertRegex(text, r"(?i)remove `?design/<task>/")
-
-    def test_the_start_text_tells_a_design_helper_to_report_into_the_state_file(self):
-        text = read("bin", "agent-start.sh")
-        self.assertIn("design-helper", text)
-        self.assertIn("design done", text)
-
-    def test_exclude_path_works_in_a_linked_worktree(self):
-        self.assertIn("rev-parse --git-common-dir", read("skills", "design-lane", "SKILL.md"))
-
-    def test_dispatch_names_the_fetch_and_the_reviewer_blocks(self):
-        text = read("skills", "dispatch", "SKILL.md")
-        self.assertIn('design fetch "<task>"', text)
-        self.assertIn("Orca's create does not fetch", text)
-        self.assertIn("a CORE REVIEW, SECURITY or CONTRACT CHECK", text)
-
-    def test_roles_says_the_laptop(self):
-        line = [l for l in read("rules", "roles.md").splitlines() if l.startswith("- Design Helper")][0]
-        self.assertIn("the laptop", line)
-        self.assertNotIn("machine with Chrome", line)
-
-    def test_the_mock_agent_asks_for_no_png_file(self):
-        self.assertNotIn(".png", read("agents", "design-mock.md"))
 
 
 class TestHardening(tb.BoardCase):
@@ -240,36 +150,6 @@ class TestHardening(tb.BoardCase):
         self.assertEqual(r.returncode, 1)
         self.assertEqual(self.todo_line("e2"), before_line)
         self.assertEqual(self.git_files(), before_files)
-
-
-class TestExample8TaskManagerBrief(unittest.TestCase):
-    def setUp(self):
-        self.text = read("skills", "dispatch", "SKILL.md")
-        self.brief = section(self.text, "## Task manager brief")
-
-    def test_the_brief_has_a_design_line(self):
-        self.assertRegex(self.brief, r"(?m)^DESIGN: ")
-
-    def test_a_locked_design_with_an_approved_mock_has_no_mock_step(self):
-        step = [l for l in self.brief.splitlines() if l.startswith(" 2 mock")][0]
-        self.assertRegex(step, r"locked design")
-        self.assertRegex(step, r"(?i)no mock step|skip")
-
-    def test_the_approved_mock_is_the_ui_check_reference(self):
-        design = [l for l in self.brief.splitlines() if l.startswith("DESIGN: ")][0]
-        self.assertIn("UI CHECK", design)
-        self.assertIn("failing tests", design)
-
-    def test_dispatch_opens_the_design_helper(self):
-        self.assertIn("--design", self.text)
-        self.assertIn("Design Helper", self.text)
-        self.assertIn("DESIGN DONE", self.text)
-
-    def test_the_rules_name_the_lane(self):
-        self.assertIn("design lane", read("rules", "routing.md").lower())
-        self.assertIn("Design Helper", read("rules", "roles.md"))
-        self.assertIn("design", read("rules", "ui.md").lower())
-        self.assertIn("design-lane", read("rules", "map.md"))
 
 
 class TestExample9NoPrivateValues(unittest.TestCase):

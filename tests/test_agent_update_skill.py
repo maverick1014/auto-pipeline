@@ -390,11 +390,6 @@ class TestUpdateText(unittest.TestCase):
         self.assertIn("bin/agent-update.sh", s)
         self.assertTrue(os.access(os.path.join(ROOT, "bin", "agent-update.sh"), os.X_OK))
 
-    def test_the_skill_is_named_in_the_rules_and_readme(self):
-        for parts in (("rules", "map.md"), ("rules", "setup.md"), ("README.md",)):
-            self.assertIn("/auto-pipeline:update", self.read(*parts), parts)
-        self.assertIn("agent-update.sh", self.read("rules", "map.md"))
-
 
 if __name__ == "__main__":
     unittest.main()

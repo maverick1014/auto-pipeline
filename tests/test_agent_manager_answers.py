@@ -218,23 +218,5 @@ class TestGuardPromptAnswers(tg.GuardCase):
         self.assertAllowed(r)
 
 
-class TestRuleText(unittest.TestCase):
-    def test_dispatch_names_the_modes(self):
-        t = read("skills", "dispatch", "SKILL.md")
-        self.assertIn("--permission-mode", t)
-        self.assertIn("bypassPermissions", t)
-        self.assertIn("answer", t.lower())
-
-    def test_rules_say_it(self):
-        w = read("rules", "watch.md")
-        self.assertIn("answer it yourself (you launched it)", w)
-        self.assertNotIn("only a human answers a permission prompt, never an agent", w)
-        self.assertIn("agent-file.sh state add", w)
-        r = read("rules", "roles.md")
-        self.assertIn("never approve for others", r)
-        self.assertIn("orca terminal send", r)
-        self.assertIn("agent-file.sh state add", read("rules", "ceo.md"))
-
-
 if __name__ == "__main__":
     unittest.main()

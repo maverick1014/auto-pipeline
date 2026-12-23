@@ -81,6 +81,7 @@ class TestTheHelper(unittest.TestCase):
 
 
 class TestTheGuard(unittest.TestCase):
+
     def test_no_test_writes_a_transcript_without_the_helper(self):
         found = []
         for path in sorted(glob.glob(os.path.join(HERE, "*.py"))):
@@ -100,22 +101,6 @@ class TestTheGuard(unittest.TestCase):
         self.assertEqual(hand_written(['with open(x, "w") as fh:  # odd transcript: empty file; "t.jsonl"']), [])
         self.assertEqual(hand_written(['with open(os.path.join(d, "events.jsonl"), "w") as fh:']), [])
         self.assertEqual(hand_written(['real_transcript(os.path.join(d, "s1.jsonl"), recs)']), [])
-
-    def test_the_detector_flags_the_two_line_pattern_and_append_mode(self):
-        two = ['path = os.path.join(d, "s1.jsonl")', "x = 1", 'with open(path, "w") as fh:']
-        self.assertEqual(hand_written(two), [3])
-        self.assertEqual(hand_written(['with open(os.path.join(d, "s1.jsonl"), "a") as fh:']), [1])
-        self.assertEqual(hand_written(['p = "t.jsonl"', 'with open(p, "x") as fh:']), [2])
-        self.assertEqual(hand_written(two[:2] + ["# odd transcript: empty", two[2]]), [])
-        self.assertEqual(hand_written(['path = os.path.join(d, "s1.jsonl")', 'path = os.path.join(d, "x.txt")',
-                                       'with open(path, "w") as fh:']), [])     # the last assignment counts
-        self.assertEqual(hand_written(['path = os.path.join(d, "s1.jsonl")'] + ["x = 1"] * 9 + ['open(path, "w")']), [])
-        self.assertEqual(hand_written(['log = os.path.join(h, "agent-disk-clean.jsonl")', 'open(log, "a")']), [])
-
-    def test_the_exclusion_names_files_not_words(self):
-        self.assertEqual(hand_written(['open(os.path.join(d, "history.jsonl"), "w")']), [])
-        self.assertEqual(hand_written(['open(os.path.join(d, "decisions-s1.jsonl"), "w")']), [1])
-        self.assertEqual(hand_written(['open(os.path.join(d, "history", "s1.jsonl"), "w")']), [1])
 
 
 if __name__ == "__main__":

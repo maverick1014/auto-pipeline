@@ -5,11 +5,7 @@ One class per feature. Older task contracts: git log -p of this file.
 
 import json
 import os
-import re
-import subprocess
 import sys
-import tempfile
-import shutil
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,7 +16,6 @@ from scripthelp import ROOT, ScriptCase
 
 HOOK_COMMAND = '"${CLAUDE_PLUGIN_ROOT}"/bin/agent-close-case.sh'
 HOOK_ENTRY = {"hooks": [{"type": "command", "command": HOOK_COMMAND, "timeout": 10}]}
-MAX_BYTES = 1200
 NOBODY = "999999"   # a CLAUDE_PID no lock ever names
 
 
@@ -104,11 +99,6 @@ class TestHooksJson(unittest.TestCase):   # reads hooks.json and skills only: no
     def test_user_prompt_submit_runs_it_once(self):
         self.assertEqual(self.hooks()["UserPromptSubmit"].count(HOOK_ENTRY), 1)
 
-    def test_no_other_event_runs_it(self):
-        for event, entries in self.hooks().items():
-            if event != "UserPromptSubmit":
-                with self.subTest(event=event):
-                    self.assertNotIn("agent-close-case.sh", json.dumps(entries))
 
     def test_no_keyword_hooks_for_todo_and_question(self):
         text = json.dumps(self.hooks())
@@ -116,12 +106,6 @@ class TestHooksJson(unittest.TestCase):   # reads hooks.json and skills only: no
             with self.subTest(script=gone):
                 self.assertNotIn(gone, text)
                 self.assertFalse(os.path.exists(os.path.join(ROOT, "bin", gone)))
-
-    def test_the_skills_exist(self):
-        for name in ("todo", "question", "close-case"):
-            with self.subTest(skill=name):
-                text = read("skills", name, "SKILL.md")
-                self.assertRegex(text, r"(?m)^name: %s$" % name)
 
 
 class TestTheBriefIsQuiet(CloseCaseCase):

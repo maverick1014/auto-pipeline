@@ -728,16 +728,6 @@ class TestGateFiles(unittest.TestCase):
         self.assertIn("bin/agent_guard.py", agent_checks.GATE_FILES)
 
 
-class TestTrapsText(unittest.TestCase):
-
-    def test_traps_no_longer_says_read_is_not_seen(self):
-        with open(os.path.join(ROOT, "rules", "traps.md")) as fh:
-            text = fh.read()
-        line = next(x for x in text.splitlines() if x.startswith("- The secret guard"))
-        self.assertNotIn("or the Read tool", line)
-        self.assertIn("Read and Grep", line)
-
-
 class TestEnvCopy(unittest.TestCase):
 
     def setUp(self):

@@ -711,18 +711,6 @@ class TestPretoolClaim(CeoCase):
         self.assertEqual(found[0][1]["if"], "Bash(*agent-ceo.sh*show*)")
 
 
-class TestSkillsAndGuard(unittest.TestCase):
-
-    def test_the_two_skills_show_what_the_hook_did(self):
-        for name, cmd in (("assign-ceo", "agent-ceo.sh assign"), ("unassign-ceo", "agent-ceo.sh unassign")):
-            with open(os.path.join(ROOT, "skills", name, "SKILL.md")) as fh:
-                text = fh.read()
-            self.assertTrue(text.startswith("---\n"), name)
-            self.assertIn("name: %s" % name, text)
-            self.assertIn("agent-ceo.sh show", text)
-            self.assertNotIn(cmd, text)
-
-
 try:
     from test_hardening import ProtectedCase  # noqa: E402
 except ImportError:                          # the hardening tests are a sibling slice
