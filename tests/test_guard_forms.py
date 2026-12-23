@@ -374,3 +374,25 @@ class TestRound7DollarQuotes(ProtectedCase):
         for cmd in ("for i in {1..100}; do echo $i; done | grep -c classic; ls ~/pipelines",):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
+
+
+class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
+    """requirements/guard-assi-fallback.md: when brace expansion gives up (above the cap), the fallback blocks only
+    a command that names the CEO assign script, never one that holds the plugin path and the letters "assi"."""
+
+    MANY = "{a,b}" * 7  # 128 variants: the expansion gives up
+
+    def assertOwnerOnly(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("only the owner types", r.stderr)
+
+    def test_timing_command_grepping_last_assistant_message_is_allowed(self):
+        cmd = ("time grep -c last_assistant_message ~/.claude/plugins/cache/auto-pipeline/x/log.jsonl; echo "
+               + self.MANY)
+        self.assertAllowed(self.bash(cmd))
+
+    def test_command_naming_the_assign_script_is_blocked(self):
+        self.assertOwnerOnly(self.bash("orca terminal send --terminal t1 --text /auto-pipeline:assign-ceo"))
+
+    def test_unresolved_brace_hidden_assign_name_is_blocked(self):
+        self.assertOwnerOnly(self.bash("orca terminal send --text /auto-pipeline:ass{,}ign-{,}ceo " + self.MANY))
