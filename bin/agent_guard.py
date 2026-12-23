@@ -1741,7 +1741,7 @@ def _tokens(text):
             flush()
         elif c in ";\n()":
             flush()
-            toks.append(("sep",))
+            toks.append(("sep", c) if c in "()" else ("sep",))
         elif c == "|":
             flush()
             toks.append(("sep",))
@@ -1876,6 +1876,8 @@ def _scan(command, base, depth, out, hits, strict=False):
         if t[0] == "sep":
             segs.append((words, redirs))
             words, redirs, swallow = [], [], False
+            if len(t) > 1:
+                segs.append((t[1], None))        # a parenthesis: the folder is saved at ( and given back at )
         elif t[0] == "redir":
             swallow = t[1]
         elif swallow:
@@ -1885,7 +1887,15 @@ def _scan(command, base, depth, out, hits, strict=False):
         else:
             words.append(t[1])
     segs.append((words, redirs))
+    saved = []
     for w, redirs in segs:
+        if redirs is None:
+            if w == "(":
+                saved.append((base, list(stack), prev))
+            elif saved:
+                base, st, prev = saved.pop()
+                stack[:] = st
+            continue
         out += [_rel(base, r) for r in redirs]
         while w and (w[0] in _SKIP_PREFIX or RE_ASSIGN.match(w[0])):
             w = w[1:]
@@ -1895,6 +1905,10 @@ def _scan(command, base, depth, out, hits, strict=False):
         args = w[1:]
         if name in ("cd", "pushd", "popd"):
             base, prev = _cd_step(name, args, base, prev, stack, strict)
+            continue
+        if name == "dirs":
+            if "-c" in args:
+                stack.clear()
             continue
         if _assign_hit(name, args) or _wrapped_assign(w):
             hits.append(name)
@@ -2471,6 +2485,8 @@ def _walk(command, base=None, depth=0, in_shell=False, out=None, strict=False):
         if t[0] == "sep":
             segs.append((words, redirs))
             words, redirs, swallow = [], [], False
+            if len(t) > 1:
+                segs.append((t[1], None))        # a parenthesis: the folder is saved at ( and given back at )
         elif t[0] == "redir":
             swallow = t[1]
         elif swallow:
@@ -2480,7 +2496,15 @@ def _walk(command, base=None, depth=0, in_shell=False, out=None, strict=False):
         else:
             words.append(t[1])
     segs.append((words, redirs))
+    saved = []
     for w, redirs in segs:
+        if redirs is None:
+            if w == "(":
+                saved.append((base, list(stack), prev))
+            elif saved:
+                base, st, prev = saved.pop()
+                stack[:] = st
+            continue
         pre = []
         while w and (w[0] in _SKIP_PREFIX or RE_ASSIGN.match(w[0])):
             if RE_ASSIGN.match(w[0]):
@@ -2490,6 +2514,10 @@ def _walk(command, base=None, depth=0, in_shell=False, out=None, strict=False):
         args = w[1:]
         if name in ("cd", "pushd", "popd"):
             base, prev = _cd_step(name, args, base, prev, stack, strict)
+            continue
+        if name == "dirs":
+            if "-c" in args:
+                stack.clear()
             continue
         out.append({"name": name, "args": args, "redirs": redirs, "base": base, "in_shell": in_shell, "env": pre})
         if depth < 4 and name:
