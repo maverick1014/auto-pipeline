@@ -81,7 +81,7 @@ NOT_DOCS_ONLY_DIRS = (".claude", ".claude-plugin", "hooks", "bin", "skills", "ru
 # with a CONF_UNSAFE_PREFIX. Run commands (full_cmd, related_cmd, build_cmd), nightly_auto, edge, display and time keys are safe.
 CONF_UNSAFE_KEYS = ("all_skip_ok", "not_db_paths", "production_branch", "prerelease_branch", "core_paths", "level3_paths", "level4_paths",
                     "guard_tests", "api_paths", "ui_paths", "contract_paths", "rule_docs", "registry_files", "test_config", "data_scripts",
-                    "test_run_remote", "test_run_never_remote", "full_run_where", "ceo_repos",
+                    "test_run_remote", "test_run_never_remote", "full_run_where", "release_full_run", "ceo_repos",
                     "related_scope", "sync_union", "scan_marks", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "related_not_run", "ui_standard", "review_docs")
 CONF_UNSAFE_PARTS = ("skip",)
 CONF_UNSAFE_PREFIX = ("ceo_", "approval", "leader")

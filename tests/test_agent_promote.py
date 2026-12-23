@@ -1287,6 +1287,27 @@ class TestReleaseChangedTestsBar(PromoteCase):
 
     LINE = "release: no full run (release_full_run=off): %s"
 
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        patch = mock.patch.dict(os.environ, {"AGENT_RELEASE_FULL_RUN": "off"})    # the fixtures default to on (scripthelp)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_unset_is_off_and_the_fact_wins_over_the_test_default(self):
+        import agent_release_bar
+        from unittest import mock
+        d = self.repo.dir
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AGENT_RELEASE_FULL_RUN", None)
+            self.assertFalse(agent_release_bar.full_run_on(d))
+            for value, want in (("on", True), ("off", False), ("", False), ("maybe", False)):
+                self.put("agent_repo.conf", "version=1\nrelease_full_run=%s\n" % value)
+                self.assertEqual(agent_release_bar.full_run_on(d), want, value)
+            os.environ["AGENT_RELEASE_FULL_RUN"] = "on"
+            self.put("agent_repo.conf", "version=1\nrelease_full_run=off\n")
+            self.assertFalse(agent_release_bar.full_run_on(d))
+
     def gate_pass(self, task, sha=None):
         r = self.af("check", task, "RELATED TESTS", "pass", "--by", task + " Deputy", "--evidence", OKF,
                     "--commit", sha or self.tip)
