@@ -4157,6 +4157,75 @@ class TestRelatedClasses(unittest.TestCase):
         out = self.run_change({"tests/test_agent_alias.py": alias, "tests/test_agent_decor.py": decor})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_alias.py::TestChat", "tests/test_agent_decor.py::TestG1"], out)
 
+    FAILOPEN = {
+        "tests/lib/base.py": "class ServerCase(object):\n    def test_inherited(self):\n        pass\n",
+        "tests/test_agent_open.py": (
+            "import unittest\n\n\n"
+            "class TestDoc(unittest.TestCase):\n    X = \"\"\"\ntext at column zero\n\"\"\"\n\n    def test_a(self):\n        pass\n\n\n"
+            "def make(cls):\n    for n in ('a', 'b'):\n        setattr(cls, 'test_' + n, lambda self: None)\n    return cls\n\n\n"
+            "@make\nclass TestGenerated(unittest.TestCase):\n    x = 1\n\n\n"
+            "from lib.base import ServerCase as _S\n\n\n"
+            "class ServerCase(_S):\n    pass\n\n\n"
+            "class TestAliased(ServerCase):\n    x = 1\n")}
+
+    def test_a_class_with_tests_is_never_judged_empty(self):
+        # reviewer round 2: py_classes cuts a class at a column-0 line inside a string; a test generator is no blanker;
+        # an imported base of the same name as a local class is the import, not the local class
+        import agent_level
+        self.BASE = dict(self.BASE, **self.FAILOPEN)
+        d = tempfile.mkdtemp(prefix="rc_")
+        self.addCleanup(subprocess.run, ["rm", "-rf", d])
+        for rel, body in self.FAILOPEN.items():
+            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+            with open(os.path.join(d, rel), "w") as fh:
+                fh.write(body)
+
+        class R(object):
+            def content(self, p):
+                with open(os.path.join(d, p)) as fh:
+                    return fh.read()
+
+            def files(self):
+                return sorted(self.FILES)
+        R.FILES = list(self.FAILOPEN)
+        for name in ("TestDoc", "TestGenerated", "ServerCase", "TestAliased"):
+            with self.subTest(cls=name):
+                self.assertTrue(agent_level.class_has_tests(R(), "tests/test_agent_open.py", name))
+
+    def test_the_repos_own_test_classes_are_never_judged_empty(self):
+        # the guard: class_has_tests against unittest's own count over every tests/test_*.py of this repo
+        import glob as _glob
+        import importlib
+        import unittest as _u
+        import agent_level
+        top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        files = sorted(os.path.relpath(f, top) for f in _glob.glob(os.path.join(top, "tests", "**", "*.py"), recursive=True))
+
+        class R(object):
+            def content(self, p):
+                try:
+                    with open(os.path.join(top, p), encoding="utf-8", errors="replace") as fh:
+                        return fh.read()
+                except OSError:
+                    return None
+
+            def files(self):
+                return files
+        bad = []
+        for f in files:
+            if not os.path.basename(f).startswith("test_") or os.path.basename(f) == os.path.basename(__file__):
+                continue
+            try:
+                mod = importlib.import_module(os.path.basename(f)[:-3])
+            except BaseException:
+                continue
+            for c in agent_level.py_classes(R().content(f)):
+                obj = getattr(mod, c["name"], None)
+                if isinstance(obj, type) and issubclass(obj, _u.TestCase) and _u.TestLoader().loadTestsFromTestCase(obj).countTestCases() \
+                        and not agent_level.class_has_tests(R(), f, c["name"]):
+                    bad.append((f, c["name"]))
+        self.assertEqual(bad, [])
+
     def test_a_class_with_inherited_tests_in_the_same_file_stays_selected(self):
         self.BASE = dict(self.BASE, **self.HELPER)
         body = self.HELPER["tests/test_agent_helper.py"].replace("class TestInherits(TestReal):\n    pass", "class TestInherits(TestReal):\n    x = 1")
