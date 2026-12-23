@@ -1470,10 +1470,16 @@ _RE_BENIGN_WORD = re.compile(
     r"(?<![\w{}'\"\\])(?:last_assistant_message|assistants|assistant|assisted|assist|assign-child-repo)(?![\w{}'\"\\])")
 
 
+def _strip_benign(w, text):
+    """w without its benign words, but only when the whole command holds no $, backtick or | (the shell could
+    rewrite a benign word into the command with a trim, a substitution or sed); else w unchanged."""
+    return w if re.search(r"[$`|]", text) else _RE_BENIGN_WORD.sub(" ", w)
+
+
 def _ceo_old_fallback(text):
     """The old fallback, kept so nothing it blocked gets through: the plugin path and the letters "assi" in the
     normalised text, after whole literal brace-free benign words are removed from the raw text."""
-    n = _ceo_norm(_RE_BENIGN_WORD.sub(" ", text))
+    n = _ceo_norm(_strip_benign(text, text))
     return "autopipel" in n and "assi" in n
 
 
@@ -1489,7 +1495,7 @@ def _ceo_fallback_hit(text):
             continue
         variants = _brace_variants(w)
         if variants is None:
-            low = _RE_BENIGN_WORD.sub(" ", w).lower()
+            low = _strip_benign(w, text).lower()
             if re.search("a.*?s.*?s.*?i.*?g.*?n.*?c.*?e.*?o", re.sub(r"[^a-z]", "", low)):
                 return True
             while True:  # a group may hold any text: a sequence like {a..z} stands for every letter
