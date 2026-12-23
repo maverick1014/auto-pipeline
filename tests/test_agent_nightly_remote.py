@@ -199,7 +199,7 @@ class RemoteCase(NetCase):
             self.git("commit", "-q", "-m", "where " + (value or "default"), "--allow-empty")
 
     def machine(self, name=ENV):
-        self.repo.set_conf("full_run_machine", name)
+        self.repo.set_conf("extra_machines", name)
 
     def remote_dir(self, name=ENV):
         path = os.path.join(self.repo.orca_dir, "remote", name)
@@ -818,7 +818,7 @@ class TestWhere(RemoteCase):
     def test_remote_and_the_setting_is_empty_is_refused(self):
         r = self.nightly("--start", "--wait")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("set Full run machine in /plugin Configure", r.stdout)
+        self.assertIn("set Extra machines in /plugin Configure", r.stdout)
         self.assertEqual(self.calls(), [])
         self.assertFalse(os.path.exists(os.path.join(self.gitdir(), "agent_nightly.json")))
 
@@ -894,7 +894,7 @@ class TestWhere(RemoteCase):
         self.assertIn("release ok", out.stdout)
 
 
-SET = "set Full run machine in /plugin Configure"
+SET = "set Extra machines in /plugin Configure"
 
 
 class TestAutomatic(RemoteCase):
@@ -961,11 +961,11 @@ class TestNoMachineName(unittest.TestCase):
 
     def test_the_setting_is_in_configure_with_an_empty_default(self):
         import agent_conf
-        self.assertEqual(agent_conf.BY_KEY["full_run_machine"]["default"], "")
+        self.assertEqual(agent_conf.BY_KEY["extra_machines"]["default"], "")
         import tempfile
         with tempfile.TemporaryDirectory() as home:          # a bare temp HOME and config dir: never this laptop's settings
             env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude")}
-            self.assertEqual(agent_conf.get("full_run_machine", env), "")
+            self.assertEqual(agent_conf.get("extra_machines", env), "")
 
 
 

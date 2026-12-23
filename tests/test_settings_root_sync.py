@@ -71,10 +71,10 @@ class Base(unittest.TestCase):
 
 class TestRootRead(Base):
     def test_root_value_is_read_in_a_profile_with_no_options(self):
-        self.put(self.dot, {"full_run_machine": "build-pc", "language": "zh"})
+        self.put(self.dot, {"extra_machines": "build-pc", "language": "zh"})
         env = self.env()
-        self.assertEqual(agent_conf.get("full_run_machine", env), "build-pc")
-        self.assertEqual(agent_conf.source("full_run_machine", env), "~/.claude")
+        self.assertEqual(agent_conf.get("extra_machines", env), "build-pc")
+        self.assertEqual(agent_conf.source("extra_machines", env), "~/.claude")
         self.assertEqual(agent_conf.get("language", env), "zh")
 
     def test_root_beats_the_profile_value_when_the_profile_did_not_change_it(self):
@@ -87,9 +87,9 @@ class TestRootRead(Base):
 
     def test_profile_value_is_used_when_the_root_lacks_the_key(self):
         self.put(self.dot, {"language": "zh"})
-        self.put(self.pdir(A), {"full_run_machine": "mine"})
-        self.assertEqual(agent_conf.get("full_run_machine", self.env()), "mine")
-        self.assertEqual(agent_conf.source("full_run_machine", self.env()), "Configure")
+        self.put(self.pdir(A), {"extra_machines": "mine"})
+        self.assertEqual(agent_conf.get("extra_machines", self.env()), "mine")
+        self.assertEqual(agent_conf.source("extra_machines", self.env()), "Configure")
 
     def test_a_bad_root_value_falls_back_to_the_profile_then_default(self):
         self.put(self.dot, {"max_usage_percent": 999})
@@ -102,8 +102,8 @@ class TestRootRead(Base):
         env = self.env()
         env["CLAUDE_PLUGIN_OPTION_LANGUAGE"] = "ms"
         self.assertEqual(agent_conf.get("language", env), "zh")
-        self.assertEqual(agent_conf.get("full_run_machine", dict(env, CLAUDE_PLUGIN_OPTION_FULL_RUN_MACHINE="pc")), "pc")
-        self.assertEqual(agent_conf.source("full_run_machine", dict(env, CLAUDE_PLUGIN_OPTION_FULL_RUN_MACHINE="pc")), "env")
+        self.assertEqual(agent_conf.get("extra_machines", dict(env, CLAUDE_PLUGIN_OPTION_EXTRA_MACHINES="pc")), "pc")
+        self.assertEqual(agent_conf.source("extra_machines", dict(env, CLAUDE_PLUGIN_OPTION_EXTRA_MACHINES="pc")), "env")
 
     def test_secret_like_and_local_only_keys_are_never_read_from_the_root(self):
         self.put(self.dot, {"api_token": "sekret", "private_names": "fake-name", "leader_transcript_folder": "/x",
@@ -115,8 +115,8 @@ class TestRootRead(Base):
         self.assertNotIn("sekret", "".join(agent_conf.warnings(env)))
 
     def test_the_old_donor_sibling_profile_is_not_read_any_more(self):
-        self.put(self.pdir(B), {"full_run_machine": "other-profile"})
-        self.assertEqual(agent_conf.source("full_run_machine", self.env()), "default")
+        self.put(self.pdir(B), {"extra_machines": "other-profile"})
+        self.assertEqual(agent_conf.source("extra_machines", self.env()), "default")
         self.assertEqual(agent_conf.warnings(self.env()), [])
         self.assertFalse(hasattr(agent_conf, "_donor"))
 
@@ -186,7 +186,7 @@ class TestSync(Base):
 
     def test_missing_profile_keys_are_read_from_root_and_never_deleted(self):
         full = {"language": "zh", "main_manager": "opus-5.6:xhigh", "task_take": "anyone",
-                "todo_before_agent": False, "full_run_machine": "pc2"}
+                "todo_before_agent": False, "extra_machines": "pc2"}
         self.put(self.dot, dict(full))
         self.put(self.pdir(A), dict(full))
         agent_conf.sync_root(self.env(A))
@@ -195,7 +195,7 @@ class TestSync(Base):
         self.assertEqual(agent_conf.sync_root(env), [])
         self.assertEqual(self.root_options(), full)                    # root keeps every key
         self.assertEqual(agent_conf.get("todo_before_agent", env), False)
-        self.assertEqual(agent_conf.get("full_run_machine", env), "pc2")
+        self.assertEqual(agent_conf.get("extra_machines", env), "pc2")
         self.assertEqual(agent_conf.get("task_take", env), "anyone")
         self.assertEqual(agent_conf.get("main_manager", env), "opus-5.6:xhigh")
         self.assertEqual(self.load(self.pdir(A))["pluginConfigs"][PID]["options"], {"language": "zh"})   # profile untouched
@@ -300,12 +300,12 @@ class TestSync(Base):
 
 class TestRound2(Base):
     def test_a_plain_config_dir_never_reads_or_writes_the_root(self):
-        self.put(self.dot, {"language": "zh", "full_run_machine": "root-pc"})
+        self.put(self.dot, {"language": "zh", "extra_machines": "root-pc"})
         plain = os.path.join(self.tmp, "no-claude-config")
         os.makedirs(plain)
-        self.put(plain, {"full_run_machine": "mine"})
+        self.put(plain, {"extra_machines": "mine"})
         env = {"HOME": self.home, "CLAUDE_CONFIG_DIR": plain, "PATH": os.environ.get("PATH", "")}
-        self.assertEqual(agent_conf.get("full_run_machine", env), "mine")
+        self.assertEqual(agent_conf.get("extra_machines", env), "mine")
         self.assertEqual(agent_conf.get("language", env), "en")
         self.assertEqual(agent_conf.source("language", env), "default")
         root_file = os.path.join(self.dot, "settings.json")
@@ -629,7 +629,7 @@ class TestRound2(Base):
 
     def test_two_profiles_starting_together_lose_no_update(self):
         self.put(self.dot, {"language": "zh"})
-        self.put(self.pdir(A), {"language": "zh", "full_run_machine": "a-final"})
+        self.put(self.pdir(A), {"language": "zh", "extra_machines": "a-final"})
         self.put(self.pdir(B), {"language": "zh", "task_take": "anyone"})
         errs = []
 
@@ -645,7 +645,7 @@ class TestRound2(Base):
             t.join()
         self.assertEqual(errs, [])
         opts = self.root_options()
-        self.assertEqual((opts.get("full_run_machine"), opts.get("task_take")), ("a-final", "anyone"))
+        self.assertEqual((opts.get("extra_machines"), opts.get("task_take")), ("a-final", "anyone"))
 
 
 if __name__ == "__main__":
