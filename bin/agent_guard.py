@@ -1479,7 +1479,7 @@ def ceo_command_block(payload):
         variants = None if hit else _brace_variants(text)
         if not hit and variants is None:
             n = _ceo_norm(text)
-            hit = "autopipel" in n and "assi" in n
+            hit = "assignceo" in n  # also matches unassignceo: only a command naming the assign script
         elif not hit:
             hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                       for n in map(_ceo_norm, variants))
