@@ -130,5 +130,61 @@ class TestGuardNoPromoteNoMerge(HubCase):
         self.assertAllowed(self.bash("gh pr merge 7 --squash", self.wt, env=False))
 
 
+class TestGuardMergeForms(HubCase):
+    """MF4 (round 2): every spelling of a merge or a promote is refused in a hub session; the hub's own promote stays."""
+
+    def bash(self, command, cwd=None):
+        return self.pre_bash(command, cwd=cwd or self.hub, extra_env=self.env)
+
+    def test_gh_pr_merge_with_global_flags(self):
+        for cmd in ("gh -R o/r pr merge 7", "gh --repo o/r pr merge 7", "gh --repo=o/r pr merge 7",
+                    "gh pr -R o/r merge 7", "gh pr merge --squash 7", "gh pr merge"):
+            self.assertBlocked(self.bash(cmd), "never promotes or merges")
+
+    def test_gh_pr_merge_from_the_hub_cwd_too(self):
+        self.assertBlocked(self.bash("gh pr merge 7", cwd=self.hub), "never promotes or merges")
+
+    def test_gh_api_merge_endpoints(self):
+        self.assertBlocked(self.bash("gh api -X PUT repos/o/r/pulls/7/merge"), "never promotes or merges")
+        self.assertBlocked(self.bash("gh api repos/o/r/merges -f base=main -f head=x"), "never promotes or merges")
+
+    def test_other_gh_commands_are_allowed(self):
+        self.assertAllowed(self.bash("gh api repos/o/r/pulls"))
+        self.assertAllowed(self.bash("gh pr create --base main --head hub-fix-x"))
+        self.assertAllowed(self.bash("gh pr view 7"))
+
+    def test_promote_through_a_shell(self):
+        for cmd in ("bash /p/bin/agent-promote.sh --sync", "sh /p/bin/agent-promote.sh --sync",
+                    "zsh /p/agent-promote.sh --task x --branch y", "bash -c '/p/bin/agent-promote.sh --sync'"):
+            self.assertBlocked(self.bash(cmd, cwd=self.mgd), "never promotes or merges")
+
+    def test_the_hub_own_promote_through_a_shell_is_allowed(self):
+        self.assertAllowed(self.bash("bash /p/bin/agent-promote.sh --sync", cwd=self.hub))
+
+
+class TestEndOnePush(EndCase):
+    """SF3: hub_end pushes once and reports that push's own stderr."""
+
+    def test_one_push_and_its_stderr_in_the_refusal(self):
+        from unittest import mock
+        from test_agent_child_repo import load
+        git(self.mgd, "remote", "set-url", "origin", os.path.join(self.repo.base, "nowhere.git"))
+        c = load(self.repo.plugin_bin, "agent_child")
+        calls, real = [], subprocess.run
+
+        def spy(cmd, *a, **k):
+            if isinstance(cmd, list) and "push" in cmd:
+                calls.append(cmd)
+            return real(cmd, *a, **k)
+        msg = ""
+        with mock.patch.object(c.subprocess, "run", spy):
+            try:
+                c.hub_end(self.hub, "fix-x")
+            except c.Refuse as exc:
+                msg = str(exc)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("fatal", msg)
+
+
 if __name__ == "__main__":
     unittest.main()
