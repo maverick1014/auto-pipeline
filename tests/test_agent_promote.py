@@ -1507,6 +1507,17 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
         self.assertIn("RELATED TESTS", r.stdout)
         self.assertEqual(self.lines_of(log), [])
 
+    def test_a_heavy_guard_plan_is_refused(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.put("tests/test_guard.py", "x = 1\n")
+        self.direct_code(conf + "guard_tests=tests/test_guard.py\nguard_seconds=99999\n")
+        self.commit_wb({"PRINCIPLES.md": "a rule\n"}, "rule edit")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("GUARD TESTS", r.stdout)
+        self.assertEqual(self.lines_of(log), [])
+
     def test_a_plan_with_no_related_line_is_refused(self):
         import agent_release_bar
         self.base_gated()
