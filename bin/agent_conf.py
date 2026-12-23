@@ -1005,7 +1005,7 @@ def not_db_too_broad(item):
 
 REPO_V1_SINGLE = ("version", "production_branch", "prerelease_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "related_scope", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "release_full_run", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "review_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "ceo_repos", "private_names", "privacy_allow", "child_repos", "parent_repo")
+                  "full_run_where", "release_full_run", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "review_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "ceo_repos", "private_names", "privacy_allow", "child_repos", "parent_repo", "managed_repos")
 DB_COPY_OK = re.compile(r"^[A-Za-z0-9_.-]+$")       # db_copy: a name or an env var NAME
 DB_RUNBOOK_OK = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./ -]*$")   # db_runbook: a relative path
 REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "doc_folders", "kept_docs",

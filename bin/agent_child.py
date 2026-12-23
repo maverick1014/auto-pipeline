@@ -5,7 +5,7 @@
 Facts: the parent's agent_repo.conf has child_repos=<name>:<abs path>[,...], the child's has parent_repo=<abs path>.
 A pair counts only when both sides name each other.
 
-API: children(root), parent_of(root), problems(root), lock_pid(root).
+API: children(root), parent_of(root), problems(root), lock_pid(root), managed(root) (the hub's managed_repos=).
 CLI: agent_child.py parent-of <root> | children <root> | <repo-name> | --remove <repo-name> (assign, cwd in the parent).
 One refusal = one line, exit 1, nothing changes."""
 
@@ -73,6 +73,41 @@ def entries(root):
         name, sep, path = item.strip().partition(":")
         if sep and name.strip() and path.strip():
             out.append((name.strip(), path.strip().rstrip("/") or "/"))
+    return out
+
+
+def managed(root):
+    """[(name, path)] of the managed_repos= of the hub ROOT (requirements/hub-repo-mode.md), checked.
+    A bad entry (no name:path, relative path, path not an existing folder, duplicate name, the hub itself) is
+    left out with one warning on stderr. Never raises; no fact gives []."""
+    out = []
+    try:
+        raw = values(root).get("managed_repos", "")
+        seen = set()
+        for item in raw.split(","):
+            item = item.strip()
+            if not item:
+                continue
+            name, sep, path = item.partition(":")
+            name, path = name.strip(), path.strip()
+            why = ""
+            if not (sep and name and path):
+                why = "not <name>:<abs path>"
+            elif not os.path.isabs(path):
+                why = "path %s is not absolute" % path
+            elif not os.path.isdir(path):
+                why = "path %s does not exist" % path
+            elif name in seen:
+                why = "name listed twice"
+            elif names(path, root):
+                why = "that is the hub itself"
+            if why:
+                sys.stderr.write("managed_repos: %s left out: %s\n" % (item.split(":", 1)[0] or item, why))
+                continue
+            seen.add(name)
+            out.append((name, path.rstrip("/") or "/"))
+    except Exception as exc:  # never raise: the fact is advisory
+        sys.stderr.write("managed_repos: not read: %s\n" % exc)
     return out
 
 
