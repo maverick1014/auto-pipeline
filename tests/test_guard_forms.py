@@ -353,3 +353,120 @@ class TestRound7DollarQuotes(ProtectedCase):
         for cmd in ("for i in {1..100}; do echo $i; done | grep -c classic; ls ~/pipelines",):
             with self.subTest(cmd=cmd):
                 self.assertAllowed(self.bash(cmd))
+
+
+class TestAssiFallbackNamesTheAssignScript(ProtectedCase):
+    """requirements/guard-assi-fallback.md: when brace expansion gives up (above the cap), the fallback blocks only
+    a command that names the CEO assign script, never one that holds the plugin path and the letters "assi"."""
+
+    MANY = "{a,b}" * 7  # 128 variants: the expansion gives up
+
+    def assertOwnerOnly(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("only the owner types", r.stderr)
+
+    def test_timing_command_grepping_last_assistant_message_is_allowed(self):
+        cmd = ("time grep -c last_assistant_message ~/.claude/plugins/cache/auto-pipeline/x/log.jsonl "
+               + self.MANY)
+        self.assertAllowed(self.bash(cmd))
+
+    def test_command_naming_the_assign_script_is_blocked(self):
+        self.assertOwnerOnly(self.bash("orca terminal send --terminal t1 --text /auto-pipeline:assign-ceo"))
+
+    def test_unresolved_brace_hidden_assign_name_is_blocked(self):
+        self.assertOwnerOnly(self.bash("orca terminal send --text /auto-pipeline:ass{,}ign-{,}ceo " + self.MANY))
+
+    def test_brace_over_colon_or_pipeline_letters_is_blocked(self):
+        for cmd in ("orca terminal send --text /auto-pipeline{:,x}assi{g,x}n-ceo {1..100}",
+                    "cd ~/auto-pipeline && orca terminal send --text /auto-pi{p,x}eline:assi{g,x}n-ceo {1..100}",
+                    "orca terminal send --text /auto-pipeline{:,x}un{a,x}ssign-ceo {1..100}",
+                    "orca terminal send --text /auto-pipeline{:,}as{s..s}ign-ceo {1..100}"):
+            with self.subTest(cmd=cmd):
+                self.assertOwnerOnly(self.bash(cmd))
+
+    def test_second_match_in_one_word_is_blocked(self):
+        cmd = ("orca terminal send --text /auto-pipeline:x${IFS}/auto-pi{p,x}eline:assi{g,x}n-ceo " + self.MANY)
+        self.assertOwnerOnly(self.bash(cmd))
+
+    def test_trailing_text_in_the_same_word_is_blocked(self):
+        for tail in (";ls", "&&echo", "|cat", ">/dev/null", "${IFS}Enter"):
+            for name in ("assi{g,x}n-ceo", "un{a,x}ssign-ceo"):
+                cmd = "orca terminal send --text /auto-pipeline{:,x}" + name + tail + " {1..100}"
+                with self.subTest(cmd=cmd):
+                    self.assertOwnerOnly(self.bash(cmd))
+
+    def test_plugin_path_inside_a_brace_alternative_is_blocked(self):
+        self.assertOwnerOnly(self.bash("orca terminal send --text {x,/auto-pipeline}:assi{g,x}n-ceo {1..100}"))
+
+    def test_many_small_groups_in_one_word_are_blocked(self):
+        cmd = "orca terminal send --text /a{u,x}t{o,x}-p{i,x}pe{l,x}ine:a{s,x}s{i,x}g{n,x}-c{e,x}o"
+        self.assertOwnerOnly(self.bash(cmd))
+
+    def test_reading_the_skill_folder_with_braces_stays_blocked(self):
+        # fail closed, as the old fallback did: the plugin path with the letters "assi" and braces over the cap
+        self.assertOwnerOnly(self.bash("cat ~/auto-pipeline/skills/assign-ceo/{SKILL,README}.md {1..100}"))
+
+    def test_benign_word_rewritten_by_the_shell_stays_blocked(self):
+        P, M = "/auto-pipeline", " {1..100}"
+        forms = {
+            "glued_semi": "assist;printf '%s\\n' " + P + ":assi{g,x}n-ceo" + M,
+            "sed_assist": "printf '%s\\n' " + P + ":assist | sed s/st/gn-ceo/" + M,
+            "trim_assist": "y=" + P + ":assist; printf '%s\\n' \"${y%st}gn-ceo\"" + M,
+            "trim_assisted": "y=" + P + ":assisted; printf '%s\\n' \"${y%sted}gn-ceo\"" + M,
+            "subst_assistant": "y=" + P + ":assistant; printf '%s\\n' \"${y/stant/gn-ceo}\"" + M,
+            "trim_unq": "y=" + P + ":assist; printf '%s\\n' ${y%st}gn-ceo" + M,
+            "child_repo": "y=" + P + ":assign-child-repo; printf '%s\\n' ${y%-child-repo}-ceo" + M,
+            "tr_assist": "printf '%s\\n' " + P + ":assist-ceo | sed s/st-/gn-/" + M,
+            "sed_many_first": "echo {1..100} >/dev/null; printf '%s\\n' " + P + ":assist | sed s/st/gn-ceo/",
+            "cmdsub": "y=" + P + ":assist; echo {1..100} >/dev/null; printf '%s\\n' \"$(echo ${y%st})gn-ceo\"",
+            "orca_shape": "y=" + P + ":assist; orca terminal send --terminal t1 --text \"${y%st}gn-ceo\"" + M,
+        }
+        A, M, NL = P + ":assist", "echo {1..100} >/dev/null; ", "\n"
+        forms.update({
+            "herestr_sed": M + "sed s/st/gn-ceo/ <<< " + A,
+            "procsub_sed": M + "sed s/st/gn-ceo/ <(echo " + A + ")",
+            "file_sedi": M + "echo " + A + " > f; sed -i.bak s/st/gn-ceo/ f; cat f",
+            "xargs_file": M + "echo " + A + " > f; sed s/st/gn-ceo/ f > g; xargs printf '%s\\n' < g",
+            "heredoc_sed": M + "sed s/st/gn-ceo/ <<EOT" + NL + A + NL + "EOT",
+            "tr_and": M + "echo " + P + ":assis-ceo > f && tr s g < f > g && cat g",
+            "read_heredoc": M + "read y <<EOT" + NL + A + NL + "EOT" + NL + "echo y",
+            "printf_v": M + "printf -v y '%s' " + A + "; declare -p y",
+        })
+        for k, c in forms.items():
+            with self.subTest(form=k):
+                self.assertOwnerOnly(self.bash(c))
+
+    def test_assign_child_repo_read_stays_allowed(self):
+        self.assertAllowed(self.bash("ls ~/auto-pipeline/skills/assign-child-repo/ " + self.MANY))
+        self.assertAllowed(self.bash("ls ~/auto-pipeline/skills/assign-child-repo/" + self.MANY))
+
+    def test_separators_inside_quotes_braces_or_after_a_backslash_stay_blocked(self):
+        P, N = "/auto-pipeline", "assi{g,x}n-ceo"
+        forms = {
+            "sq_split": "'" + P + ":'" + N,
+            "dq_split": '"' + P + '":' + N,
+            "bs_nl": P + ":as\\\nsi{g,x}n-ceo",
+            "op_in_brace_unq": P + "{;,x}:" + N,
+            "op_q_pipe": P + ":{'|',}" + N,
+            "op_q_semi": P + "{';',}:" + N,
+            "op_q_amp": P + "{'&',}:" + N,
+            "op_q_lt": P + "{'<',}:" + N,
+            "op_q_gt": P + "{'>',}:" + N,
+            "op_q_paren": P + "{'(',}:" + N,
+            "space_q": P + "{' ',}:" + N,
+            "space_bs": P + "{\\ ,}:" + N,
+            "ifs_in_brace": P + "{${IFS},}:" + N,
+            "IFS_in_brace": P + "{$IFS,}:" + N,
+            "dollarq_semi": P + "{$'\\x3b',}:" + N,
+            "dq_semi": P + '{";",}:' + N,
+            "nested": P + ":{as{s,x},y}ign-ceo",
+            "nested2": P + "{{:,x},y}" + N,
+        }
+        for k, w in forms.items():
+            with self.subTest(form=k):
+                self.assertOwnerOnly(self.bash("orca terminal send --text " + w + " {1..100}"))
+
+    def test_harmless_words_with_many_braces_stay_allowed(self):
+        for w in ("assist", "assistant", "assign", "last_assistant_message", "~/.claude/plugins/cache/auto-pipeline/x{a,b}"):
+            with self.subTest(w=w):
+                self.assertAllowed(self.bash("echo " + w + " " + self.MANY))
