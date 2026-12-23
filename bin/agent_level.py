@@ -1892,6 +1892,47 @@ def body_without_comments(repo, path):
 # a result made from the doc (to_html(md)) is not the doc.
 RUBBISH_EXT = (".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".dart")
 DOC_NAME = re.compile(r"""["'`][^"'`\n]*(?:\.(?:md|html?)\b|SKILL|\b(?:rules|skills|agents)/)[^"'`\n]*["'`]|["'](?:rules|skills|agents)["']""")
+BARE_WORD = re.compile(r"""^["'](?:rules|skills|agents)["']$""")
+LOADER_NAME = re.compile(r"^(?:load|read|get|fetch|open)\w*$")
+PATH_CALL = re.compile(r"^(?:join\w*|resolve|Path|normalize\w*)$", re.I)
+
+
+def enclosing_call(text, i):
+    """The name of the call whose '(' encloses text[i] (walking back, counting nesting and skipping quoted text), or ''."""
+    depth, k, quote = 0, i - 1, None
+    while k >= 0:
+        c = text[k]
+        if quote:
+            if c == quote and (k == 0 or text[k - 1] != "\\"):
+                quote = None
+        elif c in "\"'`":
+            quote = c
+        elif c in ")]}":
+            depth += 1
+        elif c in "([{":
+            if depth == 0:
+                if c != "(":
+                    return ""
+                m = re.search(r"([\w.]+)\s*$", text[:k])
+                return m.group(1) if m else ""
+            depth -= 1
+        k -= 1
+    return ""
+
+
+def doc_name_in(text):
+    """A doc name in TEXT: DOC_NAME, except a bare rules / skills / agents word that is the last argument of a load / read /
+    get / fetch / open call that is no path call (load_fixture("agents") reads a fixture, not the rules folder)."""
+    for m in DOC_NAME.finditer(text):
+        if not BARE_WORD.match(m.group()):
+            return True
+        if not re.match(r"\s*\)", text[m.end():]):
+            return True
+        name = enclosing_call(text, m.start()).split(".")[-1]
+        if not (LOADER_NAME.match(name) and not PATH_CALL.match(name)):
+            return True
+    return False
+TEMPLATE_NAME = re.compile(r"\.(?:html?|hbs|handlebars|j2|jinja2?|tmpl|mustache|ejs|pug)\b")
 READ_CALL = re.compile(r"\b(?:read\w*|open|load\w*)\s*\(|\.read_text\(|readFileSync|readAsString|\bFile\(|\?raw")
 ASSIGN = re.compile(r"^\s*(?:(?:final|const|var|let|late|String|export)\s+)*((?:self\.)?\w+)\s*=(?!=)\s*(.*?);?\s*$")
 IMPORT_RAW = re.compile(r"^\s*import\s+(\w+)\s+from\s+[\"'][^\"']*\?raw[\"']")
@@ -1947,9 +1988,10 @@ PRODUCED = re.compile(r"\bself\.(?:tmp\w*|project|repo|target|dir|out\w*|work\w*
 def is_read(line, tags):
     if PRODUCED.search(line) or any(k == "prod" and named(line, n) for n, k in tags.items()):
         return False   # a file the test's own sandbox made (the tool's output) is behaviour, not a doc
-    if re.search(r"\bload\w*\([^()]*,\s*(?:\{|\w+=|[A-Za-z_]\w*\s*\))", line):
-        return False   # load_template(name, data) renders; it does not read
-    return bool(READ_CALL.search(line)) and (bool(DOC_NAME.search(line))
+    m = re.search(r"\bload\w*\(\s*([^(),]*)(?:,[^()]*)?,\s*(?:(?<!\$)\{|\w+=|[A-Za-z_]\w*\s*\))", line)
+    if m and not (doc_name_in(m.group(1)) and not TEMPLATE_NAME.search(m.group(1))):
+        return False   # load_template(name, data) renders; it does not read. A doc name first (.md) is a read.
+    return bool(READ_CALL.search(line)) and (doc_name_in(line)
                                              or any(k == "path" and named(line, n) for n, k in tags.items()))
 
 
@@ -1963,7 +2005,7 @@ def doc_value(rhs, tags):
             return "text"
     if PRODUCED.search(rhs) or any(k == "prod" and named(rhs, n) for n, k in tags.items()):
         return "prod"
-    if DOC_NAME.search(rhs):
+    if doc_name_in(rhs):
         return "path"
     return None
 
