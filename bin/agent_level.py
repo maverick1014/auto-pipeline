@@ -1939,12 +1939,16 @@ def named(text, name):
     return re.search(r"(?<![\w.])%s(?!\w)" % re.escape(name), text) is not None
 
 
-PRODUCED = re.compile(r"\bself\.(?:tmp\w*|project|repo|target|dir|out\w*|t)\b|\btmp\w*|\btemp\w*|tempfile", re.I)
+PRODUCED = re.compile(r"\bself\.(?:tmp\w*|project|repo|target|dir|out\w*|work\w*|read\w*|t)\b"
+                      r"|\b(?:tmp|temp)(?:_\w*|dir\w*|file\w*)?\b|\btempfile\b|\b(?:work_?dir|out_?dir|output_?dir|sandbox|cwd)\b",
+                      re.I)
 
 
 def is_read(line, tags):
-    if PRODUCED.search(line):
+    if PRODUCED.search(line) or any(k == "prod" and named(line, n) for n, k in tags.items()):
         return False   # a file the test's own sandbox made (the tool's output) is behaviour, not a doc
+    if re.search(r"\bload\w*\([^()]*,\s*(?:\{|\w+=)", line):
+        return False   # load_template(name, data) renders; it does not read
     return bool(READ_CALL.search(line)) and (bool(DOC_NAME.search(line))
                                              or any(k == "path" and named(line, n) for n, k in tags.items()))
 
@@ -1957,20 +1961,24 @@ def doc_value(rhs, tags):
         base = re.match(r"^(\S+?)(?:\.(?:read|readlines|lower|upper|strip|splitlines|split|decode)\([^()]*\))*$", rhs.strip())
         if base and tags.get(base.group(1)) == "text":
             return "text"
-    if DOC_NAME.search(rhs) and not PRODUCED.search(rhs):
+    if PRODUCED.search(rhs) or any(k == "prod" and named(rhs, n) for n, k in tags.items()):
+        return "prod"
+    if DOC_NAME.search(rhs):
         return "path"
     return None
 
 
 def doc_tags(rows, wanted):
     """{line no: {name: 'text' | 'path'}} just before each wanted line, by test function."""
-    shared, local, mode, def_indent, snap = {}, {}, "shared", None, {}
+    shared, local, mode, def_indent, snap, module = {}, {}, "shared", None, {}, {}
     for n, row in enumerate(rows, 1):
         strip = row.strip()
         if strip and not strip.startswith(("#", "//")):
             indent = len(row) - len(row.lstrip())
             m = PY_SETUP.match(row)
-            if m:
+            if re.match(r"^\s*class\s+\w+", row):
+                shared, local, mode, def_indent = dict(module), {}, "shared", None
+            elif m:
                 shared_def = m.group(2).lower().startswith("setup")
                 mode, def_indent = ("shared" if shared_def else "local"), len(m.group(1))
                 if not shared_def:
@@ -1981,6 +1989,7 @@ def doc_tags(rows, wanted):
                 mode, local, def_indent = "shared", {}, None
             elif def_indent is not None and indent <= def_indent and not strip.startswith(("@", ")", "]", "}")):
                 mode, def_indent = "shared", None
+        shared.update(module)
         view = dict(shared)
         view.update(local)
         if n in wanted:
@@ -1988,6 +1997,9 @@ def doc_tags(rows, wanted):
         if not strip or strip.startswith(("#", "//")):
             continue
         target = shared if mode == "shared" else local
+        if mode == "shared" and indent == 0:
+            target = module
+            shared.update(module)
         m = IMPORT_RAW.match(row)
         if m:
             target[m.group(1)] = "text"
@@ -2035,18 +2047,39 @@ def doc_subject(text, code, tags):
             if after.startswith(".") and not re.match(r"\.(?:lower|upper|strip|includes|contains|startsWith|endsWith)\b", after):
                 continue
             call = enclosing_call(code, m.start())
-            if before.endswith(("(", ",")) and ASSERT_CALL.match(call):
-                return True
+            if ASSERT_CALL.match(call):
+                if call in ("assertIn", "assertNotIn"):
+                    ok = before.endswith(",")   # only the container (2nd argument) is the doc, not the needle
+                else:
+                    ok = before.endswith(("(", ","))
+                if ok:
+                    return True
             if re.search(r"\bin$", before) and (not call or ASSERT_CALL.match(call)):
                 return True
     return False
 
 
+TEXT_OPS = r"(?:\.(?:split|splitlines|strip|lower|upper|readlines|read|trim|decode|toString)\([^()]*\)|\.lines)*"
+
+
+def is_doc_expr(thing, tags):
+    """The doc itself or the doc through text operations; a doc passed into any other call is a result, not the doc."""
+    thing = thing.strip()
+    if re.match(r"^[\w.]*\b(?:read\w*|open|load\w*|File|Path)\b", thing) and is_read(thing, tags):
+        return True
+    for name, kind in tags.items():
+        if kind == "text" and re.match(r"^%s%s$" % (re.escape(name), TEXT_OPS), thing):
+            return True
+    m = re.match(r"^re\.(?:findall|finditer|split)\(", thing)
+    if m:
+        got = split_args(thing, m.end() - 1)
+        return bool(got) and any(is_doc_expr(a, tags) for a in got[0])
+    return False
+
+
 def doc_counted(thing, tags, table_ok=True):
     thing = thing.strip()
-    if is_read(thing, tags) or (table_ok and UPPER_TABLE.match(thing)):
-        return True
-    return any(k == "text" and named(thing, n) for n, k in tags.items())
+    return is_doc_expr(thing, tags) or bool(table_ok and UPPER_TABLE.match(thing))
 
 
 def counted_thing(subject, whole):
