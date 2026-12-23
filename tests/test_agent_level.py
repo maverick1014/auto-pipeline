@@ -4139,6 +4139,24 @@ class TestRelatedClasses(unittest.TestCase):
         out = self.run_change({"tests/test_agent_helper.py": body})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_helper.py::TestInherits", "tests/test_agent_helper.py::TestReal"], out)
 
+    ALIASED = {"tests/cityhelp.py": "class ServerCase(object):\n    def setUp(self):\n        pass\n",
+               "tests/test_agent_alias.py": ("from cityhelp import ServerCase as _ServerCase\n\n\n"
+                                             "class ServerCase(_ServerCase):\n    pass\n\n\n"
+                                             "class ChatServerCase(ServerCase):\n    def token(self):\n        return 1\n\n\n"
+                                             "class TestChat(ChatServerCase):\n    def test_a(self):\n        pass\n"),
+               "tests/test_agent_decor.py": ("def only_own(cls):\n    for n in dir(cls):\n        setattr(cls, n, None)\n    return cls\n\n\n"
+                                             "class TestGate(object):\n    def test_a(self):\n        pass\n\n\n"
+                                             "@only_own\nclass Gate(TestGate):\n    def setUp(self):\n        self.x = 1\n\n\n"
+                                             "class TestG1(Gate):\n    def test_b(self):\n        pass\n")}
+
+    def test_a_helper_with_an_aliased_import_base_or_a_blanking_decorator_is_never_selected(self):
+        # live 0.72.6 range: test_agent_city_server.ChatServerCase and test_agent_checks.Gate were "0 tests ran"
+        self.BASE = dict(self.BASE, **self.ALIASED)
+        alias = self.ALIASED["tests/test_agent_alias.py"].replace("return 1", "return 2")
+        decor = self.ALIASED["tests/test_agent_decor.py"].replace("self.x = 1", "self.x = 2")
+        out = self.run_change({"tests/test_agent_alias.py": alias, "tests/test_agent_decor.py": decor})
+        self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_alias.py::TestChat", "tests/test_agent_decor.py::TestG1"], out)
+
     def test_a_class_with_inherited_tests_in_the_same_file_stays_selected(self):
         self.BASE = dict(self.BASE, **self.HELPER)
         body = self.HELPER["tests/test_agent_helper.py"].replace("class TestInherits(TestReal):\n    pass", "class TestInherits(TestReal):\n    x = 1")

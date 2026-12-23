@@ -2434,20 +2434,45 @@ def add_classes(whole, cls, more):
             cls.setdefault(t, set()).update(names)
 
 
+def import_aliases(body):
+    """{alias: original name} of the "import X as Y" lines of a python file."""
+    return {m.group(2): m.group(1) for m in re.finditer(r"^\s*from\s+[\w.]+\s+import\s+(\w+)\s+as\s+(\w+)", body or "", re.M)}
+
+
+def strips_inherited(body, start):
+    """True when the class at line START is decorated by a function of this file that sets or deletes attributes of the class
+    (a decorator like only_own, which blanks the inherited test methods)."""
+    rows = (body or "").split("\n")
+    i = start - 2
+    while i >= 0 and rows[i].startswith("@"):
+        d = re.match(r"@(\w+)", rows[i])
+        m = re.search(r"^def\s+%s\s*\(.*?(?=^\S)" % re.escape(d.group(1)), body + "\nx", re.M | re.S) if d else None
+        if m and re.search(r"\b(?:setattr|delattr)\(", m.group(0)):
+            return True
+        i -= 1
+    return False
+
+
 def class_has_tests(repo, path, name, seen=None):
     """False for a helper class unittest would run no test in: no test_ method of its own, none inherited from a base in the
-    same file or in a python file of the same folder. A base found nowhere is taken to have tests (never drop a real class)."""
+    same file or in a python file of the same folder (an "import X as Y" base is followed under X), none left after a
+    decorator that blanks the inherited ones. A base found nowhere is taken to have tests (never drop a real class)."""
     seen = set() if seen is None else seen
     if (path, name) in seen:
         return False
     seen.add((path, name))
-    mine = next((c for c in py_classes(repo.content(path)) if c["name"] == name), None)
+    body = repo.content(path) or ""
+    mine = next((c for c in py_classes(body) if c["name"] == name), None)
     if mine is None:
         return True
     if re.search(r"^\s+(?:async\s+)?def\s+test\w*\s*\(", mine["text"], re.M):
         return True
+    if strips_inherited(body, mine["start"]):
+        return False
     folder = os.path.dirname(path)
+    aliases = import_aliases(body)
     for base in mine["bases"]:
+        base = aliases.get(base, base)
         if base in ("object", "TestCase"):
             continue
         homes = [path] + [f for f in repo.files() if ext_of(f) == ".py" and os.path.dirname(f) == folder and f != path]
