@@ -29,8 +29,6 @@ Before the flow the main manager writes the requirement doc (fast lane: the brie
 - R2. Secrets: `.secrets/` and `.env*` are read only; never write, print, copy, commit
 - Builders never verify their own work: they ship a click path, someone else drives the UI (W5)
 - Never fail silently: blocked, ambiguous, refused or broken is said at once (E2)
-- `agent_*.txt` are written only through `bin/agent-file.sh` (R5)
-- Never `git reset --hard` in the main checkout (it wipes uncommitted work and unmoved agent_*.txt)
 - Mechanical work (settings, file lines, cleanup) → a script, never an agent (S9)
 - On production, never use or log into another person's or company's account to try anything without the owner's permission
 

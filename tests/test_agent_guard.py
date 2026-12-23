@@ -322,7 +322,7 @@ class TestMainManager(GuardCase):
         self.put_todo()
         for cmd in ('grep -n "orca terminal create" skills/dispatch/SKILL.md',
                     "grep -n 'orca worktree create --name x' README.md",
-                    "cat >> agent_state.txt <<'EOF'\nreport: orca terminal create --title x\nEOF",
+                    "cat >> notes.txt <<'EOF'\nreport: orca terminal create --title x\nEOF",
                     "python3 - <<'EOF'\nimport os\nos.system('orca terminal create --title y')\nEOF",
                     "orca terminal list --json", "orca terminal read --terminal term_a --json",
                     "echo orca-terminal-create"):

@@ -80,8 +80,8 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | PRINCIPLES.md:44 | 1 | A gap that affects the result → todo add (R6); only optional ideas → | kept: W1 'A gap that affects the result' |
 | PRINCIPLES.md:47 | 1 | R2. Secrets: .secrets/ (git-ignored), read only; never write, print, | kept: Never: R2 anchor kept; the printing forms are also refused by bin/agent_secret_guard.py :: "read the value into a variable" (its HINT line, which also names the names-only and env-copy forms) |
 | PRINCIPLES.md:48-49 | 2 | Builders never verify their own work: they ship a click path, someone  | kept: Never: builders never verify, never fail silently |
-| PRINCIPLES.md:50 | 1 | agent_*.txt are written only through bin/agent-file.sh (R5) | kept (For the owner): Never: 'agent_*.txt only through agent-file.sh' (no hook refuses a direct write: owner list 1) |
-| PRINCIPLES.md:51 | 1 | Never git reset --hard in the main checkout: it wipes uncommitted wo | kept (For the owner): Never: 'git reset --hard' (no hook refuses it: owner list 2) |
+| PRINCIPLES.md:50 | 1 | agent_*.txt are written only through bin/agent-file.sh (R5) | enforced by agent_guard: "board guard: agent_*.txt files are written only through bin/agent-file.sh: run bin/agent-file.sh <command> instead of a Write, Edit, redirect, tee or sed -i" |
+| PRINCIPLES.md:51 | 1 | Never git reset --hard in the main checkout: it wipes uncommitted wo | enforced by agent_guard: "board guard: git reset --hard never runs in the main checkout (it wipes uncommitted work): work in a worktree, or save the work first with git stash push -u -m <tag>" |
 | PRINCIPLES.md:52-53 | 2 | Mechanical work (settings, file lines, cleanup) → a script, never an a | kept: Never: mechanical work to a script; another person's account |
 | PRINCIPLES.md:56-58 | 3 | Not the chat: brief, decisions, next step live in agent_state.txt. R | kept: S8 'Memory is the file' |
 | PRINCIPLES.md:59 | 1 | A rule or correction the owner gives → rule text, never only an auto m | kept: S8 'A rule or correction the owner gives' |
@@ -355,7 +355,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/resources.md:9-11 | 3 | The automatic nightly starts only where there is room, else it says so | kept: W7 b3: automatic nightly never runs locally while a machine exists; one test run at a time |
 | rules/resources.md:12-13 | 2 | A deputy or worker on the laptop runs its tests and type checks with  | kept: W7 b2: --remote-ok, --remote-only |
 | rules/resources.md:14 | 1 | A heavy job that must run alone: agent-test-run.sh --key <key> --lock | kept: W7 b2: --lock |
-| rules/resources.md:15 | 1 | Never put rm, rmdir or mv inside a bash -c / sh -c string or | kept: W7 b4: never rm/rmdir/mv in bash -c (not enforced by the plugin: the harness prompts: owner list 3) |
+| rules/resources.md:15 | 1 | Never put rm, rmdir or mv inside a bash -c / sh -c string or | enforced by agent_guard: "board guard: rm, rmdir or mv inside bash -c / sh -c / zsh -c: the permission checker cannot see into it; run it as its own command" |
 | rules/resources.md:17 | 1 | S3. Resource guard | section title: now a `##` heading (headings are not counted) |
 | rules/resources.md:18-19 | 2 | A run (a test command, a build, a new agent pane) starts when need <=  | kept: S3 b1 (limit, health limits) |
 | rules/resources.md:20-21 | 2 | A new agent, pane, nightly or full run is also refused while swap is o | kept: S3 b1 (swap and pressure limits, pane MB) |
@@ -496,7 +496,7 @@ Kinds: **kept** = same meaning, new place named (b1, b2 = the bullet's number in
 | rules/traps.md:15 | 1 | A send while the target is mid-turn can be lost → re-read and resend | kept: W16 b3: a send mid-turn can be lost |
 | rules/traps.md:16 | 1 | Screen locked → the Chrome extension tab is hidden → use headless Chro | kept: W16 b5: screen locked |
 | rules/traps.md:17-18 | 2 | STALE PLUGIN line → call the newest bin path, in every brief too; no r | kept: W16 b6: STALE PLUGIN, /reload-plugins |
-| rules/traps.md:19 | 1 | An rm / rmdir on a variable path always uses ${VAR:?} (rm -rf "${S: | kept: W16 b7: rm on a variable path (this repo's own test: tests/test_rm_var_guard.py; the user-side warning: bin/agent_permission_audit.py) |
+| rules/traps.md:19 | 1 | An rm / rmdir on a variable path always uses ${VAR:?} (rm -rf "${S: | enforced by agent_guard: "board guard: rm on a variable path: write ${VAR:?} (rm -rf \"${OUT:?}/cache\") so an empty variable cannot reach /" |
 | rules/traps.md:20-21 | 2 | The secret guard reads the command text (and the Read and Grep tools): | kept: W16 b8: guard limits |
 | rules/traps.md:22 | 1 | Terminal.app runtime: a native tab is its own AppleScript window, and  | kept: W16 b9: Terminal.app window ids |
 | rules/traps.md:23 | 1 | Terminal sessions use the user .claude folder, Orca sessions their Orca profile ho | kept: W16 b9: two settings copies |
