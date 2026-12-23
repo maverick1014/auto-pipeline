@@ -125,8 +125,6 @@ SETTINGS = [
        "Branch for the shared agent files; the repo value wins. Any branch works, production too: then they live under .ap-data/ there, it needs an origin, and a commit can start a deploy."),
     _s("extra_machines", "Load: Extra machines", "string", "",
        "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file."),
-    _s("full_run_machine", "Load: Full run machine (old)", "string", "",
-       "Old single machine; read as a one-item Extra machines list when that is empty. Use Extra machines. Personal: never written into a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
@@ -908,16 +906,11 @@ def _resolve(key, env):
 
 
 def extra_machines(env=None):
-    """The Extra machines list (0..N Orca environment names, in order, no repeats). An empty setting falls back to the
-    old single "Full run machine" as a one-item list."""
+    """The Extra machines list (0..N Orca environment names, in order, no repeats)."""
     names = []
-    for key in ("extra_machines", "full_run_machine"):
-        raw = str(get(key, env) or "")
-        for item in raw.replace("\n", ",").split(","):
-            if item.strip() and item.strip() not in names:
-                names.append(item.strip())
-        if names:
-            break
+    for item in str(get("extra_machines", env) or "").replace("\n", ",").split(","):
+        if item.strip() and item.strip() not in names:
+            names.append(item.strip())
     return names
 
 
@@ -1336,14 +1329,39 @@ def _move_levels(project_root, old_path, body):
     return lines, True
 
 
+OLD_MACHINE_KEY = "full_run_machine"   # dropped 2026-12-23: its value moves into extra_machines once
+
+
+def _retire_old_machine(env, options):
+    """The lines for a leftover "Full run machine (old)" value: moved into Extra machines when that is empty, else
+    said once as ignored. Said once per value (the marker file); a failed move is said every start."""
+    old = str(options.get(OLD_MACHINE_KEY) or "").strip()
+    if not old:
+        return []
+    extra = str(options.get("extra_machines") or "").strip()
+    if extra == old or _marker(env).get(OLD_MACHINE_KEY) == old:
+        return []
+    if extra:
+        _write_marker(env, {OLD_MACHINE_KEY: old})
+        return ['settings: "Full run machine (old)" %s is ignored (it is gone); "Extra machines" has %s' % (old, extra)]
+    failed = _run_configure({"extra_machines": old}, env)
+    if failed:
+        return ['SETTINGS MOVE FAILED: %s. Put "%s" into "Extra machines" in /plugin -> Installed -> auto-pipeline '
+                '-> Configure ("Full run machine (old)" is gone)' % (failed, old)]
+    _write_marker(env, {OLD_MACHINE_KEY: old})
+    return ['settings: moved "Full run machine (old)" %s into "Extra machines"' % old]
+
+
 def migrate(project_root, env=None):
     """Move the old files' values into Configure, once. Returns the lines to print."""
     env = dict(os.environ if env is None else env)
+    lines = _retire_old_machine(env, _read_options(env)[0])
     files = _old_files(project_root, env)
     marker = _marker(env)
     claimed = _user_claims(files, env)
     options, _ = _read_options(env)
-    lines, payload, seen, moved = [], {}, {}, []
+    moved = []
+    payload, seen = {}, {}
     for path, kind in files:
         part, part_lines, digest = _plan_file(path, kind, env, options, claimed)
         if digest is not None and marker.get(path) == digest:

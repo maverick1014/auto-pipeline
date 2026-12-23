@@ -211,7 +211,7 @@ class TestExamples(AllocateCase):
 
     def test_the_old_full_run_machine_is_not_read_any_more(self):
         self.machine("box-one", free=9000)
-        self.repo.set_conf("full_run_machine", "box-one")
+        self.repo._settings(lambda options: options.__setitem__("full_run_machine", "box-one"))   # a leftover value
         line = self.alloc("test")
         self.assertTrue(line.startswith("local "), line)
 

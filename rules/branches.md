@@ -31,7 +31,7 @@ R8 (branches, the net, release)
 - `agent-nightly.sh --start` runs the full suite in the background; `agent-nightly.sh --release-ok` only checks that a green run covers the commit
 - The full run starts only when no other test run is live on its machine: one waiting line, at most 30 minutes, then it starts with a note
 - Where the full run goes: the repo fact `full_run_where` (agent_repo.conf): `either` (default), `remote` (only the connected machine, never here), `local`
-- The connected machine is a machine of the person's setting "Load: Extra machines" (Orca environment names; the old "Full run machine" is read when that is empty); it is never written into a repo file
+- The connected machine is a machine of the person's setting "Load: Extra machines" (Orca environment names); it is never written into a repo file
 - `agent-nightly.sh --start` then cuts a worktree of the exact commit there (Orca only), runs `full_cmd` there and records it only when that machine reports the commit it ran
 - Optional repo fact `full_setup_cmd` (agent_repo.conf, read from the commit like `full_cmd`, e.g. `pnpm install --frozen-lockfile`): the connected machine runs it first in the fresh worktree, before `full_cmd`
 - Optional repo fact `full_link_files` (relative paths, e.g. `lib/config.dart`): the local run symlinks these ignored files into its scratch tree; the connected machine uses `full_setup_cmd`

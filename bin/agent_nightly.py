@@ -1504,12 +1504,12 @@ class RunLock:
 
 # ------------------------------------------------------------------ the full run on a connected machine (nightly-on-machine)
 # Where it runs: the repo fact full_run_where (either | remote | local, agent_repo.conf) and the person's setting
-# "Full run machine" (an Orca environment name, never in a repo file). Orca only, never ssh.
+# "Extra machines" (Orca environment name, never in a repo file). Orca only, never ssh.
 
 WHERE_VALUES = ("either", "remote", "local")
 WHERE_LABEL = "connected machine"
 NOTE_PREFIXES = ("full_cmd exit", "related_cmd exit", "full_setup_cmd failed", "the connected machine", "no room on the connected machine", "... and ")   # a failed row that is not a test name
-SET_LINE = "set Full run machine in /plugin Configure"
+SET_LINE = "set Extra machines in /plugin Configure"
 REMOTE = {}                     # the remote run going on (env, path, handle): a stop signal removes it
 
 
@@ -1523,7 +1523,7 @@ def full_where(root):
 
 def machine_name():
     try:
-        names = agent_conf.extra_machines()     # the first of the Extra machines list (the old Full run machine is a one-item list)
+        names = agent_conf.extra_machines()     # the first of the Extra machines list
         return names[0] if names else ""
     except Exception:
         return ""
