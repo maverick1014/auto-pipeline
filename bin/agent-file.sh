@@ -65,6 +65,7 @@
 #   agent-file.sh data [--what] [<repo path>...]              -> table: one row per finished task, every repo on this machine
 #   agent-file.sh repos                                       -> read only: real paths one per line: this repo, then world.json territories; each once, a missing folder is skipped
 #   agent-file.sh todo repo "<name>" <managed repo>           -> hub-repo-mode: the todo line names the managed repo (managed_repos=) it is worked in: " | repo <name>" (replaced in place, else appended); the board row reads "[<name>] <task>"
+#   agent-file.sh hub end "<task>"                            -> hub-repo-mode, the end of a hub task: pushes hub-<task> of the managed repo the todo line names and opens a PR (gh pr create) to that repo's prerelease (staging) branch; never merges, never promotes; one refusal line, exit 1
 #   agent-file.sh todo cross "<name>" <repo>                -> the todo line says the other repo of a two-repo task: " | cross <repo>" (replaced in place, else appended)
 #   agent-file.sh estimate --lane fast|full --mock yes|no --type <t> [--name <name>] [--guess <m>] "<what>"   -> work minutes, range, like tasks
 #   agent-file.sh backtest [--tasks]                          -> the estimator against the rubric and the todo est, rolling
@@ -2303,6 +2304,9 @@ case "${1:-}:${2:-}" in
     decide_run "$@";;
   questions:*)
     shift; questions_run "$@";;
+  hub:end)
+    [ $# -eq 3 ] || refuse "usage: agent-file.sh hub end \"<task>\""
+    python3 "$AF_DIR/agent_child.py" hub-end "$ROOT" "$3";;
   ceo:*)
     shift; ceo_run "$@";;
   state:*)

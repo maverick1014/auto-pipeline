@@ -74,7 +74,7 @@ class TestEnd(EndCase):
         self.end()
         self.assertEqual(git(self.mgd, "rev-parse", "HEAD"), head)
         self.assertEqual(git(self.mgd, "status", "--porcelain"), status)
-        self.assertFalse(any("merge" in c for c in self.gh_calls()))
+        self.assertFalse(any("pr merge" in c for c in self.gh_calls()))
         self.assertEqual(git(self.mgd, "ls-remote", "--heads", "origin", self.base_branch).split()[0], head)
 
     def test_a_line_without_a_repo_is_refused_in_one_line(self):

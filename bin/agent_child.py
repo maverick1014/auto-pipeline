@@ -358,8 +358,65 @@ def remove(name):
     return 0
 
 
+def todo_repo_of(root, task):
+    """The managed repo name on the todo line TASK of the hub ROOT (" | repo <name>"), '' when none or no line."""
+    try:
+        with open(os.path.join(root, "agent_todo.txt"), encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                f = line.rstrip("\n").split(" | ")
+                if f[0].strip() == task:
+                    for x in f[3:]:
+                        if x.startswith("repo ") and x[5:].strip():
+                            return x[5:].strip()
+                    return ""
+    except OSError:
+        pass
+    return ""
+
+
+def hub_end(root, task):
+    """hub-repo-mode: the end of a hub task. Pushes hub-<task> of the managed repo the todo line names and opens a PR to
+    that repo's prerelease (staging) branch. Never merges or promotes. One line per refusal, nothing changes."""
+    name = todo_repo_of(root, task)
+    if not name:
+        raise Refuse("hub end: todo line %s names no managed repo (agent-file.sh todo repo \"%s\" <name>)" % (task, task))
+    path = dict(managed(root, warn=False)).get(name)
+    if not path:
+        raise Refuse("hub end: %s is not in managed_repos= of %s" % (name, root))
+    branch = "hub-%s" % task
+    if git(path, "rev-parse", "--verify", "-q", "refs/heads/%s" % branch)[0] != 0:
+        raise Refuse("hub end: %s has no branch %s" % (name, branch))
+    base = agent_conf.production_branch(path)
+    code, text = git(path, "push", "-u", "origin", branch)
+    if code != 0:
+        try:
+            r = subprocess.run(["git", "-C", path, "push", "-u", "origin", branch], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, universal_newlines=True, timeout=120)
+            why = (r.stderr.strip().splitlines() or ["push failed"])[-1]
+        except (OSError, subprocess.SubprocessError) as exc:
+            why = str(exc)
+        raise Refuse("hub end: push of %s in %s failed: %s" % (branch, name, why))
+    gh = os.environ.get("AGENT_HUB_GH") or "gh"
+    title = "%s: hub task" % task
+    try:
+        r = subprocess.run([gh, "pr", "create", "--base", base, "--head", branch, "--title", title,
+                            "--body", "Opened by the hub for task %s. The hub never merges: the owner of this repo does." % task],
+                           cwd=path, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+                           timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Refuse("hub end: %s pushed, but the PR was not opened (%s): run gh pr create --base %s --head %s in %s"
+                     % (branch, exc, base, branch, path))
+    if r.returncode != 0:
+        why = (r.stderr.strip().splitlines() or ["gh failed"])[-1]
+        raise Refuse("hub end: %s pushed, but the PR was not opened (%s)" % (branch, why))
+    print("hub end: %s pushed to %s; PR to %s: %s" % (branch, name, base, (r.stdout.strip().splitlines() or [""])[-1]))
+    return 0
+
+
 def main(argv):
     try:
+        if len(argv) == 3 and argv[0] == "hub-end":
+            return hub_end(argv[1], argv[2])
         if len(argv) == 2 and argv[0] == "managed":
             for name, path in managed(argv[1], warn=False):
                 print("%s %s" % (name, path))
