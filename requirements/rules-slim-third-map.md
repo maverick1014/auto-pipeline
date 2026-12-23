@@ -51,7 +51,7 @@ Count used before and after: the non-blank lines of `PRINCIPLES.md` + `rules/*.m
 | rules/worktrees.md | 41 | 8 | 782 | 437 |
 | total | 940 | 299 | 25644 | 12254 |
 
-Target: under one third of 940 = 313 lines. After: 299 lines (31.8%). Words: 25644 -> 12254 (48%): the line target is met, the word count is not under one third (many lines are long bullets that merged old lines).
+Target: under one third of 940 = 313 lines. After: 299 lines (31.8%). Words: 25644 -> 12254 (48%): the line target is met, the word count is not under one third (many lines are long bullets that merged old lines). Strictest reading: count every section title (a `## ` heading) as a line too: before = 940 + 9 = 949, after = 299 + 55 = 354, that is 37%, not under one third. The stated count (titles not counted) is used before and after, as the brief asks; the audit's about 780 could not be reproduced, this count gives 940.
 
 ## The table
 
