@@ -81,7 +81,7 @@ def ssh_argv(name, remote_cmd="sh -s"):
 
 KILL_GROUP = ('G=$(cat "$P/.nightly-run.pgid" 2>/dev/null)\n'
               'if [ -n "$G" ]; then kill -TERM -- "-$G" 2>/dev/null; sleep 1; kill -KILL -- "-$G" 2>/dev/null; fi\n')
-PY_SETSID = ('import os,sys;os.setsid();open(".nightly-run.pgid","w").write(str(os.getpid()));'
+PY_SETSID = ('import os,sys;os.setpgrp();open(".nightly-run.pgid","w").write(str(os.getpid()));'
              'os.execvp("bash",["bash",sys.argv[1]])')
 
 
