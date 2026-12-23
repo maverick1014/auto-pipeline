@@ -1923,8 +1923,8 @@ def remote_try(root, env, commit, cmd, job=None):
             full, key = cmd, job["key"]             # a re-run: the filled related_cmd, not the commit's full_cmd
         else:
             lead = re.match(r"AGENT_TEST_LEFT_OUT='[^']*' ", cmd)       # the left-out prefix of the run's own command
-            full, key = (os.environ.get("AGENT_NIGHTLY_CMD")
-                         or (lead.group(0) if lead else "") + conf_at(root, commit, "full_cmd") or cmd), weight_key()
+            c = conf_at(root, commit, "full_cmd")
+            full, key = (os.environ.get("AGENT_NIGHTLY_CMD") or ((lead.group(0) if lead else "") + c if c else cmd)), weight_key()
         setup = conf_at(root, commit, "full_setup_cmd")
         label = "related_cmd" if job else "full_cmd"
         skip = (job or {}).get("skip_text", "")
