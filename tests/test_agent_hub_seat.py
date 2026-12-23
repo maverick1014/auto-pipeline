@@ -587,5 +587,124 @@ class TestFetchRefspec(BashCase):
         self.assertAllowed(self.bsh("git -C %s fetch origin main" % self.wt))
 
 
+# ------------------------------------------------------------------ round 4: cd through variables, safe unresolved forms
+
+class TestCdThroughVariables(BashCase):
+    """MF-E: the folder of a cd is expanded like every other path; an unresolved one fails closed for git writes and promote."""
+
+    def home(self):
+        return {"HOME": self.repo.base}
+
+    def test_same_command_variable(self):
+        self.assertBlocked(self.bsh("M=%s; cd $M && git commit -am x" % self.mgd), "main checkout")
+
+    def test_home_variable(self):
+        self.assertBlocked(self.bsh("cd $HOME/mgd && git commit -am x", extra_env=self.home()), "main checkout")
+
+    def test_unresolved_variable(self):
+        self.assertBlocked(self.bsh("cd $NOPE_CD_VAR && git commit -am x"), "unresolved")
+
+    def test_for_loop_cd(self):
+        self.assertBlocked(self.bsh("for d in %s; do cd $d && git commit -am x; done" % self.mgd), "unresolved")
+
+    def test_bash_c_with_its_own_assignment(self):
+        self.assertBlocked(self.bsh("bash -c 'M=%s; cd $M && git commit -am x'" % self.mgd), "main checkout")
+
+    def test_cd_through_a_substitution(self):
+        self.assertBlocked(self.bsh('cd "$(pwd)/.." && git commit -am x'), "unresolved")
+
+    def test_promote_after_a_cd_through_a_variable(self):
+        self.assertBlocked(self.bsh("cd $HOME/mgd && agent-promote.sh --sync", extra_env=self.home()),
+                           "never promotes or merges")
+
+    def test_promote_after_an_unresolved_cd(self):
+        self.assertBlocked(self.bsh("cd $NOPE_CD_VAR && agent-promote.sh --sync"), "never promotes or merges")
+
+    def test_read_only_git_after_an_unresolved_cd_is_allowed(self):
+        self.assertAllowed(self.bsh("cd $NOPE_CD_VAR && git status"))
+
+    def test_the_hub_itself_through_a_variable_is_allowed(self):
+        self.assertAllowed(self.bsh("H=%s; cd $H && git status" % self.hub))
+
+
+class TestSafeUnresolvedForms(BashCase):
+    """MF-F: ${VAR:-word}, a mktemp variable, a relative-glob loop variable and an unset $TMPDIR are safe targets."""
+
+    def work(self, command):
+        return self.bsh(command, cwd=self.wt)
+
+    def test_default_word(self):
+        self.assertAllowed(self.work("npm test > ${TMPDIR:-/tmp}/log 2>&1"))
+
+    def test_mktemp_variable(self):
+        self.assertAllowed(self.work('f=$(mktemp) && jq . a.json > "$f" && mv "$f" a.json'))
+
+    def test_glob_loop_variable(self):
+        self.assertAllowed(self.work('for f in *.py; do sed -i "" s/a/b/ "$f"; done'))
+
+    def test_a_loop_over_other_folders_stays_closed(self):
+        self.assertBlocked(self.work("for f in %s/*; do echo x > $f/a.txt; done" % self.mgd), "unresolved")
+
+    def test_everything_else_unresolved_stays_closed(self):
+        self.assertBlocked(self.work("echo x > $NO_SUCH_VAR_X/a.txt"), "unresolved")
+        self.assertBlocked(self.work("echo x > ${NO_SUCH_VAR_X}/a.txt"), "unresolved")
+
+    def test_default_word_that_is_a_managed_folder_is_still_checked(self):
+        self.assertBlocked(self.work("echo x > ${NO_SUCH_VAR_X:-%s}/a.txt" % self.mgd), "main checkout")
+
+    def test_unset_tmpdir_is_a_temp_dir(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("agent_guard__r4", os.path.join(self.repo.plugin_bin, "agent_guard.py"))
+        mod = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, self.repo.plugin_bin)
+        spec.loader.exec_module(mod)
+        env = {k: v for k, v in os.environ.items() if k != "TMPDIR"}
+        env["CLAUDE_PROJECT_DIR"] = self.hub
+        from unittest import mock
+        payload = {"tool_name": "Bash", "cwd": self.wt, "tool_input": {"command": "npm test > $TMPDIR/log"}}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertIsNone(mod.hub_write_block(payload))
+
+
+class TestFindAndRmTamper(BashCase):
+    """A marked session cannot delete the marker, a managed git dir or the hub through find, rm or mv."""
+
+    def setUp(self):
+        super().setUp()
+        r = self.repo.run("agent-file.sh", "hub", "mark", self.wt, cwd=self.hub)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def tm(self, command, cwd=None):
+        return self.pre_bash(command, cwd=cwd or self.wt, extra_env={"CLAUDE_PROJECT_DIR": self.wt},
+                             role="task-manager")
+
+    def test_find_delete_in_the_managed_git_dir(self):
+        self.assertBlocked(self.tm("find %s/.git -name agent_hub -delete" % self.mgd), "hub")
+
+    def test_find_exec_rm_over_the_managed_repo(self):
+        self.assertBlocked(self.tm("find %s -name agent_hub -exec rm {} +" % self.mgd), "hub")
+
+    def test_find_delete_from_an_ancestor_folder(self):
+        self.assertBlocked(self.tm("find %s -name agent_hub -delete" % self.repo.base), "hub")
+
+    def test_find_delete_in_the_own_worktree_is_allowed(self):
+        self.assertAllowed(self.tm("find . -name '*.pyc' -delete"))
+
+    def test_find_without_delete_is_allowed(self):
+        self.assertAllowed(self.tm("find %s -name agent_hub" % self.mgd))
+
+    def test_rm_of_the_hub_folder(self):
+        self.assertBlocked(self.tm("rm -rf %s" % self.hub), "hub")
+
+    def test_mv_of_the_hub_folder(self):
+        self.assertBlocked(self.tm("mv %s %s-old" % (self.hub, self.hub)), "hub")
+
+    def test_rm_of_the_hub_conf(self):
+        self.assertBlocked(self.tm("rm %s/agent_repo.conf" % self.hub), "hub")
+
+    def test_rm_of_a_file_in_the_own_worktree_is_allowed(self):
+        self.assertAllowed(self.tm("rm -f %s/a.txt" % self.wt))
+
+
 if __name__ == "__main__":
     unittest.main()

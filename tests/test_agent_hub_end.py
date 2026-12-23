@@ -207,5 +207,34 @@ class TestXargsWrapper(HubCase):
         self.assertAllowed(self.bash("echo 7 | xargs gh pr view"))
 
 
+class TestWrappersAndShells(HubCase):
+    """Round 4: timeout, nice, nohup, time, stdbuf in front, and an sh -c text behind xargs, are looked through."""
+
+    def bash(self, command, cwd=None):
+        return self.pre_bash(command, cwd=cwd or self.hub, extra_env=self.env)
+
+    def test_prefix_wrappers(self):
+        for cmd in ("timeout 5 gh pr merge 7", "timeout -s KILL 5 gh pr merge 7", "nice -n 5 gh pr merge 7",
+                    "nohup gh pr merge 7", "time gh pr merge 7", "stdbuf -oL gh pr merge 7",
+                    "nice timeout 5 gh pr merge 7"):
+            self.assertBlocked(self.bash(cmd), "never promotes or merges")
+
+    def test_prefix_wrappers_before_promote(self):
+        self.assertBlocked(self.bash("timeout 10 bash /p/bin/agent-promote.sh --sync", cwd=self.mgd),
+                           "never promotes or merges")
+        self.assertBlocked(self.bash("nohup /p/bin/agent-promote.sh --sync", cwd=self.mgd), "never promotes or merges")
+
+    def test_xargs_with_a_shell_text(self):
+        self.assertBlocked(self.bash("echo 7 | xargs sh -c 'gh pr merge $0'"), "never promotes or merges")
+        self.assertBlocked(self.bash("echo 7 | xargs -I{} bash -c 'gh pr merge {}'"), "never promotes or merges")
+
+    def test_a_shell_text_with_a_git_write(self):
+        self.assertBlocked(self.bash("echo 7 | xargs -n1 sh -c 'git -C %s commit -am x'" % self.mgd), "main checkout")
+
+    def test_harmless_wrapped_commands_are_allowed(self):
+        self.assertAllowed(self.bash("timeout 5 echo hi"))
+        self.assertAllowed(self.bash("echo 7 | xargs sh -c 'echo $0'"))
+
+
 if __name__ == "__main__":
     unittest.main()
