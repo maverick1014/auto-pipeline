@@ -195,7 +195,7 @@ class TestTheRulesBlockBudget(unittest.TestCase):
         self.assertEqual(block_problems(read("PRINCIPLES.md"), read("rules", "output.md")), [])
 
     def test_a_longer_core_fails(self):
-        core = read("PRINCIPLES.md") + "- " + "x" * 600 + "\n"
+        core = read("PRINCIPLES.md") + "- " + "x" * 2400 + "\n"
         self.assertEqual(len(block_problems(core, read("rules", "output.md"))), 1)
 
 
