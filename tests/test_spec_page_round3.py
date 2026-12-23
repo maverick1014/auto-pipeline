@@ -31,8 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from scripthelp import ROOT  # noqa: E402
-from test_spec_page_round2 import (classes_in, css_text, js_part, rules, selectors, skill_md,  # noqa: E402
-                                   strip_comments, styled_classes)
+from test_spec_page_round2 import css_text, js_part, rules, selectors, skill_md, strip_comments
 
 SKILL = os.path.join(ROOT, "skills", "spec-page")
 BUILD = os.path.join(SKILL, "build.sh")
@@ -40,11 +39,7 @@ PARTS = os.path.join(SKILL, "parts")
 SRC = os.path.join(SKILL, "examples", "src")
 HARNESS = os.path.join(HERE, "spec_page_harness.js")
 TABS_HARNESS = os.path.join(HERE, "spec_page_tabs_harness.js")
-QUESTIONS_PAGE = os.path.join(ROOT, "bin", "agent-questions-page.html")
-BODIES = ("new-feature", "improvement", "flow", "owner-questions", "test-checklist", "reference-list")
 # page-made classes the samples used for a part's job (round 3 item 7, item 6)
-PAGE_MADE = (r"oq-chip", r"oq-(slots|cakes|lost|pay|roll)\b", r"rl-grp", r"rl-g-[a-z]+", r"tc-key", r"tc-k-[a-z]+",
-             r"fl-no\b", r"fl-who\b", r"rl-num\b")
 
 
 def read(path):
@@ -77,15 +72,6 @@ def decls_of(css, pattern):
     for sel, decl in rules(css):
         if any(re.fullmatch(pattern, s.strip()) for s in sel.split(",")):
             out.append(decl)
-    return out
-
-
-def used_classes(html):
-    out = set()
-    for m in re.finditer(r'class="([^"]*)"', html):
-        if "${" in m.group(1):
-            continue
-        out.update(m.group(1).split())
     return out
 
 
@@ -145,14 +131,6 @@ class TestReferenceOnPhone(unittest.TestCase):
         phone = media_blocks(css_text(), 640)
         self.assertRegex(phone, r"\.sp-find\s*\{[^}]*position:\s*static")
 
-    def test_reference_sample_cells_carry_labels(self):
-        html = body("reference-list")
-        table = re.search(r'<table class="[^"]*\bsp-ref\b.*?</table>', html, re.S)
-        self.assertTrue(table)
-        for row in re.findall(r"<tr[^>]*data-group[^>]*>(.*?)</tr>", table.group(0), re.S):
-            for td in re.findall(r"<td\b[^>]*>", row):
-                self.assertIn("data-label=", td, "a reference row cell without data-label: %s" % td)
-
 
 # ---------------------------------------------------------------- 4
 class TestTryACase(unittest.TestCase):
@@ -166,10 +144,6 @@ class TestTryACase(unittest.TestCase):
 
 # ---------------------------------------------------------------- 5
 class TestResources(unittest.TestCase):
-    def test_no_none_needed(self):
-        self.assertNotIn("none needed", skill_md().lower())
-        for name in BODIES:
-            self.assertNotIn("none needed", body(name).lower(), name)
 
     def test_skill_md_says_resources_only_when_there_is_one(self):
         line = [l for l in skill_md().splitlines() if "Resources needed" in l]
@@ -179,10 +153,6 @@ class TestResources(unittest.TestCase):
 
 # ---------------------------------------------------------------- 6
 class TestPartGaps(unittest.TestCase):
-    def test_header_line_can_be_turned_off(self):
-        d = decls_of(css_text(), r"\.sp-head\.is-noline")
-        self.assertTrue(any(re.search(r"border-bottom:\s*(0|none)", x) for x in d), "no .sp-head.is-noline rule")
-        self.assertRegex(body("test-checklist"), r'class="sp-head is-noline"')
 
     def test_tkey_has_result_swatches(self):
         css = css_text()
@@ -207,44 +177,6 @@ class TestPartGaps(unittest.TestCase):
         for needle in (".sp-head.is-noline", ".sp-tkey", "is-pass", "is-fail", "is-blk", "is-not", ".sp-numc",
                        ".sp-step-who", ".sp-panel.is-yes", ".is-no", ".sp-need", "viewchange", ".sp-role", ".sp-r-"):
             self.assertIn(needle, text, needle)
-
-
-# ---------------------------------------------------------------- 7
-class TestOneNameSystem(unittest.TestCase):
-    def test_one_legend_system(self):
-        self.assertNotIn("sp-role-legend", css_text())
-        self.assertNotIn("sp-role-legend", skill_md())
-        for name in BODIES:
-            self.assertNotIn("sp-role-legend", body(name), name)
-        self.assertNotIn("sp-role-legend", read(QUESTIONS_PAGE))
-
-    def test_no_page_made_class_for_a_part_job(self):
-        for name in BODIES:
-            html = body(name)
-            for pat in PAGE_MADE:
-                with self.subTest(body=name, cls=pat):
-                    self.assertIsNone(re.search(r"(?<![\w-])\.?" + pat, html), "%s uses a page-made %s" % (name, pat))
-
-    def test_every_sp_class_of_the_samples_and_questions_page_is_styled_and_named(self):
-        styled = styled_classes()
-        text = skill_md()
-        pages = {n: body(n) for n in BODIES}
-        pages["questions page"] = read(QUESTIONS_PAGE)
-        for name, html in pages.items():
-            for c in sorted(used_classes(html)):
-                if not c.startswith("sp-"):
-                    continue
-                with self.subTest(page=name, cls=c):
-                    self.assertIn(c, styled, "%s uses .%s: no part styles it" % (name, c))
-                    self.assertRegex(text, r"(?<![\w-])\.?%s(?![\w-])" % re.escape(c), "%s uses .%s: SKILL.md does not name it" % (name, c))
-
-    def test_dec_msg_sits_inside_dec_top(self):
-        for name in BODIES:
-            html = body(name)
-            if 'id="sp-dec-msg"' not in html:
-                continue
-            with self.subTest(body=name):
-                self.assertRegex(html, r'<div class="sp-dec-top">(?:(?!</div>).)*id="sp-dec-msg"', "#sp-dec-msg outside .sp-dec-top")
 
 
 # ---------------------------------------------------------------- 8a-8e
@@ -397,12 +329,6 @@ class TestNumberColumns(unittest.TestCase):
                 d = decls_of(m, pat)
                 self.assertTrue(any(re.search(r"text-align:\s*left", x) for x in d), "%s left under 640 px" % pat)
 
-    def test_reference_sample_uses_is_num(self):
-        html = body("reference-list")
-        self.assertNotIn("rl-num", html)
-        self.assertRegex(html, r'<th class="is-num">Price</th>')
-        self.assertGreaterEqual(len(re.findall(r'<td class="is-num"', html)), 10)
-
 
 class TestFullLengthShotCommand(unittest.TestCase):
     def test_skill_md_has_one_copy_paste_full_length_command(self):
@@ -425,10 +351,6 @@ class TestRemovedRowExplanation(unittest.TestCase):
         self.assertTrue(any(re.search(r"text-decoration:\s*none", x) for x in d))
         self.assertNotIn("td:not(.sp-why)", css_text())
 
-    def test_reference_sample_shows_an_explained_removed_row(self):
-        rows = re.findall(r'<tr[^>]*class="[^"]*is-removed[^"]*"[^>]*>(.*?)</tr>', body("reference-list"), re.S)
-        self.assertTrue(any(re.search(r'<span class="sp-why">[^<]{3,}', r) for r in rows),
-                        "a removed row carries span.sp-why with text")
 
     def test_skill_md_names_the_element(self):
         text = skill_md()

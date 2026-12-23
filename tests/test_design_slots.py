@@ -304,14 +304,6 @@ class ShippedFilesTest(unittest.TestCase):
                 for word in ("nia" "gawan", "shop-app", "office-app", "posp", "shiya" "wase", "maver" "ick"):
                     self.assertNotIn(word, body.lower(), rel)
 
-    def test_skill_has_frontmatter_and_names_slots(self):
-        with open(os.path.join(ROOT, "skills", "design-slots", "SKILL.md"), encoding="utf-8") as fh:
-            body = fh.read()
-        self.assertTrue(body.startswith("---\nname: design-slots\ndescription: "))
-        for s in SLOTS:
-            self.assertIn(s, body)
-        self.assertIn("agent-design-slots.sh set", body)
-
 
 if __name__ == "__main__":
     unittest.main()

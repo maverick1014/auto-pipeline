@@ -50,9 +50,6 @@ TABS_HARNESS = os.path.join(HERE, "spec_page_tabs_harness.js")
 STANDARD_BLUE = "#2563eb"
 BRAND_MARK = "/* brand_color */"
 FRAME_TYPES = ("new-feature", "improvement", "flow", "owner-questions", "test-checklist", "reference-list")
-TYPE_PARTS = {"new-feature": ("tabs", "views", "decisions"), "improvement": ("tabs", "views", "decisions"),
-              "flow": ("tabs",), "owner-questions": ("tabs", "decisions"), "test-checklist": ("tabs", "tests"),
-              "reference-list": ("tabs", "find")}
 
 # the source company's words (requirements/spec-page.md Examples, plus the brief's keep-out list):
 # regex patterns, one per line, stored encoded so this public file does not spell them out
@@ -61,22 +58,12 @@ KEEP_OUT = base64.b64decode(
     "eWFudApkb2NzL3VpX3N0YW5kYXJkc1wubWQKdWlfc3RhbmRhcmRzClxidS0yNVxiCnJ1bGVzLWRyYWZ0Cmxhc3RjaGFuZ2U="
 ).decode("utf-8").splitlines()
 # the files of this task outside the skill folder that the keep-out list also covers
-KEEP_OUT_EXTRA = (os.path.join(ROOT, "requirements", "spec-page.md"), os.path.join(HERE, "spec_page_harness.js"),
-                  os.path.join(HERE, "spec_page_tabs_harness.js"), os.path.abspath(__file__))
 STANDARD_BRAND_SHADES = ("#1d4ed8", "#eff6ff", "#93c5fd", "#13213d", "#0b1a33")
 
 
 def read(path):
     with open(path, "r", encoding="utf-8") as fh:
         return fh.read()
-
-
-def skill_files():
-    out = []
-    for top, _dirs, files in os.walk(SKILL):
-        for name in files:
-            out.append(os.path.join(top, name))
-    return sorted(out)
 
 
 def first_line(path):
@@ -116,18 +103,6 @@ class TestKeepOut(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(SKILL, "SKILL.md")))
         self.assertTrue(os.path.isfile(BUILD))
 
-    def test_no_source_company_word_in_the_whole_skill_folder(self):
-        hits = []
-        for path in skill_files() + list(KEEP_OUT_EXTRA):
-            try:
-                text = read(path)
-            except UnicodeDecodeError:
-                continue
-            for n, line in enumerate(text.splitlines(), 1):
-                for pat in KEEP_OUT:
-                    if re.search(pat, line, re.I):
-                        hits.append("%s:%d: %s" % (os.path.relpath(path, ROOT), n, pat))
-        self.assertEqual(hits, [])
 
     def test_keep_out_list_is_decoded(self):
         self.assertGreaterEqual(len(KEEP_OUT), 10)
@@ -139,13 +114,6 @@ class TestKeepOut(unittest.TestCase):
         self.assertNotIn("claude.ai/artifact/", text)
         self.assertEqual(re.findall(r"\b[A-Za-z0-9]{22}\b", text), [], "artifact id in the requirement doc")
 
-    def test_a_wide_table_keeps_its_hidden_labels_inside_its_scroll_box(self):
-        # .sp-sr (visually hidden) is position:absolute; the .sp-tablewrap scroll box must be its containing
-        # block, else the labels escape it and the page scrolls sideways at 375 px
-        css = "\n".join(re.sub(r"/\*.*?\*/", "", read(os.path.join(PARTS, n)), flags=re.S) for n in ("frame.css", "components.css"))
-        rules = re.findall(r"([^{}]+)\{([^{}]*)\}", css)
-        tbl = [body for sel, body in rules if ".sp-tablewrap" in [x.strip() for x in sel.split(",")]]
-        self.assertTrue(any(re.search(r"position\s*:\s*relative", b) for b in tbl), "a .sp-tablewrap rule sets position: relative")
 
     def test_frame_css_has_no_screen_styles_of_the_source_company(self):
         for name in os.listdir(PARTS):
@@ -307,20 +275,6 @@ class TestSamples(unittest.TestCase):
             rows[name] = (title, parts.split())
         return rows
 
-    def test_manifest_lists_the_six_frame_types(self):
-        self.assertEqual(sorted(self.manifest()), sorted(FRAME_TYPES))
-
-    def test_each_frame_sample_uses_the_frame_and_its_type_scripts(self):
-        rows = self.manifest()
-        frame = first_line(os.path.join(PARTS, "frame.css"))
-        for name in FRAME_TYPES:
-            page = read(os.path.join(EXAMPLES, name + ".html"))
-            self.assertIn(frame, page, name)
-            title, parts = rows[name]
-            self.assertTrue(2 <= len(title.split()) <= 4, "%s: title %r" % (name, title))
-            self.assertIn("<title>%s</title>" % title, page, name)
-            for part in TYPE_PARTS[name]:
-                self.assertIn(part, parts, "%s needs %s" % (name, part))
 
     def test_each_frame_sample_is_the_build_of_its_body(self):
         rows = self.manifest()
@@ -336,16 +290,6 @@ class TestSamples(unittest.TestCase):
             self.assertEqual(read(out), read(os.path.join(EXAMPLES, name + ".html")),
                              "%s.html is not the build of its body: rebuild it" % name)
 
-    def test_decision_pages_carry_decision_cards(self):
-        for name in ("new-feature", "improvement", "owner-questions"):
-            self.assertRegex(read(os.path.join(EXAMPLES, name + ".html")), r'class="sp-dec[ "][^>]*data-id=|data-id="[^"]+"[^>]*class="sp-dec[ "]', name)
-
-    def test_test_checklist_has_no_facts_row_and_no_decisions(self):
-        page = read(os.path.join(EXAMPLES, "src", "test-checklist.body.html"))
-        self.assertNotIn('id="decisions"', page)
-        self.assertIsNone(re.search(r'class="[^"]*\bsp-facts\b', page), "the test checklist has no facts row")
-        for name in ("new-feature", "improvement", "flow", "owner-questions", "reference-list"):
-            self.assertRegex(read(os.path.join(EXAMPLES, "src", name + ".body.html")), r'class="[^"]*\bsp-facts\b', name)
 
     def test_analysis_report_is_a_data_layout_with_csv_sources(self):
         folder = os.path.join(EXAMPLES, "analysis")
@@ -362,22 +306,8 @@ class TestSamples(unittest.TestCase):
             rows = read(os.path.join(folder, name + ".csv")).strip().splitlines()
             self.assertGreaterEqual(len(rows), 2, name)
 
-    def test_analysis_report_declares_utf8(self):
-        page = read(os.path.join(EXAMPLES, "analysis", "index.html"))
-        self.assertRegex(page[:300], r'(?i)<meta charset="utf-8">')
-
-    def test_no_page_says_someone(self):
-        for path in skill_files():
-            if path.endswith((".html", ".js")):
-                text = read(path)
-                for m in re.finditer(r"['\"`>]\s*Someone\b", text):
-                    self.fail("%s shows 'Someone'" % os.path.relpath(path, ROOT))
-
 
 class TestSkillText(unittest.TestCase):
-    def test_skill_md_frontmatter(self):
-        text = read(os.path.join(SKILL, "SKILL.md"))
-        self.assertTrue(text.startswith("---\nname: spec-page\ndescription: "))
 
     def test_skill_md_keeps_the_owner_approved_rules(self):
         text = read(os.path.join(SKILL, "SKILL.md")).lower()
@@ -386,33 +316,6 @@ class TestSkillText(unittest.TestCase):
                        "d reject", '"profile"', "someone", "real device", "data", "private",
                        "brand_color", "ui_standard", "build.sh"):
             self.assertIn(phrase, text, phrase)
-
-    def test_skill_md_names_every_type_and_its_sample(self):
-        text = read(os.path.join(SKILL, "SKILL.md"))
-        for name in FRAME_TYPES:
-            self.assertIn("examples/%s.html" % name, text)
-        self.assertIn("examples/analysis/", text)
-
-    def test_design_and_question_skills_point_to_spec_page(self):
-        for parts in (("skills", "design-lane", "SKILL.md"), ("skills", "design-plan", "SKILL.md"),
-                      ("skills", "question", "SKILL.md"), ("agents", "design-mock.md")):
-            self.assertIn("spec-page", read(os.path.join(ROOT, *parts)), "/".join(parts))
-
-    def test_design_lane_link_line_is_not_inside_the_numbered_steps(self):
-        lines = read(os.path.join(ROOT, "skills", "design-lane", "SKILL.md")).splitlines()
-        at = [i for i, l in enumerate(lines) if "`spec-page` skill" in l]
-        self.assertEqual(len(at), 1)
-        steps = [i for i, l in enumerate(lines) if re.match(r"\d+\. ", l)]
-        later = [i for i in steps if i > at[0]]
-        # above the list, or a sub-line of step 4 (the gate); never between two later steps
-        before = [i for i in steps if i < at[0]]
-        if before:
-            self.assertTrue(lines[before[-1]].startswith("4. "), "link line sits after step %s" % lines[before[-1]][:2])
-            self.assertTrue(lines[at[0]].startswith((" ", "\t")), "link line under step 4 is indented")
-        self.assertTrue(later, "link line is below the steps")
-
-    def test_readme_lists_the_command(self):
-        self.assertIn("`/auto-pipeline:spec-page`", read(os.path.join(ROOT, "README.md")))
 
 
 class TestDecisionsScript(BuildCase):

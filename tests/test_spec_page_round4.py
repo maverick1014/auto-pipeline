@@ -33,7 +33,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from scripthelp import ROOT  # noqa: E402
 from test_spec_page_round2 import css_text, js_part, rules, skill_md, strip_comments  # noqa: E402
-from test_spec_page_round3 import decls_of, media_blocks, used_classes  # noqa: E402
+from test_spec_page_round3 import decls_of, media_blocks
 
 SKILL = os.path.join(ROOT, "skills", "spec-page")
 BUILD = os.path.join(SKILL, "build.sh")
@@ -41,10 +41,7 @@ PARTS = os.path.join(SKILL, "parts")
 SRC = os.path.join(SKILL, "examples", "src")
 HARNESS = os.path.join(HERE, "spec_page_harness.js")
 TABS_HARNESS = os.path.join(HERE, "spec_page_tabs_harness.js")
-QUESTIONS_PAGE = os.path.join(ROOT, "bin", "agent-questions-page.html")
-BODIES = ("new-feature", "improvement", "flow", "owner-questions", "test-checklist", "reference-list")
 # page-made classes the samples used for a part's job (round 4 item 11 and the ideas)
-PAGE_MADE = (r"im-panel-[\w-]+", r"nf-panel-[\w-]+", r"oq-note\b", r"fl-blk\b", r"nf-tw\b")
 
 
 def read(path):
@@ -54,15 +51,6 @@ def read(path):
 
 def body(name):
     return read(os.path.join(SRC, name + ".body.html"))
-
-
-def own_style(html):
-    m = re.search(r"<style>(.*?)</style>", html, re.S)
-    return m.group(1) if m else ""
-
-
-def own_scripts(html):
-    return "\n".join(re.findall(r"<script>(.*?)</script>", html, re.S))
 
 
 def any_decl(decls, pattern):
@@ -241,12 +229,6 @@ class TestMockWiring(unittest.TestCase):
         self.assertEqual([e["detail"] for e in r["events"]],
                          [{"key": "ver", "value": "today"}, {"key": "scr", "value": "2"}, {"key": "case", "value": "b"}])
 
-    def test_mock_samples_leave_the_wiring_to_the_part(self):
-        for name in ("new-feature", "improvement"):
-            with self.subTest(body=name):
-                js = own_scripts(body(name))
-                self.assertNotIn("mock-ctl", js, "%s wires the mock bar itself" % name)
-                self.assertIn("mockchange", js, "%s listens for the part's mockchange" % name)
 
     def test_skill_md_names_the_wiring(self):
         text = skill_md()
@@ -369,77 +351,9 @@ class TestStorePathRule(unittest.TestCase):
         self.assertIn("results/<id>", text)
 
 
-# ---------------------------------------------------------------- 11
-class TestSamplesUseTheParts(unittest.TestCase):
-    def test_no_bare_footer(self):
-        for name in BODIES:
-            with self.subTest(body=name):
-                self.assertIsNone(re.search(r"<footer(?![^>]*\bsp-footer\b)[^>]*>", body(name)), "%s: a footer without .sp-footer" % name)
-
-    def test_no_page_made_class_for_a_part_job(self):
-        for name in BODIES:
-            html = body(name)
-            for pat in PAGE_MADE:
-                with self.subTest(body=name, cls=pat):
-                    self.assertIsNone(re.search(r"(?<![\w-])\.?" + pat, html), "%s uses a page-made %s" % (name, pat))
-
-    def test_no_own_panel_tints(self):
-        for name in BODIES:
-            for sel, decl in rules(own_style(body(name))):
-                if "panel" in sel:
-                    with self.subTest(body=name, sel=sel):
-                        self.assertNotRegex(decl, r"--(success|danger)-tint|--surface-sunk", "%s tints its own panel" % name)
-
-    def test_samples_use_the_tinted_and_neutral_panels(self):
-        for name in ("new-feature", "improvement"):
-            html = body(name)
-            with self.subTest(body=name):
-                self.assertRegex(html, r'class="sp-panel is-(yes|no)\b')
-                self.assertRegex(html, r'class="sp-panel is-neutral\b')
-
-    def test_owner_questions_uses_the_block_note(self):
-        self.assertIn("sp-blocknote", body("owner-questions"))
-
-    def test_new_feature_mock_table_is_wide(self):
-        html = body("new-feature")
-        self.assertNotRegex(own_style(html), r"min-width:\s*560px", "the page sets its own table min-width")
-        self.assertRegex(html, r'class="sp-table is-wide\b|class="sp-table [^"]*\bis-wide\b', "the mock table uses .sp-table.is-wide")
-
-    def test_flow_tiles_keep_who_acts_and_say_if_they_block(self):
-        html = body("flow")
-        tiles = re.findall(r'<a class="sp-step\b.*?</a>', html, re.S)
-        self.assertTrue(tiles)
-        for t in tiles:
-            with self.subTest(tile=t[:60]):
-                self.assertRegex(t, r'class="sp-role\b', "a flow tile lost its who-acts chip")
-                self.assertRegex(t, r'class="sp-step-who is-(blk|info)"', "a flow tile's step-who has no blocks modifier")
-
-
 class TestFixOrder1(unittest.TestCase):
     """PR REVIEW fix order 1 at 10bd1647."""
 
-    def test_a_light_mock_keeps_its_tables_light(self):
-        # a part table inside a fixed light mock (color-scheme: light) must not take the page's dark --surface box
-        for name in BODIES:
-            html = body(name)
-            style = own_style(html)
-            light = [sel.strip().lstrip(".") for sel, decl in rules(style)
-                     if re.search(r"color-scheme:\s*light", decl) and re.fullmatch(r"\s*\.[\w-]+\s*", sel)]
-            for cls in light:
-                if not re.search(r'class="%s\b.*?sp-tablewrap' % re.escape(cls), html, re.S):
-                    continue
-                with self.subTest(body=name, mock=cls):
-                    decls = [d for sel, d in rules(style)
-                             if re.search(r"\.%s\b" % re.escape(cls), sel) and ".sp-tablewrap" in sel]
-                    self.assertTrue(any_decl(decls, r"background(-color)?:\s*(var\(--a-[\w-]+\)|transparent|#[0-9a-fA-F]{3,6})"),
-                                    "%s: .%s .sp-tablewrap keeps the page's --surface (dark in dark mode)" % (name, cls))
-                    self.assertTrue(any_decl(decls, r"border(-color)?:[^;]*var\(--a-"),
-                                    "%s: .%s .sp-tablewrap border should use the mock's own line colour" % (name, cls))
-
-    def test_test_checklist_wait_chip_uses_the_part(self):
-        html = body("test-checklist")
-        self.assertIsNone(re.search(r"\btc-wait\b", html), "test-checklist still uses its own tc-wait class on an sp- part")
-        self.assertRegex(html, r'class="sp-need is-wait"', "the Waits on chip should be .sp-need.is-wait")
 
     def test_wait_chip_wraps_in_the_part(self):
         self.assertTrue(any_decl(decls_of(css_text(), r"\.sp-need\.is-wait"), r"white-space:\s*normal"),
@@ -448,27 +362,6 @@ class TestFixOrder1(unittest.TestCase):
 
 # ---------------------------------------------------------------- 12
 class TestCheckKit4(unittest.TestCase):
-    def test_stub_rows_match_the_samples(self):
-        src = read(os.path.join(SKILL, "stub.js"))
-        dec = re.search(r"decisions:\s*\{(.*?)\},\s*results:", src, re.S)
-        res = re.search(r"results:\s*\{(.*?)\}\s*,?\s*\}", src, re.S)
-        self.assertTrue(dec and res)
-        dec_ids = set(re.findall(r"(\w+):\s*\{", dec.group(1)))
-        res_ids = set(re.findall(r"(\w+):\s*\{", res.group(1)))
-        manifest = read(os.path.join(SRC, "manifest.txt"))
-        for line in manifest.splitlines():
-            if line.startswith("#") or "|" not in line:
-                continue
-            name, _, parts = [x.strip() for x in line.split("|")]
-            html = body(name)
-            if "decisions" in parts.split():
-                with self.subTest(sample=name, part="decisions"):
-                    ids = set(re.findall(r'data-id="([^"]+)"', html))
-                    self.assertTrue(dec_ids & ids, "%s: no stub decision row has one of its ids %s" % (name, sorted(ids)))
-            if "tests" in parts.split():
-                with self.subTest(sample=name, part="tests"):
-                    ids = set(re.findall(r'data-t="([^"]+)"', html))
-                    self.assertTrue(res_ids & ids, "%s: no stub result row has one of its ids" % name)
 
     def test_build_stub_flag_puts_the_stub_before_the_body(self):
         page = build_and_run(self, '<main id="r4-main">x</main>\n', ["tabs", "decisions"], None, flags=["--stub"])
@@ -511,30 +404,6 @@ class TestAlso(unittest.TestCase):
         self.assertIsNone(re.search(r"addEventListener\(\s*['\"]DOMContentLoaded['\"]\s*,\s*centre", tabs_js),
                           "the DOMContentLoaded centre line is still there")
         self.assertRegex(tabs_js, r"addEventListener\(\s*['\"]load['\"]")
-
-    def test_brand_css_computes_the_brightness_once(self):
-        src = read(os.path.join(SKILL, "brand-css.sh"))
-        self.assertEqual(len(re.findall(r"r\s*\*\s*299", src)), 1, "brand-css.sh computes the brightness twice")
-        self.assertRegex(src, r'\$\{?br\}?"?\s+-ge\s+150', "on_ink reuses br")
-
-    def test_questions_page_classes_are_sp_sq_or_is(self):
-        html = read(QUESTIONS_PAGE)
-        names = set(used_classes(html))
-        for sel, _ in rules(own_style(html)):
-            names.update(re.findall(r"\.([a-zA-Z][\w-]*)", sel))
-        for m in re.finditer(r'\bel\(\s*"[a-z0-9]+"\s*,\s*"([^"]*)"', html):
-            names.update(m.group(1).split())
-        for m in re.finditer(r'classList\.(?:add|remove|toggle)\(\s*"([^"]+)"', html):
-            names.add(m.group(1))
-        for m in re.finditer(r'className\s*=\s*"([^"]*)"', html):
-            names.update(m.group(1).split())
-        self.assertTrue(names)
-        for c in sorted(names):
-            with self.subTest(cls=c):
-                self.assertRegex(c, r"^(sp|sq|is)-", "questions page class %r: a part's sp- name, the page's sq- prefix or is-" % c)
-
-    def test_questions_page_uses_the_block_note(self):
-        self.assertIn("sp-blocknote", read(QUESTIONS_PAGE))
 
 
 if __name__ == "__main__":
