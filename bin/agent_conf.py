@@ -1018,6 +1018,25 @@ def review_doc_ok(doc):
     return not (doc.startswith(("/", "~")) or ".." in parts or ".secrets" in parts or (len(doc) > 1 and doc[1] == ":"))
 
 
+def conf_file(project_root):
+    """The agent_repo.conf to read for PROJECT_ROOT: its own; with none, for a repo the hub named by CLAUDE_PROJECT_DIR
+    manages (hub-repo-mode), <hub>/managed/<name>.conf when that exists. Never raises."""
+    own = os.path.join(project_root, REPO_FILE)
+    if os.path.isfile(own):
+        return own
+    try:
+        pd = os.environ.get("CLAUDE_PROJECT_DIR", "")
+        if pd and os.path.isfile(os.path.join(pd, REPO_FILE)):
+            import agent_child
+            hub, name = agent_child.hub_of(project_root, pd)
+            alt = os.path.join(hub, "managed", name + ".conf") if hub else ""
+            if alt and os.path.isfile(alt):
+                return alt
+    except Exception:
+        pass
+    return own
+
+
 def repo_conf(project_root):
     """(dict, warnings) from <project root>/agent_repo.conf v1. Single keys: core_paths, guard_tests,
     build_cmd, related_cmd, full_cmd, test_config, data_scripts, real_data, build_seconds, guard_seconds, api_paths, ui_paths (globs; SECURITY and CONTRACT CHECK), contract_paths (globs; the surface shared with a parent or child repo: a diff touching one plans CONTRACT CHECK), rule_docs (globs; the doc set of build-rules), doc_folders (folders or globs of the repo's own docs; clean-up never lists them), kept_docs (the same, the doc set the repo rules require; shown as kept (repo rule)), not_db_paths (globs; paths that are never a DB migration or schema, whatever their name), protect_branches (branch globs the clean-up never deletes, on top of its built-in list), deploy_branch (the one branch a host deploys from; clean-up never deletes it), db_copy (name or env var NAME of the data copy DB CHECK dry-runs on; never a secret value) and db_runbook (relative path of the migration runbook), registry_files (globs; a data file of the repo's tests that is no test config: it plans its own related tests, never every module or a sign), ui_standard (path of the UI standard doc), review_docs (<globs or fact name>:<docs>[;...]; the rule docs a reviewer opens for a diff touching the globs), production_branch (optional; missing = the repo default branch), child_repos (<name>:<abs path>[,...]; parent side) and parent_repo (<abs path>; child side) of a child repo: plain text, see agent_child.py
@@ -1026,7 +1045,7 @@ def repo_conf(project_root):
     list is left out with one warning. Never raises."""
     found, notes, groups, old, test_groups = {}, [], [], [], []
     try:
-        with open(os.path.join(project_root, REPO_FILE), "r", encoding="utf-8") as fh:
+        with open(conf_file(project_root), "r", encoding="utf-8") as fh:
             body = fh.read()
     except Exception:
         return {"groups": groups, "weights": {}, "design": {}}, notes
@@ -1557,7 +1576,7 @@ def _repo_branch_keys(repo):
     a valid branch name is left out (repo_conf says so in a note). The first line of a key wins."""
     found, seen = {}, set()
     try:
-        with open(os.path.join(repo, REPO_FILE), encoding="utf-8", errors="replace") as fh:
+        with open(conf_file(repo), encoding="utf-8", errors="replace") as fh:
             for line in fh.read().splitlines():
                 m = re.match(r"^\s*(prerelease_branch|production_branch|deploy_branch)\s*=\s*(.*?)\s*$", line)
                 if m and m.group(1) not in seen:      # a repeated key: the first line wins (as before)
