@@ -326,7 +326,7 @@ def bash_launches(command):
             continue
         pair = (w[1], w[2])
         if pair in OPS:
-            opts = opt_values(w[3:], ("title", "command", "environment", "worktree", "terminal", "name", "text", "body"))
+            opts = opt_values(w[3:], ("title", "command", "environment", "worktree", "terminal", "name", "text", "body", "repo"))
             if pair == ("terminal", "send"):
                 opts["_tsend"] = "1"
                 if "--enter" in w[3:]:
@@ -929,10 +929,105 @@ def decide_pane(ctx, title):
                           'agent-file.sh todo add first.' % q(title))
 
 
-def decide_worktree(ctx, name):
+def hub_for(main):
+    """The hub folder when this session's CLAUDE_PROJECT_DIR is a hub that lists the repo MAIN, else ''."""
+    pd = os.environ.get("CLAUDE_PROJECT_DIR", "")
+    if not pd or "managed_repos=" not in _conf_text(pd):
+        return ""
+    try:
+        return child_module().hub_of(main, pd)[0]
+    except Exception:
+        return ""
+
+
+def _conf_text(folder):
+    try:
+        with open(os.path.join(folder, "agent_repo.conf"), encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def managed_repo_dirs(hub_dir):
+    """Main worktrees of the repos the hub at HUB_DIR manages (quiet)."""
+    try:
+        hub = child_module().main_worktree(hub_dir) if os.path.isdir(hub_dir) else hub_dir
+        return [p for _, p in child_module().managed(hub, warn=False)]
+    except Exception:
+        return []
+
+
+def hub_write_block(payload):
+    """hub-repo-mode: a session of a hub never writes in a managed repo's main checkout, and in one of its worktrees
+    only on a branch hub-<task>. A BLOCK line, else None."""
+    pd = os.environ.get("CLAUDE_PROJECT_DIR", "")
+    if not pd or "managed_repos=" not in _conf_text(pd):
+        return None
+    tool = payload.get("tool_name")
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    cwd = payload.get("cwd") or os.getcwd()
+    where = []
+    if tool in WRITE_TOOLS:
+        path = str(tin.get(WRITE_TOOLS[tool]) or "")
+        if path:
+            path = os.path.expanduser(path)
+            where.append(os.path.dirname(path if os.path.isabs(path) else os.path.join(cwd, path)))
+    elif tool == "Bash":
+        for c in _walk(str(tin.get("command") or "")):
+            if c["name"] != "git":
+                continue
+            args, d, k, sub = c["args"], cwd, 0, None
+            if c["base"]:
+                d = os.path.join(d, os.path.expanduser(c["base"]))
+            while k < len(args):
+                a = args[k]
+                if a == "-C" and k + 1 < len(args):
+                    d = os.path.join(d, os.path.expanduser(args[k + 1]))
+                    k += 1
+                elif a in ("-c", "--git-dir", "--work-tree", "--namespace") and k + 1 < len(args):
+                    k += 1
+                elif not a.startswith("-"):
+                    sub = a
+                    break
+                k += 1
+            if sub in HUB_GIT_WRITES:
+                where.append(d)
+    else:
+        return None
+    for d in where:
+        d = os.path.realpath(d)
+        while d and not os.path.isdir(d) and d != os.path.dirname(d):
+            d = os.path.dirname(d)
+        rc, out = git(d, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+        lines = out.split("\n") if rc == 0 else []
+        if len(lines) < 2:
+            continue
+        top, common = os.path.realpath(lines[0]), os.path.realpath(lines[1])
+        rc, wl = git(d, "worktree", "list", "--porcelain")
+        mains = [l[9:] for l in wl.split("\n") if l.startswith("worktree ")][:1] if rc == 0 else []
+        if not mains or not any(os.path.realpath(m) == os.path.realpath(p) for m in mains
+                                for p in managed_repo_dirs(pd)):
+            continue
+        if common == os.path.join(top, ".git") or os.path.realpath(mains[0]) == top:
+            return ("board guard: %s is the main checkout of a repo the hub manages: the hub works there only in its "
+                    "own worktree on a branch hub-<task>." % one_line(top)[:120])
+        rc, br = git(d, "rev-parse", "--abbrev-ref", "HEAD")
+        if not br.strip().startswith("hub-"):
+            return ("board guard: %s is on branch %s: the hub works in a managed repo only on a branch hub-<task>."
+                    % (one_line(top)[:120], br.strip() or "(none)"))
+    return None
+
+
+def decide_worktree(ctx, name, repo=""):
     if ctx["role"] != "main" or not name:
         return Decision("", "", "")
     opens, why = read_todo(ctx["main"])
+    if repo.startswith("path:") and any(os.path.realpath(repo[5:]) == os.path.realpath(p)
+                                         for p in managed_repo_dirs(ctx["main"])):
+        if not name.startswith("hub-"):
+            return Decision("", "", "", block='board guard: worktree "%s" in a repo the hub manages must be named '
+                                              'hub-<task>.' % q(name))
+        name = name[4:]
     if opens is None:
         return Decision("", "", "", warn="board guard: cannot read agent_todo.txt (%s); allowed" % why)
     if name in opens:
@@ -964,11 +1059,18 @@ def make_context(payload):
             if line.startswith("worktree "):
                 main = line[9:]
                 break
+    managed_main = ""
+    if main:
+        hub = hub_for(main)
+        if hub:      # hub-repo-mode: a hub session in a managed repo's worktree works on the hub's board and seat
+            rc, hc = git(hub, "rev-parse", "--path-format=absolute", "--git-common-dir")
+            if rc == 0 and hc.strip() and os.path.isfile(os.path.join(hub, "agent_todo.txt")):
+                managed_main, main, common = main, hub, hc.strip()
     if not main or not os.path.isfile(os.path.join(main, "agent_todo.txt")):
         return None
     mode, keep = read_conf(main)
     ctx = {"folder": folder, "gitdir": gitdir, "common": common, "main": main, "mode": mode,
-           "keep": keep, "now": now_str(), "pid": session_pid()}
+           "keep": keep, "now": now_str(), "pid": session_pid(), "managed_main": managed_main}
     ctx["role"] = find_role(payload, ctx)
     return ctx
 
@@ -1002,6 +1104,8 @@ def key_of(tid, n):
 
 # ------------------------------------------------------------------ protected paths (relay-verify hardening)
 
+HUB_GIT_WRITES = ("commit", "add", "rm", "mv", "checkout", "switch", "reset", "merge", "rebase", "cherry-pick", "pull",
+                  "restore", "clean", "revert", "stash", "apply", "am")
 WRITE_TOOLS = {"Write": "file_path", "Edit": "file_path", "NotebookEdit": "notebook_path"}
 PROTECT_WHY = "agents never write transcripts, the plugin, a pack's bin, the CEO registry or the owner-word records"
 OWNER_RECORDS = ("agent_owner_claims.json", "agent_owner_words.json", "agent_task_blocks.json")
@@ -1926,7 +2030,7 @@ def handle(payload):
     ops = []
     kind = None
     if ev == "PreToolUse" and (tool in WRITE_TOOLS or tool == "Bash"):
-        blocked = protected_block(payload) or never_block(payload)
+        blocked = protected_block(payload) or never_block(payload) or hub_write_block(payload)
         if blocked:
             return ("BLOCK", blocked)
     if ev == "PreToolUse" and tool in ("Read", "Grep"):
@@ -1996,7 +2100,7 @@ def handle(payload):
             items, n = [], 0
             for op, opts in ops:
                 if op == "wt_create":
-                    items.append((decide_worktree(ctx, opts.get("name", "")), None))
+                    items.append((decide_worktree(ctx, opts.get("name", ""), opts.get("repo", "")), None))
                 elif op == "create":
                     n += 1
                     d = decide_pane(ctx, pane_title(opts))

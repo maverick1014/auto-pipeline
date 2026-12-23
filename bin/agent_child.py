@@ -76,7 +76,7 @@ def entries(root):
     return out
 
 
-def managed(root):
+def managed(root, warn=True):
     """[(name, path)] of the managed_repos= of the hub ROOT (requirements/hub-repo-mode.md), checked.
     A bad entry (no name:path, relative path, path not an existing folder, duplicate name, the hub itself) is
     left out with one warning on stderr. Never raises; no fact gives []."""
@@ -102,13 +102,32 @@ def managed(root):
             elif names(path, root):
                 why = "that is the hub itself"
             if why:
-                sys.stderr.write("managed_repos: %s left out: %s\n" % (item.split(":", 1)[0] or item, why))
+                if warn:
+                    sys.stderr.write("managed_repos: %s left out: %s\n" % (item.split(":", 1)[0] or item, why))
                 continue
             seen.add(name)
             out.append((name, path.rstrip("/") or "/"))
     except Exception as exc:  # never raise: the fact is advisory
-        sys.stderr.write("managed_repos: not read: %s\n" % exc)
+        if warn:
+            sys.stderr.write("managed_repos: not read: %s\n" % exc)
     return out
+
+
+def hub_of(root, project_dir):
+    """(hub folder, name) when PROJECT_DIR is a hub (its agent_repo.conf has managed_repos=) that lists the repo ROOT
+    (a main worktree or any worktree of it), else ("", ""). Quiet, never raises."""
+    try:
+        if not project_dir or not os.path.isdir(project_dir):
+            return "", ""
+        hub = main_worktree(project_dir)
+        if names(hub, root):
+            return "", ""
+        for name, path in managed(hub, warn=False):
+            if names(path, root):
+                return hub, name
+    except Exception:
+        pass
+    return "", ""
 
 
 def raw_parent(root):
@@ -341,6 +360,9 @@ def remove(name):
 
 def main(argv):
     try:
+        if len(argv) == 3 and argv[0] == "hub-of":
+            print(hub_of(argv[1], argv[2])[0])
+            return 0
         if len(argv) == 2 and argv[0] == "parent-of":
             print(parent_of(argv[1]))
             return 0

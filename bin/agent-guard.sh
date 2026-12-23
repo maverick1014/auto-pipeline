@@ -65,12 +65,21 @@ re_never='agent_[[:alnum:]_.-]*\.txt|reset[^|;&]*--hard|(^|[^[:alnum:]_-])(rm|rm
 re_cmd='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 re_wt='"tool_name"[[:space:]]*:[[:space:]]*"(Write|Edit|NotebookEdit)"'
 re_path='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
+# hub-repo-mode: a session of a hub (its agent_repo.conf has managed_repos=) sends every write and git command to python
+hub=
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+  while IFS= read -r _hl || [ -n "$_hl" ]; do
+    case "$_hl" in managed_repos=*) hub=1; break;; esac
+  done 2>/dev/null <"$CLAUDE_PROJECT_DIR/agent_repo.conf"
+fi
 shopt -s nocasematch   # file names ignore case on macOS: no spelling of a protected word skips python
 re_rg='"tool_name"[[:space:]]*:[[:space:]]*"(Read|Grep)"'
 if [[ $p =~ $re_rg ]]; then
   # secret-print-guard: Read and Grep go to python only when the payload names a secret file (.env, .secrets)
   m=${p//[\"\'\\]/}
   [[ $m =~ $re_secret ]] || exit 0
+elif [ -n "$hub" ] && { [[ $p =~ $re_wt ]] || [[ $p =~ $re_bash ]]; }; then
+  :
 elif [[ $p =~ $re_wt ]]; then
   if [[ $p =~ $re_path ]]; then
     wp=${BASH_REMATCH[2]}   # BASH_REMATCH is reset by the next match
