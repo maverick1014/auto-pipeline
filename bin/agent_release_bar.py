@@ -1,0 +1,171 @@
+"""agent_release_bar.py - the release test bar (release-changed-tests-bar; python3 stdlib only).
+
+The repo fact release_full_run (agent_repo.conf): `off` (default) or `on`.
+  on:  a release needs a green full run (agent_nightly.release_ok) or one skip quote, as before.
+  off: a release needs the related tests of what changed since the last release: every task merged into the working
+       branch since the production branch ("Merge <task> (W8)") has a RELATED TESTS pass at its merged head (the gate
+       required it at the merge, the CHECK line in agent_state.txt is the record), and the commits that belong to no
+       task and are not docs-only run their related tests (agent_level.py check --base <production>) once, green.
+Used by agent_nightly.release_ok (so --release-ok and the publish say the same).
+"""
+
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import agent_conf  # noqa: E402
+
+TASK_MERGE = re.compile(r"^Merge (.+) \(W8\)$")
+VERSION_BUMP = re.compile(r"^Release \S+: version bump only$")
+RELATED_LINE = re.compile(r"^RELATED TESTS: (.*?) \| run: (.*)$", re.M)
+GUARD_LINE = re.compile(r"^GUARD TESTS: (.*?) \| run: (.*)$", re.M)
+WT_NAME = "agent_release_wt_%d"
+
+
+def full_run_on(root, warn=False):
+    """True when the repo fact release_full_run is on. Unset or empty is off (the default); a value that is neither on
+    nor off counts as on (fail closed), with one SETTINGS warning line when warn. A test run sets AGENT_RELEASE_FULL_RUN
+    (the default only: a fact in agent_repo.conf wins) so the older nightly tests keep their bar."""
+    try:
+        value = agent_conf.repo_conf(root)[0].get("release_full_run", "").strip().lower()
+    except Exception:
+        value = ""
+    if not value:
+        value = os.environ.get("AGENT_RELEASE_FULL_RUN", "").strip().lower()
+    if value not in ("", "on", "off") and warn:
+        sys.stderr.write("SETTINGS: release_full_run=%s in agent_repo.conf is not on or off, treated as on\n" % value)
+    return value not in ("", "off")
+
+
+def git(root, *args, timeout=120):
+    try:
+        res = subprocess.run(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+    return res.returncode, res.stdout.strip()
+
+
+def commits(root, ref, tip):
+    """[(sha, [parents], subject)] on the first-parent line of the working branch since ref, oldest first."""
+    rc, text = git(root, "log", "--first-parent", "--reverse", "--format=%H%x00%P%x00%s", "%s..%s" % (ref, tip))
+    rows = []
+    for line in text.splitlines() if rc == 0 else []:
+        sha, parents, subject = (line.split("\0") + ["", ""])[:3]
+        rows.append((sha, parents.split(), subject))
+    return rows
+
+
+def docs_only_range(root, rng):
+    import agent_level
+    return agent_level.diff_docs_only(root, rng)
+
+
+def task_result(root, task, block="RELATED TESTS"):
+    """(verdict, at) of the newest line of BLOCK of the task in the main repo's agent_state.txt, else None."""
+    import agent_checks
+    res = agent_checks.read_results([os.path.join(root, "agent_state.txt")], task).get(block)
+    return (res[0], res[3]) if res else None
+
+
+def resolve(root, rev):
+    """The full sha REV resolves to as a commit, else ''."""
+    return git(root, "rev-parse", "--verify", "-q", rev + "^{commit}")[1] if rev else ""
+
+
+def only_version(root, sha):
+    """True when the commit changes plugin.json alone and only its version value."""
+    import agent_nightly
+    files = git(root, "diff", "--name-only", sha + "^", sha)[1].splitlines()
+    return files == [".claude-plugin/plugin.json"] and agent_nightly.version_only(root, sha + "^", sha)
+
+
+def related_run(root, tip, ref):
+    """Run the related tests (and the guard tests of the plan) of the whole change since ref, in a short-lived
+    worktree of tip. Returns (ok, reason). Only an explicit `RELATED TESTS: none found | run: -` runs nothing and is
+    green; a plan with no RELATED TESTS line or a heavy one (NET) is refused."""
+    gitdir = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")[1] or os.path.join(root, ".git")
+    wt = os.path.join(gitdir, WT_NAME % os.getpid())
+    if git(root, "worktree", "add", "-q", "--detach", wt, tip)[0] != 0:
+        return False, "could not make the worktree to run the related tests in"
+    try:
+        plan = subprocess.run([sys.executable, os.path.join(HERE, "agent_level.py"), wt, "check", "--base", ref],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              universal_newlines=True, timeout=300)
+        if plan.returncode != 0:
+            return False, "agent_level.py check failed: %s" % (plan.stderr.strip().splitlines() or ["no output"])[-1]
+        m = RELATED_LINE.search(plan.stdout)
+        if not m:
+            heavy = [l for l in plan.stdout.splitlines() if l.startswith("NET: RELATED TESTS")]
+            return False, ("the plan has no RELATED TESTS line (%s)" % (heavy[0][:90] if heavy else "no related tests are planned for this change"))
+        cmds = []
+        if m.group(1).strip() == "none found" and m.group(2).strip() == "-":
+            pass
+        elif m.group(2).strip() in ("", "-"):
+            return False, "the plan's RELATED TESTS line names no command to run"
+        else:
+            cmds.append(m.group(2).strip())
+        g = GUARD_LINE.search(plan.stdout)
+        if g and g.group(2).strip() not in ("", "-"):
+            cmds.append(g.group(2).strip())
+        for cmd in cmds:
+            try:
+                res = subprocess.run(cmd, shell=True, cwd=wt, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, universal_newlines=True, timeout=3600)
+            except (OSError, subprocess.SubprocessError) as exc:
+                return False, "the related tests did not run: %s" % exc
+            if res.returncode != 0:
+                tail = " / ".join(res.stdout.strip().splitlines()[-3:])
+                return False, "the related tests are red (exit %d): %s" % (res.returncode, tail)
+        return True, ""
+    finally:
+        git(root, "worktree", "remove", "--force", wt)
+        if os.path.exists(wt):
+            import shutil
+            shutil.rmtree(wt, ignore_errors=True)
+        git(root, "worktree", "prune")
+
+
+def check(root, tip, prod):
+    """(ok, line): the release_full_run=off bar for the working branch tip against the production branch prod."""
+    ref = None
+    for cand in ("refs/remotes/origin/" + prod, "refs/heads/" + prod):
+        if git(root, "rev-parse", "--verify", "-q", cand + "^{commit}")[0] == 0:
+            ref = cand
+            break
+    if not ref or not tip:
+        return False, "NIGHTLY: release not ok: no production branch %s or no working branch tip to compare" % prod
+    tasks, untested, direct = [], [], []
+    for sha, parents, subject in commits(root, ref, tip):
+        m = TASK_MERGE.match(subject)
+        if m:
+            task, head = m.group(1), parents[1] if len(parents) > 1 else sha
+            tasks.append(task)
+            if docs_only_range(root, "%s^1..%s" % (sha, sha) if len(parents) > 1 else "%s^..%s" % (sha, sha)):
+                continue                     # the gate asks no test run for a document change
+            for block in ("RELATED TESTS", "GUARD TESTS"):
+                res = task_result(root, task, block)
+                if res and res[0] == "fail":
+                    return False, "NIGHTLY: release not ok: %s of %s failed at its merge (%s); fix it first" % (block, task, sha[:7])
+            res = task_result(root, task)
+            at = resolve(root, res[1]) if res and res[1] else ""
+            if not res or res[0] != "pass" or at not in (resolve(root, head), sha):
+                untested.append(task)        # no pass at its merged head: its tests run below, like a direct commit
+        elif len(parents) > 1 and git(root, "merge-base", "--is-ancestor", parents[1], ref)[0] == 0:
+            continue                         # a sync of production
+        elif len(parents) <= 1 and VERSION_BUMP.match(subject) and only_version(root, sha):
+            continue                         # the version bump
+        elif not docs_only_range(root, "%s^1..%s" % (sha, sha) if len(parents) > 1 else "%s^..%s" % (sha, sha)):
+            direct.append(sha)
+    if untested or direct:
+        ok, why = related_run(root, tip, ref)
+        if not ok:
+            return False, "NIGHTLY: release not ok: %s (%s)" % (why, ", ".join(untested + [s[:7] for s in direct]))
+    line = "release: no full run (release_full_run=off): %d tasks with related tests green" % len(tasks)
+    if direct:
+        line += ", %d direct commits tested" % len(direct)
+    return True, line
