@@ -1040,6 +1040,29 @@ def ceo_body(obj, state):
     return body if stamp is not None and stamp >= live[1] else None
 
 
+def chain_before(entries, parents, obj):
+    """owner-order-resubmit: -> (texts, stamps) of the assistant records on the parentUuid chain of the prompt OBJ
+    since the last prompt on that chain; None when the record carries no usable chain (file order then).
+    A prompt that is not on the chain (abandoned, edited or rewound sibling) closes nothing."""
+    cur = obj.get("parentUuid")
+    if not isinstance(cur, str) or cur not in parents:
+        return None
+    anc = set()
+    while isinstance(cur, str) and cur and cur not in anc:
+        anc.add(cur)
+        cur = parents.get(cur)
+    texts, stamps = [], []
+    for kind, uuid, text, stamp in entries:
+        if uuid not in anc:
+            continue
+        if kind == "c":
+            texts, stamps = [], []
+        else:
+            texts.append(text)
+            stamps.append(stamp)
+    return texts, stamps
+
+
 def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
     """-> (owner matches in window, owner matches older, other hits, folders).
 
@@ -1066,6 +1089,7 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
         except OSError:
             continue
         pending, pending_t = [], []
+        parents, entries = {}, []
         caveat = False
         with fh:
             for raw in fh:
@@ -1073,6 +1097,8 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                     obj = json.loads(raw)
                 except Exception:
                     continue
+                if isinstance(obj, dict) and isinstance(obj.get("uuid"), str):
+                    parents[obj["uuid"]] = obj.get("parentUuid")
                 if not isinstance(obj, dict) or obj.get("type") not in ("user", "assistant", "attachment"):
                     continue
                 queued = queued_prompt(obj) if obj.get("type") == "attachment" else None
@@ -1095,13 +1121,21 @@ def search(repo, quote, hours, whole=False, question=None, ceo_only=False):
                 if obj.get("type") == "assistant":
                     pending.append(text)
                     pending_t.append(parse_ts(obj.get("timestamp") or ""))
+                    entries.append(("a", obj.get("uuid"), text, pending_t[-1]))
                 elif queued is not None or args is not None or base_kind(obj, has_result) is None:
+                    chained = chain_before(entries, parents, obj)
+                    if chained is not None:
+                        pending, pending_t = chained
                     before = "\n".join(pending)
                     records, stamps, pending, pending_t = pending, pending_t, [], []
+                    entries.append(("c", obj.get("uuid"), "", None))
                 elif cbody is not None:     # ceo-relay-letter: the question a CEO answer follows; his message does not consume it
-                    before, records, stamps = "\n".join(pending), list(pending), list(pending_t)
+                    chained = chain_before(entries, parents, obj)
+                    cpend, cstamp = (pending, pending_t) if chained is None else chained
+                    before, records, stamps = "\n".join(cpend), list(cpend), list(cstamp)
                     if question is not None and item_lead(clean_text(question).lstrip()):
-                        pending, pending_t = [], []     # a relayed answer to a numbered question closes it like an owner prompt
+                        pending, pending_t = [], []
+                        entries.append(("c", obj.get("uuid"), "", None))     # a relayed answer to a numbered question closes it like an owner prompt
                 epoch = parse_ts(obj.get("timestamp") or "")
                 if epoch is None or epoch > now + 60:
                     continue
