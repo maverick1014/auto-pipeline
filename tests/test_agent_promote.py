@@ -1387,3 +1387,173 @@ class TestReleaseChangedTestsBar(PromoteCase):
         r = self.repo.run("agent-nightly.sh", "--release-ok")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn(self.LINE % "1 tasks with related tests green", r.stdout.splitlines())
+
+
+class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
+    """Round 2 of the review: merges, the pass at the merged head, the plan's lines, the guard tests, fail closed."""
+
+    test_unset_is_off_and_the_fact_wins_over_the_test_default = None
+    test_off_all_tasks_gated_publishes_without_a_nightly = None
+    test_off_a_task_whose_related_tests_failed_is_refused = None
+    test_off_an_untested_direct_code_commit_runs_the_related_tests_once = None
+    test_off_a_red_related_run_of_a_direct_commit_refuses = None
+    test_off_a_docs_only_direct_commit_runs_nothing = None
+    test_on_needs_the_nightly_as_before = None
+    test_release_ok_off_says_the_same = None
+
+    def make_task(self, name, commits=1):
+        """A branch off the working branch with code and a test, merged --no-ff as "Merge <name> (W8)".
+        Returns (the sha of its first commit, its head)."""
+        mod = name.replace("-", "_")
+        self.git("switch", "-q", "-c", name, self.wb)
+        shas = []
+        for i in range(commits):
+            self.put("src/%s.py" % mod, "v = %d\n" % i)
+            self.put("tests/test_%s.py" % mod, "import %s\n" % mod)
+            self.git("add", "-A")
+            self.git("commit", "-q", "-m", "work %d" % i)
+            shas.append(self.git("rev-parse", "HEAD"))
+        self.git("switch", "-q", self.wb)
+        self.git("merge", "-q", "--no-ff", name, "-m", "Merge %s (W8)" % name)
+        self.git("push", "-q", "origin", self.wb)
+        self.tip = self.git("rev-parse", self.wb)
+        return shas[0], shas[-1]
+
+    def lines_of(self, log):
+        if not os.path.exists(log):
+            return []
+        with open(log) as fh:
+            return fh.read().splitlines()
+
+    def leftovers(self):
+        import glob
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        return glob.glob(os.path.join(gd, "agent_release_wt_*")), self.git("worktree", "list").count("\n")
+
+    def base_gated(self):
+        """The fixture's own task (feat-a) gated at its merge commit, and the stub related_cmd committed."""
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.commit_wb({"agent_repo.conf": conf}, "conf")
+        return log
+
+    def test_a_real_w8_merge_with_the_pass_at_the_task_head_runs_nothing(self):
+        log = self.base_gated()
+        _, head = self.make_task("feat-m")
+        self.gate_pass("feat-m", head)
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(self.LINE % "2 tasks with related tests green", r.stdout.splitlines())
+        self.assertEqual(self.lines_of(log), [])
+
+    def test_a_pass_at_an_older_sha_of_the_task_runs_the_related_tests_once(self):
+        log = self.base_gated()
+        first, head = self.make_task("feat-m", commits=2)
+        self.gate_pass("feat-m", first)
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.lines_of(log)), 1)
+
+    def test_a_pass_with_no_commit_runs_the_related_tests_once(self):
+        log = self.base_gated()
+        self.make_task("feat-m")
+        r = self.af("check", "feat-m", "RELATED TESTS", "pass", "--by", "feat-m Deputy", "--evidence", OKF)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.lines_of(log)), 1)
+
+    def test_a_merge_of_a_non_production_branch_is_a_direct_commit(self):
+        log = self.base_gated()
+        self.git("switch", "-q", "-c", "side", self.wb)
+        self.put("src/s.py", "s = 1\n")
+        self.put("tests/test_s.py", "import s\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "side work")
+        self.git("switch", "-q", self.wb)
+        self.git("merge", "-q", "--no-ff", "side", "-m", "Merge branch side")
+        self.git("push", "-q", "origin", self.wb)
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(self.LINE % "1 tasks with related tests green, 1 direct commits tested", r.stdout.splitlines())
+        self.assertEqual(len(self.lines_of(log)), 1)
+
+    def test_a_sync_merge_of_production_is_no_direct_commit(self):
+        log = self.base_gated()
+        self.git("switch", "-q", "-c", "hot", "main")
+        self.put("hotfix.txt", "x\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "someone else published")
+        self.git("push", "-q", "origin", "hot:main")
+        self.git("switch", "-q", self.wb)
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("sync: main merged into", r.stdout)
+        self.assertEqual(self.lines_of(log), [])
+
+    def test_a_version_bump_commit_that_changes_code_is_a_direct_commit(self):
+        log = self.base_gated()
+        self.commit_wb({"src/b.py": "b = 1\n", "tests/test_b.py": "import b\n"}, "Release 1.0.1: version bump only")
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.lines_of(log)), 1)
+
+    def test_a_heavy_related_plan_is_refused(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf + "weight.related=9999 s 9999 MB\n")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("RELATED TESTS", r.stdout)
+        self.assertEqual(self.lines_of(log), [])
+
+    def test_a_plan_with_no_related_line_is_refused(self):
+        self.base_gated()
+        self.commit_wb({".github/workflows/ci.yml": "on: push\n"}, "ci change")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("no RELATED TESTS", r.stdout)
+
+    def test_a_direct_rule_file_edit_runs_the_guard_tests_too(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.put("tests/test_guard.py", "x = 1\n")
+        self.direct_code(conf + "guard_tests=tests/test_guard.py\n")
+        self.commit_wb({"PRINCIPLES.md": "a rule\n"}, "rule edit")
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertTrue(any("test_guard" in l for l in self.lines_of(log)), self.lines_of(log))
+
+    def test_a_task_guard_fail_blocks(self):
+        self.gate_pass("feat-a")
+        r = self.af("check", "feat-a", "GUARD TESTS", "fail", "--by", "feat-a Deputy", "--evidence", "1 failed",
+                    "--commit", self.tip)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+    def test_no_production_ref_is_refused(self):
+        import agent_release_bar
+        ok, line = agent_release_bar.check(self.repo.dir, self.tip, "nope")
+        self.assertFalse(ok)
+        self.assertIn("release not ok", line)
+
+    def test_the_temp_worktree_is_gone_after_a_green_and_a_red_run(self):
+        import agent_release_bar
+        self.gate_pass("feat-a")
+        for rc in (0, 1):
+            log, conf = self.related_stub(rc=rc)
+            self.direct_code(conf)
+            self.git("fetch", "-q", "origin")
+            ok, line = agent_release_bar.check(self.repo.dir, self.tip, "main")
+            self.assertEqual(ok, rc == 0, line)
+            self.assertEqual(self.leftovers(), ([], 1))
+
+    def test_a_misspelt_value_warns_once_and_counts_as_on(self):
+        self.gate_pass("feat-a")
+        self.commit_wb({"agent_repo.conf": "version=1\nrelease_full_run=onn\n"}, "conf")
+        r = self.repo.run("agent-nightly.sh", "--release-ok")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        warns = [l for l in r.stderr.splitlines() if l.startswith("SETTINGS:") and "release_full_run" in l]
+        self.assertEqual(len(warns), 1, r.stderr)
+        self.assertNotIn("release: no full run", r.stdout)
