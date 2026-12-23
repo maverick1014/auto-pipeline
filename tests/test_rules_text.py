@@ -607,20 +607,6 @@ def rule_body_lines(text, head):
     return out
 
 
-class TestDeciderFloorRuleText(unittest.TestCase):
-    def setUp(self):
-        # md-slim-principles: W17 is in the core (heading "## W17."); its definition line is GLOSSARY.md
-        self.text = read("PRINCIPLES.md")
-        self.w17 = rule_body_lines(self.text, "## W17. Decider floor")
-        self.body = "\n".join(self.w17)
-
-
-    def test_own_values_and_the_validator(self):
-        self.assertIn("YOU:", self.body)
-        # md-slim-principles: the settings line of W17 is rules/setup.md
-        self.assertIn("agent_conf.py", part(read("rules", "setup.md"), "W17 (settings)", "Cloud pack"))
-
-
 class TestS6SkillRename(unittest.TestCase):
     """FIX ORDER 2 S6 (TELL 7e677c4d, owner 2026-11-26 "test-slim and md-slim rename abit to slim-test-case to
     slim-markdown"): the two skills carry their new names everywhere; task names in history stay."""

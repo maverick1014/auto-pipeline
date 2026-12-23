@@ -1,33 +1,19 @@
 # State, context, cost
-Read when: agent_state.txt grows long, after a compaction or /clear, at a resume or recovery, when you pick a model or brief a worker. The every-step part of S8: PRINCIPLES.md.
+Read when: agent_state.txt grows long, after a compaction or /clear, at a resume, when you pick a model or brief a worker.
 
-S2. Resume script
-- One command
-- Loads context, memory, agents, saved sessions (S7), and prints the watch command when no watch runs
+## S2. Resume script
+- `agent-resume.sh` is one command: it loads context, memory, agents and saved sessions (S7) and prints the watch command when no watch runs
 
-S7. Session recovery
-- Each agent saves state to `agent_state.txt` in its own worktree while working: task, progress, decisions, next step
-- `agent_state.txt` is git-ignored. It never merges
-- S2 restores it after crash or shutdown
+## S7. Session recovery
+- Each agent saves task, progress, decisions and next step to `agent_state.txt` in its own worktree; it is git-ignored and never merges; S2 restores it after a crash
 
-S8 (cont.). Context guard (forgetting)
-- The main manager's `agent_state.txt` is in the main repo: open decisions, live sessions and terminal handles
-- `agent-file.sh state trim` keeps the header, RULE/CARRY and machine lines, open questions, open-task lines, standing OWNER lines and the last 24 hours (fixed)
-- `state trim` moves the rest to `agent_state.trim-<date>.txt` next to it, never lost. `todo done` and the housekeep pass run it (`state_trim_auto`); check with `--dry-run`
-- Over 300 lines (fixed) the start text says STATE LONG: trim it
-- Compacted 2 times (fixed) → save state. Orca: `agent-autoclear.sh` types a save prompt, then `/clear`, then a continue prompt into the own pane, only at an idle prompt with an empty input box
-- The auto clear fires only when no human has typed a prompt in that pane for the last N minutes (setting "Context: Auto clear after quiet (min)", default 30); until then it waits and tries again
-- Not a human prompt: a task notification, a tell pointer, a cross-session message, the watch or the auto clear's own prompts. A task manager nobody types into is cleared as today
-- A task manager runs under `/goal` from the GOAL: line of its brief: typed after the brief and after each answer
-- After a close case the main manager clears itself the same way: it types `/clear` into its own pane (its handle is in the lock line). Plain or cloud → the human types it
-- A chat with an open `/goal` is never auto-cleared (owner 2026-12-18): the auto clear and the reload waiter skip `/clear` (also when the goal state cannot be read); `/compact` stays allowed
-- No pane to type into (plain, cloud) or the send is refused → tell the human to type `/clear`; else end the session, restart from the file (S2)
-- Idle close (live CEO lists the repo, `manager_idle_close`): an idle main manager saves state, frees its seat, types `/exit`; `agent-ceo.sh open-manager <repo>` reopens it (rules/ceo.md)
-- One worker = one slice, then it ends. A second slice gets a fresh worker
-- Context guard (`agent-context.sh`, `context_clear_at`): at the limit or a closed task, save state first (never with an open owner question), then `/compact` or `/clear` at idle, else tell the human
+## S8 (cont.). Context guard
+- The main manager's state file is in the main repo (open decisions, live sessions, terminal handles). `state trim` moves old lines to `agent_state.trim-<date>.txt`, never lost; over 300 lines the start says STATE LONG: trim it
+- At the limit, after the second compaction or at a closed task save state first (never with an open owner question), then `/compact` or `/clear` at idle, else tell the human (`agent-context.sh`, `context_clear_at`; Orca: `agent-autoclear.sh` types the save, `/clear` and continue prompts into its own pane, only when no human typed for the quiet setting). A chat with an open `/goal` is never auto-cleared. After a close case the main manager clears itself the same way; plain or cloud → the human types `/clear`
+- A task manager runs under `/goal` from the GOAL: line of its brief, typed after the brief and each answer
+- An idle main manager of a repo the live CEO lists may save state, free its seat and type `/exit`; `agent-ceo.sh open-manager <repo>` reopens it (rules/ceo.md)
 
-S9. Token guard (cost)
-- Cheapest model that can do the job (the Models settings). Managers judge, they do not read whole repos
-- Model by kind of thinking: deciding roles get the strongest model, executing roles a cheaper one (the Models settings)
-- A worker gets only the files it needs, named in its brief. No repo-wide reads
-- Quiz once per session start. Not after compaction, not for subagents
+## S9. Token guard (cost)
+- Cheapest model that can do the job (Models settings): deciding roles get the strongest, executing roles a cheaper one. Managers judge, they do not read whole repos
+- One worker = one slice, then it ends; a second slice gets a fresh worker with only its files named in the brief. No repo-wide reads
+- The quiz runs once per session start, not after a compaction, not for subagents

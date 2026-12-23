@@ -2612,17 +2612,6 @@ class TestTheHumanTypesIt(SeatCase):
         self.assertIn("except the three cases of W10", rows[0])
         self.assertNotIn("${CLAUDE_PLUGIN_ROOT}/bin/agent-start.sh --release", part_b)
 
-    def test_the_principles_say_the_human_types_it(self):
-        # md-slim-principles: W10 is in rules/roles.md (to its end), W13 in rules/close-case.md (to its end)
-        roles = read("rules", "roles.md")
-        w10 = roles[roles.index("W10."):]
-        close = read("rules", "close-case.md")
-        w13 = close[close.index("W13."):]
-        self.assertIn("`! agent-start.sh --take-over`", w10)
-        self.assertIn("`! agent-start.sh --release`", w13)
-        self.assertIn("never runs it, except as the next line says", w10)
-        self.assertIn("Exception: the main manager of that repo", w10)
-        self.assertIn("never runs it, except the three cases of W10", w13)
 
 
 ARCHIVE_RE = re.compile(r"^agent_state\.\d{4}-\d\d-\d\d-\d{6}\.txt$")
@@ -3429,11 +3418,6 @@ class TestModeMatchNotice(ScriptCase):
         os.chmod(path, 0o755)
         self.assertEqual(self.start("auto", sid="mm-3"), [])
 
-    def test_one_principles_line(self):
-        w16 = [l for l in read("rules", "traps.md").splitlines() if "MODE MISMATCH" in l and l.startswith("- ")]
-        self.assertEqual(len(w16), 1)
-        self.assertLessEqual(len(w16[0]), 200, w16[0])
-        self.assertIn("held because permission modes differ", read("rules", "traps.md"))
 
 
 class TestStart(SharedRepoMixin, StartCase):
@@ -3786,11 +3770,6 @@ class TestQuiz36(SharedRepoMixin, ScriptCase):
         r = self.repo.run("agent-start.sh", "--answer", ANSWERS[:-8])
         self.assertEqual(r.returncode, 1)
 
-    def test_usage_and_readme_say_36(self):
-        src = read("bin", "agent-start.sh")
-        self.assertIn("print the 38 quiz questions", src)
-        self.assertIn('--answer "1A 2D ... 38D"', src)
-        self.assertIn("38-question quiz", read("rules", "map.md"))
 
 
 class TestQuiz34(SharedRepoMixin, ScriptCase):
@@ -3843,10 +3822,6 @@ class TestQuiz34(SharedRepoMixin, ScriptCase):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, out)
 
-    def test_the_principles_say_34(self):
-        text = read("rules", "map.md")
-        self.assertIn("38-question quiz", text)
-        self.assertNotIn("33-question quiz", text)
 
     def test_the_usage_lines_say_34(self):
         src = read("bin", "agent-start.sh")

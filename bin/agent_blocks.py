@@ -20,25 +20,23 @@ def _b(name, picked, trigger, runs, sign="no"):
 
 BLOCKS = [
     _b("PR REVIEW", "tool", "every task",
-       "an agent that did not build it reads the diff against the approved requirement: does it do what "
-       "was asked and nothing else, are the edge list lines covered, is no check deleted, no secret; its "
-       "cost follows the diff size"),
+       "an agent that did not build it reads the diff against the approved requirement: what was asked and "
+       "nothing else, edge list lines covered, no check deleted, no secret; its cost follows the diff size"),
     _b("DIFF SCAN", "tool", "every task",
        "the tool scans the diff: files outside the task's scope, deleted or skipped tests, secrets, "
        "debug leftovers"),
     _b("BUILD", "tool", "code changed",
        "lint + type-check or syntax check of the app that was touched"),
     _b("RELATED TESTS", "tool", "code, text or rule files changed",
-       "only the LIGHT tests (measured) that import or name the changed files. Style-only change of a "
-       "shared component: the component's own tests. Rule text: the tests that name the changed section. "
-       "Class level: the classes the task added or changed, the classes that call the changed code, never a whole big file (`related_scope=wide` in the repo file turns it off). "
-       "A heavy one goes to the release run or the nightly. The pass line names the test files run "
-       "(--evidence or --tests-file), a count alone is refused"),
+       "only the LIGHT tests (measured) that import or name the changed files: the classes the task added or "
+       "changed and the classes that call the changed code, never a whole big file (`related_scope=wide` in the "
+       "repo file turns it off). Style-only change of a shared component: the component's own tests. Rule text: "
+       "the tests that name the changed section. A heavy one goes to the release run or the nightly. The pass "
+       "line names the test files run (--evidence or --tests-file), a count alone is refused"),
     _b("MODULE TESTS", "tool",
        "code used by other modules changed, or dependencies, lockfile, CI or test config changed",
-       "the tests of every module that uses the changed code, light module groups only; a dependency, "
-       "lockfile, CI or test-config change: the tests of every module. A heavy group goes to the release "
-       "run or the nightly",
+       "the tests of every module that uses the changed code (a dependency, lockfile, CI or test-config "
+       "change: every module), light groups only; a heavy group goes to the release run or the nightly",
        "a dependency, lockfile, CI or test-config change"),
     _b("GUARD TESTS", "tool", "code or text changed",
        "the repo's tree-scanning tests (listed in the repo file); only when a rule file "
@@ -54,24 +52,23 @@ BLOCKS = [
        "an independent read-only agent reads the logic against the rules the owner approved",
        "a permission change"),
     _b("SECURITY", "tool", "a path in the repo fact api_paths is touched",
-       "the reviewer that does PR REVIEW checks, as its own result line: every new or changed endpoint "
-       "checks login and permission, data is scoped to the tenant or company, input is validated, no "
-       "secret or personal data in logs or responses"),
+       "the PR REVIEW reviewer checks, as its own result line: every new or changed endpoint checks login "
+       "and permission, data is scoped to the tenant or company, input is validated, no secret or personal data in logs "
+       "or responses"),
     _b("CONTRACT CHECK", "tool", "one diff touches a path in api_paths and a path in ui_paths, or a path in contract_paths",
        "the reviewer checks, as its own result line, that the front end uses the shared response types "
        "(or the same field names and types as the API)"),
     _b("EXAMPLES TEST", "brief", "behaviour or logic changes",
-       "failing tests first, written from the examples in the requirement doc, red run kept (the pass line "
-       "names it: red <sha>, red-run <path>, or no-red: <why>); they cover the fitting "
-       "lines of the repo's edge list. Money and permission rules: the owner approves the examples before code. "
-       "Permission, approval or gate logic: spec review first (below). Not planned for a rule-text-only change"),
+       "failing tests first, from the examples in the requirement doc, red run kept (the pass line names it: "
+       "red <sha>, red-run <path>, or no-red: <why>); they cover the fitting lines of the repo's edge list. Money and permission "
+       "rules: the owner approves the examples before code; permission, approval or gate logic: spec review "
+       "first. Not for a rule-text-only change"),
     _b("FLOW CHECK", "brief", "what a user does changes",
        "someone who did not build it runs 1 normal path + 1 error path: only the approved items, a "
        "15-minute time box, extra finds go to the ideas file"),
     _b("UI CHECK", "brief", "what a user sees changes: new page, re-layout, size or responsive change",
-       "compare with the approved mock or the before screenshot, desktop and phone width. Style change "
-       "of a shared component: look at a few different usages only. A 15-minute time box, extra finds "
-       "go to the ideas file"),
+       "compare with the approved mock or the before screenshot, desktop and phone width (a shared "
+       "component style change: a few usages). A 15-minute time box, extra finds go to the ideas file"),
     _b("REAL DATA COUNT", "brief",
        "a rule, limit or validation is added or tightened, or a list, print or export changes",
        "one read-only count on real data: how many existing records would be refused, and the largest "

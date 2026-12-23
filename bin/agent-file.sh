@@ -348,7 +348,7 @@ kept_save() {   # kept_save <file> [cksum]: keep the old kept copy as <file>.bef
       n=$((n+1)); dst="$KEPT_DIR/$f.before-$stamp-$n"
     done
   fi
-  rm -f "$tmp"
+  rm -f "${tmp:?}"
   if [ "$saved" = 1 ]; then
     echo "WARNING: $ROOT/$f differs from its kept copy (changed outside the scripts); the old kept copy is saved as $dst; put it back with: agent-file.sh files restore $f" >&2
     # sweep: older than 7 days, except the newest 5 by mtime

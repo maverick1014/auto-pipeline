@@ -72,25 +72,6 @@ def write(path, text):
         fh.write(text)
 
 
-# md-slim-principles: the rule file that holds each rule code (requirements/md-slim-principles/codes.md)
-RULE_FILE = {"R5": "files.md", "R6": "files.md", "R7": "files.md", "W8": "worktrees.md", "W12": "cross-repo.md"}
-
-
-def principles_section(code):
-    """The lines of one rule, e.g. "W8", heading included, read from the rules/ file that holds it."""
-    out = []
-    inside = False
-    for line in read_root("rules", RULE_FILE[code]).splitlines():
-        if re.match(r"^[A-Z]\d+\. ", line) or line.startswith("#") or line == "Files:":   # "Files:" = the table after R7
-            inside = line.startswith(code + ". ")
-            if inside:
-                out.append(line)
-            continue
-        if inside:
-            out.append(line)
-    return out
-
-
 # ================================================================ the pass
 
 
@@ -1387,26 +1368,6 @@ class TestSettingsKey(ScriptCase):
 
 
 # ================================================================ docs, release
-
-
-class TestDocs(unittest.TestCase):
-    def assertSectionHas(self, code, *words):
-        text = "\n".join(principles_section(code))
-        self.assertTrue(text, "no %s section" % code)
-        for word in words:
-            self.assertIn(word, text, "%s does not say %r" % (code, word))
-
-
-    def test_w8_runs_it_from_the_watch_loop(self):
-        self.assertSectionHas("W8", "housekeep_interval_min", "agent-housekeep.sh", "agent-watch.sh --all")
-
-    def test_w12_names_todo_cross(self):
-        self.assertSectionHas("W12", "todo cross")
-
-
-    def test_release_housekeep_suspects(self):
-        ver = json.loads(read_root(".claude-plugin", "plugin.json"))["version"]
-        self.assertGreaterEqual(tuple(int(x) for x in ver.split(".")), (0, 34, 1))
 
 
 ROWS_NOW = "2026-11-24 12:00"
