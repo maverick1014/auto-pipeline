@@ -2071,10 +2071,19 @@ def remote_try_ssh(root, env, commit, cmd, job, out):
     try:
         token = uuid.uuid4().hex
         script, key, label, idle_s = build_run(root, commit, cmd, job, token)
-        proc = subprocess.Popen(remote.ssh_argv(env, 'cd %s && cat > .nightly-run.sh && bash "$PWD/.nightly-run.sh"'
-                                                % shlex.quote(path)), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, universal_newlines=True)
-        lines = []
+        proc = subprocess.Popen(remote.ssh_argv(env, remote.run_command(path)), stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+        lines, errs = [], []
+
+        def pump_err():
+            for line in proc.stderr:
+                errs.append(line.strip())
+
+        threading.Thread(target=pump_err, daemon=True).start()
+
+        def stop():
+            proc.kill()
+            remote.kill_run(env, path)
 
         def pump():
             for line in proc.stdout:
@@ -2087,10 +2096,12 @@ def remote_try_ssh(root, env, commit, cmd, job, out):
             proc.stdin.close()
         except OSError:
             pass
-        got = watch_run(env, root, key, token, idle_s, lambda: list(lines), proc.kill, out,
+        got = watch_run(env, root, key, token, idle_s, lambda: list(lines), stop, out,
                         ended=lambda: proc.poll() is not None and not reader.is_alive())
         if got is not None:
             interpret_run(got, out, commit, label)
+        elif out.get("never") and [e for e in errs if e]:
+            out["failed"][0] += " (ssh said: %s)" % [e for e in errs if e][-1][:160]
         return out
     finally:
         if proc is not None and proc.poll() is None:

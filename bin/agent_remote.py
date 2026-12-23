@@ -76,7 +76,22 @@ def method(name):
 
 
 def ssh_argv(name, remote_cmd="sh -s"):
-    return ["ssh"] + SSH_OPTS + [alias(name), remote_cmd]
+    return ["ssh"] + SSH_OPTS + ["--", alias(name), remote_cmd]
+
+
+KILL_GROUP = ('G=$(cat "$P/.nightly-run.pgid" 2>/dev/null)\n'
+              'if [ -n "$G" ]; then kill -TERM -- "-$G" 2>/dev/null; sleep 1; kill -KILL -- "-$G" 2>/dev/null; fi\n')
+PY_SETSID = ('import os,sys;os.setsid();open(".nightly-run.pgid","w").write(str(os.getpid()));'
+             'os.execvp("bash",["bash",sys.argv[1]])')
+
+
+def run_command(path):
+    """The remote command that takes the run script on stdin and runs it as its OWN process group (setsid, else python3),
+    its pgid in .nightly-run.pgid of the worktree: stop and cleanup kill the whole group, suite children included."""
+    import shlex
+    return ('cd %s && cat > .nightly-run.sh && if command -v setsid >/dev/null 2>&1; then exec setsid sh -c %s sh "$PWD/.nightly-run.sh"; '
+            'else exec python3 -c %s "$PWD/.nightly-run.sh"; fi'
+            % (shlex.quote(path), shlex.quote('echo $$ > .nightly-run.pgid; exec bash "$1"'), shlex.quote(PY_SETSID)))
 
 
 def ssh_run(name, script, timeout=60, cwd=None):
@@ -118,7 +133,7 @@ def worktree_create(name, repo, wt_name, base):
     script = ('P="$HOME"/%s/%s; mkdir -p "$(dirname "$P")"\n'
               'git -C %s fetch -q origin >/dev/null 2>&1\n'
               'E=$(git -C %s worktree add --detach "$P" %s 2>&1) || { echo "ERR $(printf %%s "$E" | tail -n 1)"; exit 1; }\n'
-              'echo "WT $P"\n') % (WORKTREES, wt_name, shell_quote(repo), shell_quote(repo), shell_quote(base))
+              'echo "WT $P"\n') % (WORKTREES, shell_quote(wt_name), shell_quote(repo), shell_quote(repo), shell_quote(base))
     rc, out, err = ssh_run(name, script, 180)
     for line in out.splitlines():
         if line.startswith("WT /"):
@@ -134,10 +149,17 @@ def worktree_list(name):
     return [l.strip() for l in out.splitlines() if l.strip().startswith("/")] if rc == 0 else []
 
 
+def kill_run(name, path):
+    """Stop the run in the worktree PATH on the machine: its whole process group, TERM then KILL."""
+    script = ('P=%s\ncase "$P" in "$HOME"/%s/?*) ;; *) exit 2;; esac\n' % (shell_quote(path), WORKTREES)) + KILL_GROUP
+    ssh_run(name, script, 30)
+
+
 def worktree_remove(name, path):
     """"" when the worktree PATH (under the ssh worktree folder) and any run left in it are gone, else a short reason."""
     script = ('P=%s\n'
               'case "$P" in "$HOME"/%s/?*) ;; *) echo "ERR not an ssh run worktree"; exit 2;; esac\n'
+              + KILL_GROUP +
               'pkill -f "$P/.nightly-run.sh" 2>/dev/null\n'
               'C=$(cd "$P" 2>/dev/null && cd "$(git rev-parse --git-common-dir)" && pwd)\n'
               'cd "$HOME" || exit 1\n'

@@ -114,7 +114,9 @@ class TestOrcaAbsent(SshNightly):
 
     def test_the_ssh_argument_list_ends_options_before_the_alias(self):
         import agent_remote
-        argv = agent_remote.ssh_argv(ENV)
+        from unittest import mock
+        with mock.patch.object(agent_remote, "alias", return_value=self.ALIAS):
+            argv = agent_remote.ssh_argv(ENV)
         self.assertEqual(argv[argv.index("--") + 1], self.ALIAS)
 
 
