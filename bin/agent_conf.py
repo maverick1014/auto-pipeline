@@ -1050,6 +1050,8 @@ def repo_conf(project_root):
     for key in REPO_V1_SINGLE + REPO_KEYS:
         if key not in values:
             continue
+        if key in REPO_V1_GLOBS and not values[key].strip():
+            continue   # an empty list is none, never an "Empty item" warning
         if key in ("prerelease_branch", "production_branch", "deploy_branch") and not valid_branch_name(values[key]):
             notes.append("SETTINGS: %s=%s in %s is not a valid branch name, left out" % (key, values[key], REPO_FILE))
             continue

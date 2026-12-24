@@ -406,7 +406,7 @@ file_gitignore() {
     : > "$path" || return 1
     status="created"
   fi
-  for pat in ".secrets/" "agent_state.txt" "agent_monitor.txt" "agent_monitor.txt.tmp.*" ".auto-pipeline/"; do
+  for pat in ".secrets/" "agent_state.txt" "agent_monitor.txt" "agent_monitor.txt.tmp.*" ".auto-pipeline/" ".claude/worktrees/"; do
     grep -qxF "$pat" "$path" 2>/dev/null || printf '%s\n' "$pat" >> "$path" || return 1
   done
   echo "$status: .gitignore"
