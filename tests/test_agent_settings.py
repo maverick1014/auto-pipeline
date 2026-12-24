@@ -1038,10 +1038,6 @@ ORDER = [
     ("manager_idle_close", "Context: Close an idle main manager", "boolean", True),   # manager-on-demand 2026-12-17
     ("city_port", "City: City port", "number", 4777),
     ("city_idle_min", "City: City auto close (min)", "number", 30),
-    # owner 2026-11-26 (agent-files, TELL 3a14d2f4 and 50d02f90): the person's default; a repo value wins
-    ("task_files", "Team: Task files in git", "string", "local"),
-    ("task_take", "Team: Who may take a task", "string", "owner"),
-    ("data_branch", "Team: Data branch", "string", "ap-data"),
     # owner 2026-11-26 (nightly-on-machine): a personal environment name, never in a repo file
     ("extra_machines", "Load: Extra machines", "string", ""),   # machine-pool 2026-12-17
     ("extra_machine_ssh", "Load: Extra machine ssh hosts", "string", ""),   # remote-ssh-transport 2026-12-23
