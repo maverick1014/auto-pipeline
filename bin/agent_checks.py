@@ -2324,6 +2324,84 @@ def next_warns(ctx):
         pass
 
 
+ALLOC_TTL_S = 900          # the Extra machines are probed (a probe terminal opens there) at most once per 15 minutes
+
+
+def alloc_cache_path(ctx):
+    d = common_dir(ctx["root"])
+    return os.path.join(d, "agent-next-allocate.txt") if d else None
+
+
+def alloc_cache_read(ctx):
+    """The allocator's last answer line when it is younger than the TTL (AGENT_NEXT_ALLOCATE_TTL_S), else None."""
+    path = alloc_cache_path(ctx)
+    try:
+        ttl = float(os.environ.get("AGENT_NEXT_ALLOCATE_TTL_S", ALLOC_TTL_S))
+        with open(path) as fh:
+            stamp, _, line = fh.read().rstrip("\n").partition(" ")
+        if line and 0 <= time.time() - float(stamp) < ttl:
+            return line
+    except (OSError, TypeError, ValueError):
+        pass
+    return None
+
+
+def alloc_cache_write(ctx, line):
+    path = alloc_cache_path(ctx)
+    try:
+        with open(path, "w") as fh:
+            fh.write("%d %s\n" % (time.time(), line))
+    except (OSError, TypeError):
+        pass
+
+
+def admit_pane(ctx, pane):
+    """The one room rule for a queued task (room-check-one-rule): (where, why). where = "" (this machine), an Extra
+    machine's name, or None (nobody has room; why says what each refused). Local goes through `agent-room.sh check <MB>
+    --session`, the admission a new pane meets (memory, swap, memory pressure, CPU idle, Claude sessions); when it
+    refuses and Extra machines exist, `agent-allocate.sh pane --repo <root> --mb <MB>` picks one. No thresholds here."""
+    room_cmd = os.environ.get("AGENT_ALLOCATE_ROOM") or os.path.join(HERE, "agent-room.sh")
+    alloc_cmd = os.environ.get("AGENT_NEXT_ALLOCATE") or os.path.join(HERE, "agent-allocate.sh")
+    try:
+        r = subprocess.run([room_cmd, "check", str(pane), "--session"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, universal_newlines=True, timeout=60, cwd=ctx["root"])
+        line = (r.stdout.strip().splitlines() or ["no answer"])[-1]
+        if r.returncode == 0:
+            return "", ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        line = "the room rule gave no answer (%s)" % exc.__class__.__name__
+    why = "this machine " + (line[len("ROOM: no: "):] if line.startswith("ROOM: no: ") else line)
+    try:
+        import agent_conf
+        machines = agent_conf.extra_machines()
+    except Exception:
+        machines = []
+    if not machines:
+        return None, why
+    got = alloc_cache_read(ctx)
+    if got is None:
+        try:
+            r = subprocess.run([alloc_cmd, "pane", "--repo", ctx["root"], "--mb", str(pane)], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=150,
+                               cwd=ctx["root"])
+            got = (r.stdout.strip().splitlines() or [""])[0]
+            if r.returncode != 0:
+                got = ""
+        except (OSError, subprocess.SubprocessError) as exc:
+            return None, "%s; the allocator gave no answer (%s)" % (why, exc.__class__.__name__)
+        if got:
+            alloc_cache_write(ctx, got)
+    word, _, rest = got.partition(" ")
+    if word and word not in ("local", "queue"):
+        return word, ""
+    if word == "queue":
+        rest = rest.replace("no machine has room (", "", 1).rstrip(")")
+        # the allocator names this machine too ("local no room: ..."); keep the shorter first form once
+        notes = [n for n in rest.split("; ") if n and not n.startswith("local ")]
+        return None, "; ".join([why] + notes)
+    return None, "%s; %s" % (why, rest or "the allocator gave no answer")
+
+
 def cmd_next(ctx, a):
     next_lines(ctx, a)
     next_warns(ctx)
@@ -2360,6 +2438,10 @@ def next_lines(ctx, a):
               % (used, reserved, pane, limit))
         return
     starts, waits = [], []
+    where, why = "", ""
+    if any(not (field_of(f, "waiting") is not None and field_of(f, "after") and field_of(f, "after") in names_open)
+           for f in cands):
+        where, why = admit_pane(ctx, pane)       # one admission for the sweep: the same rule a new pane meets
     for f in cands:
         name = f[0]
         w = field_of(f, "waiting")
@@ -2368,13 +2450,21 @@ def next_lines(ctx, a):
             waits.append("WAIT %s: after %s still open" % (name, after))
             continue
         sc = scope_of(f)
+        if where is None:
+            waits.append("WAIT %s: %s" % (name, why))
+            continue
         if len(starts) >= free:
             waits.append("WAIT %s: no room for another pane" % name)
+            continue
+        if starts:      # the admission covered ONE pane: the others wait for the next room check
+            waits.append("WAIT %s: one start per room check (next sweep)" % name)
             continue
         est = field_of(f, "est")
         line = "START %s | est %s | %s" % (name, est or "-", f[2])
         if not sc:
             line += " | scope unknown: judge"
+        if where:
+            line += " | on %s" % where
         starts.append(line)
     print("NEXT: %d can start (room %d MB under the %d%% limit)" % (len(starts), room, pct))
     for l in starts + waits:
