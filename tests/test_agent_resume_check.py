@@ -141,6 +141,19 @@ class TestResend(CheckCase):
         self.assertEqual(self.sends(), [])
         self.assertEqual(len(self.lines_of("QUESTION: RESUME FAILED")), 1)
 
+    def test_a_human_who_just_typed_is_not_interrupted(self):
+        # the owner reads an answer in a session that was compacted meanwhile: no text of ours until the quiet setting
+        self.goal_t.write([ac.oo.owner("let me read this", ac.ago(10))])
+        env = dict(FAST, AGENT_FAKE_NOW=NOW, CLAUDE_CONFIG_DIR=self.goal_t.cfg, TZ="UTC")
+        proc = self.repo.popen("agent-resume-check.sh", "run", HANDLE, "s1", "--after", "compact", "--spawned", env=env)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        time.sleep(4)
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(self.lines_of("RESUME"), [])
+        self.goal_t.write([ac.oo.owner("let me read this", ac.ago(40))])
+        self.assertTrue(self.wait_for(lambda: self.sends() == [CONT], 20), self.sends())
+        proc.wait(timeout=30)
+
     def test_a_gone_pane_is_told_with_its_code(self):
         self.set_read_default({"ok": False, "error": {"code": "terminal_not_found"}})
         self.check()
@@ -251,9 +264,22 @@ class TestTheThreeRoutes(CheckCase):
     def test_after_the_auto_clear(self):
         self.pause()
         self.assertOk(self.repo.run("agent-autoclear.sh", HANDLE, "s1", "--spawned",
-                                    env=dict(FAST, AGENT_FAKE_NOW=NOW), timeout=60))
-        self.assertTrue(self.wait_for(lambda: self.lines_of("RESUME FAILED"), 20), self.state_lines())
+                                    env=dict(FAST, AGENT_FAKE_NOW=NOW, AGENT_RESUME_WINDOW_S="4"), timeout=60))
+        self.assertTrue(self.wait_for(lambda: self.lines_of("RESUME FAILED"), 40), self.state_lines())
         self.assertEqual(self.sends(), [SAVE, "/clear", CONT, CONT])
+
+    def test_a_cleared_session_whose_box_never_empties_is_told(self):
+        # the waiter waits on for the empty box, the cleared session has no continue text yet
+        self.pause()
+        self.stub_file("after.json", screen(box="Try a question"))
+        self.stub_file("send_hook.sh", '[ "$1" = /clear ] && cp "$ORCA_STUB_DIR/after.json" '
+                                       '"$ORCA_STUB_DIR/read_default.json"\nexit 0\n')
+        proc = self.repo.popen("agent-autoclear.sh", HANDLE, "s1", "--spawned", env=dict(FAST, AGENT_FAKE_NOW=NOW))
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.assertTrue(self.wait_for(lambda: self.lines_of("RESUME FAILED after clear"), 30), self.state_lines())
+        self.assertEqual(self.sends(), [SAVE, "/clear"])
+        proc.terminate()
+        proc.wait(timeout=20)
 
     def test_after_a_failed_auto_clear(self):
         self.pause()
@@ -426,6 +452,7 @@ class TestTerminalApp(CheckCase):
         with open(self.shown, "w") as fh:
             fh.write("\n".join(screen()["result"]["terminal"]["tail"]))
         self.repo.stub_tool("osascript", '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s"\ncase "$*" in\n'
+                            '  *"tty of tab 1 of"*) echo 77;;\n'
                             '  *"contents of"*) cat "%s";;\nesac\nexit 0\n' % (self.osa_log, self.shown))
         self.repo.stub_tool("sleep", '#!/bin/bash\n[ "$1" = 30 ] && exec /bin/sleep 0.05\nexec /bin/sleep "$@"\n')
 
@@ -476,6 +503,26 @@ class TestTerminalApp(CheckCase):
         self.assertIn("window id 77", self.typed()[0])
         self.assertEqual(len(self.lines_of("QUESTION: RESUME FAILED after compact")), 1)
         self.assertEqual(self.calls(), [], "no orca call")
+
+    def test_a_terminal_window_is_cleared_while_orca_runs_too(self):
+        # Orca answers on this Mac, but this session sits in Terminal.app: no Orca pane handle
+        self.repo.stub_tool("ps", '#!/bin/bash\ncase "$*" in *tty=*) echo ttys012;; *) exec /bin/ps "$@";; esac\n')
+        env = {"TERM_PROGRAM": "Apple_Terminal", "AGENT_RUNTIME_OS": "Darwin", "AGENT_FAKE_NOW": NOW}
+        self.assertOk(self.hook("compact", runtime=None, handle=None, env=env))
+        out = self.assertOk(self.hook("compact", runtime=None, handle=None, env=env))
+        self.assertIn(ac.LIMIT_PANE % 2, out.splitlines())
+        self.assertTrue(self.wait_for(lambda: any(SAVE in l and "window id 77" in l for l in self.typed()), 20),
+                        self.osa())
+        self.assertEqual(self.lines_of("AUTO CLEAR skipped"), [])
+
+    def test_nothing_is_typed_into_the_shell_of_an_ended_session(self):
+        env = {"AGENT_FAKE_NOW": NOW, "AGENT_RUNTIME": "terminal", "AGENT_SESSION_PID": "999999"}
+        self.repo.run("agent-autoclear.sh", "terminal:77", "s1", "--spawned", env=env, timeout=60)
+        self.assertEqual(self.typed(), [])
+        self.assertEqual(self.state_lines()[-1], "AUTO CLEAR failed at step 1: session_ended | %s" % NOW)
+        self.assertOk(self.repo.run("agent-resume-check.sh", "run", "terminal:77", "s1", "--after", "compact",
+                                    "--spawned", env=dict(FAST, **env), timeout=60))
+        self.assertEqual(self.typed(), [])
 
     def test_no_window_leaves_a_hint_for_the_board(self):
         for _ in range(2):
