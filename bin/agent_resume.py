@@ -17,10 +17,14 @@ open question) is never pushed.
 A human who typed within clear_quiet_min minutes (agent-owner-order.sh human-quiet; unknown = quiet, 0 = off) is not
 interrupted: before the second send it types and writes nothing and keeps sampling until quiet. Not with --cont, whose
 caller gates.
+While the auto clear waiter of this session is alive (<git dir>/agent_autoclear_<sid> names a running agent-autoclear.sh)
+the check types nothing, --cont too. Before the second send, after the human wait, it samples for one more window:
+movement is resumed, a waiter that ends leaves the send to the check, one still alive is RESUME FAILED.
 After that line it looks once per window, AGENT_RESUME_LATE_LOOKS times (288, 0 = none), and types nothing: a session
 that moves gets "ANSWER: RESUME OK after <kind>", so the question does not stay open. It stops silently when the question
 was answered (ANSWER:, ACK, TELL), a later question of the session is open, or the pid file names another process.
-A handle "terminal:<window id>" is a Terminal.app window: agent-runtime.sh read|type, no orca call. Such a window stays
+A handle "terminal:<window id>:<tty>" is a Terminal.app window: agent-runtime.sh read|type <id> <tty>, no orca call; one
+without a valid tty is refused (exit 2). Another tab in front there is an unreadable pane ("tab changed"). Such a window stays
 open as a shell when its session ends: with AGENT_SESSION_PID set and that process gone, nothing is typed or written.
 It ends by itself when the git dir is gone. AGENT_RESUME_OFF=1: does nothing.
 """
@@ -43,7 +47,8 @@ if HERE not in sys.path:
 MARK = "\u276f"
 RULE = "\u2500"
 NOT_MOVEMENT = ("AUTO CLEAR", "RESUME", "CONTEXT", "QUESTION: RESUME", "ANSWER: RESUME")
-TERMINAL_HANDLE = re.compile(r"terminal:([0-9]+)")
+TERMINAL_HANDLE = re.compile(r"terminal:([0-9]+):(ttys[0-9]+)")
+STILL_WAITING = "the auto clear is still waiting"
 # a background AGENT still works (the two agent forms of agent_watch.shells_running; a shell or monitor is not one)
 AGENT_RUNNING = (re.compile(r"Waiting for \d+ background agents? to finish"),
                  re.compile(r"(?m)^ +[\u25ef\u25d0\u25d1\u25d2\u25d3\u2800-\u28ff] +\S.*\b\d+s\b"))
@@ -206,6 +211,8 @@ def terminal_runtime(*args):
                              errors="replace", timeout=60, env=dict(os.environ, AGENT_RUNTIME="terminal"))
     except (OSError, subprocess.SubprocessError) as err:
         return 1, "", type(err).__name__
+    if "(1003)" in out.stderr:     # mapped here: the cut below would lose the words behind osascript's own prefix
+        return out.returncode or 1, "", "tab changed"
     errors = out.stderr.strip().splitlines()
     return out.returncode, out.stdout, one_line(errors[-1] if errors else "exit %d" % out.returncode)[:60]
 
@@ -224,7 +231,7 @@ class Pane:
     def __init__(self, handle):
         window = TERMINAL_HANDLE.fullmatch(handle)
         if window:
-            self.read_window(window.group(1))
+            self.read_window(*window.groups())
             return
         rc, data, raw = orca("terminal", "read", "--terminal", handle, "--screen", "--json")
         self.screen, self.term, self.error = None, {}, ""
@@ -239,9 +246,9 @@ class Pane:
         except (KeyError, TypeError, ValueError):
             self.error = error_code(data, raw)
 
-    def read_window(self, window):
+    def read_window(self, window, tty):
         """Plain text lines: the screen, with no draft field."""
-        rc, out, error = terminal_runtime("read", window)
+        rc, out, error = terminal_runtime("read", window, tty)
         self.screen, self.term, self.error = None, {"source": "screen"}, ""
         if rc:
             self.error = error
@@ -354,16 +361,54 @@ class Check:
         except (OSError, subprocess.SubprocessError):
             return False
 
+    def waiter_alive(self):
+        """The auto clear waiter of this session runs: its pid lives and is agent-autoclear.sh, not a reused pid."""
+        try:
+            with open(os.path.join(self.o.gitdir, "agent_autoclear_%s" % self.o.sid)) as fh:
+                pid = fh.read().split()[0]
+            if not pid.isdigit() or int(pid) <= 0:
+                return False
+            out = subprocess.run(["ps", "-o", "args=", "-p", pid], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, universal_newlines=True, errors="replace", timeout=10)
+        except (OSError, IndexError, subprocess.SubprocessError):
+            return False
+        return "agent-autoclear.sh" in out.stdout
+
+    def look(self, before, echo):
+        """One sample against `before`: (the pane, did the session move)."""
+        pane = Pane(self.o.handle)
+        state = self.state()
+        if pane.screen is None:
+            return pane, bool(new_state_lines(before["state"], state))
+        if before["screen"] is None:
+            before["screen"] = pane.screen
+        return pane, busy(pane.screen) or moved(before, {"screen": pane.screen, "state": state}, echo)
+
+    def before_resend(self, before, echo, pane):
+        """Wait for a quiet human, then for a live auto clear: (resumed, the last pane read, why nothing is typed)."""
+        resumed, pane = self.hold_for_human(before, echo, pane)
+        if resumed or not self.waiter_alive():
+            return resumed, pane, ""
+        end = time.monotonic() + self.window
+        while True:
+            self.sleep()
+            alive = self.waiter_alive()     # before the look: a sample after its end is still judged
+            pane, seen = self.look(before, echo)
+            if seen and self.watch_live():
+                return True, pane, ""
+            if not alive:
+                resumed, pane = self.hold_for_human(before, echo, pane)
+                return resumed, pane, ""
+            if self.waits():
+                return False, pane, ""
+            if time.monotonic() >= end:
+                return False, pane, STILL_WAITING
+
     def hold_for_human(self, before, echo, pane):
         """While a human typed lately: type nothing, keep sampling. (resumed, the last pane read)."""
         while self.human_typed():
             self.sleep()
-            pane = Pane(self.o.handle)
-            state = self.state()
-            if pane.screen is None:
-                seen = bool(new_state_lines(before["state"], state))
-            else:
-                seen = busy(pane.screen) or moved(before, {"screen": pane.screen, "state": state}, echo)
+            pane, seen = self.look(before, echo)
             if seen and self.watch_live():
                 return True, pane
             if self.waits():
@@ -373,9 +418,11 @@ class Check:
     def send(self, text):
         """"" when the text went out, else why not."""
         self.end_if_ended()
+        if self.waiter_alive():     # one of us types, and it is the waiter
+            return STILL_WAITING
         window = TERMINAL_HANDLE.fullmatch(self.o.handle)
         if window:     # no idle wait there: the caller saw no running turn and an empty box
-            rc, _, error = terminal_runtime("type", window.group(1), text)
+            rc, _, error = terminal_runtime("type", window.group(1), window.group(2), text)
             return "the continue text could not be sent: %s" % error if rc else ""
         rc, data, raw = orca("terminal", "wait", "--terminal", self.o.handle, "--for", "tui-idle",
                              "--timeout-ms", "10000", "--json", timeout=30)
@@ -412,14 +459,8 @@ class Check:
         seen = False
         while True:
             self.sleep()
-            pane = Pane(self.o.handle)
-            state = self.state()
-            if pane.screen is None:
-                seen = seen or bool(new_state_lines(before["state"], state))
-            else:
-                if before["screen"] is None:
-                    before["screen"] = pane.screen
-                seen = seen or busy(pane.screen) or moved(before, {"screen": pane.screen, "state": state}, echo)
+            pane, now = self.look(before, echo)
+            seen = seen or now
             if seen and self.watch_live():
                 return True, pane
             if time.monotonic() >= end:
@@ -433,7 +474,7 @@ class Check:
             if self.waits():
                 return None
             pane = Pane(self.o.handle)
-            why = pane.blocked()
+            why = pane.blocked() or (STILL_WAITING if self.waiter_alive() else "")
             if not why:
                 text = continue_text(self.o.plugin, self.o.spawned)
                 why = self.send(text)
@@ -461,15 +502,16 @@ class Check:
                 self.answer()
                 return
         resumed, pane = self.watch(before, echo)
+        held = ""
         if not resumed and not self.o.cont and not self.waits():
-            resumed, pane = self.hold_for_human(before, echo, pane)
+            resumed, pane, held = self.before_resend(before, echo, pane)
         if resumed:
             self.answer()
             return
         if self.waits():
             return
         none = "no movement in %s" % ("%g min" % (self.window / 60) if self.window >= 60 else "%g s" % self.window)
-        why = pane.blocked()
+        why = held or pane.blocked()
         if not why:
             text = continue_text(self.o.plugin, self.o.spawned)
             state = self.state()
@@ -557,6 +599,9 @@ def main(argv):
     if opts.cmd == "text":
         print(continue_text(opts.plugin, opts.spawned))
         return 0
+    if opts.handle.startswith("terminal:") and not TERMINAL_HANDLE.fullmatch(opts.handle):
+        sys.stderr.write("resume check: a Terminal handle is terminal:<window id>:<tty>: %s\n" % opts.handle)
+        return 2
     if os.environ.get("AGENT_RESUME_OFF") == "1":
         return 0
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))

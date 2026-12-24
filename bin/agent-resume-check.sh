@@ -4,13 +4,15 @@
 #   agent-resume-check.sh start <terminal handle> <session id> --after clear|compact [--spawned] [--cont] [--why "<text>"]
 #   agent-resume-check.sh run   <same arguments>
 #
-# <terminal handle>: an Orca pane handle, or "terminal:<window id>" (a Terminal.app window).
+# <terminal handle>: an Orca pane handle, or "terminal:<window id>:<tty>" (a Terminal.app window; tty = ttys<n>). A
+# terminal: handle without a valid tty is refused (exit 2). Another tab in that place counts as unreadable.
 # start: detached, returns at once; one live check per pane (pid file agent_resume_<handle>.pid in the project's git
 # dir). While one lives, a new compaction check is not started; a --cont or --after clear start replaces it (the older
 # one is out of date, and only the new one types the continue text). A check that has already said RESUME FAILED and
 # only looks on ("<pid> late" in the pid file) is replaced by any new start.
 # A human who typed lately is not interrupted: without --cont the second send waits for clear_quiet_min quiet minutes.
-# "terminal:<window id>" only: with AGENT_SESSION_PID set and that process gone, the session ended: nothing is typed.
+# While the auto clear waiter of this session is alive the check types nothing.
+# "terminal:" handles only: with AGENT_SESSION_PID set and that process gone, the session ended: nothing is typed.
 # run: the check itself, in the foreground (the logic: agent_resume.py).
 # --spawned: a task manager (no watch to look for). --cont: first type the continue text at the next idle, empty input
 # box. --why: why the auto clear failed, repeated in the RESUME FAILED line.
@@ -30,6 +32,10 @@ MODE=${1:-}
 case "$MODE" in start|run) shift;; *) usage;; esac
 [ $# -ge 4 ] && [ -n "$1" ] && [ -n "$2" ] || usage
 H=$1; SID=$2; shift 2
+case "$H" in
+  terminal:*) [[ $H =~ ^terminal:[0-9]+:ttys[0-9]+$ ]] \
+    || { echo "agent-resume-check.sh: a Terminal handle is terminal:<window id>:<tty>: $H" >&2; exit 2; };;
+esac
 AFTER=""; CONT=0
 REST=()
 while [ $# -gt 0 ]; do

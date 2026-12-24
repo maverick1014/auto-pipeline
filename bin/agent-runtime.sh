@@ -11,9 +11,9 @@
 #   bin/agent-runtime.sh ps                                the worktree JSON, or nothing
 #   bin/agent-runtime.sh browser                           chrome | headless | none
 #   bin/agent-runtime.sh launch [--tab] <path> <title> <command>   open a pane (orca) or a Terminal window (terminal); prints the id
-#   bin/agent-runtime.sh read <window id>                  the contents of a Terminal window (terminal only)
-#   bin/agent-runtime.sh type <window id> <text>           type the text and return into tab 1 of the window (terminal only)
-#   bin/agent-runtime.sh own-window                        this session's Terminal window id; else (or no answer in 5 s) nothing, exit 1
+#   bin/agent-runtime.sh read <window id> [<tty>]          the contents of tab 1 of a Terminal window (terminal only)
+#   bin/agent-runtime.sh type <window id> <tty> <text>     type the text and return into tab 1 of the window (terminal only)
+#   bin/agent-runtime.sh own-window                        this session's <window id>:<tty>; else (or no answer in 5 s) nothing, exit 1
 #   bin/agent-runtime.sh close <handle>                    close a pane (orca) or a Terminal window (terminal)
 #   bin/agent-runtime.sh osa <what> [args]                 the AppleScript text only, runs nothing (the tests read it)
 #   bin/agent-runtime.sh new-id "<ids old>" "<ids new>"    the one window id that is new
@@ -38,7 +38,9 @@
 # terminal (macOS Terminal.app): launch opens a new window (no Accessibility needed); `launch --tab` makes a tab with
 # cmd-T through System Events (needs Accessibility for Terminal, else error 1002). The id launch prints is the
 # Terminal window id; read, type and close take it. own-window finds it by the session's tty: tab 1 of a window only,
-# because type always goes to tab 1 (a session in another tab has no window). osascript is only called from here, and the script text is built by
+# because type always goes to tab 1 (a session in another tab has no window). A tab can be dragged elsewhere at any
+# time, so type (and read with a tty) checks "tty of tab 1 is /dev/<tty>" and acts in ONE script: else error 1003 "tab
+# changed", nothing typed or read. read without a tty is for a human by hand only; scripts pass the tty. osascript is only called from here, and the script text is built by
 # functions (_rt_osa_*) that the tests read as text. A Terminal session uses the default Claude home, an Orca pane its own profile home.
 # The retry in step 3 is for a timeout only: an orca that answers fast with an
 # error (app not running) is a real answer, plain at once, one call, no retry.
@@ -282,22 +284,45 @@ end tell
 EOF
 }
 
+_rt_tty_ok() {
+  local n=""
+  case "${1:-}" in ttys*) n=${1#ttys};; esac
+  case "$n" in ''|*[!0-9]*) echo "runtime: not a tty name: ${1:-}" >&2; return 1;; esac
+}
+
+# _rt_osa_in_tab <window id> <tty> <statement>: the check and the statement in one script, so the tab cannot move in between
+_rt_osa_in_tab() {
+  _rt_id_ok "$1" || return 1
+  _rt_tty_ok "$2" || return 1
+  cat <<EOF
+tell application "Terminal"
+  if tty of tab 1 of window id $1 is "/dev/$2" then
+    $3
+  else
+    error "tab changed" number 1003
+  end if
+end tell
+EOF
+}
+
+# <window id> [<tty>]: without a tty, the form for a human by hand
 _rt_osa_read() {
   _rt_id_ok "$1" || return 1
+  if [ $# -ge 2 ]; then
+    _rt_osa_in_tab "$1" "$2" "return contents of tab 1 of window id $1"
+    return $?
+  fi
   printf '%s\n' "tell application \"Terminal\" to get contents of tab 1 of window id $1"
 }
 
 # `do script` types the text and a return into what runs in the tab.
 _rt_osa_type() {
-  _rt_id_ok "$1" || return 1
-  printf '%s\n' "tell application \"Terminal\" to do script $(_rt_q "$2") in tab 1 of window id $1"
+  _rt_osa_in_tab "$1" "$2" "do script $(_rt_q "$3") in tab 1 of window id $1"
 }
 
 # The id of the window whose tab 1 is on this tty ("ttysNNN"), else an empty answer. Tab 1 only: type goes to tab 1.
 _rt_osa_window_of() {
-  local n=""
-  case "${1:-}" in ttys*) n=${1#ttys};; esac
-  case "$n" in ''|*[!0-9]*) echo "runtime: not a tty name: ${1:-}" >&2; return 1;; esac
+  _rt_tty_ok "${1:-}" || return 1
   cat <<EOF
 tell application "Terminal"
   repeat with oneWindow in windows
@@ -469,7 +494,7 @@ runtime_read() {
   case "$(runtime_kind)" in
     terminal)
       local s
-      s=$(_rt_osa_read "$1") || return 1
+      s=$(_rt_osa_read "$@") || return 1
       _rt_osa_run "$s";;
     *) echo "runtime: read needs the terminal runtime" >&2; return 1;;
   esac
@@ -479,7 +504,7 @@ runtime_type() {
   case "$(runtime_kind)" in
     terminal)
       local s
-      s=$(_rt_osa_type "$1" "$2") || return 1
+      s=$(_rt_osa_type "$1" "$2" "$3") || return 1
       _rt_osa_run "$s" >/dev/null;;
     *) echo "runtime: type needs the terminal runtime" >&2; return 1;;
   esac
@@ -517,7 +542,7 @@ _rt_osa_timed() {
   return 1
 }
 
-# This session's window id. Silent: nothing and 1 when there is none, or outside the terminal runtime (asking
+# This session's "<window id>:<tty>". Silent: nothing and 1 when there is none, or outside the terminal runtime (asking
 # Terminal from elsewhere would start it).
 runtime_own_window() {
   local tty s id
@@ -527,7 +552,7 @@ runtime_own_window() {
   s=$(_rt_osa_window_of "$tty" 2>/dev/null) || return 1
   id=$(_rt_osa_timed "$s") || return 1
   case "$id" in ''|*[!0-9]*) return 1;; esac
-  printf '%s\n' "$id"
+  printf '%s:%s\n' "$id" "$tty"
 }
 
 # The text only, for the tests: osa <what> [args].
@@ -540,8 +565,8 @@ _rt_osa_text() {
     frontmost) _rt_osa_frontmost;;
     tty) [ $# -eq 2 ] && _rt_osa_tty "$2";;
     cmd-t) _rt_osa_cmd_t;;
-    read) [ $# -eq 2 ] && _rt_osa_read "$2";;
-    type) [ $# -eq 3 ] && _rt_osa_type "$2" "$3";;
+    read) { [ $# -eq 2 ] || [ $# -eq 3 ]; } && { shift; _rt_osa_read "$@"; };;
+    type) [ $# -eq 4 ] && _rt_osa_type "$2" "$3" "$4";;
     window-of) [ $# -eq 2 ] && _rt_osa_window_of "$2";;
     close) [ $# -eq 2 ] && _rt_osa_close "$2";;
     *) return 2;;
@@ -598,9 +623,9 @@ agent-runtime.sh — which runtime this agent is in (orca | terminal | plain | c
   bin/agent-runtime.sh ps                                the worktree JSON, or nothing
   bin/agent-runtime.sh browser                           chrome | headless | none
   bin/agent-runtime.sh launch [--tab] <path> <title> <command>   open a pane (orca) or a Terminal window (terminal; --tab a tab); prints the id
-  bin/agent-runtime.sh read <window id>                  the contents of a Terminal window (terminal only)
-  bin/agent-runtime.sh type <window id> <text>           type the text and return into tab 1 of the window (terminal only)
-  bin/agent-runtime.sh own-window                        this session's Terminal window id; else nothing, exit 1
+  bin/agent-runtime.sh read <window id> [<tty>]          the contents of tab 1 of a Terminal window (terminal only)
+  bin/agent-runtime.sh type <window id> <tty> <text>     type the text and return into tab 1 of the window (terminal only)
+  bin/agent-runtime.sh own-window                        this session's <window id>:<tty>; else nothing, exit 1
   bin/agent-runtime.sh close <handle>                    close a pane (orca) or a Terminal window (terminal)
   bin/agent-runtime.sh -h                                this help
 EOF
@@ -618,8 +643,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
       if [ "${1:-}" = "--tab" ]; then [ $# -eq 4 ] || { _runtime_usage; exit 2; }
       else [ $# -eq 3 ] || { _runtime_usage; exit 2; }; fi
       runtime_launch "$@";;
-    read) shift; [ $# -eq 1 ] || { _runtime_usage; exit 2; }; runtime_read "$1";;
-    type) shift; [ $# -eq 2 ] || { _runtime_usage; exit 2; }; runtime_type "$1" "$2";;
+    read) shift; { [ $# -eq 1 ] || [ $# -eq 2 ]; } || { _runtime_usage; exit 2; }; runtime_read "$@";;
+    type) shift; [ $# -eq 3 ] || { _runtime_usage; exit 2; }; runtime_type "$1" "$2" "$3";;
     own-window) [ $# -eq 1 ] || { _runtime_usage; exit 2; }; runtime_own_window;;
     osa) shift; _rt_osa_text "$@";;
     new-id) shift; [ $# -eq 2 ] || { _runtime_usage; exit 2; }; _rt_new_id "$1" "$2";;

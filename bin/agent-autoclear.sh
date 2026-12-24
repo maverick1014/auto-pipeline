@@ -4,7 +4,9 @@
 #
 #   agent-autoclear.sh <terminal handle> <session id> [--spawned]
 #
-# <terminal handle>: an Orca pane handle, or "terminal:<window id>" for a macOS Terminal.app window. For a window no
+# <terminal handle>: an Orca pane handle, or "terminal:<window id>:<tty>" (tty: ttys + digits, else exit 2) for tab 1 of
+# a macOS Terminal.app window. A read or type that finds another tty there (error 1003: the tab was moved) ->
+# "failed at step <n>: tab_changed", nothing more typed. For a window no
 # orca call is made: agent-runtime.sh reads and types it; idle = no "esc to interrupt" near the input box and a prompt
 # box on screen, looked at every compact_clear_check_sec seconds. All else below is the same for both.
 # Writes its pid to <git dir>/agent_autoclear_<session id> and removes it when it ends.
@@ -20,7 +22,7 @@
 # Appends "AUTO CLEAR done | <date>" or "AUTO CLEAR failed at step <n>: <code> | <date>".
 # agent-resume-check.sh (did the session go on?) starts right after /clear was typed (step 4: a box that never empties
 # at step 5 is told by it), again after "done" and after a failure (--why <code>); a new start replaces the older one.
-# AGENT_SESSION_PID (terminal:<id> only; unset: no check): that process gone -> "failed at step <n>: session_ended",
+# AGENT_SESSION_PID (terminal: handles only; unset: no check): that process gone -> "failed at step <n>: session_ended",
 # nothing is typed into the shell that is left.
 # AGENT_FAKE_NOW="YYYY-MM-DD HH:MM" replaces the clock (tests). Missing arguments: usage, exit 2.
 
@@ -35,11 +37,13 @@ if [ $# -lt 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
   echo "usage: agent-autoclear.sh <terminal handle> <session id> [--spawned]" >&2; exit 2
 fi
 H=$1; SID=$2
-WID=""
+WID=""; WTTY=""
 case "$H" in
   terminal:*)
-    WID=${H#terminal:}
-    case "$WID" in ''|*[!0-9]*) echo "agent-autoclear.sh: not a Terminal window id: $WID" >&2; exit 2;; esac;;
+    rest=${H#terminal:}; WID=${rest%%:*}; n=""
+    case "$rest" in *:ttys*) WTTY=${rest#*:}; n=${WTTY#ttys};; esac
+    case "$WID" in ''|*[!0-9]*) n="";; esac
+    case "$n" in ''|*[!0-9]*) echo "agent-autoclear.sh: not a terminal:<window id>:<tty> handle: $H" >&2; exit 2;; esac;;
 esac
 . "$(dirname "$0")/agent-roots.sh"
 roots_read "$PWD"
@@ -142,6 +146,7 @@ pane_code() {
   local n
   if [ -z "$WID" ]; then printf '%s' "$OUT" | errcode; return; fi
   n=$(printf '%s' "$OUT" | sed -n 's/.*(\(-\{0,1\}[0-9][0-9]*\)).*/\1/p' | tail -n 1)
+  [ "$n" != 1003 ] || { echo "tab_changed"; return; }
   echo "osascript_${n:-failed}"
 }
 
@@ -160,7 +165,7 @@ pane_wait() {
 # pane_read <step>: ST = empty | text | none | busy (a window only) | ERR
 pane_read() {
   if [ -n "$WID" ]; then
-    bg rt read "$WID" || fail "$1" "$(pane_code)"
+    bg rt read "$WID" "$WTTY" || fail "$1" "$(pane_code)"
     ST=$(printf '%s' "$OUT" | term_state)
   else
     bg orca terminal read --terminal "$H" --json || fail "$1" "$(pane_code)"
@@ -170,7 +175,7 @@ pane_read() {
 
 # pane_send <text>: type it and return
 pane_send() {
-  if [ -n "$WID" ]; then bg rt type "$WID" "$1"
+  if [ -n "$WID" ]; then bg rt type "$WID" "$WTTY" "$1"
   else bg orca terminal send --terminal "$H" --text "$1" --enter; fi
 }
 

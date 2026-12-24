@@ -1204,6 +1204,7 @@ print_compact_lines() {
           handle=${ORCA_TERMINAL_HANDLE//[[:space:]]/_}
         fi;;
       terminal)
+        # <window id>:<tty>: the tty lets the waiters see that tab 1 is still this session's tab
         wid=$(AGENT_RUNTIME=terminal "$PLUGIN_ROOT/bin/agent-runtime.sh" own-window 2>/dev/null </dev/null) \
           && handle="terminal:$wid";;
     esac
