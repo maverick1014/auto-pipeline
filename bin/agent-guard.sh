@@ -119,15 +119,24 @@ if [ "$rc" -ne 0 ]; then
   exit 0
 fi
 point=
-if [[ $out == POINT\ * ]]; then
-  point=${out%%$'\n'*}
-  point=${point#POINT }
-fi
+upd=
+while IFS= read -r _l; do
+  case "$_l" in
+    "POINT "*) point=${_l#POINT };;
+    "UPDATE "*) upd=${_l#UPDATE };;   # helper-model-apply: the launch's input with model and effort, one JSON line
+  esac
+done <<< "$out"
+# one JSON object on stdout: the pointer (additionalContext) and the updated launch input (updatedInput) together
 emit_point() {
-  [ -n "$point" ] || return 0
-  point=${point//\\/\\\\}
-  point=${point//\"/\\\"}
-  printf '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": "%s"}}\n' "$point"
+  [ -n "$point$upd" ] || return 0
+  local body=
+  if [ -n "$point" ]; then
+    point=${point//\\/\\\\}
+    point=${point//\"/\\\"}
+    body="\"additionalContext\": \"$point\""
+  fi
+  if [ -n "$upd" ]; then body="${body:+$body, }\"updatedInput\": $upd"; fi
+  printf '{"hookSpecificOutput": {"hookEventName": "PreToolUse", %s}}\n' "$body"
 }
 case "$last" in
   OK) emit_point; exit 0;;

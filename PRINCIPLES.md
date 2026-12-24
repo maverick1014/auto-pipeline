@@ -26,7 +26,7 @@ Before the flow the main manager writes the requirement doc (fast lane: the brie
 - A gap that affects the result → `todo add`; an optional idea → `agent_ideas.txt`, never in the work or the report (the CLOSE CASE report lists them too)
 
 ## Never
-- R2. Secrets: `.secrets/` and `.env*` are read only; never write, print, copy, commit
+- R2. Secrets: `.secrets/` and `.env*` may be written or copied on the owner's order or when the task needs it; never print a value, never commit or send one out
 - Builders never verify their own work: they ship a click path, someone else drives the UI (W5)
 - Never fail silently: blocked, ambiguous, refused or broken is said at once (E2)
 - Mechanical work (settings, file lines, cleanup) → a script, never an agent (S9)

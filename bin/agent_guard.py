@@ -348,6 +348,7 @@ POINTS = {
 }
 POINT_AGENTS = {"fast-lane-deputy": "dispatch", "merge-deputy": "merge", "reviewer": "merge",
                 "check-deputy": "merge"}
+_UPDATE = {"input": None}     # helper-model-apply: the launch's tool input with model and effort set
 _POINT = {"moment": None, "ctx": None, "sid": ""}
 
 
@@ -3005,6 +3006,48 @@ def finish(ctx, items, quiet):
     return OK
 
 
+def conf_module():
+    here = os.path.dirname(os.path.abspath(__file__))
+    old = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import agent_conf
+        return agent_conf
+    finally:
+        sys.dont_write_bytecode = old
+
+
+def model_update(payload):
+    """helper-model-apply: the tool input of a launch of a plugin agent type with `model` and `effort` of its
+    Configure setting (agent_conf.AGENT_MODEL_SETTING), else None. Only a plugin type ("auto-pipeline:<name>") is
+    touched. The setting always wins over a model or effort the caller set (the reviewer too: reviewer_model is
+    already floor-checked by agent_conf). The model is the family word the Agent tool
+    takes (agent_conf.cli_model); a model it has no word for is left out, the effort still set."""
+    if payload.get("hook_event_name") != "PreToolUse" or payload.get("tool_name") not in ("Agent", "Task"):
+        return None
+    tin = payload.get("tool_input")
+    if not isinstance(tin, dict):
+        return None
+    stype = str(tin.get("subagent_type") or "")
+    if not stype.startswith("auto-pipeline:"):
+        return None
+    conf = conf_module()
+    key = conf.AGENT_MODEL_SETTING.get(stype.split(":", 1)[1])
+    if not key:
+        return None
+    spec = str(conf.get(key))
+    model = conf.cli_model(spec)
+    out = dict(tin)
+    if model in conf.MODEL_FAMILIES:
+        out["model"] = model
+    else:
+        out.pop("model", None)
+    out["effort"] = spec.rsplit(":", 1)[-1]
+    return out
+
+
 def run(raw):
     try:
         payload = json.loads(raw)
@@ -3013,6 +3056,7 @@ def run(raw):
     if not isinstance(payload, dict):
         return ("WARN", "board guard: bad hook JSON; allowed")
     _POINT.update(moment=None, ctx=None, sid="")
+    _UPDATE["input"] = None
     _SECRET_WARN["line"] = ""
     res = handle(payload)
     if res[0] == "BLOCK":
@@ -3021,6 +3065,10 @@ def run(raw):
         res = ("WARN", _SECRET_WARN["line"])
     elif _SECRET_WARN["line"] and res[0] == "WARN":
         res = ("WARN", _SECRET_WARN["line"] + " | " + res[1])      # never drop the secret WARN
+    try:
+        _UPDATE["input"] = model_update(payload)
+    except Exception:
+        _UPDATE["input"] = None    # never a block: the launch goes on with the agent file's own defaults
     line = point_line(_POINT["ctx"])
     return res + (line,) if line else res
 
@@ -3040,7 +3088,9 @@ def main():
         status, text = "WARN", "board guard: %s; allowed" % what
     line = status if not text else "%s %s" % (status, one_line(text))
     try:
-        sys.stdout.write(("POINT %s\n" % one_line(point) if point else "") + line + "\n")
+        upd = _UPDATE["input"] if status in ("OK", "WARN") else None
+        sys.stdout.write(("POINT %s\n" % one_line(point) if point else "")
+                         + ("UPDATE %s\n" % json.dumps(upd, ensure_ascii=True) if upd else "") + line + "\n")
         sys.stdout.flush()
     except Exception:
         pass

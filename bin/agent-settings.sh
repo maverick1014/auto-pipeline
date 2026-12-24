@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# agent-settings.sh — show the settings. No agent, no tokens. They change only in Claude Code:
+# agent-settings.sh — show the settings, and change one the owner asked for. No agent, no tokens. The owner can also change them in Claude Code:
 # /plugin -> Installed -> auto-pipeline -> Configure
-#   ./agent-settings.sh [show]      the settings table, with a * on a value that is not the default
+#   ./agent-settings.sh [show]      the settings as a Markdown table (Group, Setting, Value, What it does), with a * on a value that is not the default
+#   ./agent-settings.sh set <key|title> <value> --owner-quote "<his words>" [--means "<what>"] [--question "<q>"] [--time <t>]
+#                                   change one setting when the owner asked for it or approved it in plain conversation (his words are verified like any owner approval, agent-owner-order.sh verify; written through claude plugin configure; one line printed; takes effect at the next session start; never hand-edit a settings file)
 #   ./agent-settings.sh get <key>   one line: the value and where it comes from
 #   ./agent-settings.sh branches [<dir>]   the repo's prerelease_branch and deploy_branch (agent_repo.conf, else origin/HEAD)
 #   ./agent-settings.sh pane-mode   the --permission-mode for a new pane: the Permission mode setting as is
@@ -12,9 +14,9 @@
 set -eu
 PLUGIN_ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 PYBIN="$PLUGIN_ROOT/bin"
-CHANGE="settings change only in /plugin -> Installed -> auto-pipeline -> Configure"
+CHANGE="to change a setting: agent-settings.sh set <key|title> <value> --owner-quote \"<his words>\" (or /plugin -> Installed -> auto-pipeline -> Configure)"
 
-usage() { sed -n '2,12p' "$0"; }
+usage() { sed -n '2,14p' "$0"; }
 py() { PYTHONPATH="$PYBIN${PYTHONPATH:+:$PYTHONPATH}" python3 "$@"; }
 
 getv() {
@@ -99,6 +101,7 @@ case "${1:-}" in
   ""|show) [ $# -le 1 ] || { echo "$CHANGE"; exit 1; }; py "$PYBIN/agent_conf.py" show;;
   branches) [ $# -le 2 ] || { usage >&2; exit 2; }; py "$PYBIN/agent_conf.py" branches "${2:-.}";;
   pane-mode) [ $# -eq 1 ] || { usage >&2; exit 2; }; pane_mode;;
+  set) [ $# -ge 3 ] || { usage >&2; exit 2; }; shift; py "$PYBIN/agent_conf.py" set "$@";;
   get) [ $# -eq 2 ] || { usage >&2; exit 2; }; getv "$2";;
   -h|--help) usage;;
   *) echo "$CHANGE"; exit 1;;
