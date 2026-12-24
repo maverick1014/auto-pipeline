@@ -104,6 +104,8 @@
 #   agent-file.sh board [--self] [--full]                     -> the table of everything open (/auto-pipeline:todo): 4 columns (task, what, status with its percent, one done-by time: the p50 one); --full: today's 10 columns (agents, debugging); --self: this session's task only
 #   agent-file.sh map                                         -> one row per bin/ script and per skill: its name and its one-line job (the first line of its own header, a skill's description); "(no header)" when a script has none; read only, needs no project
 #   agent-file.sh state block                                 -> a block on stdin goes into agent_state.txt as it is, " | <date time>" on its first line only, then one blank line; an empty block or a line that state add refuses: refused, file unchanged
+#   agent-file.sh state save "<worktree path>" "<task>"      -> close now / unfinished cleanup: the worktree's agent_state.txt is copied to <main repo>/agent_state.<task>.<date time>.txt before the worktree is removed; prints where
+#   agent-file.sh todo next "<name>" "<text>"                -> close now: only the text of the open line changes; est, guess, builder, stage log, wait and the rest stay (todo add would drop them); a design line is refused
 #   agent-file.sh state add "<line>"                         -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)
 #   agent-file.sh tell "<task>" "[<model> <effort>] <msg>"    -> the block "TELL <sha8> ..." at the end of that task's agent_state.txt, then one pointer line into its TM pane (rules D1-D8, requirements/one-watcher.md); prints "TELL OK <task> <sha8>"
 #   agent-file.sh heartbeat "<task>" <step 0-7> "<what runs now>"  -> agent_state.txt: "HEARTBEAT <task>: step <n> of 7, work <m>m, <text> | <date time>"; the work is computed (the todo line as the board counts it, else the WORK START line of this folder's agent_state.txt; neither: refused). The form with typed minutes (<step> <work min> "<text>") still works: a known start wins (a note on stderr when they differ by more than 5)
@@ -1455,6 +1457,23 @@ todo_beat() {
   echo "todo beat: $name -> $text"
 }
 
+# todo_next <name> "<text>": close now keeps the line: only the text (3rd field) is replaced; est, guess, why, checks, scope, builder,
+# stage log, beat, an open wait and every other field stay as they are (todo add replaces the whole line). A design line: refused.
+todo_next() {
+  local name="${1:-}" text="${2:-}" line
+  [ -n "$name" ] || refuse "todo next: needs a todo name"
+  [ $# -eq 2 ] || refuse "todo next: needs the name and the text (quote the text)"
+  line=$(first "$TODO" "$name")
+  [ -n "$line" ] || refuse "no todo line named: $name"
+  state_text "todo next" "$text"
+  split_line "$line"
+  if fld_re '^design(ed)?$'; then refuse "todo next: $name is an open design task ($FLD): its line stays; put the next steps into agent_state.txt"; fi
+  NEW="$text" awk -F' \\| ' -v OFS=' | ' -v k="$name" '
+    $1 "" == k "" && !hit { hit = 1; $3 = ENVIRON["NEW"] }
+    { print }' "$TODO" > "$TODO.tmp" && mv "$TODO.tmp" "$TODO"
+  echo "todo next: $name -> $text"
+}
+
 # last_waiting "<line>": the date time of the last " | waiting <kind> since YYYY-MM-DD HH:MM" in the line
 last_waiting() {
   local t=$1 c re='^[^ ]* since ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})'
@@ -1745,10 +1764,31 @@ design_run() {
     { print }' "$TODO" > "$TODO.tmp" && mv "$TODO.tmp" "$TODO"
   echo "design done: $name"
 }
+# state_save "<worktree path>" "<task>": before a worktree of an unfinished task goes, its agent_state.txt (click path, TIME, report)
+# is copied into the main repo as agent_state.<task>.<date time>.txt (git-ignored by the repo's exclude list; --clean prunes only
+# its own dated names). Says where; no file there: says so, exit 0.
+state_save() {
+  local wt="${1:-}" task="${2:-}" src dst stamp n=0 excl
+  [ $# -eq 2 ] || refuse "state save: usage: state save \"<worktree path>\" \"<task>\""
+  case "$task" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) refuse "state save: the task name must match [A-Za-z0-9][A-Za-z0-9._-]* (got: $task)";; esac
+  src="$wt/agent_state.txt"
+  if [ ! -f "$src" ]; then echo "state save: no agent_state.txt in $wt (nothing to save)"; return 0; fi
+  stamp=$(date '+%Y-%m-%d-%H%M%S'); dst="$PROJECT_ROOT/agent_state.$task.$stamp.txt"
+  while [ -e "$dst" ]; do n=$((n+1)); dst="$PROJECT_ROOT/agent_state.$task.$stamp-$n.txt"; done
+  cp "$src" "$dst" || refuse "state save: could not copy $src to $dst; do not remove the worktree"
+  if git -C "$PROJECT_ROOT" rev-parse --git-dir >/dev/null 2>&1 && [ -n "${PROJECT_GITDIR:-}" ]; then
+    excl="$PROJECT_GITDIR/info/exclude"; mkdir -p "$PROJECT_GITDIR/info" 2>/dev/null
+    grep -qxF 'agent_state.*.txt' "$excl" 2>/dev/null || {
+      [ -s "$excl" ] && [ -n "$(tail -c1 "$excl")" ] && echo
+      echo 'agent_state.*.txt'; } >> "$excl"
+  fi
+  echo "state saved: $src -> $dst"
+}
 state_run() {
   case "${1:-}" in
     add|trim|block) state_py "$@";;
-    *) refuse "state: unknown command: ${1:-} (add, block or trim)";;
+    save) shift; state_save "$@";;
+    *) refuse "state: unknown command: ${1:-} (add, block, save or trim)";;
   esac
 }
 # lang_ui <setting>: the language of the plugin's own text, zh or en. The ONE rule for every command: lower-case, _ as -,
@@ -2252,6 +2292,8 @@ case "${1:-}:${2:-}" in
     shift 2; todo_stage "$@";;
   todo:beat)
     shift 2; todo_beat "$@";;
+  todo:next)
+    shift 2; todo_next "$@";;
   park:*)
     shift; park_run "$@";;
   owner-todo:*)
