@@ -3,7 +3,7 @@ many info ... task name, content, status = progress together, estimate done time
 
   default: Task | What | Status | Done by  (zh: 任务 | 内容 | 状态 | 预计完成)
     Status = the status word and, when the progress is known, its percent ("running 66%"); no "p50 +Xm in Ym" text.
-    Done by = ONE time, the p85 one; another day: with its date; no estimate: "-".
+    Done by = ONE time, the p50 (median) one; another day: with its date; no estimate: "-".
     Task = the name only (the " [owner]" suffix stays in --full).
   --full: today's 10 columns, unchanged.
 """
@@ -62,12 +62,12 @@ class TestShortBoard(SimpleCase):
         r = self.row(self.short_rows(), task="x")
         self.assertEqual(r["Status"], "running " + self.pct())
 
-    def test_done_by_is_one_time_the_p85_one(self):
+    def test_done_by_is_one_time_the_p50_one(self):
         self.history_and_run()
-        m = tf.CELL2.match(self.row(self.rows(now=tb.NOW), task="x")["Done by"])   # --full: "p50 / p85"
+        m = tf.CELL2.match(self.row(self.rows(now=tb.NOW), task="x")["Done by"])   # --full: the same one time
         self.assertIsNotNone(m)
         got = self.row(self.short_rows(), task="x")["Done by"]
-        self.assertEqual(got, m.group(2))
+        self.assertEqual(got, m.group(1))
         self.assertNotIn("/", got)
 
     def test_the_slip_text_is_not_in_the_status(self):

@@ -37,12 +37,12 @@ B6  The fit: a log-space fit with a slope, in place of the fixed 50/50 blend whe
         "fit: estimator <e>m, a <a> b <b>, <n> rows"                      (no --guess)
     Fewer than 30 rows for the fit: the blend (with --guess, its line "blend: ...") or the estimator.
 B7  p50 and p85 from the history of ln(actual / estimate), never from a guess:
-    `estimate` prints the line "p50 <m>m, p85 <m>m (<n> past errors)" right after the first line and the
+    `estimate` prints the line "p50 <m>m (<n> past errors)" right after the first line and the
     fit / blend / guess line (when there is one), before the like lines.
     q = ln(label / estimate) of the backtest's scored rows of the method the estimate used (estimator,
     blend or blend+repo by the version's repo_bias, fit, rubric for a rubric version or no file).
-    n >= 10: p50 = estimate x exp(median q), p85 = estimate x exp(85th percentile of q, linear), whole
-    minutes half up, 1 <= p50 <= p85. n < 10: p50 = the estimate, p85 = the range's high end.
+    n >= 10: p50 = estimate x exp(median q), whole minutes half up, 1 <= p50. n < 10: p50 = the estimate.
+    The line shows p50 only (owner 2026-12-24); p85 is still computed inside, never printed.
 """
 
 import importlib.util
@@ -62,7 +62,7 @@ from test_agent_estimate import EstimateCase, steady, varied, day, version, alt,
 from test_agent_estimate_inputs import row  # noqa: E402
 
 FIRST = re.compile(r"^estimate: (\d+)m work, range (\d+)-(\d+)m \((estimator|rubric|blend|fit) v(\d+), (\d+) past tasks\)$")
-P_LINE = re.compile(r"^p50 (\d+)m, p85 (\d+)m \((\d+) past errors\)$")
+P_LINE = re.compile(r"^p50 (\d+)m \((\d+) past errors\)$")
 FIT_G = re.compile(r"^fit: estimator (\d+)m, guess (\d+)m, a (-?\d+\.\d\d) b (-?\d+\.\d\d) c (-?\d+\.\d\d), (\d+) rows$")
 FIT_N = re.compile(r"^fit: estimator (\d+)m, a (-?\d+\.\d\d) b (-?\d+\.\d\d), (\d+) rows$")
 FIT_ROW = re.compile(r"^fit\s+(\d+)\s+(\d+\.\d)m\s+(\d+)%\s+(\d+)%\s*$")
@@ -321,10 +321,9 @@ class TestP50P85(EstimateCase):
         rows = self.lines(out)
         p = P_LINE.match(rows[1])
         self.assertIsNotNone(p, rows)
-        self.assertEqual(p.group(3), "30")             # the 30 scored rows of the estimator
-        e = int(FIRST.match(rows[0]).group(1))
-        self.assertLessEqual(int(p.group(1)), int(p.group(2)))
-        self.assertGreaterEqual(int(p.group(2)), e)
+        self.assertEqual(p.group(2), "30")             # the 30 scored rows of the estimator
+        self.assertNotIn("p85", rows[1])               # one time only (owner 2026-12-24)
+        self.assertGreaterEqual(int(p.group(1)), 1)
 
     def test_after_the_guess_line(self):
         self.completed(steady(40))
