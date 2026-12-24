@@ -36,7 +36,7 @@ Touches another repo? → W12: keep your part, send the peer main manager the cr
 4. A task that needs code another open task brings waits for it: `todo wait "<name>" on queue --after <task>` (shared first). Nothing else waits.
 5. Idle or done worktrees in `agent_worktree.txt`? → run `/merge` for each first.
 6. A new pane or remote job (owner rule: other machines first, the laptop last): run `${CLAUDE_PLUGIN_ROOT}/bin/agent-allocate.sh pane --repo <repo> --mb <pane MB>` and use the machine it names, after `agent-room.sh check <pane MB> --session` there (it also refuses at the swap, memory-pressure and Claude session limits); `local` → run here; `queue` → close done and idle panes, wait, tell the human. `orca ... --environment` takes the bare name (`orca:<name>` → `<name>`). A machine reached only over ssh (an `ssh:` entry, or `--list` says it answers over ssh) has no Orca pane: the pane goes to the next machine on the line, else here. Browser, E2E and never-remote repos stay local (the allocator enforces it). Deputies and reviewers are subagents in this session; a batch for another machine goes to ONE session there.
-7. Otherwise, before the pane or job: `agent-allocate.sh pane --repo <repo> --mb <pane MB>` (`local` → here, `queue` → wait and tell the human); then ask `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh kind`: orca, plain or cloud.
+7. Otherwise, before the pane or job: `agent-allocate.sh pane --repo <repo> --mb <pane MB>` (`local` → here, `queue` → wait and tell the human); then ask `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh kind`: orca, terminal, plain or cloud.
    ```
    ${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "<name>" big "<one line what>" <est_minutes> --guess <your_guess> --checks "<BLOCK>,<BLOCK>" [--target production] [--batch <name>] --builder "<name> Task Manager"
    ```
@@ -68,6 +68,18 @@ Touches another repo? → W12: keep your part, send the peer main manager the cr
    Then confirm the start (the rule: rules/routing.md). `TELL OK <name> <sha>` → go on. `TELL FAIL <name> <sha>: pointer not seen (block is in the file)` → `orca terminal read --terminal <handle> --json`, then `orca terminal send --terminal <handle> --text "[<model> <effort>] TELL <sha8>: read the TELL <sha8> block at the end of agent_state.txt and act on it" --enter`. `TELL FAIL <name> <sha>: file check` → run the `agent-file.sh tell` line again. Within 2 min `orca terminal read --terminal <handle> --json` again.
    Then /goal: once the task manager has the brief (its `STAGE <name>: brief` line or its first reply), `orca terminal wait --terminal <handle> --for tui-idle --timeout-ms 600000 --json`, read the pane (`orca terminal read --terminal <handle> --json`: nothing after the ❯ of the input box), then `orca terminal send --terminal <handle> --text "/goal <the GOAL: text of the brief>" --enter`; read back, not shown → send once more.
    Re-type /goal the same way after you send an answer to a QUESTION: line and after a mock or rules answer (mock yes, rules yes, or changes). Never on plain or cloud, never for a Helper.
+
+   **terminal** — Terminal.app windows, no Orca; on this machine only (a task manager on another machine needs Orca). The same order as the orca branch; settings, room, reservation, hub and watch as there:
+   ```
+   git worktree add -b <name> <main repo>-worktrees/<name> <base branch>
+   ${CLAUDE_PLUGIN_ROOT}/bin/agent-init.sh --memory-dir --task-manager <worktree path>
+   ${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh launch <worktree path> "<name> Task Manager" "AGENT_ROLE=task-manager claude --name '<name> Task Manager' --model '<model>' --effort <effort> --permission-mode <mode>"
+   ${CLAUDE_PLUGIN_ROOT}/bin/agent-room.sh reserve-pane --name <name> <handle>
+   ```
+   The folder is named exactly `<name>` (resume takes the task name from it). `launch` prints the handle: keep it for `/merge`. A hub task: run `agent-file.sh hub mark <worktree path>` before the launch.
+   Wait until `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh state <handle>` says live and `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh read <handle>` shows the input box; a trust prompt on the way: read it, then `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh type <handle> "1"`.
+   Watch, brief and start confirmed as in the orca branch; on `pointer not seen`: `read <handle>`, then `type <handle> "<the pointer line>"`.
+   /goal: once it has the brief, `read <handle>` shows nothing after the ❯ of the input box and no running turn, then `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh type <handle> "/goal <the GOAL: text of the brief>"`; read back and re-type as in the orca branch.
 
    **plain or cloud** — no terminal can be opened here, so no worktree either. The main manager does the task itself, from the session it is already in, with `Agent` subagents (`subagent_type: worker`, description `<name> Worker <n>: <slice>`), each admitted by the memory rule (S3). Use the task manager brief below as its own task list and run the steps in order.
 

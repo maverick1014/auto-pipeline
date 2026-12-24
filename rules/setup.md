@@ -17,4 +17,4 @@ Read when: you set up a repo, read or change a setting, put a number in code, or
 ## Cloud pack
 - Installing into a cloud repo: `/auto-pipeline:cloud-pack` (`bin/agent-cloud-pack.sh`; `--update` refreshes bin, PRINCIPLES.md, VERSION and packed skills/agents). A cloud session reads only what is committed: pack, commit, push (the Claude GitHub App must be on the repo), open a new session
 - A repo runs the plugin on a machine that has it and the pack in the cloud, never both: every packed hook starts with `agent-pack-off.sh`, which stands down only when the plugin's own start wrote its live marker for this session. A `STALE PACK` line at the start names the `--update` command; the repo's own manager runs it
-- Runtime `terminal` (macOS Terminal.app, no Orca): `agent-runtime.sh launch|read|close`; watch and cleanup do not manage these sessions, read and close them by hand
+- Runtime `terminal` (macOS Terminal.app, no Orca): `agent-runtime.sh launch|state|read|type|close`; watch, tell, resume and merge manage these sessions; the cleanup sweep does not close their windows
