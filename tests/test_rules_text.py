@@ -341,7 +341,7 @@ class TestMemoryGate(unittest.TestCase):
             conf = json.load(fh)["userConfig"]
         self.assertNotIn("heavy_test_slots", conf)
         self.assertNotIn("max_agents", conf)
-        self.assertEqual(len(conf), 29)   # + Extra machine ssh hosts (remote-ssh-transport), + Private names (fullrun-fix-1217c), + Extra machines (machine-pool), + Never-send-repos list (deputy test runs), + Reviewer model (owner 2A), Working branch, Auto clear after quiet, + 3 Team (agent-files), + Leader transcript folder (leader-relay), - Full run machine (owner 2026-12-23)
+        self.assertEqual(len(conf), 29)   # + Extra machines ssh backup (remote-ssh-transport), + Private names (fullrun-fix-1217c), + Extra machines (machine-pool), + Never-send-repos list (deputy test runs), + Reviewer model (owner 2A), Working branch, Auto clear after quiet, + 3 Team (agent-files), + Leader transcript folder (leader-relay), - Full run machine (owner 2026-12-23)
 
 
 class TestReviewer(unittest.TestCase):

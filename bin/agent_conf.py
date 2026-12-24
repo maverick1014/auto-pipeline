@@ -124,10 +124,10 @@ SETTINGS = [
        options=["owner", "anyone"]),
     _s("data_branch", "Team: Data branch", "string", "ap-data",
        "Branch for the shared agent files; the repo value wins. Any branch works, production too: then they live under .ap-data/ there, it needs an origin, and a commit can start a deploy."),
-    _s("extra_machines", "Load: Extra machines", "string", "",
-       "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file."),
-    _s("extra_machine_ssh", "Load: Extra machine ssh hosts", "string", "",
-       "ssh alias per Extra machine: <name>=<alias>, comma separated (an alias alone is an ssh-only machine). Used when Orca does not answer for it. Empty = Orca only. Personal: never in a repo file."),
+    _s("extra_machines", "Load: Extra machines (Orca names)", "string", "",
+       "Machines that may take jobs (test runs, full run, batches): Orca names, comma separated. Empty = all stays here. ssh backup: see the next setting. Personal: never in a repo file."),
+    _s("extra_machine_ssh", "Load: Extra machines ssh backup (name=alias)", "string", "",
+       "ssh backup for the Extra machines when Orca does not answer: <Orca name>=<ssh alias>, comma separated (e.g. maverick-pc2=pc2; an alias alone = ssh-only machine). Empty = Orca only. Personal."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
@@ -909,7 +909,7 @@ def _resolve(key, env):
 
 
 def extra_machine_ssh(env=None):
-    """{machine name: ssh alias} of the setting "Extra machine ssh hosts" (`name=alias`; an alias alone names itself)."""
+    """{machine name: ssh alias} of the setting "Extra machines ssh backup" (`name=alias`; an alias alone names itself)."""
     hosts = {}
     for item in str(get("extra_machine_ssh", env) or "").replace("\n", ",").split(","):
         name, _, alias = item.partition("=")

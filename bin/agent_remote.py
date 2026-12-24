@@ -2,7 +2,7 @@
 """The transport layer to an Extra machine (requirements/remote-ssh-transport.md).
 
 A machine is reached through Orca (`orca ... --environment <name>`) or through ssh (`ssh <alias>`). Each machine's ssh
-alias is in the personal setting "Extra machine ssh hosts" (agent_conf.extra_machine_ssh), never in a repo file. The
+alias is in the personal setting "Extra machines ssh backup" (agent_conf.extra_machine_ssh), never in a repo file. The
 method is chosen here, once per machine and process: Orca first when it answers, else ssh when an alias is set and
 `ssh -o BatchMode=yes <alias> true` answers, else "" (unreachable). The callers (agent_allocate, agent_nightly) ask
 `method(name)` and use the Orca calls they always had, or the ssh functions below: run a script on the machine, list
