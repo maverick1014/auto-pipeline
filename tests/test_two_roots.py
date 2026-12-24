@@ -297,7 +297,7 @@ class TestSettingsFromAnywhere(RootsCase):
     def test_show_reads_configure(self):
         self.repo.set_conf("max_usage_percent", "70")     # check-blocks: Max agents is gone (owner 2026-11-25)
         out = self.assertOk(self.repo.run("agent-settings.sh"))
-        self.assertIn("Max memory", out)
+        self.assertIn("Max cap RAM/CPU use %", out)
         self.assertIn("70", out)
 
     def test_set_is_refused_and_writes_nothing(self):
