@@ -605,12 +605,17 @@ class TestSettingsScript(SettingsCase):
         self.repo.set_conf("language", "zh")
         before = self.stored()
         for args in (("language", "en"), ("max_usage_percent", "30"), ("--user", "permission_mode", "auto"),
-                     ("menu",), ("sync",), ("set", "language", "en")):
+                     ("menu",), ("sync",)):
             with self.subTest(args=args):
                 r = self.settings(*args)
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertIn(CHANGE, r.stdout + r.stderr)
                 self.assertEqual(self.stored(), before)
+        # settings-set-table: `set` is a real command now, but without the owner's words it writes nothing either
+        r = self.settings("set", "language", "en")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("--owner-quote", r.stdout + r.stderr)
+        self.assertEqual(self.stored(), before)
         self.assertFalse(os.path.exists(self.repo.path("agent.conf")))
         self.assertFalse(os.path.exists(self.repo.user_conf))
 
