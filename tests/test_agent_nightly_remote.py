@@ -827,7 +827,7 @@ class TestWhere(RemoteCase):
     def test_remote_and_the_setting_is_empty_is_refused(self):
         r = self.nightly("--start", "--wait")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("set Extra machines in /plugin Configure", r.stdout)
+        self.assertIn("set Other remote machines in /plugin Configure", r.stdout)
         self.assertEqual(self.calls(), [])
         self.assertFalse(os.path.exists(os.path.join(self.gitdir(), "agent_nightly.json")))
 
@@ -869,7 +869,7 @@ class TestWhere(RemoteCase):
         self.where("either")
         r = self.nightly("--start", "--wait")
         self.assertEqual([l for l in r.stdout.splitlines() if "runs here" in l],
-                         ["NIGHTLY: runs here: no Extra machines set"])
+                         ["NIGHTLY: runs here: no other remote machines set"])
 
     def test_either_with_no_worktree_there_says_why_it_runs_here(self):
         self.where("either")
@@ -903,7 +903,7 @@ class TestWhere(RemoteCase):
         self.assertIn("release ok", out.stdout)
 
 
-SET = "set Extra machines in /plugin Configure"
+SET = "set Other remote machines in /plugin Configure"
 
 
 class TestAutomatic(RemoteCase):
