@@ -15,6 +15,7 @@ if HERE not in sys.path:
 
 from scripthelp import ROOT, ScriptCase  # noqa: E402
 import json
+import shutil
 import signal
 import subprocess
 import time
@@ -2987,3 +2988,71 @@ class TestSavedBriefDoesNotWake(WatchCase):
             fh.write(STATE_HEAD)
         text = self.fire_on_read(saved)
         self.assertTrue(self.watch_line(text).startswith("WATCH SIGNAL feat: QUESTION: which port?"))
+
+
+class TestReplaceStandDown(AllCase):
+    """watch-replace-check: a --all watch stands down with WATCH REPLACED only when the newer pid is alive and is
+    an --all watch of the same repo (same git common dir). A dead pid, or a watch of another repo, never counts:
+    the watch keeps running and takes the status slot back."""
+
+    FAKE = 'exec -a "agent-watch.sh --all" sleep 60'
+
+    def start_watch(self):
+        proc = self.repo.popen("agent-watch.sh", "--all", "--max", "200",
+                               env={"AGENT_RUNTIME": "orca", "AGENT_WATCH_INTERVAL_S": "5"}, cwd=self.repo.dir)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        for _ in range(100):
+            if os.path.exists(self.status_path) and self.status().get("pid") == proc.pid:
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.status().get("pid"), proc.pid, "the watch never wrote its status file")
+        return proc
+
+    def fake(self, cwd):
+        p = subprocess.Popen(["bash", "-c", self.FAKE], cwd=cwd)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        time.sleep(0.3)
+        return p
+
+    def term_with_newer(self, proc, newer_pid):
+        st = self.status()
+        st["pid"] = newer_pid
+        self.write_status(st)
+        proc.terminate()
+
+    @real_command_line
+    def test_a_dead_newer_pid_does_not_stand_the_watch_down(self):
+        self.task("alpha")
+        proc = self.start_watch()
+        self.term_with_newer(proc, dead_pid())
+        time.sleep(1.5)
+        self.assertIsNone(proc.poll(), "the watch stood down for a dead pid")
+        self.assertEqual(self.status().get("pid"), proc.pid, "the watch did not take the slot back")
+        proc.kill()
+        out, err = proc.communicate(timeout=15)
+        self.assertNotIn("WATCH REPLACED", out + err)
+
+    @real_command_line
+    def test_a_live_all_watch_of_another_repo_does_not_stand_the_watch_down(self):
+        self.task("alpha")
+        other_repo = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, other_repo, True)
+        subprocess.run(["git", "init", "-q", other_repo], check=True)
+        proc = self.start_watch()
+        self.term_with_newer(proc, self.fake(other_repo).pid)
+        time.sleep(1.5)
+        self.assertIsNone(proc.poll(), "the watch stood down for a watch of another repo")
+        self.assertEqual(self.status().get("pid"), proc.pid)
+        proc.kill()
+        out, err = proc.communicate(timeout=15)
+        self.assertNotIn("WATCH REPLACED", out + err)
+
+    @real_command_line
+    def test_a_live_all_watch_of_the_same_repo_stands_the_watch_down(self):
+        self.task("alpha")
+        proc = self.start_watch()
+        newer = self.fake(self.repo.dir)
+        self.term_with_newer(proc, newer.pid)
+        out, err = proc.communicate(timeout=15)
+        self.assertEqual(proc.returncode, 0, out + err)
+        self.assertIn("WATCH REPLACED all: a newer watch runs (pid %d); do not restart" % newer.pid, out)
