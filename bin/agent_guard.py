@@ -110,8 +110,7 @@ def session_pid():
 
 
 def read_conf(main):
-    """(mode, state_keep_hours): mode "on" when the todo_before_agent setting is true, else "record" (never
-    block); state_keep_hours is the fixed constant. Any error: ("record", 24.0). MAIN is kept for old callers."""
+    """state_keep_hours, the fixed constant; 24.0 on any error. MAIN is kept for old callers."""
     try:
         here = os.path.dirname(os.path.abspath(__file__))
         old = sys.dont_write_bytecode
@@ -122,16 +121,10 @@ def read_conf(main):
             import agent_conf
         finally:
             sys.dont_write_bytecode = old
-        hours = 24.0
-        try:
-            value = float(agent_conf.get("state_keep_hours"))
-            if value > 0:
-                hours = value
-        except Exception:
-            pass
-        return ("on" if agent_conf.get("todo_before_agent") is True else "record"), hours
+        value = float(agent_conf.get("state_keep_hours"))
+        return value if value > 0 else 24.0
     except Exception:
-        return "record", 24.0
+        return 24.0
 
 
 def read_todo(main):
@@ -1578,9 +1571,8 @@ def make_context(payload):
                 managed_main, main, common = main, hub, hc.strip()
     if not main or not os.path.isfile(os.path.join(main, "agent_todo.txt")):
         return None
-    mode, keep = read_conf(main)
-    ctx = {"folder": folder, "gitdir": gitdir, "common": common, "main": main, "mode": mode,
-           "keep": keep, "now": now_str(), "pid": session_pid(), "managed_main": managed_main}
+    ctx = {"folder": folder, "gitdir": gitdir, "common": common, "main": main,
+           "keep": read_conf(main), "now": now_str(), "pid": session_pid(), "managed_main": managed_main}
     ctx["role"] = find_role(payload, ctx)
     return ctx
 
@@ -2651,10 +2643,8 @@ def handle(payload):
                 o.get("text") or o.get("body") or "" for op, o in ops if op == "send"]
             for text in texts:
                 block, note = model_header(ctx, text, payload.get('transcript_path'), payload.get("session_id"))
-                if block and ctx["mode"] == "on":
+                if block:
                     return ("BLOCK", block)
-                if block:    # mode record never blocks: a warning
-                    note = block
         answered = prompt_answer_verdict(ctx, payload, ops) if kind == "bash" else None
         if answered:
             return answered
@@ -2945,10 +2935,9 @@ def record_resume(ctx, to, tid):
 
 def finish(ctx, items, quiet):
     """items: [(Decision, (key, extra) or None)]. Block (whole call) or record, then the protocol line."""
-    if ctx["mode"] == "on":
-        for d, _ in items:
-            if d.block:
-                return ("BLOCK", d.block)
+    for d, _ in items:
+        if d.block:
+            return ("BLOCK", d.block)
     warn = next((d.warn for d, _ in items if d.warn), None)
     for d, rec in items:
         if rec is None:

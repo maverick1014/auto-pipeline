@@ -97,7 +97,7 @@ if [ "$RAM_USED" -ge "$max_usage_percent" ] || [ "$CPU_USED" -ge "$max_usage_per
 # (opus[1m] is a glob there), so the word is quoted with printf %q: a plain name stays bare, a
 # suffixed one reaches claude exactly as opus[1m].
 # The live pane lookup is one runtime call (orca may be down). The memory rule: memory in use +
-# live reservations + the panes planned in this run + one pane's need <= the Max memory % limit.
+# live reservations + the panes planned in this run + one pane's need <= the Max cap RAM/CPU use % limit.
 # "numbers" = "<used MB> <reserved MB> <limit MB> <pane MB>".
 orca_down=0
 ps_tsv=""

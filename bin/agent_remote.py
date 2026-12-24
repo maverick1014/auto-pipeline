@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The transport layer to an Extra machine (requirements/remote-ssh-transport.md, requirements/settings-cleanup.md 1).
+"""The transport layer to another remote machine (requirements/remote-ssh-transport.md, requirements/settings-cleanup.md 1).
 
 A machine is reached through Orca (`orca ... --environment <name>`) or through ssh (`ssh <alias>`). The one setting
-"Extra machines" lists `<name>`, `ssh:<alias>` or `orca:<name>` (agent_conf.extra_machines); the entry as typed is the
+"Other remote machines (Auto job allocation)" lists `<name>`, `ssh:<alias>` or `orca:<name>` (agent_conf.extra_machines); the entry as typed is the
 machine's name everywhere, and only the bare name (orca_name) goes to orca. The route is found here, once per process:
 Orca first when it answers, else the ssh host that is the same machine when `ssh -o BatchMode=yes <host> true` answers,
 else "" (unreachable). The ssh host of a plain name is the Host of ~/.ssh/config at the address Orca knows for it, or,
@@ -262,7 +262,7 @@ def no_ssh_why(name):
 
 
 def machines():
-    """The Extra machines of this process: the listed entries, an ssh entry at the address of an Orca entry folded into
+    """The other remote machines of this process: the listed entries, an ssh entry at the address of an Orca entry folded into
     it (the Orca entry's name, at the place of the first of the two; that ssh host is used when Orca does not answer).
     Fewer than two entries, or none that is ssh: the list as it is, nothing looked up."""
     entries = agent_conf.extra_machines()

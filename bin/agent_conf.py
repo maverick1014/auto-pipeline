@@ -1,4 +1,4 @@
-"""The one reader of the 28 auto-pipeline settings.
+"""The one reader of the 22 auto-pipeline settings.
 
 The settings live only in Claude Code: /plugin -> Installed -> auto-pipeline -> Configure.
 They are stored in <claude config dir>/settings.json under
@@ -10,7 +10,7 @@ changed in that profile's Configure since the last sync (stamp file <config dir>
 by the plugin after the root's last change of the key (never the file mtime; 2+ keys back to old values at once is a
 restore from an older copy and is held; a tie keeps the root; a loser is said once, the other profiles are told) wins the
 read and is copied to the root at the next session start by sync_root(). A key a profile lacks (a wipe) is read from
-the root, never synced back as removed. LOCAL_ONLY and secret-like keys never go through the root. A stored value
+the root, never synced back as removed. Secret-like keys never go through the root. A stored value
 that fails its check gives the next source and one warning line (warnings()).
 
 CLI: agent_conf.py get <key> [<key> ...] | show | upgrade-models | sync-root [--take <key>[,<key>...]] | migrate <project root> | cli-model <spec>
@@ -66,65 +66,61 @@ def _s(key, title, kind, default, description, **extra):
 SETTINGS = [
     _s("language", "Basic: Language", "string", "en",
        "Language to talk to you in, e.g. en, zh, ms. Code, file names and rule text stay English."),
-    _s("runtime", "Basic: Runtime", "string", "auto",
-       "How this machine runs agents. auto works it out, orca uses Orca terminals, terminal uses macOS Terminal.app windows, plain and cloud use subagents only.",
-       options=RUNTIME_VALUES),
     _s("auto_update", "Basic: Auto update", "boolean", True,
        "Install a newer auto-pipeline by itself at the next start. Off: you run claude plugin update yourself."),
-    _s("main_manager", "Models: Main manager model", "string", "opus-5.6:high",
+    _s("runtime", "Basic: Runtime (default auto)", "string", "auto",
+       "How this machine runs agents. auto works it out, orca uses Orca terminals, terminal uses macOS Terminal.app windows, plain and cloud use subagents only.",
+       options=RUNTIME_VALUES),
+    _s("auto_resume", "Basic: Auto resume agents after restart", "boolean", True,
+       "Resume the agents that were running by themselves when a main manager starts."),
+    _s("working_branch", "Basic: Agent working branch (ap-main-<name>)", "string", WORKING_BRANCH_DEFAULT,
+       "Branch that tasks merge into; init creates it and switches the main checkout to it. <name> becomes your git user name. The production branch (users) stays apart."),
+    _s("main_manager", "Models: Main manager (model:effort)", "string", "opus-5.6:high",
        "Model and effort of the main manager. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
        options=MANAGER_PICKS),
-    _s("task_manager", "Models: Task manager model", "string", "opus-5.6:high",
+    _s("task_manager", "Models: Task manager (model:effort)", "string", "opus-5.6:high",
        "Model and effort of a task manager. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
        options=MANAGER_PICKS),
-    _s("reviewer_model", "Models: Reviewer model", "string", "opus-5.6:high",
+    _s("reviewer_model", "Models: Reviewer (model:effort)", "string", "opus-5.6:high",
        "Model and effort of the reviewer of every diff. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
        options=MANAGER_PICKS),
     _s("helper_model", "Models: Worker (model:effort)", "string", "sonnet-5.6:medium",
-       "Model and effort of the workers and every deputy (fast lane, merge, check, design). Form: model-name:effort.",
+       "Model and effort of the workers and every deputy (fast lane, merge, check, design); Helper chats keep the opener's level. Form: model-name:effort.",
        options=HELPER_PICKS),
-    _s("max_usage_percent", "Load: Max memory %", "number", 80,
-       "How much RAM or CPU may be used before agents wait. Whole number, 1 to 100.", min=1, max=100),
-    _s("max_sessions", "Load: Max Claude sessions", "number", 0,
-       "Most Claude sessions (panes and agents) on this machine; a launch beyond it waits. 0 = by RAM: 4 at 8 GB or less, else 8. Whole number, 0 to 64.", min=0, max=64),
     _s("permission_mode", "Permissions: Permission mode", "string", "bypassPermissions",
        "How much an agent may do without asking. bypassPermissions asks nothing; auto lets the model judge.",
        options=PERMISSION_MODES),
-    _s("auto_resume", "Permissions: Auto resume", "boolean", True,
-       "Resume the agents that were running by themselves when a main manager starts."),
-    _s("todo_before_agent", "Rules: Todo before agent", "boolean", True,
-       "On: a launch naming no open todo task is refused. Off: launches are only recorded on the board."),
-    _s("working_branch", "Flow: Working branch", "string", WORKING_BRANCH_DEFAULT,
-       "Branch that tasks merge into; init creates it and switches the main checkout to it. <name> becomes your git user name. The production branch (users) stays apart."),
-    _s("watch_quiet_min", "Stuck: Consider stuck after (min)", "number", 15,
-       "Minutes a running task's state file may stay unchanged before the board marks it not confirmed. 1 to 240.",
-       min=1, max=240),
-    _s("housekeep_interval_min", "Stuck: Tidy every (min)", "number", 120,
-       "Minutes between housekeep passes that tidy leftovers. 0 = off. Whole number, 0 to 1440.",
-       min=0, max=1440),
-    _s("clear_quiet_min", "Context: Auto clear after quiet (min)", "number", 30,
+    _s("max_usage_percent", "Load: Max cap RAM/CPU use % (Avoid hang)", "number", 80,
+       "Agents wait when RAM or CPU use would pass this cap, so the machine does not hang. Whole number, 1 to 100.", min=1, max=100),
+    _s("max_sessions", "Load: Max agents at once", "number", 0,
+       "Most agents at once on this machine (panes and subagents); a launch beyond it waits. 0 = by RAM: 4 at 8 GB or less, else 8. Whole number, 0 to 64.", min=0, max=64),
+    _s("extra_machines", "Load: Other remote machines (Auto job allocation)", "string", "",
+       "Your other machines that may take jobs, comma separated: name (Orca, else ssh), ssh:alias or orca:name. Empty = none. Personal: never in a repo file."),
+    _s("test_run_never_remote", "Load: Repos that stay on this machine", "string", "",
+       "Repo folder names (comma separated) whose test and type-check runs stay here, also when a deputy asks to send them. Empty = none. Personal: never written into a repo file."),
+    _s("clear_quiet_min", "Context: Wait X min before auto clear (context will be auto saved)", "number", 30,
        "The auto clear waits until no human has typed in that pane for this many minutes. 0 = no wait. Whole number, 0 to 1440.",
        min=0, max=1440),
     _s("context_clear_at", "Context: Clear or compact at (tokens)", "number", 150000,
        "A manager or CEO session saves its state, then clears or compacts itself at this many tokens of context, or when its task closes. 0 = off. Whole number, 0 to 1000000.",
        min=0, max=1000000),
-    _s("manager_idle_close", "Context: Close an idle main manager", "boolean", True,
+    _s("manager_idle_close", "Context: Close idle main manager when have CEO", "boolean", True,
        "With a live CEO and this repo in its ceo_repos: an idle main manager (nothing open, state saved, no human typing) closes itself; the CEO reopens it on demand. No CEO: nothing changes."),
-    _s("city_port", "City: City port", "number", 4777,
+    _s("watch_quiet_min", "Housekeep: Flag a task stuck after (min)", "number", 15,
+       "Minutes a running task's state file may stay unchanged before the board flags it as not confirmed. 1 to 240.",
+       min=1, max=240),
+    _s("housekeep_interval_min", "Housekeep: Clean up every (min)", "number", 120,
+       "Minutes between clean-up passes over leftovers. 0 = off. Whole number, 0 to 1440.",
+       min=0, max=1440),
+    _s("city_port", "City: Port", "number", 4777,
        "Port the agent city listens on, on 127.0.0.1 only. Whole number, 1024 to 65535.",
        min=1024, max=65535),
-    _s("city_idle_min", "City: City auto close (min)", "number", 30,
-       "Minutes the agent city keeps running with no browser open, then it stops by itself. 1 to 240.",
+    _s("city_idle_min", "City: Close when unused (min)", "number", 30,
+       "Minutes the agent city keeps running with no browser open, then it closes by itself. 1 to 240.",
        min=1, max=240),
-    _s("extra_machines", "Load: Extra machines", "string", "",
-       "Machines that may take jobs, comma separated: name (Orca, else ssh), ssh:alias or orca:name. Empty = none. Personal: never in a repo file."),
-    _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
-       "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
        "Minutes between the CEO watch sweeps (a plain background script, no LLM call). 0 = off. Whole number, 0 to 240.",
        min=0, max=240),
-    _s("private_names", "Privacy: Private names", "string", "",
-       "Names (comma separated) that must never appear in a public repo: the DIFF SCAN privacy part flags them in added text. Personal: never written into a repo file."),
 ]
 
 CONSTANTS = {
@@ -397,14 +393,12 @@ def _read_options_at(path):
     return options if isinstance(options, dict) else {}
 
 
-# Never shared through the root: a private name list stays in the profile that set it.
-LOCAL_ONLY = ("private_names",)
 STAMP_FILE = "auto-pipeline-sync.json"
 
 
 def _shared(key):
-    """True when KEY is a known setting that the root shares: never a secret-like name, never LOCAL_ONLY."""
-    return key in BY_KEY and key not in LOCAL_ONLY and not SECRET_KEY_RE.search(key)
+    """True when KEY is a known setting that the root shares: never a secret-like name."""
+    return key in BY_KEY and not SECRET_KEY_RE.search(key)
 
 
 def root_dir(env=None):
@@ -746,7 +740,7 @@ def _settings_script():
 
 def take_root(keys, env=None):
     """Copy this profile's current value of each of KEYS to the root under the lock and record it as the newest
-    change (the way to keep a value a restore hold left out). Refuses an unknown, secret-like or local-only key, a key
+    change (the way to keep a value a restore hold left out). Refuses an unknown or secret-like key, a key
     this profile has no valid value for. Returns the lines. Never raises."""
     try:
         env = dict(os.environ if env is None else env)
@@ -755,7 +749,7 @@ def take_root(keys, env=None):
             return ["SETTINGS: take needs a setting name"]
         for k in keys:
             if not _shared(k):
-                return ["SETTINGS: %s cannot be taken (unknown, secret or local-only setting)" % k]
+                return ["SETTINGS: %s cannot be taken (unknown or secret setting)" % k]
         root_path = _root_path(env)
         options, problem = _read_options(env)
         if not root_path or problem or _load_root(root_path) is None:
@@ -892,7 +886,7 @@ def _resolve(key, env):
 
 
 def extra_machines(env=None):
-    """The Extra machines list (0..N entries as typed, in order, no repeats): `<name>`, `ssh:<alias>` or `orca:<name>`
+    """The other remote machines (0..N entries as typed, in order, no repeats): `<name>`, `ssh:<alias>` or `orca:<name>`
     (agent_remote.py finds the route)."""
     names = []
     for item in str(get("extra_machines", env) or "").replace("\n", ",").split(","):
@@ -991,7 +985,7 @@ def not_db_too_broad(item):
 
 REPO_V1_SINGLE = ("version", "production_branch", "prerelease_branch", "core_paths", "guard_tests", "build_cmd", "related_cmd", "related_scope", "full_cmd",
                   "test_config", "data_scripts", "real_data", "build_seconds", "guard_seconds", "build_mb",
-                  "full_run_where", "release_full_run", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "review_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "ceo_repos", "private_names", "privacy_allow", "child_repos", "parent_repo", "managed_repos")
+                  "full_run_where", "release_full_run", "test_run_remote", "serial_keys", "nightly_auto", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "review_docs", "doc_folders", "kept_docs", "registry_files", "not_db_paths", "protect_branches", "deploy_branch", "db_copy", "db_runbook", "ceo_repos", "privacy_allow", "child_repos", "parent_repo", "managed_repos")
 DB_COPY_OK = re.compile(r"^[A-Za-z0-9_.-]+$")       # db_copy: a name or an env var NAME
 DB_RUNBOOK_OK = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./ -]*$")   # db_runbook: a relative path
 REPO_V1_GLOBS = ("core_paths", "test_config", "data_scripts", "api_paths", "ui_paths", "contract_paths", "rule_docs", "ui_standard", "doc_folders", "kept_docs",
@@ -1248,7 +1242,6 @@ def _cmd_set(args):
 
 USER_KEYS = ("permission_mode", "auto_update")
 OLD_MAPS = {
-    "board_guard": ("todo_before_agent", {"on": True, "record": False, "off": False}),
     "auto_resume": ("auto_resume", {"yes": True, "no": False}),
     "auto_update": ("auto_update", {"on": True, "off": False}),
 }
@@ -1299,7 +1292,8 @@ def _candidates(values, path, claimed):
         elif old in HELPER_ROLES + REPO_KEYS:
             continue
         elif old not in BY_KEY:
-            notes.append("dropped: %s=%s in %s is not a setting any more" % (old, value, path))
+            if (old, value) != ("board_guard", "on"):   # "on" is what the guard always does now: nothing to say
+                notes.append("dropped: %s=%s in %s is not a setting any more" % (old, value, path))
             continue
         if key in claimed:
             notes.append("skipped %s=%s from %s: the user file wins" % (old, value, path))
@@ -1465,7 +1459,7 @@ OLD_MACHINE_KEY = "full_run_machine"   # dropped 2026-12-23: its value moves int
 
 
 def _retire_old_machine(env, options):
-    """The lines for a leftover "Full run machine (old)" value: moved into Extra machines when that is empty, else
+    """The lines for a leftover "Full run machine (old)" value: moved into the other remote machines when that is empty, else
     said once as ignored. Said once per value (the marker file); a failed move is said every start."""
     old = str(options.get(OLD_MACHINE_KEY) or "").strip()
     if not old:
@@ -1475,13 +1469,13 @@ def _retire_old_machine(env, options):
         return []
     if extra:
         _write_marker(env, {OLD_MACHINE_KEY: old})
-        return ['settings: "Full run machine (old)" %s is ignored (it is gone); "Extra machines" has %s' % (old, extra)]
+        return ['settings: "Full run machine (old)" %s is ignored (it is gone); "Other remote machines (Auto job allocation)" has %s' % (old, extra)]
     failed = _run_configure({"extra_machines": old}, env)
     if failed:
-        return ['SETTINGS MOVE FAILED: %s. Put "%s" into "Extra machines" in /plugin -> Installed -> auto-pipeline '
+        return ['SETTINGS MOVE FAILED: %s. Put "%s" into "Other remote machines (Auto job allocation)" in /plugin -> Installed -> auto-pipeline '
                 '-> Configure ("Full run machine (old)" is gone)' % (failed, old)]
     _write_marker(env, {OLD_MACHINE_KEY: old})
-    return ['settings: moved "Full run machine (old)" %s into "Extra machines"' % old]
+    return ['settings: moved "Full run machine (old)" %s into "Other remote machines (Auto job allocation)"' % old]
 
 
 OLD_SSH_KEY = "extra_machine_ssh"     # dropped 2026-12-24: its value moves into extra_machines once
@@ -1527,7 +1521,7 @@ def _moved_machines(old, env):
 
 def _retire_ssh_hosts(env):
     """The lines for a leftover "Load: Extra machine ssh hosts" value (this profile's, else the shared root's): its
-    machines go into "Extra machines". Said once per value and profile (the marker file); a failed move every start."""
+    machines go into "Other remote machines (Auto job allocation)". Said once per value and profile (the marker file); a failed move every start."""
     old = str(_read_options(env)[0].get(OLD_SSH_KEY) or "").strip()
     root_path = _root_path(env)
     if not old and root_path:
@@ -1537,7 +1531,7 @@ def _retire_ssh_hosts(env):
     machines = extra_machines(env)
     new, kept, why = _moved_machines(old, env)
     shown = ", ".join(part.strip() for part in old.replace("\n", ",").split(",") if part.strip())
-    said = 'settings: "Load: Extra machine ssh hosts" %s is gone; "Extra machines" ' % shown
+    said = 'settings: "Load: Extra machine ssh hosts" %s is gone; "Other remote machines (Auto job allocation)" ' % shown
     note = ""
     if kept:
         note = " (kept as %s: no Orca address matched%s)" % (", ".join(kept), "; " + why if why else "")
@@ -1546,7 +1540,7 @@ def _retire_ssh_hosts(env):
         value = ",".join(new)
         failed = _run_configure({"extra_machines": value}, env)
         if failed:
-            return ['SETTINGS MOVE FAILED: %s. Put "%s" into "Extra machines" in /plugin -> Installed -> auto-pipeline '
+            return ['SETTINGS MOVE FAILED: %s. Put "%s" into "Other remote machines (Auto job allocation)" in /plugin -> Installed -> auto-pipeline '
                     '-> Configure ("Load: Extra machine ssh hosts" %s is gone)' % (failed, value, shown)]
         # an Orca profile: the shared root's older list would win the read, so the move is recorded there too
         if root_path:
@@ -1560,11 +1554,57 @@ def _retire_ssh_hosts(env):
     return [said + note] + extra
 
 
+MOVED_KEYS = (OLD_MACHINE_KEY, OLD_SSH_KEY)   # they have their own move line
+RETIRED_REPO_KEYS = ("task_files", "task_take", "data_branch", "private_names")
+
+
+def _gone_stored(env):
+    """One line naming the stored keys that are no setting any more, never a value (one held private names); each key
+    said once per profile (the marker file)."""
+    said = _marker(env).get("gone_keys") or []
+    new = sorted(k for k in _read_options(env)[0] if k not in BY_KEY and k not in MOVED_KEYS and k not in said)
+    if not new:
+        return []
+    _write_marker(env, {"gone_keys": said + new})
+    return ["settings: removed, nothing reads them any more (still stored in Configure): %s" % ", ".join(new)]
+
+
+def _repo_id(project_root):
+    """One name for a repo and all its worktrees: the git common dir, else the folder."""
+    try:
+        res = subprocess.run(["git", "-C", project_root, "rev-parse", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=10)
+        if res.returncode == 0 and res.stdout.strip():
+            return os.path.realpath(os.path.join(project_root, res.stdout.strip()))
+    except Exception:
+        pass
+    return os.path.realpath(project_root)
+
+
+def _gone_repo_lines(project_root, env):
+    """One line naming the retired lines of this repo's agent_repo.conf, never a value; once per repo, key and
+    profile (the marker file)."""
+    body, _ = _read_old(os.path.join(project_root, REPO_FILE))
+    found = [k for k in _parse_old(body or "") if k in RETIRED_REPO_KEYS]
+    if not found:
+        return []
+    done = _marker(env).get("gone_repo") or {}
+    repo = _repo_id(project_root)
+    said = done.get(repo) or []
+    new = [k for k in found if k not in said]
+    if not new:
+        return []
+    done[repo] = said + new
+    _write_marker(env, {"gone_repo": done})
+    return ["settings: %s holds lines nothing reads any more, delete them: %s" % (REPO_FILE, ", ".join(new))]
+
+
 def migrate(project_root, env=None):
     """Move the old files' values into Configure, once. Returns the lines to print."""
     env = dict(os.environ if env is None else env)
     lines = _retire_old_machine(env, _read_options(env)[0])
     lines += _retire_ssh_hosts(env)
+    lines += _gone_stored(env) + _gone_repo_lines(project_root, env)
     files = _old_files(project_root, env)
     marker = _marker(env)
     claimed = _user_claims(files, env)

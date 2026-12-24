@@ -2,10 +2,10 @@
 """agent-allocate.sh: the queue waiter (requirements/machine-pool.md). Where does a job go?
 
     agent-allocate.sh <job kind> [--repo <path>] [--mb N]     one line: <machine|local|queue> <reason>
-    agent-allocate.sh --list                                  read only: this machine and each Extra machine: repos, size
+    agent-allocate.sh --list                                  read only: this machine and each other remote machine: repos, size
 
-Rules: no Extra machines = `local` at once, no remote call and no room call. Never remote: kind e2e or local, a repo in
-the Configure list "Tests: never send these repos to another machine". Else the room of every listed machine and of this
+Rules: no other remote machines = `local` at once, no remote call and no room call. Never remote: kind e2e or local, a repo in
+the Configure list "Load: Repos that stay on this machine". Else the room of every listed machine and of this
 one is read in parallel (the room rule `agent-room.sh check`, on a machine through ONE short Orca terminal, or one ssh
 call when Orca does not answer for it and an ssh host is the same machine, or the entry is `ssh:`: agent_remote.py), a
 machine without the repo or not reachable is skipped, the machine with the most free MB wins, no room anywhere = `queue`.
@@ -69,7 +69,7 @@ def room_cmd():
 
 
 def never_remote(root):
-    """True when this repo is in the Configure list 'Tests: never send these repos to another machine'."""
+    """True when this repo is in the Configure list 'Load: Repos that stay on this machine'."""
     if not root:
         return False
     try:

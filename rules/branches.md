@@ -3,7 +3,7 @@ Read when: you pick a task's target or base, make an urgent fix, merge into prod
 
 ## R1 (target)
 - The user's request decides the target, read by the approval cases (R8). "Publish" or "merge to main" → once its own checks pass (its blocks, no full suite) the task goes straight into the production branch and the deploy follows by itself
-- No such words, or unclear → the working branch (`ap-main-<name>`, setting "Flow: Working branch"); nothing goes to production by itself
+- No such words, or unclear → the working branch (`ap-main-<name>`, setting "Basic: Agent working branch"); nothing goes to production by itself
 
 ## R8 (branches, the net, release)
 - The full suite is the safety net only: batch end, release run, nightly; never in a task; a heavy test never blocks a merge. A docs-only change merges and publishes with no test run

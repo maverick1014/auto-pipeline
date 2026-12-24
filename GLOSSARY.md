@@ -56,7 +56,7 @@ _Avoid_: level (levels are gone; blocks replaced them)
 **Production branch**: the branch tasks publish to, also called the prerelease branch (`prerelease_branch` of `agent_repo.conf`, old key `production_branch`, else origin/HEAD, else main; from skills/merge/SKILL.md and bin/agent_conf.py).
 _Avoid_: main (as a role name), target branch (a target is production or working)
 **Deploy branch**: the branch a host deploys from (`deploy_branch`, else origin/HEAD); when it differs from the prerelease branch a publish is not yet a deploy.
-**Working branch**: one person's integration branch (setting "Flow: Working branch", default `ap-main-<name>`); every merge lands there first, except a task with target production, which goes straight into the production branch (`agent-promote.sh --task`).
+**Working branch**: one person's integration branch (setting "Basic: Agent working branch", default `ap-main-<name>`); every merge lands there first, except a task with target production, which goes straight into the production branch (`agent-promote.sh --task`).
 _Avoid_: ap-main (bare), integration branch
 **Target**: where a task merges: production (only on the owner's verified yes) or working (the default).
 **Base**: the branch a task branches from: the production branch for target production, else the working branch.
@@ -86,7 +86,7 @@ _Avoid_: paired machine, remote machine, another machine (when it means this)
 **The watch**: one background `agent-watch.sh --all` that watches every task manager's pane and `agent_state.txt` and exits on a signal.
 **Stall**: three watch sweeps with neither the pane screen nor `agent_state.txt` changed.
 **The housekeep pass**: `agent-housekeep.sh --apply`, run by the watch every housekeep interval: flags and removes stale lines of the task files, then runs the sweep; writes one HOUSEKEEP block.
-_Avoid_: tidy (the setting title "Stuck: Tidy every (min)" names its interval; from .claude-plugin/plugin.json)
+_Avoid_: tidy (the setting title "Housekeep: Clean up every (min)" names its interval; from .claude-plugin/plugin.json)
 **The sweep**: `agent-cleanup.sh --apply`: "removes merged, clean, idle worktrees and branches; lists the rest in one table"; it "never closes a Claude pane, only a shell pane that never got a prompt and is idle over 30 minutes" (W8).
 _Avoid_: cleanup sweep, cleanup (cleanup = the merge's own removal of branch, pane and worktree)
 **State file**: `agent_state.txt` of a worktree or the main repo: the agent's memory.

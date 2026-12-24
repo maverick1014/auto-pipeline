@@ -10,9 +10,15 @@
       "description": "Language to talk to you in, e.g. en, zh, ms. Code, file names and rule text stay English.",
       "default": "en"
     },
+    "auto_update": {
+      "type": "boolean",
+      "title": "Basic: Auto update",
+      "description": "Install a newer auto-pipeline by itself at the next start. Off: you run claude plugin update yourself.",
+      "default": true
+    },
     "runtime": {
       "type": "string",
-      "title": "Basic: Runtime",
+      "title": "Basic: Runtime (default auto)",
       "description": "How this machine runs agents. auto works it out, orca uses Orca terminals, terminal uses macOS Terminal.app windows, plain and cloud use subagents only.",
       "options": [
         "auto",
@@ -23,15 +29,21 @@
       ],
       "default": "auto"
     },
-    "auto_update": {
+    "auto_resume": {
       "type": "boolean",
-      "title": "Basic: Auto update",
-      "description": "Install a newer auto-pipeline by itself at the next start. Off: you run claude plugin update yourself.",
+      "title": "Basic: Auto resume agents after restart",
+      "description": "Resume the agents that were running by themselves when a main manager starts.",
       "default": true
+    },
+    "working_branch": {
+      "type": "string",
+      "title": "Basic: Agent working branch (ap-main-<name>)",
+      "description": "Branch that tasks merge into; init creates it and switches the main checkout to it. <name> becomes your git user name. The production branch (users) stays apart.",
+      "default": "ap-main-<name>"
     },
     "main_manager": {
       "type": "string",
-      "title": "Models: Main manager model",
+      "title": "Models: Main manager (model:effort)",
       "description": "Model and effort of the main manager. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
       "options": [
         "opus-5.6:high",
@@ -41,7 +53,7 @@
     },
     "task_manager": {
       "type": "string",
-      "title": "Models: Task manager model",
+      "title": "Models: Task manager (model:effort)",
       "description": "Model and effort of a task manager. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
       "options": [
         "opus-5.6:high",
@@ -51,7 +63,7 @@
     },
     "reviewer_model": {
       "type": "string",
-      "title": "Models: Reviewer model",
+      "title": "Models: Reviewer (model:effort)",
       "description": "Model and effort of the reviewer of every diff. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
       "options": [
         "opus-5.6:high",
@@ -62,7 +74,7 @@
     "helper_model": {
       "type": "string",
       "title": "Models: Worker (model:effort)",
-      "description": "Model and effort of the workers and every deputy (fast lane, merge, check, design). Form: model-name:effort.",
+      "description": "Model and effort of the workers and every deputy (fast lane, merge, check, design); Helper chats keep the opener's level. Form: model-name:effort.",
       "options": [
         "sonnet-5.6:medium",
         "sonnet-5.6:low",
@@ -70,22 +82,6 @@
         "opus-5.6:medium"
       ],
       "default": "sonnet-5.6:medium"
-    },
-    "max_usage_percent": {
-      "type": "number",
-      "title": "Load: Max memory %",
-      "description": "How much RAM or CPU may be used before agents wait. Whole number, 1 to 100.",
-      "min": 1,
-      "max": 100,
-      "default": 80
-    },
-    "max_sessions": {
-      "type": "number",
-      "title": "Load: Max Claude sessions",
-      "description": "Most Claude sessions (panes and agents) on this machine; a launch beyond it waits. 0 = by RAM: 4 at 8 GB or less, else 8. Whole number, 0 to 64.",
-      "min": 0,
-      "max": 64,
-      "default": 0
     },
     "permission_mode": {
       "type": "string",
@@ -101,43 +97,37 @@
       ],
       "default": "bypassPermissions"
     },
-    "auto_resume": {
-      "type": "boolean",
-      "title": "Permissions: Auto resume",
-      "description": "Resume the agents that were running by themselves when a main manager starts.",
-      "default": true
-    },
-    "todo_before_agent": {
-      "type": "boolean",
-      "title": "Rules: Todo before agent",
-      "description": "On: a launch naming no open todo task is refused. Off: launches are only recorded on the board.",
-      "default": true
-    },
-    "working_branch": {
-      "type": "string",
-      "title": "Flow: Working branch",
-      "description": "Branch that tasks merge into; init creates it and switches the main checkout to it. <name> becomes your git user name. The production branch (users) stays apart.",
-      "default": "ap-main-<name>"
-    },
-    "watch_quiet_min": {
+    "max_usage_percent": {
       "type": "number",
-      "title": "Stuck: Consider stuck after (min)",
-      "description": "Minutes a running task's state file may stay unchanged before the board marks it not confirmed. 1 to 240.",
+      "title": "Load: Max cap RAM/CPU use % (Avoid hang)",
+      "description": "Agents wait when RAM or CPU use would pass this cap, so the machine does not hang. Whole number, 1 to 100.",
       "min": 1,
-      "max": 240,
-      "default": 15
+      "max": 100,
+      "default": 80
     },
-    "housekeep_interval_min": {
+    "max_sessions": {
       "type": "number",
-      "title": "Stuck: Tidy every (min)",
-      "description": "Minutes between housekeep passes that tidy leftovers. 0 = off. Whole number, 0 to 1440.",
+      "title": "Load: Max agents at once",
+      "description": "Most agents at once on this machine (panes and subagents); a launch beyond it waits. 0 = by RAM: 4 at 8 GB or less, else 8. Whole number, 0 to 64.",
       "min": 0,
-      "max": 1440,
-      "default": 120
+      "max": 64,
+      "default": 0
+    },
+    "extra_machines": {
+      "type": "string",
+      "title": "Load: Other remote machines (Auto job allocation)",
+      "description": "Your other machines that may take jobs, comma separated: name (Orca, else ssh), ssh:alias or orca:name. Empty = none. Personal: never in a repo file.",
+      "default": ""
+    },
+    "test_run_never_remote": {
+      "type": "string",
+      "title": "Load: Repos that stay on this machine",
+      "description": "Repo folder names (comma separated) whose test and type-check runs stay here, also when a deputy asks to send them. Empty = none. Personal: never written into a repo file.",
+      "default": ""
     },
     "clear_quiet_min": {
       "type": "number",
-      "title": "Context: Auto clear after quiet (min)",
+      "title": "Context: Wait X min before auto clear (context will be auto saved)",
       "description": "The auto clear waits until no human has typed in that pane for this many minutes. 0 = no wait. Whole number, 0 to 1440.",
       "min": 0,
       "max": 1440,
@@ -153,13 +143,29 @@
     },
     "manager_idle_close": {
       "type": "boolean",
-      "title": "Context: Close an idle main manager",
+      "title": "Context: Close idle main manager when have CEO",
       "description": "With a live CEO and this repo in its ceo_repos: an idle main manager (nothing open, state saved, no human typing) closes itself; the CEO reopens it on demand. No CEO: nothing changes.",
       "default": true
     },
+    "watch_quiet_min": {
+      "type": "number",
+      "title": "Housekeep: Flag a task stuck after (min)",
+      "description": "Minutes a running task's state file may stay unchanged before the board flags it as not confirmed. 1 to 240.",
+      "min": 1,
+      "max": 240,
+      "default": 15
+    },
+    "housekeep_interval_min": {
+      "type": "number",
+      "title": "Housekeep: Clean up every (min)",
+      "description": "Minutes between clean-up passes over leftovers. 0 = off. Whole number, 0 to 1440.",
+      "min": 0,
+      "max": 1440,
+      "default": 120
+    },
     "city_port": {
       "type": "number",
-      "title": "City: City port",
+      "title": "City: Port",
       "description": "Port the agent city listens on, on 127.0.0.1 only. Whole number, 1024 to 65535.",
       "min": 1024,
       "max": 65535,
@@ -167,23 +173,11 @@
     },
     "city_idle_min": {
       "type": "number",
-      "title": "City: City auto close (min)",
-      "description": "Minutes the agent city keeps running with no browser open, then it stops by itself. 1 to 240.",
+      "title": "City: Close when unused (min)",
+      "description": "Minutes the agent city keeps running with no browser open, then it closes by itself. 1 to 240.",
       "min": 1,
       "max": 240,
       "default": 30
-    },
-    "extra_machines": {
-      "type": "string",
-      "title": "Load: Extra machines",
-      "description": "Machines that may take jobs, comma separated: name (Orca, else ssh), ssh:alias or orca:name. Empty = none. Personal: never in a repo file.",
-      "default": ""
-    },
-    "test_run_never_remote": {
-      "type": "string",
-      "title": "Tests: never send these repos to another machine",
-      "description": "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file.",
-      "default": ""
     },
     "ceo_watch_min": {
       "type": "number",
@@ -192,12 +186,6 @@
       "min": 0,
       "max": 240,
       "default": 5
-    },
-    "private_names": {
-      "type": "string",
-      "title": "Privacy: Private names",
-      "description": "Names (comma separated) that must never appear in a public repo: the DIFF SCAN privacy part flags them in added text. Personal: never written into a repo file.",
-      "default": ""
     }
   }
 }

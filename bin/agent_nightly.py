@@ -372,7 +372,7 @@ def machine_limits(strict=False):
 
 
 def max_sessions():
-    """The Max Claude sessions setting; 0 or unset = by RAM: 4 when the machine has 8 GB or less, else 8."""
+    """The Max agents at once setting; 0 or unset = by RAM: 4 when the machine has 8 GB or less, else 8."""
     got = number("max_sessions", 0)
     if got > 0:
         return got
@@ -1230,7 +1230,7 @@ def rerun_over():
 
 def rerun_where(root):
     """("local", "") | ("remote", env) | ("refuse", line) for the failures rerun: the same decision as the full run
-    (plan: full_run_where and the Extra machines), made once. Prints one line when it starts and where, or the
+    (plan: full_run_where and the other remote machines), made once. Prints one line when it starts and where, or the
     refusal; never runs here when the full run is to go elsewhere."""
     if "where" not in RERUN:
         mode, env = plan(root)
@@ -1506,13 +1506,13 @@ class RunLock:
 
 # ------------------------------------------------------------------ the full run on a connected machine (nightly-on-machine)
 # Where it runs: the repo fact full_run_where (either | remote | local, agent_repo.conf) and the person's setting
-# "Extra machines" (a name, never in a repo file). Reached through Orca, else ssh (agent_remote.py): `env` below is the
+# "Other remote machines" (a name, never in a repo file). Reached through Orca, else ssh (agent_remote.py): `env` below is the
 # entry as typed; orca gets the bare name (remote.orca_name).
 
 WHERE_VALUES = ("either", "remote", "local")
 WHERE_LABEL = "connected machine"
 NOTE_PREFIXES = ("full_cmd exit", "related_cmd exit", "full_setup_cmd failed", "the connected machine", "no room on the connected machine", "... and ")   # a failed row that is not a test name
-SET_LINE = "set Extra machines in /plugin Configure"
+SET_LINE = "set Other remote machines in /plugin Configure"
 REMOTE = {}                     # the remote run going on (env, path, handle): a stop signal removes it
 
 
@@ -1526,7 +1526,7 @@ def full_where(root):
 
 def machine_name():
     try:
-        names = remote.machines()               # the first of the Extra machines list
+        names = remote.machines()               # the first of the other remote machines list
         return names[0] if names else ""
     except Exception:
         return ""
@@ -1545,7 +1545,7 @@ def plan(root):
     env = machine_name()
     if where == "either":
         if not env:
-            return "local", "NIGHTLY: runs here: no Extra machines set"
+            return "local", "NIGHTLY: runs here: no other remote machines set"
         if not reachable(env):
             return "local", "NIGHTLY: runs here: the machine %s missed its check (%s)" % (env, remote.check_note(env))
         return "remote", env
@@ -2311,12 +2311,12 @@ def remote_refusal(root, key, argv, flags):
     except Exception:
         never = []
     if never and (os.path.basename(main_root(root)).lower() in never or repo_label(root).lower() in never):
-        return "this repo is in the Configure list 'Tests: never send these repos to another machine'"
+        return "never send: this repo is in the Configure list 'Load: Repos that stay on this machine'"
     if is_browser_e2e(argv):
         return "a browser E2E run stays on this machine"
     env = machine_name()
     if not env:
-        return "no Extra machines set"
+        return "no other remote machines set"
     if not url:
         return "the repo has no origin to carry the temp ref"
     if not reachable(env):
