@@ -13,16 +13,19 @@ def text(*parts):
 
 
 class TrustPromptKey(unittest.TestCase):
-    def line(self):
-        lines = [l for l in text("skills", "dispatch", "SKILL.md").splitlines() if "trust prompt" in l]
+    def line(self, word):
+        lines = [l for l in text("skills", "dispatch", "SKILL.md").splitlines() if "trust prompt" in l and word in l]
         self.assertEqual(len(lines), 1)
         return lines[0]
 
     def test_orca_answer_is_down_plus_enter(self):
-        self.assertIn("--text $'%s' --enter" % DOWN, self.line())
+        self.assertIn("--text $'%s' --enter" % DOWN, self.line("orca terminal send"))
 
     def test_terminal_runtime_answer_is_down(self):
-        self.assertIn("agent-runtime.sh type <handle> $'%s'" % DOWN, self.line())
+        self.assertIn("agent-runtime.sh type <handle> $'%s'" % DOWN, self.line("agent-runtime.sh type"))
+
+    def test_terminal_never_types_1(self):
+        self.assertNotIn('type <handle> "1"', self.line("agent-runtime.sh type"))
 
     def test_no_text_answers_the_trust_prompt_with_1(self):
         bad = re.compile(r"trust[^\n]{0,80}(answer|send|press|type)[^\n]{0,40}`?\b1\b`?(?! does nothing)", re.I)
