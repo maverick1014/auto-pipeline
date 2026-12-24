@@ -463,6 +463,23 @@ class TestTheBoard(tb.WatchBoardCase):
         self.entry(resume="")
         self.assertNotIn("not resumed", self.status_of())
 
+    def test_a_failed_clear_on_another_machine_is_red_through_the_watch(self):
+        self.entry(resume="AUTO CLEAR failed at step 3: tab_changed | 2026-11-02 14:40")
+        self.assertIn("🔴 auto clear failed", self.status_of())
+
+    def test_a_skipped_clear_on_another_machine_is_plain_not_red(self):
+        self.entry(resume="AUTO CLEAR skipped: no pane to type into, type /clear by hand | 2026-11-02 14:40")
+        status = self.status_of()
+        self.assertIn("auto clear skipped", status)
+        self.assertNotIn("🔴", status)
+
+    def test_an_old_status_file_without_the_field_has_no_mark(self):
+        e = tb.task_entry(self.alpha, changed="2026-11-02 14:58", confirmed="2026-11-02 14:58")
+        self.assertNotIn("resume", e)
+        self.watch(tasks={"alpha": e})
+        self.assertNotIn("clear", self.status_of())
+        self.assertNotIn("not resumed", self.status_of())
+
     def test_the_main_managers_own_failure_is_a_warning(self):
         self.entry()
         self.state(self.FAILED, folder=self.repo.dir)

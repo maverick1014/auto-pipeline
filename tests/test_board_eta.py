@@ -271,7 +271,7 @@ class TestRemoteAnswerSplit(unittest.TestCase):
 
 
 class TestRemotePathLimit(unittest.TestCase):
-    """FIX ORDER 1 (main manager's decision on the 500-char limit): the remote command fits a state path of 127 chars
+    """FIX ORDER 1 (main manager's decision on the remote command limit, 500 until remote-clear-board raised it to 640 for the resume state): the remote command fits a state path of 127 chars
     (the path limit; real paths are 55-75)."""
 
     def test_a_127_char_state_path_fits(self):
@@ -281,7 +281,7 @@ class TestRemotePathLimit(unittest.TestCase):
         self.assertEqual(len(path + "/agent_state.txt"), 127)
         cmd = agent_watch.remote_command(path)
         self.assertLess(len(cmd), agent_watch.REMOTE_CMD_MAX, cmd)
-        self.assertEqual(agent_watch.REMOTE_CMD_MAX, 500)
+        self.assertEqual(agent_watch.REMOTE_CMD_MAX, 640)
 
 
 # ---------------------------------------------------------------- item 6 (FIX ORDER 1 add): orphaned but connected

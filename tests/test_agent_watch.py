@@ -27,6 +27,8 @@ import tempfile  # noqa: E402
 import functools  # noqa: E402
 from scripthelp import BIN  # noqa: E402
 
+REMOTE_MAX = 640     # agent_watch.REMOTE_CMD_MAX: the one remote read command is shorter than this
+
 WATCH_STUB = r'''#!/usr/bin/env python3
 """Fake orca for agent-watch tests. Never talks to the real app."""
 import json, os, sys
@@ -1061,7 +1063,7 @@ class TestSweepAndWake(AllCase):
         self.assertLessEqual(len(sends), len(tm_reads))
         for call in sends:
             self.assertEqual(self.opt(call, "--terminal"), t["shell"], call)
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
         shell_reads = [c for c in self.terminal_calls("read") if self.opt(c, "--terminal") == t["shell"]]
         self.assertTrue([c for c in shell_reads if "--cursor" in c], shell_reads)
         for call in self.terminal_calls("read") + sends:
@@ -1447,7 +1449,7 @@ class TestAllReviewFixes(AllCase):
         self.assertEqual(self.one_watch(text), "WATCH SIGNAL %s: [Opus 5.5 xhigh] DONE PASS %s"
                          % (self.LONG_NAME, self.LONG_NAME))
         for call in self.terminal_calls("send"):
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
 
     def test_r1_a_command_that_would_be_500_or_more_is_never_sent(self):
         self.task("alpha", env=ENV, sub="x" * 120 + "/" + "y" * 120)
@@ -1457,7 +1459,7 @@ class TestAllReviewFixes(AllCase):
         self.assertTrue(st["why"].startswith("read command too long"), st["why"])
         self.assertIn("watch: alpha not watched: read command too long", text)
         for call in self.terminal_calls("send"):
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
 
     def test_r2_a_task_not_baselined_in_a_run_keeps_its_saved_count(self):
         self.task("alpha")
@@ -2318,6 +2320,59 @@ class CarryCase(AllCase):
         return t, self.text(self.run_all(max_sweeps="4"))
 
 
+class TestTheStatusCarriesAnOpenClearState(CarryCase):
+    """remote-clear-board: the status field `resume` holds the newest open resume state of a task (resume, failed or
+    skipped, the board's own regexes and end lines), for a task here and for a task on another machine alike."""
+    FAILED = "AUTO CLEAR failed at step 3: tab_changed | 2026-11-25 12:10"
+    SKIPPED = "AUTO CLEAR skipped: no pane to type into, type /clear by hand | 2026-11-25 12:10"
+    QUESTION = "QUESTION: RESUME FAILED after clear: no movement in 5 min | 2026-11-25 12:10"
+
+    def resume_after(self, env, *lines):
+        self.setUp()
+        # the watch's own read-two ACK would end the open state: a guard line (the board never counts it as movement)
+        self.carry(env, [HB] + list(lines), on_read={2: "CONTEXT: still here"})
+        return self.status()["tasks"]["alpha"].get("resume")
+
+    def test_a_failed_auto_clear_reaches_the_status(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertEqual(self.resume_after(env, self.FAILED), self.FAILED)
+
+    def test_a_skipped_auto_clear_reaches_the_status(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertEqual(self.resume_after(env, self.SKIPPED), self.SKIPPED)
+
+    def test_a_later_done_or_resume_ok_closes_it(self):
+        for env in (None, ENV):
+            for end in ("AUTO CLEAR done | 2026-11-25 12:12", "RESUME OK | 2026-11-25 12:12"):
+                with self.subTest(env=env, end=end):
+                    self.assertFalse(self.resume_after(env, self.FAILED, end))
+
+    def test_a_session_that_moved_on_closes_it(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertFalse(self.resume_after(env, self.FAILED, "STEP 4: workers | 2026-11-25 12:15"))
+
+    def test_an_open_resume_question_is_unchanged(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertEqual(self.resume_after(env, self.QUESTION), self.QUESTION)
+
+    def test_the_remote_read_agrees_with_the_board_on_every_ending(self):
+        import agent_board
+        endings = [[self.FAILED], [self.SKIPPED], [self.FAILED, "AUTO CLEAR done"], [self.SKIPPED, "RESUME OK"],
+                   [self.FAILED, "STEP 4: workers"], [self.FAILED, self.SKIPPED], [self.SKIPPED, self.FAILED],
+                   [self.FAILED, "", "CONTEXT 70%"], ["STEP 1", "DONE PASS x"]]
+        for lines in endings:
+            with self.subTest(lines=lines):
+                got = self.resume_after(ENV, *lines)
+                found = agent_board.resume_state([HB] + lines)
+                self.assertEqual(bool(got), found is not None, (got, found))
+                if found:
+                    self.assertEqual(agent_board.resume_state([got])[0], found[0])
+
+
 class TestNewestLineDecidesTheStage(CarryCase):
     def test_a_heartbeat_newer_than_the_last_stage_line_wins(self):
         for env in (None, ENV):
@@ -2694,7 +2749,7 @@ class TestHeartbeatBeat(CarryCase):
         sends = [c for c in self.terminal_calls("send") if self.opt(c, "--terminal") == t["shell"]]
         self.assertTrue(sends)
         for call in sends:
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
         reads = [c for c in self.terminal_calls("read")
                  if self.opt(c, "--terminal") == t["shell"] and "--cursor" in c]
         self.assertLessEqual(len(reads), len(sends) * 20)
