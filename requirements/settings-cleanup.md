@@ -38,8 +38,7 @@ Order: Basic, Models, Permissions, Load, Rules (empty after removal: drop the gr
 | main_manager | Models: Main manager (model:effort) |
 | task_manager | Models: Task manager (model:effort) |
 | reviewer_model | Models: Reviewer (model:effort) |
-| helper_model | Models: Helper (model:effort) |
-| worker_model | Models: Worker (model:effort) (added by helper-model-apply) |
+| helper_model | Models: Worker (model:effort) (workers and every deputy; Helper chats keep the opener's level) |
 | permission_mode | Permissions: Permission mode |
 | max_usage_percent | Load: Max cap RAM/CPU use % (Avoid hang) |
 | max_sessions | Load: Max agents at once |
