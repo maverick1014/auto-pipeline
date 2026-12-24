@@ -1229,7 +1229,7 @@ session_end() {
 # deputy-start "<task>" [--base <ref>]: nothing in the plugin reads the "<task>: start" commit; the harness removes a
 # worktree with no change, so the commit keeps it. A script makes it, the deputy's memory does not (full-flow row D3).
 deputy_start() {
-  local task="${1:-}" base="" top rng sha
+  local task="${1:-}" base="" top rng sha ff=""
   [ -n "$task" ] || refuse "deputy-start: needs the task name"
   if bad_text "$task"; then refuse "deputy-start: the task must not hold \" | \" or a line break"; fi
   shift
@@ -1240,17 +1240,19 @@ deputy_start() {
     esac
   done
   top=$(git rev-parse --show-toplevel 2>/dev/null) || refuse "deputy-start: not in a git worktree"
+  [ "$(git -C "$top" rev-parse --path-format=absolute --git-dir)" != "$(git -C "$top" rev-parse --path-format=absolute --git-common-dir)" ] \
+    || refuse "deputy-start: this is the main checkout, not a deputy's own worktree"
   rng="HEAD"
   if [ -n "$base" ]; then
     git -C "$top" rev-parse --verify -q "$base^{commit}" >/dev/null || refuse "deputy-start: no such base: $base"
     if git -C "$top" merge-base --is-ancestor "$base" HEAD; then :
-    elif git -C "$top" merge-base --is-ancestor HEAD "$base" && [ -z "$(git -C "$top" status --porcelain --untracked-files=no)" ]; then
-      git -C "$top" reset -q --hard "$base" || refuse "deputy-start: could not move to $base"
+    elif git -C "$top" merge-base --is-ancestor HEAD "$base" && ff=$(git -C "$top" merge -q --ff-only "$base" 2>&1); then
       echo "BASE $task: moved to $base"
     else
-      echo "BASE MISSING $task: HEAD holds its own commits or changes and lacks $base: rebase or cherry-pick onto it, then report it"
+      echo "BASE MISSING $task: HEAD lacks $base and could not move to it (${ff:-HEAD holds its own commits}): rebase or cherry-pick onto it, then report it" | tr '\n' ' '
+      echo
     fi
-    if git -C "$top" merge-base --is-ancestor "$base" HEAD; then rng="$base..HEAD"; fi
+    rng="$base..HEAD"
   fi
   if git -C "$top" log --format=%s "$rng" 2>/dev/null | grep -qxF "$task: start"; then
     echo "START COMMIT $task: present"
