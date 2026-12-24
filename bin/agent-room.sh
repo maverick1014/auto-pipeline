@@ -5,7 +5,7 @@
 #                                         (unknown = need 0), else exit 1 with "ROOM: no: <used> MB in use + <reserved> MB reserved + <need> MB > <limit> MB"
 #                                         also refused at CPU idle under 20% or swap over 90%: "ROOM: no: CPU idle 2% (< 20%)"
 #   agent-room.sh reserve <pid> <mb> "<what>" [--kind test|build|pane] [--unmeasured]
-#   agent-room.sh reserve-pane <handle> <mb>   a pane reserved from its launch until measure-pane of that ORCA_TERMINAL_HANDLE (or 15 min)
+#   agent-room.sh reserve-pane <handle> <mb>   a pane reserved from its launch until measure-pane of that ORCA_TERMINAL_HANDLE or of a process on its tty (terminal:<id>:<tty>); 3 min with a live session on the tty, else 15 min
 #   agent-room.sh reserve-pane --pending <key> <mb>   before the create: check room and reserve in one step (exit 1: no room, or the key exists)
 #   agent-room.sh reserve-pane --name <key> <handle>  after the create: the pending reservation takes the new handle (no check)
 #   agent-room.sh release-pane <key>      a failed create: drop the pending reservation
