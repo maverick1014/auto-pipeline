@@ -107,7 +107,8 @@
 #   agent-file.sh state add "<line>"                         -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)
 #   agent-file.sh tell "<task>" "[<model> <effort>] <msg>"    -> the block "TELL <sha8> ..." at the end of that task's agent_state.txt, then one pointer line into its TM pane (rules D1-D8, requirements/one-watcher.md); prints "TELL OK <task> <sha8>"
 #   agent-file.sh heartbeat "<task>" <step 0-7> "<what runs now>"  -> agent_state.txt: "HEARTBEAT <task>: step <n> of 7, work <m>m, <text> | <date time>"; the work is computed (the todo line as the board counts it, else the WORK START line of this folder's agent_state.txt; neither: refused). The form with typed minutes (<step> <work min> "<text>") still works: a known start wins (a note on stderr when they differ by more than 5)
-#   agent-file.sh helper-join "<task>"                        -> a human-direct Helper becomes a normal agent: its worktree line becomes "<path> | <task> | working | since .. | pane .. | session .."
+#   agent-file.sh deputy-start "<task>" [--base <ref>]        -> the fast-lane deputy's first command, in its own worktree: the base line wins (a worktree on an ancestor of <ref> with no own commit and no change moves to <ref>; own commits without <ref> print "BASE MISSING"), then the empty "<task>: start" commit is added unless the branch has it ("START COMMIT <task>: added <sha>|present"); a base that is no ref: refused
+#   agent-file.sh helper-join "<task>"                       -> a human-direct Helper becomes a normal agent: its worktree line becomes "<path> | <task> | working | since .. | pane .. | session .."
 #   agent-file.sh todo est "<name>" +<minutes>                -> adds minutes to the estimate (guess stays); todo add also takes --target production|working (production needs --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder>], verified at once) and --batch <name>
 #   agent-file.sh state trim [--dry-run]                      -> old lines of agent_state.txt move to agent_state.trim-<date>.txt (rules: requirements/state-trim.md); --dry-run only counts
 #
@@ -1225,6 +1226,41 @@ session_end() {
   return 0
 }
 
+# deputy-start "<task>" [--base <ref>]: nothing in the plugin reads the "<task>: start" commit; the harness removes a
+# worktree with no change, so the commit keeps it. A script makes it, the deputy's memory does not (full-flow row D3).
+deputy_start() {
+  local task="${1:-}" base="" top rng sha
+  [ -n "$task" ] || refuse "deputy-start: needs the task name"
+  if bad_text "$task"; then refuse "deputy-start: the task must not hold \" | \" or a line break"; fi
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --base) [ $# -ge 2 ] || refuse "deputy-start: --base needs a ref"; base="$2"; shift 2;;
+      *) refuse "deputy-start: unknown option $1";;
+    esac
+  done
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || refuse "deputy-start: not in a git worktree"
+  rng="HEAD"
+  if [ -n "$base" ]; then
+    git -C "$top" rev-parse --verify -q "$base^{commit}" >/dev/null || refuse "deputy-start: no such base: $base"
+    if git -C "$top" merge-base --is-ancestor "$base" HEAD; then :
+    elif git -C "$top" merge-base --is-ancestor HEAD "$base" && [ -z "$(git -C "$top" status --porcelain --untracked-files=no)" ]; then
+      git -C "$top" reset -q --hard "$base" || refuse "deputy-start: could not move to $base"
+      echo "BASE $task: moved to $base"
+    else
+      echo "BASE MISSING $task: HEAD holds its own commits or changes and lacks $base: rebase or cherry-pick onto it, then report it"
+    fi
+    if git -C "$top" merge-base --is-ancestor "$base" HEAD; then rng="$base..HEAD"; fi
+  fi
+  if git -C "$top" log --format=%s "$rng" 2>/dev/null | grep -qxF "$task: start"; then
+    echo "START COMMIT $task: present"
+    return 0
+  fi
+  git -C "$top" commit -q --allow-empty -m "$task: start" || refuse "deputy-start: the commit failed"
+  sha=$(git -C "$top" rev-parse --short HEAD)
+  echo "START COMMIT $task: added $sha"
+}
+
 # helper-join "<task>": a human-direct Helper takes a task from the main manager (or reports DONE to it): its
 # folder's human-direct line becomes a normal task line (check-blocks C20)
 helper_join() {
@@ -2042,6 +2078,9 @@ case "${1:-}:${2:-}" in
   helper-task:*)
     [ $# -ge 2 ] || usage
     helper_task "$2";;
+  deputy-start:*)
+    [ $# -ge 2 ] || usage
+    shift; deputy_start "$@";;
   helper-join:*)
     [ $# -ge 2 ] || usage
     helper_join "$2";;
