@@ -7,6 +7,7 @@ Stub orca, stub osascript, a temp HOME and a temp git dir; no real pane, no real
 
 import json
 import os
+import subprocess
 import sys
 import time
 import types
@@ -28,6 +29,7 @@ RULE = "─" * 60
 FAST = {"AGENT_RESUME_OFF": "", "AGENT_RESUME_WINDOW_S": "1", "AGENT_RESUME_SAMPLE_S": "0.2",
         "AGENT_RESUME_LATE_LOOKS": "0"}
 FOOTER = "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+WINDOW = "terminal:77:ttys012"     # the window id and the tty of the session in its tab 1
 BUSY = ("⏺ Reading agent_state.txt", "✻ Working… (3s · esc to interrupt)")
 
 
@@ -326,6 +328,54 @@ class TestTheThreeRoutes(CheckCase):
         self.repo.stub_tool("sleep", '#!/bin/bash\n[ "$1" = 30 ] && exec /bin/sleep 0.05\nexec /bin/sleep "$@"\n')
 
 
+class TestBesideALiveAutoClear(CheckCase):
+    """The auto clear waiter and the check can wait for the same quiet moment: only one of them types."""
+
+    def setUp(self):
+        super().setUp()
+        path = os.path.join(self.repo.base, "agent-autoclear.sh")
+        with open(path, "w") as fh:
+            fh.write("while :; do /bin/sleep 0.2; done\n")
+        self.waiter_proc = subprocess.Popen(["/bin/bash", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(self.end_waiter)
+        with open(self.pid_file(), "w") as fh:
+            fh.write("%d\n" % self.waiter_proc.pid)
+
+    def end_waiter(self):
+        if self.waiter_proc.poll() is None:
+            self.waiter_proc.kill()
+        self.waiter_proc.wait()
+        if os.path.exists(self.pid_file()):
+            os.remove(self.pid_file())
+
+    def start_check(self):
+        env = dict(FAST, AGENT_FAKE_NOW=NOW, AGENT_RESUME_WINDOW_S="3")
+        proc = self.repo.popen("agent-resume-check.sh", "run", HANDLE, "s1", "--after", "compact", "--spawned", env=env)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        time.sleep(4.5)      # past the first window, inside the second
+        self.assertEqual(self.sends(), [], "the waiter types, not the check")
+        self.assertEqual(self.lines_of("RESUME"), [])
+        return proc
+
+    def test_the_waiters_own_save_turn_is_movement(self):
+        proc = self.start_check()
+        self.set_read_default(screen(BUSY))
+        proc.wait(timeout=30)
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(self.lines_of("RESUME"), [])
+
+    def test_a_waiter_that_ends_without_a_clear_leaves_it_to_the_check(self):
+        self.start_check()
+        self.end_waiter()
+        self.assertTrue(self.wait_for(lambda: self.sends() == [CONT], 20), self.state_lines())
+
+    def test_a_waiter_that_never_gets_on_is_told(self):
+        proc = self.start_check()
+        proc.wait(timeout=30)
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(len(self.lines_of("QUESTION: RESUME FAILED after compact")), 1, self.state_lines())
+
+
 class TestTheContextGuardRoute(tc.ContextCase):
     def test_a_typed_compact_is_followed_by_the_continue_text(self):
         self.transcript(tc.sa(200000))
@@ -451,22 +501,75 @@ class TestTerminalApp(CheckCase):
         self.shown = os.path.join(self.repo.base, "window.txt")
         with open(self.shown, "w") as fh:
             fh.write("\n".join(screen()["result"]["terminal"]["tail"]))
-        self.repo.stub_tool("osascript", '#!/bin/bash\nprintf "%%s\\n" "$*" >> "%s"\ncase "$*" in\n'
-                            '  *"tty of tab 1 of"*) echo 77;;\n'
-                            '  *"contents of"*) cat "%s";;\nesac\nexit 0\n' % (self.osa_log, self.shown))
+        # the stub is a Terminal whose tab 1 of window 77 sits on the tty in tty.txt: a script that names another tty
+        # gets AppleScript's error, one that names none is carried out, as the real one would be
+        self.tty = os.path.join(self.repo.base, "tty.txt")
+        self.moves = os.path.join(self.repo.base, "moves")      # exists: the tab is dragged away after the next text
+        self.tab_is("ttys012")
+        self.repo.stub_tool("osascript", """#!/bin/bash
+now=$(cat "%s")
+case "$*" in
+  *"repeat with"*) echo 77; exit 0;;
+  *"/dev/"*) case "$*" in *"/dev/$now\\""*) ;; *) echo "0:0: execution error: tab changed (1003)" >&2; exit 1;; esac;;
+esac
+printf "%%s\\n" "$*" >> "%s"
+case "$*" in
+  *"contents of"*) cat "%s";;
+  *"do script"*) [ ! -f "%s" ] || echo ttys099 > "%s";;
+esac
+exit 0
+""" % (self.tty, self.osa_log, self.shown, self.moves, self.tty))
         self.repo.stub_tool("sleep", '#!/bin/bash\n[ "$1" = 30 ] && exec /bin/sleep 0.05\nexec /bin/sleep "$@"\n')
+
+    def tab_is(self, tty):
+        with open(self.tty, "w") as fh:
+            fh.write(tty + "\n")
 
     def typed(self):
         return [l for l in self.osa().splitlines() if "do script" in l]
 
     def clear(self):
-        return self.repo.run("agent-autoclear.sh", "terminal:77", "s1", "--spawned",
+        return self.repo.run("agent-autoclear.sh", WINDOW, "s1", "--spawned",
                              env={"AGENT_FAKE_NOW": NOW, "AGENT_RUNTIME": "terminal"}, timeout=60)
 
-    def test_the_script_text_types_into_that_window_only(self):
-        out = self.assertOk(self.repo.run("agent-runtime.sh", "osa", "type", "77", 'say "hi"'))
+    def test_one_script_checks_the_tab_and_types(self):
+        # one osascript call: no moment between the check and the text
+        out = self.assertOk(self.repo.run("agent-runtime.sh", "osa", "type", "77", "ttys012", 'say "hi"'))
+        self.assertIn('tty of tab 1 of window id 77 is "/dev/ttys012"', out)
         self.assertIn('do script "say \\"hi\\"" in tab 1 of window id 77', out)
-        self.assertNotEqual(self.repo.run("agent-runtime.sh", "osa", "type", "77; x", "hi").returncode, 0)
+        out = self.assertOk(self.repo.run("agent-runtime.sh", "osa", "read", "77", "ttys012"))
+        self.assertIn('tty of tab 1 of window id 77 is "/dev/ttys012"', out)
+        for bad in (("77; x", "ttys012", "hi"), ("77", 'ttys0" & x', "hi"), ("77", "", "hi"), ("77", "hi")):
+            self.assertNotEqual(self.repo.run("agent-runtime.sh", "osa", "type", *bad).returncode, 0, bad)
+
+    def test_a_moved_tab_gets_no_text_from_the_auto_clear(self):
+        self.tab_is("ttys099")
+        self.clear()
+        self.assertEqual(self.typed(), [])
+        self.assertEqual(self.state_lines()[-1], "AUTO CLEAR failed at step 1: tab_changed | %s" % NOW)
+
+    def test_a_tab_dragged_away_after_the_save_prompt_is_never_cleared(self):
+        open(self.moves, "w").close()
+        self.clear()
+        self.assertEqual(len(self.typed()), 1, self.osa())
+        self.assertIn(SAVE, self.typed()[0])
+        self.assertEqual(self.state_lines()[-1], "AUTO CLEAR failed at step 3: tab_changed | %s" % NOW)
+
+    def test_a_moved_tab_gets_no_text_from_the_resume_check(self):
+        self.tab_is("ttys099")
+        self.assertOk(self.repo.run("agent-resume-check.sh", "run", WINDOW, "s1", "--after", "compact", "--spawned",
+                                    env=dict(FAST, AGENT_FAKE_NOW=NOW), timeout=60))
+        self.assertEqual(self.typed(), [])
+        self.assertIn("tab changed", self.lines_of("QUESTION: RESUME FAILED")[0])
+
+    def test_a_window_handle_without_its_tty_is_refused(self):
+        r = self.repo.run("agent-autoclear.sh", "terminal:77", "s1", "--spawned",
+                          env={"AGENT_FAKE_NOW": NOW, "AGENT_RUNTIME": "terminal"}, timeout=60)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.repo.run("agent-resume-check.sh", "run", "terminal:77", "s1", "--after", "compact", "--spawned",
+                      env=dict(FAST, AGENT_FAKE_NOW=NOW), timeout=60)
+        self.assertEqual(self.typed(), [])
+        self.assertEqual(self.calls(), [], "no orca call for a window handle")
 
     def test_the_three_texts_reach_the_window(self):
         self.assertOk(self.clear())
@@ -481,7 +584,7 @@ class TestTerminalApp(CheckCase):
     def test_text_in_the_box_is_never_typed_over(self):
         with open(self.shown, "w") as fh:
             fh.write("\n".join(screen(box="hello")["result"]["terminal"]["tail"]))
-        proc = self.repo.popen("agent-autoclear.sh", "terminal:77", "s1", "--spawned",
+        proc = self.repo.popen("agent-autoclear.sh", WINDOW, "s1", "--spawned",
                                env={"AGENT_FAKE_NOW": NOW, "AGENT_RUNTIME": "terminal"})
         self.addCleanup(lambda: proc.poll() is None and proc.kill())
         self.assertTrue(self.wait_for(lambda: self.lines_of("input box not empty"), 15), self.state_lines())
@@ -496,7 +599,7 @@ class TestTerminalApp(CheckCase):
         self.assertNotEqual(self.repo.run("agent-runtime.sh", "osa", "window-of", 'x" & y').returncode, 0)
 
     def test_the_resume_check_reads_and_types_in_that_window(self):
-        self.assertOk(self.repo.run("agent-resume-check.sh", "run", "terminal:77", "s1", "--after", "compact",
+        self.assertOk(self.repo.run("agent-resume-check.sh", "run", WINDOW, "s1", "--after", "compact",
                                     "--spawned", env=dict(FAST, AGENT_FAKE_NOW=NOW), timeout=60))
         self.assertEqual(len(self.typed()), 1, self.osa())
         self.assertIn(CONT, self.typed()[0])
@@ -517,10 +620,10 @@ class TestTerminalApp(CheckCase):
 
     def test_nothing_is_typed_into_the_shell_of_an_ended_session(self):
         env = {"AGENT_FAKE_NOW": NOW, "AGENT_RUNTIME": "terminal", "AGENT_SESSION_PID": "999999"}
-        self.repo.run("agent-autoclear.sh", "terminal:77", "s1", "--spawned", env=env, timeout=60)
+        self.repo.run("agent-autoclear.sh", WINDOW, "s1", "--spawned", env=env, timeout=60)
         self.assertEqual(self.typed(), [])
         self.assertEqual(self.state_lines()[-1], "AUTO CLEAR failed at step 1: session_ended | %s" % NOW)
-        self.assertOk(self.repo.run("agent-resume-check.sh", "run", "terminal:77", "s1", "--after", "compact",
+        self.assertOk(self.repo.run("agent-resume-check.sh", "run", WINDOW, "s1", "--after", "compact",
                                     "--spawned", env=dict(FAST, **env), timeout=60))
         self.assertEqual(self.typed(), [])
 
