@@ -13,45 +13,64 @@ Kick-off answers (main manager, 2026-12-24 15:28): `launch` prints the full hand
 
 ## A. Guard (gate logic: spec review before code)
 
-Rule A1. `agent-runtime.sh launch [--tab] <path> <title> <command>` in a Bash call is a launch, the same as `orca terminal create --worktree path:<path> --title <title> --command <command>`: the same decision (`decide_pane`), the same refusal text, the same LAUNCH record, the same hub check (AP_HUB). It holds in every runtime kind.
+Rule A1. `agent-runtime.sh launch [--tab] <path> <title> <command>` in a Bash call is a launch, the same as `orca terminal create --worktree path:<path> --title <title> --command <command>`: the same decision (`decide_pane`), the same refusal text, the same LAUNCH record, the same hub check (AP_HUB), the same dispatch pointer. It holds in every runtime kind.
+- It is a launch whatever the number of words after it: missing words are empty, extra words are ignored. An empty title is decided as for orca (`--name` in the command, else blocked for main).
+- Before the words are counted, redirections are dropped (`>`, `>>`, `<`, `2>`, `2>&1`, the target in the same or the next word). The same for `type` and `close`.
+- The script is recognised by its basename as the first word, after `NAME=value` words, or after `bash`, `sh` or `zsh` (any path) with leading `-` options. The same for `type` and `close`.
+- A leading `~` in the path is expanded before the hub check and the record.
+- A command whose first word is `runtime_launch`, `runtime_type` or `runtime_close` (the sourced form) is read like the verb.
 Rule A2. After the call the record gets `pane <handle>` from the output (`terminal:<digits>:ttys<digits>`; under orca the JSON handle, as today). Several launches in one call: handles in output order.
-Rule A3. `agent-room.sh reserve-pane --name <task> <handle>` accepts the `terminal:` handle and writes its `by main` record as today.
-Rule A4. `agent-runtime.sh close <handle>` drops the record of that pane; `close <window id>` (bare number) drops the record whose handle has that window id.
-Rule A5. `agent-runtime.sh type <window id> <tty> <text>` (or `type <handle> <text>`) is a pane send, the same as `orca terminal send --terminal <handle> --text <text> --enter`: the prompt-answer rule (only the main manager, only a pane it launched) and the `[<model> <effort>]` header check hold.
-Rule A6. An Agent launch with a bare plugin agent name (a key of `agent_conf.AGENT_MODEL_SETTING`, e.g. `merge-deputy`) gets model and effort of its setting, like `auto-pipeline:merge-deputy`. Not when `<name>.md` exists in `.claude/agents/` of the session's checkout, of the main repo, or of the user's Claude home (`$CLAUDE_CONFIG_DIR`, else `~/.claude`): then the input stays untouched. The prefixed name is always the plugin's.
+Rule A3. `agent-room.sh reserve-pane --name <task> <handle>` accepts today's handle form, or exactly `terminal:<digits>:ttys<digits>`, and writes its `by main` record as today; anything else writes no record.
+Rule A4. `agent-runtime.sh close <handle>` drops the record of that pane; `close <window id>` (bare number) drops the record whose handle has that window id. A `close` that fails (error 1003) leaves the record.
+Rule A5. `agent-runtime.sh type` is a pane send, the same as `orca terminal send --terminal <handle> --text <text> --enter`: the prompt-answer rule (only the main manager, only a pane it launched, never a pane marked human) and the `[<model> <effort>]` header check hold. It is the terminal runtime's only send, so without this rule a subagent could approve a permission prompt that orca refuses.
+- A first word `terminal:<id>:<tty>`, or exactly two words, is `<handle> <text>`; else `<id> <tty> <text>`. No text left, or two words of which the first is no handle and the second is `ttys<n>`, counts as Enter alone: a prompt answer.
+- `agent-file.sh helper-join` writes `pane terminal:<own-window>` in terminal mode, so a joined Helper's window is known as human.
+Rule A6. An Agent launch with a bare plugin agent name (a key of `agent_conf.AGENT_MODEL_SETTING`, e.g. `merge-deputy`, exact spelling) gets model and effort of its setting, like `auto-pipeline:merge-deputy`. The prefixed name is always the plugin's.
+- Not when the repo or the user has an own agent of that name: any `*.md` under `.claude/agents/` (subfolders included) of the session's checkout, of the main repo, or under `agents/` of the user's Claude home (`$CLAUDE_CONFIG_DIR`, else `~/.claude`), whose file name or frontmatter `name:` is `<name>`. Then the input stays untouched. A read error: untouched.
+- The session's checkout is the git top level of the payload `cwd` and of `CLAUDE_PROJECT_DIR`.
 Rule A7. A guard error still never blocks (today's fail-open rule); a command that only mentions the words is no launch.
+Rule A8. The prefilter `agent-guard.sh` sends every Bash call with `agent-runtime.sh` followed by `launch`, `type` or `close`, or with `runtime_launch|type|close`, to python. Between the script and the verb it allows an optional closing quote, then the separators the orca pattern allows (space, tab, backslash-newline).
 
 Examples (role main, `about-page` is an open todo task, `ghost` is not):
 
 | # | Call | Result |
 |---|---|---|
-| G1 | `agent-runtime.sh launch /w/about-page "about-page Task Manager" "AGENT_ROLE=task-manager claude ..."` | allowed; record `tm-pane \| task about-page ... by main \| worktree /w/about-page` |
+| G1 | `agent-runtime.sh launch /w/about-page "about-page Task Manager" "AGENT_ROLE=task-manager claude ..."` | allowed; record `tm-pane \| task about-page ... by main \| worktree /w/about-page`; the dispatch pointer is shown |
+| G1b | G1 with `2>&1 </dev/null` at the end | as G1 |
 | G2 | G1, output `terminal:812:ttys004` | the record gets `pane terminal:812:ttys004` |
 | G3 | G1 with `ghost Task Manager` | blocked: not an open todo task |
 | G4 | title `My window` | blocked: names no open todo task |
 | G5 | `launch --tab <path> <title> <command>` | as G1, title and path read after `--tab` |
-| G6 | full path in quotes, `bash <path>/agent-runtime.sh launch ...`, `AGENT_RUNTIME=terminal <path>/agent-runtime.sh launch ...`, inside `$( )` | as G1 / G3 |
+| G6 | full path in quotes, `bash <path>/agent-runtime.sh launch ...`, `bash -x <path>/agent-runtime.sh launch ...`, `AGENT_RUNTIME=terminal <path>/agent-runtime.sh launch ...`, inside `$( )`, `. <path>/agent-runtime.sh; runtime_launch ...` | as G1 / G3 |
+| G6b | `bash <path>/agent-runtime.sh type 812 ttys004 1`; `bash <path>/agent-runtime.sh close 812` | as G16; as G15 |
 | G7 | `WT=/w/about-page; agent-runtime.sh launch "$WT" ...` | as G1, worktree expanded |
 | G8 | title `"$T"` (unknown to the guard) | allowed, as for orca today |
 | G9 | `echo "agent-runtime.sh launch /w x y"`, `grep launch bin/agent-runtime.sh`, `agent-runtime.sh osa launch-window ...`, `agent-runtime.sh kind` | no launch, no record, allowed |
-| G10 | `launch /w/about-page` (words missing: the script itself refuses with usage) | no launch, allowed |
+| G10 | `launch /w/about-page`; `launch $(pwd)/w "about-page Task Manager" ...` (cut by the guard's parser) | main: blocked, names no open todo task, as `orca terminal create` with no title |
+| G10b | `launch "$WT" "ghost Task Manager" $(cat cmd)` | blocked, as G3 |
 | G11 | task manager session launches `ghost Task Manager` | allowed and recorded under its own task, as for orca today |
 | G12 | output has no handle (a failed launch) | record stays without a pane, pruned as today |
-| G13 | hub worktree, command without `AP_HUB=` | blocked with the AP_HUB line |
+| G13 | a hub session, `launch` into an existing worktree with the hub marker (absolute or `~/` path), command without `AP_HUB=` | blocked with the AP_HUB line |
 | G14 | `reserve-pane --name about-page terminal:812:ttys004` | record `reserve_terminal:812:ttys004`, pane set, `by main` |
-| G15 | `close terminal:812:ttys004`; `close 812` | that record is gone; a record of `terminal:81:ttys004` stays |
-| G16 | subagent: `type 812 ttys004 1` | blocked: a subagent never answers a prompt |
-| G17 | main: `type 812 ttys004 1`, pane launched by main | allowed |
+| G15 | `close terminal:812:ttys004`; `close 812` | that record is gone; a record of `terminal:81:ttys004` stays. A `close` that exits non-zero leaves the record |
+| G16 | subagent, task manager or Helper: `type 812 ttys004 1` | blocked: only the main manager answers a prompt |
+| G16b | subagent: `type terminal:812:ttys004 1 >/dev/null`, `type "$H" 1 2> /dev/null`, `type 2>/dev/null 812 ttys004 1`, `type 812 ttys004 $(printf 1)`, `type 812 ttys004 ""` | blocked |
+| G17 | main: `type 812 ttys004 1`, `type terminal:812:ttys004 1`, pane launched by main | allowed |
 | G18 | main: `type 812 ttys004 1`, no record of that window | the "not launched by you" warning |
+| G18b | main: `type 812 ttys004 1`, where 812 is a `helper-pane` record or a joined Helper's worktree line | blocked, only a human answers |
 | G19 | main: `type 812 ttys004 "/goal <text>"` | allowed, no prompt answer |
+| G19b | main: `type <handle> "[<another model> high] ..."` | blocked by the header rule, as for orca |
+| G20 | G3 with a backslash-newline, and with a tab, before `launch` | blocked |
+
+All G tests run through `agent-guard.sh`, with no `plugins`, `projects` or `resume` in the command (those words start python anyway).
 
 | # | Agent call (`helper_model` = `sonnet-5.6:high`, `reviewer_model` = `opus-5.6:high`) | Result |
 |---|---|---|
 | M1 | `merge-deputy` | model `sonnet`, effort `high` |
 | M2 | `reviewer` | model `opus`, effort `high` |
 | M3 | `auto-pipeline:reviewer`, own `.claude/agents/reviewer.md` exists | model and effort set (the prefix names the plugin) |
-| M4 | `reviewer`, own file in the checkout, in the main repo, or in the user's Claude home | untouched |
-| M5 | `Explore`, `general-purpose`, `other-plugin:reviewer`, no type | untouched |
+| M4 | `reviewer`, own file in the checkout, in the main repo, or in the user's Claude home; also `agents/team/reviewer.md` and `my-review.md` with `name: reviewer` | untouched |
+| M5 | `Explore`, `general-purpose`, `other-plugin:reviewer`, `Reviewer`, no type | untouched |
 
 ## B. Runtime and resume
 
@@ -73,4 +92,4 @@ Examples (role main, `about-page` is an open todo task, `ghost` is not):
 
 ## Not in scope
 
-The CEO watch, `agent-manager-open.sh`, city windows, a task manager on another machine in terminal mode, the cleanup sweep closing windows.
+The CEO watch, `agent-manager-open.sh`, city windows, a task manager on another machine in terminal mode, the cleanup sweep closing windows, direct `osascript` (also fed by `agent-runtime.sh osa`), and the wrappers that slip past the guard for orca today too (`command`, `nohup`, `exec`, `eval`, `bash -c`, a variable holding the program).
