@@ -1,18 +1,28 @@
 #!/usr/bin/env python3
-"""The transport layer to an Extra machine (requirements/remote-ssh-transport.md).
+"""The transport layer to an Extra machine (requirements/remote-ssh-transport.md, requirements/settings-cleanup.md 1).
 
-A machine is reached through Orca (`orca ... --environment <name>`) or through ssh (`ssh <alias>`). Each machine's ssh
-alias is in the personal setting "Extra machine ssh hosts" (agent_conf.extra_machine_ssh), never in a repo file. The
-method is chosen here, once per machine and process: Orca first when it answers, else ssh when an alias is set and
-`ssh -o BatchMode=yes <alias> true` answers, else "" (unreachable). The callers (agent_allocate, agent_nightly) ask
-`method(name)` and use the Orca calls they always had, or the ssh functions below: run a script on the machine, list
-the repos in its home, make / list / remove a worktree of a repo. Nothing here starts a terminal.
+A machine is reached through Orca (`orca ... --environment <name>`) or through ssh (`ssh <alias>`). The one setting
+"Extra machines" lists `<name>`, `ssh:<alias>` or `orca:<name>` (agent_conf.extra_machines); the entry as typed is the
+machine's name everywhere, and only the bare name (orca_name) goes to orca. The route is found here, once per process:
+Orca first when it answers, else the ssh host that is the same machine when `ssh -o BatchMode=yes <host> true` answers,
+else "" (unreachable). The ssh host of a plain name is the Host of ~/.ssh/config at the address Orca knows for it, or,
+when Orca knows no such name, the Host of that name. An Orca name and an ssh entry at one address are one machine
+(machines). The callers (agent_allocate, agent_nightly) ask `method(name)` and use the Orca calls they always had, or
+the ssh functions below: run a script on the machine, list the repos in its home, make / list / remove a worktree of a
+repo. Nothing here starts a terminal.
 """
 
+import glob
+import ipaddress
 import json
 import os
+import re
+import shlex
+import socket
 import subprocess
 import sys
+import threading
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -22,7 +32,12 @@ import agent_conf  # noqa: E402
 CHECK_S = 15                                  # the reachability check of either method
 SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=30"]
 WORKTREES = ".claude/agent-remote-worktrees"  # under the machine's $HOME: every worktree an ssh run makes
-METHODS = {}                                  # name -> "orca" | "ssh": the method found for it in this process
+METHODS = {}                                  # entry -> "orca" | "ssh": the method found for it in this process
+FORCED = ("ssh", "orca")                      # the prefixes of an entry that fix its route
+INCLUDE_DEPTH = 16                            # Include inside Include in ~/.ssh/config: deeper is not followed
+SEEN = {}                                     # every lookup of this process: the lists, the addresses, the ssh host of an entry
+PARTNERS = {}                                 # Orca entry -> the listed ssh host at its address (machines)
+LOCK = threading.RLock()                      # the lookups run from several threads (agent_allocate)
 
 
 def orca_json(args, timeout):
@@ -38,22 +53,280 @@ def orca_json(args, timeout):
     return data
 
 
-def alias(name):
-    """The ssh alias set for the machine NAME, "" when none."""
+def split(entry):
+    """(forced route, bare name) of an entry: ("ssh", "x") for `ssh:x`, ("orca", "x") for `orca:x`, ("", x) else."""
+    head, sep, tail = str(entry).partition(":")
+    if sep and head in FORCED:
+        return head, tail.strip()
+    return "", str(entry)
+
+
+def orca_name(entry):
+    """The bare name of an entry: what `--environment` (orca) and a Host line (ssh) know."""
+    return split(entry)[1]
+
+
+def _once(key, make):
+    with LOCK:
+        if key not in SEEN:
+            SEEN[key] = make()
+        return SEEN[key]
+
+
+def endpoint_host(row):
+    """The host of the preferred endpoint of one `orca environment list` row (the first one when none is marked), or
+    "". An older endpoint never counts: its address may belong to another machine now."""
+    points = [p for p in row.get("endpoints") or [] if isinstance(p, dict)]
+    marked = row.get("preferredEndpointId")
+    point = next((p for p in points if p.get("id") == marked), None) if marked else (points[0] if points else None)
     try:
-        return agent_conf.extra_machine_ssh().get(name, "")
-    except Exception:
+        return urllib.parse.urlsplit(str((point or {}).get("endpoint") or "")).hostname or ""
+    except ValueError:
         return ""
+
+
+def fetch_environments(env=None):
+    """({Orca environment name: address or ""}, "") of `orca environment list --json`, or (None, why)."""
+    what = "orca environment list"
+    try:
+        res = subprocess.run(["orca", "environment", "list", "--json"], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+                             timeout=CHECK_S, env=env)
+    except FileNotFoundError:
+        return None, "%s: orca is not installed" % what
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, "%s: %s" % (what, exc.__class__.__name__)
+    try:
+        data = json.loads(res.stdout) if res.returncode == 0 else None
+    except ValueError:
+        data = None
+    inner = data.get("result") if isinstance(data, dict) and data.get("ok") is not False else None
+    rows = inner.get("environments") if isinstance(inner, dict) else None
+    if not isinstance(rows, list):
+        return None, "%s: %s" % (what, ssh_why(res.stderr)[:160] if res.stderr.strip() else "no list")
+    return {str(r["name"]): endpoint_host(r) for r in rows if isinstance(r, dict) and r.get("name")}, ""
+
+
+def fetch_ssh_hosts(env=None):
+    """(names, why): the names on the Host lines of $HOME/.ssh/config and the files it includes, patterns (* ? !) left
+    out. why is "" unless a file could not be read."""
+    env = os.environ if env is None else env
+    home = env.get("HOME") or os.path.expanduser("~")
+    base = os.path.join(home, ".ssh")
+    names, done, problems = [], set(), []
+
+    def read(path, depth):
+        real = os.path.realpath(path)
+        if real in done or depth > INCLUDE_DEPTH:
+            return
+        done.add(real)
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                lines = fh.read().splitlines()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            problems.append("%s cannot be read (%s)" % (path, exc.strerror or exc.__class__.__name__))
+            return
+        for line in lines:
+            found = re.match(r"\s*([A-Za-z]+)(?:\s*=\s*|\s+)(.*)$", line)
+            if not found or found.group(1).lower() not in ("host", "include"):
+                continue
+            try:
+                words = shlex.split(found.group(2), comments=True)
+            except ValueError:
+                continue
+            for word in words:
+                if found.group(1).lower() == "host":
+                    if not re.search(r"[*?!]", word) and word not in names:
+                        names.append(word)
+                    continue
+                if word == "~" or word.startswith("~/"):
+                    word = home + word[1:]
+                for other in sorted(glob.glob(os.path.join(base, word))):      # an absolute word stays as it is
+                    read(other, depth + 1)
+
+    read(os.path.join(base, "config"), 0)
+    return names, "; ".join(problems)
+
+
+def fetch_ssh_address(host, env=None):
+    """(address, why): the `hostname` line of `ssh -G <host>`, which connects to nothing."""
+    try:
+        res = subprocess.run(["ssh", "-G", "--", host], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, universal_newlines=True, timeout=CHECK_S, env=env)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "", "ssh -G %s: %s" % (host, exc.__class__.__name__)
+    for line in res.stdout.splitlines() if res.returncode == 0 else []:
+        key, _, value = line.partition(" ")
+        if key == "hostname" and value.strip():
+            return value.strip(), ""
+    return "", "ssh -G %s: %s" % (host, ssh_why(res.stderr))
+
+
+def environments():
+    return _once(("environments",), fetch_environments)
+
+
+def ssh_hosts():
+    return _once(("hosts",), fetch_ssh_hosts)
+
+
+def ssh_address(host):
+    return _once(("address", host), lambda: fetch_ssh_address(host))
+
+
+def _ips(host):
+    """The IP addresses HOST resolves to, empty when it does not."""
+    try:
+        found = {str(item[4][0]).split("%")[0] for item in socket.getaddrinfo(host, None)}
+        return {ipaddress.ip_address(ip) for ip in found}
+    except (OSError, ValueError):
+        return set()
+
+
+def same_address(a, b):
+    """True when A and B name one machine by address: equal text (case and a trailing dot ignored) or a common IP.
+    Empty, not resolvable or loopback (also a name that resolves to it): False, a tunnel or a local VM proves nothing."""
+    x, y = (str(v or "").strip().rstrip(".").lower() for v in (a, b))
+    if not x or not y or "localhost" in (x, y):
+        return False
+    ours, theirs = _ips(x), _ips(y)
+    for ip in ours | theirs:
+        if (getattr(ip, "ipv4_mapped", None) or ip).is_loopback:
+            return False
+    return x == y or bool(ours & theirs)
+
+
+def host_at(address, hosts, name, address_of):
+    """(host, why): the first of HOSTS at ADDRESS, the one called NAME before the others; "" when none. why holds the
+    lookups that failed."""
+    problems = []
+    for host in sorted(hosts, key=lambda h: h != name):
+        found, why = address_of(host)
+        if same_address(found, address):
+            return host, ""
+        if why:
+            problems.append(why)
+    return "", "; ".join(problems[:2])
+
+
+def _find_ssh(entry):
+    """(ssh host or "", why there is none, the lookups that failed) of one entry."""
+    force, name = split(entry)
+    if force == "ssh":
+        return name, "", ""
+    if force == "orca":
+        return "", "", ""
+    listed, list_why = environments()
+    hosts, hosts_why = ssh_hosts()
+    if listed is not None and name in listed:
+        if not listed[name]:
+            why = "Orca gives no address for it, so no ssh host can be matched"
+            return "", why, hosts_why
+        host, address_why = host_at(listed[name], hosts, name, ssh_address)
+        if host:
+            return host, "", ""
+        failed = "; ".join(t for t in (address_why, hosts_why) if t)
+        why = "no ssh host in ~/.ssh/config at its address %s" % listed[name]
+        return "", "; ".join(t for t in (why, failed) if t), failed
+    if name in hosts:
+        return name, "", ""
+    failed = "; ".join(t for t in (list_why, hosts_why) if t)
+    why = "no Orca environment and no ssh host of that name in ~/.ssh/config (an entry ssh:<alias> names an ssh host)"
+    return "", "; ".join(t for t in (why, failed) if t), failed
+
+
+def _ssh_of(entry):
+    with LOCK:
+        if entry in PARTNERS:
+            return PARTNERS[entry], "", ""
+
+        def find():
+            try:
+                return _find_ssh(entry)
+            except Exception as exc:
+                why = "the ssh host lookup failed (%s: %s)" % (exc.__class__.__name__, exc)
+                return "", why, why
+        return _once(("ssh", entry), find)
+
+
+def alias(name):
+    """The ssh host of the machine NAME (an entry), "" when none."""
+    return _ssh_of(name)[0]
+
+
+def no_ssh_why(name):
+    """Why the entry NAME has no ssh host ("" when it has one, or is `orca:`)."""
+    return _ssh_of(name)[1]
+
+
+def machines():
+    """The Extra machines of this process: the listed entries, an ssh entry at the address of an Orca entry folded into
+    it (the Orca entry's name, at the place of the first of the two; that ssh host is used when Orca does not answer).
+    Fewer than two entries, or none that is ssh: the list as it is, nothing looked up."""
+    entries = agent_conf.extra_machines()
+    if len(entries) < 2:
+        return entries
+    return list(_once(("machines",) + tuple(entries), lambda: _fold(entries)))
+
+
+def _fold(entries):
+    hosts = ssh_hosts()[0] if any(split(e)[0] != "ssh" for e in entries) else []
+
+    def may_be_ssh(entry):
+        force, name = split(entry)
+        return force == "ssh" or (not force and name in hosts)
+
+    if not any(may_be_ssh(e) for e in entries) or all(split(e)[0] == "ssh" for e in entries):
+        return entries
+    listed = environments()[0] or {}
+    orcas = [e for e in entries if split(e)[0] != "ssh" and listed.get(orca_name(e))]
+    folded = {}                                              # ssh entry -> Orca entry
+    for entry in orcas:
+        free = [e for e in entries if may_be_ssh(e) and e not in folded and (split(e)[0] or orca_name(e) not in listed)]
+        host, _why = host_at(listed[orca_name(entry)], [orca_name(e) for e in free], orca_name(entry), ssh_address)
+        if host:
+            found = next(e for e in free if orca_name(e) == host)
+            folded[found] = entry
+            PARTNERS[entry] = host
+    out = []
+    for entry in entries:
+        entry = folded.get(entry, entry)
+        if entry not in out:
+            out.append(entry)
+    return out
+
+
+def route(name):
+    """"orca", "ssh", "orca+ssh" or "none" for the entry NAME: Orca when it answered for it or lists it, ssh when a host
+    is found."""
+    force, bare = split(name)
+    parts = []
+    if force != "ssh" and (METHODS.get(name) == "orca" or bare in (environments()[0] or {})):
+        parts.append("orca")
+    if alias(name):
+        parts.append("ssh")
+    return "+".join(parts) or "none"
 
 
 def check_note(name):
     """What the reachability check tried, for the one line that says a machine did not answer."""
-    a = alias(name)
-    return "orca terminal list, %d s" % CHECK_S + ("; ssh %s BatchMode, %d s" % (a, CHECK_S) if a else "")
+    force, _bare = split(name)
+    tried = ["orca terminal list, %d s" % CHECK_S] if force != "ssh" else []
+    a, _why, failed = _ssh_of(name)
+    if a:
+        tried.append("ssh %s BatchMode, %d s" % (a, CHECK_S))
+    elif failed:
+        tried.append("no ssh host found: %s" % failed)
+    return "; ".join(tried)
 
 
 def reset():
-    METHODS.clear()
+    with LOCK:
+        METHODS.clear()
+        SEEN.clear()
+        PARTNERS.clear()
 
 
 def note_method(name, method):
@@ -62,11 +335,13 @@ def note_method(name, method):
 
 
 def method(name):
-    """"orca", "ssh" or "" for the machine NAME. Orca first; ssh only when an alias is set. Only an answer is kept."""
+    """"orca", "ssh" or "" for the machine NAME. Orca first (never for `ssh:`); ssh only when a host is found. Only an
+    answer is kept."""
     if METHODS.get(name):
         return METHODS[name]
+    force, bare = split(name)
     found = ""
-    if orca_json(["terminal", "list", "--environment", name, "--json"], CHECK_S) is not None:
+    if force != "ssh" and orca_json(["terminal", "list", "--environment", bare, "--json"], CHECK_S) is not None:
         found = "orca"
     elif alias(name) and ssh_run(name, "true", CHECK_S)[0] == 0:
         found = "ssh"
@@ -97,7 +372,6 @@ PY_SETSID = ('import os,sys;os.setpgrp();open(".nightly-run.pgid","w").write(str
 def run_command(path):
     """The remote command that takes the run script on stdin and runs it as its OWN process group (setsid, else python3),
     its pgid in .nightly-run.pgid of the worktree: stop and cleanup kill the whole group, suite children included."""
-    import shlex
     return ('cd %s && cat > .nightly-run.sh && if command -v setsid >/dev/null 2>&1; then exec setsid sh -c %s sh "$PWD/.nightly-run.sh"; '
             'else exec python3 -c %s "$PWD/.nightly-run.sh"; fi'
             % (shlex.quote(path), shlex.quote('echo $$ > .nightly-run.pgid; exec bash "$1"'), shlex.quote(PY_SETSID)))
@@ -107,7 +381,7 @@ def ssh_run(name, script, timeout=60, cwd=None):
     """(rc, stdout, stderr): SCRIPT (shell text, on stdin of `sh -s`) run on the machine NAME, in CWD when given.
     rc 255 = ssh itself failed; a timeout or a missing ssh is rc 255 too."""
     if not alias(name):
-        return 255, "", "no ssh alias set for %s" % name
+        return 255, "", "no ssh host for %s" % name
     text = ("cd %s || exit 97\n" % shell_quote(cwd) if cwd else "") + script + "\n"
     try:
         res = subprocess.run(ssh_argv(name), input=text, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -124,7 +398,6 @@ def ssh_why(err):
 
 
 def shell_quote(text):
-    import shlex
     return shlex.quote(str(text))
 
 

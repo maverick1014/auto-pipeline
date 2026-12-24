@@ -7,8 +7,8 @@ description: Ask where a job goes (this machine, an Extra machine, or the queue)
 Run `${CLAUDE_PLUGIN_ROOT}/bin/agent-allocate.sh <job kind> --repo <repo path> [--mb <MB the job needs>]`. It prints one line: `<machine|local|queue> <reason>`. Job kinds: test, fullrun, task, merge, e2e, local.
 
 - `local`: run it here. With no Extra machines it answers at once and calls nothing remote.
-- `<machine>`: an Extra machine (Orca environment) that holds the repo and has the most room. Send ONE session there; it runs its deputies as subagents (each in its own worktree). A batch of small tasks for that machine goes in that one session. A separate pane per small task only for a stated reason.
+- `<machine>`: an Extra machine (the entry as typed; orca takes the bare name, without `orca:`) that holds the repo and has the most room. Send ONE session there; it runs its deputies as subagents (each in its own worktree). A batch of small tasks for that machine goes in that one session. A separate pane per small task only for a stated reason.
 - `queue`: no machine has room. The job waits on the board; ask again when room appears.
 - Browser E2E, repos in "Tests: never send these repos to another machine", and anything pinned to local always answer `local`.
 
-`${CLAUDE_PLUGIN_ROOT}/bin/agent-allocate.sh --list` shows this machine and each Extra machine: repos found there and size (cores, RAM, disk). Read only. The machines are set in /plugin -> Installed -> auto-pipeline -> Configure -> Load: Extra machines (comma separated machine names; Orca environments, or names reached by ssh through Load: Extra machine ssh hosts when Orca does not answer).
+`${CLAUDE_PLUGIN_ROOT}/bin/agent-allocate.sh --list` shows this machine and each Extra machine: its route (orca, ssh, orca+ssh, none), which one answers now, repos found there and size (cores, RAM, disk). Read only. The machines are set in /plugin -> Installed -> auto-pipeline -> Configure -> Load: Extra machines (comma separated: `<name>` = Orca, else the ssh host of the same machine; `ssh:<alias>` = ssh only; `orca:<name>` = Orca only).

@@ -117,9 +117,7 @@ SETTINGS = [
        "Minutes the agent city keeps running with no browser open, then it stops by itself. 1 to 240.",
        min=1, max=240),
     _s("extra_machines", "Load: Extra machines", "string", "",
-       "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file."),
-    _s("extra_machine_ssh", "Load: Extra machine ssh hosts", "string", "",
-       "ssh alias per Extra machine: <name>=<alias>, comma separated (an alias alone is an ssh-only machine). Used when Orca does not answer for it. Empty = Orca only. Personal: never in a repo file."),
+       "Machines that may take jobs, comma separated: name (Orca, else ssh), ssh:alias or orca:name. Empty = none. Personal: never in a repo file."),
     _s("test_run_never_remote", "Tests: never send these repos to another machine", "string", "",
        "Repo folder names (comma separated) whose test and type-check runs are never sent to another machine, also when a deputy asks for it. Empty = none. Personal: never written into a repo file."),
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
@@ -893,23 +891,11 @@ def _resolve(key, env):
     return setting["default"], "default"
 
 
-def extra_machine_ssh(env=None):
-    """{machine name: ssh alias} of the setting "Extra machine ssh hosts" (`name=alias`; an alias alone names itself)."""
-    hosts = {}
-    for item in str(get("extra_machine_ssh", env) or "").replace("\n", ",").split(","):
-        name, _, alias = item.partition("=")
-        name, alias = name.strip(), (alias.strip() or name.strip())
-        if name and name not in hosts:
-            hosts[name] = alias
-    return hosts
-
-
 def extra_machines(env=None):
-    """The Extra machines list (0..N names, in order, no repeats): the Orca environment names, then the machines
-    only the ssh setting names."""
+    """The Extra machines list (0..N entries as typed, in order, no repeats): `<name>`, `ssh:<alias>` or `orca:<name>`
+    (agent_remote.py finds the route)."""
     names = []
-    listed = str(get("extra_machines", env) or "").replace("\n", ",").split(",")
-    for item in listed + list(extra_machine_ssh(env)):
+    for item in str(get("extra_machines", env) or "").replace("\n", ",").split(","):
         if item.strip() and item.strip() not in names:
             names.append(item.strip())
     return names
@@ -1498,10 +1484,87 @@ def _retire_old_machine(env, options):
     return ['settings: moved "Full run machine (old)" %s into "Extra machines"' % old]
 
 
+OLD_SSH_KEY = "extra_machine_ssh"     # dropped 2026-12-24: its value moves into extra_machines once
+
+
+def _moved_machines(old, env):
+    """(machines, kept, why): the machines that count now plus those of the old value OLD (`<name>=<alias>`, an alias
+    alone is an ssh-only machine); the `ssh:<alias>` entries kept because no Orca address matched; why Orca gave no
+    list ("" when it did, or was not asked)."""
+    import agent_remote as remote
+    machines = extra_machines(env)
+    new, kept = list(machines), []
+    pairs = []
+    for item in old.replace("\n", ",").split(","):
+        name, sep, alias = (part.strip() for part in item.partition("="))
+        if not sep:                                       # an alias alone; one that is a listed name is that name's host
+            name, alias = (name if name in machines else ""), name
+        if name or alias:
+            pairs.append((name, alias or name))
+    listed, why, hosts = None, "", []
+    if any(name for name, _ in pairs):
+        listed, why = remote.fetch_environments(env)
+        hosts = remote.fetch_ssh_hosts(env)[0]
+    for name, alias in pairs:
+        entry = "ssh:" + alias
+        if name:
+            address = (listed or {}).get(name)
+            if name not in new and "orca:" + name not in new and address is not None:
+                new.append(name)
+            # the name alone finds this host again: a Host of ~/.ssh/config at the address Orca knows
+            if (name in new and address and alias in hosts
+                    and remote.same_address(remote.fetch_ssh_address(alias, env)[0], address)):
+                continue
+            # Orca knows no such name and the alias is the name: the plain entry is this host already
+            if name in new and address is None and alias == name and alias in hosts:
+                continue
+        if entry not in new:
+            new.append(entry)
+            if name:
+                kept.append(entry)
+    return new, kept, why
+
+
+def _retire_ssh_hosts(env):
+    """The lines for a leftover "Load: Extra machine ssh hosts" value (this profile's, else the shared root's): its
+    machines go into "Extra machines". Said once per value and profile (the marker file); a failed move every start."""
+    old = str(_read_options(env)[0].get(OLD_SSH_KEY) or "").strip()
+    root_path = _root_path(env)
+    if not old and root_path:
+        old = str(_read_options_at(root_path).get(OLD_SSH_KEY) or "").strip()
+    if not old or _marker(env).get(OLD_SSH_KEY) == old:
+        return []
+    machines = extra_machines(env)
+    new, kept, why = _moved_machines(old, env)
+    shown = ", ".join(part.strip() for part in old.replace("\n", ",").split(",") if part.strip())
+    said = 'settings: "Load: Extra machine ssh hosts" %s is gone; "Extra machines" ' % shown
+    note = ""
+    if kept:
+        note = " (kept as %s: no Orca address matched%s)" % (", ".join(kept), "; " + why if why else "")
+    extra = []
+    if new != machines:
+        value = ",".join(new)
+        failed = _run_configure({"extra_machines": value}, env)
+        if failed:
+            return ['SETTINGS MOVE FAILED: %s. Put "%s" into "Extra machines" in /plugin -> Installed -> auto-pipeline '
+                    '-> Configure ("Load: Extra machine ssh hosts" %s is gone)' % (failed, value, shown)]
+        # an Orca profile: the shared root's older list would win the read, so the move is recorded there too
+        if root_path:
+            taken = take_root(["extra_machines"], env)
+            if _read_options_at(root_path).get("extra_machines") != value:
+                extra = taken
+        said += "is now %s" % ", ".join(new)
+    else:
+        said += "already has %s" % (", ".join(new) or "nothing to add")
+    _write_marker(env, {OLD_SSH_KEY: old})
+    return [said + note] + extra
+
+
 def migrate(project_root, env=None):
     """Move the old files' values into Configure, once. Returns the lines to print."""
     env = dict(os.environ if env is None else env)
     lines = _retire_old_machine(env, _read_options(env)[0])
+    lines += _retire_ssh_hosts(env)
     files = _old_files(project_root, env)
     marker = _marker(env)
     claimed = _user_claims(files, env)
@@ -1789,12 +1852,6 @@ def user_name(repo):
         except Exception:
             who = ""
     return who or "user"
-
-
-def same_person(a, b):
-    """True when the cleaned forms (lower case, runs of other characters one "-") are equal and not empty."""
-    ca, cb = _clean_name(a or ""), _clean_name(b or "")
-    return bool(ca) and ca == cb
 
 
 def working_branch(repo, derive=False):

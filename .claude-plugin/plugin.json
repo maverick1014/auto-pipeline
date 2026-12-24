@@ -176,13 +176,7 @@
     "extra_machines": {
       "type": "string",
       "title": "Load: Extra machines",
-      "description": "Connected Orca environments (comma separated, 0 to many) that may take jobs: test runs, the full run, a batch. Empty = none, all stays here. Personal: never written into a repo file.",
-      "default": ""
-    },
-    "extra_machine_ssh": {
-      "type": "string",
-      "title": "Load: Extra machine ssh hosts",
-      "description": "ssh alias per Extra machine: <name>=<alias>, comma separated (an alias alone is an ssh-only machine). Used when Orca does not answer for it. Empty = Orca only. Personal: never in a repo file.",
+      "description": "Machines that may take jobs, comma separated: name (Orca, else ssh), ssh:alias or orca:name. Empty = none. Personal: never in a repo file.",
       "default": ""
     },
     "test_run_never_remote": {
