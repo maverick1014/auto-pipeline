@@ -127,6 +127,7 @@ COPY_BIN = [
     "agent_state.py",        # state-trim: state add / state trim
     "agent_followup.py",     # follow-up-todo: FOLLOW-UP lines of requirements/*.md (todo done, todo followups)
     "agent-autoclear.sh",    # state-trim: the auto /clear waiter
+    "agent-resume-check.sh", "agent_resume.py",   # resume-reliable: did the session go on after a clear or compaction
     "agent-guard.sh",        # board-trust: the launch hook (bash prefilter)
     "agent_guard.py",        # board-trust: its logic
     "agent_secret_guard.py", "agent-secret.sh",   # secret-print-guard: the Bash check and the env-copy helper
@@ -762,6 +763,7 @@ class ScriptRepo:
         # fixture's own origin, and never waits long on a stub
         env.pop("AGENT_CLEANUP_DONE", None)
         env.setdefault("AGENT_RELEASE_FULL_RUN", "on")    # release-changed-tests-bar: the older release tests keep the nightly bar; its own tests set off
+        env.setdefault("AGENT_RESUME_OFF", "1")       # resume-reliable: no detached resume check unless a test asks for one
         env.setdefault("AGENT_NO_TMP_SWEEP", "1")     # housekeep's temp sweep (machine-health): never on the real temp folder
         env.setdefault("AGENT_CLEANUP_TIMEOUT", "3")
         env.pop("ORCA_STUB_SLEEP", None)
