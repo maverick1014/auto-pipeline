@@ -804,6 +804,36 @@ class TestF1DirectPath(PromoteCase):
         self.git("fetch", "-q", "origin")
         self.assertEqual(self.git("rev-parse", "origin/main"), before)
 
+    def test_a_stored_yes_that_came_through_the_removed_relay_is_refused(self):
+        b = self.branch_from_main("feat-l")
+        self.ready_direct(b, b)
+        path = os.path.join(self.git("rev-parse", "--path-format=absolute", "--git-common-dir"), "agent_owner_words.json")
+        with open(path) as fh:
+            data = json.load(fh)
+        data[b]["publish"]["relayed_by_leader"] = "/bot/chat/s1.jsonl"
+        with open(path, "w") as fh:
+            json.dump(data, fh)
+        with open(path) as fh:
+            stored = fh.read()
+        before = self.git("rev-parse", "origin/main")
+        r = self.pr("--task", b, "--branch", b)
+        self.assertEqual(r.returncode, 1, r.stdout)
+        out = r.stdout.splitlines()
+        self.assertIn('OWNER WORDS publish: "%s can go live straight after done" (typed 2026-11-26 08:40) read as: publish '
+                      '%s to production | relayed by Leader: /bot/chat/s1.jsonl' % (b, b), out)
+        self.assertTrue(any(l.startswith("refused:") and "todo target %s production --owner-quote" % b in l for l in out),
+                        r.stdout)
+        self.assertNotIn("GATE REFUSED", r.stdout)
+        self.git("fetch", "-q", "origin")
+        self.assertEqual(self.git("rev-parse", "origin/main"), before)
+        with open(path) as fh:
+            self.assertEqual(fh.read(), stored)
+        r = self.af("todo", "target", b, "production", "--owner-quote", "yes put %s live now please" % b,
+                    "--means", "publish %s to production" % b)          # his new yes replaces the record
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.pr("--task", b, "--branch", b)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_means_and_question_at_promote_task_are_refused(self):
         b = self.branch_from_main("feat-m")
         for extra in (("--means", "publish it"), ("--question", "1. publish? A. yes")):

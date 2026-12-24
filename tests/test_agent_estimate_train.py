@@ -79,7 +79,7 @@ class TestTodoDoneOnlyAppends(TrainCase):
         self.completed(steady(40))
         self.model(checked=30, date=TODAY)
         probe = self.mock_estimator()
-        self.assertOk(self.repo.run("agent-file.sh", "todo", "add", "t-new", "one shell script", "--est", "50",
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "add", "t-new", "big", "one shell script", "50",
                                     env={"AGENT_FAKE_NOW": DAY1}))
         time.sleep(1)
         self.assertFalse(os.path.exists(probe))

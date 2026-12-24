@@ -1047,8 +1047,6 @@ ORDER = [
     ("extra_machine_ssh", "Load: Extra machine ssh hosts", "string", ""),   # remote-ssh-transport 2026-12-23
     ("test_run_never_remote", "Tests: never send these repos to another machine", "string", ""),
     ("ceo_watch_min", "CEO: Watch every (min)", "number", 5),
-    # owner 2026-11-26 (leader-relay, TELL 2d1f9c06): empty = an approval relayed by Leader is refused
-    ("leader_transcript_folder", "Approval: Leader transcript folder", "string", ""),
     ("private_names", "Privacy: Private names", "string", ""),   # fullrun-fix-1217c: was the retired agent.conf fact
 ]
 
@@ -1068,7 +1066,6 @@ CONSTANTS = {
     "nightly_hour": 22, "light_test_s": 120, "light_test_mb": 1024,   # check-blocks section 15 (owner 1A)
     "verify_box_min": 15,   # check-blocks section 19/21: the run or browser check time box
     "share_net_timeout_s": 15, "share_offline_min": 5, "ceo_watch_silent_min": 90, "ceo_question_unshown_min": 30,   # agent-files fix order 1 D: one network timeout, the offline marker
-    "leader_transcript_max_mb": 200,   # leader-relay: a larger Leader transcript is refused, not read
     # estimate-clock rule 4: suspect rows (no wait over 480m; 3+ rows of one repo and date, 60m+, within 3m)
     "estimate_suspect_work_min": 480, "estimate_shared_rows": 3, "estimate_shared_work_min": 60,
     "estimate_shared_gap_min": 3,
@@ -1618,15 +1615,13 @@ class TestSetSetting(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("boom", msg)
 
-    def test_a_configure_only_key_is_refused_nothing_written(self):
-        """leader_transcript_folder is the trust root of the owner-words check: only Configure changes it."""
+    def test_a_removed_setting_is_unknown_and_nothing_is_written(self):
         for name in ("leader_transcript_folder", "Leader transcript folder"):
-            ok, msg = self.do(name, "~/leader")
-            self.assertFalse(ok)
-            self.assertEqual(msg, "set: Leader transcript folder changes only in /plugin -> Installed -> "
-                                  "auto-pipeline -> Configure (it is the trust root of the owner-words check)")
+            with self.subTest(name):
+                ok, msg = self.do(name, "~/x")
+                self.assertFalse(ok)
+                self.assertIn("unknown setting: " + name, msg)
         self.assertEqual((self.sent(), self.verified), ([], []))
-        self.assertIn("leader_transcript_folder", agent_conf.CONFIGURE_ONLY)
 
     def test_the_cli_refuses_without_a_quote_and_unknown_keys(self):
         res = run_cli(["set", "language", "zh"], self.h.env())

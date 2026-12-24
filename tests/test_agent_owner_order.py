@@ -1836,8 +1836,7 @@ class TestNumberedLineAnswer(OwnerOrderCase):
                 r, path, dt = self.one("1%s ok\n5%s ok" % (sep, sep), "5%s ok" % sep, q, q)
                 self.assertVerified(r, path, dt)
 
-    def test_the_orca_leader_path_follows_the_same_rule(self):
-        # scan_leader calls the same helper; its rules are pinned here
+    def test_the_matching_helper_follows_the_same_rule(self):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin"))
         import agent_owner_order as oo
         self.assertTrue(oo.numbered_line_answer(self.PROMPT, "5. ok", self.Q5, self.ASKED))
