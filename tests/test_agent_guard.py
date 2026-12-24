@@ -871,12 +871,12 @@ class TestAgentModelApply(GuardCase):
         u = self.updated(self.launch("t Reviewer", "auto-pipeline:reviewer", opts={"reviewer_model": "opus-5.6:xhigh"}))
         self.assertEqual(u["effort"], "xhigh")
 
-    def test_a_reviewer_caller_value_stays_only_when_it_meets_the_floor(self):
+    def test_for_the_reviewer_the_setting_always_wins_over_the_caller(self):
         self.ready()
-        u = self.updated(self.launch("t Reviewer", "auto-pipeline:reviewer", {"model": "sonnet", "effort": "low"}))
-        self.assertEqual((u["model"], u["effort"]), ("opus", "high"))
-        u = self.updated(self.launch("t Reviewer", "auto-pipeline:reviewer", {"model": "fable", "effort": "max"}))
-        self.assertEqual((u["model"], u["effort"]), ("fable", "max"))
+        for given in ({"model": "sonnet", "effort": "low"}, {"effort": "medium"}, {"model": "fable", "effort": "max"}):
+            with self.subTest(given=given):
+                u = self.updated(self.launch("t Reviewer", "auto-pipeline:reviewer", given))
+                self.assertEqual((u["model"], u["effort"]), ("opus", "high"))
 
     def test_for_a_helper_the_setting_wins_over_the_caller(self):
         self.ready()
