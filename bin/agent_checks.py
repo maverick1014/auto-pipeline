@@ -33,6 +33,7 @@ SIGN = "OWNER SIGN"
 BATCH_REVIEW = "BATCH REVIEW"      # direct-lane-small: a result line kept under a fixed key, never planned, read by the release bar
 BUILDER_BLOCKS = ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK")
 NO_WB_NOTE = "note: no working branch stored in this clone: give --base origin/<working branch> (the brief names it)"
+NO_RELATED = re.compile(r"\s*no related tests?\s*:\s*\S", re.I)   # hub-gate: the evidence form of a RELATED TESTS pass with no test to run (a docs-only change; the gate refuses it for code)
 DATE_RE = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"
 
 
@@ -1105,7 +1106,9 @@ def cmd_check(ctx, a):
     related = block == "RELATED TESTS" and verdict == "pass"
     if "--tests-file" in opts and not related:
         raise Refuse("check: --tests-file belongs to a RELATED TESTS pass only")
-    if related:       # related-tests-names: the line names the test files that ran, in the evidence or in a list file
+    if related and NO_RELATED.match(opts.get("--evidence", "")) and "--tests-file" not in opts:
+        pass              # hub-gate: "no related test: <why>"; the gate takes it for a docs-only change only, never for code
+    elif related:       # related-tests-names: the line names the test files that ran, in the evidence or in a list file
         listed = opts.get("--tests-file")
         folders = [ctx["state"], ctx["root"], os.getcwd()]
         if listed:
@@ -1722,9 +1725,41 @@ def main_checkout_branch(d):
     return ""
 
 
+def hub_managed(root, d):
+    """hub-repo-mode: (name, main checkout) of the managed repo of the hub ROOT that the folder D belongs to, else None.
+    A root with no managed_repos= (every non-hub repo) is always None."""
+    try:
+        import agent_child
+        want = common_dir(d)
+        if not want:
+            return None
+        for name, path in agent_child.managed(root, warn=False):
+            have = common_dir(path)
+            if have and os.path.realpath(have) == os.path.realpath(want):
+                return name, path
+    except Exception:
+        pass
+    return None
+
+
+def state_dir_of(root):
+    """Where the guard keeps the per-clone records of ROOT: the git common dir, else (a plain-folder hub, no git)
+    <root>/.auto-pipeline, as agent_child.state_dir. None when neither exists."""
+    gd = common_dir(root)
+    if gd:
+        return gd
+    alt = os.path.join(root, ".auto-pipeline")
+    return alt if os.path.isdir(alt) else None
+
+
 def default_base(root, d, f):
     """origin/<production> for a todo line with `target production`, else origin/<working branch>; when
-    that does not exist, origin/<production>."""
+    that does not exist, origin/<production>. A hub task (D is a worktree of a managed repo): origin/<the managed
+    repo's staging branch>, where `hub end` opens its PR."""
+    hm = hub_managed(root, d)
+    if hm:
+        import agent_conf
+        return "origin/" + agent_conf.production_branch(hm[1])
     prod = "origin/" + production_branch(root)
     if f is not None and "target production" in [x.strip() for x in f]:
         return prod
@@ -2107,7 +2142,8 @@ def _cmd_gate(ctx, a):
             asked -= drop
             notes.append("note: child repo gate: %s from the parent's brief not asked: the child diff plans no such block"
                          % ", ".join(sorted(drop)))
-    if docs_only_diff(d, base):          # docs-only-gate (owner 2026-12-16): no test run for a document change
+    docs_only = docs_only_diff(d, base)
+    if docs_only:          # docs-only-gate (owner 2026-12-16): no test run for a document change
         planned -= DOCS_ONLY_SKIPS - asked      # only what the paths planned; a block asked by name stays
         notes.append("note: docs-only change: no test or build block asked")
         import agent_level
@@ -2125,7 +2161,7 @@ def _cmd_gate(ctx, a):
     # child-gate-launches: a task of a child repo is launched by the parent's main manager, whose guard records live in
     # the root's git dir: read the --dir repo's records and the root's (once each), no third repo
     launches = []
-    for gd in dict.fromkeys(g for g in (common_dir(d), common_dir(ctx["root"])) if g):
+    for gd in dict.fromkeys(g for g in (common_dir(d), state_dir_of(ctx["root"])) if g):
         launches += [x for x in read_launches(gd, task) if (not opened or x[2] >= opened) and x not in launches]
     for p in (os.path.join(d, "agent_state.txt"), os.path.join(ctx["root"], "agent_state.txt")):
         builders += launch_builders(p, task)
@@ -2164,6 +2200,9 @@ def _cmd_gate(ctx, a):
         elif b == SIGN and not sign_believed(ctx, r[2], task):
             lines.append("%s: pass not verified, not accepted" % b)
             refused.append("%s not verified" % b)
+        elif b == "RELATED TESTS" and NO_RELATED.match(r[2] or "") and not docs_only:
+            lines.append("RELATED TESTS: no related test claimed, but the diff has code: run the related tests, not accepted")
+            refused.append("RELATED TESTS no related test claimed for a code diff")
         elif b in BUILDER_BLOCKS and is_builder(r[1]):
             lines.append("%s: pass by the builder (%s), not accepted" % (b, r[1]))
             refused.append("%s by the builder" % b)
@@ -2250,6 +2289,84 @@ def next_warns(ctx):
         pass
 
 
+ALLOC_TTL_S = 900          # the Extra machines are probed (a probe terminal opens there) at most once per 15 minutes
+
+
+def alloc_cache_path(ctx):
+    d = common_dir(ctx["root"])
+    return os.path.join(d, "agent-next-allocate.txt") if d else None
+
+
+def alloc_cache_read(ctx):
+    """The allocator's last answer line when it is younger than the TTL (AGENT_NEXT_ALLOCATE_TTL_S), else None."""
+    path = alloc_cache_path(ctx)
+    try:
+        ttl = float(os.environ.get("AGENT_NEXT_ALLOCATE_TTL_S", ALLOC_TTL_S))
+        with open(path) as fh:
+            stamp, _, line = fh.read().rstrip("\n").partition(" ")
+        if line and 0 <= time.time() - float(stamp) < ttl:
+            return line
+    except (OSError, TypeError, ValueError):
+        pass
+    return None
+
+
+def alloc_cache_write(ctx, line):
+    path = alloc_cache_path(ctx)
+    try:
+        with open(path, "w") as fh:
+            fh.write("%d %s\n" % (time.time(), line))
+    except (OSError, TypeError):
+        pass
+
+
+def admit_pane(ctx, pane):
+    """The one room rule for a queued task (room-check-one-rule): (where, why). where = "" (this machine), an Extra
+    machine's name, or None (nobody has room; why says what each refused). Local goes through `agent-room.sh check <MB>
+    --session`, the admission a new pane meets (memory, swap, memory pressure, CPU idle, Claude sessions); when it
+    refuses and Extra machines exist, `agent-allocate.sh pane --repo <root> --mb <MB>` picks one. No thresholds here."""
+    room_cmd = os.environ.get("AGENT_ALLOCATE_ROOM") or os.path.join(HERE, "agent-room.sh")
+    alloc_cmd = os.environ.get("AGENT_NEXT_ALLOCATE") or os.path.join(HERE, "agent-allocate.sh")
+    try:
+        r = subprocess.run([room_cmd, "check", str(pane), "--session"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, universal_newlines=True, timeout=60, cwd=ctx["root"])
+        line = (r.stdout.strip().splitlines() or ["no answer"])[-1]
+        if r.returncode == 0:
+            return "", ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        line = "the room rule gave no answer (%s)" % exc.__class__.__name__
+    why = "this machine " + (line[len("ROOM: no: "):] if line.startswith("ROOM: no: ") else line)
+    try:
+        import agent_conf
+        machines = agent_conf.extra_machines()
+    except Exception:
+        machines = []
+    if not machines:
+        return None, why
+    got = alloc_cache_read(ctx)
+    if got is None:
+        try:
+            r = subprocess.run([alloc_cmd, "pane", "--repo", ctx["root"], "--mb", str(pane)], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=150,
+                               cwd=ctx["root"])
+            got = (r.stdout.strip().splitlines() or [""])[0]
+            if r.returncode != 0:
+                got = ""
+        except (OSError, subprocess.SubprocessError) as exc:
+            return None, "%s; the allocator gave no answer (%s)" % (why, exc.__class__.__name__)
+        if got:
+            alloc_cache_write(ctx, got)
+    word, _, rest = got.partition(" ")
+    if word and word not in ("local", "queue"):
+        return word, ""
+    if word == "queue":
+        rest = rest.replace("no machine has room (", "", 1).rstrip(")")
+        # the allocator names this machine too ("local no room: ..."); keep the shorter first form once
+        notes = [n for n in rest.split("; ") if n and not n.startswith("local ")]
+        return None, "; ".join([why] + notes)
+    return None, "%s; %s" % (why, rest or "the allocator gave no answer")
+
+
 def cmd_next(ctx, a):
     next_lines(ctx, a)
     next_warns(ctx)
@@ -2286,6 +2403,10 @@ def next_lines(ctx, a):
               % (used, reserved, pane, limit))
         return
     starts, waits = [], []
+    where, why = "", ""
+    if any(not (field_of(f, "waiting") is not None and field_of(f, "after") and field_of(f, "after") in names_open)
+           for f in cands):
+        where, why = admit_pane(ctx, pane)       # one admission for the sweep: the same rule a new pane meets
     for f in cands:
         name = f[0]
         w = field_of(f, "waiting")
@@ -2294,13 +2415,21 @@ def next_lines(ctx, a):
             waits.append("WAIT %s: after %s still open" % (name, after))
             continue
         sc = scope_of(f)
+        if where is None:
+            waits.append("WAIT %s: %s" % (name, why))
+            continue
         if len(starts) >= free:
             waits.append("WAIT %s: no room for another pane" % name)
+            continue
+        if starts:      # the admission covered ONE pane: the others wait for the next room check
+            waits.append("WAIT %s: one start per room check (next sweep)" % name)
             continue
         est = field_of(f, "est")
         line = "START %s | est %s | %s" % (name, est or "-", f[2])
         if not sc:
             line += " | scope unknown: judge"
+        if where:
+            line += " | on %s" % where
         starts.append(line)
     print("NEXT: %d can start (room %d MB under the %d%% limit)" % (len(starts), room, pct))
     for l in starts + waits:

@@ -1402,7 +1402,7 @@ class Engine:
                 if not mine:
                     continue
                 r = subprocess.run([script, "next"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, universal_newlines=True, cwd=rctx.main, timeout=60)
+                                   stderr=subprocess.DEVNULL, universal_newlines=True, cwd=rctx.main, timeout=240)
                 if r.returncode != 0:
                     continue
                 for line in r.stdout.splitlines():
@@ -1524,16 +1524,35 @@ class Engine:
                 # the idle cap (watch_idle_cap_hours) does
                 n -= 1
                 idle_n += 1
-                if idle_n >= cap:
+                if idle_n >= cap and not self.hold_for_queue():
                     out("WATCH MAX all")
                     return 0
                 continue
             idle_n = 0
-            if n >= self.max:
+            if n >= self.max and not self.hold_for_queue():     # a queued task keeps the sweep going (room-check-one-rule)
                 out("WATCH MAX all")
                 if self.follow:
                     self.note_unheard([], final=True)
                 return 0
+
+    def hold_for_queue(self):
+        """True while any todo line (own or child repo) waits on the queue: the watch does not end at WATCH MAX, it keeps
+        rechecking the room every sweep. One line says so, once. AGENT_WATCH_QUEUE_HOLD_SWEEPS (tests): the most extra sweeps."""
+        try:
+            if not self.queued_names():
+                return False
+        except Exception:
+            return False
+        self.held = getattr(self, "held", 0) + 1
+        try:
+            limit = int(os.environ.get("AGENT_WATCH_QUEUE_HOLD_SWEEPS") or 0)
+        except ValueError:
+            limit = 0
+        if limit > 0 and self.held > limit:
+            return False
+        if self.held == 1:
+            out("%s watch --all: a task waits on the queue, sweeping on past --max" % hhmm())
+        return True
 
     def idle_cap(self):
         """Idle sweeps that end the watch: watch_idle_cap_hours in sweeps (AGENT_WATCH_IDLE_CAP_SWEEPS: tests)."""

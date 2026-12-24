@@ -812,6 +812,8 @@ class ScriptRepo:
         env.setdefault("AGENT_RESERVE_FILE", os.path.join(self.base, "reservations.json"))
         env.setdefault("AGENT_FAKE_RAM", "10")
         env.setdefault("AGENT_FAKE_CPU", "10")
+        # a watch with a task on the queue sweeps past --max (room-check-one-rule): every test watch is capped at 3 extra sweeps
+        env.setdefault("AGENT_WATCH_QUEUE_HOLD_SWEEPS", "3")
         # check-blocks section 44 F2: the scripts honour AGENT_FAKE_NOW only under this switch
         env.setdefault("AGENT_TESTING", "1")
         # the start only spawns the background update worker; a test runs it inline so its result shows in the same start
