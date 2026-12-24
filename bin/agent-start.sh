@@ -1236,9 +1236,28 @@ print_compact_lines() {
 # differs from the Permission mode setting. Claude Code holds a cross-session message
 # for the human's approval when the modes differ; this tells the human early. Nothing
 # when the modes match, the session's mode is missing, or the setting is unreadable.
+# parent_session_mode: this session's mode from the claude process args (SessionStart carries no permission_mode):
+# walk up to 8 parents with ps, take --permission-mode <x> (or --dangerously-skip-permissions). Fail-open, no output
+# when nothing is found.
+parent_session_mode() {
+  local pid=$PPID n=0 row args
+  while [ "$n" -lt 8 ] && [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
+    row=$(ps -o ppid= -o args= -p "$pid" 2>/dev/null </dev/null) || return 0
+    row=${row#"${row%%[![:space:]]*}"}
+    [ -n "$row" ] || return 0
+    args=${row#* }
+    if [[ $args =~ (^|[[:space:]])--permission-mode[[:space:]=]+([A-Za-z]+) ]]; then printf '%s' "${BASH_REMATCH[2]}"; return 0; fi
+    case " $args " in *" --dangerously-skip-permissions "*) printf 'bypassPermissions'; return 0;; esac
+    pid=${row%% *}; n=$((n + 1))
+  done
+  return 0
+}
+
 mode_match_line() {
-  local want lang
-  [ -n "${SESSION_MODE:-}" ] || return 0
+  local want lang sm="${SESSION_MODE:-}"
+  [ -n "$sm" ] || sm=$(parent_session_mode)
+  case $sm in default|acceptEdits|plan|auto|bypassPermissions|dontAsk) ;; *) return 0;; esac
+  local SESSION_MODE=$sm
   want=$(batch_perm) || return 0
   want=${want%% (from *}
   [ -n "$want" ] && [ "$want" != "$SESSION_MODE" ] || return 0

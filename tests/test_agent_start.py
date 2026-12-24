@@ -3372,6 +3372,44 @@ class TestModeMatchNotice(ScriptCase):
     "permission_mode") differs from the Permission mode setting; else nothing."""
     script = "agent-start.sh"
 
+    def fake_ps(self, args):
+        """a ps that reports one parent process with these args (SessionStart carries no permission_mode)"""
+        d = tempfile.mkdtemp(prefix="fakeps-")
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "ps")
+        with open(path, "w") as fh:
+            fh.write("#!/bin/sh\necho '1 %s'\n" % args)
+        os.chmod(path, 0o755)
+        return d
+
+    def start_parent(self, args, setting=None, sid="mm-p", mode=None):
+        if setting:
+            self.repo.set_conf("permission_mode", setting)
+        payload = {"session_id": sid, "source": "startup", "cwd": self.repo.cwd}
+        if mode is not None:
+            payload["permission_mode"] = mode
+        path = self.fake_ps(args) + os.pathsep + os.environ.get("PATH", "")
+        out = self.assertOk(self.repo.run("agent-start.sh", stdin=json.dumps(payload),
+                                          env={"AGENT_ROLE": "task-manager", "PATH": path}))
+        return [l for l in out.splitlines() if l.startswith("MODE MISMATCH:")]
+
+    def test_parent_args_differ(self):
+        lines = self.start_parent("claude --permission-mode acceptEdits")
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("session acceptEdits".replace("session ", "runs in "), lines[0])
+        self.assertIn("bypassPermissions", lines[0])
+
+    def test_parent_args_equal_or_unknown(self):
+        self.assertEqual(self.start_parent("claude --permission-mode acceptEdits", setting="acceptEdits", sid="mm-p2"), [])
+        self.assertEqual(self.start_parent("claude --permission-mode weird", sid="mm-p3"), [])
+        self.assertEqual(self.start_parent("claude", sid="mm-p4"), [])
+
+    def test_hook_mode_unknown_prints_nothing(self):
+        self.assertEqual(self.start_parent("claude", mode="weird", sid="mm-p5"), [])
+
+    def test_hook_mode_wins_over_parent_args(self):
+        self.assertEqual(self.start_parent("claude --permission-mode acceptEdits", mode="bypassPermissions", sid="mm-p6"), [])
+
     def start(self, mode="auto", lang=None, setting=None, sid="mm-1"):
         if lang:
             self.repo.set_conf("language", lang)
