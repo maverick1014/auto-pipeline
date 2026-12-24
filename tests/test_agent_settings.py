@@ -1607,7 +1607,7 @@ class TestSetSetting(unittest.TestCase):
     def test_a_removed_setting_is_unknown_and_nothing_is_written(self):
         for name in ("leader_transcript_folder", "Leader transcript folder"):
             with self.subTest(name):
-                ok, msg = self.do(name, "~/x")
+                ok, msg = self.do(name, "/x")
                 self.assertFalse(ok)
                 self.assertIn("unknown setting: " + name, msg)
         self.assertEqual((self.sent(), self.verified), ([], []))

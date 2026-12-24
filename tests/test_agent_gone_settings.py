@@ -20,7 +20,7 @@ from scripthelp import ScriptCase  # noqa: E402
 from test_agent_settings import Home, run_cli  # noqa: E402
 
 STORED = {"todo_before_agent": False, "private_names": "fake-secret-name", "task_files": "ideas,todo",
-          "leader_transcript_folder": "~/fake-folder", "language": "zh"}
+          "leader_transcript_folder": "/fake-folder", "language": "zh"}
 GONE = ("leader_transcript_folder", "private_names", "task_files", "todo_before_agent")
 
 

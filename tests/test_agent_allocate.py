@@ -109,7 +109,7 @@ class AllocateCase(ScriptCase):
 
     def setUp(self):
         super().setUp()
-        self.repo.fake_home()                     # never the real ~/.ssh/config or ~/.claude
+        self.repo.fake_home()                     # never the real ssh config or settings
         self.repo.stub_tool("orca", ORCA)
         self.pool = os.path.join(self.repo.orca_dir, "pool")
         os.makedirs(self.pool)

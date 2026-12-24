@@ -185,7 +185,7 @@ class RemoteCase(NetCase):
         super().setUp()
         self.git("config", "--local", "auto-pipeline.workingbranch", "ap-main-t")
         self.git("checkout", "-q", "-b", "ap-main-t")
-        self.repo.fake_home()                     # never the real ~/.ssh/config or ~/.claude
+        self.repo.fake_home()                     # never the real ssh config or settings
         self.repo.stub_tool("orca", STUB)
         with open(os.path.join(self.repo.orca_dir, "repo"), "w") as fh:
             fh.write(self.repo.dir)

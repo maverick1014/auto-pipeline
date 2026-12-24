@@ -2,7 +2,7 @@
 
 Requirement: requirements/settings-cleanup.md section 1. An entry is `<name>`, `ssh:<alias>` or `orca:<name>`. A name is
 reached through Orca, else through the ssh host that is the same machine: the host at the address Orca knows, or, when
-Orca knows no such name, the host of that name in ~/.ssh/config. Orca and ssh are stubs (tests/test_agent_allocate.py,
+Orca knows no such name, the host of that name in the ssh config file (.ssh/config). Orca and ssh are stubs (tests/test_agent_allocate.py,
 tests/sshstub.py); the home folder is a fake one.
 """
 
@@ -314,7 +314,7 @@ json.dump(data, open(path, "w"))
 
     def test_a_value_only_the_shared_root_has_is_moved_by_a_profile(self):
         self.host()
-        self.stored(extra_machine_ssh=self.ALIAS)                   # ~/.claude, the root every Orca profile shares
+        self.stored(extra_machine_ssh=self.ALIAS)                   # the root every Orca profile shares
         profile = os.path.join(self.repo.home, "claude-profiles", "aaaa1111", "home")
         os.makedirs(profile)
         env = {"CLAUDE_CONFIG_DIR": profile}
