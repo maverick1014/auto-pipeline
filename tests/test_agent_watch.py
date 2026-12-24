@@ -374,11 +374,17 @@ class TestFileSignal(WatchCase):
     def test_baseline_lines_do_not_fire(self):
         self.append_state("DONE PASS feat", "QUESTION: an old one?",
                           "CLOSE CASE feat: unfinished", "DONE FAIL feat: old",
-                          "MOCK READY feat: mock/feat-mock.html")
+                          "MOCK READY feat: mock/feat-mock.html", "ANSWER: yes", "TELL 0123abcd go on")
         self.screens([STILL])
         text = self.out(self.watch())
         self.assertNotIn("WATCH SIGNAL", text)
         self.assertEqual(self.watch_line(text), "WATCH STALL feat")
+
+    def test_first_read_unanswered_mock_ready_fires(self):
+        self.append_state("MOCK READY feat: mock/feat-mock.html")
+        self.screens(self.moving())
+        text = self.out(self.watch())
+        self.assertEqual(self.watch_line(text), "WATCH SIGNAL feat: MOCK READY feat: mock/feat-mock.html")
 
     def test_a_new_line_of_each_kind_fires(self):
         for line in ("QUESTION: which port, 8080 or 9090?", "DONE PASS feat",
@@ -1161,10 +1167,20 @@ class TestSweepAndWake(AllCase):
     def test_b5_first_sight_old_lines_are_the_baseline(self):
         self.task("alpha")
         self.append_state("alpha", "DONE PASS alpha", "QUESTION: an old one?", "ANSWER: yes",
-                          "CLOSE CASE alpha: unfinished", "MOCK READY alpha: mock/x.html", "DONE FAIL alpha: old")
+                          "CLOSE CASE alpha: unfinished", "MOCK READY alpha: mock/x.html", "DONE FAIL alpha: old",
+                          "TELL 0123abcd fixing")
         text = self.text(self.run_all(max_sweeps="3"))
         self.assertNotIn("WATCH SIGNAL", text)
         self.assertEqual(self.status()["tasks"]["alpha"]["signals"], 5)
+
+    def test_b5_first_sight_unanswered_signal_fires_once(self):
+        self.task("alpha")
+        self.append_state("alpha", "QUESTION: old? | 2026-11-10 09:00", "ANSWER: yes",
+                          "MOCK READY alpha: mock/x.html")
+        text = self.text(self.run_all(max_sweeps="3"))
+        self.assertEqual(self.one_watch(text), "WATCH SIGNAL alpha: MOCK READY alpha: mock/x.html")
+        text = self.text(self.run_all(max_sweeps="3"))          # a previous watch run reported it: no repeat
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
 
     def test_b5_a_count_below_the_saved_one_is_the_new_baseline(self):
         t = self.task("alpha")
