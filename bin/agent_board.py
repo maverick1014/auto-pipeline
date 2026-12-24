@@ -44,6 +44,40 @@ WATCH_WARN_NO_N = {"zh": " · 未确认", "en": " · not confirmed"}
 PROMPT_WARN = {"zh": " · 卡在权限提示 %d 分钟", "en": " · blocked on prompt %d min"}
 ORPHAN_NOTE = {"zh": "看板可能不准：%s 有活动窗格但没有任务行", "en": "board may be wrong: %s has a live pane but no task line"}
 WATCH_QUIET_DEFAULT = 15
+# resume-reliable: a session that did not go on after a clear or a compaction, an auto clear that failed or was skipped
+RESUME_MARK = {
+    "zh": {"clear": " · 🔴 清屏后没恢复", "compact": " · 🔴 压缩后没恢复", "min": " %d 分钟",
+           "failed": " · 🔴 自动清屏失败", "skipped": " · 自动清屏已跳过", "main": "主管理者"},
+    "en": {"clear": " · 🔴 not resumed after clear", "compact": " · 🔴 not resumed after compact", "min": " %d min",
+           "failed": " · 🔴 auto clear failed", "skipped": " · auto clear skipped", "main": "main manager"},
+}
+RESUME_TAIL = 200       # the lines of a state file looked at for the mark
+RESUME_STATES = (("resume", re.compile(r"^QUESTION: RESUME FAILED after (clear|compact)\b")),
+                 ("failed", re.compile(r"^AUTO CLEAR failed at step ")),
+                 ("skipped", re.compile(r"^AUTO CLEAR skipped:")))
+RESUME_END = ("AUTO CLEAR done", "RESUME OK")
+RESUME_GUARD = ("AUTO CLEAR", "RESUME", "CONTEXT", "QUESTION: RESUME")     # never count as movement
+LINE_DATE = re.compile(r"\| (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*$")
+
+
+def resume_state(lines):
+    """(state, "clear" | "compact" | "", date text) of the newest of these lines the session has not moved past,
+    else None. state: resume | failed | skipped."""
+    found = None
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        for state, pattern in RESUME_STATES:
+            m = pattern.match(line)
+            if m:
+                date = LINE_DATE.search(line)
+                found = (state, m.group(1) if state == "resume" else "", date.group(1) if date else "")
+                break
+        else:
+            if line.startswith(RESUME_END) or not line.startswith(RESUME_GUARD):
+                found = None
+    return found
 
 
 def load_watchfile():
@@ -543,6 +577,9 @@ class Board:
         self.blocked_since = {}  # prompt-answer-owner: task name -> when its prompt was first seen
         self.blocked = {}       # prompt-trap: task name -> minutes its pane has sat on a permission prompt
         self.unconfirmed_names = []  # and their task names
+        self.states = {}        # real folder -> the lines of its agent_state.txt, read once
+        self.stuck = {}         # task name -> (state, clear|compact, minutes or None) of each marked row
+        self.resume_mark_of = {}  # task name -> the mark text of its row
         self.watch_setup()
 
     def deploy_note(self):
@@ -631,6 +668,50 @@ class Board:
         self.warned.setdefault(t["name"], n)
         self.unconfirmed_names.append(t["name"])
         return stuck + ((WATCH_WARN[self.lang] % n) if n is not None else WATCH_WARN_NO_N[self.lang])
+
+    # -- resume-reliable
+
+    def state_lines(self, folder):
+        """The lines of <folder>/agent_state.txt, read once per board; None when there is no such file."""
+        path = os.path.realpath(os.path.join(folder, "agent_state.txt"))
+        if path not in self.states:
+            self.states[path] = read_lines(path) if os.path.isfile(path) else None
+        return self.states[path]
+
+    def stuck_of(self, lines):
+        """(state, clear|compact, minutes or None) of these state lines, or None."""
+        found = resume_state(lines[-RESUME_TAIL:])
+        if found is None:
+            return None
+        return found[0], found[1], minutes(parse_time(found[2]), self.now)
+
+    def main_stuck(self):
+        """stuck_of the main manager's own state file."""
+        return self.stuck_of(self.state_lines(self.root) or [])
+
+    def resume_mark(self, t, wt_lines, own_dir=None):
+        """The mark of a todo row ("" for none): from the task's state file when it is on this machine, else from
+        the watch status."""
+        name = t["name"]
+        folder = own_dir
+        if not folder:
+            found = [f for f in wt_lines if len(f) >= 2 and f[1] != HELPER_ROLE]
+            folder = next((f[0] for f in found if f[1] == name), None) \
+                or next((f[0] for f in found if os.path.basename(f[0].rstrip("/")) == name), None) or t["path"]
+        lines = self.state_lines(folder) if folder else None
+        if lines is None:
+            entry = self.w_tasks.get(name)
+            line = entry.get("resume") if isinstance(entry, dict) else None
+            lines = [line] if isinstance(line, str) else []
+        found = self.stuck_of(lines)
+        if found is None:
+            return ""
+        self.stuck.setdefault(name, found)
+        state, after, n = found
+        words = RESUME_MARK[self.lang]
+        if state != "resume":
+            return words[state]
+        return words[after] + ("" if n is None else words["min"] % n)
 
     # -- words
 
@@ -1000,6 +1081,11 @@ class Board:
                 progress += " " + collapse(t["beat"])      # the last heartbeat: "<m>m <what runs now>"
         if info is not None:
             info["group"], info["notstarted"] = group, bool(t["since"] is None and started is None and not kind and not t["design"])
+        mark = self.resume_mark(t, wt_lines, own_dir)
+        self.resume_mark_of.setdefault(t["name"], mark)
+        status += mark
+        if mark and "status" in short:
+            short["status"] += mark
         status += self.watch_warn(t, group)
         status += slip
         if t["machine"]:
@@ -1033,7 +1119,7 @@ class Board:
         """OWNER TODO, PARKED and WORKER lines of <folder>/agent_state.txt."""
         name = os.path.basename(folder.rstrip("/")) or folder
         where = self.where_here(folder)
-        for line in read_lines(os.path.join(folder, "agent_state.txt")):
+        for line in self.state_lines(folder) or []:
             m = re.match(r"PARKED: (.*)$", line)
             if m:
                 parts = m.group(1).split(" | ")
@@ -1264,8 +1350,9 @@ class Board:
         key, cells, info = row
         cells = list(cells)
         since, folder = oldest
-        if cells[2] == cell(self.word("notstarted")):
-            cells[2] = cell(self.word("running"))
+        stuck = self.resume_mark_of.get(task, "")
+        if cells[2] == cell(self.word("notstarted") + stuck):
+            cells[2] = cell(self.word("running") + stuck)
             key = (G_RUNNING,) + key[1:]
         if n:
             mark = agent_mark(self.lang, n)
@@ -1436,20 +1523,22 @@ def git_out(folder, *cmd):
 
 
 WATCH_LINE = {
-    "zh": {"off": "看板可能不准：看守未运行", "count": "看板可能不准：%d 个未确认", "orphan": "看板可能不准：有窗格无任务行"},
+    "zh": {"off": "看板可能不准：看守未运行", "count": "看板可能不准：%d 个未确认", "orphan": "看板可能不准：有窗格无任务行", "resume": "🔴 会话未恢复：%s"},
     "en": {"off": "board may be wrong: watch not running", "count": "board may be wrong: %d not confirmed",
-           "orphan": "board may be wrong: a pane has no task line"},
+           "orphan": "board may be wrong: a pane has no task line",
+           "resume": "🔴 not resumed: %s"},
 }
 
 
 def board_warnings(root, plugin, now):
     """The board's warnings as the WARN lines of `agent-file.sh next` and the warn hook: watch not running
     (alone: every target is then unconfirmed), else each not confirmed task in board order, then each idle task
-    (idle_warnings, also when no watch runs), then each pane without a task line. No orca call.
-    [] for none (no watch runs here, no targets, no idle task)."""
+    (idle_warnings, also when no watch runs), then each pane without a task line. A session not resumed or a failed
+    auto clear (resume_warnings) is said with or without a watch, before the idle tasks. No orca call.
+    [] for none."""
     args = argparse.Namespace(root=root, state_dir=root, cwd=root, now=now, lang="en", host="-", self_mode=False)
     board = build(args, records=False)
-    idle = idle_warnings(board)
+    idle = resume_warnings(board) + idle_warnings(board)
     if not board.w_on:
         return idle
     if not board.w_live:
@@ -1553,8 +1642,47 @@ def idle_warnings(board):
             '--after <other task> | on hold "<why>"' % (n, board.idle[n], n) for n in names]
 
 
+def resume_warnings(board):
+    """resume-reliable: one WARN line per session not resumed or with a failed auto clear, the main manager first,
+    then the longest first. A skipped auto clear is the row mark only. agent-board-warn.sh's repeat rule strips
+    both minute forms, "(<n> min)" and "(<n>m)", so a set that differs only in its minutes is not said again."""
+    out = []
+    main = board.main_stuck()
+    rows = sorted(board.stuck.items(), key=lambda kv: (-(kv[1][2] or 0), kv[0]))
+    for name, found in ([(None, main)] if main else []) + rows:
+        state, _after, n = found
+        who = name or "main manager"
+        if state == "resume":
+            if name:
+                step = ('read its pane, type "CLEARED: continue from agent_state.txt (S8)." into it, then answer the '
+                        'question line: agent-file.sh tell "%s" "[<model> <effort>] <what you did>"' % name)
+            else:
+                step = ('continue from agent_state.txt (S8), then answer the question line: agent-file.sh state add '
+                        '"ANSWER: <what you did>"')
+            out.append("WARN not resumed %s%s -> %s" % (who, "" if n is None else " (%d min)" % n, step))
+        elif state == "failed":
+            if name:
+                step = ('read its pane: not cleared -> have its progress saved and type /clear; cleared -> type '
+                        '"CLEARED: continue from agent_state.txt (S8)."')
+            else:
+                step = "save your progress in agent_state.txt and tell the human to type /clear"
+            out.append("WARN auto clear failed %s%s -> %s" % (who, "" if n is None else " (%dm)" % n, step))
+    return out
+
+
+def not_resumed_line(board):
+    """The status line's first line when a task or the main manager is not resumed, "" for none."""
+    main = board.main_stuck()
+    names = [RESUME_MARK[board.lang]["main"]] if main and main[0] == "resume" else []
+    names += sorted(n for n, found in board.stuck.items() if found[0] == "resume")
+    return WATCH_LINE[board.lang]["resume"] % ", ".join(names) if names else ""
+
+
 def watch_status_line(board):
     """F6: the warning first line of the status line, "" for none."""
+    stuck = not_resumed_line(board)
+    if stuck:
+        return stuck
     if not board.w_on:
         return ""
     words = WATCH_LINE[board.lang]
@@ -1745,14 +1873,17 @@ def wide_status(board, args, main, top, own, width):
         entries.append((i["name"], body))
     words = STATUS[lang]
     head = []
+    stuck = "" if own else not_resumed_line(board)
     if not own:
-        if board.w_on and board.unconfirmed_names and board.w_live:
+        if stuck:
+            head.append(fit_cut(stuck, width))
+        elif board.w_on and board.unconfirmed_names and board.w_live:
             head.append(fit_cut(WARN_NAMES[lang] % ", ".join(board.unconfirmed_names), width))
         else:
             warn = watch_status_line(board)
             if warn:
                 head.append(warn)
-    if not entries and not own:
+    if not entries and not own and not stuck:
         return ""
     cells = wide_layout(entries, head, STATUS_LINES - len(head), width, lang)
     return "\n".join(head + cells)

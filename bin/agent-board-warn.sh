@@ -55,7 +55,7 @@ if not lines:
 
 def keys(ls):
     import re
-    return sorted(re.sub(r" \(\d+m\)(?= ->)", "", x) for x in ls or [] if isinstance(x, str))
+    return sorted(re.sub(r" \(\d+(?:m| min)\)(?= ->)", "", x) for x in ls or [] if isinstance(x, str))
 
 
 if keys(lines) == keys(seen.get("set")):
