@@ -368,7 +368,8 @@ _rt_osa_frontmost() {
 
 _rt_osa_tty() {
   _rt_id_ok "$1" || return 1
-  printf '%s\n' "tell application \"Terminal\" to get tty of tab 1 of window id $1"
+  # a Terminal that does not answer holds the caller 5 seconds at most: error -1712 (state: unknown; close: nothing touched)
+  printf '%s\n' "with timeout of 5 seconds" "tell application \"Terminal\" to get tty of tab 1 of window id $1" "end timeout"
 }
 
 _rt_osa_close() {

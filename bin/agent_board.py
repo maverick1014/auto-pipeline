@@ -1618,6 +1618,11 @@ PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the co
               "(agent_prompt_blocked) -> never fake a keypress, log PROMPT BLOCKED <pane>: <prompt> | "
               "agent_prompt_blocked | choice <c> | why <why> (the board then shows one owner step); cannot decide "
               "-> one owner question")
+# the same for a Terminal window: the script types there, and nothing of Orca applies
+PROMPT_WINDOW = ("answer it yourself (you launched it): read the pane, check the command is within the task, log it "
+                 "(agent-file.sh state add), then send the choice by its option number (agent-runtime.sh type <handle> "
+                 "<number>); wrong -> reject: tell the child to cancel and do it another way, with the reason; cannot "
+                 "decide -> one owner question")
 PROMPT_HUMAN = ("tell the human: only a human answers a permission prompt (then add the missing allow rule or "
                 "change the command)")
 
@@ -1629,7 +1634,9 @@ def prompt_advice(board, name):
         wf = load_watchfile()
         lines = read_lines(os.path.join(board.root, "agent_worktree.txt"))
         if wf is not None and wf.manager_launched(lines, name):
-            return PROMPT_OWN
+            entry = board.w_tasks.get(name)
+            pane = entry.get("pane") if isinstance(entry, dict) else None
+            return PROMPT_WINDOW if isinstance(pane, str) and pane.startswith("terminal:") else PROMPT_OWN
     except Exception:
         pass
     return PROMPT_HUMAN

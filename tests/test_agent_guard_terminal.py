@@ -123,7 +123,7 @@ class TestWindowLaunch(WindowCase):
         self.assertRecorded(self.pre_bash("WT=/w/about-page; " + launch(path='"$WT"')))
 
     def test_a_home_path_is_expanded(self):
-        r = self.pre_bash(launch(path="~/about-page"), extra_env={"HOME": self.repo.base})
+        r = self.pre_bash(launch(path=os.path.join("~", "about-page")), extra_env={"HOME": self.repo.base})
         self.assertRecorded(r, os.path.join(self.repo.base, "about-page"))
 
     def test_an_unknown_title_is_allowed(self):
@@ -171,7 +171,7 @@ class TestWindowIntoAHubWorktree(th.HubCase):
     def test_it_needs_ap_hub_by_full_path_and_by_home_path(self):
         self.assertBlocked(self.window(self.wt, "AGENT_ROLE=task-manager claude"), "AP_HUB")
         home = os.path.dirname(self.wt)
-        self.assertBlocked(self.window("~/" + os.path.basename(self.wt), "AGENT_ROLE=task-manager claude", HOME=home),
+        self.assertBlocked(self.window(os.path.join("~", os.path.basename(self.wt)), "AGENT_ROLE=task-manager claude", HOME=home),
                            "AP_HUB")
 
     def test_with_ap_hub_it_is_allowed(self):

@@ -1978,11 +1978,18 @@ PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the co
               "-> one owner question")
 
 
+# the same for a Terminal window: the script types there, and nothing of Orca applies
+PROMPT_WINDOW = ("answer it yourself (you launched it): read the pane, check the command is within the task, log it "
+                 "(agent-file.sh state add), then send the choice by its option number (agent-runtime.sh type <handle> "
+                 "<number>); wrong -> reject: tell the child to cancel and do it another way, with the reason; cannot "
+                 "decide -> one owner question")
+
+
 def prompt_advice(own):
     """manager-answers-prompts: the text after a blocked-on-prompt stall. own: the pane was launched by the main
     manager (it answers itself); else only a human answers."""
     if own and terminal_mode():
-        return PROMPT_OWN.replace("orca terminal send", "agent-runtime.sh type")
+        return PROMPT_WINDOW
     return PROMPT_OWN if own else HUMAN_ONLY
 
 

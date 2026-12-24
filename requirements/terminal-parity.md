@@ -51,7 +51,7 @@ Examples (role main, `about-page` is an open todo task, `ghost` is not):
 | G10b | `launch "$WT" "ghost Task Manager" $(cat cmd)` | blocked, as G3 |
 | G11 | task manager session launches `ghost Task Manager` | allowed and recorded under its own task, as for orca today |
 | G12 | output has no handle (a failed launch) | record stays without a pane, pruned as today |
-| G13 | a hub session, `launch` into an existing worktree with the hub marker (absolute or `~/` path), command without `AP_HUB=` | blocked with the AP_HUB line |
+| G13 | a hub session, `launch` into an existing worktree with the hub marker (absolute, or a home path with a leading `~`), command without `AP_HUB=` | blocked with the AP_HUB line |
 | G14 | `reserve-pane --name about-page terminal:812:ttys004` | record `reserve_terminal:812:ttys004`, pane set, `by main` |
 | G15 | `close terminal:812:ttys004`; `close 812` | that record is gone; a record of `terminal:81:ttys004` stays. A `close` that exits non-zero leaves the record: the guard gets no PostToolUse for it, so the test sends only the PreToolUse |
 | G16 | subagent, task manager or Helper: `type 812 ttys004 1` | blocked: only the main manager or the registered CEO answers a prompt |

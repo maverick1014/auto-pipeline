@@ -310,7 +310,10 @@ except Exception:
             if [ -n "$pane_handle" ]; then
               (cd "$PROJECT_ROOT" && "$PLUGIN_ROOT/bin/agent-room.sh" reserve-pane --name "$pane_key" "$pane_handle") >/dev/null 2>&1 </dev/null || true
             fi
-            if [ "$KIND" = "terminal" ]; then launch_record "$pane_handle" "$task_name" "$path" || true; fi
+            if [ "$KIND" = "terminal" ] && ! launch_record "$pane_handle" "$task_name" "$path" 2>/dev/null; then
+              cap_lines="${cap_lines}WARN window $pane_handle for $path is not recorded in $ROOT/agent_state.txt: the next resume would not know it
+"
+            fi
             relaunched="yes"
           else
             # a failed create gives the reservation back
