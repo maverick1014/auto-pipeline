@@ -3022,8 +3022,8 @@ def conf_module():
 def model_update(payload):
     """helper-model-apply: the tool input of a launch of a plugin agent type with `model` and `effort` of its
     Configure setting (agent_conf.AGENT_MODEL_SETTING), else None. Only a plugin type ("auto-pipeline:<name>") is
-    touched. A helper type: the setting wins over a model or effort the caller set. The reviewer (a deciding role):
-    the caller's own value stays only when it meets the decider floor. The model is the family word the Agent tool
+    touched. The setting always wins over a model or effort the caller set (the reviewer too: reviewer_model is
+    already floor-checked by agent_conf). The model is the family word the Agent tool
     takes (agent_conf.cli_model); a model it has no word for is left out, the effort still set."""
     if payload.get("hook_event_name") != "PreToolUse" or payload.get("tool_name") not in ("Agent", "Task"):
         return None
@@ -3045,12 +3045,6 @@ def model_update(payload):
     else:
         out.pop("model", None)
     out["effort"] = spec.rsplit(":", 1)[-1]
-    if key in conf.DECIDER_KEYS:
-        mine, theirs = str(tin.get("model") or ""), str(tin.get("effort") or "")
-        if mine in conf.MODEL_FAMILIES and conf._meets_model_floor(mine):
-            out["model"] = mine
-        if theirs in ("medium", "high", "xhigh", "max"):
-            out["effort"] = theirs
     return out
 
 
