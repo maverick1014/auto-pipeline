@@ -11,7 +11,7 @@ Python 3.9, standard library only. Read only: it writes nothing and never calls 
 
     agent_watchfile.py start-line <main repo> <plugin root> [takeover]
         prints the F1/F2 line (WATCH: running ... / WATCH: not running ...) or nothing; the caller checks the
-        runtime kind (only orca prints it); a third word "takeover" is the takeover start (R5)
+        runtime kind (orca and terminal print it); a third word "takeover" is the takeover start (R5)
 """
 
 import datetime
@@ -178,18 +178,25 @@ def conf_value(root, key):
         return ""
 
 
+def terminal_app():
+    """The auto rule of agent-runtime.sh for a Terminal.app window: macOS, TERM_PROGRAM, not the cloud."""
+    if os.environ.get("CLAUDE_CODE_REMOTE", "") == "true" or os.environ.get("TERM_PROGRAM", "") != "Apple_Terminal":
+        return False
+    return (os.environ.get("AGENT_RUNTIME_OS") or os.uname().sysname) == "Darwin"
+
+
 def no_watch_runtime(root):
-    """True when the runtime is plain or cloud by AGENT_RUNTIME, the runtime setting or CLAUDE_CODE_REMOTE (no watch
-    runs there). The orca probe is never made here."""
-    env = os.environ.get("AGENT_RUNTIME", "")
-    if env in ("orca", "plain", "cloud"):
-        return env != "orca"
-    value = conf_value(root, "runtime")
-    if value in ("orca", "plain", "cloud"):
-        return value != "orca"
+    """True when no watch runs here: plain or cloud by AGENT_RUNTIME, the runtime setting or CLAUDE_CODE_REMOTE, or
+    auto with no orca and no Terminal.app. The orca probe is never made here."""
+    kinds = ("orca", "terminal", "plain", "cloud")
+    for value in (os.environ.get("AGENT_RUNTIME", ""), None):
+        if value is None:
+            value = conf_value(root, "runtime")
+        if value in kinds:
+            return value in ("plain", "cloud")
     if os.environ.get("CLAUDE_CODE_REMOTE", "") == "true":
         return True
-    return shutil.which("orca") is None     # a PATH lookup, never an orca call (R6)
+    return shutil.which("orca") is None and not terminal_app()     # a PATH lookup, never an orca call (R6)
 
 
 def start_line(root, plugin_root, now=None, takeover=False):

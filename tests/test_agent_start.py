@@ -3218,6 +3218,10 @@ class TestStartLine(StartResumeCase):
             with self.subTest(kind=kind):
                 self.assertEqual(self.watch_lines(self.start(AGENT_RUNTIME=kind)), [])
 
+    def test_terminal_mode_prints_the_line_too(self):
+        self.targets()
+        self.assertEqual(self.watch_lines(self.start(AGENT_RUNTIME="terminal")), [self.not_running(2, "alpha, beta")])
+
     def test_a_spawned_task_manager_gets_no_line(self):
         self.targets()
         self.assertEqual(self.watch_lines(self.start(AGENT_ROLE="task-manager")), [])

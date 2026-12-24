@@ -31,7 +31,7 @@ description: Main manager only. After a task manager reports DONE PASS, send the
    late yes of: <task>   (a late yes only; else leave empty)
    old branch: <branch>   (a late yes only: the branch the cleanup deletes; else leave empty)
    results file: <path>   (remote task only: the CHECK lines of its REPORT, for the gate's `--results`; else leave empty)
-   terminal handle: <term_...>   (orca only, leave empty in plain and cloud)
+   terminal handle: <term_... | terminal:<window id>:<tty>>   (orca and terminal; leave empty in plain and cloud)
    todo done arguments: --work <actual> --wait <wait> --bounces <n> --workers <n> --mock <yes|no> --lane <full|fast> --type <t> --tests <n> --adds <n>
    ```
    The numbers come from the report's TIME and FACTS lines (actual = agent work only). `todo done` measures the work itself; a typed `--work` is kept apart as typed= and never wins. A number you do not know → leave that option out, never guess.

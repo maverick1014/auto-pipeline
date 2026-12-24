@@ -1233,6 +1233,10 @@ helper_join() {
   [ "$role" = second ] || refuse "helper-join: only a human-direct Helper (a second session) can join; this session is: $role${AGENT_ROLE:+ ($AGENT_ROLE)}"
   [ -n "$task" ] || refuse "helper-join: needs the task name"
   if bad_text "$task"; then refuse "helper-join: the task must not hold \" | \" or a line break"; fi
+  # a Terminal window has no handle variable: its pane is the window of this tty, so the guard knows it is a human's
+  if [ -z "$pane" ] && [ "$("$AF_DIR/agent-runtime.sh" kind 2>/dev/null)" = terminal ]; then
+    pane=$("$AF_DIR/agent-runtime.sh" own-window 2>/dev/null) && pane="terminal:$pane" || pane=
+  fi
   [ -n "$pane" ] || pane=-
   case "$sid" in ''|*[!A-Za-z0-9_-]*) sid=-;; esac
   case "$pane" in *[!A-Za-z0-9_.:-]*) pane=-;; esac

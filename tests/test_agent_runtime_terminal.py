@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,6 +18,7 @@ BIN = os.path.join(HERE, "..", "bin")
 if BIN not in sys.path:
     sys.path.insert(0, BIN)
 
+from terminalhelp import Windows  # noqa: E402
 from test_agent_runtime import RuntimeCase  # noqa: E402
 import agent_conf  # noqa: E402
 
@@ -105,12 +107,13 @@ class TestKindDetection(TerminalCase):
 
 
 class TestScriptText(TerminalCase):
-    def test_window_launch_makes_a_new_window_and_returns_its_id(self):
+    def test_window_launch_makes_a_new_window_and_returns_its_id_and_tty(self):
         text = self.osa("launch-window", "/tmp/my wt", "TM alpha", "claude --name 'a b'")
         self.assertIn('tell application "Terminal"', text)
         self.assertIn("do script", text)
         self.assertNotIn(" in tab", text)
         self.assertIn("id of front window", text)
+        self.assertIn("tty of newTab", text)            # in the script that made the tab: it cannot change in between
         self.assertIn("cd /tmp/my\\\\ wt", text)       # printf %q of the path, then escaped for AppleScript
         self.assertIn("custom title", text)
 
@@ -142,6 +145,7 @@ class TestScriptText(TerminalCase):
     def test_tab_launch_types_into_the_new_window_not_the_selected_tab(self):
         text = self.osa("launch-in", "42", "T", "claude")
         self.assertIn("in tab 1 of window id 42", text)
+        self.assertIn("tty of newTab", text)
         self.assertNotIn("selected tab", text)
 
     def test_read_and_close(self):
@@ -177,18 +181,26 @@ class TestLaunchReadClose(TerminalCase):
         super(TestLaunchReadClose, self).setUp()
         self.repo.set_conf("runtime", "terminal")
 
-    def test_default_launch_opens_one_window_and_prints_its_id(self):
-        env = self.stub_osa(["31"])
+    def test_default_launch_opens_one_window_and_prints_its_handle(self):
+        env = self.stub_osa(["31 /dev/ttys904"])
         out = self.assertOk(self.runtime("launch", "/tmp/wt", "TM alpha", "claude", env=env))
-        self.assertEqual(out.strip(), "31")
+        self.assertEqual(out, "terminal:31:ttys904\n")
         calls = self.osa_calls()
         self.assertEqual(len(calls), 1)
         self.assertNotIn("keystroke", calls[0])
 
+    def test_a_launch_with_no_tty_in_its_answer_fails_and_names_the_window(self):
+        for answer in ("31 missing value", "31", "31 /dev/pts4"):
+            with self.subTest(answer=answer):
+                r = self.runtime("launch", "/tmp/wt", "TM alpha", "claude", env=self.stub_osa([answer]))
+                self.assertNotEqual(r.returncode, 0)
+                self.assertEqual(r.stdout, "")
+                self.assertIn("31", r.stderr)
+
     def test_tab_launch_uses_the_new_window_id(self):
-        env = self.stub_osa(["12, 15", "", "Terminal", "", "12, 15, 21", "ok"])
+        env = self.stub_osa(["12, 15", "", "Terminal", "", "12, 15, 21", "21 /dev/ttys909"])
         out = self.assertOk(self.runtime("launch", "--tab", "/tmp/wt", "TM alpha", "claude", env=env))
-        self.assertEqual(out.strip(), "21")
+        self.assertEqual(out, "terminal:21:ttys909\n")
         calls = self.osa_calls()
         self.assertIn("in tab 1 of window id 21", calls[-1])
         self.assertIn("activate", calls[1])
@@ -378,14 +390,79 @@ class TestCleanupKind(TerminalCase):
         self.assertIn("closed by hand", r.stdout + r.stderr)
 
 
-class TestSeams(TerminalCase):
-    def test_watch_says_terminal_sessions_are_by_hand(self):
-        self.repo.set_conf("runtime", "terminal")
-        r = self.repo.run("agent-watch.sh", "--all")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("terminal", r.stdout)
-        self.assertIn("by hand", r.stdout)
-        self.assertEqual(self.repo.calls(), [])
+class TestHandle(Windows, RuntimeCase):
+    """read, type and close take the handle that launch prints; the fakes of tests/terminalhelp.py answer."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub_terminal()
+
+    def rt(self, *args):
+        return self.runtime(*args, env=self.term_env)
+
+    def test_the_handle_of_a_launch_reads_types_and_closes_that_window(self):
+        handle = self.assertOk(self.rt("launch", "/tmp/wt", "TM alpha", "claude")).strip()
+        self.assertEqual(handle, self.new_windows()[0][0])
+        wid = handle.split(":")[1]
+        self.assertIn("Welcome to Claude Code", self.assertOk(self.rt("read", handle)))
+        self.assertOk(self.rt("type", handle, "/goal ship it"))
+        self.assertEqual(self.typed(wid), ["/goal ship it"])
+        self.assertOk(self.rt("close", handle))
+        self.assertEqual(self.new_windows(), [])
+
+    def test_the_old_forms_with_a_window_id_still_work(self):
+        self.window()
+        self.assertIn("step 4", self.assertOk(self.rt("read", "812")))
+        self.assertIn("step 4", self.assertOk(self.rt("read", "812", "ttys904")))
+        self.assertOk(self.rt("type", "812", "ttys904", "hello"))
+        self.assertEqual(self.typed(812), ["hello"])
+        self.assertOk(self.rt("close", "812"))
+        self.assertFalse(os.path.isdir(self.win(812)))
+
+    def test_another_tab_in_that_window_is_neither_read_typed_into_nor_closed(self):
+        self.window(tty="ttys977")
+        for args in (("read",), ("type", "1"), ("close",)):
+            with self.subTest(args[0]):
+                r = self.rt(args[0], "terminal:812:ttys904", *args[1:])
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("1003", r.stderr)
+        self.assertEqual(self.typed(812), [])
+        self.assertTrue(os.path.isdir(self.win(812)))
+        self.assertIn("claude", self.got(812, "ps"))
+        self.assertNotIn("KILL", "".join(self.script_log()))
+
+    def test_state_says_whether_a_session_still_runs_in_the_window(self):
+        def path_name():
+            self.window()
+            self.put(812, "ps", "4812001 1 login\n4812002 4812001 -zsh\n4812003 4812002 /Users/x/.local/bin/claude\n")
+
+        def closed():
+            self.window()
+            self.shut(812)
+
+        def busy():
+            self.window()
+            self.put(812, "busy", "9")
+        for want, put in (("live", self.window), ("live", path_name), ("ended", lambda: self.window(claude=False)),
+                          ("gone", lambda: self.window(tty="ttys977")), ("gone", closed), ("unknown", busy)):
+            with self.subTest(want=want, put=getattr(put, "__name__", "")):
+                put()
+                self.assertEqual(self.assertOk(self.rt("state", "terminal:812:ttys904")), want + "\n")
+
+    def test_state_does_not_wait_for_a_terminal_that_hangs(self):
+        self.window()
+        self.put(812, "hang", "")
+        t0 = time.time()
+        self.assertEqual(self.assertOk(self.rt("state", "terminal:812:ttys904")), "unknown\n")
+        self.assertLess(time.time() - t0, 20)
+
+    def test_a_handle_in_another_form_is_refused_before_any_script_runs(self):
+        for handle in ("terminal:812", "terminal:x:ttys904", "terminal:812:pts4", "terminal:812:ttys904:1",
+                       "terminal:812:ttys904 of x"):
+            for args in (("read",), ("type", "1"), ("close",), ("state",)):
+                with self.subTest(handle=handle, verb=args[0]):
+                    self.assertNotEqual(self.rt(args[0], handle, *args[1:]).returncode, 0)
+        self.assertEqual(self.script_log(), [])
 
 
 if __name__ == "__main__":
