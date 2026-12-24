@@ -14,10 +14,14 @@ box or a new state line; a main manager (no --spawned) also needs a live watch. 
 (only into an empty box of an idle pane) and a second window; then ONE line
 "QUESTION: RESUME FAILED after <kind>: <reason> | <date>" and one macOS notification. A session that waits (a report, an
 open question) is never pushed.
+A human who typed within clear_quiet_min minutes (agent-owner-order.sh human-quiet; unknown = quiet, 0 = off) is not
+interrupted: before the second send it types and writes nothing and keeps sampling until quiet. Not with --cont, whose
+caller gates.
 After that line it looks once per window, AGENT_RESUME_LATE_LOOKS times (288, 0 = none), and types nothing: a session
 that moves gets "ANSWER: RESUME OK after <kind>", so the question does not stay open. It stops silently when the question
 was answered (ANSWER:, ACK, TELL), a later question of the session is open, or the pid file names another process.
-A handle "terminal:<window id>" is a Terminal.app window: agent-runtime.sh read|type, no orca call.
+A handle "terminal:<window id>" is a Terminal.app window: agent-runtime.sh read|type, no orca call. Such a window stays
+open as a shell when its session ends: with AGENT_SESSION_PID set and that process gone, nothing is typed or written.
 It ends by itself when the git dir is gone. AGENT_RESUME_OFF=1: does nothing.
 """
 
@@ -322,8 +326,53 @@ class Check:
         import agent_watchfile
         return agent_watchfile.live(agent_watchfile.read_status(self.o.root))
 
+    def end_if_ended(self):
+        """A Terminal.app window whose session process is gone: end silently (a shell would run what we type)."""
+        if self.ended():
+            sys.exit(0)
+
+    def ended(self):
+        pid = os.environ.get("AGENT_SESSION_PID", "").strip()
+        if not TERMINAL_HANDLE.fullmatch(self.o.handle) or not pid.isdigit() or int(pid) <= 0:
+            return False
+        import agent_watchfile
+        return not agent_watchfile.pid_alive(int(pid))
+
+    def human_typed(self):
+        """True only when the transcript says a human typed within clear_quiet_min minutes."""
+        def run(*args):
+            return subprocess.run(list(args), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, universal_newlines=True, timeout=60)
+        try:
+            value = run(sys.executable, os.path.join(HERE, "agent_conf.py"), "get", "clear_quiet_min").stdout
+            value = value.split(" (from ")[0].strip()
+            minutes = int(value) if value.isdigit() else 30
+            if minutes <= 0:
+                return False
+            return run(os.path.join(HERE, "agent-owner-order.sh"), "human-quiet", "--session", self.o.sid,
+                       "--minutes", str(minutes), "--repo", self.o.root).returncode == 1
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def hold_for_human(self, before, echo, pane):
+        """While a human typed lately: type nothing, keep sampling. (resumed, the last pane read)."""
+        while self.human_typed():
+            self.sleep()
+            pane = Pane(self.o.handle)
+            state = self.state()
+            if pane.screen is None:
+                seen = bool(new_state_lines(before["state"], state))
+            else:
+                seen = busy(pane.screen) or moved(before, {"screen": pane.screen, "state": state}, echo)
+            if seen and self.watch_live():
+                return True, pane
+            if self.waits():
+                break
+        return False, pane
+
     def send(self, text):
         """"" when the text went out, else why not."""
+        self.end_if_ended()
         window = TERMINAL_HANDLE.fullmatch(self.o.handle)
         if window:     # no idle wait there: the caller saw no running turn and an empty box
             rc, _, error = terminal_runtime("type", window.group(1), text)
@@ -341,6 +390,7 @@ class Check:
     def fail(self, reason, screen, echo):
         if not os.path.isdir(self.o.gitdir):
             return
+        self.end_if_ended()
         if not self.watch_live():
             reason += ", the watch is not running"
         if self.o.why:
@@ -411,6 +461,8 @@ class Check:
                 self.answer()
                 return
         resumed, pane = self.watch(before, echo)
+        if not resumed and not self.o.cont and not self.waits():
+            resumed, pane = self.hold_for_human(before, echo, pane)
         if resumed:
             self.answer()
             return
@@ -467,7 +519,7 @@ class Check:
             end = time.monotonic() + max(self.window, self.sample)
             while time.monotonic() < end:
                 self.sleep()
-                if not self.mine():
+                if not self.mine() or self.ended():
                     return
             pane = Pane(self.o.handle)
             now = self.state()

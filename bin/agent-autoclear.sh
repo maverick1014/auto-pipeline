@@ -18,8 +18,10 @@
 # `agent-owner-order.sh goal-open`; open or unreadable -> one "AUTO CLEAR skipped" line, nothing typed, exit 0.
 # Types: 2 the save prompt, 4 /clear, 6 the continue prompt (agent_resume.py text; a main manager's one adds the watch restart step; a cleared chat has no open goal to re-type).
 # Appends "AUTO CLEAR done | <date>" or "AUTO CLEAR failed at step <n>: <code> | <date>".
-# After either one it starts agent-resume-check.sh (did the session go on?; a failure hands it --why <code>). Not after
-# a skipped clear or a signal.
+# agent-resume-check.sh (did the session go on?) starts right after /clear was typed (step 4: a box that never empties
+# at step 5 is told by it), again after "done" and after a failure (--why <code>); a new start replaces the older one.
+# AGENT_SESSION_PID (terminal:<id> only; unset: no check): that process gone -> "failed at step <n>: session_ended",
+# nothing is typed into the shell that is left.
 # AGENT_FAKE_NOW="YYYY-MM-DD HH:MM" replaces the clock (tests). Missing arguments: usage, exit 2.
 
 set -u
@@ -182,15 +184,23 @@ resume_check() {
 
 fail() { add "AUTO CLEAR failed at step $1: $2"; resume_check --why "$2"; exit 1; }
 
+# session_check <step>: a window outlives its session; the shell left in it is never typed into
+session_check() {
+  [ -n "$WID" ] || return 0
+  case "${AGENT_SESSION_PID:-}" in ''|*[!0-9]*) return 0;; esac
+  kill -0 "$AGENT_SESSION_PID" 2>/dev/null || fail "$1" "session_ended"
+}
+
 warned=0
 # ready <step>: wait for idle, check the box is empty; returns only when typing is allowed
 ready() {
   STEP=$1
   while :; do
+    session_check "$1"
     pane_wait "$1"
     pane_read "$1"
     case "$ST" in
-      empty) return 0;;
+      empty) session_check "$1"; return 0;;
       ERR) fail "$1" "bad_read";;
       busy) ;;
       *) if [ "$warned" = 0 ]; then add "AUTO CLEAR waiting: input box not empty"; warned=1; fi;;
@@ -202,6 +212,7 @@ ready() {
 
 type_text() {
   STEP=$1
+  session_check "$1"
   pane_send "$2" || fail "$1" "$(pane_code)"
   # tui-idle can come back before the pane went busy: let the turn start first
   bg sleep "$check_sec"
@@ -285,6 +296,8 @@ while :; do
 done
 goal_check
 type_text 4 "/clear"
+# from here the cleared session has nothing to go on with until step 6: the check watches it meanwhile
+resume_check
 prep 5
 # built at the moment of typing: an upgrade since the start names the new plugin root
 flag=""; [ "$SPAWNED" = 1 ] && flag=--spawned

@@ -13,7 +13,7 @@
 #   bin/agent-runtime.sh launch [--tab] <path> <title> <command>   open a pane (orca) or a Terminal window (terminal); prints the id
 #   bin/agent-runtime.sh read <window id>                  the contents of a Terminal window (terminal only)
 #   bin/agent-runtime.sh type <window id> <text>           type the text and return into tab 1 of the window (terminal only)
-#   bin/agent-runtime.sh own-window                        this session's Terminal window id; else nothing, exit 1
+#   bin/agent-runtime.sh own-window                        this session's Terminal window id; else (or no answer in 5 s) nothing, exit 1
 #   bin/agent-runtime.sh close <handle>                    close a pane (orca) or a Terminal window (terminal)
 #   bin/agent-runtime.sh osa <what> [args]                 the AppleScript text only, runs nothing (the tests read it)
 #   bin/agent-runtime.sh new-id "<ids old>" "<ids new>"    the one window id that is new
@@ -485,6 +485,38 @@ runtime_type() {
   esac
 }
 
+# _rt_osa_timed <script>: osascript with a limit of 5 seconds (a compaction hook waits on it). Prints the answer;
+# 1 = an error or cut off. No `timeout` on macOS: as _runtime_probe_orca, a child shell prints the call's pid, the
+# call writes into the same pipe, then the child shell prints its exit status.
+_rt_osa_timed() {
+  local line pid="" out=""
+  exec 8< <(
+    exec 2>/dev/null </dev/null
+    osascript -e "$1" &
+    wpid=$!
+    wrc=0
+    echo "pid=$wpid"
+    wait "$wpid" || wrc=$?
+    echo "rc=$wrc"
+  )
+  while read -r -t 5 -u 8 line; do
+    case "$line" in
+      pid=*) pid=${line#pid=};;
+      rc=*) exec 8<&-
+        [ "$line" = "rc=0" ] || return 1
+        printf '%s\n' "$out"
+        return 0;;
+      *) out=$line;;
+    esac
+  done
+  if [ -n "$pid" ]; then
+    pkill -TERM -P "$pid" 2>/dev/null
+    kill -TERM "$pid" 2>/dev/null
+  fi
+  exec 8<&-
+  return 1
+}
+
 # This session's window id. Silent: nothing and 1 when there is none, or outside the terminal runtime (asking
 # Terminal from elsewhere would start it).
 runtime_own_window() {
@@ -493,7 +525,7 @@ runtime_own_window() {
   tty=$(_rt_own_tty)
   [ -n "$tty" ] || return 1
   s=$(_rt_osa_window_of "$tty" 2>/dev/null) || return 1
-  id=$(_rt_osa_run "$s" 2>/dev/null) || return 1
+  id=$(_rt_osa_timed "$s") || return 1
   case "$id" in ''|*[!0-9]*) return 1;; esac
   printf '%s\n' "$id"
 }

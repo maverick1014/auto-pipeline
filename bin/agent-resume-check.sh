@@ -9,6 +9,8 @@
 # dir). While one lives, a new compaction check is not started; a --cont or --after clear start replaces it (the older
 # one is out of date, and only the new one types the continue text). A check that has already said RESUME FAILED and
 # only looks on ("<pid> late" in the pid file) is replaced by any new start.
+# A human who typed lately is not interrupted: without --cont the second send waits for clear_quiet_min quiet minutes.
+# "terminal:<window id>" only: with AGENT_SESSION_PID set and that process gone, the session ended: nothing is typed.
 # run: the check itself, in the foreground (the logic: agent_resume.py).
 # --spawned: a task manager (no watch to look for). --cont: first type the continue text at the next idle, empty input
 # box. --why: why the auto clear failed, repeated in the RESUME FAILED line.

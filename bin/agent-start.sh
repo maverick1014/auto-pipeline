@@ -1164,9 +1164,11 @@ resume_queue() {
 # window of the session's own) it queues the auto clear at the limit and starts the resume check on every compaction of
 # a task manager or main manager, also beside a queued clear: under an open /goal that clear is skipped, and then only
 # the check looks at the session (the after-clear check replaces this one). At the limit with nothing to type into:
-# one state line for the board.
+# one state line for the board. A session in Terminal.app with no Orca pane handle counts as terminal even while Orca
+# answers, unless AGENT_RUNTIME or the runtime setting names a kind; what is started for a window gets
+# AGENT_RUNTIME=terminal and AGENT_SESSION_PID (the exports stay in the subshell this runs in).
 print_compact_lines() {
-  local CF cn at kind="" qm handle="" wid sf limit="" resume=""
+  local CF cn at kind="" qm handle="" wid sf limit="" resume="" named=""
   CF="$PROJECT_GITDIR/agent_compact_$SID"
   cn=$(( $(cat "$CF" 2>/dev/null || echo 0) + 1 ))
   echo "$cn" > "$CF"
@@ -1189,7 +1191,13 @@ print_compact_lines() {
   fi
   # the pane to type into, looked for only when something would be typed
   if [ -n "$limit$resume" ]; then
-    kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null) || kind=""
+    case "${AGENT_RUNTIME:-}" in orca|terminal|plain|cloud) named=1;; esac
+    if [ -z "$named" ] && [ -z "${ORCA_TERMINAL_HANDLE:-}" ] && [ "${TERM_PROGRAM:-}" = Apple_Terminal ] \
+       && [ "${CLAUDE_CODE_REMOTE:-}" != true ] \
+       && [ "$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && _rt_os)" = Darwin ]; then
+      case "$(setting runtime 2>/dev/null)" in orca|terminal|plain|cloud) ;; *) kind=terminal;; esac
+    fi
+    [ -n "$kind" ] || kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null) || kind=""
     case "$kind" in
       orca)
         if [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && command -v orca >/dev/null 2>&1; then
@@ -1198,6 +1206,9 @@ print_compact_lines() {
       terminal)
         wid=$(AGENT_RUNTIME=terminal "$PLUGIN_ROOT/bin/agent-runtime.sh" own-window 2>/dev/null </dev/null) \
           && handle="terminal:$wid";;
+    esac
+    case "$handle" in
+      terminal:*) export AGENT_RUNTIME=terminal AGENT_SESSION_PID="${ME:-$(agent_pid)}";;
     esac
   fi
   if [ -n "$limit" ]; then
