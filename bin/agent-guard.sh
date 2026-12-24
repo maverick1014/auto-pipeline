@@ -100,7 +100,7 @@ elif [[ $p =~ $re_bash ]] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; 
     n=${c//\\n/}                 # the JSON \n escapes (a backslash-newline), then quotes, backslashes, braces, commas
     n=${n//[\"\'\\\{\},]/}
     m=${c//[\"\'\\]/}           # secret-print-guard: quotes and backslashes out, the JSON \n kept
-    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || [[ $m =~ $re_secret ]] || [[ $c =~ $re_never ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
+    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || [[ $n =~ $re_orca ]] || [[ $m =~ $re_orca ]] || [[ $m =~ $re_secret ]] || [[ $c =~ $re_never ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
   fi
 fi
 shopt -u nocasematch

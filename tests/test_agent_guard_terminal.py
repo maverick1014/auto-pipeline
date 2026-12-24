@@ -327,6 +327,46 @@ class TestWindowPromptAnswer(WindowCase):
                 self.assertIn("is not your model", r.stderr)
 
 
+class TestPrefilterQuotes(WindowCase):
+    """Quotes or a backslash inside a word must not keep python from running (the prefilter matches the command
+    with quotes and backslashes removed)."""
+
+    def test_a_ghost_launch_with_quotes_in_a_word_is_blocked(self):
+        for cmd in ('/p/bin/agent-runtime"".sh launch /w/x "ghost Task Manager" claude',
+                    '/p/bin/agent-runtime.sh la""unch /w/x "ghost Task Manager" claude',
+                    '/p/bin/agent-runtime.sh la\\unch /w/x "ghost Task Manager" claude',
+                    '. /p/bin/agent-runtime.sh; runtime_la""unch /w/x "ghost Task Manager" claude',
+                    '/p/bin/agent-runtime.sh lau\\nch /w/x "ghost Task Manager" claude',
+                    '/p/bin/agent-ru\\ntime.sh launch /w/x "ghost Task Manager" claude',
+                    '. /p/bin/agent-runtime.sh; runtime_lau\\nch /w/x "ghost Task Manager" claude',
+                    'orca termi\\nal create --worktree path:/w/x --title "ghost Task Manager" --json',
+                    'o""rca terminal create --worktree path:/w/x --title "ghost Task Manager" --json'):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.pre_bash(cmd), "ghost")
+
+    def test_a_subagent_type_with_quotes_is_blocked(self):
+        self.own_window()
+        for cmd in ('/p/bin/agent-runtime"".sh type 812 ttys004 1', '%s ty""pe 812 ttys004 1' % RT):
+            with self.subTest(cmd=cmd):
+                r = self.sub_bash(cmd)
+                self.assertEqual(r.returncode, 2, r.stderr)
+
+    def python_runs(self, cmd):
+        """True when agent-guard.sh starts python for cmd (a python3 stub on PATH leaves a marker)."""
+        stub = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, stub, True)
+        marker = os.path.join(stub, "ran")
+        with open(os.path.join(stub, "python3"), "w") as fh:
+            fh.write("#!/bin/sh\ncat >/dev/null\ntouch '%s'\n" % marker)
+        os.chmod(os.path.join(stub, "python3"), 0o755)
+        self.pre_bash(cmd, extra_env={"PATH": stub + os.pathsep + os.environ.get("PATH", "")})
+        return os.path.exists(marker)
+
+    def test_an_unrelated_command_still_skips_python(self):
+        self.assertFalse(self.python_runs('echo "hello" && ls'))
+        self.assertTrue(self.python_runs('o""rca terminal create --title x'))
+
+
 class TestBareAgentName(tg.GuardCase):
     """A plugin agent named without the auto-pipeline: prefix gets the model and effort of its setting too, unless
     the repo or the user has an own agent of that name."""
