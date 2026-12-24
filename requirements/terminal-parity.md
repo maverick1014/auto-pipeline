@@ -15,14 +15,14 @@ Kick-off answers (main manager, 2026-12-24 15:28): `launch` prints the full hand
 
 Rule A1. `agent-runtime.sh launch [--tab] <path> <title> <command>` in a Bash call is a launch, the same as `orca terminal create --worktree path:<path> --title <title> --command <command>`: the same decision (`decide_pane`), the same refusal text, the same LAUNCH record, the same hub check (AP_HUB), the same dispatch pointer. It holds in every runtime kind.
 - It is a launch whatever the number of words after it: missing words are empty, extra words are ignored. An empty title is decided as for orca (`--name` in the command, else blocked for main).
-- Before the words are counted, redirections are dropped (`>`, `>>`, `<`, `2>`, `2>&1`, the target in the same or the next word). The same for `type` and `close`.
+- Before the words are counted, every redirection is dropped: a word that starts with optional digits and then `<` or `>` (so also `0<`, `1>`, `<<`, `<<<`, `<>`, `>&2`, `2>&1`). When the word holds only the operator, the next word (its target) is dropped too. The same for `type` and `close`.
 - The script is recognised by its basename as the first word, after `NAME=value` words, or after `bash`, `sh` or `zsh` (any path) with leading `-` options. The same for `type` and `close`.
 - A leading `~` in the path is expanded before the hub check and the record.
 - A command whose first word is `runtime_launch`, `runtime_type` or `runtime_close` (the sourced form) is read like the verb.
 Rule A2. After the call the record gets `pane <handle>` from the output (`terminal:<digits>:ttys<digits>`; under orca the JSON handle, as today). Several launches in one call: handles in output order.
 Rule A3. `agent-room.sh reserve-pane --name <task> <handle>` accepts today's handle form, or exactly `terminal:<digits>:ttys<digits>`, and writes its `by main` record as today; anything else writes no record.
 Rule A4. `agent-runtime.sh close <handle>` drops the record of that pane; `close <window id>` (bare number) drops the record whose handle has that window id. A `close` that fails (error 1003) leaves the record.
-Rule A5. `agent-runtime.sh type` is a pane send, the same as `orca terminal send --terminal <handle> --text <text> --enter`: the prompt-answer rule (only the main manager, only a pane it launched, never a pane marked human) and the `[<model> <effort>]` header check hold. It is the terminal runtime's only send, so without this rule a subagent could approve a permission prompt that orca refuses.
+Rule A5. `agent-runtime.sh type` is a pane send, the same as `orca terminal send --terminal <handle> --text <text> --enter`: the prompt-answer rule (only the main manager or the live registered CEO, only a pane it launched, never a pane marked human) and the `[<model> <effort>]` header check hold. It is the terminal runtime's only send, so without this rule a subagent could approve a permission prompt that orca refuses.
 - A first word `terminal:<id>:<tty>`, or exactly two words, is `<handle> <text>`; else `<id> <tty> <text>`. No text left, or two words of which the first is no handle and the second is `ttys<n>`, counts as Enter alone: a prompt answer.
 - `agent-file.sh helper-join` writes `pane terminal:<own-window>` in terminal mode, so a joined Helper's window is known as human.
 Rule A6. An Agent launch with a bare plugin agent name (a key of `agent_conf.AGENT_MODEL_SETTING`, e.g. `merge-deputy`, exact spelling) gets model and effort of its setting, like `auto-pipeline:merge-deputy`. The prefixed name is always the plugin's.
@@ -52,9 +52,10 @@ Examples (role main, `about-page` is an open todo task, `ghost` is not):
 | G12 | output has no handle (a failed launch) | record stays without a pane, pruned as today |
 | G13 | a hub session, `launch` into an existing worktree with the hub marker (absolute or `~/` path), command without `AP_HUB=` | blocked with the AP_HUB line |
 | G14 | `reserve-pane --name about-page terminal:812:ttys004` | record `reserve_terminal:812:ttys004`, pane set, `by main` |
-| G15 | `close terminal:812:ttys004`; `close 812` | that record is gone; a record of `terminal:81:ttys004` stays. A `close` that exits non-zero leaves the record |
-| G16 | subagent, task manager or Helper: `type 812 ttys004 1` | blocked: only the main manager answers a prompt |
-| G16b | subagent: `type terminal:812:ttys004 1 >/dev/null`, `type "$H" 1 2> /dev/null`, `type 2>/dev/null 812 ttys004 1`, `type 812 ttys004 $(printf 1)`, `type 812 ttys004 ""` | blocked |
+| G15 | `close terminal:812:ttys004`; `close 812` | that record is gone; a record of `terminal:81:ttys004` stays. A `close` that exits non-zero leaves the record: the guard gets no PostToolUse for it, so the test sends only the PreToolUse |
+| G16 | subagent, task manager or Helper: `type 812 ttys004 1` | blocked: only the main manager or the registered CEO answers a prompt |
+| G16b | subagent: `type terminal:812:ttys004 1 >/dev/null`, `type "$H" 1 2> /dev/null`, `type 2>/dev/null 812 ttys004 1`, `type 812 ttys004 $(printf 1)`, `type 812 ttys004 ""`, `type "$H" 1 0</dev/null`, `type "$H" 1 <<< x`, `type "$H" 1 <<EOF` (with a body) | blocked |
+| G16c | the live registered CEO's session, not main: `type 812 ttys004 1` | not blocked by the role; the pane rules of G17, G18 and G18b hold, as for orca |
 | G17 | main: `type 812 ttys004 1`, `type terminal:812:ttys004 1`, pane launched by main | allowed |
 | G18 | main: `type 812 ttys004 1`, no record of that window | the "not launched by you" warning |
 | G18b | main: `type 812 ttys004 1`, where 812 is a `helper-pane` record or a joined Helper's worktree line | blocked, only a human answers |
