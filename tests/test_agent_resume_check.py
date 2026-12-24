@@ -25,7 +25,8 @@ import test_agent_context as tc  # noqa: E402
 
 NOW, HANDLE, SAVE, CONT = ac.NOW, ac.HANDLE, ac.SAVE, ac.CONT
 RULE = "─" * 60
-FAST = {"AGENT_RESUME_OFF": "", "AGENT_RESUME_WINDOW_S": "1", "AGENT_RESUME_SAMPLE_S": "0.2"}
+FAST = {"AGENT_RESUME_OFF": "", "AGENT_RESUME_WINDOW_S": "1", "AGENT_RESUME_SAMPLE_S": "0.2",
+        "AGENT_RESUME_LATE_LOOKS": "0"}
 FOOTER = "  ⏵⏵ bypass permissions on (shift+tab to cycle)"
 BUSY = ("⏺ Reading agent_state.txt", "✻ Working… (3s · esc to interrupt)")
 
@@ -147,6 +148,19 @@ class TestResend(CheckCase):
         self.assertIn("terminal_not_found", self.lines_of("QUESTION: RESUME FAILED")[0])
 
 
+class TestALateMovement(CheckCase):
+    def test_it_answers_the_question_so_the_mark_and_the_wait_end(self):
+        # an open QUESTION: line also stops the watch from calling a stall: it must not stay after the session went on
+        env = dict(FAST, AGENT_FAKE_NOW=NOW, AGENT_RESUME_LATE_LOOKS="30")
+        proc = self.repo.popen("agent-resume-check.sh", "run", HANDLE, "s1", "--after", "clear", "--spawned", env=env)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.assertTrue(self.wait_for(lambda: self.lines_of("RESUME FAILED"), 20), self.state_lines())
+        self.set_read_default(screen(BUSY))
+        proc.wait(timeout=30)
+        self.assertEqual(self.state_lines()[-1], "ANSWER: RESUME OK after clear | %s" % NOW)
+        self.assertEqual(self.sends(), [CONT], "looking on never types")
+
+
 class TestASessionThatWaitsIsNotPushed(CheckCase):
     def quiet(self, *lines):
         self.write_state(["ROLE: x"] + list(lines))
@@ -164,6 +178,14 @@ class TestASessionThatWaitsIsNotPushed(CheckCase):
     def test_a_running_background_agent(self):
         self.set_read_default(screen(("⏺ Waiting for 2 background agents to finish",)))
         self.quiet("STEP 4: workers | 2026-11-20 11:50")
+
+    def test_a_background_shell_alone_does_not_hide_a_stuck_session(self):
+        # a main manager's watch is always such a shell
+        shell = "⏺ Done. 1 shell still running"
+        self.set_read_default(screen((shell,)))
+        self.on_send(screen((shell,) + BUSY))
+        self.check()
+        self.assertEqual(self.sends(), [CONT])
 
     def test_an_answered_question_is_work_again(self):
         self.write_state(["QUESTION: which port? | d", "ANSWER: 80 | d"])
@@ -217,6 +239,17 @@ class TestTheThreeRoutes(CheckCase):
         self.assertTrue(self.wait_for(lambda: self.lines_of("RESUME FAILED"), 20), self.state_lines())
         self.assertEqual(self.sends(), [CONT])
 
+    def test_a_later_compaction_with_an_open_goal_is_checked_too(self):
+        # the clear is skipped under an open /goal (owner rule), the session must not sit there unseen
+        self.pause()
+        self.goal_t.write([ac.goal_cmd(ac.ago(50)), ac.goal_status(False, ac.ago(49))])
+        env = dict(FAST, AGENT_FAKE_NOW=NOW, CLAUDE_CONFIG_DIR=self.goal_t.cfg)
+        self.assertOk(self.hook("compact", env=dict(env, AGENT_RESUME_OFF="1")))
+        self.assertOk(self.hook("compact", env=env))
+        self.assertTrue(self.wait_for(lambda: self.lines_of("RESUME FAILED"), 20), self.state_lines())
+        self.assertEqual(len(self.lines_of("AUTO CLEAR skipped: this chat has an open /goal")), 1)
+        self.assertEqual(self.sends(), [CONT])
+
     def test_one_check_per_pane(self):
         env = dict(FAST, AGENT_FAKE_NOW=NOW, AGENT_RESUME_WINDOW_S="3")
         for _ in range(2):
@@ -250,7 +283,8 @@ class TestTheCurrentPluginRoot(ac.TestWaiterWaitsForTheHuman):
 
     def install(self, version):
         d = os.path.join(self.t.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline", version, "bin")
-        return 'mkdir -p "%s"; touch "%s/agent-watch.sh"; chmod +x "%s/agent-watch.sh"\n' % (d, d, d), d
+        # agent-version.sh counts a folder as installed only when it holds bin/agent-start.sh
+        return 'mkdir -p "%s"; touch "%s/agent-watch.sh" "%s/agent-start.sh"\n' % (d, d, d), d
 
     def test_the_continue_text_names_the_newest_root(self):
         self.t.write([ac.oo.owner("ok go", ac.ago(40))])
@@ -286,6 +320,21 @@ class TestTheBoard(tb.WatchBoardCase):
         self.state("STEP 3", self.FAILED)
         self.assertIn("🔴 not resumed after clear 20 min", self.status_of())
         self.assertTrue([l for l in self.warns() if l.startswith("WARN not resumed alpha (20 min) -> ")], self.warns())
+
+    def test_the_warn_hook_says_it_once_not_every_minute(self):
+        self.entry()
+        self.state("STEP 3", self.FAILED)
+        with open(self.repo.path(".git", "agent_main.lock"), "w") as fh:
+            fh.write("%s 2026-11-02 13:00 s1 term_m\n" % tb.MAIN_PID)
+        stdin = json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s1", "cwd": self.repo.dir,
+                            "prompt": "go on"})
+        said = []
+        for now in ("2026-11-02 15:00", "2026-11-02 15:02"):
+            r = self.repo.run("agent-board-warn.sh", stdin=stdin,
+                              env={"AGENT_FAKE_NOW": now, "AGENT_FAKE_HOST": tb.HOST, "CLAUDE_PID": tb.MAIN_PID})
+            said.append(self.assertOk(r))
+        self.assertIn("WARN not resumed alpha (20 min)", said[0])
+        self.assertEqual(said[1], "", "only the minutes changed")
 
     def test_a_failed_and_a_skipped_clear_are_shown(self):
         self.entry()
@@ -381,6 +430,21 @@ class TestTerminalApp(CheckCase):
         self.assertEqual(self.typed(), [])
         proc.terminate()
         proc.wait(timeout=20)
+
+    def test_the_window_is_found_by_the_tty_of_its_first_tab(self):
+        out = self.assertOk(self.repo.run("agent-runtime.sh", "osa", "window-of", "ttys012"))
+        self.assertIn("tty of tab 1 of", out)
+        self.assertIn("/dev/ttys012", out)
+        self.assertNotEqual(self.repo.run("agent-runtime.sh", "osa", "window-of", 'x" & y').returncode, 0)
+
+    def test_the_resume_check_reads_and_types_in_that_window(self):
+        self.assertOk(self.repo.run("agent-resume-check.sh", "run", "terminal:77", "s1", "--after", "compact",
+                                    "--spawned", env=dict(FAST, AGENT_FAKE_NOW=NOW), timeout=60))
+        self.assertEqual(len(self.typed()), 1, self.osa())
+        self.assertIn(CONT, self.typed()[0])
+        self.assertIn("window id 77", self.typed()[0])
+        self.assertEqual(len(self.lines_of("QUESTION: RESUME FAILED after compact")), 1)
+        self.assertEqual(self.calls(), [], "no orca call")
 
     def test_no_window_leaves_a_hint_for_the_board(self):
         for _ in range(2):
