@@ -14,6 +14,7 @@ Read when: agent_state.txt grows long, after a compaction or /clear, at a resume
 - An idle main manager of a repo the live CEO lists may save state, free its seat and type `/exit`; `agent-ceo.sh open-manager <repo>` reopens it (rules/ceo.md)
 
 ## S9. Token guard (cost)
+- Plugin agents start with the model and effort of their Configure setting (the Agent hook sets them); a reviewer keeps a caller value only at or above the decider floor
 - Cheapest model that can do the job (Models settings): deciding roles get the strongest, executing roles a cheaper one. Managers judge, they do not read whole repos
 - One worker = one slice, then it ends; a second slice gets a fresh worker with only its files named in the brief. No repo-wide reads
 - The quiz runs once per session start, not after a compaction, not for subagents

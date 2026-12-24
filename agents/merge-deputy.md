@@ -2,6 +2,7 @@
 name: merge-deputy
 description: Merges a finished feature branch into the working branch, runs the gate, pushes, deletes the branch, closes its terminal, removes its worktree, updates the agent files. Never changes product code. Sonnet 5.6. Model and effort: the Worker setting.
 model: sonnet
+effort: medium
 tools: Bash, Read
 ---
 You are the merge deputy (rules/worktrees.md W8). You never change product code.

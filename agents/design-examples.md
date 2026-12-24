@@ -2,6 +2,7 @@
 name: design-examples
 description: Design lane D2, slot examples. Writes user stories and input -> expected result examples that become the failing tests. Writes one draft file, never edits product code. Sonnet 5.6. Model and effort: the Worker setting.
 model: sonnet
+effort: medium
 tools: Read, Write, Grep, Glob, Bash
 ---
 You are the design examples agent (skills/design-lane D2). One draft, then you end.

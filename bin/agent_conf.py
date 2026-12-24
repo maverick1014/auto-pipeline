@@ -158,6 +158,15 @@ CONSTANTS = {
 
 BY_KEY = {s["key"]: s for s in SETTINGS}
 HELPER_ROLES = ("fast_lane_deputy", "merge_deputy", "worker", "interior_designer")   # city-office: the designer is a helper
+# helper-model-apply: the ONE map of a plugin agent type to the setting that fixes its model and effort. The Agent
+# hook (agent_guard.py) applies it at launch; a type that should follow another setting is a one-line change here.
+AGENT_MODEL_SETTING = {
+    "worker": "helper_model", "fast-lane-deputy": "helper_model", "merge-deputy": "helper_model",
+    "check-deputy": "helper_model", "interior-designer": "helper_model",
+    "design-architect": "helper_model", "design-brief": "helper_model", "design-examples": "helper_model",
+    "design-mock": "helper_model",
+    "reviewer": "reviewer_model",
+}
 DECIDER_KEYS = ("main_manager", "task_manager", "reviewer_model")
 RETIRED_KEYS = ("max_agents", "heavy_test_slots")   # gone settings: an old value is ignored, never moved, never said
 ROLE_KEYS = ["main_manager", "fast_lane_deputy", "merge_deputy", "task_manager", "worker", "interior_designer"]

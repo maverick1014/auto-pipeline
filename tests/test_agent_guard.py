@@ -581,7 +581,10 @@ class TestFailOpen(GuardCase):
     def test_not_a_pipeline_repo_is_silent(self):
         os.remove(self.repo.path("agent_todo.txt"))   # settings-configure: the set-up mark
         r = self.pre_agent("old-task Merge", "auto-pipeline:merge-deputy")
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        # helper-model-apply: the board is silent; the only output is the model and effort of the Worker setting
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        self.assertEqual(sorted(out), ["hookEventName", "updatedInput"])
         self.assertFalse(os.path.exists(self.repo.path("agent_state.txt")))
 
     def test_no_git_repo_is_silent(self):
