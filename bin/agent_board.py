@@ -900,6 +900,18 @@ class Board:
         m = re.match(r"after\s+(\S+)", collapse(t["wnote"]), re.IGNORECASE)
         return m.group(1).rstrip(",;:.") if m else ""
 
+    def queue_reason(self, task, note):
+        """The free note of a queue wait without what only says the after task again (board-wait-dedupe): a note
+        starting "after <task>" keeps just what follows its first ";" or ","; a note naming the task elsewhere goes."""
+        if not task or not note:
+            return note
+        if re.match(r"after\s+" + re.escape(task) + r"(?![\w-])", note, re.IGNORECASE):
+            m = re.search(r"[;,]\s*(.*)$", note)
+            return m.group(1).strip() if m else ""
+        if re.search(r"(?<![\w-])" + re.escape(task) + r"(?![\w-])", note):
+            return ""
+        return note
+
     def queue_text(self, t):
         w = self.words
         task = t["after"]
@@ -909,6 +921,7 @@ class Board:
             task = m.group(1).rstrip(",;:.") if m else ""
             if m:
                 note = ""      # read as the after task: not shown again
+        note = self.queue_reason(task, note)
         return (w["queue"] + (" · " + w["after"] % task if task else "")
                 + (" · " + cut_cols(note, WAIT_WHAT_COLS) if note else ""))
 
