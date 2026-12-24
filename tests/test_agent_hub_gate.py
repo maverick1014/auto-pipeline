@@ -157,6 +157,40 @@ class TestHubDocsOnly(HubGate):
         self.assertIn("RELATED TESTS: no related test claimed", r.stdout)
 
 
+    def test_a_docs_diff_accepts_the_form_when_related_tests_are_asked(self):
+        self.af("todo", "checks", self.task, "PR REVIEW, RELATED TESTS")
+        sha = self.change({"docs/a.md": "x\n"})
+        self.line("DIFF SCAN", sha)
+        self.line("PR REVIEW", sha)
+        self.line("RELATED TESTS", sha, "no related test: docs only", who="x Deputy")
+        self.launched()
+        r = self.gate("origin/staging")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("GATE PASS %s" % self.task, r.stdout)
+
+    def test_a_docs_diff_asked_related_tests_still_needs_the_line_on_the_branch(self):
+        self.af("todo", "checks", self.task, "PR REVIEW, RELATED TESTS")
+        sha = self.change({"docs/a.md": "x\n"})
+        self.line("DIFF SCAN", sha)
+        self.line("PR REVIEW", sha)
+        self.line("RELATED TESTS", "0" * 40, "no related test: docs only", who="x Deputy")
+        self.launched()
+        r = self.gate("origin/staging")
+        self.assertEqual(r.returncode, 1, r.stdout)
+
+
+class TestPlantedStateDir(HubGate):
+    def test_a_git_root_does_not_read_a_planted_state_dir(self):
+        self.repo.git_init(self.hub)             # a git hub: its records live in its git dir, not in .auto-pipeline
+        sha = self.change({"app.js": "y()\n"})
+        for b in ("DIFF SCAN", "BUILD", "RELATED TESTS", "PR REVIEW"):
+            self.line(b, sha)
+        self.launched()
+        r = self.gate("origin/staging")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("PR REVIEW: no reviewer launched by the main manager", r.stdout)
+
+
 class TestHubBase(HubGate):
     def test_the_default_base_is_the_managed_repos_staging_branch(self):
         self.change({"docs/a.md": "x\n"})
