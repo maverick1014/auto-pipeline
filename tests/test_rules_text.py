@@ -699,3 +699,23 @@ class TestHandbackIsTheReport(unittest.TestCase):
             with self.subTest(agent=name):
                 self.assertIn(self.LINE, read("agents", name))
 
+
+
+class TestBrowserPickTwoChromes(unittest.TestCase):
+    """Several Chromes connected to one account: the browser-driving agents can list and select."""
+
+    def tools(self, name):
+        m = re.search(r"^tools:(.*)$", read("agents", name + ".md"), re.M)
+        return m.group(1)
+
+    def test_check_deputy_and_design_mock_have_list_and_select(self):
+        for name in ("check-deputy", "design-mock"):
+            t = self.tools(name)
+            self.assertIn("mcp__claude-in-chrome__list_connected_browsers", t, name)
+            self.assertIn("mcp__claude-in-chrome__select_browser", t, name)
+
+    def test_ui_rule_names_the_case(self):
+        ui = read("rules", "ui.md")
+        self.assertIn("BROWSER PICK NEEDED:", ui)
+        self.assertIn("browser:", ui)
+        self.assertIn("list_connected_browsers", ui)
