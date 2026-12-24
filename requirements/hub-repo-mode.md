@@ -25,3 +25,15 @@ Evaluation (read-only, file:line evidence): hub-repo-mode Review, 2026-12-23 (st
 - Hub manages v4-plus (which keeps child_repos=v4-migration): a hub promote of v4-plus still asks --paired for v4-migration.
 - lark-autopilot as a plain folder: agent-start takes the seat in .auto-pipeline, a second start sees it live, the board reads and writes; no git command runs there.
 
+
+## A hub card, start to PR (hub-gate fix, 2026-12-24)
+1. `todo add <task> ... --checks "PR REVIEW"`, then `todo repo "<task>" <managed repo name>`; the worktree is `hub-<task>` in the managed repo (a task already named `hub-x` keeps that name: branch `hub-x`, never `hub-hub-x`), then `hub mark <worktree>`.
+2. Build, launch the reviewer from the hub (the guard records it in `<hub>/.auto-pipeline/agent_launches.jsonl`, a git-less hub too), file the CHECK lines in the hub's agent_state.txt.
+3. `agent-file.sh checks gate "<task>" --dir <managed worktree>`: the default base is `origin/<the managed repo's prerelease (staging) branch>`, the same branch `hub end` opens its PR to; the gate reads the launch records of the worktree's repo and of the hub (state dir).
+4. A docs-only diff plans no BUILD or test block. If a RELATED TESTS pass is filed anyway with no test to run, the evidence is `no related test: <why>`; the gate accepts it only for a docs-only diff and refuses it for a code diff.
+5. `agent-file.sh hub end "<task>"`: pushes `hub-<task>` and opens the PR. Never merge, never promote.
+
+## Examples (hub-gate)
+- Plain-folder hub, reviewer launch recorded in `<hub>/.auto-pipeline`: PR REVIEW from that reviewer passes the gate.
+- Docs-only diff against the managed repo's staging branch: gate passes with no test lines; code diff with `no related test: ...`: refused.
+- Task `hub-y` ends on branch `hub-y`; task `z` ends on `hub-z`.

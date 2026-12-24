@@ -29,6 +29,10 @@ def now():
 class HubGate(ScriptCase):
     task = "x"
 
+    @property
+    def branch(self):
+        return self.task if self.task.startswith("hub-") else "hub-" + self.task
+
     def setUp(self):
         self.repo = ScriptRepo(init_project=False)
         self.addCleanup(self.repo.cleanup)
@@ -58,7 +62,7 @@ class HubGate(ScriptCase):
         git(self.mgd, "commit", "-q", "-m", "default moves")
         git(self.mgd, "push", "-q", "origin", self.default)
         self.wt = os.path.join(self.repo.base, "wt-%s" % self.task)
-        git(self.mgd, "worktree", "add", "-q", "-b", "hub-%s" % self.task, self.wt, "staging")
+        git(self.mgd, "worktree", "add", "-q", "-b", self.branch, self.wt, "staging")
         self.af("todo", "add", self.task, "small", "a task", "10", "--checks", "PR REVIEW")
         self.af("todo", "repo", self.task, "mgd")
 
@@ -76,7 +80,7 @@ class HubGate(ScriptCase):
         self.write(self.wt, files)
         git(self.wt, "add", *files)
         git(self.wt, "commit", "-q", "-m", "change")
-        git(self.wt, "push", "-q", "-u", "origin", "HEAD:hub-%s" % self.task)
+        git(self.wt, "push", "-q", "-u", "origin", "HEAD:%s" % self.branch)
         return git(self.wt, "rev-parse", "HEAD")
 
     def launched(self, kinds=("reviewer", "check-deputy")):
@@ -135,8 +139,7 @@ class TestHubDocsOnly(HubGate):
 
     def test_the_no_related_test_form_is_accepted_by_check(self):
         sha = self.change({"docs/a.md": "x\n"})
-        r = self.af("check", self.task, "RELATED TESTS", "pass", "--by", "x Deputy", "--commit", sha[:12],
-                    "--evidence", "no related test: docs only")
+        r = self.af("check", self.task, "RELATED TESTS", "pass", "--by", "x Deputy", "--evidence", "no related test: docs only")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_a_bare_no_related_test_without_a_reason_is_still_refused(self):
