@@ -2752,6 +2752,42 @@ class TestLeftRunning(CleanCase):
         self.assertIn("CronList", check[0])
 
 
+class TestOpenTasksKeepTheirLines(CleanCase):
+    """CLEAN-1: --clean keeps the CHECK and LAUNCH lines of a task still open."""
+    X_CHECK = "CHECK about-page BUILD: pass | by about-page Deputy | at abc123abc123 | built | 2026-12-25 10:00"
+    X_LAUNCH = "LAUNCH tm_about-page: tm-pane | task about-page | Sonnet Task Manager | since 2026-12-25 09:00 | pid 7 | by main"
+    Y_CHECK = "CHECK old-job BUILD: pass | by old-job Deputy | at def456def456 | built | 2026-12-24 10:00"
+    Y_LAUNCH = "LAUNCH tm_old-job: tm-pane | task old-job | Sonnet Task Manager | since 2026-12-24 09:00 | pid 8 | by main"
+
+    def test_open_task_lines_stay_closed_task_lines_are_archived(self):
+        me = self.main()
+        self.write_todo("about-page | build the page")
+        self.write_state("\n".join([self.X_CHECK, self.Y_CHECK, self.X_LAUNCH, self.Y_LAUNCH]) + "\n")
+        self.assertOk(self.clean(pid=me))
+        lines = self.state_lines()
+        self.assertIn(self.X_CHECK, lines)
+        self.assertIn(self.X_LAUNCH, lines)
+        self.assertNotIn(self.Y_CHECK, lines)
+        self.assertNotIn(self.Y_LAUNCH, lines)
+        with open(self.repo.path(self.archives()[0])) as fh:
+            archived = fh.read()
+        self.assertIn(self.Y_CHECK, archived)
+        self.assertIn(self.X_CHECK, archived)
+
+    def test_a_task_name_that_only_starts_the_same_is_not_kept(self):
+        me = self.main()
+        self.write_todo("about | x")
+        self.write_state(self.X_CHECK + "\n")
+        self.assertOk(self.clean(pid=me))
+        self.assertNotIn(self.X_CHECK, self.state_lines())
+
+    def test_no_open_task_no_carried_lines(self):
+        me = self.main()
+        self.write_state(self.X_CHECK + "\n")
+        self.assertOk(self.clean(pid=me))
+        self.assertNotIn(self.X_CHECK, self.state_lines())
+
+
 class TestTheArchive(CleanCase):
     def test_the_old_state_moves_next_to_it_same_bytes(self):
         me = self.main()
