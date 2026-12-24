@@ -703,3 +703,11 @@ class TestBrowserPickTwoChromes(unittest.TestCase):
         self.assertIn("BROWSER PICK NEEDED:", ui)
         self.assertIn("browser:", ui)
         self.assertIn("list_connected_browsers", ui)
+
+    def test_never_picks_by_own_judgement(self):
+        ui = read("rules", "ui.md")
+        self.assertIn("never picks", ui)
+        self.assertIn("browser: <deviceId>", ui)
+        self.assertIn("BROWSER PICK NEEDED: <name (deviceId)", ui)
+        self.assertIn("AskUserQuestion", ui)
+        self.assertNotIn("the one on this machine", ui)
