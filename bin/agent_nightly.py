@@ -211,6 +211,40 @@ UNVERIFIED_HOLD_S = 6 * 3600   # an entry whose start time is unknown or empty e
 PANE_HOLD_S = 15 * 60       # a pane reserved at launch is dropped after 15 minutes when it never measured itself (C7)
 
 
+PANE_TTY_SEEN_S = 3 * 60       # a terminal pane whose tty runs a live session is dropped after 3 minutes (room-pane-measured)
+
+
+def handle_tty(handle):
+    """The tty name of a Terminal.app handle `terminal:<window id>:<tty>` ("ttys012", /dev/ stripped), else ""."""
+    parts = str(handle or "").split(":", 2)
+    if len(parts) < 3 or parts[0] != "terminal":
+        return ""
+    tty = parts[2].strip()
+    return tty[5:] if tty.startswith("/dev/") else tty
+
+
+def tty_pids(tty):
+    """The pids that run on that tty ([] when none or ps cannot say)."""
+    if not re.match(r"^[A-Za-z0-9]+$", tty or ""):
+        return []
+    try:
+        out = subprocess.run(["ps", "-t", tty, "-o", "pid="], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [int(x) for x in out.split() if x.isdigit()]
+
+
+def pid_tty(pid):
+    """The tty name of a process ("ttys012"), "" when none."""
+    try:
+        out = subprocess.run(["ps", "-o", "tty=", "-p", str(int(pid))], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=10).stdout.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+    return "" if out in ("", "?", "??", "-") else out
+
+
 def proc_start(pid):
     """The process start time (`ps -o lstart=`), "" when the pid is gone."""
     try:
@@ -241,7 +275,12 @@ def still_live(j):
     """A reservation is live while its pid runs with the start time stored with it (a reused pid is not it);
     a handle entry (a pane reserved at launch, no pid yet) lives 15 minutes."""
     if not j.get("pid") and (j.get("handle") or j.get("key")):
-        return time.time() - float(j.get("started", 0) or 0) < PANE_HOLD_S
+        age = time.time() - float(j.get("started", 0) or 0)
+        if age >= PANE_HOLD_S:
+            return False
+        tty = handle_tty(j.get("handle"))
+        # a Terminal.app pane never sets ORCA_TERMINAL_HANDLE: a live session on its tty is the measured pane
+        return not (tty and age >= PANE_TTY_SEEN_S and tty_pids(tty))
     if not pid_alive(j.get("pid")):
         return False
     stored = j.get("start")
@@ -747,10 +786,12 @@ def measure_pane(pid, cwd):
         except OSError:
             pass
         handle = os.environ.get("ORCA_TERMINAL_HANDLE", "")
-        if handle:
+        tty = pid_tty(pid)
+        if handle or tty:
             jobs, _ = load_jobs()
             try:
-                save_jobs([j for j in jobs if j.get("handle") != handle])
+                save_jobs([j for j in jobs if not (handle and j.get("handle") == handle)
+                           and not (tty and not j.get("pid") and handle_tty(j.get("handle")) == tty)])
             except OSError:
                 pass
     return 0
