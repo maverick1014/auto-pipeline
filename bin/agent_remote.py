@@ -5,7 +5,7 @@ A machine is reached through Orca (`orca ... --environment <name>`) or through s
 "Other remote machines (Auto job allocation)" lists `<name>`, `ssh:<alias>` or `orca:<name>` (agent_conf.extra_machines); the entry as typed is the
 machine's name everywhere, and only the bare name (orca_name) goes to orca. The route is found here, once per process:
 Orca first when it answers, else the ssh host that is the same machine when `ssh -o BatchMode=yes <host> true` answers,
-else "" (unreachable). The ssh host of a plain name is the Host of ~/.ssh/config at the address Orca knows for it, or,
+else "" (unreachable). The ssh host of a plain name is the Host of .ssh/config at the address Orca knows for it, or,
 when Orca knows no such name, the Host of that name. An Orca name and an ssh entry at one address are one machine
 (machines). The callers (agent_allocate, agent_nightly) ask `method(name)` and use the Orca calls they always had, or
 the ssh functions below: run a script on the machine, list the repos in its home, make / list / remove a worktree of a
@@ -34,7 +34,7 @@ SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAlive
 WORKTREES = ".claude/agent-remote-worktrees"  # under the machine's $HOME: every worktree an ssh run makes
 METHODS = {}                                  # entry -> "orca" | "ssh": the method found for it in this process
 FORCED = ("ssh", "orca")                      # the prefixes of an entry that fix its route
-INCLUDE_DEPTH = 16                            # Include inside Include in ~/.ssh/config: deeper is not followed
+INCLUDE_DEPTH = 16                            # Include inside Include in .ssh/config: deeper is not followed
 SEEN = {}                                     # every lookup of this process: the lists, the addresses, the ssh host of an entry
 PARTNERS = {}                                 # Orca entry -> the listed ssh host at its address (machines)
 LOCK = threading.RLock()                      # the lookups run from several threads (agent_allocate)
@@ -108,7 +108,8 @@ def fetch_environments(env=None):
 
 
 def fetch_ssh_hosts(env=None):
-    """(names, why): the names on the Host lines of $HOME/.ssh/config and the files it includes, patterns (* ? !) left
+    """(names, why): the names on the Host lines of the ssh config file (.ssh/config)
+    and the files it includes, patterns (* ? !) left
     out. why is "" unless a file could not be read."""
     env = os.environ if env is None else env
     home = env.get("HOME") or os.path.expanduser("~")
@@ -141,7 +142,7 @@ def fetch_ssh_hosts(env=None):
                     if not re.search(r"[*?!]", word) and word not in names:
                         names.append(word)
                     continue
-                if word == "~" or word.startswith("~/"):
+                if word.split("/", 1)[0] == "~":
                     word = home + word[1:]
                 for other in sorted(glob.glob(os.path.join(base, word))):      # an absolute word stays as it is
                     read(other, depth + 1)
@@ -228,12 +229,12 @@ def _find_ssh(entry):
         if host:
             return host, "", ""
         failed = "; ".join(t for t in (address_why, hosts_why) if t)
-        why = "no ssh host in ~/.ssh/config at its address %s" % listed[name]
+        why = "no ssh host in .ssh/config at its address %s" % listed[name]
         return "", "; ".join(t for t in (why, failed) if t), failed
     if name in hosts:
         return name, "", ""
     failed = "; ".join(t for t in (list_why, hosts_why) if t)
-    why = "no Orca environment and no ssh host of that name in ~/.ssh/config (an entry ssh:<alias> names an ssh host)"
+    why = "no Orca environment and no ssh host of that name in .ssh/config (an entry ssh:<alias> names an ssh host)"
     return "", "; ".join(t for t in (why, failed) if t), failed
 
 

@@ -2289,7 +2289,7 @@ def next_warns(ctx):
         pass
 
 
-ALLOC_TTL_S = 900          # the Extra machines are probed (a probe terminal opens there) at most once per 15 minutes
+ALLOC_TTL_S = 900          # the other remote machines are probed (a probe terminal opens there) at most once per 15 minutes
 
 
 def alloc_cache_path(ctx):
@@ -2321,10 +2321,10 @@ def alloc_cache_write(ctx, line):
 
 
 def admit_pane(ctx, pane):
-    """The one room rule for a queued task (room-check-one-rule): (where, why). where = "" (this machine), an Extra
-    machine's name, or None (nobody has room; why says what each refused). Local goes through `agent-room.sh check <MB>
+    """The one room rule for a queued task (room-check-one-rule): (where, why). where = "" (this machine), another
+    remote machine's name, or None (nobody has room; why says what each refused). Local goes through `agent-room.sh check <MB>
     --session`, the admission a new pane meets (memory, swap, memory pressure, CPU idle, Claude sessions); when it
-    refuses and Extra machines exist, `agent-allocate.sh pane --repo <root> --mb <MB>` picks one. No thresholds here."""
+    refuses and other remote machines exist, `agent-allocate.sh pane --repo <root> --mb <MB>` picks one. No thresholds here."""
     room_cmd = os.environ.get("AGENT_ALLOCATE_ROOM") or os.path.join(HERE, "agent-room.sh")
     alloc_cmd = os.environ.get("AGENT_NEXT_ALLOCATE") or os.path.join(HERE, "agent-allocate.sh")
     try:

@@ -93,7 +93,7 @@ SETTINGS = [
     _s("max_usage_percent", "Load: Max cap RAM/CPU use % (Avoid hang)", "number", 80,
        "Agents wait when RAM or CPU use would pass this cap, so the machine does not hang. Whole number, 1 to 100.", min=1, max=100),
     _s("max_sessions", "Load: Max agents at once", "number", 0,
-       "Most agents at once on this machine (panes and subagents); a launch beyond it waits. 0 = by RAM: 4 at 8 GB or less, else 8. Whole number, 0 to 64.", min=0, max=64),
+       "Most agents with their own session (panes) at once on this machine; subagents do not count. A launch beyond it waits. 0 = by RAM: 4 at 8 GB or less, else 8. Whole number, 0 to 64.", min=0, max=64),
     _s("extra_machines", "Load: Other remote machines (Auto job allocation)", "string", "",
        "Your other machines that may take jobs, comma separated: name (Orca, else ssh), ssh:alias or orca:name. Empty = none. Personal: never in a repo file."),
     _s("test_run_never_remote", "Load: Repos that stay on this machine", "string", "",
@@ -1505,7 +1505,7 @@ def _moved_machines(old, env):
             address = (listed or {}).get(name)
             if name not in new and "orca:" + name not in new and address is not None:
                 new.append(name)
-            # the name alone finds this host again: a Host of ~/.ssh/config at the address Orca knows
+            # the name alone finds this host again: a Host of .ssh/config at the address Orca knows
             if (name in new and address and alias in hosts
                     and remote.same_address(remote.fetch_ssh_address(alias, env)[0], address)):
                 continue

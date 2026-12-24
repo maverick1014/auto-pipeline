@@ -13,7 +13,7 @@ The setting "Load: Other remote machines (Auto job allocation)" lists each machi
 | Route | What it needs | How it is found | When it does not answer |
 |---|---|---|---|
 | orca | a connected Orca environment of that name | `orca terminal list --environment <name>`, asked first | the ssh host of the same machine takes over; none = unreachable |
-| ssh | key auth, and for a plain name a Host in `~/.ssh/config` | the Host at the address Orca knows for the name, else (a name Orca does not know) the Host of that name; `ssh:<alias>` as typed | unreachable, the line names what was tried |
+| ssh | key auth, and for a plain name a Host in `.ssh/config` | the Host at the address Orca knows for the name, else (a name Orca does not know) the Host of that name; `ssh:<alias>` as typed | unreachable, the line names what was tried |
 
 An Orca name and an ssh entry at one address are one machine. `agent-allocate.sh --list` shows each machine's route and which one answers.
 
