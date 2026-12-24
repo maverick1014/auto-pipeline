@@ -338,9 +338,15 @@ _rt_osa_read() {
   printf '%s\n' "tell application \"Terminal\" to get contents of tab 1 of window id $1"
 }
 
-# `do script` types the text and a return into what runs in the tab.
+# `do script` types the text and a return into what runs in the tab. Claude Code takes a long text (70+ characters)
+# as a paste and leaves it unsent in its input box, so a second, empty `do script` (a bare Return) follows after a
+# short delay (AGENT_RUNTIME_SUBMIT_S, default 0.5): type always submits. An empty box ignores the extra Return.
 _rt_osa_type() {
-  _rt_osa_in_tab "$1" "$2" "do script $(_rt_q "$3") in tab 1 of window id $1"
+  local d="${AGENT_RUNTIME_SUBMIT_S:-0.5}"
+  case "$d" in ''|*[!0-9.]*) d=0.5;; esac
+  _rt_osa_in_tab "$1" "$2" "do script $(_rt_q "$3") in tab 1 of window id $1
+    delay $d
+    do script \"\" in tab 1 of window id $1"
 }
 
 # The id of the window whose tab 1 is on this tty ("ttysNNN"), else an empty answer. Tab 1 only: type goes to tab 1.

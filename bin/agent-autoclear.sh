@@ -223,6 +223,44 @@ type_text() {
   bg sleep "$check_sec"
 }
 
+# unsent <text>: yes when the input box (the last prompt line to the next rule) still holds that text: typed, not sent.
+# Reads stdin: an orca JSON answer or a window's screen text.
+unsent() {
+  UNSENT_NEEDLE=$1 python3 -c '
+import json, os, sys
+raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+try:
+    t = json.loads(raw)["result"]["terminal"]["tail"]
+    t = t.split("\n") if isinstance(t, str) else t
+except Exception:
+    t = raw.split("\n")
+rule = lambda l: l.strip().startswith("─")
+for i in range(len(t) - 1, 0, -1):
+    if t[i].startswith("❯") and rule(t[i - 1]):
+        j = i + 1
+        while j < len(t) and not rule(t[j]):
+            j += 1
+        print("yes" if os.environ["UNSENT_NEEDLE"] in "".join(t[i:j]) else "no")
+        break
+else:
+    print("no")
+' 2>/dev/null || echo no
+}
+
+# sent_check <step> <text>: after the last text was typed, the box must not still hold it: one more Return, one more
+# look, else the step fails (a long text can stay in the box unsent)
+sent_check() {
+  local tries=0
+  while :; do
+    pane_read "$1"
+    [ "$(printf '%s' "$OUT" | unsent "$2")" = yes ] || return 0
+    [ "$tries" -lt 1 ] || fail "$1" "unsent"
+    tries=$((tries + 1))
+    pane_send "" || fail "$1" "$(pane_code)"
+    bg sleep "$check_sec"
+  done
+}
+
 # goal_check: an open /goal (or a goal state that cannot be read) ends the run here: one line, nothing typed
 goal_check() {
   local res rc
@@ -309,6 +347,7 @@ flag=""; [ "$SPAWNED" = 1 ] && flag=--spawned
 CONT=$(python3 "$(dirname "$0")/agent_resume.py" text $flag --plugin "$PLUGIN_ROOT" 2>/dev/null </dev/null) || CONT=""
 [ -n "$CONT" ] || CONT="CLEARED: continue from agent_state.txt (S8)."
 type_text 6 "$CONT"
+sent_check 6 "CLEARED: continue"
 add "AUTO CLEAR done"
 resume_check
 exit 0
