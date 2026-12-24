@@ -1265,6 +1265,7 @@ class TestSweepAndWake(AllCase):
                     self.setUp()
                     self.task("alpha", frames=screen)
                     self.append_state("alpha", "HEARTBEAT alpha: old", last, "HEARTBEAT alpha: still waiting")
+                    self.run_all(max_sweeps="1")          # the first read reports the unanswered line (once)
                     text = self.text(self.run_all(max_sweeps="6"))
                     self.assertEqual(self.one_watch(text), "WATCH MAX all")
                     self.assertIn("alpha waiting", self.sweeps(text)[-1])
@@ -1282,6 +1283,7 @@ class TestSweepAndWake(AllCase):
     def test_b9_login_expired_still_fires_while_waiting(self):
         self.task("alpha", frames=[frame(1), ["API Error: 401 · Please run /login"] + idle(0)])
         self.append_state("alpha", "QUESTION: port?")
+        self.run_all(max_sweeps="1")                  # the first read reports the unanswered line (once)
         text = self.text(self.run_all(max_sweeps="6"))
         self.assertEqual(self.one_watch(text), "WATCH STALL alpha: login expired")
 

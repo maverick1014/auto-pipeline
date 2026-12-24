@@ -1165,6 +1165,10 @@ class Engine:
                 t.last = saved["last"] if isinstance(saved.get("last"), str) else o.last
         else:
             t.base, t.last = o.fn, o.last
+            if not saved and o.fn > 0 and o.w > 0:
+                # watch-first-read-signal: a task this watch never saw, its newest wake line still unanswered
+                # (no later ANSWER:, ACK or TELL): the manager was never told, so it is not baseline
+                t.base, t.last = o.fn - 1, ""
         if o.fn > t.base or (o.fn == t.base and o.last[:LAST_CUT] != (t.last or "")[:LAST_CUT]):
             t.urgent = True
         screen = "\n".join(o.lines)
