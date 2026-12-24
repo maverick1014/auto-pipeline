@@ -122,7 +122,7 @@ drop_human_direct() {
 # The seat stays: the lock and the closed list are never touched. Returns the exit code.
 clean_session() {
   local mp line name stamp arch day todo todo_n a n k kind handle excl tmp
-  local pat pats
+  local pat pats names kept
   pats=('agent_state.[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].txt' \
         'agent_state.trim-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].txt')
   # only the lock holder; a spawned agent never is, whatever the lock names
@@ -150,8 +150,16 @@ clean_session() {
   if [ -f "$PROJECT_ROOT/agent_todo.txt" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in *[![:space:]]*) ;; *) continue;; esac
-      name=${line%% | *}; todo="${todo:+$todo, }$name"; todo_n=$((todo_n+1))
+      name=${line%% | *}; todo="${todo:+$todo, }$name"; todo_n=$((todo_n+1)); names="${names:+$names$'\n'}$name"
     done < "$PROJECT_ROOT/agent_todo.txt"
+  fi
+  # the CHECK and LAUNCH lines of a task still open stay in the fresh state (the merge gate
+  # and the launch guard read them); only a closed task's lines go to the archive alone
+  kept=""
+  if [ -n "$names" ] && [ -f "$STATE_DIR/agent_state.txt" ]; then
+    kept=$(NAMES="$names" awk 'BEGIN{n=split(ENVIRON["NAMES"],a,"\n"); for(i=1;i<=n;i++) open[a[i]]=1}
+      $1=="CHECK" && ($2 in open) {print; next}
+      $1=="LAUNCH" { for(i in open) if (index($0," | task " i " | ")>0 || $0 ~ ("^LAUNCH [^ :]*_" i ":")) {print; break} }' "$STATE_DIR/agent_state.txt")
   fi
   # the archive, next to the state, same bytes; a taken name waits for the next second
   arch=none; day=${NOW%% *}
@@ -182,6 +190,7 @@ clean_session() {
     printf 'TODO open (%s): %s\n' "$todo_n" "${todo:-none}"
     if [ $# -eq 0 ]; then echo "CARRY: none"; else for a in "$@"; do printf 'CARRY: %s\n' "${a//$'\n'/ }"; done; fi
     echo
+    [ -z "$kept" ] || printf '%s\n' "$kept"
   } > "$tmp" && mv "$tmp" "$STATE_DIR/agent_state.txt" || { rm -f "${tmp:?}"; echo "REFUSED: could not write agent_state.txt ($STATE_DIR)."; return 1; }
   # how this session clears itself: orca with a terminal handle -> the exact line, else the human
   kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind)
