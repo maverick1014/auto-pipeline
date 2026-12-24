@@ -327,6 +327,31 @@ class TestWindowPromptAnswer(WindowCase):
                 self.assertIn("is not your model", r.stderr)
 
 
+class TestPrefilterQuotes(WindowCase):
+    """Quotes or a backslash inside a word must not keep python from running (the prefilter matches the command
+    with quotes and backslashes removed)."""
+
+    def test_a_ghost_launch_with_quotes_in_a_word_is_blocked(self):
+        for cmd in ('/p/bin/agent-runtime"".sh launch /w/x "ghost Task Manager" claude',
+                    '/p/bin/agent-runtime.sh la""unch /w/x "ghost Task Manager" claude',
+                    '/p/bin/agent-runtime.sh la\\unch /w/x "ghost Task Manager" claude',
+                    '. /p/bin/agent-runtime.sh; runtime_la""unch /w/x "ghost Task Manager" claude',
+                    'o""rca terminal create --worktree path:/w/x --title "ghost Task Manager" --json'):
+            with self.subTest(cmd=cmd):
+                self.assertBlocked(self.pre_bash(cmd), "ghost")
+
+    def test_a_subagent_type_with_quotes_is_blocked(self):
+        self.own_window()
+        for cmd in ('/p/bin/agent-runtime"".sh type 812 ttys004 1', '%s ty""pe 812 ttys004 1' % RT):
+            with self.subTest(cmd=cmd):
+                r = self.sub_bash(cmd)
+                self.assertEqual(r.returncode, 2, r.stderr)
+
+    def test_an_unrelated_command_still_skips_python(self):
+        r = self.pre_bash('echo "hello" && ls')
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+
+
 class TestBareAgentName(tg.GuardCase):
     """A plugin agent named without the auto-pipeline: prefix gets the model and effort of its setting too, unless
     the repo or the user has an own agent of that name."""
