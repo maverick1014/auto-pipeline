@@ -2177,7 +2177,8 @@ def _cmd_gate(ctx, a):
             asked -= drop
             notes.append("note: child repo gate: %s from the parent's brief not asked: the child diff plans no such block"
                          % ", ".join(sorted(drop)))
-    if docs_only_diff(d, base):          # docs-only-gate (owner 2026-12-16): no test run for a document change
+    docs_only = docs_only_diff(d, base)
+    if docs_only:          # docs-only-gate (owner 2026-12-16): no test run for a document change
         planned -= DOCS_ONLY_SKIPS - asked      # only what the paths planned; a block asked by name stays
         notes.append("note: docs-only change: no test or build block asked")
         import agent_level
@@ -2234,7 +2235,7 @@ def _cmd_gate(ctx, a):
         elif b == SIGN and not sign_believed(ctx, r[2], task):
             lines.append("%s: pass not verified, not accepted" % b)
             refused.append("%s not verified" % b)
-        elif b == "RELATED TESTS" and NO_RELATED.match(r[2] or ""):
+        elif b == "RELATED TESTS" and NO_RELATED.match(r[2] or "") and not docs_only:
             lines.append("RELATED TESTS: no related test claimed, but the diff has code: run the related tests, not accepted")
             refused.append("RELATED TESTS no related test claimed for a code diff")
         elif b in BUILDER_BLOCKS and is_builder(r[1]):
