@@ -1146,8 +1146,27 @@ autoclear_queue() {
   return 0
 }
 
+# resume_queue <handle>: did the session go on after this compaction? (resume-reliable, detached). A task manager or a
+# main manager only: never a worker, deputy or subagent.
+resume_queue() {
+  local flag=""
+  [ "${AGENT_RESUME_OFF:-}" != 1 ] || return 0
+  case "${AGENT_ROLE:-}" in
+    task-manager) flag=--spawned;;
+    "") case "$role" in main|takeover) ;; *) return 0;; esac;;
+    *) return 0;;
+  esac
+  ( cd "$STATE_DIR" 2>/dev/null && "$PLUGIN_ROOT/bin/agent-resume-check.sh" start "$1" "$SID" --after compact $flag ) </dev/null >/dev/null 2>&1
+  return 0
+}
+
+# print_compact_lines: the lines of a compaction start. Where something can be typed (an Orca pane, a Terminal.app
+# window of the session's own) it queues the auto clear at the limit and starts the resume check on every compaction of
+# a task manager or main manager, also beside a queued clear: under an open /goal that clear is skipped, and then only
+# the check looks at the session (the after-clear check replaces this one). At the limit with nothing to type into:
+# one state line for the board.
 print_compact_lines() {
-  local CF cn at kind qm
+  local CF cn at kind="" qm handle="" wid sf limit="" resume=""
   CF="$PROJECT_GITDIR/agent_compact_$SID"
   cn=$(( $(cat "$CF" 2>/dev/null || echo 0) + 1 ))
   echo "$cn" > "$CF"
@@ -1160,19 +1179,44 @@ print_compact_lines() {
   if [ "$at" -eq 0 ]; then
     [ "$cn" -ge 2 ] && echo "LIMIT: compacted $cn times. Write agent_state.txt, end this session, restart from the file (S8, S2)."
   elif [ "$cn" -ge "$at" ]; then
+    limit=1
+  fi
+  if [ "${AGENT_RESUME_OFF:-}" != 1 ]; then
+    case "${AGENT_ROLE:-}" in
+      task-manager) resume=1;;
+      "") case "$role" in main|takeover) resume=1;; esac;;
+    esac
+  fi
+  # the pane to type into, looked for only when something would be typed
+  if [ -n "$limit$resume" ]; then
     kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null) || kind=""
-    if [ "$kind" = orca ] && [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && command -v orca >/dev/null 2>&1; then
+    case "$kind" in
+      orca)
+        if [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && command -v orca >/dev/null 2>&1; then
+          handle=${ORCA_TERMINAL_HANDLE//[[:space:]]/_}
+        fi;;
+      terminal)
+        wid=$(AGENT_RUNTIME=terminal "$PLUGIN_ROOT/bin/agent-runtime.sh" own-window 2>/dev/null </dev/null) \
+          && handle="terminal:$wid";;
+    esac
+  fi
+  if [ -n "$limit" ]; then
+    if [ -n "$handle" ]; then
       qm=$(conf_int clear_quiet_min 30)
       if [ "$qm" -gt 0 ]; then
         echo "LIMIT: compacted $cn times. Save agent_state.txt now. This pane gets a save prompt and /clear at its next idle prompt once no human has typed for $qm minutes (S8)."
       else
         echo "LIMIT: compacted $cn times. Save agent_state.txt now, then stop. This pane gets a save prompt and /clear at its next idle prompt (S8)."
       fi
-      autoclear_queue "${ORCA_TERMINAL_HANDLE//[[:space:]]/_}" "$cn"
+      autoclear_queue "$handle" "$cn"
     else
       echo "LIMIT: compacted $cn times. No pane to type into: save agent_state.txt, then tell the human to type /clear."
+      sf="$STATE_DIR/agent_state.txt"
+      { [ -s "$sf" ] && [ -n "$(tail -c1 "$sf")" ] && echo
+        printf 'AUTO CLEAR skipped: no pane to type into, type /clear by hand | %s\n' "$NOW"; } >> "$sf" 2>/dev/null
     fi
   fi
+  [ -z "$handle" ] || resume_queue "$handle"
   return 0
 }
 
