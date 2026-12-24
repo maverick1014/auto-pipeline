@@ -67,7 +67,7 @@ class TestValidateRoles(unittest.TestCase):
         "main_manager",
         "task_manager",
         "helper_model",
-        "interior_designer",   # city-office: a helper role, it reads the Helper model setting
+        "interior_designer",   # city-office: a helper role, it reads the Worker setting
     ]
 
     def test_every_model_setting_accepts_a_good_value(self):
@@ -1015,7 +1015,7 @@ ORDER = [
     ("main_manager", "Models: Main manager model", "string", "opus-5.6:high"),
     ("task_manager", "Models: Task manager model", "string", "opus-5.6:high"),
     ("reviewer_model", "Models: Reviewer model", "string", "opus-5.6:high"),   # owner 2A 2026-11-25: new
-    ("helper_model", "Models: Helper model", "string", "sonnet-5.6:medium"),
+    ("helper_model", "Models: Worker (model:effort)", "string", "sonnet-5.6:medium"),
     # max_agents: gone (owner 2026-11-25, TELL bd4e87ee): no count caps, the memory rule admits a pane
     ("max_usage_percent", "Load: Max memory %", "number", 80),
     ("max_sessions", "Load: Max Claude sessions", "number", 0),   # swap-relief 2026-12-16: 0 = by RAM (4 at 8 GB or less, else 8)

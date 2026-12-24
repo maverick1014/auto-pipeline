@@ -1,6 +1,6 @@
 ---
 name: design-architect
-description: Design lane D3, slot architect. Writes schema, API, tradeoffs and the one shared response-type file path that front end and back end both import. Writes one draft file, never edits product code. Sonnet 5.6. Model and effort: the Helper model setting.
+description: Design lane D3, slot architect. Writes schema, API, tradeoffs and the one shared response-type file path that front end and back end both import. Writes one draft file, never edits product code. Sonnet 5.6. Model and effort: the Worker setting.
 model: sonnet
 tools: Read, Write, Grep, Glob, Bash
 ---

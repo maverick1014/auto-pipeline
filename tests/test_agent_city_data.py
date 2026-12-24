@@ -2082,7 +2082,7 @@ class TestDesignerCommand(OfficeCase):
         words = shlex.split(cmd)
         self.assertEqual(words[:4], ["AGENT_ROLE=interior-designer", "claude", "--name", "shop Designer"])
         self.assertIn("--model", words)
-        self.assertEqual(words[words.index("--model") + 1], "sonnet", "the Helper model default")
+        self.assertEqual(words[words.index("--model") + 1], "sonnet", "the Worker default")
         self.assertEqual(words[words.index("--effort") + 1], "medium")
         self.assertEqual(words[-1], ac.designer_prompt("shop"))
         cmd = ac.agent_command("shop Designer", folder, "/tmp/city x", "interior_designer", "hi", "interior-designer")

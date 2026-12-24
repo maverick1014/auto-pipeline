@@ -1,6 +1,6 @@
 ---
 name: design-brief
-description: Design lane D1, slot brief. Writes the brief of one task and the near-clone check in this repo only. Writes one draft file, never edits product code. Sonnet 5.6. Model and effort: the Helper model setting.
+description: Design lane D1, slot brief. Writes the brief of one task and the near-clone check in this repo only. Writes one draft file, never edits product code. Sonnet 5.6. Model and effort: the Worker setting.
 model: sonnet
 tools: Read, Write, Grep, Glob, Bash
 ---

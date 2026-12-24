@@ -1219,7 +1219,7 @@ def agent_command(name, folder, city_dir=None, model_key="main_manager", prompt=
     """The one fixed line a new terminal runs: `claude --name <name>`, then
     `--model <m> --effort <e>` from the MODEL_KEY setting (default main_manager:
     a second session opens with the main manager's values; "interior_designer"
-    is the Helper model setting; <m> goes through agent_conf.cli_model(), the
+    is the Worker setting; <m> goes through agent_conf.cli_model(), the
     name the claude CLI takes, not the setting's) and `--permission-mode <p>`
     from the permission_mode setting, then PROMPT (default FIRST_PROMPT) as the
     last word. The settings are the user's own (Configure), so FOLDER decides
