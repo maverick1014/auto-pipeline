@@ -889,10 +889,9 @@ def cmd_estimate(tasks, model_path, args):
     st = stats["errors"][key] if stats is not None else {"n": 0}
     if st["n"] >= MIN_BEFORE:
         p50 = max(1, half_up(mid * math.exp(st["median"])))
-        p85 = max(p50, half_up(mid * math.exp(st["p85"])))
     else:
-        p50, p85 = mid, hi
-    print("p50 %dm, p85 %dm (%d past errors)" % (p50, p85, st["n"]))
+        p50 = mid
+    print("p50 %dm (%d past errors)" % (p50, st["n"]))
     for t in near[:3]:
         print("like %s: %dm work (%s, %s, mock %s, %s)" % (t["name"], t["work"], t["type"], t["lane"], t["mock"], t["date"]))
     return 0

@@ -346,7 +346,7 @@ class TestP50P85(EstimateCase):
         lines = self.lines(out)
         self.assertIn("(rubric v0, 30 past tasks)", lines[0])
         p = self.p_line(lines)
-        self.assertEqual((p.group(1), p.group(2), p.group(3)), ("53", "60", "0"))
+        self.assertEqual((p.group(1), p.group(2)), ("53", "0"))
 
     def test_too_few_errors_take_the_range(self):
         self.completed(steady(15))                     # 5 scored rows
@@ -357,7 +357,7 @@ class TestP50P85(EstimateCase):
         rows = self.lines(out)
         m = FIRST.match(rows[0])
         p = self.p_line(rows)
-        self.assertEqual((p.group(1), p.group(2), p.group(3)), (m.group(1), m.group(3), "5"))
+        self.assertEqual((p.group(1), p.group(2)), (m.group(1), "5"))
 
     def test_6_5_the_p85_statement_holds_80_to_90_percent(self):
         self.completed(varied(80, seed=3))

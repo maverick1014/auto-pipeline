@@ -126,7 +126,7 @@ HEAD = {
     "zh": ["任务", "内容", "状态", "进度", "位置", "检查", "估时", "已工作", "已等待", "预计完成"],
     "en": ["Task", "What", "Status", "Progress", "Where", "Checks", "Est", "Work", "Wait", "Done by"],
 }
-# the default board (board-simple): task, what, status with its progress, one Done by (the p85 time); --full has HEAD
+# the default board (board-simple): task, what, status with its progress, one Done by (the p50 time); --full has HEAD
 HEAD_SHORT = {
     "zh": ["任务", "内容", "状态", "预计完成"],
     "en": ["Task", "What", "Status", "Done by"],
@@ -976,9 +976,8 @@ class Board:
             if fc is not None:
                 slip = self.slip_text(t, fc)
                 short["slip"] = slip
-                short["done"] = clock_text(self.lang, self.now, self.now + datetime.timedelta(minutes=fc[1]))
-                done = " / ".join(clock_text(self.lang, self.now, self.now + datetime.timedelta(minutes=x))
-                                  for x in fc)
+                short["done"] = clock_text(self.lang, self.now, self.now + datetime.timedelta(minutes=fc[0]))
+                done = short["done"]      # ONE time, the p50 (owner 2026-12-24); the p85 stays inside the forecast
             work = fmt_min(work)
             wait_cell = fmt_min(wait)
             progress = "-" if p is None else bar_text(p)
@@ -1269,7 +1268,7 @@ class Board:
 
     def short_cells(self, seq, cells):
         """The 4 cells of the default board: task (no owner suffix), what, status with its percent (no p50 slip, no
-        agent count), the one Done by time (p85)."""
+        agent count), the one Done by time (p50, the median)."""
         ex = self.extra.get(seq, {})
         status = ex.get("status") or cells[2]
         for key in ("slip", "mark"):
@@ -1377,9 +1376,8 @@ def eta_mode(args, name, wait):
         if left is None:
             sys.stderr.write("eta: %s is over its estimate and no pace is known; give --step <1-7> and --work-so-far\n" % name)
             return 1
-        p85 = None
     else:
-        left, p85 = fc
+        left = fc[0]
 
     def at(m):
         return clock_text("en", now, now + datetime.timedelta(minutes=m))
@@ -1387,11 +1385,7 @@ def eta_mode(args, name, wait):
     msg = "about %d min of work left" % left
     if wait > 0:
         msg += " and %d min of waiting" % wait
-    if p85 is not None:
-        msg += " (85%%: %d min)" % p85
     msg += ", done around " + at(left + wait)
-    if p85 is not None:
-        msg += " (85%%: %s)" % at(p85 + wait)
     what = (t["what"] or "").lower()
     mock = "no mock" not in what and "mock" in what and (t["stage"] is None or t["stage"][0] in ("brief", "register", "mock"))
     if mock:
