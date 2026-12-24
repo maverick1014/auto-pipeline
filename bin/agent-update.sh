@@ -61,6 +61,7 @@ command -v python3 >/dev/null 2>&1 || fail "python3 not found: install python3, 
 ver_newest() { "$SELF_DIR/agent-version.sh" newest 2>/dev/null | cut -f1; }
 
 OLD=$("$SELF_DIR/agent-version.sh" running 2>/dev/null)
+OLD=${OLD%% *}   # a dev checkout prints "<version> (dev checkout ...)"
 [ -n "$OLD" ] || OLD=$(ver_newest)
 
 err=$(claude plugin marketplace update "$PLUGIN" 2>&1 </dev/null) \

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # agent-version.sh — is the running plugin older than the newest installed one?
 #
-#   agent-version.sh running          the running version (folder name above bin/), or nothing
+#   agent-version.sh running          the running version (folder name above bin/); from a dev checkout
+#                                     (claude --plugin-dir): "<plugin.json version> (dev checkout <path> @<sha>)";
+#                                     none found: a message on stderr, exit 1
 #   agent-version.sh newest           "<NEWEST>\t<CACHE>/<NEWEST>", or nothing
 #   agent-version.sh check            STALE -> "<RUNNING>\t<NEWEST>\t<CACHE>/<NEWEST>", exit 0
 #                                     else nothing, exit 1
@@ -64,6 +66,18 @@ find_newest() {
     if [ -z "$NEWEST" ] || ver_newer "$name" "$NEWEST"; then NEWEST="$name"; fi
   done 2>/dev/null
   return 0
+}
+# dev checkout: the version in plugin.json of CLAUDE_PLUGIN_ROOT (else the script's own root), with path and short sha
+dev_running() {
+  local root=${CLAUDE_PLUGIN_ROOT:-${SELF_DIR%/*}} pj v sha=""
+  [ -d "$root" ] && root=$(cd "$root" 2>/dev/null && pwd -P)
+  pj="$root/.claude-plugin/plugin.json"
+  [ -f "$pj" ] || return 1
+  v=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p' "$pj" 2>/dev/null | head -1)
+  is_version "$v" || return 1
+  command -v git >/dev/null 2>&1 && sha=$(git -C "$root" rev-parse --short HEAD 2>/dev/null </dev/null)
+  if [ -n "$sha" ]; then printf '%s (dev checkout %s @%s)\n' "$v" "$root" "$sha"
+  else printf '%s (dev checkout %s)\n' "$v" "$root"; fi
 }
 is_stale() {
   find_running; find_newest
@@ -143,7 +157,12 @@ cmd_hook() {
 }
 
 case "${1:-}" in
-  running) find_running; [ -n "$RUNNING" ] && echo "$RUNNING"; exit 0 ;;
+  running)
+    find_running
+    if [ -n "$RUNNING" ]; then echo "$RUNNING"; exit 0; fi
+    dev_running && exit 0
+    echo "agent-version.sh: no plugin version found (not a cache version folder, no .claude-plugin/plugin.json at ${CLAUDE_PLUGIN_ROOT:-${SELF_DIR%/*}})" >&2
+    exit 1 ;;
   newest)  find_newest; [ -n "$NEWEST" ] && printf '%s\t%s/%s\n' "$NEWEST" "$CACHE" "$NEWEST"; exit 0 ;;
   check)
     if is_stale; then printf '%s\t%s\t%s/%s\n' "$RUNNING" "$NEWEST" "$CACHE" "$NEWEST"; exit 0; fi
