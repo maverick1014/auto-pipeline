@@ -7,7 +7,7 @@
 Rules: no Extra machines = `local` at once, no remote call and no room call. Never remote: kind e2e or local, a repo in
 the Configure list "Tests: never send these repos to another machine". Else the room of every listed machine and of this
 one is read in parallel (the room rule `agent-room.sh check`, on a machine through ONE short Orca terminal, or one ssh
-call when Orca does not answer for it and the setting "Extra machines ssh backup" names an alias: agent_remote.py), a machine
+call when Orca does not answer for it and the setting "Extra machines (SSH)" names an alias: agent_remote.py), a machine
 without the repo or not reachable is skipped, the machine with the most free MB wins, no room anywhere = `queue`.
 The repo is looked up with `orca repo list --environment <name>` (no terminal needed), or in the machine's home over ssh.
 """

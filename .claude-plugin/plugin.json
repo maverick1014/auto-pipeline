@@ -202,14 +202,14 @@
     },
     "extra_machines": {
       "type": "string",
-      "title": "Load: Extra machines (Orca names)",
-      "description": "Machines that may take jobs (test runs, full run, batches): Orca names, comma separated. Empty = all stays here. ssh backup: see the next setting. Personal: never in a repo file.",
+      "title": "Load: Extra machines (Orca)",
+      "description": "Orca names of the other machines that may take jobs, comma separated. Empty = none. Personal: never in a repo file.",
       "default": ""
     },
     "extra_machine_ssh": {
       "type": "string",
-      "title": "Load: Extra machines ssh backup (name=alias)",
-      "description": "ssh backup for the Extra machines when Orca does not answer: <Orca name>=<ssh alias>, comma separated (e.g. maverick-pc2=pc2; an alias alone = ssh-only machine). Empty = Orca only. Personal.",
+      "title": "Load: Extra machines (SSH)",
+      "description": "ssh route per machine, <Orca name>=<ssh alias>, e.g. maverick-pc2=pc2; used when Orca does not answer. Empty = Orca only. Personal: never in a repo file.",
       "default": ""
     },
     "test_run_never_remote": {
