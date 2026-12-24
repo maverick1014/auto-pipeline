@@ -738,19 +738,6 @@ def quiet_todo(ctx):
     return opens or set()
 
 
-def share_module():
-    here = os.path.dirname(os.path.abspath(__file__))
-    old = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        if here not in sys.path:
-            sys.path.insert(0, here)
-        import agent_share
-        return agent_share
-    finally:
-        sys.dont_write_bytecode = old
-
-
 def child_module():
     here = os.path.dirname(os.path.abspath(__file__))
     old = sys.dont_write_bytecode
@@ -780,28 +767,10 @@ def child_task(ctx, task, desc):
             if pid is not None and pid != ctx["pid"]:
                 return ('board guard: "%s" names %s, a task of child repo %s, whose own main manager (pid %s) is '
                         'live: send it there as a peer task.' % (q(desc), task, name, pid),)
-            return (work_block(dict(ctx, main=path), task),)
+            return (None,)
     except Exception:
         return None
     return None
-
-
-def share_pull(main):
-    """A shared todo: the newest data first (quiet, short timeout, a failure = the local file)."""
-    try:
-        share_module().pull(main)
-    except Exception:
-        pass
-
-
-def work_block(ctx, task):
-    """"board guard: <text>" when this person may not work the task of a shared todo, else None."""
-    try:
-        agent_share = share_module()
-        text = agent_share.may_work(ctx["main"], agent_share.todo_line(ctx["main"], task))
-    except Exception:
-        return None
-    return "board guard: %s" % text if text else None
 
 
 def decide_agent(ctx, desc, stype):
@@ -818,8 +787,6 @@ def decide_agent(ctx, desc, stype):
         if pd:
             return Decision(pd[1], pd[0] if (pd[0] == own or pd[0] in opens) else own, pd[2])
         return Decision(kind_t, first if (first == own or first in opens) else own, desc)
-    if role == "main":
-        share_pull(ctx["main"])
     opens, why = read_todo(ctx["main"])
     if role == "free":
         if pd:
@@ -837,7 +804,7 @@ def decide_agent(ctx, desc, stype):
     ro = base in READ_ONLY
     if pd:
         if pd[0] in opens:
-            return Decision(pd[1], pd[0], pd[2], block=work_block(ctx, pd[0]))
+            return Decision(pd[1], pd[0], pd[2])
         if pd[0] == "batch" and pd[1] == "reviewer" and stype == "auto-pipeline:reviewer":
             # the BATCH REVIEW before a publish: a reviewer for the key "batch", which is no todo task
             return Decision(pd[1], "batch", pd[2])
@@ -847,7 +814,7 @@ def decide_agent(ctx, desc, stype):
                 return Decision(pd[1], pd[0], pd[2], block=ct[0])
             return Decision(pd[1], pd[0], pd[2], block=not_open_msg(desc, pd[0]))
     elif first in opens:
-        return Decision(kind_t, first, desc, block=work_block(ctx, first))
+        return Decision(kind_t, first, desc)
     elif not ro:
         ct = child_task(ctx, first, desc)
         if ct:
@@ -892,8 +859,6 @@ def decide_pane(ctx, title):
         if src in ("T1", "T2") and (task == own or task in quiet_todo(ctx)):
             return Decision(kind, task, title)
         return Decision(kind, own, title)
-    if role == "main":
-        share_pull(ctx["main"])
     opens, why = read_todo(ctx["main"])
     if role == "free":
         if src in ("T1", "T2"):
@@ -909,7 +874,7 @@ def decide_pane(ctx, title):
         return Decision("pane", folder_name, title, warn=warn)
     if src in ("T1", "T2"):
         if task in opens:
-            return Decision(kind, task, title, block=work_block(ctx, task))
+            return Decision(kind, task, title)
         if unknown:
             return Decision(kind, task, title)
         ct = child_task(ctx, task, title)
@@ -918,7 +883,7 @@ def decide_pane(ctx, title):
         return Decision(kind, task, title, block='board guard: pane "%s" names %s, which is not an open todo task. '
                         'Run agent-file.sh todo add "%s" ... first.' % (q(title), task, task))
     if src == "T4" and task in opens:
-        return Decision("pane", task, title, block=work_block(ctx, task))
+        return Decision("pane", task, title)
     if src == "T4" and not unknown:
         ct = child_task(ctx, task, title)
         if ct:

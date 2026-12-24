@@ -98,7 +98,7 @@ LOCK_WAIT = 30.0        # seconds a writer waits for a file_lock before it refus
 def file_lock(root, name):
     """claims-race-fix: an exclusive flock on <git common dir>/<name>.lock around a read-modify-write, so two of
     these Python writers meet one after the other (no shared temp file, no stale write-back). It covers the Python
-    writers only: the shell and agent_share writers of agent_todo.txt do not take it (a follow-up task). The wait is
+    writers only: the shell writers of agent_todo.txt do not take it (a follow-up task). The wait is
     bounded (LOCK_WAIT, polling LOCK_NB); then a one-line Refuse names the lock file. Never nest it on the same name
     in one process: a second flock on a new open file would wait on the first and end in that refusal.
     No git dir: no lock."""
@@ -588,15 +588,6 @@ def cmd_owner_words(ctx, a):
     store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed)
 
 
-def work_refusal(ctx, line):
-    """The refusal text when this person may not work the task of this todo line (a shared todo), else None."""
-    try:
-        import agent_share
-        return agent_share.may_work(ctx["root"], line if isinstance(line, str) else " | ".join(line))
-    except ImportError:
-        return None
-
-
 def cmd_todo_target(ctx, a):
     """todo target <task> production --owner-quote Q --means M [--question X] [--time T] [--relayed-from <folder>]:
     the owner's yes after the task was added (FIX ORDER 1 R2). Same checks and record as todo add --target production."""
@@ -606,9 +597,6 @@ def cmd_todo_target(ctx, a):
     name, target, rest = a[0], a[1], a[2:]
     todo = Todo(ctx["root"])
     f = need_line(todo, name)
-    why = work_refusal(ctx, f)
-    if why:
-        raise Refuse(why)
     if target != "production":
         raise Refuse("todo target: only production is set this way (got: %s)" % target)
     opts, i = {}, 0
@@ -763,9 +751,6 @@ def cmd_todo_checks(ctx, a):
     cur = field_of(f, "checks")
     old = [x.strip() for x in cur.split(",")] if cur else []
     if rest and rest[0] == "--remove":
-        why = work_refusal(ctx, f)
-        if why:
-            raise Refuse(why)
         opts, i = {}, 0
         while i < len(rest):
             if rest[i] in ("--remove", "--owner-quote", "--means", "--question", "--time", "--relayed-from") and i + 1 < len(rest):
@@ -2055,10 +2040,6 @@ def _cmd_gate(ctx, a):
             i += 2
         else:
             raise Refuse("checks gate: unknown or incomplete option: %s" % rest[i], 2)
-    why = work_refusal(ctx, Todo(ctx["root"]).fields(task) or "")
-    if why:
-        print("GATE REFUSED %s: %s" % (task, why))
-        sys.exit(1)
     print_owner_words(ctx, task, opts.get("--dir", ""), opts, Todo(ctx["root"]).fields(task))
     if "--dir" not in opts:
         raise Refuse("checks gate: --dir <path> is needed", 2)

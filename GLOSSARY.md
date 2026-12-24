@@ -35,9 +35,7 @@ _Avoid_: Helper for a worker or deputy
 
 ## Work units
 **Task**: one todo line: a name, size, estimate (the number `estimate` prints), owner and its check blocks.
-**Owner of a task**: the person who created the task: `owner <name>` on its todo line, the git user name of their clone; in a shared todo only they assign it (from bin/agent_share.py).
-**Assignee**: the person the owner of a task gave it to (`todo assign <task> <name>`, the field `assignee <name>`); only they work it then.
-**Take**: `todo take <task>`: with the setting "Team: Who may take a task" = anyone, a member claims a free task of a shared todo (the field `taken <name>`, pushed at once); the first push wins, the next taker is told who took it.
+**Owner of a task**: the person who created the task: `owner <name>` on its todo line, the git user name of their clone (from bin/agent-file.sh).
 **Task instance**: a task's record from `todo add` on: opened time, checks, stage; it stays when the target changes.
 **Slice**: the part of a feature one worker builds; one worker = one slice.
 **Fast lane**: the path of a small task: one fast-lane deputy, no task manager.
@@ -63,7 +61,7 @@ _Avoid_: ap-main (bare), integration branch
 **Target**: where a task merges: production (only on the owner's verified yes) or working (the default).
 **Base**: the branch a task branches from: the production branch for target production, else the working branch.
 **Main checkout**: the main repo folder, not a worktree; switched to the working branch.
-**Data branch**: the branch that holds the agent files that are in git (setting "Team: Data branch", default `ap-data`; the value in `agent_repo.conf` wins); the scripts commit to it by plumbing and push at once, it is never merged into a code branch; a branch that holds code carries them under `.ap-data/` (from bin/agent_share.py).
+**Data branch**: `ap-data`, the branch that holds the finished records and the estimate model; the scripts commit to it by plumbing and push at once, it is never merged into a code branch (from bin/agent_share.py).
 **Late yes**: the owner's publish yes after a task was added; a new branch from production gets the task's commits cherry-picked (the brief field `late yes of:`, from agents/fast-lane-deputy.md).
 
 ## Checks

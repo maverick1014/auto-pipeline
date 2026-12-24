@@ -1,5 +1,7 @@
 # agent-files: local by default, shared by choice, a name on every record
 
+Task sharing (task_files, task_take, data_branch, todo take, todo assign) removed 2026-12-24 (requirements/settings-cleanup.md); the rest stands.
+
 Owner, 2026-11-26, his words:
 - "actually initially i plan these all is local only. so that it will not have conflict ya ... is that the agent_xxx file is all local only and not commit to github in default, except the user want then can uplaod the ideas,todo to the repo. becasue worktree actually is purelly local ya. then for cloud session then it will be a must to push those ideeas and todo to the repo ya. if not cannot sync between cloud session also"
 - On the finished-task records and the time estimate model: "this one i think default git will do, becaue is like a history. then we can know each of the person chanegs also."
