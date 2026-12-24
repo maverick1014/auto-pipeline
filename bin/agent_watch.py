@@ -1717,16 +1717,6 @@ class Engine:
     def on_term(self, signum, frame):
         """R9: a newer --all replaced this one (it wrote its pid into the status file first)."""
         pid = self.load_status().get("pid")
-        if self.owns and isinstance(pid, int) and pid != os.getpid() and not (
-                pid_alive(pid) and is_all_watch(pid) and same_repo_pid(pid, self.ctx.gitdir)):
-            # watch-replace-check: the newer pid is dead, not an --all watch, or a watch of another repo (a test
-            # watch, another checkout): it never stands this watch down; take the slot back and keep running
-            out("%s watch: a stop for pid %d is ignored (not a live --all watch of this repo); this watch keeps "
-                "running" % (hhmm(), pid))
-            st = self.load_status()
-            st["pid"] = os.getpid()
-            self.dump_status(st)
-            return
         if isinstance(pid, int) and pid != os.getpid() and pid_alive(pid) and is_all_watch(pid):
             if not self.follow and is_follower(pid):
                 # watch-lost-wake: a detached follower wakes nobody, it never replaces a session watch
@@ -1759,32 +1749,6 @@ def watch_args(pid):
                               timeout=10).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
-
-
-def pid_cwd(pid):
-    """The working folder of a process, or "" (lsof on macOS, /proc on Linux)."""
-    try:
-        return os.readlink("/proc/%d/cwd" % pid)
-    except OSError:
-        pass
-    try:
-        text = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True,
-                              timeout=10).stdout
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    for line in text.splitlines():
-        if line.startswith("n"):
-            return line[1:]
-    return ""
-
-
-def same_repo_pid(pid, gitdir):
-    """watch-replace-check: True when the process runs in the repo whose git common dir is gitdir. Unknown = False."""
-    cwd = pid_cwd(pid)
-    if not cwd or not os.path.isdir(cwd):
-        return False
-    other = run_git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd).strip()
-    return bool(other) and same_path(other, gitdir)
 
 
 def is_follower(pid):
