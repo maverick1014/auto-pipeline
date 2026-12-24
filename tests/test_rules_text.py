@@ -243,9 +243,9 @@ class TestS8ModelsBySetting(unittest.TestCase):
         sys.path.insert(0, os.path.join(ROOT, "bin"))
         import agent_conf
         desc = [s for s in agent_conf.SETTINGS if s["key"] == "helper_model"][0]
-        self.assertIn("check deputy", json.dumps(desc))
+        self.assertIn("every deputy (fast lane, merge, check, design)", json.dumps(desc))
         with open(os.path.join(ROOT, ".claude-plugin", "plugin.json")) as fh:
-            self.assertIn("check deputy", json.load(fh)["userConfig"]["helper_model"]["description"])
+            self.assertIn("every deputy (fast lane, merge, check, design)", json.load(fh)["userConfig"]["helper_model"]["description"])
 
 
 def text_between_after_start(text, start, end):

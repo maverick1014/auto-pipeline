@@ -61,8 +61,8 @@
     },
     "helper_model": {
       "type": "string",
-      "title": "Models: Helper model",
-      "description": "Model and effort of the fast-lane deputy, the merge deputy, the check deputy and every worker. Form: model-name:effort.",
+      "title": "Models: Worker (model:effort)",
+      "description": "Model and effort of the workers and every deputy (fast lane, merge, check, design). Form: model-name:effort.",
       "options": [
         "sonnet-5.6:medium",
         "sonnet-5.6:low",

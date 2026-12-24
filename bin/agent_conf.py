@@ -80,8 +80,8 @@ SETTINGS = [
     _s("reviewer_model", "Models: Reviewer model", "string", "opus-5.6:high",
        "Model and effort of the reviewer of every diff. Floor: Opus 5.5 or above, or any Fable, effort medium or above.",
        options=MANAGER_PICKS),
-    _s("helper_model", "Models: Helper model", "string", "sonnet-5.6:medium",
-       "Model and effort of the fast-lane deputy, the merge deputy, the check deputy and every worker. Form: model-name:effort.",
+    _s("helper_model", "Models: Worker (model:effort)", "string", "sonnet-5.6:medium",
+       "Model and effort of the workers and every deputy (fast lane, merge, check, design). Form: model-name:effort.",
        options=HELPER_PICKS),
     _s("max_usage_percent", "Load: Max memory %", "number", 80,
        "How much RAM or CPU may be used before agents wait. Whole number, 1 to 100.", min=1, max=100),
@@ -158,6 +158,15 @@ CONSTANTS = {
 
 BY_KEY = {s["key"]: s for s in SETTINGS}
 HELPER_ROLES = ("fast_lane_deputy", "merge_deputy", "worker", "interior_designer")   # city-office: the designer is a helper
+# helper-model-apply: the ONE map of a plugin agent type to the setting that fixes its model and effort. The Agent
+# hook (agent_guard.py) applies it at launch; a type that should follow another setting is a one-line change here.
+AGENT_MODEL_SETTING = {
+    "worker": "helper_model", "fast-lane-deputy": "helper_model", "merge-deputy": "helper_model",
+    "check-deputy": "helper_model", "interior-designer": "helper_model",
+    "design-architect": "helper_model", "design-brief": "helper_model", "design-examples": "helper_model",
+    "design-mock": "helper_model",
+    "reviewer": "reviewer_model",
+}
 DECIDER_KEYS = ("main_manager", "task_manager", "reviewer_model")
 RETIRED_KEYS = ("max_agents", "heavy_test_slots")   # gone settings: an old value is ignored, never moved, never said
 ROLE_KEYS = ["main_manager", "fast_lane_deputy", "merge_deputy", "task_manager", "worker", "interior_designer"]
