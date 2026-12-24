@@ -336,7 +336,7 @@ class TestWaiter(ClearCase):
     def test_the_whole_run_with_a_goal_line(self):
         self.write_state(["ROLE: x", "GOAL: an older goal", "GOAL: " + GOAL, ""])
         self.assertOk(self.waiter())
-        self.assertEqual(self.verbs(), ["wait", "read", "send", "wait", "read", "send", "wait", "read", "send"])
+        self.assertEqual(self.verbs(), ["wait", "read", "send", "wait", "read", "send", "wait", "read", "send", "read"])
         self.assertEqual(self.sends(), [SAVE, "/clear", CONT])   # goal-blocks-clear: no /goal is re-typed
         for c in self.calls():
             self.assertEqual(c[c.index("--terminal") + 1], HANDLE, c)
@@ -696,7 +696,7 @@ class TestC8GateBeforeReady(ClearCase):
         self.assertOk(self.waiter())
         seq = [c[1] if c[0] == "terminal" else c[0] for c in self.calls()]
         # section 46 C13: the gate also runs before /goal; the order per typed text is gate, ready, type
-        self.assertEqual(seq, ["human-quiet", "wait", "read", "send"] * 3)
+        self.assertEqual(seq, ["human-quiet", "wait", "read", "send"] * 3 + ["read"])
 
 
 @only_own
@@ -786,7 +786,7 @@ class TestC13PinnedOrder(ClearCase):
         seq = [c[1] if c[0] == "terminal" else c[0] for c in self.calls()]
         # batch-fix: one or more rounds of gate + ready before each send (when ready took 2 s or more, prep runs
         # both again, C13; a loaded machine does that), never a send without a gate and a ready right before it
-        self.assertRegex(" ".join(seq), r"^((human-quiet wait read )+send ?){3}$", seq)
+        self.assertRegex(" ".join(seq), r"^((human-quiet wait read )+send ?){3}read$", seq)
 
 
 @only_own

@@ -2360,9 +2360,40 @@ def tell_write_remote_locked(env, shell, path, block, sha, record=None):
     return False, "hash differs" if seen_other else "no answer from the shell pane"
 
 
-def pointer_seen(env, pane, sha, cursor=None):
+def input_box_range(lines):
+    """(first, end) line indexes of the input box: the LAST prompt line (box chars ignored) that has a rule line
+    right above it, up to the next rule line (a wrapped text has more lines); None when the screen has no box."""
+    def rule(l):
+        return l.strip().startswith("\u2500")
+    for i in range(len(lines) - 1, 0, -1):
+        if lines[i].lstrip(BOX_CHARS).startswith("\u276f") and rule(lines[i - 1]):
+            j = i + 1
+            while j < len(lines) and not rule(lines[j]):
+                j += 1
+            return i, j
+    return None
+
+
+def pointer_state(lines, sha):
+    """`seen` (the pointer is on the screen outside the input box, or the screen has no box), `boxed` (it is only
+    in the input box: typed, not sent) or `none`."""
+    key = "TELL " + sha
+    box = input_box_range(lines)
+    outside = [l for k, l in enumerate(lines) if not box or not box[0] <= k < box[1]]
+    if any(key in l for l in outside):
+        return "seen"
+    if box and any(key in l for l in lines[box[0]:box[1]]):
+        return "boxed"
+    return "none"
+
+
+def pointer_read(env, pane, sha, cursor=None):
     r = term_read(env, pane, cursor or None)
-    return r.ok and any(("TELL " + sha) in l for l in tail_of(terminal_of(r) or {}))
+    return pointer_state(tail_of(terminal_of(r) or {}), sha) if r.ok else "none"
+
+
+def pointer_seen(env, pane, sha, cursor=None):
+    return pointer_read(env, pane, sha, cursor) == "seen"
 
 
 
@@ -2481,10 +2512,17 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
             continue
         sent += 1
         deadline = time.time() + echo_s
+        resubmitted = False
         while True:
             if (cursor and pointer_seen(env, pane, sha, cursor)) or pointer_seen(env, pane, sha):
                 return True, ""
             if time.time() >= deadline:
+                if not resubmitted and pointer_read(env, pane, sha) == "boxed":
+                    # typed but not sent (a long text stays in the input box): one more Return, then wait again
+                    resubmitted = True
+                    shell_send(env, pane, "")
+                    deadline = time.time() + echo_s
+                    continue
                 break
             time.sleep(0.3)
         if tell_acked(ctx, env, shell, path, sha):
@@ -2499,6 +2537,8 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
     if not sent:
         return False, "pane not idle after %ds%s (block is in the file)" % (
             int(round(waited)), " - " + why if why else "")
+    if pointer_read(env, pane, sha) == "boxed":
+        return False, "pointer unsent in the input box (block is in the file)"
     return False, "pointer not seen (block is in the file)"
 
 

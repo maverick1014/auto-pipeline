@@ -75,6 +75,10 @@ class TestTypeSubmits(TerminalCase):
 
 
 class TestAutoClearUnsent(ac.ClearCase):
+    def setUp(self):
+        super().setUp()
+        self.repo.stub_tool("sleep", '#!/bin/bash\n[ "$1" = 30 ] && exec /bin/sleep 0.3\nexec /bin/sleep "$@"\n')
+
     def test_a_continue_text_still_in_the_box_gets_one_more_return_then_done(self):
         self.write_state(["ROLE: x", ""])
         # reads: step 1, 3, 5 ready are empty; the read after the continue text shows it unsent
