@@ -1548,6 +1548,7 @@ class TestSetSetting(unittest.TestCase):
 
     def do(self, name, value, quote="please set it to this, I approve", **kw):
         return agent_conf.set_setting(name, value, quote, kw.pop("means", "change a setting"), self.h.env(),
+                                      repo=self.h.repo,   # never the cwd: its real agent_state.txt got a made-up OWNER WORDS line
                                       verify=kw.pop("verify", self.verify), **kw)
 
     def sent(self):
