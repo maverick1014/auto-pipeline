@@ -27,6 +27,8 @@
 #   WATCH MAX <name>              --max sweeps done
 #                                 --all: a sweep with no watched task and only owner waits (every open todo line has an open
 #                                 waiting question|review|mock|hold) is not counted: it ends only at watch_idle_cap_hours (24)
+# terminal runtime (Terminal.app windows): --all only, over the task managers of this machine (no orca call); the
+# one-pane form prints one line that points to --all, exit 0.
 # plain or cloud runtime (AGENT_RUNTIME, the runtime setting, CLAUDE_CODE_REMOTE): prints
 # "watch: not used in <kind> mode", exit 0. A probe that alone says plain is tried 3 times
 # (AGENT_WATCH_RETRY_S seconds apart, default 2); plain all 3: exit 1, never 0.
@@ -86,7 +88,9 @@ if [ "$KIND" = plain ] && [ -z "$EXPLICIT" ]; then
   fi
 fi
 case "$KIND" in
-  terminal) echo "watch: not used in terminal mode; Terminal sessions are watched and closed by hand (bin/agent-runtime.sh read <window id>)"; exit 0 ;;
+  terminal)
+    [ -n "$ALL" ] || { echo "watch: one pane is watched only under orca; in terminal mode run bin/agent-watch.sh --all"; exit 0; }
+    export AGENT_RUNTIME=terminal ;;     # python takes the kind, it does not work it out again
   plain|cloud) echo "watch: not used in $KIND mode"; exit 0 ;;
 esac
 

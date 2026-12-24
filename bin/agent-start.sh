@@ -1601,15 +1601,15 @@ fi
 run_start_batch
 NORMAL_TEXT=$(print_normal_lines; printf 'X'); NORMAL_TEXT=${NORMAL_TEXT%X}
 WARN_TEXT=$(state_warn_text; stale_pack_text; printf 'X'); WARN_TEXT=${WARN_TEXT%X}
-# F1/F2: one WATCH line for the main manager or a takeover, orca only. The line comes from the files (no orca call);
+# F1/F2: one WATCH line for the main manager or a takeover, orca or terminal only. The line comes from the files (no orca call);
 # the runtime probe is made only when there is a line to print.
 WATCH_TEXT=""
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; }; then
   watch_line=$(printf '%s' "$B_WATCH")
   if [ -n "$watch_line" ]; then
     watch_kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null) || watch_kind=""
-    [ "$watch_kind" = orca ] && WATCH_TEXT="$watch_line
-"
+    case "$watch_kind" in orca|terminal) WATCH_TEXT="$watch_line
+";; esac
   fi
 fi
 if [ -n "${NIGHTLY_LINE:-}" ]; then WATCH_TEXT="${WATCH_TEXT}${NIGHTLY_LINE}
