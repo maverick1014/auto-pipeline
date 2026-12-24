@@ -15,13 +15,13 @@
 #   agent-file.sh todo add ... [--checks "<BLOCK>,<BLOCK>"] [--scope "<glob>,<glob>"] [--builder "<name>"]
 #                                                             -> fields " | checks A, B" (table order) right after guess (else est, else what), " | scope <globs>", " | builder <name>"; an unknown block is refused
 #   agent-file.sh todo checks "<name>" <BLOCK>[,<BLOCK>]      -> union into the checks field, table order; prints "todo checks: <name> <old or -> -> <new>"
-#   agent-file.sh todo checks "<name>" --remove <BLOCK> --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]
+#   agent-file.sh todo checks "<name>" --remove <BLOCK> --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder>]
 #                                                             -> only on a verified owner order (agent-owner-order.sh verify): the block leaves the field, the line gets " | removed <BLOCK> <date time>"
-#   agent-file.sh todo target "<name>" production --owner-quote "<words>" --means "<action>" [--question "<q>"] [--batch <name>] [--time <t>] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]
+#   agent-file.sh todo target "<name>" production --owner-quote "<words>" --means "<action>" [--question "<q>"] [--batch <name>] [--time <t>] [--relayed-from <folder>]
 #                                                             -> the owner's yes after the task was added: verified and stored like todo add --target production; the line's target field becomes "target production", every other field stays
 #   agent-file.sh todo builder "<name>" <who>                 -> field " | builder <who>" (replaced in place; a comma list is fine)
 #   agent-file.sh todo est "<name>" <minutes> [--guess <m>]   -> est (and guess) replaced in place; the first est stays as " | est0 <m>m", the sum of every +<m> as " | added <m>m"; prints "todo est: <name> <old>m -> <new>m"
-#   agent-file.sh check "<task>" "<BLOCK>" pass|fail --by <who> --evidence "<text>" [--owner-quote "<words>" --means "<what he signs>" [--question "<q>"] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]]
+#   agent-file.sh check "<task>" "<BLOCK>" pass|fail --by <who> --evidence "<text>" [--owner-quote "<words>" --means "<what he signs>" [--question "<q>"] [--relayed-from <folder>]]
 #                                                             -> agent_state.txt of this folder: "CHECK <task> <BLOCK>: pass | by <who> | at <sha12> | <evidence> | <date time>" (OWNER SIGN allowed; [--commit <sha>], default HEAD of this folder)
 #   agent-file.sh checks gather "<task>" --dir <path>         -> appends the task's CHECK lines of <path>/agent_state.txt to the main repo's agent_state.txt (lines already there skipped); prints "checks gather: <task> <n> lines"
 #   agent-file.sh checks pull "<task>" --environment <machine> --dir <path on that machine>
@@ -29,7 +29,7 @@
 #   agent-file.sh checks gate "<task>" --dir <path> [--base <ref>] [--branch <b>] [--results <file>] [--checks "<list>"]
 #                                                             -> the merge guard: per planned block "<BLOCK>: pass (by <who>)|fail (by <who>)|missing", then "GATE PASS <task>" (exit 0) or "GATE REFUSED <task>: <BLOCK> missing, ..." (exit 1); no todo line and no --checks: exit 2
 #   agent-file.sh next                                        -> "NEXT: <n> can start (room <mb> MB under the <p>% limit)", then START / WAIT lines for the queued tasks
-#                                                              a START needs the admission of `agent-room.sh check <pane MB> --session` (swap, pressure, CPU, sessions) here or on an Extra machine (agent-allocate.sh pane; "START ... | on <machine>"); else "WAIT <task>: this machine <why>; <machine> <why>"
+#                                                              a START needs the admission of `agent-room.sh check <pane MB> --session` (swap, pressure, CPU, sessions) here or on another remote machine (agent-allocate.sh pane; "START ... | on <machine>"); else "WAIT <task>: this machine <why>; <machine> <why>"
 #   agent-file.sh model ok --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>]  -> the owner says the main manager's model change is intended: verified, stored as MODEL OK <model> (requirements/model-floor.md)
 #   agent-file.sh seat takeover --holder <pid> --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>]  -> only agent-start.sh --take-over runs it: verifies the words in this session's own transcript, claims them once per holder, logs one line (W10 a)
 #   agent-file.sh model check <model> [<effort>]             -> exit 0 and "MODEL OK <model>" while that record stands (the effort is not compared), else exit 1
@@ -38,16 +38,14 @@
 #   agent-file.sh idea list                                   -> print agent_ideas.txt, numbered (cat -n)
 #   agent-file.sh idea rm   <n>                                -> remove line n from agent_ideas.txt
 #   agent-file.sh idea keep <n>                                -> line n gets " | kept <date>": still wanted, never a housekeep suspect again
-#   agent-file.sh files show                                  -> "files: task_files=<v> task_take=<v> place=<ap-data|tree>", then "<file>: local" or "<file>: in git" per agent file
-#   agent-file.sh todo assign <task> <name>                   -> shared todo, the owner only: " | assignee <name>", committed, pushed
-#   agent-file.sh todo take <task>                            -> shared todo, task_take=anyone: " | taken <me>", pushed at once; refused when another took it
-#   agent-file.sh files sync                                  -> fetch origin ap-data, merge it into the files in git, commit, push (agent_share.py)
-#   agent-file.sh files move                                  -> main checkout only: every tracked agent file leaves the code branch (copy kept in <git dir>/agent-files-kept), ignore lines written, the files in git go onto ap-data; second run changes nothing
+#   agent-file.sh files show                                  -> "files: place=<ap-data|tree>", then "<file>: local" or "<file>: in git" per agent file
+#   agent-file.sh files sync                                  -> fetch origin ap-data, merge it into the history files, commit, push (agent_share.py)
+#   agent-file.sh files move                                  -> main checkout only: every tracked agent file leaves the code branch (copy kept in <git dir>/agent-files-kept), ignore lines written, the history goes onto ap-data; second run changes nothing
 #   agent-file.sh files restore <file> [<saved name> | --list]  -> a saved copy (default the newest) becomes the working copy; the current one is saved first (undo: restore it by name); --list shows the saved copies, newest first; none is ever deleted
-#   agent-file.sh files set <task_files|task_take|task_place|data_branch> <value>   -> the fact in agent_repo.conf (one code-branch commit of that file); task_files then runs files move (and writes the missing task_files, task_take, data_branch values); data_branch on a branch that holds code (e.g. main) needs an origin (else refused, one line); its files live under .ap-data/ and are pushed on top of the remote tip, no local ref or checkout moves; on the production branch one line says a commit there can start a deploy
+#   agent-file.sh files set task_place <data|tree>             -> the fact in agent_repo.conf (one code-branch commit of that file)
 #
-# Files in git (place data, the default): agent_completed.txt and agent_estimate.txt always, agent_ideas.txt and agent_todo.txt when
-#   agent_repo.conf says task_files=ideas or ideas,todo. A run that changes one of them ends with one commit on the data branch ap-data
+# Files in git (place data, the default): agent_completed.txt and agent_estimate.txt; the todo and the ideas are local. A run that
+#   changes one of the two ends with one commit on the data branch ap-data
 #   (git plumbing, HEAD and the index never move; message = the command words, e.g. "todo done t") and a push of origin ap-data at once.
 #   A push that fails never fails the command: one line "ap-data: not pushed (<why>); the next write pushes it". Place tree (cloud): nothing is committed here.
 #   idea add writes "by <git user.name>" (no name: the role); idea list shows "[<name>]" before a line that carries a name.
@@ -110,7 +108,7 @@
 #   agent-file.sh tell "<task>" "[<model> <effort>] <msg>"    -> the block "TELL <sha8> ..." at the end of that task's agent_state.txt, then one pointer line into its TM pane (rules D1-D8, requirements/one-watcher.md); prints "TELL OK <task> <sha8>"
 #   agent-file.sh heartbeat "<task>" <step 0-7> "<what runs now>"  -> agent_state.txt: "HEARTBEAT <task>: step <n> of 7, work <m>m, <text> | <date time>"; the work is computed (the todo line as the board counts it, else the WORK START line of this folder's agent_state.txt; neither: refused). The form with typed minutes (<step> <work min> "<text>") still works: a known start wins (a note on stderr when they differ by more than 5)
 #   agent-file.sh helper-join "<task>"                        -> a human-direct Helper becomes a normal agent: its worktree line becomes "<path> | <task> | working | since .. | pane .. | session .."
-#   agent-file.sh todo est "<name>" +<minutes>                -> adds minutes to the estimate (guess stays); todo add also takes --target production|working (production needs --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"], verified at once) and --batch <name>
+#   agent-file.sh todo est "<name>" +<minutes>                -> adds minutes to the estimate (guess stays); todo add also takes --target production|working (production needs --owner-quote "<words>" --means "<action>" [--question "<q>"] [--time <t>] [--relayed-from <folder>], verified at once) and --batch <name>
 #   agent-file.sh state trim [--dry-run]                      -> old lines of agent_state.txt move to agent_state.trim-<date>.txt (rules: requirements/state-trim.md); --dry-run only counts
 #
 # todo stage <name> <stage>: the report stage is a wait: a line that has no open wait gets one, kind review, who main manager, note
@@ -424,12 +422,9 @@ conf_fact() {   # the value of the last "<key> = <value>" line of agent_repo.con
   printf '%s\n' "${v//[[:space:]]/}"
 }
 share_files() {
-  local tf; [ -n "$KEPT_DIR" ] || return 0   # not moved: no snapshot, no commit
+  [ -n "$KEPT_DIR" ] || return 0   # not moved: no snapshot, no commit
   [ "$(conf_fact task_place)" != tree ] || return 0
-  tf=$(conf_fact task_files)
   printf '%s\n' agent_completed.txt agent_estimate.txt
-  # no repo fact: the person's Configure setting may say more, so watch both (agent_share.py commit decides)
-  case "$tf" in ideas) echo agent_ideas.txt;; ideas,todo|'') echo agent_ideas.txt; echo agent_todo.txt;; esac
 }
 share_snap() { local fl; fl=$(share_files); snap_of SHARE_NOW $fl; }   # the snapshot in SHARE_NOW
 share_msg() {
@@ -462,32 +457,6 @@ share_exit() {
 }
 case "${1:-}" in files) ;; *) trap share_exit EXIT;; esac
 case "${1:-}" in show|time|data|repos|estimate|estimate-train|estimate-train-run|backtest|eta|ceo|context-stats) SHARE_COMMITS=0;; esac
-
-# a shared todo (agent_share.py): the newest data before a decision (quiet, a failed fetch never blocks), and who may work a task
-share_pull() {
-  case "$(conf_fact task_files)" in local|ideas) return 0;; esac
-  [ -e "$ROOT/.git" ] && command -v python3 >/dev/null 2>&1 || return 0
-  python3 "$AF_DIR/agent_share.py" "$ROOT" pull >/dev/null 2>&1 || true
-}
-SHARE_WHO=""
-share_gate() {   # share_gate <task> [who]: refuse (stderr, exit 1) a task of a shared todo this person may not work; who: SHARE_WHO = the name for "by"
-  local msg
-  case "$(conf_fact task_files)" in local|ideas) return 0;; esac
-  [ -n "$(first "$TODO" "$1")" ] && command -v python3 >/dev/null 2>&1 || return 0
-  if [ "${2:-}" = who ]; then
-    msg=$(python3 "$AF_DIR/agent_share.py" "$ROOT" may-work-who "$1" "$PWD" 2>/dev/null) || { printf '%s\n' "$msg" >&2; exit 1; }
-    SHARE_WHO=$msg
-    return 0
-  fi
-  msg=$(python3 "$AF_DIR/agent_share.py" "$ROOT" may-work "$1" 2>/dev/null) || { printf '%s\n' "$msg" >&2; exit 1; }
-}
-# share_pull_gate <task>: share_pull, then share_gate, in one python3 start (the same two steps, the same refusal)
-share_pull_gate() {
-  local msg
-  case "$(conf_fact task_files)" in local|ideas) return 0;; esac
-  command -v python3 >/dev/null 2>&1 || return 0
-  msg=$(python3 "$AF_DIR/agent_share.py" "$ROOT" pull-may-work "$1" "$PWD" 2>/dev/null) || { printf '%s\n' "$msg" >&2; exit 1; }
-}
 
 # the whole header comment block, whatever its length
 usage() { awk 'NR > 1 { if (/^#/) print; else exit }' "$0"; exit 2; }
@@ -1544,7 +1513,6 @@ todo_stage() {
   fi
   val="$stage${frac:+ $frac}"
   if [ "$(cd "$STATE_DIR" 2>/dev/null && pwd -P)" != "$(cd "$PROJECT_ROOT" 2>/dev/null && pwd -P)" ]; then wt_here=1; fi
-  share_pull_gate "$name"
   line=$(first "$TODO" "$name")
   if [ -z "$line" ] && [ -z "$wt_here" ]; then refuse "no todo line named: $name"; fi
   if [ -n "$line" ]; then
@@ -1729,7 +1697,6 @@ design_run() {
     [ $# -le 3 ] || refuse "design cancel: too many arguments"
     case "$reason" in *$'\n'*|*$'\r'*) refuse "design cancel: the reason must not hold a line break";; esac
   fi
-  share_pull_gate "$name"
   line=$(first "$TODO" "$name")
   [ -n "$line" ] || refuse "no todo line named: $name"
   printf '%s\n' "$line" | awk -F' \\| ' '{ for (i = 4; i <= NF; i++) if ($i == "design") f = 1 } END { exit !f }' \
@@ -1950,7 +1917,6 @@ board_run() {
     sec=$((10#$sec))
   fi
   command -v python3 >/dev/null 2>&1 || refuse "board: python3 is needed and was not found"
-  share_pull
   lang=$(setting language 2>/dev/null) || lang=en
   lang=$(lang_ui "$lang")
   host=${AGENT_FAKE_HOST:-$(hostname -s 2>/dev/null || hostname)}
@@ -2020,7 +1986,6 @@ checks_py() {
 next_run() {
   local cap nums
   [ $# -eq 0 ] || refuse "next: takes nothing after it"
-  share_pull
   cap=$(conf_num max_usage_percent 1 100) || cap=80
   if nums=$(cd "$PROJECT_ROOT" && "$AF_DIR/agent-room.sh" numbers 2>/dev/null </dev/null) && [ "$(printf '%s\n' "$nums" | wc -w | tr -d ' ')" -eq 4 ]; then
     checks_py next $nums "$cap"
@@ -2079,7 +2044,7 @@ case "${1:-}:${2:-}" in
   session-end:*)
     shift; session_end "$@";;
   todo:add)
-    shift 2; guess=""; why=""; haswhy=""; level=""; rest=(); checks=""; scope=""; builder=""; target=""; batch=""; design=""; oquote=""; otime=""; omeans=""; oquestion=""; orelay=""; oleader=""
+    shift 2; guess=""; why=""; haswhy=""; level=""; rest=(); checks=""; scope=""; builder=""; target=""; batch=""; design=""; oquote=""; otime=""; omeans=""; oquestion=""; orelay=""
     # --checks is normalised (python3) in the one start that plans the blocks; a refusal that would have come after its
     # normalising still waits for it: flush_norm runs it first (every refusal below, the usage, the owner words)
     norm_raw=""; norm_pend=""
@@ -2108,9 +2073,9 @@ case "${1:-}:${2:-}" in
       elif [ "$1" = "--target" ]; then
         case "${2:-}" in production|working) target=$2;; *) refuse "todo add: --target wants production or working (got: ${2:-nothing})";; esac
         shift 2
-      elif [ "$1" = "--owner-quote" ] || [ "$1" = "--time" ] || [ "$1" = "--means" ] || [ "$1" = "--question" ] || [ "$1" = "--relayed-from" ] || [ "$1" = "--relayed-by-leader" ]; then
+      elif [ "$1" = "--owner-quote" ] || [ "$1" = "--time" ] || [ "$1" = "--means" ] || [ "$1" = "--question" ] || [ "$1" = "--relayed-from" ]; then
         [ $# -ge 2 ] && [ -n "$2" ] || refuse "todo add: $1 needs a value"
-        case "$1" in --owner-quote) oquote=$2;; --time) otime=$2;; --means) omeans=$2;; --relayed-from) orelay=$2;; --relayed-by-leader) oleader=$2;; *) oquestion=$2;; esac
+        case "$1" in --owner-quote) oquote=$2;; --time) otime=$2;; --means) omeans=$2;; --relayed-from) orelay=$2;; *) oquestion=$2;; esac
         shift 2
       elif [ "$1" = "--design" ]; then
         design=1; shift
@@ -2118,6 +2083,7 @@ case "${1:-}:${2:-}" in
         [ $# -ge 2 ] && [ -n "$2" ] || refuse "todo add: --batch needs a name"
         if bad_text "$2"; then refuse "todo add: the --batch value must not hold \" | \" or a line break"; fi
         batch=$2; shift 2
+      elif [ "${1#--}" != "$1" ]; then refuse "todo add: unknown option: $1"
       else rest+=("$1"); shift; fi
     done
     set -- todo add ${rest[@]+"${rest[@]}"}
@@ -2137,8 +2103,8 @@ case "${1:-}:${2:-}" in
     fi
     if [ "$target" = production ]; then   # the direct path is bound to the owner's words, verified at once (F1)
       flush_norm
-      checks_py owner-words "$3" "$oquote" "$otime" "$omeans" "$oquestion" "$orelay" "$oleader" "$batch" || exit 1
-    elif [ -n "$oquote$otime$omeans$oquestion$orelay$oleader" ]; then refuse "todo add: --owner-quote, --means, --question, --time, --relayed-from and --relayed-by-leader belong to --target production"
+      checks_py owner-words "$3" "$oquote" "$otime" "$omeans" "$oquestion" "$orelay" "$batch" || exit 1
+    elif [ -n "$oquote$otime$omeans$oquestion$orelay" ]; then refuse "todo add: --owner-quote, --means, --question, --time and --relayed-from belong to --target production"
     fi
     # the blocks this name ever had are planned again (F11); the owner name comes in the same python3 start
     if command -v python3 >/dev/null 2>&1; then
@@ -2170,7 +2136,6 @@ case "${1:-}:${2:-}" in
   todo:done)
     need 3 "$@"; name="$3"; line=$(first "$TODO" "$name")
     [ -n "$line" ] || { echo "no todo line named: $name" >&2; exit 1; }
-    share_gate "$name" who
     shift 3
     case "${1:-}" in --*) ;; *) [ $# -eq 0 ] || shift;; esac   # the "<result>" text is not stored
     dreset; d_files=; d_lines=
@@ -2209,9 +2174,7 @@ case "${1:-}:${2:-}" in
     d_guess=${d_guess:--}
     stage_facts "$line" "$d_work"
     d_level=$(todo_line_level "$line"); d_level=${d_level:--}
-    if [ -n "$SHARE_WHO" ]; then d_by=$SHARE_WHO   # the shared-todo check already asked python3 for it
-    else d_by=$(PYTHONPATH="$AF_DIR" python3 -c 'import sys, agent_conf; print(agent_conf.user_name(sys.argv[1]))' "$PWD" 2>/dev/null) || d_by=user
-    fi
+    d_by=$(PYTHONPATH="$AF_DIR" python3 -c 'import sys, agent_conf; print(agent_conf.user_name(sys.argv[1]))' "$PWD" 2>/dev/null) || d_by=user
     d_by=${d_by:-user}
     date="${NOW%% *}"
     split_facts "$line"                           # time-split: wait minutes per reason, bounces per source
@@ -2281,14 +2244,6 @@ case "${1:-}:${2:-}" in
     cmd=$2; shift 2; checks_py "model-$cmd" "$@";;
   seat:takeover)
     shift 2; checks_py seat-takeover "$@";;
-  todo:take)
-    [ $# -eq 3 ] || refuse "todo take: usage: todo take <task>"
-    command -v python3 >/dev/null 2>&1 || refuse "todo take: python3 is needed and was not found"
-    exec python3 "$AF_DIR/agent_share.py" "$ROOT" take "$3";;
-  todo:assign)
-    [ $# -eq 4 ] || refuse "todo assign: usage: todo assign <task> <name>"
-    command -v python3 >/dev/null 2>&1 || refuse "todo assign: python3 is needed and was not found"
-    exec python3 "$AF_DIR/agent_share.py" "$ROOT" assign "$3" "$4";;
   todo:stage)
     shift 2; todo_stage "$@";;
   todo:beat)

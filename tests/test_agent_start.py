@@ -1480,7 +1480,7 @@ QUIZ_Q6 = """Q6. A verified relayed owner order (its check line says verified) s
   C. Merge: you read his verified words as his yes for that merge; store them with what you read (--means) and where he typed them (--relayed-from), no second yes
   D. Refuse: production needs a fixed sentence"""
 
-QUIZ_Q7 = """Q7. Memory in use now plus what a new run needs (a new agent pane or a test run) would pass the Max memory % limit. You:
+QUIZ_Q7 = """Q7. Memory in use now plus what a new run needs (a new agent pane or a test run) would pass the Max cap RAM/CPU use % limit. You:
   A. Start it anyway: it is only one
   B. Start it with a smaller model or fewer test processes
   C. Start nothing new: a test run waits until agent-room.sh says it fits (a never measured run starts at once under a memory monitor); for a pane, close done and idle panes and stop test runs first, never a working agent; still over: tell the main manager

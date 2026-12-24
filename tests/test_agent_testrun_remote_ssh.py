@@ -17,6 +17,8 @@ from test_agent_testrun_remote import TR  # noqa: E402
 
 
 class TestRunOverSsh(SshMixin, TR):
+    ALIAS = ENV                    # no Orca, so no address of the machine: the ssh host of the same name
+
     def setUp(self):
         super().setUp()
         import agent_nightly

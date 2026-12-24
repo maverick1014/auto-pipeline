@@ -2275,21 +2275,13 @@ class TestDataBranchStays(SweepCase):
         git(self.repo.dir, "push", "-q", "origin", name)
         git(self.repo.dir, "checkout", "-q", "-f", "main")
 
-    def test_the_default_data_branch_is_never_a_row_and_never_removed(self):
+    def test_the_data_branch_is_never_a_row_and_never_removed(self):
         self.push_data("ap-data")
         out = self.ok("--apply")
         self.assertFalse([row for row in self.rows(out) if "ap-data" in row[0]], out)
         self.assertNotIn("ap-data", out)
         self.assertTrue(self.has_local("ap-data"))
         self.assertTrue(self.has_origin("ap-data"))
-
-    def test_a_configured_data_branch_is_skipped_too(self):
-        self.push_data("my-data")
-        with open(os.path.join(self.repo.dir, "agent_repo.conf"), "a") as fh:
-            fh.write("data_branch=my-data\n")
-        out = self.ok("--apply")
-        self.assertNotIn("my-data", out)
-        self.assertTrue(self.has_origin("my-data"))
 
     def test_another_unmerged_branch_is_still_listed(self):
         self.push_data("ap-data")
@@ -2337,4 +2329,3 @@ class TestLockedSubagentWorktree(CleanupCase):
         self.assertTrue(os.path.isdir(path))
         self.assertTrue(self.is_locked(path))
         self.assertTrue(self.has_local(branch))
-

@@ -83,13 +83,10 @@ def merge_in_progress(root):
     return run(root, "rev-parse", "-q", "--verify", "MERGE_HEAD")[0] == 0
 
 
-def verify(root, quote, when, question=None, relayed=None, leader=None):
+def verify(root, quote, when, question=None, relayed=None):
     """True when verify accepts; the typed minute is kept in verify.typed."""
     verify.typed = ""
-    if leader:
-        cmd = [os.path.join(HERE, "agent-owner-order.sh"), "verify", "--relayed-by-leader", leader, "--quote", quote]
-    else:
-        cmd = [os.path.join(HERE, "agent-owner-order.sh"), "verify", "--repo", relayed or root, "--quote", quote]
+    cmd = [os.path.join(HERE, "agent-owner-order.sh"), "verify", "--repo", relayed or root, "--quote", quote]
     if when:
         cmd += ["--time", when]
     if question:
@@ -139,8 +136,6 @@ def skip_line(rec):
         text += ' | question: "%s"' % rec["question"]
     if rec.get("relayed_from"):
         text += " | relayed from %s" % rec["relayed_from"]
-    if rec.get("relayed_by_leader"):
-        text += " | relayed by Leader: %s" % rec["relayed_by_leader"]
     if rec.get("by_ceo"):
         text += " | by CEO order (owner words)"
     return text
@@ -502,9 +497,9 @@ def bump_working(root, wb, tip):
     return sha
 
 
-def publish(root, wb, prod, quote, when, means, question=None, relayed=None, leader=None, skip=None,
+def publish(root, wb, prod, quote, when, means, question=None, relayed=None, skip=None,
             skip_when=None, skip_question=None, skip_relayed=None):
-    if not verify(root, quote, when, question, relayed, leader):
+    if not verify(root, quote, when, question, relayed):
         return 1
     import agent_checks
     question = question or verify.canon or None     # owner-order-multi: the item text the verify found
@@ -518,8 +513,7 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
     except agent_checks.Refuse as exc:
         out("refused: %s" % exc)
         return 1
-    rec = {"quote": quote, "means": means, "typed": verify.typed, "question": question, "relayed_from": relayed,
-           "relayed_by_leader": leader}
+    rec = {"quote": quote, "means": means, "typed": verify.typed, "question": question, "relayed_from": relayed}
     if verify.by_ceo:
         rec["by_ceo"] = True
     out(words_line("publish " + wb, rec))
@@ -541,14 +535,14 @@ def publish(root, wb, prod, quote, when, means, question=None, relayed=None, lea
         if skip:                  # outdated-no-block: his own separate verified words skip the full run, once
             mine = (verify.typed, verify.prompt, verify.canon, verify.item)
             if skip_relayed:      # skip-quote-time: his skip words may come from another repo than the publish words
-                ok = verify(root, skip, skip_when, skip_question, skip_relayed, None)
-            else:                 # without the own flags: as before (time only for a Leader relay, the publish source)
-                ok = verify(root, skip, skip_when or (when if leader else None), skip_question, relayed, leader)
+                ok = verify(root, skip, skip_when, skip_question, skip_relayed)
+            else:                 # without the own flags: the publish source
+                ok = verify(root, skip, skip_when, skip_question, relayed)
             if not ok:
                 return 1
             skipped = {"quote": skip, "typed": verify.typed, "ids": (verify.prompt, verify.canon, verify.item),
                        "question": skip_question or verify.canon or None,
-                       "relayed_from": skip_relayed or relayed, "relayed_by_leader": None if skip_relayed else leader,
+                       "relayed_from": skip_relayed or relayed,
                        "by_ceo": verify.by_ceo}
             import agent_owner_order as oo
             same = (mine[1] and mine[1] == verify.prompt) or oo.normalise(skip) == oo.normalise(quote)
@@ -709,6 +703,11 @@ def direct(root, wb, prod, task, branch, results=None):
         out("refused: no owner words stored for %s" % task)
         return 1
     out(words_line("publish", words))
+    if words.get("relayed_by_leader"):
+        out("refused: the yes for %s came through the removed Leader relay and counts as none; he says it again here: "
+            "agent-file.sh todo target %s production --owner-quote \"<words he typed here>\" --means \"<action>\""
+            % (task, task))
+        return 1
     fetch(root)
     for ref in ("origin/" + prod, "origin/" + branch):
         if run(root, "rev-parse", "--verify", "-q", "refs/remotes/%s^{commit}" % ref)[0] != 0:
@@ -778,13 +777,13 @@ def target_refusal(prod, dep, target):
     return "refused: the target is the prerelease branch (%s), not %s" % (prod, target)
 
 
-def deploy(root, pre, dep, quote, when, means, question=None, relayed=None, leader=None):
+def deploy(root, pre, dep, quote, when, means, question=None, relayed=None):
     """Merge origin/<prerelease> into origin/<deploy> on the owner's verified yes: a fast-forward when it is one, else a
     merge commit made in a short-lived worktree; pushed without force. Nothing is changed on any refusal."""
     if pre == dep:
         out("nothing to deploy: %s is both the prerelease and the deploy branch" % pre)
         return 0
-    if not verify(root, quote, when, question, relayed, leader):
+    if not verify(root, quote, when, question, relayed):
         return 1
     import agent_checks
     question = question or verify.canon or None
@@ -798,8 +797,7 @@ def deploy(root, pre, dep, quote, when, means, question=None, relayed=None, lead
     except agent_checks.Refuse as exc:
         out("refused: %s" % exc)
         return 1
-    rec = {"quote": quote, "means": means, "typed": verify.typed, "question": question, "relayed_from": relayed,
-           "relayed_by_leader": leader}
+    rec = {"quote": quote, "means": means, "typed": verify.typed, "question": question, "relayed_from": relayed}
     if verify.by_ceo:
         rec["by_ceo"] = True
     out(words_line("deploy %s -> %s" % (pre, dep), rec))
@@ -847,13 +845,13 @@ def deploy(root, pre, dep, quote, when, means, question=None, relayed=None, lead
 
 # ------------------------------------------------------------------ main
 
-USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"] [--skip-full-run-quote \"<words>\" [--skip-time <t>] [--skip-question \"<q>\"] [--skip-relayed-from <folder>]] [--paired \"<child>: <plan>|none (<why>)\"]... | --task \"<task>\" --branch <branch> "
-         "[--target <prerelease branch>] [--results <file>] [--paired \"<child>: <plan>|none (<why>)\"]... | --sync | --deploy --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--relayed-by-leader <transcript file>]\n")
+USAGE = ("usage: agent-promote.sh --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>] [--skip-full-run-quote \"<words>\" [--skip-time <t>] [--skip-question \"<q>\"] [--skip-relayed-from <folder>]] [--paired \"<child>: <plan>|none (<why>)\"]... | --task \"<task>\" --branch <branch> "
+         "[--target <prerelease branch>] [--results <file>] [--paired \"<child>: <plan>|none (<why>)\"]... | --sync | --deploy --owner-quote \"<words>\" --means \"<action>\" [--question \"<q>\"] [--time <t>] [--relayed-from <folder>]\n")
 
 
 def parse(argv):
     opts, i = {}, 0
-    names = {"--owner-quote": "quote", "--means": "means", "--question": "question", "--time": "time", "--relayed-from": "relayed", "--relayed-by-leader": "leader", "--skip-full-run-quote": "skip", "--skip-time": "skip_time", "--skip-question": "skip_question",
+    names = {"--owner-quote": "quote", "--means": "means", "--question": "question", "--time": "time", "--relayed-from": "relayed", "--skip-full-run-quote": "skip", "--skip-time": "skip_time", "--skip-question": "skip_question",
              "--skip-relayed-from": "skip_relayed", "--task": "task", "--branch": "branch",
              "--results": "results", "--target": "target"}
     while i < len(argv):
@@ -878,7 +876,7 @@ def main(argv):
     PUBLISHED["sha"] = ""
     opts = parse(argv)
     if opts and opts.get("deploy"):
-        if set(opts) - {"deploy", "quote", "means", "question", "time", "relayed", "leader"}:
+        if set(opts) - {"deploy", "quote", "means", "question", "time", "relayed"}:
             sys.stderr.write(USAGE)
             return 2
     elif not opts or not (opts.get("sync") or opts.get("quote") or "task" in opts) \
@@ -887,12 +885,12 @@ def main(argv):
         sys.stderr.write(USAGE)
         return 2
     if "task" in opts and ("quote" in opts or "time" in opts or "means" in opts or "question" in opts or "relayed" in opts
-                              or "leader" in opts or "skip" in opts or "skip_time" in opts or "skip_question" in opts
+                              or "skip" in opts or "skip_time" in opts or "skip_question" in opts
                               or "skip_relayed" in opts):
         out("refused: the owner's words come from the task (todo add --target production --owner-quote), "
             "not from promote")
         return 1
-    quote = means = question = relayed = leader = skip = None
+    quote = means = question = relayed = skip = None
     skip_when = skip_question = skip_relayed = None
     no_yes = bool(opts.get("deploy")) and not (opts.get("quote", "").strip() and opts.get("means", "").strip())
     if "task" not in opts and not opts.get("sync") and not no_yes:
@@ -936,18 +934,6 @@ def main(argv):
             if why:
                 out("refused: " + why.replace("--relayed-from", "--skip-relayed-from", 1))
                 return 1
-        if "leader" in opts and "relayed" in opts:
-            out("refused: --relayed-from and --relayed-by-leader are two sources; give one")
-            return 1
-        if "leader" in opts:
-            leader = opts["leader"].strip()
-            if not (opts.get("time") or "").strip():
-                out("refused: --relayed-by-leader needs --time \"YYYY-MM-DD HH:MM\" (the minute he typed, "
-                    "this machine's local time)")
-                return 1
-            if not os.path.isabs(leader) or "\n" in leader or "\r" in leader or " | " in leader:
-                out("refused: --relayed-by-leader wants an absolute file path (got: %s)" % (leader or "nothing"))
-                return 1
         if "relayed" in opts:
             relayed = opts["relayed"].strip()
             if not os.path.isabs(relayed) or "\n" in relayed or "\r" in relayed or " | " in relayed:
@@ -958,7 +944,7 @@ def main(argv):
             if why:
                 out("refused: " + why)
                 return 1
-    if opts.get("sync") and ("relayed" in opts or "leader" in opts or "skip" in opts
+    if opts.get("sync") and ("relayed" in opts or "skip" in opts
                              or "skip_time" in opts or "skip_question" in opts or "skip_relayed" in opts):
         sys.stderr.write(USAGE)
         return 2
@@ -972,11 +958,11 @@ def main(argv):
     dep = agent_conf.deploy_branch(root)
     if opts.get("deploy"):
         if prod == dep:
-            return deploy(root, prod, dep, "", None, "", None, None, None)     # nothing to deploy: no yes needed
+            return deploy(root, prod, dep, "", None, "", None, None)     # nothing to deploy: no yes needed
         if no_yes:
             out("refused: deploy needs the owner's verified yes: --owner-quote \"<words>\" --means \"<action>\"")
             return 1
-        return deploy(root, prod, dep, quote, opts.get("time"), means, question, relayed, leader)
+        return deploy(root, prod, dep, quote, opts.get("time"), means, question, relayed)
     plans = {}
     if not opts.get("sync"):
         plans, why = paired_plans(root, opts.get("paired"))
@@ -994,7 +980,7 @@ def main(argv):
         code = direct(root, wb, prod, opts["task"], opts["branch"],
                       os.path.abspath(opts["results"]) if opts.get("results") else None)
     else:
-        code = publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, leader, skip,
+        code = publish(root, wb, prod, quote, opts.get("time"), means, question, relayed, skip,
                        skip_when, skip_question, skip_relayed)
     if PUBLISHED["sha"]:
         for line in child_lines(root, plans):

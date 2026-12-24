@@ -110,8 +110,7 @@ def session_pid():
 
 
 def read_conf(main):
-    """(mode, state_keep_hours): mode "on" when the todo_before_agent setting is true, else "record" (never
-    block); state_keep_hours is the fixed constant. Any error: ("record", 24.0). MAIN is kept for old callers."""
+    """state_keep_hours, the fixed constant; 24.0 on any error. MAIN is kept for old callers."""
     try:
         here = os.path.dirname(os.path.abspath(__file__))
         old = sys.dont_write_bytecode
@@ -122,16 +121,10 @@ def read_conf(main):
             import agent_conf
         finally:
             sys.dont_write_bytecode = old
-        hours = 24.0
-        try:
-            value = float(agent_conf.get("state_keep_hours"))
-            if value > 0:
-                hours = value
-        except Exception:
-            pass
-        return ("on" if agent_conf.get("todo_before_agent") is True else "record"), hours
+        value = float(agent_conf.get("state_keep_hours"))
+        return value if value > 0 else 24.0
     except Exception:
-        return "record", 24.0
+        return 24.0
 
 
 def read_todo(main):
@@ -738,19 +731,6 @@ def quiet_todo(ctx):
     return opens or set()
 
 
-def share_module():
-    here = os.path.dirname(os.path.abspath(__file__))
-    old = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        if here not in sys.path:
-            sys.path.insert(0, here)
-        import agent_share
-        return agent_share
-    finally:
-        sys.dont_write_bytecode = old
-
-
 def child_module():
     here = os.path.dirname(os.path.abspath(__file__))
     old = sys.dont_write_bytecode
@@ -780,28 +760,10 @@ def child_task(ctx, task, desc):
             if pid is not None and pid != ctx["pid"]:
                 return ('board guard: "%s" names %s, a task of child repo %s, whose own main manager (pid %s) is '
                         'live: send it there as a peer task.' % (q(desc), task, name, pid),)
-            return (work_block(dict(ctx, main=path), task),)
+            return (None,)
     except Exception:
         return None
     return None
-
-
-def share_pull(main):
-    """A shared todo: the newest data first (quiet, short timeout, a failure = the local file)."""
-    try:
-        share_module().pull(main)
-    except Exception:
-        pass
-
-
-def work_block(ctx, task):
-    """"board guard: <text>" when this person may not work the task of a shared todo, else None."""
-    try:
-        agent_share = share_module()
-        text = agent_share.may_work(ctx["main"], agent_share.todo_line(ctx["main"], task))
-    except Exception:
-        return None
-    return "board guard: %s" % text if text else None
 
 
 def decide_agent(ctx, desc, stype):
@@ -818,8 +780,6 @@ def decide_agent(ctx, desc, stype):
         if pd:
             return Decision(pd[1], pd[0] if (pd[0] == own or pd[0] in opens) else own, pd[2])
         return Decision(kind_t, first if (first == own or first in opens) else own, desc)
-    if role == "main":
-        share_pull(ctx["main"])
     opens, why = read_todo(ctx["main"])
     if role == "free":
         if pd:
@@ -837,7 +797,7 @@ def decide_agent(ctx, desc, stype):
     ro = base in READ_ONLY
     if pd:
         if pd[0] in opens:
-            return Decision(pd[1], pd[0], pd[2], block=work_block(ctx, pd[0]))
+            return Decision(pd[1], pd[0], pd[2])
         if pd[0] == "batch" and pd[1] == "reviewer" and stype == "auto-pipeline:reviewer":
             # the BATCH REVIEW before a publish: a reviewer for the key "batch", which is no todo task
             return Decision(pd[1], "batch", pd[2])
@@ -847,7 +807,7 @@ def decide_agent(ctx, desc, stype):
                 return Decision(pd[1], pd[0], pd[2], block=ct[0])
             return Decision(pd[1], pd[0], pd[2], block=not_open_msg(desc, pd[0]))
     elif first in opens:
-        return Decision(kind_t, first, desc, block=work_block(ctx, first))
+        return Decision(kind_t, first, desc)
     elif not ro:
         ct = child_task(ctx, first, desc)
         if ct:
@@ -892,8 +852,6 @@ def decide_pane(ctx, title):
         if src in ("T1", "T2") and (task == own or task in quiet_todo(ctx)):
             return Decision(kind, task, title)
         return Decision(kind, own, title)
-    if role == "main":
-        share_pull(ctx["main"])
     opens, why = read_todo(ctx["main"])
     if role == "free":
         if src in ("T1", "T2"):
@@ -909,7 +867,7 @@ def decide_pane(ctx, title):
         return Decision("pane", folder_name, title, warn=warn)
     if src in ("T1", "T2"):
         if task in opens:
-            return Decision(kind, task, title, block=work_block(ctx, task))
+            return Decision(kind, task, title)
         if unknown:
             return Decision(kind, task, title)
         ct = child_task(ctx, task, title)
@@ -918,7 +876,7 @@ def decide_pane(ctx, title):
         return Decision(kind, task, title, block='board guard: pane "%s" names %s, which is not an open todo task. '
                         'Run agent-file.sh todo add "%s" ... first.' % (q(title), task, task))
     if src == "T4" and task in opens:
-        return Decision("pane", task, title, block=work_block(ctx, task))
+        return Decision("pane", task, title)
     if src == "T4" and not unknown:
         ct = child_task(ctx, task, title)
         if ct:
@@ -1613,9 +1571,8 @@ def make_context(payload):
                 managed_main, main, common = main, hub, hc.strip()
     if not main or not os.path.isfile(os.path.join(main, "agent_todo.txt")):
         return None
-    mode, keep = read_conf(main)
-    ctx = {"folder": folder, "gitdir": gitdir, "common": common, "main": main, "mode": mode,
-           "keep": keep, "now": now_str(), "pid": session_pid(), "managed_main": managed_main}
+    ctx = {"folder": folder, "gitdir": gitdir, "common": common, "main": main,
+           "keep": read_conf(main), "now": now_str(), "pid": session_pid(), "managed_main": managed_main}
     ctx["role"] = find_role(payload, ctx)
     return ctx
 
@@ -2686,10 +2643,8 @@ def handle(payload):
                 o.get("text") or o.get("body") or "" for op, o in ops if op == "send"]
             for text in texts:
                 block, note = model_header(ctx, text, payload.get('transcript_path'), payload.get("session_id"))
-                if block and ctx["mode"] == "on":
+                if block:
                     return ("BLOCK", block)
-                if block:    # mode record never blocks: a warning
-                    note = block
         answered = prompt_answer_verdict(ctx, payload, ops) if kind == "bash" else None
         if answered:
             return answered
@@ -2980,10 +2935,9 @@ def record_resume(ctx, to, tid):
 
 def finish(ctx, items, quiet):
     """items: [(Decision, (key, extra) or None)]. Block (whole call) or record, then the protocol line."""
-    if ctx["mode"] == "on":
-        for d, _ in items:
-            if d.block:
-                return ("BLOCK", d.block)
+    for d, _ in items:
+        if d.block:
+            return ("BLOCK", d.block)
     warn = next((d.warn for d, _ in items if d.warn), None)
     for d, rec in items:
         if rec is None:

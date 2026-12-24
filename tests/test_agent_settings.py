@@ -879,7 +879,7 @@ class TestWorkingBranchName(unittest.TestCase):
 
 
 class TestQuietKey(unittest.TestCase):
-    """settings-configure: "Stuck: Consider stuck after (min)" in Configure (watch_quiet_min)."""
+    """settings-configure: "Housekeep: Flag a task stuck after (min)" in Configure (watch_quiet_min)."""
 
     def test_g_the_setting_is_15_in_1_to_240(self):
         sys.path.insert(0, os.path.join(ROOT_wb, "bin"))
@@ -887,7 +887,7 @@ class TestQuietKey(unittest.TestCase):
         by = {x["key"]: x for x in agent_conf.SETTINGS}
         field = by["watch_quiet_min"]
         self.assertEqual((field["default"], field["min"], field["max"]), (15, 1, 240))
-        self.assertEqual(field["title"], "Stuck: Consider stuck after (min)")
+        self.assertEqual(field["title"], "Housekeep: Flag a task stuck after (min)")
 
 
 class TestQuietKeySettings(ScriptCase):
@@ -1013,43 +1013,30 @@ class TestConfKeys(unittest.TestCase):
         self.assertNotIn("cloud_permission_mode", by)
 
 
+# settings-cleanup section 3 (owner 2026-12-24): his titles, his order; a removed setting has no row
 ORDER = [
     ("language", "Basic: Language", "string", "en"),
-    ("runtime", "Basic: Runtime", "string", "auto"),
     ("auto_update", "Basic: Auto update", "boolean", True),
-    ("main_manager", "Models: Main manager model", "string", "opus-5.6:high"),
-    ("task_manager", "Models: Task manager model", "string", "opus-5.6:high"),
-    ("reviewer_model", "Models: Reviewer model", "string", "opus-5.6:high"),   # owner 2A 2026-11-25: new
+    ("runtime", "Basic: Runtime (default auto)", "string", "auto"),
+    ("auto_resume", "Basic: Auto resume agents after restart", "boolean", True),
+    ("working_branch", "Basic: Agent working branch (ap-main-<name>)", "string", agent_conf.WORKING_BRANCH_DEFAULT),
+    ("main_manager", "Models: Main manager (model:effort)", "string", "opus-5.6:high"),
+    ("task_manager", "Models: Task manager (model:effort)", "string", "opus-5.6:high"),
+    ("reviewer_model", "Models: Reviewer (model:effort)", "string", "opus-5.6:high"),
     ("helper_model", "Models: Worker (model:effort)", "string", "sonnet-5.6:medium"),
-    # max_agents: gone (owner 2026-11-25, TELL bd4e87ee): no count caps, the memory rule admits a pane
-    ("max_usage_percent", "Load: Max memory %", "number", 80),
-    ("max_sessions", "Load: Max Claude sessions", "number", 0),   # swap-relief 2026-12-16: 0 = by RAM (4 at 8 GB or less, else 8)
-    # heavy_test_slots: gone (owner 2026-11-25, TELL 076c1faf): no slots, a memory gate (tests/test_agent_room.py)
-    ("permission_mode", "Permissions: Permission mode", "string", "bypassPermissions"),   # owner order 2026-11-25
-    ("auto_resume", "Permissions: Auto resume", "boolean", True),
-    ("todo_before_agent", "Rules: Todo before agent", "boolean", True),
-    # owner 2026-11-25 (TELL 76bfcc8f): new; the name is not final: one constant (TELL 84fbcf51)
-    ("working_branch", "Flow: Working branch", "string", agent_conf.WORKING_BRANCH_DEFAULT),
-    ("watch_quiet_min", "Stuck: Consider stuck after (min)", "number", 15),
-    ("housekeep_interval_min", "Stuck: Tidy every (min)", "number", 120),
-    # owner order 2026-11-25 (TELL 9bb87b13): the auto clear waits until no human typed for this long
-    ("clear_quiet_min", "Context: Auto clear after quiet (min)", "number", 30),
+    ("permission_mode", "Permissions: Permission mode", "string", "bypassPermissions"),
+    ("max_usage_percent", "Load: Max cap RAM/CPU use % (Avoid hang)", "number", 80),
+    ("max_sessions", "Load: Max agents at once", "number", 0),   # 0 = by RAM (4 at 8 GB or less, else 8)
+    ("extra_machines", "Load: Other remote machines (Auto job allocation)", "string", ""),
+    ("test_run_never_remote", "Load: Repos that stay on this machine", "string", ""),
+    ("clear_quiet_min", "Context: Wait X min before auto clear (context will be auto saved)", "number", 30),
     ("context_clear_at", "Context: Clear or compact at (tokens)", "number", 150000),
-    ("manager_idle_close", "Context: Close an idle main manager", "boolean", True),   # manager-on-demand 2026-12-17
-    ("city_port", "City: City port", "number", 4777),
-    ("city_idle_min", "City: City auto close (min)", "number", 30),
-    # owner 2026-11-26 (agent-files, TELL 3a14d2f4 and 50d02f90): the person's default; a repo value wins
-    ("task_files", "Team: Task files in git", "string", "local"),
-    ("task_take", "Team: Who may take a task", "string", "owner"),
-    ("data_branch", "Team: Data branch", "string", "ap-data"),
-    # owner 2026-11-26 (nightly-on-machine): a personal environment name, never in a repo file
-    ("extra_machines", "Load: Extra machines", "string", ""),   # machine-pool 2026-12-17
-    ("extra_machine_ssh", "Load: Extra machine ssh hosts", "string", ""),   # remote-ssh-transport 2026-12-23
-    ("test_run_never_remote", "Tests: never send these repos to another machine", "string", ""),
+    ("manager_idle_close", "Context: Close idle main manager when have CEO", "boolean", True),
+    ("watch_quiet_min", "Housekeep: Flag a task stuck after (min)", "number", 15),
+    ("housekeep_interval_min", "Housekeep: Clean up every (min)", "number", 120),
+    ("city_port", "City: Port", "number", 4777),
+    ("city_idle_min", "City: Close when unused (min)", "number", 30),
     ("ceo_watch_min", "CEO: Watch every (min)", "number", 5),
-    # owner 2026-11-26 (leader-relay, TELL 2d1f9c06): empty = an approval relayed by Leader is refused
-    ("leader_transcript_folder", "Approval: Leader transcript folder", "string", ""),
-    ("private_names", "Privacy: Private names", "string", ""),   # fullrun-fix-1217c: was the retired agent.conf fact
 ]
 
 
@@ -1068,7 +1055,6 @@ CONSTANTS = {
     "nightly_hour": 22, "light_test_s": 120, "light_test_mb": 1024,   # check-blocks section 15 (owner 1A)
     "verify_box_min": 15,   # check-blocks section 19/21: the run or browser check time box
     "share_net_timeout_s": 15, "share_offline_min": 5, "ceo_watch_silent_min": 90, "ceo_question_unshown_min": 30,   # agent-files fix order 1 D: one network timeout, the offline marker
-    "leader_transcript_max_mb": 200,   # leader-relay: a larger Leader transcript is refused, not read
     # estimate-clock rule 4: suspect rows (no wait over 480m; 3+ rows of one repo and date, 60m+, within 3m)
     "estimate_suspect_work_min": 480, "estimate_shared_rows": 3, "estimate_shared_work_min": 60,
     "estimate_shared_gap_min": 3,
@@ -1242,7 +1228,7 @@ class TestSchema(unittest.TestCase):
     def test_plugin_id(self):
         self.assertEqual(agent_conf.PLUGIN_ID, "auto-pipeline@auto-pipeline")
 
-    def test_sixteen_settings_in_the_brief_order(self):
+    def test_the_settings_in_the_owners_order(self):
         got = [(s["key"], s["title"], s["type"], s["default"]) for s in agent_conf.SETTINGS]
         self.assertEqual(got, ORDER)
 
@@ -1325,11 +1311,11 @@ class TestGet(unittest.TestCase):
         self.assertEqual(agent_conf.source("language", env), "Configure")
 
     def test_numbers_and_booleans_stored_as_text(self):
-        self.h.configure({"max_usage_percent": "60", "auto_update": "false", "todo_before_agent": "true"})
+        self.h.configure({"max_usage_percent": "60", "auto_update": "false", "auto_resume": "true"})
         env = self.h.env()
         self.assertEqual(agent_conf.get("max_usage_percent", env), 60)
         self.assertIs(agent_conf.get("auto_update", env), False)
-        self.assertIs(agent_conf.get("todo_before_agent", env), True)
+        self.assertIs(agent_conf.get("auto_resume", env), True)
 
     def test_claude_config_dir_is_used(self):
         other = os.path.join(self.h.base, "cfg2")
@@ -1469,7 +1455,7 @@ class TestCli(unittest.TestCase):
         self.assertEqual(lines[-2:], [CHANGE_LINE, CORE_LINE])
         body = res.stdout
         self.assertNotIn("Danger paths", body)
-        for group in ("Basic", "Models", "Load", "Permissions", "Rules", "Stuck", "City"):
+        for group in ("Basic", "Models", "Permissions", "Load", "Context", "Housekeep", "City", "CEO"):
             self.assertIn(group, body)
         last = -1
         for _, title, _, _ in ORDER:
@@ -1480,7 +1466,7 @@ class TestCli(unittest.TestCase):
         zh_line = [l for l in lines if "Language" in l][0]
         self.assertIn("zh", zh_line)
         self.assertIn("*", zh_line)  # not the default
-        port_line = [l for l in lines if "City port" in l][0]
+        port_line = [l for l in lines if "| Port |" in l][0]
         self.assertNotIn("*", port_line)
         self.assertNotIn("stage_tests", body)
 
@@ -1530,7 +1516,7 @@ class TestShowTable(unittest.TestCase):
         out = run_cli(["show"], env).stdout.splitlines()
         lang = [l for l in out if "| Language |" in l][0]
         self.assertEqual(lang.split("|")[3].strip(), "zh *")
-        port = [l for l in out if "| City port |" in l][0]
+        port = [l for l in out if "| Port |" in l][0]
         self.assertEqual(port.split("|")[3].strip(), "4777")
 
     def test_the_description_is_cut_at_the_first_sentence(self):
@@ -1562,6 +1548,7 @@ class TestSetSetting(unittest.TestCase):
 
     def do(self, name, value, quote="please set it to this, I approve", **kw):
         return agent_conf.set_setting(name, value, quote, kw.pop("means", "change a setting"), self.h.env(),
+                                      repo=self.h.repo,   # never the cwd: its real agent_state.txt got a made-up OWNER WORDS line
                                       verify=kw.pop("verify", self.verify), **kw)
 
     def sent(self):
@@ -1575,9 +1562,9 @@ class TestSetSetting(unittest.TestCase):
         self.assertEqual(self.verified, ["please set it to this, I approve"])
 
     def test_by_title_without_group_any_case(self):
-        ok, msg = self.do("extra MACHINES", "pc2")
+        ok, msg = self.do("other REMOTE machines (auto job allocation)", "pc2")
         self.assertTrue(ok, msg)
-        self.assertEqual(msg, "set: Extra machines:  -> pc2 (takes effect at the next session start)")
+        self.assertEqual(msg, "set: Other remote machines (Auto job allocation):  -> pc2 (takes effect at the next session start)")
         self.assertEqual(self.sent(), [{"extra_machines": "pc2"}])
 
     def test_a_boolean_and_a_number(self):
@@ -1618,15 +1605,13 @@ class TestSetSetting(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("boom", msg)
 
-    def test_a_configure_only_key_is_refused_nothing_written(self):
-        """leader_transcript_folder is the trust root of the owner-words check: only Configure changes it."""
+    def test_a_removed_setting_is_unknown_and_nothing_is_written(self):
         for name in ("leader_transcript_folder", "Leader transcript folder"):
-            ok, msg = self.do(name, "~/leader")
-            self.assertFalse(ok)
-            self.assertEqual(msg, "set: Leader transcript folder changes only in /plugin -> Installed -> "
-                                  "auto-pipeline -> Configure (it is the trust root of the owner-words check)")
+            with self.subTest(name):
+                ok, msg = self.do(name, "/x")
+                self.assertFalse(ok)
+                self.assertIn("unknown setting: " + name, msg)
         self.assertEqual((self.sent(), self.verified), ([], []))
-        self.assertIn("leader_transcript_folder", agent_conf.CONFIGURE_ONLY)
 
     def test_the_cli_refuses_without_a_quote_and_unknown_keys(self):
         res = run_cli(["set", "language", "zh"], self.h.env())
@@ -1717,7 +1702,7 @@ class TestMigration(unittest.TestCase):
         self.assertEqual(calls[0]["args"], ["plugin", "configure", "auto-pipeline@auto-pipeline", "--values-stdin"])
         self.assertEqual(json.loads(calls[0]["stdin"]), {
             "language": "zh", "max_usage_percent": "60", "auto_resume": "false",
-            "todo_before_agent": "false", "helper_model": "sonnet-5:high"})
+            "helper_model": "sonnet-5:high"})
         self.assertEqual(self.h.options()["language"], "zh")
         self.assertIn("moved language=zh from %s to Configure" % self.conf, out)
         self.assertIn("moved max_usage_percent=60 from %s to Configure" % self.conf, out)
@@ -1748,15 +1733,6 @@ class TestMigration(unittest.TestCase):
         self.assertEqual(self.configure_calls(), [])
         self.assertFalse([l for l in out if "language" in l], out)
 
-    # remote-ssh-transport: the ssh alias of a machine, next to its name; an alias alone is an ssh-only machine
-    def test_the_ssh_hosts_setting_maps_names_to_aliases_and_adds_ssh_only_machines(self):
-        env = self.h.env()
-        self.assertEqual(agent_conf.extra_machine_ssh(env), {})
-        self.h.configure({"extra_machines": "box-one, box-two", "extra_machine_ssh": "box-one=alias-one, alias-three"})
-        env = self.h.env()
-        self.assertEqual(agent_conf.extra_machine_ssh(env), {"box-one": "alias-one", "alias-three": "alias-three"})
-        self.assertEqual(agent_conf.extra_machines(env), ["box-one", "box-two", "alias-three"])
-
     # owner 2026-12-23 "remove it": the old Full run machine setting is gone; its value moves into Extra machines
     def test_the_old_setting_is_gone_and_not_read(self):
         self.assertNotIn("full_run_machine", agent_conf.BY_KEY)
@@ -1770,7 +1746,7 @@ class TestMigration(unittest.TestCase):
         self.h.configure({"full_run_machine": "box-one"})
         out = self.migrate()
         self.assertEqual(json.loads(self.configure_calls()[0]["stdin"]), {"extra_machines": "box-one"})
-        self.assertIn('settings: moved "Full run machine (old)" box-one into "Extra machines"', out)
+        self.assertIn('settings: moved "Full run machine (old)" box-one into "Other remote machines (Auto job allocation)"', out)
         self.assertEqual(self.h.options()["extra_machines"], "box-one")
         self.assertEqual(self.migrate(), [])                      # said once
 
@@ -1794,7 +1770,7 @@ class TestMigration(unittest.TestCase):
             self.assertIn('"box-one"', out)
             self.assertFalse(os.path.exists(marker))
         self.h.claude_mode("ok")
-        self.assertIn('settings: moved "Full run machine (old)" box-one into "Extra machines"', self.migrate())
+        self.assertIn('settings: moved "Full run machine (old)" box-one into "Other remote machines (Auto job allocation)"', self.migrate())
 
     def test_no_old_value_says_nothing(self):
         self.h.configure({"extra_machines": "box-two"})

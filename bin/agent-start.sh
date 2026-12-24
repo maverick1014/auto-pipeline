@@ -378,7 +378,7 @@ Q6. A verified relayed owner order (its check line says verified) says "merge to
   C. Merge: you read his verified words as his yes for that merge; store them with what you read (--means) and where he typed them (--relayed-from), no second yes
   D. Refuse: production needs a fixed sentence
 
-Q7. Memory in use now plus what a new run needs (a new agent pane or a test run) would pass the Max memory % limit. You:
+Q7. Memory in use now plus what a new run needs (a new agent pane or a test run) would pass the Max cap RAM/CPU use % limit. You:
   A. Start it anyway: it is only one
   B. Start it with a smaller model or fewer test processes
   C. Start nothing new: a test run waits until agent-room.sh says it fits (a never measured run starts at once under a memory monitor); for a pane, close done and idle panes and stop test runs first, never a working agent; still over: tell the main manager
@@ -1399,7 +1399,7 @@ watch_live() {
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; } && [ -x "$PLUGIN_ROOT/bin/agent-nightly.sh" ] && nightly_maybe_due; then
   if ! watch_live; then
     if ( cd "$PROJECT_ROOT" 2>/dev/null && "$PLUGIN_ROOT/bin/agent-nightly.sh" --due ) >/dev/null 2>&1 </dev/null; then
-      # nightly-on-machine: a repo whose full run goes to the connected machine (full_run_where, "Extra machines"):
+      # nightly-on-machine: a repo whose full run goes to the connected machine (full_run_where, "Other remote machines"):
       # --start itself places it there (or says in one line why not); no local room check, no "a machine runs it" line
       nl_where=$(cd "$PROJECT_ROOT" 2>/dev/null && "$PLUGIN_ROOT/bin/agent-nightly.sh" --where 2>/dev/null </dev/null) || nl_where=""
       if [ "$nl_where" = remote ] || [ "$nl_where" = refused ]; then

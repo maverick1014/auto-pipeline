@@ -2,13 +2,13 @@
 """agent-allocate.sh: the queue waiter (requirements/machine-pool.md). Where does a job go?
 
     agent-allocate.sh <job kind> [--repo <path>] [--mb N]     one line: <machine|local|queue> <reason>
-    agent-allocate.sh --list                                  read only: this machine and each Extra machine: repos, size
+    agent-allocate.sh --list                                  read only: this machine and each other remote machine: repos, size
 
-Rules: no Extra machines = `local` at once, no remote call and no room call. Never remote: kind e2e or local, a repo in
-the Configure list "Tests: never send these repos to another machine". Else the room of every listed machine and of this
+Rules: no other remote machines = `local` at once, no remote call and no room call. Never remote: kind e2e or local, a repo in
+the Configure list "Load: Repos that stay on this machine". Else the room of every listed machine and of this
 one is read in parallel (the room rule `agent-room.sh check`, on a machine through ONE short Orca terminal, or one ssh
-call when Orca does not answer for it and the setting "Extra machine ssh hosts" names an alias: agent_remote.py), a machine
-without the repo or not reachable is skipped, the machine with the most free MB wins, no room anywhere = `queue`.
+call when Orca does not answer for it and an ssh host is the same machine, or the entry is `ssh:`: agent_remote.py), a
+machine without the repo or not reachable is skipped, the machine with the most free MB wins, no room anywhere = `queue`.
 The repo is looked up with `orca repo list --environment <name>` (no terminal needed), or in the machine's home over ssh.
 """
 
@@ -69,7 +69,7 @@ def room_cmd():
 
 
 def never_remote(root):
-    """True when this repo is in the Configure list 'Tests: never send these repos to another machine'."""
+    """True when this repo is in the Configure list 'Load: Repos that stay on this machine'."""
     if not root:
         return False
     try:
@@ -86,15 +86,19 @@ def repo_names(root):
 
 
 def repos_on(env, budget):
-    """(paths, why): the repo folders Orca knows on the machine, else those found in its home over ssh (an alias is set);
-    None and the reason (both methods named) when neither answers. The method that answered is kept for probe_remote."""
-    data, why = nightly.orca_call(["repo", "list", "--environment", env, "--json"], budget.t(20))
+    """(paths, why): the repo folders Orca knows on the machine, else those found in its home over ssh (it has an ssh
+    host); None and the reason (both methods named) when neither answers. An `ssh:` entry is never asked through Orca.
+    The method that answered is kept for probe_remote."""
+    force, bare = remote.split(env)
+    data, why = None, ""
+    if force != "ssh":
+        data, why = nightly.orca_call(["repo", "list", "--environment", bare, "--json"], budget.t(20))
     if data is None:
         if not remote.alias(env):
-            return None, why
+            return None, "; ".join(t for t in (why, remote.no_ssh_why(env)) if t)
         paths, why_ssh = remote.repo_paths(env, budget.t(20))
         if paths is None:
-            return None, "orca: %s; %s" % (why or "no answer", why_ssh)
+            return None, why_ssh if force == "ssh" else "orca: %s; %s" % (why or "no answer", why_ssh)
         remote.note_method(env, "ssh")
         return paths, ""
     remote.note_method(env, "orca")
@@ -128,7 +132,7 @@ def probe_script(token, mb):
 
 
 def close_probe(env, handle, budget):
-    data, why = nightly.orca_call(["terminal", "close", "--terminal", handle, "--environment", env, "--json"], budget.t(10))
+    data, why = nightly.orca_call(["terminal", "close", "--terminal", handle, "--environment", remote.orca_name(env), "--json"], budget.t(10))
     if data is None:
         sys.stderr.write("agent-allocate.sh: could not close the probe terminal %s on %s (%s)\n" % (handle, env, why))
     else:
@@ -137,7 +141,7 @@ def close_probe(env, handle, budget):
 
 def close_left_over(env, title, budget):
     """A create that timed out may still have made a terminal: list once, close only the one titled with THIS run's token."""
-    data, why = nightly.orca_call(["terminal", "list", "--environment", env, "--json"], budget.t(10))
+    data, why = nightly.orca_call(["terminal", "list", "--environment", remote.orca_name(env), "--json"], budget.t(10))
     if data is None:
         sys.stderr.write("agent-allocate.sh: could not list the terminals on %s to find a probe left over (%s)\n" % (env, why))
         return
@@ -156,7 +160,7 @@ def cleanup_open():
 
 def read_tail(env, handle, budget):
     """The tail lines of the terminal, one direct `orca terminal read` whose timeout is the time left."""
-    data, _ = nightly.orca_call(["terminal", "read", "--terminal", handle, "--limit", "50", "--environment", env,
+    data, _ = nightly.orca_call(["terminal", "read", "--terminal", handle, "--limit", "50", "--environment", remote.orca_name(env),
                                  "--json"], budget.t(10))
     tail = (nightly.result_of(data).get("terminal") or {}).get("tail") if data else None
     return tail if isinstance(tail, list) else []
@@ -185,7 +189,7 @@ def probe_remote(env, path, mb, budget):
     start = time.time()
     b64 = base64.b64encode(probe_script(TOKEN, mb).encode("utf-8")).decode("ascii")
     title = "%s-%s" % (PROBE_TITLE, TOKEN)
-    data, why = nightly.orca_call(["terminal", "create", "--environment", env, "--worktree", "path:" + path,
+    data, why = nightly.orca_call(["terminal", "create", "--environment", remote.orca_name(env), "--worktree", "path:" + path,
                                    "--title", title,
                                    "--command", "echo %s | base64 -d | sh" % b64, "--json"], budget.t(30))
     handle = (nightly.result_of(data).get("terminal") or {}).get("handle") if data else None
@@ -288,6 +292,7 @@ def allocate(kind, root, mb):
         return "local no repo known (no --repo, not inside a repo): nothing is sent blind"
     if never_remote(root):
         return "local this repo is in the never-remote list"
+    machines = remote.machines()                 # one machine listed twice is one candidate
     names = repo_names(root)
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(machines) + 1)
     deadline = time.time() + wait_s()            # ONE deadline for every result wait, not one per wait
@@ -329,13 +334,14 @@ def allocate(kind, root, mb):
 def list_machines(root):
     names = repo_names(root) if root else set()
     lines = ["local this machine, %d cores, %s RAM" % (os.cpu_count() or 0, gb(phys_ram_mb()))]
-    machines = agent_conf.extra_machines()
+    machines = remote.machines()
 
     def view(env):
         budget = Budget()
         paths, why = repos_on(env, budget)
+        route = remote.route(env)
         if paths is None:
-            return "%s unreachable (%s)" % (env, why or "no answer")
+            return "%s route %s, unreachable (%s)" % (env, route, why or "no answer")
         shown = ", ".join("%s (%s)" % (os.path.basename(p.rstrip("/")), p) for p in paths) or "none"
         size = "size unknown"
         if paths:
@@ -344,7 +350,7 @@ def list_machines(root):
                 size = "%d cores, %s RAM, %d GB disk free" % (res["cores"], gb(res["ram_mb"]), res["disk_gb"])
             else:
                 size = "size unknown (%s)" % res["why"]
-        return "%s %s; repos: %s" % (env, size, shown)
+        return "%s route %s, answers over %s; %s; repos: %s" % (env, route, remote.METHODS.get(env), size, shown)
 
     if machines:
         pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(machines))

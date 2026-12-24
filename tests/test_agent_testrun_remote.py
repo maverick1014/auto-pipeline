@@ -254,7 +254,7 @@ class TestStaysLocal(TR):
     def test_no_machine_set(self):
         self.machine("")
         r = self.tr(self.sh("echo here"))
-        self.assertLocal(r, "no Extra machines set")
+        self.assertLocal(r, "no other remote machines set")
 
     def test_machine_not_reachable(self):
         self.flag("down")

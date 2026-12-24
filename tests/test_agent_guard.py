@@ -675,52 +675,41 @@ class TestFailOpen(GuardCase):
                 self.assertEqual((r.returncode, r.stderr), (0, ""))
 
 
-class TestSwitch(GuardCase):
+class TestAlwaysOn(GuardCase):
+    """settings-cleanup (owner 2026-12-24): "a strict rule, always on": no setting turns the refusal off."""
+
     def setUp(self):
         super().setUp()
         self.make_main()
         self.put_todo("board-trust")
 
-    def assertRecordsOnly(self):
-        for desc, stype in (("old-task Merge", "auto-pipeline:merge-deputy"),
-                            ("Find hook payload fields", "general-purpose")):
-            r = self.pre_agent(desc, stype)
-            self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual([self.fields(l)["task"] for l in self.launches()], ["old-task", "project Manager"])
-
-    # settings-configure (owner 2026-11-25): "Todo before agent (on = old board_guard)", user level
-    def test_the_default_is_on(self):
-        sys.path.insert(0, os.path.join(ROOT, "bin"))
-        import agent_conf
-        self.assertIs(agent_conf.get("todo_before_agent", {"HOME": self.repo.base}), True)
-
-    def test_nothing_set_refuses_a_launch_naming_no_open_task(self):
-        self.assertBlocked(self.pre_agent("old-task Merge", "auto-pipeline:merge-deputy"))
-
-    def test_on_refuses(self):
-        self.repo.set_conf("todo_before_agent", True)
+    def assertRefuses(self):
         self.assertBlocked(self.pre_agent("old-task Merge", "auto-pipeline:merge-deputy"))
         self.assertAllowed(self.pre_agent("board-trust Worker 1: x"))
 
-    def test_off_records_and_never_blocks(self):
-        self.repo.set_conf("todo_before_agent", False)
-        self.assertRecordsOnly()
+    def test_nothing_set(self):
+        self.assertRefuses()
 
-    def test_off_stored_as_text_records_and_never_blocks(self):
-        self.repo.set_conf("todo_before_agent", "false")
-        self.assertRecordsOnly()
-
-    def test_a_bad_value_falls_back_to_the_default_on(self):
-        self.repo._settings(lambda o: o.__setitem__("todo_before_agent", "maybe"))
-        self.assertBlocked(self.pre_agent("old-task Merge", "auto-pipeline:merge-deputy"))
+    def test_a_stored_value_of_the_removed_setting_changes_nothing(self):
+        for value in (False, "false", True, "maybe"):
+            with self.subTest(value=value):
+                self.repo._settings(lambda o: o.__setitem__("todo_before_agent", value))
+                self.assertRefuses()
 
     def test_an_old_agent_conf_board_guard_is_not_read(self):
         self.repo.set_old_conf("board_guard=record\n")
-        self.assertBlocked(self.pre_agent("old-task Merge", "auto-pipeline:merge-deputy"))
+        self.assertRefuses()
 
-    def test_settings_script_never_changes_it(self):
-        r = self.repo.run("agent-settings.sh", "todo_before_agent", "false")
-        self.assertEqual(r.returncode, 1)
+    def test_settings_that_cannot_be_read_do_not_turn_it_off(self):
+        path = self.repo._settings(lambda o: None)
+        with open(path, "w") as fh:
+            fh.write("{broken")
+        self.assertRefuses()
+
+    def test_a_settings_reader_that_fails_does_not_turn_it_off(self):
+        with open(os.path.join(self.repo.plugin_bin, "agent_conf.py"), "w") as fh:
+            fh.write("raise RuntimeError('broken')\n")
+        self.assertBlocked(self.pre_agent("old-task Merge", "auto-pipeline:merge-deputy"))
 
 
 # md-slim-principles C 9, C 10: the hook that already runs at the moment adds one

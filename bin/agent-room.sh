@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # agent-room.sh — the memory gate and the reservation list (check-blocks sections 24 and 25).
 #
-#   agent-room.sh check <mb>|unknown      exit 0 when memory in use + live reservations + <mb> <= the Max memory % limit
+#   agent-room.sh check <mb>|unknown      exit 0 when memory in use + live reservations + <mb> <= the Max cap RAM/CPU use % limit
 #                                         (unknown = need 0), else exit 1 with "ROOM: no: <used> MB in use + <reserved> MB reserved + <need> MB > <limit> MB"
 #                                         also refused at CPU idle under 20% or swap over 90%: "ROOM: no: CPU idle 2% (< 20%)"
 #   agent-room.sh reserve <pid> <mb> "<what>" [--kind test|build|pane] [--unmeasured]
