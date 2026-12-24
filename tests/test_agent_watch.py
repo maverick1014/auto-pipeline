@@ -2762,13 +2762,14 @@ class TestIdleOwnerWait(AllCase):
         self.assertEqual(self.one_watch(text), "WATCH MAX all")
         self.assertEqual(self.sweep_count(text), 2, text)
 
-    def test_a_queue_wait_still_ends_at_max(self):
+    def test_a_queue_wait_keeps_sweeping_past_max(self):
+        """room-check-one-rule (was: ends at max): a queued task keeps the watch alive; the test cap is 3 extra sweeps."""
         self.owner_wait("beta")
         self.todo("alpha")
         self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "alpha", "on", "queue", "--after", "beta"))
         text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
         self.assertEqual(self.one_watch(text), "WATCH MAX all")
-        self.assertEqual(self.sweep_count(text), 2, text)
+        self.assertEqual(self.sweep_count(text), 5, text)
 
     def test_an_empty_todo_file_still_ends_at_max(self):
         text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
