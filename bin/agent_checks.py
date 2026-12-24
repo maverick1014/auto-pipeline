@@ -2285,6 +2285,47 @@ def next_warns(ctx):
         pass
 
 
+def admit_pane(ctx, pane):
+    """The one room rule for a queued task (room-check-one-rule): (where, why). where = "" (this machine), an Extra
+    machine's name, or None (nobody has room; why says what each refused). Local goes through `agent-room.sh check <MB>
+    --session`, the admission a new pane meets (memory, swap, memory pressure, CPU idle, Claude sessions); when it
+    refuses and Extra machines exist, `agent-allocate.sh pane --repo <root> --mb <MB>` picks one. No thresholds here."""
+    room_cmd = os.environ.get("AGENT_ALLOCATE_ROOM") or os.path.join(HERE, "agent-room.sh")
+    alloc_cmd = os.environ.get("AGENT_NEXT_ALLOCATE") or os.path.join(HERE, "agent-allocate.sh")
+    try:
+        r = subprocess.run([room_cmd, "check", str(pane), "--session"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, universal_newlines=True, timeout=60, cwd=ctx["root"])
+        line = (r.stdout.strip().splitlines() or ["no answer"])[-1]
+        if r.returncode == 0:
+            return "", ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        line = "the room rule gave no answer (%s)" % exc.__class__.__name__
+    why = "this machine " + (line[len("ROOM: no: "):] if line.startswith("ROOM: no: ") else line)
+    try:
+        import agent_conf
+        machines = agent_conf.extra_machines()
+    except Exception:
+        machines = []
+    if not machines:
+        return None, why
+    try:
+        r = subprocess.run([alloc_cmd, "pane", "--repo", ctx["root"], "--mb", str(pane)], stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=150,
+                           cwd=ctx["root"])
+        got = (r.stdout.strip().splitlines() or [""])[0]
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, "%s; the allocator gave no answer (%s)" % (why, exc.__class__.__name__)
+    word, _, rest = got.partition(" ")
+    if word and word not in ("local", "queue") and r.returncode == 0:
+        return word, ""
+    if word == "queue":
+        rest = rest.replace("no machine has room (", "", 1).rstrip(")")
+        # the allocator names this machine too ("local no room: ..."); keep the shorter first form once
+        notes = [n for n in rest.split("; ") if n and not n.startswith("local ")]
+        return None, "; ".join([why] + notes)
+    return None, "%s; %s" % (why, rest or "the allocator gave no answer")
+
+
 def cmd_next(ctx, a):
     next_lines(ctx, a)
     next_warns(ctx)
@@ -2321,6 +2362,10 @@ def next_lines(ctx, a):
               % (used, reserved, pane, limit))
         return
     starts, waits = [], []
+    where, why = "", ""
+    if any(not (field_of(f, "waiting") is not None and field_of(f, "after") and field_of(f, "after") in names_open)
+           for f in cands):
+        where, why = admit_pane(ctx, pane)       # one admission for the sweep: the same rule a new pane meets
     for f in cands:
         name = f[0]
         w = field_of(f, "waiting")
@@ -2329,6 +2374,9 @@ def next_lines(ctx, a):
             waits.append("WAIT %s: after %s still open" % (name, after))
             continue
         sc = scope_of(f)
+        if where is None:
+            waits.append("WAIT %s: %s" % (name, why))
+            continue
         if len(starts) >= free:
             waits.append("WAIT %s: no room for another pane" % name)
             continue
@@ -2336,6 +2384,8 @@ def next_lines(ctx, a):
         line = "START %s | est %s | %s" % (name, est or "-", f[2])
         if not sc:
             line += " | scope unknown: judge"
+        if where:
+            line += " | on %s" % where
         starts.append(line)
     print("NEXT: %d can start (room %d MB under the %d%% limit)" % (len(starts), room, pct))
     for l in starts + waits:
