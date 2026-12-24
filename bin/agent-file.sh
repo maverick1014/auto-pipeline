@@ -73,7 +73,7 @@
 #   agent-file.sh estimate-train [--force]                    -> the daily training: only 00:00-06:00 local, once per day and machine (stamp in the git dir), nice 19, skipped with one logged line when agent-room.sh says no room, killed after 20 min; todo add/done never train
 #   agent-file.sh retrain [--force]                           -> learn agent_estimate.txt at 30 clean tasks, then after every 10 new finished tasks
 #                                                             -> an older plugin than installed: one line "retrain skipped: <running> is older than installed <newest>", nothing changes
-#   agent-file.sh eta <name> [--step <n>] [--work-so-far <m>] [--wait <m>]    -> one line: work left, done around, owner needed next; with neither --step nor --work-so-far the numbers are the board's "Done by" cell (p50 and p85 from the history, agent_forecast.py); with one of them, the old rule
+#   agent-file.sh eta <name> [--step <n>] [--work-so-far <m>] [--wait <m>]    -> one line: work left, done around, owner needed next; with neither --step nor --work-so-far the numbers are the board's "Done by" cell (the p50 from the history, agent_forecast.py); with one of them, the old rule
 #   agent-file.sh todo wait "<name>" on <mock|question|review|hold|queue|room> ["<note>"] [--who <name>] [--after <task>]  -> the todo line starts a wait
 #   agent-file.sh todo wait "<name>" off                      -> the wait closes; its minutes join "waited <m>m"; who, after, wait run since go
 #   agent-file.sh todo where "<name>" <machine> ["<worktree path>"]   -> the todo line says where it runs
@@ -102,7 +102,7 @@
 #   agent-file.sh worker on <n> "<slice>"                     -> agent_state.txt: WORKER <n>: <slice> | since <date> (replaces worker n)
 #   agent-file.sh worker off <n>                              -> remove WORKER <n>
 #   agent-file.sh context-stats [--last N] [--dir <transcript folder>] [--match <text>] [--skip <text>]   -> (each message.id once; --match/--skip keep or drop transcript folders whose path holds the text, e.g. --skip worktrees for manager numbers) the average context per call (input + cache read + cache creation) over the last N calls (200) of the transcripts, read only (the context guard's before/after)
-#   agent-file.sh board [--self] [--full]                     -> the table of everything open (/auto-pipeline:todo): 4 columns (task, what, status with its percent, one done-by time: the p85 one); --full: today's 10 columns (agents, debugging); --self: this session's task only
+#   agent-file.sh board [--self] [--full]                     -> the table of everything open (/auto-pipeline:todo): 4 columns (task, what, status with its percent, one done-by time: the p50 one); --full: today's 10 columns (agents, debugging); --self: this session's task only
 #   agent-file.sh map                                         -> one row per bin/ script and per skill: its name and its one-line job (the first line of its own header, a skill's description); "(no header)" when a script has none; read only, needs no project
 #   agent-file.sh state block                                 -> a block on stdin goes into agent_state.txt as it is, " | <date time>" on its first line only, then one blank line; an empty block or a line that state add refuses: refused, file unchanged
 #   agent-file.sh state add "<line>"                         -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)

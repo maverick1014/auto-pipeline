@@ -28,7 +28,7 @@ CONTRACT
      past fix rounds = for each clean history row with a built and a stages map: the sum of its build-stage minutes
        minus its built, when that is more than 0 (every lane).
      5 or more past fix rounds: left = a draw of the past rounds that are more than the age, minus the age; none more:
-       1 minute (the tail's age rule); p50 and p85 as for every forecast. No tail is added.
+       1 minute (the tail's age rule); p50 as for every forecast. No tail is added.
      fewer: the todo line's " | added <m>m" field: p50 = p85 = max(1, added - age).
      neither: the tail path of the report and e2e stages (past tails over work - built_work), never the step share.
    A first round (no report or e2e entry yet): the forecast of today, unchanged (an added field changes nothing).
@@ -375,7 +375,7 @@ class FixCase(tf.BoardForecastCase):
         cell = self.done_by()
         m = tf.CELL2.match(cell)
         self.assertIsNotNone(m, cell)
-        return m.group(1), m.group(2)
+        return m.group(1)
 
 
 class TestFixRoundForecast(FixCase):
@@ -384,57 +384,56 @@ class TestFixRoundForecast(FixCase):
         # rounds over the age 42: 50 60 75 90 -> 8..48 minutes left; today's step share said hundreds
         self.history(tf.history_lines() + fix_rows([30, 50, 60, 75, 90]))
         self.line(FIX_LOG)
-        p50, p85 = self.clocks()
+        p50 = self.clocks()
         self.assertGreaterEqual(p50, "15:08")
-        self.assertLessEqual(p50, p85)
-        self.assertLessEqual(p85, "15:48")
+        self.assertLessEqual(p50, "15:48")
 
     def test_past_every_fix_round_is_due_any_minute(self):
         self.history(tf.history_lines() + fix_rows([10, 15, 20, 25, 30]))
         self.line(FIX_LOG)
-        self.assertEqual(self.done_by(), "15:01 / 15:01")
+        self.assertEqual(self.done_by(), "15:01")
 
     def test_rows_with_no_fix_round_do_not_count(self):
         # four real rounds and five rows whose build ended at built: too little, so the added minutes decide
         self.history(tf.history_lines() + fix_rows([50, 60, 75, 90]) + fix_rows([0, 0, 0, 0, 0]))
         self.line(FIX_LOG, extra=" | est0 105m | added 30m", est=165)
         # added 30, age 42 -> 1
-        self.assertEqual(self.done_by(), "15:01 / 15:01")
+        self.assertEqual(self.done_by(), "15:01")
 
     def test_too_little_fix_history_uses_the_added_minutes(self):
         self.history(tf.history_lines() + fix_rows([50, 60, 75, 90]))
         self.line(FIX_LOG, extra=" | est0 135m | added 50m", est=185)
         # added 50, age 42 -> 8 minutes
-        self.assertEqual(self.done_by(), "15:08 / 15:08")
+        self.assertEqual(self.done_by(), "15:08")
 
     def test_the_added_minutes_need_no_history(self):
         self.line(FIX_LOG, extra=" | est0 135m | added 60m", est=195)
-        self.assertEqual(self.done_by(), "15:18 / 15:18")
+        self.assertEqual(self.done_by(), "15:18")
 
     def test_no_fix_history_and_no_added_minutes_use_the_tail_age_rule(self):
         # history_lines: tails 20 and 40; age since built 171 - 120 = 51 is past them all -> due any minute
         self.history(tf.history_lines())
         self.line(FIX_LOG)
-        self.assertEqual(self.done_by(), "15:01 / 15:01")
+        self.assertEqual(self.done_by(), "15:01")
 
     def test_a_fix_round_in_verify_is_a_fix_round_too(self):
         self.history(tf.history_lines() + fix_rows([50, 60, 75, 90]))
         self.line(FIX_LOG + ", verify 170", extra=" | est0 135m | added 50m", est=185,
                   stage="verify since 2026-11-02 14:59")
-        self.assertEqual(self.done_by(), "15:08 / 15:08")
+        self.assertEqual(self.done_by(), "15:08")
 
     def test_the_round_starts_after_the_last_tail_entry(self):
         # a second fix round: report 150, e2e 152, workers 160 -> age 11; added 30 -> 19 minutes
         log = "brief 0, tests 10, workers 30, verify 90, report 120, e2e 123, workers 129, report 150, e2e 152, workers 160"
         self.line(log, extra=" | est0 135m | added 30m", est=165)
-        self.assertEqual(self.done_by(), "15:19 / 15:19")
+        self.assertEqual(self.done_by(), "15:19")
 
     def test_eta_says_the_same_numbers(self):
         self.line(FIX_LOG, extra=" | est0 135m | added 50m", est=185)
         out = self.af("eta", "x", now=tf.NOW).stdout.strip()
         m = tf.ETA_FC.match(out)
         self.assertIsNotNone(m, out)
-        self.assertEqual((m.group(1), m.group(2), m.group(3), m.group(4)), ("8", "8", "15:08", "15:08"))
+        self.assertEqual((m.group(1), m.group(2)), ("8", "15:08"))
 
 
 class TestFirstRoundAsToday(FixCase):
@@ -452,7 +451,7 @@ class TestFirstRoundAsToday(FixCase):
         self.line("brief 0, tests 10, workers 30, verify 90, report 120", extra=" | est0 105m | added 30m",
                   stage="report since 2026-11-02 14:00")
         # report: the tail age rule of today (age 51 past every tail of 20 and 40), the added minutes unused
-        self.assertEqual(self.done_by(), "15:01 / 15:01")
+        self.assertEqual(self.done_by(), "15:01")
 
 
 # ---------------------------------------------------------------- item 5 (scope add): a queued line's note and place

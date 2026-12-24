@@ -211,10 +211,10 @@ class TestEstimateReadsTheStoredModel(TrainCase):
         out = self.assertOk(self.repo.run("agent-file.sh", *self.ARGS, env={"AGENT_FAKE_NOW": DAY1}))
         self.assertFalse(os.path.exists(mark), "estimate called the backtest")
         m = re.search(r"estimate: (\d+)m work", out)
-        p = re.search(r"p50 (\d+)m, p85 (\d+)m \(30 past errors\)", out)
+        p = re.search(r"p50 (\d+)m \(30 past errors\)", out)
         self.assertIsNotNone(p, out)
         self.assertEqual(int(p.group(1)), int(m.group(1)))                      # median error 0
-        self.assertEqual(int(p.group(2)), int(round(int(m.group(1)) * 1.6487)))  # exp(0.5)
+        self.assertNotIn("p85", out)                                            # one time only
 
     def test_a_model_with_no_stored_numbers_makes_no_backtest_either(self):
         self.completed(steady(40))

@@ -50,12 +50,12 @@ The board (bin/agent_board.py): the "Done by" cell of a running row with an est 
   of that row (rows = history(the project root); work, p, stage as the board counts them; built_work from
   the line's stage log, the minutes of its first report entry, else of its first e2e entry, else None;
   lane "fast" when field 2 of the todo line is "small", else "full").
-  A forecast -> "<p50 clock> / <p85 clock>" (each written as the cell writes one time today: "HH:MM",
+  A forecast -> "<p50 clock>" (ONE time since 2026-12-24, no p85; each written as the cell writes one time today: "HH:MM",
   "HH:MM tomorrow", "HH:MM on <date>", zh as today). None -> the cell of today, unchanged.
   An open wait on the owner stays apart (the Wait cell), never inside the forecast.
 eta <name> (bin/agent-file.sh) with neither --step nor --work-so-far: the same numbers as that cell (one
   function, one answer):
-    a forecast -> "about <p50> min of work left (85%: <p85> min), done around <t50> (85%: <t85>);
+    a forecast -> "about <p50> min of work left, done around <t50>;
                    owner needed next: <who> about <when>"
     none       -> "about <m> min of work left, done around <t>; owner needed next: <who> about <when>"
                   with <t> the time of today's board cell and m = minutes from now to it; a cell of
@@ -234,8 +234,8 @@ class TestHistory(tb.BoardCase):
 
 # ---------------------------------------------------------------- the board and eta
 
-CELL2 = re.compile(r"^(\d\d:\d\d) / (\d\d:\d\d)$")
-ETA_FC = re.compile(r"^about (\d+) min of work left \(85%: (\d+) min\), done around (\d\d:\d\d) \(85%: (\d\d:\d\d)\); "
+CELL2 = re.compile(r"^(\d\d:\d\d)$")      # one time, the p50 (owner 2026-12-24: one median time, no p85)
+ETA_FC = re.compile(r"^about (\d+) min of work left, done around (\d\d:\d\d); "
                     r"owner needed next: (mock ready|review) about (\d\d:\d\d)$")
 
 
@@ -274,7 +274,7 @@ class BoardForecastCase(tb.BoardCase):
 
 class TestBoardDoneBy(BoardForecastCase):
 
-    def test_6_6_two_clock_times_later_than_the_old_one(self):
+    def test_6_6_one_clock_time_later_than_the_old_one(self):
         self.history(history_lines())
         self.verify_line()
         r = self.row(self.rows(now=NOW), task="x")
@@ -282,8 +282,6 @@ class TestBoardDoneBy(BoardForecastCase):
         self.assertIsNotNone(m, r)
         # today's cell: now + est - work = 15:00 + 60 - 50 = 15:10
         self.assertGreater(m.group(1), "15:10")
-        self.assertGreater(m.group(2), "15:10")
-        self.assertLessEqual(m.group(1), m.group(2))
 
     def test_a_small_task_uses_the_fast_lane(self):
         fast = [row(day(20 + i), "f-%02d" % i, "fix", lane="fast", type="page", mock="no", est=10, work=10,
@@ -291,7 +289,7 @@ class TestBoardDoneBy(BoardForecastCase):
         self.history(history_lines() + fast)
         self.put("s | small | fix the label | est 10m | opened 2026-11-02 14:55 | by main | started 2026-11-02 14:55")
         # fast history: 10 in all, 5 done, a tail of 2 -> 15:07 (the full lane would add 20 or 40)
-        self.assertEqual(self.row(self.rows(now=NOW), task="s")["Done by"], "15:07 / 15:07")
+        self.assertEqual(self.row(self.rows(now=NOW), task="s")["Done by"], "15:07")
 
     def test_no_history_keeps_todays_cell(self):
         self.verify_line()
@@ -336,9 +334,9 @@ class TestEtaIsTheBoard(BoardForecastCase):
         out = self.af("eta", "x", now=NOW).stdout.strip()
         m = ETA_FC.match(out)
         self.assertIsNotNone(m, out)
-        self.assertEqual((m.group(3), m.group(4)), cell.groups())
-        self.assertEqual(m.group(5), "review")
-        self.assertEqual(m.group(6), m.group(3))
+        self.assertEqual(m.group(2), cell.group(1))
+        self.assertEqual(m.group(3), "review")
+        self.assertEqual(m.group(4), m.group(2))
 
     def test_no_history_reads_the_line_like_the_board(self):
         self.verify_line()
