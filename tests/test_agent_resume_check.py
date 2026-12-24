@@ -161,6 +161,37 @@ class TestALateMovement(CheckCase):
         self.assertEqual(self.sends(), [CONT], "looking on never types")
 
 
+    def test_a_new_compaction_replaces_a_check_that_only_looks_on(self):
+        env = dict(FAST, AGENT_FAKE_NOW=NOW, AGENT_RESUME_LATE_LOOKS="60")
+        pidfile = self.repo.path(".git", "agent_resume_%s.pid" % HANDLE)
+
+        def start():
+            self.assertOk(self.repo.run("agent-resume-check.sh", "start", HANDLE, "s1", "--after", "compact",
+                                        "--spawned", env=env))
+            with open(pidfile) as fh:
+                pid = int(fh.read())
+            self.addCleanup(self.end, pid)
+            return pid
+
+        first = start()
+        self.assertTrue(self.wait_for(lambda: self.lines_of("RESUME FAILED"), 20), self.state_lines())
+        self.assertTrue(self.wait_for(lambda: start() != first, 10), "the old check kept the pane")
+        self.assertTrue(self.wait_for(lambda: not self.lives(first), 10), "two checks look at one pane")
+        self.assertTrue(self.wait_for(lambda: len(self.sends()) == 2, 20), self.sends())
+
+    @staticmethod
+    def lives(pid):
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
+    def end(self, pid):
+        if self.lives(pid):
+            os.kill(pid, 15)
+
+
 class TestASessionThatWaitsIsNotPushed(CheckCase):
     def quiet(self, *lines):
         self.write_state(["ROLE: x"] + list(lines))
