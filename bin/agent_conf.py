@@ -1152,18 +1152,125 @@ def groups_left_out(conf, changed):
 
 # ------------------------------------------------------------------ show
 
+def _short(description):
+    """The description up to its first sentence end (an 'e.g.' is not one)."""
+    keep = description.replace("e.g.", "e\0g\0")
+    cut = re.search(r"\.\s", keep)
+    return (keep[:cut.start() + 1] if cut else keep).replace("\0", ".")
+
+
+def _cell(value):
+    return str(value).replace("|", "\\|").replace("\n", " ")
+
+
 def show_lines(env=None):
-    rows, last = [], None
+    """A Markdown table: Group (first row of a group only), Setting, Value (a * when not the default), What it does."""
+    rows, last = ["| Group | Setting | Value | What it does |", "| --- | --- | --- | --- |"], None
     for s in SETTINGS:
         group, name = s["title"].split(": ", 1)
         value = get(s["key"], env)
         shown = text(value) + ("" if value == s["default"] else " *")
-        rows.append((group if group != last else "", name, shown, s["description"]))
+        rows.append("| %s | %s | %s | %s |" % (_cell(group if group != last else ""), _cell(name),
+                                              _cell(shown), _cell(_short(s["description"]))))
         last = group
-    widths = [max(len(r[i]) for r in rows) for i in range(3)]
-    widths[2] = min(widths[2], 24)
-    lines = ["  ".join(r[i].ljust(widths[i]) for i in range(3)) + "  " + r[3] for r in rows]
-    return lines + warnings(env) + [CHANGE_LINE, CORE_LINE]
+    return rows + warnings(env) + [CHANGE_LINE, CORE_LINE]
+
+
+# ------------------------------------------------------------------ set (the agent changes a setting the owner asked for)
+
+def find_setting(name):
+    """The setting whose key, full title or title without its group matches NAME (case-insensitive), else None."""
+    want = name.strip().lower()
+    for s in SETTINGS:
+        if want in (s["key"].lower(), s["title"].lower(), s["title"].split(": ", 1)[1].lower()):
+            return s
+    return None
+
+
+def closest_titles(name, count=3):
+    import difflib
+    want = name.strip().lower()
+    scored = []
+    for s in SETTINGS:
+        short = s["title"].split(": ", 1)[1]
+        best = max(difflib.SequenceMatcher(None, want, c.lower()).ratio() for c in (s["key"], short))
+        scored.append((-best, short))
+    return [t for _, t in sorted(scored)[:count]]
+
+
+def _verify_owner(quote, when, question, repo, env):
+    """(typed minute, None) when agent-owner-order.sh verify accepts QUOTE as typed by the owner, else (None, why)."""
+    cmd = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent-owner-order.sh"), "verify",
+           "--repo", repo, "--quote", quote]
+    if when:
+        cmd += ["--time", when]
+    if question:
+        cmd += ["--question", question]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, env=dict(env), cwd=repo,
+                             stdin=subprocess.DEVNULL, timeout=120)
+    except Exception as exc:
+        return None, "owner words not verified: %s" % exc.__class__.__name__
+    if res.returncode != 0:
+        return None, " ".join((res.stdout + " " + res.stderr).split())[:300] or "owner words not verified"
+    m = re.match(r"OWNER ORDER verified .+ (\d{4}-\d\d-\d\d \d\d:\d\d)\s*$", res.stdout.split("\n", 1)[0])
+    return (m.group(1) if m else "-"), None
+
+
+def _log_words(key, quote, typed, means, env, repo):
+    """Best effort: one OWNER WORDS line in the repo's agent_state.txt. A failure never undoes the change."""
+    line = 'OWNER WORDS setting %s: "%s" (typed %s) read as: %s' % (key, quote, typed or "-", means)
+    try:
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "agent-file.sh"), "state", "add", line],
+                       capture_output=True, text=True, env=dict(env), cwd=repo, stdin=subprocess.DEVNULL, timeout=60)
+    except Exception:
+        pass
+
+
+def set_setting(name, value, quote, means, env=None, question=None, when=None, repo=None, verify=None):
+    """(True, the one line printed) when the setting was written, else (False, the one-line reason).
+    Order: the setting exists, the value fits, the owner's words are verified, claude plugin configure writes it."""
+    env = os.environ if env is None else env
+    repo = repo or os.getcwd()
+    setting = find_setting(name)
+    if setting is None:
+        return False, "unknown setting: %s; closest: %s" % (name, ", ".join(closest_titles(name)))
+    key = setting["key"]
+    new, why = _check(setting, value)
+    if why:
+        return False, why
+    if not (quote or "").strip():
+        return False, "--owner-quote \"<his words>\" is needed: a setting changes only when the owner asked for it or approved it"
+    typed, why = (verify or (lambda q, w, qu, r: _verify_owner(q, w, qu, r, env)))(quote, when, question, repo)
+    if why:
+        return False, "owner words not verified, nothing written: %s" % why
+    old = text(get(key, env))
+    failed = _run_configure({key: _wire(new)}, env)
+    if failed:
+        return False, "configure failed, nothing changed: %s" % failed
+    _log_words(key, quote, typed, means or "change setting %s" % key, env, repo)
+    return True, "set: %s: %s -> %s (takes effect at the next session start)" % (
+        setting["title"].split(": ", 1)[1], old, text(new))
+
+
+def _cmd_set(args):
+    import sys
+    pos, opts, i = [], {}, 0
+    while i < len(args):
+        if args[i] in ("--owner-quote", "--means", "--question", "--time") and i + 1 < len(args):
+            opts[args[i]] = args[i + 1]
+            i += 2
+        else:
+            pos.append(args[i])
+            i += 1
+    if len(pos) != 2:
+        sys.stderr.write("usage: agent-settings.sh set <key|title> <value> --owner-quote \"<his words>\" "
+                         "[--means \"<what>\"] [--question \"<q>\"] [--time <t>]\n")
+        return 2
+    ok, line = set_setting(pos[0], pos[1], opts.get("--owner-quote", ""), opts.get("--means"), os.environ,
+                           opts.get("--question"), opts.get("--time"))
+    (sys.stdout if ok else sys.stderr).write(line + "\n")
+    return 0 if ok else 1
 
 
 # ------------------------------------------------------------------ migration
@@ -1791,7 +1898,7 @@ def shared_lines(project_root, env=None):
 
 # ------------------------------------------------------------------ CLI
 
-USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | upgrade-models | sync-root [--take <key>[,<key>...]] | migrate <project root> "
+USAGE = ("usage: agent_conf.py get <key> [<key> ...] | show | set <key|title> <value> --owner-quote <words> | upgrade-models | sync-root [--take <key>[,<key>...]] | migrate <project root> "
          "| cli-model <model[:effort]> | you <role_key> <pid> | working-branch <repo> | branches <repo> | stored-working-branch <repo> | design-keys <project root>\n")
 
 
@@ -1866,6 +1973,8 @@ def main(argv):
         return 0
     if argv == ["show"]:
         return _cmd_lines(show_lines)
+    if argv and argv[0] == "set":
+        return _cmd_set(argv[1:])
     if len(argv) == 2 and argv[0] == "branches":
         return _cmd_lines(lambda: branches_lines(argv[1]))
     if argv == ["sync-root"]:
