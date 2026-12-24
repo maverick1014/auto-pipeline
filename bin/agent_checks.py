@@ -2285,6 +2285,37 @@ def next_warns(ctx):
         pass
 
 
+ALLOC_TTL_S = 900          # the Extra machines are probed (a probe terminal opens there) at most once per 15 minutes
+
+
+def alloc_cache_path(ctx):
+    d = common_dir(ctx["root"])
+    return os.path.join(d, "agent-next-allocate.txt") if d else None
+
+
+def alloc_cache_read(ctx):
+    """The allocator's last answer line when it is younger than the TTL (AGENT_NEXT_ALLOCATE_TTL_S), else None."""
+    path = alloc_cache_path(ctx)
+    try:
+        ttl = float(os.environ.get("AGENT_NEXT_ALLOCATE_TTL_S", ALLOC_TTL_S))
+        with open(path) as fh:
+            stamp, _, line = fh.read().rstrip("\n").partition(" ")
+        if line and 0 <= time.time() - float(stamp) < ttl:
+            return line
+    except (OSError, TypeError, ValueError):
+        pass
+    return None
+
+
+def alloc_cache_write(ctx, line):
+    path = alloc_cache_path(ctx)
+    try:
+        with open(path, "w") as fh:
+            fh.write("%d %s\n" % (time.time(), line))
+    except (OSError, TypeError):
+        pass
+
+
 def admit_pane(ctx, pane):
     """The one room rule for a queued task (room-check-one-rule): (where, why). where = "" (this machine), an Extra
     machine's name, or None (nobody has room; why says what each refused). Local goes through `agent-room.sh check <MB>
@@ -2308,15 +2339,21 @@ def admit_pane(ctx, pane):
         machines = []
     if not machines:
         return None, why
-    try:
-        r = subprocess.run([alloc_cmd, "pane", "--repo", ctx["root"], "--mb", str(pane)], stdin=subprocess.DEVNULL,
-                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=150,
-                           cwd=ctx["root"])
-        got = (r.stdout.strip().splitlines() or [""])[0]
-    except (OSError, subprocess.SubprocessError) as exc:
-        return None, "%s; the allocator gave no answer (%s)" % (why, exc.__class__.__name__)
+    got = alloc_cache_read(ctx)
+    if got is None:
+        try:
+            r = subprocess.run([alloc_cmd, "pane", "--repo", ctx["root"], "--mb", str(pane)], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=150,
+                               cwd=ctx["root"])
+            got = (r.stdout.strip().splitlines() or [""])[0]
+            if r.returncode != 0:
+                got = ""
+        except (OSError, subprocess.SubprocessError) as exc:
+            return None, "%s; the allocator gave no answer (%s)" % (why, exc.__class__.__name__)
+        if got:
+            alloc_cache_write(ctx, got)
     word, _, rest = got.partition(" ")
-    if word and word not in ("local", "queue") and r.returncode == 0:
+    if word and word not in ("local", "queue"):
         return word, ""
     if word == "queue":
         rest = rest.replace("no machine has room (", "", 1).rstrip(")")
@@ -2379,6 +2416,9 @@ def next_lines(ctx, a):
             continue
         if len(starts) >= free:
             waits.append("WAIT %s: no room for another pane" % name)
+            continue
+        if starts:      # the admission covered ONE pane: the others wait for the next room check
+            waits.append("WAIT %s: one start per room check (next sweep)" % name)
             continue
         est = field_of(f, "est")
         line = "START %s | est %s | %s" % (name, est or "-", f[2])
