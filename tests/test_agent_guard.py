@@ -791,7 +791,8 @@ class TestMomentPointers(GuardCase):
     def test_a_worker_launch_or_a_plain_command_gets_nothing(self):
         self.make_main()
         self.put_todo("t")
-        self.assertIsNone(self.context(self.pre_agent("t Worker 1: slice", stype="auto-pipeline:worker")))
+        r = self.pre_agent("t Worker 1: slice", stype="auto-pipeline:worker")   # helper-model-apply: model and effort, no pointer
+        self.assertNotIn("additionalContext", r.stdout)
         self.assertIsNone(self.context(self.pre_bash("ls -la")))
         self.assertIsNone(self.context(self.pre_bash("git status")))
 
@@ -806,6 +807,107 @@ class TestMomentPointers(GuardCase):
         r = self.post_bash("bin/agent-file.sh todo add a small x 5", tid)
         self.assertAllowed(r)
         self.assertNotIn("additionalContext", r.stdout)
+
+
+class TestAgentModelApply(GuardCase):
+    """helper-model-apply (owner 2026-12-24): a plugin agent starts with the model and effort of its Configure setting;
+    the Agent hook returns hookSpecificOutput.updatedInput with model and effort. Settings are read through
+    CLAUDE_PLUGIN_OPTION_<KEY> here."""
+
+    def launch(self, desc, stype, extra_input=None, opts=None, tid=None):
+        tid = tid or self.tid()
+        inp = {"description": desc, "prompt": "brief", "subagent_type": stype}
+        inp.update(extra_input or {})
+        env = {"CLAUDE_PLUGIN_OPTION_" + k.upper(): v for k, v in (opts or {}).items()}
+        return self.hook({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": inp,
+                          "tool_use_id": tid}, extra_env=env)
+
+    def updated(self, r):
+        self.assertAllowed(r)
+        if not r.stdout.strip():
+            return None
+        data = json.loads(r.stdout)    # exactly one JSON object
+        out = data["hookSpecificOutput"]
+        self.assertEqual(out["hookEventName"], "PreToolUse")
+        self.assertNotIn("permissionDecision", out)
+        return out.get("updatedInput")
+
+    def ready(self):
+        self.make_main()
+        self.put_todo("t")
+
+    def test_a_worker_gets_the_worker_model_and_keeps_its_input(self):
+        self.ready()
+        u = self.updated(self.launch("t Worker 1: slice", "auto-pipeline:worker", {"run_in_background": True}))
+        self.assertEqual((u["model"], u["effort"]), ("sonnet", "medium"))
+        self.assertEqual((u["description"], u["prompt"], u["run_in_background"]),
+                         ("t Worker 1: slice", "brief", True))
+
+    def test_a_deputy_gets_the_same_setting(self):
+        self.ready()
+        for stype, desc in (("fast-lane-deputy", "t Deputy"), ("merge-deputy", "t Merge"), ("check-deputy", "t Check")):
+            u = self.updated(self.launch(desc, "auto-pipeline:" + stype))
+            self.assertEqual((u["model"], u["effort"]), ("sonnet", "medium"), stype)
+
+    def test_a_changed_setting_changes_the_output(self):
+        self.ready()
+        opts = {"helper_model": "sonnet-5.6:high"}
+        for stype, desc in (("worker", "t Worker 1: s"), ("fast-lane-deputy", "t Deputy")):
+            u = self.updated(self.launch(desc, "auto-pipeline:" + stype, opts=opts))
+            self.assertEqual((u["model"], u["effort"]), ("sonnet", "high"), stype)
+        u = self.updated(self.launch("t Worker 1: s", "auto-pipeline:worker", opts={"helper_model": "opus-5.6:xhigh"}))
+        self.assertEqual((u["model"], u["effort"]), ("opus", "xhigh"))
+        # the reviewer setting is apart: a changed helper setting does not move it
+        u = self.updated(self.launch("t Reviewer", "auto-pipeline:reviewer", opts=opts))
+        self.assertEqual((u["model"], u["effort"]), ("opus", "high"))
+
+    def test_the_reviewer_gets_the_reviewer_model(self):
+        self.ready()
+        u = self.updated(self.launch("t Reviewer", "auto-pipeline:reviewer"))
+        self.assertEqual((u["model"], u["effort"]), ("opus", "high"))
+        u = self.updated(self.launch("t Reviewer", "auto-pipeline:reviewer", opts={"reviewer_model": "opus-5.6:xhigh"}))
+        self.assertEqual(u["effort"], "xhigh")
+
+    def test_a_reviewer_caller_value_stays_only_when_it_meets_the_floor(self):
+        self.ready()
+        u = self.updated(self.launch("t Reviewer", "auto-pipeline:reviewer", {"model": "sonnet", "effort": "low"}))
+        self.assertEqual((u["model"], u["effort"]), ("opus", "high"))
+        u = self.updated(self.launch("t Reviewer", "auto-pipeline:reviewer", {"model": "fable", "effort": "max"}))
+        self.assertEqual((u["model"], u["effort"]), ("fable", "max"))
+
+    def test_for_a_helper_the_setting_wins_over_the_caller(self):
+        self.ready()
+        u = self.updated(self.launch("t Worker 1: s", "auto-pipeline:worker", {"model": "opus", "effort": "max"}))
+        self.assertEqual((u["model"], u["effort"]), ("sonnet", "medium"))
+
+    def test_other_agent_types_are_untouched(self):
+        self.ready()
+        for stype in ("Explore", "general-purpose", "claude"):
+            with self.subTest(stype=stype):
+                self.assertIsNone(self.updated(self.launch("t look", stype)))
+
+    def test_a_refused_launch_stays_refused_with_no_updated_input(self):
+        self.make_main()
+        r = self.launch("nope Deputy", "auto-pipeline:fast-lane-deputy")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertNotIn("updatedInput", r.stdout)
+
+    def test_the_pointer_and_the_update_are_one_json_object(self):
+        self.ready()
+        r = self.launch("t Deputy", "auto-pipeline:fast-lane-deputy")
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        self.assertIn("additionalContext", out)
+        self.assertIn("updatedInput", out)
+
+    def test_the_map_is_one_constant(self):
+        sys.path.insert(0, os.path.join(ROOT, "bin"))
+        import agent_conf
+        self.assertEqual(agent_conf.AGENT_MODEL_SETTING["worker"], "helper_model")
+        self.assertEqual(agent_conf.AGENT_MODEL_SETTING["merge-deputy"], "helper_model")
+        self.assertEqual(agent_conf.AGENT_MODEL_SETTING["check-deputy"], "helper_model")
+        self.assertEqual(agent_conf.AGENT_MODEL_SETTING["fast-lane-deputy"], "helper_model")
+        self.assertEqual(agent_conf.AGENT_MODEL_SETTING["design-mock"], "helper_model")
+        self.assertEqual(agent_conf.AGENT_MODEL_SETTING["reviewer"], "reviewer_model")
 
 
 class TestReviewFixes(GuardCase):
