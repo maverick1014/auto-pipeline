@@ -1,5 +1,7 @@
 # leader-relay: an owner approval passed on by the Leader bot
 
+Removed 2026-12-24 (requirements/settings-cleanup.md) except F1, F2, F3, R2 and the same-session half of R1.
+
 Owner, 2026-11-26, typed to his Leader bot (the two lines were checked by the main manager in Leader's transcript):
 - "agree with that one, but then the verfiication actualy have a step which is you need to record down my original words and the worker is able to cross checking on the oriignal text. so that it only will be agree with the instruction"
 - "hermm forward the request and checking for the auto-pipeline"

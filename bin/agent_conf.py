@@ -133,8 +133,6 @@ SETTINGS = [
     _s("ceo_watch_min", "CEO: Watch every (min)", "number", 5,
        "Minutes between the CEO watch sweeps (a plain background script, no LLM call). 0 = off. Whole number, 0 to 240.",
        min=0, max=240),
-    _s("leader_transcript_folder", "Approval: Leader transcript folder", "string", "",
-       "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused."),
     _s("private_names", "Privacy: Private names", "string", "",
        "Names (comma separated) that must never appear in a public repo: the DIFF SCAN privacy part flags them in added text. Personal: never written into a repo file."),
 ]
@@ -150,7 +148,7 @@ CONSTANTS = {
     "state_warn_lines": 300, "state_header_lines": 40, "state_trim_auto": "on",
     "compact_clear_at": 2, "compact_clear_check_sec": 30, "cleanup_days": 14,
     "docs_keep": "", "owner_order_hours": 24, "owner_order_min_chars": 20,
-    "check_budget_s": 60, "unused_pane_min": 30, "leader_transcript_max_mb": 200,
+    "check_budget_s": 60, "unused_pane_min": 30,
     "nightly_hour": 22, "light_test_s": 120, "light_test_mb": 1024, "verify_box_min": 15,
     "share_net_timeout_s": 15, "share_offline_min": 5, "ceo_watch_silent_min": 90, "ceo_question_unshown_min": 30,
     "cleanup_group_rows": 50, "cleanup_progress_files": 500, "cleanup_progress_s": 10,   # cleanup-doc-folders
@@ -349,20 +347,6 @@ def _string_problem(key, value):
         return _validate_globs(value)
     if setting is not None and "options" in setting:
         return _validate_picker(setting, value)
-    if key == "leader_transcript_folder":
-        return _validate_leader_folder(value)
-    return None
-
-
-def _validate_leader_folder(value):
-    if not isinstance(value, str):
-        return "Must be text."
-    if value == "":
-        return None
-    if not (value.startswith("/") or value.startswith("~/")):
-        return "Must be an absolute folder (/... or ~/...), or empty."
-    if "\n" in value or "\r" in value or " | " in value:
-        return "Must hold no line break and no ' | '."
     return None
 
 
@@ -423,8 +407,8 @@ def _read_options_at(path):
     return options if isinstance(options, dict) else {}
 
 
-# Never shared through the root: a transcript path and a private name list stay in the profile that set them.
-LOCAL_ONLY = ("leader_transcript_folder", "private_names")
+# Never shared through the root: a private name list stays in the profile that set it.
+LOCAL_ONLY = ("private_names",)
 STAMP_FILE = "auto-pipeline-sync.json"
 
 
@@ -1187,11 +1171,6 @@ def show_lines(env=None):
 
 # ------------------------------------------------------------------ set (the agent changes a setting the owner asked for)
 
-# Keys `set` never writes: only the owner in Configure changes them (leader_transcript_folder is the trust root of the
-# owner-words check: an agent that could move it could make its own words verify).
-CONFIGURE_ONLY = ("leader_transcript_folder",)
-
-
 def find_setting(name):
     """The setting whose key, full title or title without its group matches NAME (case-insensitive), else None."""
     want = name.strip().lower()
@@ -1250,9 +1229,6 @@ def set_setting(name, value, quote, means, env=None, question=None, when=None, r
     if setting is None:
         return False, "unknown setting: %s; closest: %s" % (name, ", ".join(closest_titles(name)))
     key = setting["key"]
-    if key in CONFIGURE_ONLY:
-        return False, ("set: %s changes only in /plugin -> Installed -> auto-pipeline -> Configure "
-                       "(it is the trust root of the owner-words check)" % setting["title"].split(": ", 1)[1])
     new, why = _check(setting, value)
     if why:
         return False, why

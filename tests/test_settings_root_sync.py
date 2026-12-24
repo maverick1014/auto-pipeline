@@ -105,14 +105,13 @@ class TestRootRead(Base):
         self.assertEqual(agent_conf.get("extra_machines", dict(env, CLAUDE_PLUGIN_OPTION_EXTRA_MACHINES="pc")), "pc")
         self.assertEqual(agent_conf.source("extra_machines", dict(env, CLAUDE_PLUGIN_OPTION_EXTRA_MACHINES="pc")), "env")
 
-    def test_secret_like_and_local_only_keys_are_never_read_from_the_root(self):
+    def test_secret_like_and_removed_keys_in_the_root_are_never_shown(self):
         self.put(self.dot, {"api_token": "sekret", "private_names": "fake-name", "leader_transcript_folder": "/x",
                             "language": "zh"})
         env = self.env()
-        self.assertEqual(agent_conf.get("private_names", env), "")
-        self.assertEqual(agent_conf.get("leader_transcript_folder", env), "")
         self.assertEqual(agent_conf.get("language", env), "zh")
-        self.assertNotIn("sekret", "".join(agent_conf.warnings(env)))
+        for value in ("sekret", "fake-name", "/x"):
+            self.assertNotIn(value, "".join(agent_conf.warnings(env)))
 
     def test_the_old_donor_sibling_profile_is_not_read_any_more(self):
         self.put(self.pdir(B), {"extra_machines": "other-profile"})
@@ -158,10 +157,10 @@ class TestSync(Base):
 
     def test_a_key_only_in_the_profile_is_seeded_into_the_root(self):
         self.put(self.dot, {"language": "zh"})
-        self.put(self.pdir(A), {"language": "zh", "task_take": "anyone"})
+        self.put(self.pdir(A), {"language": "zh", "permission_mode": "auto"})
         lines = agent_conf.sync_root(self.env(A))
-        self.assertEqual(lines, ["SETTINGS: synced task_take from profile aaaa1111 to ~/.claude"])
-        self.assertEqual(self.root_options(), {"language": "zh", "task_take": "anyone"})
+        self.assertEqual(lines, ["SETTINGS: synced permission_mode from profile aaaa1111 to ~/.claude"])
+        self.assertEqual(self.root_options(), {"language": "zh", "permission_mode": "auto"})
 
     def test_a_stale_profile_value_does_not_overwrite_a_newer_root_value(self):
         self.put(self.dot, {"language": "zh"})
@@ -185,8 +184,8 @@ class TestSync(Base):
         self.assertEqual(self.root_options()["language"], "zh")
 
     def test_missing_profile_keys_are_read_from_root_and_never_deleted(self):
-        full = {"language": "zh", "main_manager": "opus-5.6:xhigh", "task_take": "anyone",
-                "todo_before_agent": False, "extra_machines": "pc2"}
+        full = {"language": "zh", "main_manager": "opus-5.6:xhigh", "permission_mode": "auto",
+                "auto_resume": False, "extra_machines": "pc2"}
         self.put(self.dot, dict(full))
         self.put(self.pdir(A), dict(full))
         agent_conf.sync_root(self.env(A))
@@ -194,9 +193,9 @@ class TestSync(Base):
         env = self.env(A)
         self.assertEqual(agent_conf.sync_root(env), [])
         self.assertEqual(self.root_options(), full)                    # root keeps every key
-        self.assertEqual(agent_conf.get("todo_before_agent", env), False)
+        self.assertEqual(agent_conf.get("auto_resume", env), False)
         self.assertEqual(agent_conf.get("extra_machines", env), "pc2")
-        self.assertEqual(agent_conf.get("task_take", env), "anyone")
+        self.assertEqual(agent_conf.get("permission_mode", env), "auto")
         self.assertEqual(agent_conf.get("main_manager", env), "opus-5.6:xhigh")
         self.assertEqual(self.load(self.pdir(A))["pluginConfigs"][PID]["options"], {"language": "zh"})   # profile untouched
 
@@ -403,7 +402,7 @@ class TestRound2(Base):
         self.assertEqual(agent_conf.get("language", self.env(B)), "zh")
         self.assertEqual(agent_conf.sync_root(self.env(A)), [])   # and it stays: no hold line again
 
-    def test_take_refuses_a_secret_local_only_and_unknown_key(self):
+    def test_take_refuses_a_secret_a_removed_and_an_unknown_key(self):
         self.held_profile()
         for key in ("private_names", "leader_transcript_folder", "no_such_key", "api_token"):
             lines = agent_conf.take_root([key], self.env(A))
@@ -630,7 +629,7 @@ class TestRound2(Base):
     def test_two_profiles_starting_together_lose_no_update(self):
         self.put(self.dot, {"language": "zh"})
         self.put(self.pdir(A), {"language": "zh", "extra_machines": "a-final"})
-        self.put(self.pdir(B), {"language": "zh", "task_take": "anyone"})
+        self.put(self.pdir(B), {"language": "zh", "permission_mode": "auto"})
         errs = []
 
         def run(name):
@@ -645,7 +644,7 @@ class TestRound2(Base):
             t.join()
         self.assertEqual(errs, [])
         opts = self.root_options()
-        self.assertEqual((opts.get("extra_machines"), opts.get("task_take")), ("a-final", "anyone"))
+        self.assertEqual((opts.get("extra_machines"), opts.get("permission_mode")), ("a-final", "auto"))
 
 
 if __name__ == "__main__":

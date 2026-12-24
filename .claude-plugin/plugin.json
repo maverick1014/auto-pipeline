@@ -226,12 +226,6 @@
       "max": 240,
       "default": 5
     },
-    "leader_transcript_folder": {
-      "type": "string",
-      "title": "Approval: Leader transcript folder",
-      "description": "Folder of the Leader bot's Claude transcripts (/... or ~/...). An owner approval Leader passes on is checked in a file directly in it. Empty = off: every relay by Leader is refused.",
-      "default": ""
-    },
     "private_names": {
       "type": "string",
       "title": "Privacy: Private names",
