@@ -173,9 +173,35 @@ def secret_names(root):
 
 # ------------------------------------------------------------------ the block
 
-def environment_lines(repos, machines, orca):
-    tops, github = [], []
-    sens_names = []
+def old_env_facts(lines):
+    """What the (init) environment lines of an earlier run named: (tops, github repo names, orgs, machines, secret names).
+    A new run keeps every one of them (merge, never drop)."""
+    tops, github, orgs, machines, sens = [], [], [], [], []
+    for l in lines:
+        if l.startswith("**Source control (init)**"):
+            m = re.search(r"Trusted orgs: (.*?)\. Trusted repos: (.*?)\. Pushing", l)
+            if m:
+                orgs += re.findall(r"`([^`]+)`", m.group(1))
+                github += re.findall(r"`([^`]+)`", m.group(2))
+        elif l.startswith("**Local repos (init)**: "):
+            body = l[len("**Local repos (init)**: "):]
+            body = body[:-len(", plus their .claude/worktrees.")] if body.endswith(", plus their .claude/worktrees.") else body
+            tops += [t.strip() for t in body.split(", ") if t.strip()]
+        elif l.startswith("**Machines (init)**"):
+            machines += re.findall(r"environment `([^`]+)`", l)
+        elif l.startswith("**Sensitive remote targets (init)**"):
+            m = re.search(r"credential files by name only: (.*?)\)\.", l)
+            if m:
+                sens += [x.strip()[len(".secrets/"):] for x in m.group(1).split(", ") if x.strip().startswith(".secrets/")]
+    return tops, github, orgs, machines, sens
+
+
+def environment_lines(repos, machines, orca, old=None):
+    old_tops, old_github, old_orgs, old_machines, old_sens = old or ([], [], [], [], [])
+    tops, github = list(old_tops), list(old_github)
+    sens_names = list(old_sens)
+    machines = list(old_machines) + [m for m in machines if m not in old_machines]
+    orca = orca or bool(old_machines)
     for top, names in repos:
         if top not in tops:
             tops.append(top)
@@ -186,6 +212,9 @@ def environment_lines(repos, machines, orca):
             if s not in sens_names:
                 sens_names.append(s)
     orgs = []
+    for o in old_orgs:
+        if o not in orgs:
+            orgs.append(o)
     for n in github:
         o = n.split("/")[0]
         if o not in orgs:
@@ -243,8 +272,9 @@ def merge(data, repos, machines, orca_on, cfg, ticks, fill_only=False):
     env = auto.get("environment")
     if env is None:
         env = ["$defaults"]
+    old = old_env_facts(env)
     env = [l for l in env if not is_managed_env(l)]
-    env.extend(environment_lines(repos, machines, orca_on))
+    env.extend(environment_lines(repos, machines, orca_on, old))
     auto["environment"] = env
     allow = auto.get("allow")
     if allow is None:

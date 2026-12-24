@@ -152,7 +152,7 @@ class TestIdempotent(UserSettingsCase):
         for lst in (data["autoMode"]["allow"], data["autoMode"]["environment"], data["autoMode"]["soft_deny"]):
             self.assertEqual(len(lst), len(set(lst)))
 
-    def test_a_second_run_with_other_repos_replaces_the_managed_lines_only(self):
+    def test_a_second_run_with_other_repos_adds_to_the_managed_lines_only(self):
         self.write({"autoMode": {"environment": ["my env line"]}})
         self.assertOk(self.init("yes"))
         other = os.path.join(self.repo.base, "other")
@@ -162,7 +162,8 @@ class TestIdempotent(UserSettingsCase):
                                     env={"AGENT_RUNTIME": "plain"}, cwd=self.project))
         env = "\n".join(self.load()["autoMode"]["environment"])
         self.assertIn("zeta/gadget", env)
-        self.assertNotIn("acme-co/widgets", env)
+        self.assertIn("acme-co/widgets", env)   # init-fixes: an earlier repo is kept, never dropped
+        self.assertEqual(env.count("`zeta/gadget`"), 1)
         self.assertIn("my env line", env)
 
 
