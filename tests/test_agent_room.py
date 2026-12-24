@@ -678,7 +678,7 @@ class TestH7ToH9(Room):
 
 
 class TestRoomPaneMeasured(Room):
-    """room-pane-measured: a Terminal.app pane (handle terminal:<window id>:<tty>) has no ORCA_TERMINAL_HANDLE, so
+    """room-pane-measured: a terminal-runtime pane (handle terminal:<window id>:<tty>) has no ORCA_TERMINAL_HANDLE, so
     its launch reservation was never dropped by measure-pane and counted twice with the live pane."""
 
     def tty_process(self):

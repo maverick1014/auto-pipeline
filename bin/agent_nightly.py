@@ -215,7 +215,7 @@ PANE_TTY_SEEN_S = 3 * 60       # a terminal pane whose tty runs a live session i
 
 
 def handle_tty(handle):
-    """The tty name of a Terminal.app handle `terminal:<window id>:<tty>` ("ttys012", /dev/ stripped), else ""."""
+    """The tty name of a terminal-runtime handle `terminal:<window id>:<tty>` ("ttys012", /dev/ stripped), else ""."""
     parts = str(handle or "").split(":", 2)
     if len(parts) < 3 or parts[0] != "terminal":
         return ""
@@ -279,7 +279,7 @@ def still_live(j):
         if age >= PANE_HOLD_S:
             return False
         tty = handle_tty(j.get("handle"))
-        # a Terminal.app pane never sets ORCA_TERMINAL_HANDLE: a live session on its tty is the measured pane
+        # a terminal-runtime pane never sets ORCA_TERMINAL_HANDLE: a live session on its tty is the measured pane
         return not (tty and age >= PANE_TTY_SEEN_S and tty_pids(tty))
     if not pid_alive(j.get("pid")):
         return False
