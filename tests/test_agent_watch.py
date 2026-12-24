@@ -1442,7 +1442,7 @@ class TestAllReviewFixes(AllCase):
 
     LONG_NAME = "shopapp-ledger-rollout-final-ab"     # 30 chars, a real-size name
 
-    def test_r1_the_remote_read_command_stays_under_the_limit_for_real_sizes(self):
+    def test_r1_the_remote_read_command_stays_under_500_for_real_sizes(self):
         self.task(self.LONG_NAME, env=ENV, sub="orca/workspaces/shop-app")
         self.on_task_read(self.LONG_NAME, {3: "[Opus 5.5 xhigh] DONE PASS %s" % self.LONG_NAME})
         text = self.text(self.run_all(max_sweeps="6"))
@@ -1451,7 +1451,7 @@ class TestAllReviewFixes(AllCase):
         for call in self.terminal_calls("send"):
             self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
 
-    def test_r1_a_command_over_the_limit_is_never_sent(self):
+    def test_r1_a_command_that_would_be_500_or_more_is_never_sent(self):
         self.task("alpha", env=ENV, sub="x" * 120 + "/" + "y" * 120)
         text = self.text(self.run_all(max_sweeps="2"))
         st = self.status()["tasks"]["alpha"]
@@ -2744,7 +2744,7 @@ class TestHeartbeatBeat(CarryCase):
         board = self.repo.run("agent-file.sh", "board", "--full")     # board-simple: the beat is in --full
         self.assertIn("160m full suite running", board.stdout, board.stdout + board.stderr)
 
-    def test_the_remote_command_is_one_call_per_sweep_under_the_limit(self):
+    def test_the_remote_command_is_one_call_per_sweep_under_500(self):
         t, _ = self.carry(ENV, [HB])
         sends = [c for c in self.terminal_calls("send") if self.opt(c, "--terminal") == t["shell"]]
         self.assertTrue(sends)
