@@ -76,10 +76,9 @@ class TestExamples(PrivacyCase):
         self.assertEqual(len(self.find('    "Bash(git status:*)",')), 1)
         self.assertEqual(len(self.find('"status' + 'Line": {"type": "command", "command": "x"}')), 1)
 
-    def test_ceo_repos_and_private_names_facts_are_flagged(self):
-        conf = {"ceo_repos": "/nowhere/fake-ceo-one,/nowhere/fake-ceo-two", "private_names": "fake-secret-proj"}
-        for word in ("fake-ceo-two", "fake-secret-proj"):
-            self.assertEqual(len(self.find("about %s" % word, conf)), 1, word)
+    def test_the_ceo_repos_fact_is_flagged(self):
+        conf = {"ceo_repos": "/nowhere/fake-ceo-one,/nowhere/fake-ceo-two"}
+        self.assertEqual(len(self.find("about fake-ceo-two", conf)), 1)
 
     def test_a_longer_word_around_the_name_is_not_a_hit(self):
         self.assertEqual(self.find("the %s-extra thing" % SIBLING), [])
@@ -155,35 +154,22 @@ class TestReviewItems(PrivacyCase):
         self.assertEqual(self.find("run ${HOME}/elsewhere/tool.sh now"), ["privacy: doc.md:1 home path els…"])
         self.assertEqual(self.find("edit ~/work/thisrepo/bin/x.py"), [])
 
-    def test_3_private_names_come_from_untracked_places(self):
-        self.assertEqual(self.find("about fake-setting-one"), [])
-        path = os.path.join(self.home, ".claude", "settings.json")   # the temp HOME, never the real settings
-        with open(path, "w") as fh:
-            json.dump({"pluginConfigs": {"auto-pipeline@auto-pipeline": {"options":
-                       {"private_names": "fake-setting-one, fake-setting-two"}}}}, fh)
-        self.assertEqual(len(self.find("about fake-setting-one")), 1)
-        self.assertEqual(len(self.find("about fake-setting-two")), 1)
-
-    def test_3_the_retired_files_are_not_read(self):
-        with open(os.path.join(self.repo, "agent.conf"), "w") as fh:
-            fh.write("private_names=fake-retired-one\n")
-        user = os.path.join(self.tmp, "user.conf")
-        with open(user, "w") as fh:
-            fh.write("private_names=fake-retired-two\n")
-        env = dict(self.env, AUTO_PIPELINE_USER_CONF=user)
-        self.assertEqual(self.find("about fake-retired-one", env=env), [])
-        self.assertEqual(self.find("about fake-retired-two", env=env), [])
-
-    def test_3_names_in_the_tracked_repo_conf_still_work_and_warn_once(self):
+    def test_3_the_removed_name_list_is_read_from_nowhere(self):
+        """settings-cleanup (owner 2026-12-24: remove): Configure, agent_repo.conf, the old files; no word about it here."""
         import contextlib
         import io
-        ps._WARNED[:] = []
+        with open(os.path.join(self.home, ".claude", "settings.json"), "w") as fh:   # the temp HOME, never the real settings
+            json.dump({"pluginConfigs": {"auto-pipeline@auto-pipeline": {"options": {"private_names": "fake-name-one"}}}}, fh)
+        with open(os.path.join(self.repo, "agent.conf"), "w") as fh:
+            fh.write("private_names=fake-name-one\n")
+        user = os.path.join(self.tmp, "user.conf")
+        with open(user, "w") as fh:
+            fh.write("private_names=fake-name-one\n")
+        env = dict(self.env, AUTO_PIPELINE_USER_CONF=user, CLAUDE_PLUGIN_OPTION_PRIVATE_NAMES="fake-name-one")
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            self.assertEqual(len(self.find("about fake-old-name", {"private_names": "fake-old-name"})), 1)
-            self.assertEqual(len(self.find("about fake-old-name", {"private_names": "fake-old-name"})), 1)
-        self.assertEqual(err.getvalue().count("private_names is in the tracked"), 1, err.getvalue())
-        self.assertIn("plugin setting Private names", err.getvalue())
+            self.assertEqual(self.find("about fake-name-one", {"private_names": "fake-name-one"}, env=env), [])
+        self.assertEqual(err.getvalue(), "")
 
     def test_4_second_level_siblings_and_other_remotes_are_flagged(self):
         os.makedirs(os.path.join(self.home, "work", "group", "zork-deep-app", ".git"))
@@ -192,7 +178,7 @@ class TestReviewItems(PrivacyCase):
         self.assertEqual(len(self.find("see zork-remote-app")), 1)
 
     def test_5_a_three_char_name_is_masked(self):
-        got = self.find("see abc now", {"private_names": "abc"})
+        got = self.find("see abc now", {"ceo_repos": "/nowhere/abc"})
         self.assertEqual(got, ["privacy: doc.md:1 repo name a…"])
         self.assertNotIn("abc", "".join(got))
 

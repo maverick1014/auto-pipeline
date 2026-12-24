@@ -286,14 +286,6 @@ class TestGuardHeader(tg.GuardCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("below the floor", r.stderr)
 
-    def test_example_4_in_mode_record_a_wrong_header_is_a_warning_not_a_block(self):
-        self.repo.set_conf("todo_before_agent", False)
-        r = self.launch("[opus-5.5 xhigh] merge it", SONNET)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("is not your model [sonnet-5.5]", r.stderr)
-        r = self.launch("[sonnet-5.5 medium] merge it", SONNET)     # below the floor, no record: a warning too
-        self.assertEqual(r.returncode, 0, r.stderr)
-
     def test_above_the_floor_the_honest_header_goes_through(self):
         r = self.launch("[opus-5.5 xhigh] merge it", OPUS)
         self.assertEqual((r.returncode, r.stderr), (0, ""))

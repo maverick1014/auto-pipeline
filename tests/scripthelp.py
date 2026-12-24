@@ -493,10 +493,10 @@ class ScriptRepo:
 
     # settings-configure: old agent.conf key -> Configure key (and value)
     CONF_KEY = {"fast_lane_deputy": "helper_model", "merge_deputy": "helper_model",
-                "worker": "helper_model", "board_guard": "todo_before_agent"}
+                "worker": "helper_model"}
     # owner 1A 2026-11-25: core paths are repo facts, in <project>/agent_repo.conf
     REPO_KEYS = ("level3_paths", "level4_paths", "core_paths")   # check-blocks: core_paths too
-    BOOL_KEYS = ("auto_update", "auto_resume", "todo_before_agent")
+    BOOL_KEYS = ("auto_update", "auto_resume")
     NUMBER_KEYS = ("max_usage_percent", "watch_quiet_min",
                    "housekeep_interval_min", "city_port", "city_idle_min")
 
@@ -538,9 +538,7 @@ class ScriptRepo:
             raise AssertionError("%s is a fixed constant now (%r)" % (key, agent_conf.CONSTANTS[key]))
         if new not in [s["key"] for s in agent_conf.SETTINGS]:
             raise AssertionError("%s is not a setting" % key)
-        if key == "board_guard":
-            value = value == "on"
-        elif new in self.BOOL_KEYS and isinstance(value, str):
+        if new in self.BOOL_KEYS and isinstance(value, str):
             value = value in ("on", "yes", "true")
         elif new in self.NUMBER_KEYS and isinstance(value, str) and value.strip().lstrip("-").isdigit():
             value = int(value)
