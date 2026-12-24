@@ -8,9 +8,11 @@ tests/sshstub.py); the home folder is a fake one.
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -334,7 +336,10 @@ class TestTheSetting(unittest.TestCase):
     def test_the_list_is_as_typed_with_no_repeats_and_the_old_setting_is_not_read(self):
         import agent_conf
         self.assertNotIn("extra_machine_ssh", agent_conf.BY_KEY)
-        env = {"CLAUDE_PLUGIN_OPTION_EXTRA_MACHINES": "box-one, ssh:box-two\nbox-one,, orca:box-three",
+        home = tempfile.mkdtemp(prefix="machines_setting_")     # without it the real Configure of this machine is read
+        self.addCleanup(shutil.rmtree, home, True)
+        env = {"HOME": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude"),
+               "CLAUDE_PLUGIN_OPTION_EXTRA_MACHINES": "box-one, ssh:box-two\nbox-one,, orca:box-three",
                "CLAUDE_PLUGIN_OPTION_EXTRA_MACHINE_SSH": "box-four=alias-four"}
         self.assertEqual(agent_conf.extra_machines(env), ["box-one", "ssh:box-two", "orca:box-three"])
 
