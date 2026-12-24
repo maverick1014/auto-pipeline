@@ -27,6 +27,8 @@ import tempfile  # noqa: E402
 import functools  # noqa: E402
 from scripthelp import BIN  # noqa: E402
 
+REMOTE_MAX = 640     # agent_watch.REMOTE_CMD_MAX: the one remote read command is shorter than this
+
 WATCH_STUB = r'''#!/usr/bin/env python3
 """Fake orca for agent-watch tests. Never talks to the real app."""
 import json, os, sys
@@ -1061,7 +1063,7 @@ class TestSweepAndWake(AllCase):
         self.assertLessEqual(len(sends), len(tm_reads))
         for call in sends:
             self.assertEqual(self.opt(call, "--terminal"), t["shell"], call)
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
         shell_reads = [c for c in self.terminal_calls("read") if self.opt(c, "--terminal") == t["shell"]]
         self.assertTrue([c for c in shell_reads if "--cursor" in c], shell_reads)
         for call in self.terminal_calls("read") + sends:
@@ -1440,16 +1442,16 @@ class TestAllReviewFixes(AllCase):
 
     LONG_NAME = "shopapp-ledger-rollout-final-ab"     # 30 chars, a real-size name
 
-    def test_r1_the_remote_read_command_stays_under_500_for_real_sizes(self):
+    def test_r1_the_remote_read_command_stays_under_the_limit_for_real_sizes(self):
         self.task(self.LONG_NAME, env=ENV, sub="orca/workspaces/shop-app")
         self.on_task_read(self.LONG_NAME, {3: "[Opus 5.5 xhigh] DONE PASS %s" % self.LONG_NAME})
         text = self.text(self.run_all(max_sweeps="6"))
         self.assertEqual(self.one_watch(text), "WATCH SIGNAL %s: [Opus 5.5 xhigh] DONE PASS %s"
                          % (self.LONG_NAME, self.LONG_NAME))
         for call in self.terminal_calls("send"):
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
 
-    def test_r1_a_command_that_would_be_500_or_more_is_never_sent(self):
+    def test_r1_a_command_over_the_limit_is_never_sent(self):
         self.task("alpha", env=ENV, sub="x" * 120 + "/" + "y" * 120)
         text = self.text(self.run_all(max_sweeps="2"))
         st = self.status()["tasks"]["alpha"]
@@ -1457,7 +1459,7 @@ class TestAllReviewFixes(AllCase):
         self.assertTrue(st["why"].startswith("read command too long"), st["why"])
         self.assertIn("watch: alpha not watched: read command too long", text)
         for call in self.terminal_calls("send"):
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
 
     def test_r2_a_task_not_baselined_in_a_run_keeps_its_saved_count(self):
         self.task("alpha")
@@ -2327,7 +2329,8 @@ class TestTheStatusCarriesAnOpenClearState(CarryCase):
 
     def resume_after(self, env, *lines):
         self.setUp()
-        self.carry(env, [HB] + list(lines))
+        # the watch's own read-two ACK would end the open state: a guard line (the board never counts it as movement)
+        self.carry(env, [HB] + list(lines), on_read={2: "CONTEXT: still here"})
         return self.status()["tasks"]["alpha"].get("resume")
 
     def test_a_failed_auto_clear_reaches_the_status(self):
@@ -2741,12 +2744,12 @@ class TestHeartbeatBeat(CarryCase):
         board = self.repo.run("agent-file.sh", "board", "--full")     # board-simple: the beat is in --full
         self.assertIn("160m full suite running", board.stdout, board.stdout + board.stderr)
 
-    def test_the_remote_command_is_one_call_per_sweep_under_500(self):
+    def test_the_remote_command_is_one_call_per_sweep_under_the_limit(self):
         t, _ = self.carry(ENV, [HB])
         sends = [c for c in self.terminal_calls("send") if self.opt(c, "--terminal") == t["shell"]]
         self.assertTrue(sends)
         for call in sends:
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
         reads = [c for c in self.terminal_calls("read")
                  if self.opt(c, "--terminal") == t["shell"] and "--cursor" in c]
         self.assertLessEqual(len(reads), len(sends) * 20)

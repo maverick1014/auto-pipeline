@@ -61,8 +61,14 @@ LINE_DATE = re.compile(r"\| (\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*$")
 
 
 def resume_state(lines):
-    """(state, "clear" | "compact" | "", date text) of the newest of these lines the session has not moved past,
-    else None. state: resume | failed | skipped."""
+    """(state, "clear" | "compact" | "", date text) of resume_open, else None."""
+    found = resume_open(lines)
+    return found[:3] if found else None
+
+
+def resume_open(lines):
+    """(state, "clear" | "compact" | "", date text, the line) of the newest of these lines the session has not moved
+    past, else None. state: resume | failed | skipped. The watch (agent_watch.py) carries the line in its status file."""
     found = None
     for line in lines:
         line = line.strip()
@@ -72,7 +78,7 @@ def resume_state(lines):
             m = pattern.match(line)
             if m:
                 date = LINE_DATE.search(line)
-                found = (state, m.group(1) if state == "resume" else "", date.group(1) if date else "")
+                found = (state, m.group(1) if state == "resume" else "", date.group(1) if date else "", line)
                 break
         else:
             if line.startswith(RESUME_END) or not line.startswith(RESUME_GUARD):

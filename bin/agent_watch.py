@@ -45,7 +45,7 @@ GONE_CODES = ("terminal_handle_stale", "terminal_not_found")
 BOX_CHARS = " \t\u2502\u2503\u256d\u256e\u2570\u256f\u2500\u250c\u2510\u2514\u2518\u251c\u2524\u2551\u2550\u2554\u2557\u255a\u255d"
 DEFAULT_MAX = 20
 LAST_CUT = 100
-REMOTE_CMD_MAX = 500        # the one remote read command: shorter than this or the task is not watched (R1)
+REMOTE_CMD_MAX = 640        # the one remote read command: shorter than this or the task is not watched (R1); 500 until remote-clear-board added the resume state (FRES)
 
 
 # ---------------------------------------------------------------- small helpers
@@ -624,13 +624,14 @@ def remote_command(path):
     VALID STAGE|HEARTBEAT|STEP line (a malformed one is skipped, C50), its first 99 chars>|<last wake line> FEND <newest STAGE line date, "YYYY-MM-DDHH:MM", or empty> (R1: no task name in it; Python picks the task's own stage).
     board-eta: newest by the line's own time = its last two words "<date> <hh:mm>" (a STAGE line's "since" date, a
     heartbeat's "| date"); a tie goes to the later line; a line with no date wins and keeps the time seen so far.
-    Under 500 chars or the task is not watched; a DESIGN DONE line is not read here (no room in 500; the Design Helper runs on the laptop, its state file is local)
+    Under REMOTE_CMD_MAX (640) chars or the task is not watched; a DESIGN DONE line is not read here (no room; the Design Helper runs on the laptop, its state file is local)
     (R1: a send is cut only near 4 KB (W16), the tell chunks are 300; a state path of 127 chars must fit)."""
-    return ("awk '/^(\\[[^]]*\\] )?(DONE (PASS|FAIL)|CLOSE CASE|QUESTION:|MOCK READY)/"
+    return ("awk 'NF{r=/^AUTO CLEAR [fs]/?substr($0,1,99):/^(AUTO CLEAR [wq]|RESUME [CF]|CONTEXT|QUESTION: RESUME)/?r:\"\"}"
+            "/^(\\[[^]]*\\] )?(DONE (PASS|FAIL)|CLOSE CASE|QUESTION:|MOCK READY)/"
             "{n++;l=$0;w=/^(\\[[^]]*\\] )?[QM]/?1:2}/^TELL |^ *(\\[[^]]*\\] +)?ANSWER:/{if(w==1||/^T/)w=0}"
             "/^(STAGE [^ ]+:|HEARTBEAT [^ ]+: step [0-7]|STEP [0-7])/"
             "{d=$(NF-1)$NF;if(d~/^20[0-9]*-/){if(/^STA/&&d>s)s=d;if(d<m)next;m=d}v=substr($0,1,99);t=/tarted/}"
-            "END{print \"FSIG\",n,NR,w,t,v\"|\"substr(l,1,%d),\"FEND\",s}' %s"
+            "END{print \"FSIG\",n,NR,w,t,v\"|\"substr(l,1,%d),\"FEND\",s,\"FRES\",r}' %s"
             % (LAST_CUT, shlex.quote(path + "/agent_state.txt")))
 
 
@@ -644,7 +645,7 @@ def split_fsig(rest):
     return rest[:i], rest[i + 1:]
 
 
-FSIG = re.compile(r"^FSIG (\d*) (\d+) (\d*) ([01]?) (.*) FEND ?(\d{4}-\d\d-\d\d\d\d:\d\d)?$")
+FSIG = re.compile(r"^FSIG (\d*) (\d+) (\d*) ([01]?) (.*) FEND ?(\d{4}-\d\d-\d\d\d\d:\d\d)?(?: ?FRES ?(.*))?$")
 
 
 class Obs:
@@ -666,6 +667,19 @@ class Obs:
 def resume_flag(last, waiting):
     """resume-reliable: the last wake line when it is an open "QUESTION: RESUME FAILED" line, else ""."""
     return last if waiting > 0 and RESUME_FAILED.match(last or "") else ""
+
+
+def board_resume_line(text):
+    """remote-clear-board: the newest open resume line of a state file text (resume, auto clear failed or skipped),
+    by the board's own regexes and end lines (agent_board.resume_open), "" for none or when the board cannot load."""
+    try:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import agent_board
+        found = agent_board.resume_open(text.split("\n")[-agent_board.RESUME_TAIL:])
+    except Exception:
+        return ""
+    return found[3] if found else ""
 
 
 class Task:
@@ -959,7 +973,7 @@ class Engine:
             o.fn, o.fl, o.last, o.w, o.wakes = scan_state(text)
             o.answered = wake_answers(text)
             o.stage, o.beat, o.since = stage_of(text, t.name)
-            t.resume = resume_flag(o.last, o.w)
+            t.resume = resume_flag(o.last, o.w) or board_resume_line(text)
             body = [l for l in text.split("\n") if l.strip()]
             o.started = bool(body) and "tarted" in body[-1]
             return o
@@ -969,7 +983,7 @@ class Engine:
         o.fn, o.fl, o.w = int(hit.group(1) or 0), int(hit.group(2)), int(hit.group(3) or 0)
         o.started = hit.group(4) == "1"
         v, o.last = split_fsig(hit.group(5))
-        t.resume = resume_flag(o.last, o.w)
+        t.resume = resume_flag(o.last, o.w) or (hit.group(7) or "")
         o.stage, o.beat = progress_of_line(v, t.name) or ("", "")
         o.since = (hit.group(6) or "")[:10] + " " + (hit.group(6) or "")[10:] if hit.group(6) else ""
         return o
