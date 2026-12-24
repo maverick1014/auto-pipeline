@@ -401,6 +401,11 @@ def hub_mark(hub, wt):
     return gd
 
 
+def hub_branch(task):
+    """The hub's branch of a task in a managed repo: hub-<task>; a task that already begins with hub- keeps its name."""
+    return task if task.startswith("hub-") else "hub-%s" % task
+
+
 def hub_end(root, task):
     """hub-repo-mode: the end of a hub task. Pushes hub-<task> of the managed repo the todo line names and opens a PR to
     that repo's prerelease (staging) branch. Never merges or promotes. One line per refusal, nothing changes."""
@@ -410,7 +415,7 @@ def hub_end(root, task):
     path = dict(managed(root, warn=False)).get(name)
     if not path:
         raise Refuse("hub end: %s is not in managed_repos= of %s" % (name, root))
-    branch = "hub-%s" % task
+    branch = hub_branch(task)
     if git(path, "rev-parse", "--verify", "-q", "refs/heads/%s" % branch)[0] != 0:
         raise Refuse("hub end: %s has no branch %s" % (name, branch))
     base = agent_conf.production_branch(path)

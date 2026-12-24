@@ -33,6 +33,7 @@ SIGN = "OWNER SIGN"
 BATCH_REVIEW = "BATCH REVIEW"      # direct-lane-small: a result line kept under a fixed key, never planned, read by the release bar
 BUILDER_BLOCKS = ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK")
 NO_WB_NOTE = "note: no working branch stored in this clone: give --base origin/<working branch> (the brief names it)"
+NO_RELATED = re.compile(r"\s*no related tests?\s*:\s*\S", re.I)   # hub-gate: the evidence form of a RELATED TESTS pass with no test to run (a docs-only change; the gate refuses it for code)
 DATE_RE = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"
 
 
@@ -1146,7 +1147,9 @@ def cmd_check(ctx, a):
     related = block == "RELATED TESTS" and verdict == "pass"
     if "--tests-file" in opts and not related:
         raise Refuse("check: --tests-file belongs to a RELATED TESTS pass only")
-    if related:       # related-tests-names: the line names the test files that ran, in the evidence or in a list file
+    if related and NO_RELATED.match(opts.get("--evidence", "")) and "--tests-file" not in opts:
+        pass              # hub-gate: "no related test: <why>"; the gate takes it for a docs-only change only, never for code
+    elif related:       # related-tests-names: the line names the test files that ran, in the evidence or in a list file
         listed = opts.get("--tests-file")
         folders = [ctx["state"], ctx["root"], os.getcwd()]
         if listed:
@@ -1755,9 +1758,41 @@ def main_checkout_branch(d):
     return ""
 
 
+def hub_managed(root, d):
+    """hub-repo-mode: (name, main checkout) of the managed repo of the hub ROOT that the folder D belongs to, else None.
+    A root with no managed_repos= (every non-hub repo) is always None."""
+    try:
+        import agent_child
+        want = common_dir(d)
+        if not want:
+            return None
+        for name, path in agent_child.managed(root, warn=False):
+            have = common_dir(path)
+            if have and os.path.realpath(have) == os.path.realpath(want):
+                return name, path
+    except Exception:
+        pass
+    return None
+
+
+def state_dir_of(root):
+    """Where the guard keeps the per-clone records of ROOT: the git common dir, else (a plain-folder hub, no git)
+    <root>/.auto-pipeline, as agent_child.state_dir. None when neither exists."""
+    gd = common_dir(root)
+    if gd:
+        return gd
+    alt = os.path.join(root, ".auto-pipeline")
+    return alt if os.path.isdir(alt) else None
+
+
 def default_base(root, d, f):
     """origin/<production> for a todo line with `target production`, else origin/<working branch>; when
-    that does not exist, origin/<production>."""
+    that does not exist, origin/<production>. A hub task (D is a worktree of a managed repo): origin/<the managed
+    repo's staging branch>, where `hub end` opens its PR."""
+    hm = hub_managed(root, d)
+    if hm:
+        import agent_conf
+        return "origin/" + agent_conf.production_branch(hm[1])
     prod = "origin/" + production_branch(root)
     if f is not None and "target production" in [x.strip() for x in f]:
         return prod
@@ -2142,7 +2177,8 @@ def _cmd_gate(ctx, a):
             asked -= drop
             notes.append("note: child repo gate: %s from the parent's brief not asked: the child diff plans no such block"
                          % ", ".join(sorted(drop)))
-    if docs_only_diff(d, base):          # docs-only-gate (owner 2026-12-16): no test run for a document change
+    docs_only = docs_only_diff(d, base)
+    if docs_only:          # docs-only-gate (owner 2026-12-16): no test run for a document change
         planned -= DOCS_ONLY_SKIPS - asked      # only what the paths planned; a block asked by name stays
         notes.append("note: docs-only change: no test or build block asked")
         import agent_level
@@ -2160,7 +2196,7 @@ def _cmd_gate(ctx, a):
     # child-gate-launches: a task of a child repo is launched by the parent's main manager, whose guard records live in
     # the root's git dir: read the --dir repo's records and the root's (once each), no third repo
     launches = []
-    for gd in dict.fromkeys(g for g in (common_dir(d), common_dir(ctx["root"])) if g):
+    for gd in dict.fromkeys(g for g in (common_dir(d), state_dir_of(ctx["root"])) if g):
         launches += [x for x in read_launches(gd, task) if (not opened or x[2] >= opened) and x not in launches]
     for p in (os.path.join(d, "agent_state.txt"), os.path.join(ctx["root"], "agent_state.txt")):
         builders += launch_builders(p, task)
@@ -2199,6 +2235,9 @@ def _cmd_gate(ctx, a):
         elif b == SIGN and not sign_believed(ctx, r[2], task):
             lines.append("%s: pass not verified, not accepted" % b)
             refused.append("%s not verified" % b)
+        elif b == "RELATED TESTS" and NO_RELATED.match(r[2] or "") and not docs_only:
+            lines.append("RELATED TESTS: no related test claimed, but the diff has code: run the related tests, not accepted")
+            refused.append("RELATED TESTS no related test claimed for a code diff")
         elif b in BUILDER_BLOCKS and is_builder(r[1]):
             lines.append("%s: pass by the builder (%s), not accepted" % (b, r[1]))
             refused.append("%s by the builder" % b)
