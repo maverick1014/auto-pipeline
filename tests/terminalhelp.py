@@ -1,0 +1,248 @@
+"""Fake Terminal.app for the tests of the `terminal` runtime: stubs named osascript and ps, first on PATH.
+
+No real window is ever opened, read, typed into or closed. The state is a folder per window, $TERM_STUB_DIR/win/<id>/:
+
+    tty             the tty of tab 1 ("ttys904"); another name than the caller asks for = the tab changed (error 1003)
+    ps              the processes on that tty, "<pid> <ppid> <comm>" lines; the row "claude" is the session
+    above, box      a live screen: the text above the input box, and what stands in the box
+    1..n            instead of above/box: read k prints frame min(k, n)
+    reads           how many reads there were; ended_from: from that read on the claude row is gone from ps
+    busy            that many calls answer "AppleEvent timed out" first
+    drop            that many typed texts do not show on the screen
+    typed           every typed text, one per line
+    hook.sh         bash, run after each typed text
+    command, title  what the launch gave to the window
+
+A folder that is not there is a closed window (error -1728). launch_fail in $TERM_STUB_DIR: every launch fails.
+ps answers for these ttys and pids only; every other question goes to the real ps. The fake pids are above the
+highest real pid, and AGENT_RUNTIME_KILL is a stub too, so nothing real can be ended."""
+
+import os
+import shutil
+
+OSASCRIPT = r'''#!/usr/bin/env python3
+import os, re, subprocess, sys
+D = os.environ["TERM_STUB_DIR"]
+W = os.path.join(D, "win")
+a = sys.argv[1:]
+text = "\n".join(a[i + 1] for i in range(len(a) - 1) if a[i] == "-e")
+with open(os.path.join(D, "log"), "a") as fh:
+    fh.write(text + "\n----\n")
+
+
+def fail(msg):
+    sys.stderr.write("0:0: execution error: %s\n" % msg)
+    sys.exit(1)
+
+
+def rd(path, default=""):
+    try:
+        with open(path) as fh:
+            return fh.read()
+    except OSError:
+        return default
+
+
+def wr(path, value, mode="w"):
+    with open(path, mode) as fh:
+        fh.write(value)
+
+
+def count(path):
+    n = int(rd(path).strip() or 0)
+    if n > 0:
+        wr(path, str(n - 1))
+    return n > 0
+
+
+def literal(m):
+    return re.sub(r"\\(.)", r"\1", m.group(1))
+
+
+def screen(folder):
+    n = int(rd(os.path.join(folder, "reads")).strip() or 0) + 1
+    wr(os.path.join(folder, "reads"), str(n))
+    if n >= int(rd(os.path.join(folder, "ended_from")).strip() or 10 ** 9):
+        rows = [l for l in rd(os.path.join(folder, "ps")).splitlines() if not l.endswith(" claude")]
+        wr(os.path.join(folder, "ps"), "".join(l + "\n" for l in rows))
+    frames = sorted(int(x) for x in os.listdir(folder) if x.isdigit())
+    if frames:
+        return rd(os.path.join(folder, str(min(n, frames[-1]))))
+    rule = "\u2500" * 60
+    return "%s\n%s\n\u276f %s\n%s\n  bypass permissions on\n" % (
+        rd(os.path.join(folder, "above")), rule, rd(os.path.join(folder, "box")), rule)
+
+
+ids = sorted((x for x in os.listdir(W)), key=int)
+if "id of every window" in text:
+    print(", ".join(ids))
+    sys.exit(0)
+if "repeat with" in text:
+    tty = re.search(r'"/dev/(ttys\d+)"', text)
+    for i in ids:
+        if tty and rd(os.path.join(W, i, "tty")).strip() == tty.group(1):
+            print(i)
+            break
+    sys.exit(0)
+typed = re.search(r'do script "((?:[^"\\]|\\.)*)"', text)
+if typed and " in tab " not in text:
+    if os.path.exists(os.path.join(D, "launch_fail")):
+        fail("Terminal got an error: the window did not open. (-10000)")
+    new = str(max([900] + [int(i) for i in ids]) + 1)
+    folder = os.path.join(W, new)
+    os.makedirs(folder)
+    title = re.search(r'custom title of \w+ to "((?:[^"\\]|\\.)*)"', text)
+    wr(os.path.join(folder, "command"), literal(typed))
+    wr(os.path.join(folder, "title"), literal(title) if title else "")
+    wr(os.path.join(folder, "tty"), "ttys" + new)
+    wr(os.path.join(folder, "ps"), "4%s001 1 login\n4%s002 4%s001 -zsh\n4%s003 4%s002 claude\n" % ((new,) * 5))
+    wr(os.path.join(folder, "above"), "Welcome to Claude Code")
+    print("%s /dev/ttys%s" % (new, new))
+    sys.exit(0)
+win = re.search(r"window id (\d+)", text)
+if not win:
+    print("ok")
+    sys.exit(0)
+folder = os.path.join(W, win.group(1))
+if not os.path.isdir(folder):
+    fail("Terminal got an error: Can\u2019t get window id %s. (-1728)" % win.group(1))
+if count(os.path.join(folder, "busy")):
+    fail("Terminal got an error: AppleEvent timed out. (-1712)")
+have = rd(os.path.join(folder, "tty")).strip()
+want = re.search(r'is "/dev/(ttys\d+)"', text)
+if want and want.group(1) != have:
+    fail("tab changed (1003)")
+if typed:
+    said = literal(typed)
+    wr(os.path.join(folder, "typed"), said + "\n", "a")
+    if not count(os.path.join(folder, "drop")):
+        cut = ["\u276f " + said[:58]] + ["  " + said[k:k + 58] for k in range(58, len(said), 58)]
+        wr(os.path.join(folder, "above"), "\n" + "\n".join(cut) + "\n", "a")
+    if os.path.exists(os.path.join(folder, "hook.sh")):
+        subprocess.run(["bash", os.path.join(folder, "hook.sh")], stdin=subprocess.DEVNULL)
+    print("tab 1 of window id " + win.group(1))
+elif "contents of" in text:
+    sys.stdout.write(screen(folder))
+elif "close window" in text:
+    os.rename(folder, os.path.join(D, "closed_" + win.group(1)))
+elif "tty of" in text:
+    print("/dev/" + have)
+else:
+    print("ok")
+'''
+
+PS = r'''#!/usr/bin/env python3
+import os, sys
+W = os.path.join(os.environ["TERM_STUB_DIR"], "win")
+a = sys.argv[1:]
+rows = []
+for i in os.listdir(W):
+    tty = open(os.path.join(W, i, "tty")).read().strip()
+    path = os.path.join(W, i, "ps")
+    for line in (open(path).read().splitlines() if os.path.exists(path) else []):
+        pid, ppid, comm = line.split(None, 2)
+        rows.append({"pid": pid, "ppid": ppid, "comm": comm, "tty": tty, "command": comm, "args": comm, "stat": "S",
+                     "state": "S", "ucomm": os.path.basename(comm)})
+
+
+def values(flag):
+    got = []
+    for k, w in enumerate(a):
+        if w == flag and k + 1 < len(a):
+            got += a[k + 1].replace(",", " ").split()
+        elif w.startswith(flag) and len(w) > 2 and flag in ("-t", "-p"):
+            got += w[2:].replace(",", " ").split()
+    return got
+
+
+ttys = [t.replace("/dev/", "") for t in values("-t")]
+pids = values("-p")
+cols = [c for k, w in enumerate(a[:-1]) if w.startswith("-") and w.endswith("o") for c in a[k + 1].split(",")]
+every = any(w.startswith("-") and not w.startswith("--") and ("A" in w or "a" in w or "e" in w) for w in a if w != "-e")
+if ttys:
+    rows = [r for r in rows if r["tty"] in ttys]
+elif pids and any(r["pid"] in pids for r in rows):
+    rows = [r for r in rows if r["pid"] in pids]
+elif not (every and any(c.startswith("tty") for c in cols)):
+    os.execv("/bin/ps", ["ps"] + a)
+names = [c.split("=")[0] for c in cols] or ["pid", "tty", "comm"]
+if not all(c.endswith("=") for c in cols) or not cols:
+    print(" ".join(n.upper() for n in names))
+for r in rows:
+    print(" ".join(r.get(n, "-") for n in names))
+sys.exit(0 if rows else 1)
+'''
+
+KILL = r'''#!/usr/bin/env python3
+import os, sys
+D = os.environ["TERM_STUB_DIR"]
+gone = set(sys.argv[2:])
+with open(os.path.join(D, "log"), "a") as fh:
+    fh.write("KILL " + " ".join(sys.argv[1:]) + "\n----\n")
+for i in os.listdir(os.path.join(D, "win")):
+    path = os.path.join(D, "win", i, "ps")
+    if os.path.exists(path):
+        rows = [l for l in open(path).read().splitlines() if l.split()[0] not in gone]
+        with open(path, "w") as fh:
+            fh.write("".join(r + "\n" for r in rows))
+'''
+
+
+class Windows:
+    """Mixed into a ScriptCase: fake Terminal windows. Call stub_terminal() in setUp."""
+
+    def stub_terminal(self):
+        self.term_dir = os.path.join(self.repo.base, "terminal_app")
+        os.makedirs(os.path.join(self.term_dir, "win"))
+        self.repo.stub_tool("osascript", OSASCRIPT)
+        self.repo.stub_tool("ps", PS)
+        kill = self.repo.stub_tool("fakekill", KILL)
+        self.term_env = {"TERM_STUB_DIR": self.term_dir, "AGENT_RUNTIME": "terminal", "AGENT_RUNTIME_KILL": kill,
+                         "AGENT_RUNTIME_POLL_S": "0"}
+
+    def win(self, wid, *name):
+        return os.path.join(self.term_dir, "win", str(wid), *name)
+
+    def put(self, wid, name, text):
+        with open(self.win(wid, name), "w") as fh:
+            fh.write(text)
+
+    def got(self, wid, name):
+        path = self.win(wid, name)
+        if not os.path.exists(path):
+            return ""
+        with open(path) as fh:
+            return fh.read()
+
+    def window(self, wid=812, tty="ttys904", frames=None, claude=True):
+        """A window; returns its handle. frames: lists of lines, one per read. claude=False: only a shell is left."""
+        os.makedirs(self.win(wid), exist_ok=True)
+        self.put(wid, "tty", tty)
+        rows = "4%s001 1 login\n4%s002 4%s001 -zsh\n" % (wid, wid, wid)
+        self.put(wid, "ps", rows + ("4%s003 4%s002 claude\n" % (wid, wid) if claude else ""))
+        self.put(wid, "above", "\u23fa Working on step 4.\n")
+        for i, lines in enumerate(frames or [], 1):
+            self.put(wid, str(i), "\n".join(lines) + "\n")
+        return "terminal:%s:%s" % (wid, tty)
+
+    def shut(self, wid):
+        shutil.rmtree(self.win(wid))
+
+    def typed(self, wid):
+        return self.got(wid, "typed").splitlines()
+
+    def new_windows(self):
+        """The windows a launch made: [(handle, title, command)]."""
+        out = []
+        for wid in sorted(os.listdir(os.path.join(self.term_dir, "win")), key=int):
+            if os.path.exists(self.win(wid, "command")):
+                out.append(("terminal:%s:%s" % (wid, self.got(wid, "tty")), self.got(wid, "title"),
+                            self.got(wid, "command")))
+        return out
+
+    def script_log(self):
+        path = os.path.join(self.term_dir, "log")
+        if not os.path.exists(path):
+            return []
+        with open(path) as fh:
+            return [c for c in fh.read().split("----\n") if c.strip()]

@@ -803,6 +803,16 @@ class TestHelperJoin(HelperCase):
         self.assertNotIn("human-direct", mine[0])
         self.assertIn("helper-join: city-office-2 (pane term_helper, session %s)" % SID_A, r.stdout)
 
+    def test_in_a_terminal_window_the_pane_is_that_window(self):
+        # own-window finds the window by the tty of this process; the fake Terminal answers 812 for it
+        self.repo.stub_tool("osascript", "#!/usr/bin/env bash\necho 812\n")
+        self.repo.stub_tool("ps", "#!/usr/bin/env bash\ncase \"$*\" in *tty=*) echo ttys904;; *) exec /bin/ps \"$@\";; esac\n")
+        self.set_task("City Office 2")
+        self.assertOk(self.join("city-office-2", {"ORCA_TERMINAL_HANDLE": "", "AGENT_RUNTIME": "terminal"}))
+        mine = [l for l in self.rows() if l.startswith(self.repo.dir + " | ")]
+        self.assertEqual(len(mine), 1, self.rows())
+        self.assertIn(" | pane terminal:812:ttys904 | ", mine[0])
+
     def test_only_a_helper_may_join(self):
         before = self.repo.read("agent_worktree.txt")
         r = self.repo.run("agent-file.sh", "helper-join", "x", env={"CLAUDE_PID": str(os.getpid())})
