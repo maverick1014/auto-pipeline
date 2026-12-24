@@ -15,6 +15,7 @@ if HERE not in sys.path:
 
 from scripthelp import ROOT, ScriptCase  # noqa: E402
 import json
+import shutil
 import signal
 import subprocess
 import time
@@ -2987,3 +2988,73 @@ class TestSavedBriefDoesNotWake(WatchCase):
             fh.write(STATE_HEAD)
         text = self.fire_on_read(saved)
         self.assertTrue(self.watch_line(text).startswith("WATCH SIGNAL feat: QUESTION: which port?"))
+
+
+class TestReplaceStandDown(AllCase):
+    """watch-replace-check: only the real seat of a repo (a watch started in the main checkout, cwd or
+    CLAUDE_PROJECT_DIR) replaces an older --all watch. A watch started in a linked worktree of the repo never does.
+    A plain SIGTERM always stops a watch."""
+
+    ENVW = {"AGENT_RUNTIME": "orca", "AGENT_WATCH_INTERVAL_S": "1"}
+
+    def start(self, cwd, env=None):
+        e = dict(self.ENVW)
+        e.update(env or {})
+        proc = self.repo.popen("agent-watch.sh", "--all", "--max", "200", env=e, cwd=cwd)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        return proc
+
+    def wait_status(self, proc):
+        for _ in range(100):
+            if os.path.exists(self.status_path) and self.status().get("pid") == proc.pid:
+                return
+            time.sleep(0.1)
+        self.fail("the watch never wrote its status file")
+
+    @real_command_line
+    def test_a_watch_started_in_a_worktree_does_not_replace_the_main_watch(self):
+        self.task("alpha")
+        main = self.start(self.repo.dir)
+        self.wait_status(main)
+        wt = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, wt, True)
+        wtdir = os.path.join(wt, "wt")
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "wtbranch", wtdir], check=True)
+        side = self.start(wtdir)
+        out, err = side.communicate(timeout=20)
+        self.assertNotIn("replaced pid", out + err)
+        time.sleep(1.5)
+        self.assertIsNone(main.poll(), "the main watch was stopped by a worktree watch")
+        self.assertEqual(self.status().get("pid"), main.pid)
+        main.kill()
+        mout, merr = main.communicate(timeout=15)
+        self.assertNotIn("WATCH REPLACED", mout + merr)
+
+    @real_command_line
+    def test_a_second_main_checkout_watch_replaces_even_with_cwd_outside(self):
+        self.task("alpha")
+        old = self.start(self.repo.dir)
+        self.wait_status(old)
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        new = self.start(outside, env={"CLAUDE_PROJECT_DIR": self.repo.dir})
+        out, err = old.communicate(timeout=20)
+        self.assertEqual(old.returncode, 0, out + err)
+        self.assertIn("WATCH REPLACED all: a newer watch runs", out)
+        new.kill()
+
+    @real_command_line
+    def test_a_plain_sigterm_stops_a_watch_in_every_state(self):
+        self.task("alpha")
+        for status_pid in ("own", "dead"):
+            with self.subTest(status_pid=status_pid):
+                proc = self.start(self.repo.dir)
+                self.wait_status(proc)
+                if status_pid == "dead":
+                    st = self.status()
+                    st["pid"] = dead_pid()
+                    self.write_status(st)
+                proc.terminate()
+                out, err = proc.communicate(timeout=15)
+                self.assertNotEqual(proc.returncode, 0, out + err)
+                self.assertNotIn("WATCH REPLACED", out + err)
