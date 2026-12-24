@@ -834,5 +834,32 @@ class Ex9TwoPeopleFinishAtOnce(PairCase):
         self.assertEqual(tip(self.bare), tip(self.dir))
 
 
+class TestATeammateOnAnOlderPlugin(PairCase):
+    """His older version still shares the todo on ap-data: this version never puts an older copy over his."""
+
+    def put_todo(self, path, text):
+        """What the older version does in the clone PATH: one commit on ap-data with this todo, pushed."""
+        tmp = os.path.join(self.repo.base, "blob")
+        write(tmp, text)
+        blob = git(path, "hash-object", "-w", tmp).strip()
+        rows = [l for l in git(path, "ls-tree", "refs/heads/" + DATA).splitlines() if not l.endswith("\tagent_todo.txt")]
+        tree = subprocess.run(["git", "-C", path, "mktree"], input="\n".join(rows + ["100644 blob %s\tagent_todo.txt" % blob]) + "\n",
+                              capture_output=True, text=True, check=True).stdout.strip()
+        sha = git(path, "commit-tree", tree, "-p", tip(path), "-m", "his todo").strip()
+        git(path, "update-ref", "refs/heads/" + DATA, sha)
+        git(path, "push", "-q", "origin", "refs/heads/" + DATA)
+
+    def test_his_newer_todo_stays_on_the_branch(self):
+        self.put_todo(self.b, todo_line("his-first", owner="Lee Kim") + "\n")
+        self.sync(self.dir)                                          # our tip now holds his first copy
+        self.put_todo(self.b, todo_line("his-second", owner="Lee Kim") + "\n")
+        self.af("todo", "add", "mine", "small", "my task", "30")
+        self.af("todo", "done", "mine", "--work", "5", "--type", "script", "--lane", "fast")     # both sides moved
+        self.sync(self.dir)
+        self.assertEqual(tip(self.dir), tip(self.dir, "origin/" + DATA) or tip(self.dir))
+        self.assertIn("his-second", data_file(self.dir, "agent_todo.txt") or "")
+        self.assertIn("| mine |", data_file(self.dir, "agent_completed.txt") or "")
+
+
 if __name__ == "__main__":
     unittest.main()

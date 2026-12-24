@@ -1,8 +1,10 @@
-"""A fake `ssh` for the remote-ssh-transport tests (requirements/remote-ssh-transport.md).
+"""A fake `ssh` for the machine tests (requirements/remote-ssh-transport.md, requirements/settings-cleanup.md section 1).
 
 State of the stub: $ORCA_STUB_DIR/ssh/<alias>/ with `home/` (the machine's home: the stub runs the remote command
-in it, with HOME set to it) and a `down` flag (the host does not answer). Every call is logged, one line:
-`CALL<TAB><alias><TAB><remote command text>`, to $ORCA_STUB_DIR/ssh.log. No real machine name appears in any test.
+in it, with HOME set to it), `hostname` (what `ssh -G <alias>` prints as the address) and a `down` flag (the host does
+not answer). Every connection is logged, one line: `CALL<TAB><alias><TAB><remote command text>`, to
+$ORCA_STUB_DIR/ssh.log; `ssh -G` connects to nothing and is logged as `CONFIG<TAB><alias>`. The hosts stand in
+<fake home>/.ssh/config, never the real one. No real machine name appears in any test.
 """
 
 import os
@@ -22,6 +24,12 @@ while i < len(args):
     host, rest = a, args[i + 1:]
     break
 D = os.environ["ORCA_STUB_DIR"]
+if "-G" in args:                      # the real one prints the settings it would use, the typed name when none is set
+    with open(os.path.join(D, "ssh.log"), "a") as fh:
+        fh.write("CONFIG\t%s\n" % host)
+    known = os.path.join(D, "ssh", host or "-", "hostname")
+    print("host %s\nuser someone\nhostname %s\nport 22" % (host, open(known).read() if os.path.exists(known) else host))
+    sys.exit(0)
 data = sys.stdin.read()
 with open(os.path.join(D, "ssh.log"), "a") as fh:
     fh.write("CALL\t%s\t%s\t%s\n" % (host, " ".join(rest), data.strip().replace("\n", " ; ")[:300]))
@@ -46,9 +54,10 @@ esac
 
 
 class SshMixin:
-    """For a ScriptCase: stub_ssh() once, ssh_machine() per machine."""
+    """For a ScriptCase with a fake home: stub_ssh() once, ssh_machine() per machine."""
 
     ALIAS = "box-one-ssh"
+    ADDRESS = "192.0.2.10"
 
     def stub_ssh(self):
         self.repo.stub_tool("ssh", STUB)
@@ -57,17 +66,33 @@ class SshMixin:
     def ssh_home(self, alias=None):
         return os.path.join(self.repo.orca_dir, "ssh", alias or self.ALIAS, "home")
 
-    def ssh_machine(self, name="box-one", alias=None, links=()):
-        """The machine NAME is reached through the ssh alias; its home holds the repo under each name in LINKS."""
+    def ssh_config(self, text, name="config"):
+        """Add TEXT to <fake home>/.ssh/<name>."""
+        path = os.path.join(self.repo.fake_home(), ".ssh", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as fh:
+            fh.write(text)
+        return path
+
+    def ssh_host(self, alias=None, address=None, links=(), config=True):
+        """A host the stub answers for, at ADDRESS; its home holds the repo under each name in LINKS."""
         alias = alias or self.ALIAS
         home = self.ssh_home(alias)
         os.makedirs(home, exist_ok=True)
+        with open(os.path.join(os.path.dirname(home), "hostname"), "w") as fh:
+            fh.write(address or self.ADDRESS)
         for link in links:
             target = os.path.join(home, link)
             if not os.path.lexists(target):
                 os.symlink(self.repo.dir, target)
+        if config:
+            self.ssh_config("Host %s\n  HostName %s\n" % (alias, address or self.ADDRESS))
+        return home
+
+    def ssh_machine(self, name="box-one", alias=None, links=(), address=None):
+        """The setting names the machine NAME; the ssh host ALIAS answers at ADDRESS."""
+        home = self.ssh_host(alias, address, links)
         self.repo.set_conf("extra_machines", name)
-        self.repo.set_conf("extra_machine_ssh", "%s=%s" % (name, alias))
         return home
 
     def ssh_down(self, alias=None):

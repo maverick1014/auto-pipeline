@@ -19,7 +19,7 @@ from test_agent_room import NetCase  # noqa: E402
 ENV = "box-one"          # a made-up environment name: no real machine name in any test
 
 STUB = r'''#!/usr/bin/env python3
-"""Fake orca for the remote full run. State: $ORCA_STUB_DIR/remote/<env>/ (down, create_fail, ran, garbage, double, cutfirst, cutall, cutshort, cutnth, notready, noprompt, begin_only)."""
+"""Fake orca for the remote full run. State: $ORCA_STUB_DIR/remote/<env>/ (down, create_fail, ran, garbage, double, cutfirst, cutall, cutshort, cutnth, notready, noprompt, begin_only, address)."""
 import json, os, subprocess, sys
 
 args = sys.argv[1:]
@@ -74,6 +74,14 @@ if verb == "terminal list":
         if sel is None or sel in ("path:" + w["path"], w["id"]):
             rows.append({"handle": handle_of(w["path"]), "worktreePath": w["path"], "worktreeId": w["id"]})
     ok({"terminals": rows})
+elif verb == "environment list":
+    rows = []
+    for name in sorted(os.listdir(os.path.join(D, "remote"))):
+        known = os.path.join(D, "remote", name, "address")
+        if os.path.exists(known):
+            rows.append({"id": "id-" + name, "name": name, "preferredEndpointId": "e1", "endpoints": [
+                {"id": "e1", "kind": "websocket", "endpoint": "ws://%s:6768" % open(known).read()}]})
+    ok({"environments": rows})
 elif verb == "worktree list":
     ok({"worktrees": wts()})
 elif verb == "worktree create":
@@ -177,6 +185,7 @@ class RemoteCase(NetCase):
         super().setUp()
         self.git("config", "--local", "auto-pipeline.workingbranch", "ap-main-t")
         self.git("checkout", "-q", "-b", "ap-main-t")
+        self.repo.fake_home()                     # never the real ~/.ssh/config or ~/.claude
         self.repo.stub_tool("orca", STUB)
         with open(os.path.join(self.repo.orca_dir, "repo"), "w") as fh:
             fh.write(self.repo.dir)

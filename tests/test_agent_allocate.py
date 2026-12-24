@@ -1,7 +1,8 @@
 """machine-pool slice 1: bin/agent-allocate.sh, the queue waiter (requirements/machine-pool.md, the examples table).
 
 Orca and the room rule are stubs. State of the stub orca: $ORCA_STUB_DIR/pool/<env>/ with
-  repos (one repo path a line), room.json ({"rc","free","cores","ram_mb","disk_gb","reason"}), down (flag: unreachable).
+  repos (one repo path a line), room.json ({"rc","free","cores","ram_mb","disk_gb","reason"}), down (flag: unreachable),
+  address ("<the preferred endpoint's host>,<an old endpoint's host>").
 The stub room (AGENT_ALLOCATE_ROOM) answers `check` and `numbers` for THIS machine from $ORCA_STUB_DIR/pool/local.json.
 """
 
@@ -47,8 +48,18 @@ if env and os.path.exists(os.path.join(D, env, "close_fail")) and verb == "termi
     sys.stderr.write("orca: close failed\n")
     sys.exit(1)
 if verb == "environment list":
-    names = [n for n in sorted(os.listdir(D)) if os.path.isdir(os.path.join(D, n))]
-    out({"environments": [{"name": n} for n in names]})
+    if os.path.exists(os.path.join(D, "no_list")):
+        sys.stderr.write("orca: not running\n")
+        sys.exit(1)
+    rows = []
+    for n in [n for n in sorted(os.listdir(D)) if os.path.isdir(os.path.join(D, n))]:
+        rows.append({"id": "id-" + n, "name": n, "endpoints": []})
+        if os.path.exists(os.path.join(D, n, "address")):
+            now, old = open(os.path.join(D, n, "address")).read().split(",")
+            rows[-1]["preferredEndpointId"] = "now"
+            rows[-1]["endpoints"] = [{"id": "old", "kind": "websocket", "endpoint": "ws://%s:6768" % old},
+                                     {"id": "now", "kind": "websocket", "endpoint": "ws://%s:6768" % now}]
+    out({"environments": rows})
 if env and os.path.exists(os.path.join(D, env, "down")):
     sys.stderr.write("orca: environment %s is not reachable\n" % env)
     sys.exit(1)
@@ -98,6 +109,7 @@ class AllocateCase(ScriptCase):
 
     def setUp(self):
         super().setUp()
+        self.repo.fake_home()                     # never the real ~/.ssh/config or ~/.claude
         self.repo.stub_tool("orca", ORCA)
         self.pool = os.path.join(self.repo.orca_dir, "pool")
         os.makedirs(self.pool)
@@ -111,7 +123,8 @@ class AllocateCase(ScriptCase):
             json.dump({"rc": 0 if ok else 1, "free": free, "limit": 6000,
                        "reason": "ROOM: ok" if ok else "ROOM: no: full"}, fh)
 
-    def machine(self, name, free=0, ok=True, has_repo=True, down=False, cores=8, ram_mb=8192):
+    def machine(self, name, free=0, ok=True, has_repo=True, down=False, cores=8, ram_mb=8192, address=None,
+                old_address="192.0.2.250"):
         folder = os.path.join(self.pool, name)
         os.makedirs(folder)
         with open(os.path.join(folder, "repos"), "w") as fh:
@@ -119,6 +132,9 @@ class AllocateCase(ScriptCase):
         with open(os.path.join(folder, "room.json"), "w") as fh:
             json.dump({"rc": 0 if ok else 1, "free": free, "cores": cores, "ram_mb": ram_mb, "disk_gb": 100,
                        "reason": "ROOM:_ok" if ok else "ROOM:_no:_full"}, fh)
+        if address:
+            with open(os.path.join(folder, "address"), "w") as fh:
+                fh.write("%s,%s" % (address, old_address))
         if down:
             open(os.path.join(folder, "down"), "w").close()
 

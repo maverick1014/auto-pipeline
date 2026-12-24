@@ -135,7 +135,7 @@ COPY_BIN = [
     "agent_owner_order.py",  # owner-relay: its logic (requirements/owner-relay.md)
     "agent_retention.py",  # transcript-retention: the cleanupPeriodDays reader (the refusal line of a verify)
     "agent_model.py",        # model-floor: the header check, the hook, the MODEL OK record
-    "agent_share.py",        # agent-files: where the task files live, the commits, the merge drivers, who may work a task
+    "agent_share.py",        # agent-files: where the task files live, the history commits on ap-data
 ]
 
 # Copied into the temp plugin's root.
