@@ -94,6 +94,12 @@ class TestWindowRelaunch(WindowResumeCase):
                 self.assertEqual(self.resumed(), "yes")
                 self.assertEqual(len(self.new_windows()), 1)
 
+    def test_a_terminal_that_does_not_answer_gets_no_second_window(self):
+        self.record(self.window())
+        self.put(812, "busy", "9")
+        self.assertEqual(self.resumed(), "no, Terminal is not answering")
+        self.assertEqual(self.new_windows(), [])
+
     def test_the_newest_record_decides(self):
         self.record("terminal:811:ttys911")
         self.record(self.window())

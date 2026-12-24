@@ -430,10 +430,28 @@ class TestHandle(Windows, RuntimeCase):
         self.assertIn("claude", self.got(812, "ps"))
         self.assertNotIn("KILL", "".join(self.script_log()))
 
+    def test_state_says_whether_a_session_still_runs_in_the_window(self):
+        def path_name():
+            self.window()
+            self.put(812, "ps", "4812001 1 login\n4812002 4812001 -zsh\n4812003 4812002 /Users/x/.local/bin/claude\n")
+
+        def closed():
+            self.window()
+            self.shut(812)
+
+        def busy():
+            self.window()
+            self.put(812, "busy", "9")
+        for want, put in (("live", self.window), ("live", path_name), ("ended", lambda: self.window(claude=False)),
+                          ("gone", lambda: self.window(tty="ttys977")), ("gone", closed), ("unknown", busy)):
+            with self.subTest(want=want, put=getattr(put, "__name__", "")):
+                put()
+                self.assertEqual(self.assertOk(self.rt("state", "terminal:812:ttys904")), want + "\n")
+
     def test_a_handle_in_another_form_is_refused_before_any_script_runs(self):
         for handle in ("terminal:812", "terminal:x:ttys904", "terminal:812:pts4", "terminal:812:ttys904:1",
                        "terminal:812:ttys904 of x"):
-            for args in (("read",), ("type", "1"), ("close",)):
+            for args in (("read",), ("type", "1"), ("close",), ("state",)):
                 with self.subTest(handle=handle, verb=args[0]):
                     self.assertNotEqual(self.rt(args[0], handle, *args[1:]).returncode, 0)
         self.assertEqual(self.script_log(), [])

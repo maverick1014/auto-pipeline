@@ -76,7 +76,8 @@ All G tests run through `agent-guard.sh`, with no `plugins`, `projects` or `resu
 ## B. Runtime and resume
 
 - `launch` prints the handle (window and tab launch), the tty read in the same script that made the tab. `read`, `type` and `close` take the handle, or the old forms with a bare window id. `close <handle>` refuses with error 1003 when tab 1 has another tty: nothing is killed, nothing is closed
-- `agent-resume.sh` in terminal mode: a working or final line whose window is alive (its LAUNCH handle, not gone, not ended) → `no, pane is live`; else a new window with `AGENT_ROLE=task-manager claude --resume '<task> Task Manager' ...`. The task-name, resource and room checks of the orca branch hold; `--dry-run` says `would`. A failed launch says `no, launch failed` and gives the reservation back. The new handle goes into the reservation and a LAUNCH record. Never "start by hand with the Agent tool"
+- `state <handle>` prints `live` (a `claude` process on the tty), `ended`, `gone`, or `unknown` (Terminal gave another error). The watch, tell and resume ask it, so the rule is in one place
+- `agent-resume.sh` in terminal mode: a working or final line whose window is alive (its LAUNCH handle, not gone, not ended) → `no, pane is live`; else a new window with `AGENT_ROLE=task-manager claude --resume '<task> Task Manager' ...`. The task-name, resource and room checks of the orca branch hold; `--dry-run` says `would`. `unknown` → `no, Terminal is not answering`: never a second window beside one that may live. A failed launch says `no, launch failed` and gives the reservation back. The new handle goes into the reservation and a LAUNCH record. Never "start by hand with the Agent tool"
 
 ## C. Watch and tell
 
