@@ -4,6 +4,11 @@
 #
 #   agent-autoclear.sh <terminal handle> <session id> [--spawned]
 #
+# <terminal handle>: an Orca pane handle, or "terminal:<window id>:<tty>" (tty: ttys + digits, else exit 2) for tab 1 of
+# a macOS Terminal.app window. A read or type that finds another tty there (error 1003: the tab was moved) ->
+# "failed at step <n>: tab_changed", nothing more typed. For a window no
+# orca call is made: agent-runtime.sh reads and types it; idle = no "esc to interrupt" near the input box and a prompt
+# box on screen, looked at every compact_clear_check_sec seconds. All else below is the same for both.
 # Writes its pid to <git dir>/agent_autoclear_<session id> and removes it when it ends.
 # Before each typed text: `orca terminal wait --for tui-idle` (an error whose code holds
 # "timeout": wait again; any other error: failed), then `orca terminal read --json`: the last
@@ -13,8 +18,12 @@
 # a human at step 3 -> once quiet, back to step 1.
 # Never clears a chat with an open /goal (owner 2026-12-18): before step 2 and before step 4 it asks
 # `agent-owner-order.sh goal-open`; open or unreadable -> one "AUTO CLEAR skipped" line, nothing typed, exit 0.
-# Types: 2 the save prompt, 4 /clear, 6 the continue prompt (a main manager's one adds the watch restart step; a cleared chat has no open goal to re-type).
+# Types: 2 the save prompt, 4 /clear, 6 the continue prompt (agent_resume.py text; a main manager's one adds the watch restart step; a cleared chat has no open goal to re-type).
 # Appends "AUTO CLEAR done | <date>" or "AUTO CLEAR failed at step <n>: <code> | <date>".
+# agent-resume-check.sh (did the session go on?) starts right after /clear was typed (step 4: a box that never empties
+# at step 5 is told by it), again after "done" and after a failure (--why <code>); a new start replaces the older one.
+# AGENT_SESSION_PID (terminal: handles only; unset: no check): that process gone -> "failed at step <n>: session_ended",
+# nothing is typed into the shell that is left.
 # AGENT_FAKE_NOW="YYYY-MM-DD HH:MM" replaces the clock (tests). Missing arguments: usage, exit 2.
 
 set -u
@@ -27,8 +36,16 @@ set -- "${ARGS[@]+"${ARGS[@]}"}"
 if [ $# -lt 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
   echo "usage: agent-autoclear.sh <terminal handle> <session id> [--spawned]" >&2; exit 2
 fi
-. "$(dirname "$0")/agent-roots.sh"
 H=$1; SID=$2
+WID=""; WTTY=""
+case "$H" in
+  terminal:*)
+    rest=${H#terminal:}; WID=${rest%%:*}; n=""
+    case "$rest" in *:ttys*) WTTY=${rest#*:}; n=${WTTY#ttys};; esac
+    case "$WID" in ''|*[!0-9]*) n="";; esac
+    case "$n" in ''|*[!0-9]*) echo "agent-autoclear.sh: not a terminal:<window id>:<tty> handle: $H" >&2; exit 2;; esac;;
+esac
+. "$(dirname "$0")/agent-roots.sh"
 roots_read "$PWD"
 
 PIDF="$PROJECT_GITDIR/agent_autoclear_$SID"
@@ -97,40 +114,111 @@ else:
 ' 2>/dev/null
 }
 
-fail() { add "AUTO CLEAR failed at step $1: $2"; exit 1; }
+# term_state: empty | text | none as box_state, or busy (a turn runs), for the screen text of a Terminal window
+term_state() {
+  python3 -c '
+import sys
+t = sys.stdin.buffer.read().decode("utf-8", "replace").split("\n")
+last = None
+for i, l in enumerate(t):
+    if l.startswith("\u276f"):
+        last = i
+framed = (last is not None and 0 < last < len(t) - 1
+          and t[last - 1].startswith("\u2500") and t[last + 1].startswith("\u2500"))
+above, below = (t[:last - 1], t[last - 1:]) if framed else (t, [])
+# only next to the box, as agent_resume.py: the words further up are talk, not a running turn
+if any("esc to interrupt" in l for l in [l for l in above if l.strip()][-5:] + below):
+    print("busy")
+elif last is None:
+    print("none")
+elif not framed:
+    print("text")
+else:
+    print("empty" if t[last][1:].replace("\u00a0", " ").strip() == "" else "text")
+' 2>/dev/null || echo ERR
+}
+
+# ---- the pane: everything that reaches it, an Orca pane or a Terminal window ($WID set) ----
+rt() { env AGENT_RUNTIME=terminal "$(dirname "$0")/agent-runtime.sh" "$@"; }
+
+# pane_code: the short code of the last failed call ($OUT): orca's error code, or osascript's error number
+pane_code() {
+  local n
+  if [ -z "$WID" ]; then printf '%s' "$OUT" | errcode; return; fi
+  n=$(printf '%s' "$OUT" | sed -n 's/.*(\(-\{0,1\}[0-9][0-9]*\)).*/\1/p' | tail -n 1)
+  [ "$n" != 1003 ] || { echo "tab_changed"; return; }
+  echo "osascript_${n:-failed}"
+}
+
+# pane_wait <step>: orca: until tui-idle. A window has no such call: its read says whether a turn runs.
+pane_wait() {
+  local code
+  [ -z "$WID" ] || return 0
+  while :; do
+    bg orca terminal wait --terminal "$H" --for tui-idle --json && return 0
+    code=$(pane_code)
+    case "$code" in *timeout*) continue;; esac
+    fail "$1" "$code"
+  done
+}
+
+# pane_read <step>: ST = empty | text | none | busy (a window only) | ERR
+pane_read() {
+  if [ -n "$WID" ]; then
+    bg rt read "$WID" "$WTTY" || fail "$1" "$(pane_code)"
+    ST=$(printf '%s' "$OUT" | term_state)
+  else
+    bg orca terminal read --terminal "$H" --json || fail "$1" "$(pane_code)"
+    ST=$(printf '%s' "$OUT" | box_state)
+  fi
+}
+
+# pane_send <text>: type it and return
+pane_send() {
+  if [ -n "$WID" ]; then bg rt type "$WID" "$WTTY" "$1"
+  else bg orca terminal send --terminal "$H" --text "$1" --enter; fi
+}
+
+# resume_check [--why <code>]: detached; it types the continue text once more when the session stands still
+resume_check() {
+  local flag=()
+  [ "$SPAWNED" = 1 ] && flag=(--spawned)
+  "$(dirname "$0")/agent-resume-check.sh" start "$H" "$SID" --after clear "${flag[@]+"${flag[@]}"}" "$@" \
+    >/dev/null 2>&1 </dev/null || true
+}
+
+fail() { add "AUTO CLEAR failed at step $1: $2"; resume_check --why "$2"; exit 1; }
+
+# session_check <step>: a window outlives its session; the shell left in it is never typed into
+session_check() {
+  [ -n "$WID" ] || return 0
+  case "${AGENT_SESSION_PID:-}" in ''|*[!0-9]*) return 0;; esac
+  kill -0 "$AGENT_SESSION_PID" 2>/dev/null || fail "$1" "session_ended"
+}
 
 warned=0
 # ready <step>: wait for idle, check the box is empty; returns only when typing is allowed
 ready() {
-  local out rc code st
   STEP=$1
   while :; do
-    bg orca terminal wait --terminal "$H" --for tui-idle --json; rc=$?; out=$OUT
-    if [ $rc -ne 0 ]; then
-      code=$(printf '%s' "$out" | errcode)
-      case "$code" in *timeout*) continue;; esac
-      fail "$1" "$code"
-    fi
-    while :; do
-      bg orca terminal read --terminal "$H" --json; rc=$?; out=$OUT
-      [ $rc -eq 0 ] || fail "$1" "$(printf '%s' "$out" | errcode)"
-      st=$(printf '%s' "$out" | box_state)
-      case "$st" in
-        empty) return 0;;
-        ERR) fail "$1" "bad_read";;
-      esac
-      if [ "$warned" = 0 ]; then add "AUTO CLEAR waiting: input box not empty"; warned=1; fi
-      bg sleep "$check_sec"
-      # the pane may have changed state: wait for idle again before the next read
-      continue 2
-    done
+    session_check "$1"
+    pane_wait "$1"
+    pane_read "$1"
+    case "$ST" in
+      empty) session_check "$1"; return 0;;
+      ERR) fail "$1" "bad_read";;
+      busy) ;;
+      *) if [ "$warned" = 0 ]; then add "AUTO CLEAR waiting: input box not empty"; warned=1; fi;;
+    esac
+    # the pane may have changed state: wait for idle again before the next read
+    bg sleep "$check_sec"
   done
 }
 
 type_text() {
-  local out
   STEP=$1
-  bg orca terminal send --terminal "$H" --text "$2" --enter || fail "$1" "$(printf '%s' "$OUT" | errcode)"
+  session_check "$1"
+  pane_send "$2" || fail "$1" "$(pane_code)"
   # tui-idle can come back before the pane went busy: let the turn start first
   bg sleep "$check_sec"
 }
@@ -213,10 +301,14 @@ while :; do
 done
 goal_check
 type_text 4 "/clear"
+# from here the cleared session has nothing to go on with until step 6: the check watches it meanwhile
+resume_check
 prep 5
-CONT="CLEARED: continue from agent_state.txt (S8)."
-# watch-rearm: a main manager's watch from before the clear cannot wake the new context reliably
-[ "$SPAWNED" = 1 ] || CONT="$CONT Hard step: restart the watch now with Bash run_in_background: $PLUGIN_ROOT/bin/agent-watch.sh --all (never start it with &)."
+# built at the moment of typing: an upgrade since the start names the new plugin root
+flag=""; [ "$SPAWNED" = 1 ] && flag=--spawned
+CONT=$(python3 "$(dirname "$0")/agent_resume.py" text $flag --plugin "$PLUGIN_ROOT" 2>/dev/null </dev/null) || CONT=""
+[ -n "$CONT" ] || CONT="CLEARED: continue from agent_state.txt (S8)."
 type_text 6 "$CONT"
 add "AUTO CLEAR done"
+resume_check
 exit 0

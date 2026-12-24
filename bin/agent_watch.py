@@ -37,6 +37,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WAKE = re.compile(r"^(\[[^\]]*\] )?(DONE (PASS|FAIL)|DESIGN DONE|DESIGN CANCELLED|CLOSE CASE|QUESTION:|MOCK READY)")
 ANSWER = re.compile(r"^ *(\[[^\]]*\] +)?(ANSWER:|ACK\b|[mM]ock yes\b)")
 QUESTION_LINE = re.compile(r"^(\[[^\]]*\] )?QUESTION:")
+RESUME_FAILED = re.compile(r"^(\[[^\]]*\] )?QUESTION: RESUME FAILED")
 OPEN_WAKE = re.compile(r"^(\[[^\]]*\] )?(MOCK READY|QUESTION:)")
 TELL_LINE = re.compile(r"^TELL [0-9a-f]{8} ")
 LOGIN_TEXTS = ("Please run /login", "OAuth token has expired", "Invalid API key", "API Error: 401")
@@ -662,6 +663,11 @@ class Obs:
 # ---------------------------------------------------------------- the engine
 
 
+def resume_flag(last, waiting):
+    """resume-reliable: the last wake line when it is an open "QUESTION: RESUME FAILED" line, else ""."""
+    return last if waiting > 0 and RESUME_FAILED.match(last or "") else ""
+
+
 class Task:
     def __init__(self, target):
         self.name, self.path, self.machine = target.name, target.path, target.machine
@@ -684,6 +690,7 @@ class Task:
         self.confirmed = self.changed = ""
         self.stall_reason, self.stall_screen, self.stall_fp = "", "", None
         self.prompt_since = ""      # prompt-trap: when this pane was first seen on a permission prompt
+        self.resume = ""            # resume-reliable: the open RESUME FAILED line of the last read
         self.urgent = False
 
 
@@ -720,10 +727,12 @@ class Engine:
             if t.stall_reason:
                 stall = t.stall_reason + "\n" + t.stall_screen
             old = self.saved.get(name) or {}
+            # never read by this process: the saved value stands
+            resume = t.resume if t.resume or t.confirmed else old.get("resume") or ""
             if self.follow:         # the follower never moves the reported position: the next watch signals its lines
                 # signals, last, stall, stall_file and lost stay as the reporting watch saved them
                 tasks[name] = dict(old, path=t.path, env=t.env, pane=t.pane, shell=t.shell, watched=t.watched,
-                                   why=t.why, confirmed=t.confirmed or old.get("confirmed") or "",
+                                   why=t.why, resume=resume, confirmed=t.confirmed or old.get("confirmed") or "",
                                    changed=t.changed or old.get("changed") or "")
                 # no_tm_lost: the follower never saves a true of its own; it keeps the reporting watch's value and
                 # only clears it once it has seen the task watched again
@@ -733,7 +742,7 @@ class Engine:
                 continue
             tasks[name] = {
                 "path": t.path, "env": t.env, "pane": t.pane, "shell": t.shell, "watched": t.watched,
-                "why": t.why,
+                "why": t.why, "resume": resume,
                 "signals": t.base if t.base is not None else (old.get("signals")
                                                               if isinstance(old.get("signals"), int) else None),
                 "last": t.last if t.last is not None else old.get("last"),
@@ -950,6 +959,7 @@ class Engine:
             o.fn, o.fl, o.last, o.w, o.wakes = scan_state(text)
             o.answered = wake_answers(text)
             o.stage, o.beat, o.since = stage_of(text, t.name)
+            t.resume = resume_flag(o.last, o.w)
             body = [l for l in text.split("\n") if l.strip()]
             o.started = bool(body) and "tarted" in body[-1]
             return o
@@ -959,6 +969,7 @@ class Engine:
         o.fn, o.fl, o.w = int(hit.group(1) or 0), int(hit.group(2)), int(hit.group(3) or 0)
         o.started = hit.group(4) == "1"
         v, o.last = split_fsig(hit.group(5))
+        t.resume = resume_flag(o.last, o.w)
         o.stage, o.beat = progress_of_line(v, t.name) or ("", "")
         o.since = (hit.group(6) or "")[:10] + " " + (hit.group(6) or "")[10:] if hit.group(6) else ""
         return o

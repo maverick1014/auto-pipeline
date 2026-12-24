@@ -14,6 +14,8 @@
 # lone prompt mark between two rules (the human types nothing, no menu, no permission dialog, no queued text). Anything
 # else, an unreadable tail too: no send, wait AGENT_RELOAD_SLEEP s (30), try again, give up after AGENT_RELOAD_TRIES
 # tries (120 = 60 min) with one log line. After the send it reads the pane for "Reloaded:".
+# After a sent /clear or /compact of a task manager or main manager it starts agent-resume-check.sh --cont, which types
+# the continue text and checks that the session went on (never for /exit, /reload-plugins, a worker or a deputy).
 # With AGENT_RELOAD_ONLY_IF_STALE=1 (the hook) it sends only while this plugin copy is still older than the newest one.
 #
 # Files in the project's git dir: agent_reload_<handle>.pid (the waiter), agent_reload.log (one line per event),
@@ -227,6 +229,28 @@ ctx_hold() {
   return 0
 }
 
+# resume_check <handle>: after /clear or /compact nothing else types a continue text (resume-reliable)
+resume_check() {
+  [ "${AGENT_RESUME_OFF:-}" != 1 ] || return 0
+  (
+    cd "${AGENT_CONTEXT_STATE_DIR:-$PWD}" 2>/dev/null || exit 0
+    . "$SELF_DIR/agent-roots.sh" || exit 0
+    roots_read "$PWD" || exit 0
+    SID=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
+    [ -n "$SID" ] || exit 0
+    [ -z "${AGENT_CONTEXT_ME:-}" ] || CLAUDE_PID=$AGENT_CONTEXT_ME
+    role_read
+    case "${AGENT_ROLE:-}" in
+      task-manager) flag=--spawned;;
+      "") case "$role" in main|takeover) flag="";; *) flag=--spawned;; esac;;   # a Helper has no watch to restart
+      *) exit 0;;
+    esac
+    after=${TEXT#/}
+    "$SELF_DIR/agent-resume-check.sh" start "$1" "$SID" --after "$after" --cont $flag
+  ) >/dev/null 2>&1 </dev/null
+  return 0
+}
+
 cmd_run() {
   local H=${1:-} tries=0 st="" code newest sid i why HOLD=""
   [ -n "$H" ] || usage
@@ -300,7 +324,7 @@ cmd_run() {
         log "$CLOSE"
         exit 0
       fi
-      if [ "$TEXT" != /reload-plugins ]; then log "sent $TEXT"; exit 0; fi
+      if [ "$TEXT" != /reload-plugins ]; then log "sent $TEXT"; resume_check "$H"; exit 0; fi
       bg sleep "$CONFIRM_SLEEP"
       newest=$("$SELF_DIR/agent-version.sh" newest 2>/dev/null | cut -f1)
       sid=${AGENT_RELOAD_SID:-${CLAUDE_CODE_SESSION_ID:-}}
