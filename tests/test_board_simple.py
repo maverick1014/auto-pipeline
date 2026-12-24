@@ -182,5 +182,35 @@ class TestShortBoardZh(SimpleCase):
         self.assertEqual(self.header(real.stdout), ["任务", "内容", "状态", "预计完成"])
 
 
+QUEUE_ROWS = [  # (task, the todo wait note, after task, en cell, zh cell): the owner's 2026-12-24 status line board
+    ("settings-cleanup", "after helper-model-apply merge; no room", "helper-model-apply",
+     "queue · after helper-model-apply · no room", "排队 · 在 helper-model-apply 之后 · no room"),
+    ("resume-reliable", "after settings-cleanup (owner: A)", "settings-cleanup",
+     "queue · after settings-cleanup", "排队 · 在 settings-cleanup 之后"),
+    ("full-flow-terminal-test", "after resume-reliable (all fixes first)", "resume-reliable",
+     "queue · after resume-reliable", "排队 · 在 resume-reliable 之后"),
+    ("a-task", "waits for the big one", "other-task",
+     "queue · after other-task · waits for the big one", "排队 · 在 other-task 之后 · waits for the big one"),
+    ("b-task", "wait for other-task to land", "other-task",
+     "queue · after other-task", "排队 · 在 other-task 之后"),
+]
+
+
+class QueueRepeatCase(SimpleCase):
+    """board-wait-dedupe: a queue wait shows the after task once; the note stays only when it adds a reason."""
+
+    def test_the_queue_cell_does_not_repeat_the_after_task(self):
+        for task, note, after, en, zh in QUEUE_ROWS:
+            self.put("%s | big | w | est 60m | opened 2026-11-02 14:00 | by main | started 2026-11-02 14:00"
+                     " | waiting queue since 2026-11-02 14:30: %s | after %s" % (task, note, after))
+            got = self.row(self.rows(now=tb.NOW), task=task)["Status"]
+            self.assertEqual(got, zh if self.lang == "zh" else en, task)
+            self.assertEqual(got.count(after), 1, task)
+
+
+class QueueRepeatCaseZh(QueueRepeatCase):
+    lang = "zh"
+
+
 if __name__ == "__main__":
     unittest.main()

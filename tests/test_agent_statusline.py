@@ -659,6 +659,34 @@ class TestStatusLineRows(WaitCase):
         self.assertEqual(self.line(alpha), name_col("alpha") + "排队 · 在 state-trim 之后")
 
 
+def qn(name, after, note):
+    return q(name, after).replace("since 2026-11-20 11:00 |", "since 2026-11-20 11:00: %s |" % note)
+
+
+class TestQueueNoteRepeat(WaitCase):
+    """board-wait-dedupe: the note that restates the after task is dropped; a new reason stays once."""
+
+    def test_zh(self):
+        self.put(qn("settings-cleanup", "helper-model-apply", "after helper-model-apply merge; no room"),
+                 qn("resume-reliable", "settings-cleanup", "after settings-cleanup (owner: A)"),
+                 qn("other", "x-task", "waits for the big one"))
+        got = self.line().split("\n")
+        self.assertIn(name_col("settings-cleanup") + "排队 · 在 helper-model-apply 之后 · no room", got)
+        self.assertIn(name_col("resume-reliable") + "排队 · 在 settings-cleanup 之后", got)
+        self.assertIn(name_col("other") + "排队 · 在 x-task 之后 · waits for the big one", got)
+
+
+class TestQueueNoteRepeatEnglish(WaitCase):
+    lang = "en"
+
+    def test_en(self):
+        self.put(qn("settings-cleanup", "helper-model-apply", "after helper-model-apply merge; no room"),
+                 qn("resume-reliable", "settings-cleanup", "after settings-cleanup (owner: A)"))
+        got = self.line().split("\n")
+        self.assertIn(name_col("settings-cleanup") + "queue · after helper-model-apply · no room", got)
+        self.assertIn(name_col("resume-reliable") + "queue · after settings-cleanup", got)
+
+
 class TestStatusLineRowsEnglish(WaitCase):
     lang = "en"
 
