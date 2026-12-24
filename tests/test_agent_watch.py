@@ -2318,6 +2318,58 @@ class CarryCase(AllCase):
         return t, self.text(self.run_all(max_sweeps="4"))
 
 
+class TestTheStatusCarriesAnOpenClearState(CarryCase):
+    """remote-clear-board: the status field `resume` holds the newest open resume state of a task (resume, failed or
+    skipped, the board's own regexes and end lines), for a task here and for a task on another machine alike."""
+    FAILED = "AUTO CLEAR failed at step 3: tab_changed | 2026-11-25 12:10"
+    SKIPPED = "AUTO CLEAR skipped: no pane to type into, type /clear by hand | 2026-11-25 12:10"
+    QUESTION = "QUESTION: RESUME FAILED after clear: no movement in 5 min | 2026-11-25 12:10"
+
+    def resume_after(self, env, *lines):
+        self.setUp()
+        self.carry(env, [HB] + list(lines))
+        return self.status()["tasks"]["alpha"].get("resume")
+
+    def test_a_failed_auto_clear_reaches_the_status(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertEqual(self.resume_after(env, self.FAILED), self.FAILED)
+
+    def test_a_skipped_auto_clear_reaches_the_status(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertEqual(self.resume_after(env, self.SKIPPED), self.SKIPPED)
+
+    def test_a_later_done_or_resume_ok_closes_it(self):
+        for env in (None, ENV):
+            for end in ("AUTO CLEAR done | 2026-11-25 12:12", "RESUME OK | 2026-11-25 12:12"):
+                with self.subTest(env=env, end=end):
+                    self.assertFalse(self.resume_after(env, self.FAILED, end))
+
+    def test_a_session_that_moved_on_closes_it(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertFalse(self.resume_after(env, self.FAILED, "STEP 4: workers | 2026-11-25 12:15"))
+
+    def test_an_open_resume_question_is_unchanged(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertEqual(self.resume_after(env, self.QUESTION), self.QUESTION)
+
+    def test_the_remote_read_agrees_with_the_board_on_every_ending(self):
+        import agent_board
+        endings = [[self.FAILED], [self.SKIPPED], [self.FAILED, "AUTO CLEAR done"], [self.SKIPPED, "RESUME OK"],
+                   [self.FAILED, "STEP 4: workers"], [self.FAILED, self.SKIPPED], [self.SKIPPED, self.FAILED],
+                   [self.FAILED, "", "CONTEXT 70%"], ["STEP 1", "DONE PASS x"]]
+        for lines in endings:
+            with self.subTest(lines=lines):
+                got = self.resume_after(ENV, *lines)
+                found = agent_board.resume_state([HB] + lines)
+                self.assertEqual(bool(got), found is not None, (got, found))
+                if found:
+                    self.assertEqual(agent_board.resume_state([got])[0], found[0])
+
+
 class TestNewestLineDecidesTheStage(CarryCase):
     def test_a_heartbeat_newer_than_the_last_stage_line_wins(self):
         for env in (None, ENV):
