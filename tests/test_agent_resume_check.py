@@ -240,6 +240,36 @@ class TestASessionThatWaitsIsNotPushed(CheckCase):
         self.assertEqual(self.sends(), [CONT])
 
 
+class TestAnOpenOwnerQuestionExcusesOnlyASessionThatWentOn(CheckCase):
+    """resume-check-open-question: the main manager's open owner question (agent_ask.txt) is no excuse for a session
+    that did not resume after the clear."""
+
+    def ask_open(self):
+        with open(self.repo.path(".git", "agent_ask.txt"), "w") as fh:
+            fh.write("Q1 | open | 2026-11-20 10:00 | which way?\n")
+
+    def test_no_activity_since_the_clear_is_pushed_and_reported(self):
+        self.ask_open()
+        self.check(spawned=False)
+        self.assertEqual(len(self.sends()), 1, self.sends())
+        self.assertIn("CLEARED: continue from agent_state.txt", self.sends()[0])
+        self.assertEqual(len(self.lines_of("QUESTION: RESUME FAILED")), 1, self.state_lines())
+        self.assertEqual(self.osa().count("display notification"), 1, self.osa())
+
+    def test_a_session_that_wrote_state_and_then_asked_is_left_waiting(self):
+        self.ask_open()
+        env = dict(FAST, AGENT_FAKE_NOW=NOW, AGENT_RESUME_WINDOW_S="4")
+        proc = self.repo.popen("agent-resume-check.sh", "run", HANDLE, "s1", "--after", "clear", env=env)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        self.assertTrue(self.wait_for(lambda: "read" in self.verbs(), 10))
+        with open(self.state_path, "a") as fh:
+            fh.write("STEP 4: asked the owner which way | 2026-11-20 12:01\n")
+        proc.wait(timeout=30)
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(self.lines_of("RESUME"), [])
+        self.assertEqual(self.osa(), "")
+
+
 class TestTheMainManagersWatch(CheckCase):
     def status(self, pid):
         with open(self.repo.path(".git", "agent_watch.json"), "w") as fh:
