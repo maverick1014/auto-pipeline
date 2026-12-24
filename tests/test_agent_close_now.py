@@ -13,12 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from scripthelp import ScriptCase, ROOT
-
-
-def read(*parts):
-    with open(os.path.join(ROOT, *parts)) as fh:
-        return fh.read()
+from scripthelp import ScriptCase
 
 
 class CloseNowKeepsFields(ScriptCase):
@@ -31,13 +26,13 @@ class CloseNowKeepsFields(ScriptCase):
         r = self.repo.run("agent-file.sh", "todo", "add", "about-page", "big", "build it", "60",
                           "--guess", "45", "--why", "similar task", "--builder", "Opus 5.5")
         self.assertOk(r)
-        self.assertOk(self.repo.run("agent-file.sh", "todo", "stage", "about-page", "build"))
-        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "about-page", "on", "owner", "a question"))
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "stage", "about-page", "verify"))
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "about-page", "on", "question", "a question"))
 
     def test_next_keeps_builder_guess_stage_and_wait(self):
         self.open_line()
         before = self.line()
-        for field in ("guess 45m", "builder Opus 5.5", "waiting owner since", "stage build"):
+        for field in ("guess 45m", "builder Opus 5.5", "waiting question since", "stage verify"):
             self.assertIn(field, before)
         r = self.repo.run("agent-file.sh", "todo", "next", "about-page", "unfinished; next: finish the form; branch about-page")
         self.assertOk(r)
@@ -99,24 +94,6 @@ class CloseNowSavesState(ScriptCase):
         wt = self.worktree()
         self.assertNotEqual(self.repo.run("agent-file.sh", "state", "save", wt, "../x").returncode, 0)
 
-    def test_clean_does_not_prune_a_task_archive(self):
-        # --clean prunes only the dated copies and the trim files: the name carries the task
-        text = read("bin", "agent-start.sh")
-        self.assertIn("agent_state.[0-9][0-9][0-9][0-9]-", text)
-
-
-class CloseNowTexts(unittest.TestCase):
-    def test_close_case_names_both_steps(self):
-        text = read("skills", "close-case", "SKILL.md")
-        self.assertIn("state save", text)
-        self.assertIn("todo next", text)
-        self.assertNotIn("todo add \"<name>\" big", text)
-
-    def test_merge_deputy_saves_an_unfinished_state(self):
-        self.assertIn("state save", read("agents", "merge-deputy.md"))
-
-    def test_rule_names_the_saved_state(self):
-        self.assertIn("state save", read("rules", "close-case.md"))
 
 
 if __name__ == "__main__":

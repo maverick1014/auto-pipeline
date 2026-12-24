@@ -16,10 +16,11 @@ The report's TIME line keeps work and wait apart: est, actual (agent work only),
 2. `unfinished` → review it against the requirement doc, then decide:
    - **finish first** → `SendMessage` it, text starting `[<model> <effort>]`: go on to DONE, then report `DONE PASS <name>` as usual; later `/merge`.
    - **close now** → keep the pushed branch, never delete it.
+     - First save its data: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh state save "<worktree path>" "<name>"` copies the task manager's `agent_state.txt` (click path, TIME, report) to `agent_state.<name>.<date time>.txt` in the main repo; name the printed `state saved:` line in your decision log. It fails → do not remove the worktree.
      - Close its pane (orca or terminal): `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh close <terminal handle>`.
      - Remove the worktree: orca → `orca worktree rm --worktree path:<worktree path> --json`; terminal or plain → `git worktree remove <worktree path>`, then `git worktree prune`.
      - `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh worktree rm "<worktree path>"`.
-     - Keep the todo line open with the next steps and the time so far: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo add "<name>" big "<what>; next: <next steps>; branch <branch>; work so far <n>m, wait <n>m" <est_minutes>` (todo add replaces the line; never put " | " inside the text). A design or designed line is refused by todo add: put the next steps into agent_state.txt only and leave the line as it is.
+     - Keep the todo line open with the next steps: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh todo next "<name>" "<what>; next: <next steps>; branch <branch>; work so far <n>m, wait <n>m"` (it changes only the text: est, guess, builder, stage log and an open wait stay; never `todo add` on an open line, it replaces the whole line; never put " | " inside the text). A design or designed line is refused by todo next: put the next steps into agent_state.txt only and leave the line as it is.
 3. Log the decision in your `agent_state.txt` (date, name, decision, why). Human away → decide by the requirement doc, add "owner not seen".
 
 ## C. Task manager or human-direct session: settle down
