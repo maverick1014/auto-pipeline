@@ -605,12 +605,17 @@ class TestSettingsScript(SettingsCase):
         self.repo.set_conf("language", "zh")
         before = self.stored()
         for args in (("language", "en"), ("max_usage_percent", "30"), ("--user", "permission_mode", "auto"),
-                     ("menu",), ("sync",), ("set", "language", "en")):
+                     ("menu",), ("sync",)):
             with self.subTest(args=args):
                 r = self.settings(*args)
                 self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
                 self.assertIn(CHANGE, r.stdout + r.stderr)
                 self.assertEqual(self.stored(), before)
+        # settings-set-table: `set` is a real command now, but without the owner's words it writes nothing either
+        r = self.settings("set", "language", "en")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("--owner-quote", r.stdout + r.stderr)
+        self.assertEqual(self.stored(), before)
         self.assertFalse(os.path.exists(self.repo.path("agent.conf")))
         self.assertFalse(os.path.exists(self.repo.user_conf))
 
@@ -1228,9 +1233,9 @@ class Home:
             }}, fh)
 
 
-def run_cli(args, env, script="agent_conf.py"):
+def run_cli(args, env, script="agent_conf.py", cwd=None):
     return subprocess.run([sys.executable, os.path.join(BIN, script)] + args,
-                          capture_output=True, text=True, env=env, timeout=30)
+                          capture_output=True, text=True, env=env, timeout=30, cwd=cwd)
 
 
 class TestSchema(unittest.TestCase):
@@ -1491,6 +1496,153 @@ class TestCli(unittest.TestCase):
         run_cli(["show"], self.h.env())
         self.assertEqual(open(path).read(), before)
         self.assertEqual(sorted(os.listdir(self.h.cfg)), ["plugins", "settings.json"])
+
+
+class TestShowTable(unittest.TestCase):
+    """settings-set-table (owner 2026-12-24): show prints a Markdown table, a value off its default is marked."""
+
+    def setUp(self):
+        self.h = Home()
+
+    def tearDown(self):
+        self.h.close()
+
+    def rows(self):
+        out = run_cli(["show"], self.h.env()).stdout.splitlines()
+        return [l for l in out if l.startswith("|")]
+
+    def test_header_separator_and_one_row_per_setting(self):
+        rows = self.rows()
+        self.assertEqual(rows[0], "| Group | Setting | Value | What it does |")
+        self.assertRegex(rows[1], r"^\|[ -]+\|[ -]+\|[ -]+\|[ -]+\|$")
+        self.assertEqual(len(rows) - 2, len(agent_conf.SETTINGS))
+
+    def test_group_on_its_first_row_only(self):
+        rows = self.rows()[2:]
+        groups = [r.split("|")[1].strip() for r in rows]
+        self.assertEqual([g for g in groups if g].count("Models"), 1)
+        self.assertEqual(groups[0], "Basic")
+        self.assertEqual(groups[1], "")
+
+    def test_a_changed_value_is_marked_a_default_is_not(self):
+        self.h.configure({"language": "zh"})
+        env = self.h.env()
+        out = run_cli(["show"], env).stdout.splitlines()
+        lang = [l for l in out if "| Language |" in l][0]
+        self.assertEqual(lang.split("|")[3].strip(), "zh *")
+        port = [l for l in out if "| City port |" in l][0]
+        self.assertEqual(port.split("|")[3].strip(), "4777")
+
+    def test_the_description_is_cut_at_the_first_sentence(self):
+        row = [l for l in self.rows() if "| Language |" in l][0]
+        desc = row.split("|")[4].strip()
+        self.assertTrue(desc.startswith("Language to talk to you in, e.g. en, zh, ms"))
+        self.assertNotIn("Code, file names", desc)
+
+    def test_the_change_line_and_core_line_still_close_the_output(self):
+        lines = run_cli(["show"], self.h.env()).stdout.rstrip("\n").splitlines()
+        self.assertEqual(lines[-2:], [CHANGE_LINE, CORE_LINE])
+
+
+class TestSetSetting(unittest.TestCase):
+    """settings-set-table: agent-settings.sh set <key|title> <value> --owner-quote ... writes through claude plugin
+    configure (stubbed here), after the owner's words are verified."""
+
+    def setUp(self):
+        self.h = Home()
+        self.h.configure({})
+        self.verified = []
+
+    def tearDown(self):
+        self.h.close()
+
+    def verify(self, quote, when, question, repo):
+        self.verified.append(quote)
+        return "2026-12-24 10:00", None
+
+    def do(self, name, value, quote="please set it to this, I approve", **kw):
+        return agent_conf.set_setting(name, value, quote, kw.pop("means", "change a setting"), self.h.env(),
+                                      verify=kw.pop("verify", self.verify), **kw)
+
+    def sent(self):
+        return [json.loads(c["stdin"]) for c in self.h.calls() if "configure" in c["args"]]
+
+    def test_by_key(self):
+        ok, msg = self.do("language", "zh")
+        self.assertTrue(ok, msg)
+        self.assertEqual(msg, "set: Language: en -> zh (takes effect at the next session start)")
+        self.assertEqual(self.sent(), [{"language": "zh"}])
+        self.assertEqual(self.verified, ["please set it to this, I approve"])
+
+    def test_by_title_without_group_any_case(self):
+        ok, msg = self.do("extra MACHINES", "pc2")
+        self.assertTrue(ok, msg)
+        self.assertEqual(msg, "set: Extra machines:  -> pc2 (takes effect at the next session start)")
+        self.assertEqual(self.sent(), [{"extra_machines": "pc2"}])
+
+    def test_a_boolean_and_a_number(self):
+        self.assertTrue(self.do("Auto update", "off")[0])
+        self.assertTrue(self.do("max_usage_percent", "70")[0])
+        self.assertEqual(self.sent(), [{"auto_update": "false"}, {"max_usage_percent": "70"}])
+
+    def test_a_bad_value_is_refused_with_the_validator_reason(self):
+        ok, msg = self.do("max_usage_percent", "999")
+        self.assertFalse(ok)
+        self.assertEqual(msg, agent_conf.validate_value("max_usage_percent", "999"))
+        self.assertEqual((self.sent(), self.verified), ([], []))
+
+    def test_an_unknown_key_lists_the_three_closest_titles(self):
+        ok, msg = self.do("langauge", "zh")
+        self.assertFalse(ok)
+        self.assertIn("unknown setting: langauge", msg)
+        self.assertIn("Language", msg)
+        self.assertEqual(msg.count("\n"), 0)
+        self.assertEqual(len(msg.split("closest: ")[1].split(", ")), 3)
+        self.assertEqual(self.sent(), [])
+
+    def test_no_owner_quote_is_refused(self):
+        ok, msg = self.do("language", "zh", quote="")
+        self.assertFalse(ok)
+        self.assertIn("--owner-quote", msg)
+        self.assertEqual(self.sent(), [])
+
+    def test_unverified_words_are_refused_and_nothing_is_written(self):
+        ok, msg = self.do("language", "zh", verify=lambda *a: (None, "OWNER ORDER not verified: not found"))
+        self.assertFalse(ok)
+        self.assertIn("not verified", msg)
+        self.assertEqual(self.sent(), [])
+
+    def test_a_configure_failure_is_one_line(self):
+        self.h.claude_mode("fail")
+        ok, msg = self.do("language", "zh")
+        self.assertFalse(ok)
+        self.assertIn("boom", msg)
+
+    def test_a_configure_only_key_is_refused_nothing_written(self):
+        """leader_transcript_folder is the trust root of the owner-words check: only Configure changes it."""
+        for name in ("leader_transcript_folder", "Leader transcript folder"):
+            ok, msg = self.do(name, "~/leader")
+            self.assertFalse(ok)
+            self.assertEqual(msg, "set: Leader transcript folder changes only in /plugin -> Installed -> "
+                                  "auto-pipeline -> Configure (it is the trust root of the owner-words check)")
+        self.assertEqual((self.sent(), self.verified), ([], []))
+        self.assertIn("leader_transcript_folder", agent_conf.CONFIGURE_ONLY)
+
+    def test_the_cli_refuses_without_a_quote_and_unknown_keys(self):
+        res = run_cli(["set", "language", "zh"], self.h.env())
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("--owner-quote", res.stderr)
+        res = run_cli(["set", "nope", "zh", "--owner-quote", "x"], self.h.env())
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("unknown setting", res.stderr)
+        self.assertEqual(self.sent(), [])
+
+    def test_the_cli_really_verifies_the_words(self):
+        res = run_cli(["set", "language", "zh", "--owner-quote", "this was never typed by him anywhere"],
+                      self.h.env(), cwd=self.h.repo)
+        self.assertEqual(res.returncode, 1, res.stdout)
+        self.assertIn("not verified", res.stderr)
+        self.assertEqual(self.sent(), [])
 
 
 class TestRepoPathsFile(unittest.TestCase):

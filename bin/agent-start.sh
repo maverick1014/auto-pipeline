@@ -448,7 +448,7 @@ Q18. The Permission mode setting: where is it changed, and which --permission-mo
   A. A repo settings file edited by hand and committed; new terminals use auto
   B. ~/.claude/settings.json written by hand; new terminals copy the session that opens them
   C. A worker changes it; new terminals use bypassPermissions, always
-  D. /plugin -> Installed -> auto-pipeline -> Configure (Permissions: Permission mode; /auto-pipeline:settings only shows it); every new terminal uses that setting as is, the owner's Permission mode (agent-settings.sh pane-mode)
+  D. /plugin -> Installed -> auto-pipeline -> Configure (Permissions: Permission mode; /auto-pipeline:settings shows it; to change it, ask the agent); every new terminal uses that setting as is, the owner's Permission mode (agent-settings.sh pane-mode)
 
 Q19. You start a new session. agent-start.sh says a main manager is already running.
   A. Become a second main manager
