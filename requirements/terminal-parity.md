@@ -24,12 +24,13 @@ Rule A3. `agent-room.sh reserve-pane --name <task> <handle>` accepts today's han
 Rule A4. `agent-runtime.sh close <handle>` drops the record of that pane; `close <window id>` (bare number) drops the record whose handle has that window id. A `close` that fails (error 1003) leaves the record.
 Rule A5. `agent-runtime.sh type` is a pane send, the same as `orca terminal send --terminal <handle> --text <text> --enter`: the prompt-answer rule (only the main manager or the live registered CEO, only a pane it launched, never a pane marked human) and the `[<model> <effort>]` header check hold. It is the terminal runtime's only send, so without this rule a subagent could approve a permission prompt that orca refuses.
 - A first word `terminal:<id>:<tty>`, or exactly two words, is `<handle> <text>`; else `<id> <tty> <text>`. No text left, or two words of which the first is no handle and the second is `ttys<n>`, counts as Enter alone: a prompt answer.
+- Three or more words, the first no handle and the second a literal that is not `ttys<n>`: read as `<handle> <text>`, so a third word cannot hide an answer. A second word with a `$` is a tty.
 - `agent-file.sh helper-join` writes `pane terminal:<own-window>` in terminal mode, so a joined Helper's window is known as human.
 Rule A6. An Agent launch with a bare plugin agent name (a key of `agent_conf.AGENT_MODEL_SETTING`, e.g. `merge-deputy`, exact spelling) gets model and effort of its setting, like `auto-pipeline:merge-deputy`. The prefixed name is always the plugin's.
 - Not when the repo or the user has an own agent of that name: any `*.md` under `.claude/agents/` (subfolders included) of the session's checkout, of the main repo, or under `agents/` of the user's Claude home (`$CLAUDE_CONFIG_DIR`, else `~/.claude`), whose file name or frontmatter `name:` is `<name>`. Then the input stays untouched. A read error: untouched.
 - The session's checkout is the git top level of the payload `cwd` and of `CLAUDE_PROJECT_DIR`.
 Rule A7. A guard error still never blocks (today's fail-open rule); a command that only mentions the words is no launch.
-Rule A8. The prefilter `agent-guard.sh` sends every Bash call with `agent-runtime.sh` followed by `launch`, `type` or `close`, or with `runtime_launch|type|close`, to python. Between the script and the verb it allows an optional closing quote, then the separators the orca pattern allows (space, tab, backslash-newline).
+Rule A8. The prefilter `agent-guard.sh` sends to python every Bash call whose text has `agent-runtime.sh` and anywhere after it `launch`, `type` or `close`, or has `runtime_launch|type|close`. It only decides whether python looks: a redirection, a quote or a line break between the script and the verb hides nothing, and python still decides what is a call.
 
 Examples (role main, `about-page` is an open todo task, `ghost` is not):
 
@@ -62,6 +63,8 @@ Examples (role main, `about-page` is an open todo task, `ghost` is not):
 | G19 | main: `type 812 ttys004 "/goal <text>"` | allowed, no prompt answer |
 | G19b | main: `type <handle> "[<another model> high] ..."` | blocked by the header rule, as for orca |
 | G20 | G3 with a backslash-newline, and with a tab, before `launch` | blocked |
+| G21 | subagent: `agent-runtime.sh 2>/dev/null type 812 ttys004 1`, `agent-runtime.sh "type" 812 ttys004 1`; main: G3 as `agent-runtime.sh 2>/dev/null launch ...`, `agent-runtime.sh 'launch' ...` | blocked |
+| G22 | subagent: `type "$H" 1 more`, `type 812 "$T" 1` | blocked |
 
 All G tests run through `agent-guard.sh`, with no `plugins`, `projects` or `resume` in the command (those words start python anyway).
 
@@ -76,8 +79,8 @@ All G tests run through `agent-guard.sh`, with no `plugins`, `projects` or `resu
 ## B. Runtime and resume
 
 - `launch` prints the handle (window and tab launch), the tty read in the same script that made the tab. `read`, `type` and `close` take the handle, or the old forms with a bare window id. `close <handle>` refuses with error 1003 when tab 1 has another tty: nothing is killed, nothing is closed
-- `state <handle>` prints `live` (a `claude` process on the tty), `ended`, `gone`, or `unknown` (Terminal gave another error). The watch, tell and resume ask it, so the rule is in one place
-- `agent-resume.sh` in terminal mode: a working or final line whose window is alive (its LAUNCH handle, not gone, not ended) → `no, pane is live`; else a new window with `AGENT_ROLE=task-manager claude --resume '<task> Task Manager' ...`. The task-name, resource and room checks of the orca branch hold; `--dry-run` says `would`. `unknown` → `no, Terminal is not answering`: never a second window beside one that may live. A failed launch says `no, launch failed` and gives the reservation back. The new handle goes into the reservation and a LAUNCH record. Never "start by hand with the Agent tool"
+- `state <handle>` prints `live` (a `claude` process on the tty), `ended`, `gone`, or `unknown` (Terminal gave another error). The watch, tell and resume ask it, so the rule is in one place. A Terminal that does not answer holds it 5 seconds at most, then `unknown`
+- `agent-resume.sh` in terminal mode: a working or final line whose window is alive (its LAUNCH handle, not gone, not ended) → `no, pane is live`; else a new window with `AGENT_ROLE=task-manager claude --resume '<task> Task Manager' ...`. The task-name, resource and room checks of the orca branch hold; `--dry-run` says `would`. `unknown` → `no, Terminal is not answering`: never a second window beside one that may live. A failed launch says `no, launch failed` and gives the reservation back. The new handle goes into the reservation and a LAUNCH record. Never "start by hand with the Agent tool". The LAUNCH record cannot be written → one `WARN` line names the window, because the next resume would not know it
 
 ## C. Watch and tell
 
@@ -85,6 +88,7 @@ All G tests run through `agent-guard.sh`, with no `plugins`, `projects` or `resu
 - No orca call is made in terminal mode. One failed read (Terminal busy) is a failed read, not a loss
 - The WATCH start line and the board warning hold in terminal mode as under orca (`no_watch_runtime` is False for `terminal`); plain and cloud stay silent
 - `agent-file.sh tell`: the block goes into the file first. The pointer is typed only when the session is not ended, no turn runs and the input box is empty. Ended or gone → `TELL FAIL ... no pane`; busy → `pane not idle`, nothing typed. Delivery is proven by the pointer on the screen or an `ACK <sha8>` line
+- The advice on a permission prompt (watch STALL, board warning) names `agent-runtime.sh type <handle> <number>` for a pane that is a Terminal window, and nothing of Orca
 - `/goal`: `agent-runtime.sh read <handle>` shows an empty box, then `agent-runtime.sh type <handle> "/goal <text>"`
 
 ## D. Text

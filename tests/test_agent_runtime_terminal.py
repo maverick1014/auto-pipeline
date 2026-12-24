@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -447,6 +448,13 @@ class TestHandle(Windows, RuntimeCase):
             with self.subTest(want=want, put=getattr(put, "__name__", "")):
                 put()
                 self.assertEqual(self.assertOk(self.rt("state", "terminal:812:ttys904")), want + "\n")
+
+    def test_state_does_not_wait_for_a_terminal_that_hangs(self):
+        self.window()
+        self.put(812, "hang", "")
+        t0 = time.time()
+        self.assertEqual(self.assertOk(self.rt("state", "terminal:812:ttys904")), "unknown\n")
+        self.assertLess(time.time() - t0, 20)
 
     def test_a_handle_in_another_form_is_refused_before_any_script_runs(self):
         for handle in ("terminal:812", "terminal:x:ttys904", "terminal:812:pts4", "terminal:812:ttys904:1",

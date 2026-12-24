@@ -8,6 +8,7 @@ No real window is ever opened, read, typed into or closed. The state is a folder
     1..n            instead of above/box: read k prints frame min(k, n)
     reads           how many reads there were; ended_from: from that read on the claude row is gone from ps
     busy            that many calls answer "AppleEvent timed out" first
+    hang            Terminal does not answer: a script with its own time limit gets error -1712, any other one waits
     drop            that many typed texts do not show on the screen
     typed           every typed text, one per line
     hook.sh         bash, run after each typed text
@@ -21,7 +22,7 @@ import os
 import shutil
 
 OSASCRIPT = r'''#!/usr/bin/env python3
-import os, re, subprocess, sys
+import os, re, subprocess, sys, time
 D = os.environ["TERM_STUB_DIR"]
 W = os.path.join(D, "win")
 a = sys.argv[1:]
@@ -107,6 +108,10 @@ folder = os.path.join(W, win.group(1))
 if not os.path.isdir(folder):
     fail("Terminal got an error: Can\u2019t get window id %s. (-1728)" % win.group(1))
 if count(os.path.join(folder, "busy")):
+    fail("Terminal got an error: AppleEvent timed out. (-1712)")
+if os.path.exists(os.path.join(folder, "hang")):
+    if "with timeout of" not in text:
+        time.sleep(30)
     fail("Terminal got an error: AppleEvent timed out. (-1712)")
 have = rd(os.path.join(folder, "tty")).strip()
 want = re.search(r'is "/dev/(ttys\d+)"', text)

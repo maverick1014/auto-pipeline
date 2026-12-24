@@ -71,6 +71,17 @@ class TestWindowRelaunch(WindowResumeCase):
         self.assertIn(": tm-pane | task %s | %s Task Manager | since " % (self.task, self.task), line[0])
         self.assertIn(" | by main | ", line[0])
 
+    def test_a_window_that_cannot_be_recorded_is_named(self):
+        state = self.repo.path("agent_state.txt")
+        open(state, "a").close()
+        os.chmod(state, 0o444)
+        self.addCleanup(os.chmod, state, 0o644)
+        self.assertEqual(self.resumed(), "yes")
+        warn = [l for l in self.out.splitlines() if l.startswith("WARN ")]
+        self.assertEqual(len(warn), 1, self.out)
+        self.assertIn(self.new_windows()[0][0], warn[0])
+        self.assertIn(self.path, warn[0])
+
     def test_a_live_window_is_left_alone(self):
         self.record(self.window())
         self.assertEqual(self.resumed(), "no, pane is live")

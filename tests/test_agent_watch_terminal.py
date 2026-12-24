@@ -14,6 +14,8 @@ BIN = os.path.join(os.path.dirname(HERE), "bin")
 if BIN not in sys.path:
     sys.path.insert(0, BIN)
 
+import agent_board  # noqa: E402
+import agent_watch  # noqa: E402
 import agent_watchfile  # noqa: E402
 import test_agent_board as tb  # noqa: E402
 from terminalhelp import Windows  # noqa: E402
@@ -162,6 +164,37 @@ class TestWhereAWatchRuns(tb.WatchBoardCase):
         self.repo.no_orca()
         self.assertEqual(self.status_of(), under_orca)
         self.assertNotEqual(under_orca, self.st("running"))
+
+
+class TestPromptAdviceForAWindow(tb.WatchBoardCase):
+    """A Terminal window has no orca: the advice on its permission prompt names the script that types there."""
+    lang = "en"
+    HANDLE = "terminal:812:ttys904"
+
+    def assertWindowAdvice(self, text):
+        self.assertIn("answer it yourself", text)
+        self.assertIn("agent-runtime.sh type", text)
+        self.assertNotIn("orca", text.lower())
+        self.assertNotIn("agent_prompt_blocked", text)
+
+    def test_the_board_warning(self):
+        for pane, window in ((self.HANDLE, True), ("term_x", False)):
+            with self.subTest(pane=pane):
+                e = tb.task_entry(self.alpha, changed="2026-11-02 14:58", confirmed="2026-11-02 14:58", pane=pane)
+                e["prompt"] = "2026-11-02 14:20"
+                self.watch(tasks={"alpha": e})
+                warn = [l for l in agent_board.board_warnings(self.repo.dir, "/p", tb.NOW) if "blocked on prompt" in l]
+                self.assertEqual(len(warn), 1, warn)
+                if window:
+                    self.assertWindowAdvice(warn[0])
+                else:
+                    self.assertIn("orca terminal send", warn[0])
+
+    def test_the_watch_signal(self):
+        with mock.patch.object(agent_watch, "terminal_mode", return_value=True):
+            self.assertWindowAdvice(agent_watch.prompt_advice(True))
+        with mock.patch.object(agent_watch, "terminal_mode", return_value=False):
+            self.assertIn("orca terminal send", agent_watch.prompt_advice(True))
 
 
 class TestTellAWindow(WindowCase):

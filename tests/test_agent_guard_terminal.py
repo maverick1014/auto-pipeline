@@ -102,6 +102,8 @@ class TestWindowLaunch(WindowCase):
         "the sourced form": ". %s; %s" % (RT, launch().replace(RT + " launch", "runtime_launch", 1)),
         "backslash-newline before the verb": launch().replace(" launch ", " \\\n  launch ", 1),
         "tab before the verb": launch().replace(" launch ", "\tlaunch ", 1),
+        "redirection before the verb": launch().replace(" launch ", " 2>/dev/null launch ", 1),
+        "quoted verb": launch().replace(" launch ", " 'launch' ", 1),
     }
 
     def test_every_form_of_a_launch_is_recorded(self):
@@ -236,6 +238,19 @@ class TestWindowPromptAnswer(WindowCase):
                 with self.subTest(a=a, head=head):
                     self.assertBlocked(self.sub_bash("%s %s" % (head, a)), "permission prompt")
         self.assertBlocked(self.sub_bash(". %s; runtime_type 812 ttys004 1" % RT), "permission prompt")
+
+    def test_nothing_between_the_script_and_the_verb_hides_an_answer(self):
+        self.own_window()
+        for a in ("2>/dev/null type 812 ttys004 1", ">/dev/null 2>&1 type %s 1" % HANDLE, '"type" 812 ttys004 1',
+                  "'type' %s 1" % HANDLE, '2>/dev/null "type" 812 ttys004 1'):
+            with self.subTest(a=a):
+                self.assertBlocked(self.sub_bash("%s %s" % (RT, a)), "permission prompt")
+
+    def test_a_third_word_does_not_hide_an_answer(self):
+        self.own_window()
+        for a in ('type "$H" 1 more', 'type 812 "$T" 1'):
+            with self.subTest(a=a):
+                self.assertBlocked(self.sub_bash("%s %s" % (RT, a)), "permission prompt")
 
     def test_a_task_manager_and_a_helper_never_answer(self):
         self.own_window()
