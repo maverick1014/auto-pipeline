@@ -762,6 +762,17 @@ class Engine:
 
     # ---- B15
 
+    def is_seat(self):
+        """watch-replace-check: False when this watch was started inside a linked worktree of the repo (cwd or
+        CLAUDE_PROJECT_DIR, as Ctx reads it): such a watch (a test or side run) never replaces the main one."""
+        try:
+            for w in self.ctx.git_worktrees():
+                if not same_path(w, self.ctx.main) and under(self.ctx.cwd, w):
+                    return False
+        except Exception:
+            pass
+        return True
+
     def replace_older(self):
         st = self.load_status()
         pid = st.get("pid")
@@ -1484,7 +1495,14 @@ class Engine:
                 out("%s watch follower ends: %s" % (hhmm(), why))
                 return 0
         else:
-            self.replace_older()
+            if not self.is_seat():
+                pid = self.load_status().get("pid")
+                if isinstance(pid, int) and pid != os.getpid() and pid_alive(pid) and is_all_watch(pid):
+                    out("%s watch --all ends: a watch runs (pid %d); a watch started in a worktree of the repo "
+                        "never takes its place" % (hhmm(), pid))     # watch-replace-check
+                    return 0
+            else:
+                self.replace_older()
             self.print_unheard()
         status = self.load_status()
         self.saved = {k: v for k, v in (status.get("tasks") or {}).items() if isinstance(v, dict)}
