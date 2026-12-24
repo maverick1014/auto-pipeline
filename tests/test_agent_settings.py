@@ -1618,6 +1618,16 @@ class TestSetSetting(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("boom", msg)
 
+    def test_a_configure_only_key_is_refused_nothing_written(self):
+        """leader_transcript_folder is the trust root of the owner-words check: only Configure changes it."""
+        for name in ("leader_transcript_folder", "Leader transcript folder"):
+            ok, msg = self.do(name, "~/leader")
+            self.assertFalse(ok)
+            self.assertEqual(msg, "set: Leader transcript folder changes only in /plugin -> Installed -> "
+                                  "auto-pipeline -> Configure (it is the trust root of the owner-words check)")
+        self.assertEqual((self.sent(), self.verified), ([], []))
+        self.assertIn("leader_transcript_folder", agent_conf.CONFIGURE_ONLY)
+
     def test_the_cli_refuses_without_a_quote_and_unknown_keys(self):
         res = run_cli(["set", "language", "zh"], self.h.env())
         self.assertEqual(res.returncode, 1)
