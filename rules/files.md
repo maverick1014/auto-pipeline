@@ -23,4 +23,4 @@ Read when: you write an agent_* file, add or remove a doc, or the owner gives a 
 - `agent_worktree.txt` = one line per live worktree: path, task manager, module, status (working | final | idle). The task manager updates its own line, the deputy removes it after cleanup, the main manager reads it before every dispatch (W9). Housekeep removes a line whose folder is gone and has no live pane; other old lines are only flagged
 
 ## Secrets
-- `.secrets/`, `.env`, `.env.*` (not `.env.example`): Human only writes; agents read only and never print. Read a value into a variable (`V=$(grep '^KEY=' .env | cut -d= -f2-)`, use `"$V"`), list names with `cut -d= -f1`, copy with changed keys with `agent-secret.sh env-copy <src> <dst> --set KEY=VALUE`
+- `.secrets/`, `.env`, `.env.*` (not `.env.example`): agents may write or copy them on the owner's order or when the task needs it; never print a value, never commit one, never send one to an outside service. Read a value into a variable (`V=$(grep '^KEY=' .env | cut -d= -f2-)`, use `"$V"`), list names with `cut -d= -f1`, copy with changed keys with `agent-secret.sh env-copy <src> <dst> --set KEY=VALUE`
