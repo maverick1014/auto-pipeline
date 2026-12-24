@@ -13,7 +13,8 @@ to the input box or a running background agent (a background shell or monitor al
 box or a new state line; a main manager (no --spawned) also needs a live watch. Not resumed: the continue text once more
 (only into an empty box of an idle pane) and a second window; then ONE line
 "QUESTION: RESUME FAILED after <kind>: <reason> | <date>" and one macOS notification. A session that waits (a report, an
-open question) is never pushed.
+open question) is never pushed; an open owner question of a main manager counts only when the session moved after the
+clear (it went on and asked): a session with no activity since the clear is pushed and, still idle, reported.
 A human who typed within clear_quiet_min minutes (agent-owner-order.sh human-quiet; unknown = quiet, 0 = off) is not
 interrupted: before the second send it types and writes nothing and keeps sampling until quiet. Not with --cont, whose
 caller gates.
@@ -284,6 +285,8 @@ class Check:
         self.window = _number("AGENT_RESUME_WINDOW_S", 300.0, 0.0)
         self.sample = max(0.05, _number("AGENT_RESUME_SAMPLE_S", 30.0, 0.0))
         self.late_looks = int(_number("AGENT_RESUME_LATE_LOOKS", 288, 0.0))
+        self.base_state = None     # the state lines when the check started (the clear is just behind them)
+        self.went_on = False       # a sample saw the session move (a running turn, new screen text, a new state line)
         self.failed = None     # (the question line, screen, state, the text we typed) once the check failed
 
     def sleep(self):
@@ -317,15 +320,20 @@ class Check:
 
     def waits(self):
         """True for a session that waits for someone: a report or a question; for a main manager also an open owner
-        question. Its own RESUME FAILED line is no such question."""
+        question, but only when the session went on since the clear (it moved, then asked): an open owner question does
+        not excuse a session that never came back. Its own RESUME FAILED line is no such question."""
         import agent_watch
         lines = [l for l in self.state() if "QUESTION: RESUME" not in l[:80]]
         if agent_watch.scan_state("\n".join(lines) + "\n")[3] > 0:
             return True
-        if self.o.spawned:
+        if self.o.spawned or not self.moved_since_start():
             return False
         import agent_context
         return bool(agent_context.question_open(os.path.join(self.o.gitdir, "agent_ask.txt"), self.o.sid, self.o.root))
+
+    def moved_since_start(self):
+        """True once the session moved after the check started: a sample saw it, or a new state line is there."""
+        return self.went_on or (self.base_state is not None and bool(new_state_lines(self.base_state, self.state())))
 
     def watch_live(self):
         if self.o.spawned:
@@ -379,10 +387,13 @@ class Check:
         pane = Pane(self.o.handle)
         state = self.state()
         if pane.screen is None:
-            return pane, bool(new_state_lines(before["state"], state))
-        if before["screen"] is None:
-            before["screen"] = pane.screen
-        return pane, busy(pane.screen) or moved(before, {"screen": pane.screen, "state": state}, echo)
+            seen = bool(new_state_lines(before["state"], state))
+        else:
+            if before["screen"] is None:
+                before["screen"] = pane.screen
+            seen = busy(pane.screen) or moved(before, {"screen": pane.screen, "state": state}, echo)
+        self.went_on = self.went_on or seen
+        return pane, seen
 
     def before_resend(self, before, echo, pane):
         """Wait for a quiet human, then for a live auto clear: (resumed, the last pane read, why nothing is typed)."""
@@ -488,6 +499,7 @@ class Check:
 
     def run(self):
         state = self.state()     # before anything else: a line written from here on is movement
+        self.base_state = state
         if self.o.cont:
             typed = self.type_cont(state)
             if typed is None:
