@@ -1178,6 +1178,11 @@ def show_lines(env=None):
 
 # ------------------------------------------------------------------ set (the agent changes a setting the owner asked for)
 
+# Keys `set` never writes: only the owner in Configure changes them (leader_transcript_folder is the trust root of the
+# owner-words check: an agent that could move it could make its own words verify).
+CONFIGURE_ONLY = ("leader_transcript_folder",)
+
+
 def find_setting(name):
     """The setting whose key, full title or title without its group matches NAME (case-insensitive), else None."""
     want = name.strip().lower()
@@ -1236,6 +1241,9 @@ def set_setting(name, value, quote, means, env=None, question=None, when=None, r
     if setting is None:
         return False, "unknown setting: %s; closest: %s" % (name, ", ".join(closest_titles(name)))
     key = setting["key"]
+    if key in CONFIGURE_ONLY:
+        return False, ("set: %s changes only in /plugin -> Installed -> auto-pipeline -> Configure "
+                       "(it is the trust root of the owner-words check)" % setting["title"].split(": ", 1)[1])
     new, why = _check(setting, value)
     if why:
         return False, why
