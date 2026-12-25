@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tokenize
@@ -2302,12 +2303,12 @@ def changed_strings(repo, path, status):
 
 def fill(cmd, tests):
     """The related_cmd with {tests} and {modules} filled; the paths are added when it has no slot."""
-    paths = " ".join(tests)
+    paths = " ".join(shlex.quote(t) for t in tests)     # a run: text goes to a shell: (group) and [id] folders
 
     def dotted(t):
         f, _, c = t.partition("::")
         return os.path.splitext(f)[0].replace("/", ".") + ("." + c if c else "")
-    modules = " ".join(dotted(t) for t in tests)
+    modules = " ".join(shlex.quote(dotted(t)) for t in tests)
     if "{tests}" not in cmd and "{modules}" not in cmd:
         return (cmd + " " + paths).strip()
     return cmd.replace("{tests}", paths).replace("{modules}", modules)
