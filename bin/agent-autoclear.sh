@@ -145,6 +145,7 @@ rt() { env AGENT_RUNTIME=terminal "$(dirname "$0")/agent-runtime.sh" "$@"; }
 pane_code() {
   local n
   if [ -z "$WID" ]; then printf '%s' "$OUT" | errcode; return; fi
+  case "$OUT" in *UNSENT:*) echo unsent; return;; esac   # agent-runtime.sh type: the text stayed in the box after 3 more Returns
   n=$(printf '%s' "$OUT" | sed -n 's/.*(\(-\{0,1\}[0-9][0-9]*\)).*/\1/p' | tail -n 1)
   [ "$n" != 1003 ] || { echo "tab_changed"; return; }
   echo "osascript_${n:-failed}"

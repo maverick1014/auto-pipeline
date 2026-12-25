@@ -745,6 +745,9 @@ agent-runtime.sh — which runtime this agent is in (orca | terminal | plain | c
                                                          also: read <window id> [<tty>]
   bin/agent-runtime.sh type <handle> <text>              type the text and return into tab 1 of the window (terminal only);
                                                          also: type <window id> <tty> <text>
+                                                         then it reads the box back and repeats a bare Return (3 times at
+                                                         most) while the text is still in it; still there: one UNSENT line, exit 1
+  bin/agent-runtime.sh unsent <text>                     yes|no on stdin (a screen text or orca JSON): is that text still in the input box
   bin/agent-runtime.sh state <handle>                    live | ended | gone | unknown (terminal only)
   bin/agent-runtime.sh own-window                        this session's <window id>:<tty>; else nothing, exit 1
   bin/agent-runtime.sh close <handle>                    close a pane (orca) or a Terminal window (terminal);
