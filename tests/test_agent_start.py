@@ -3409,12 +3409,14 @@ class TestModeMatchNotice(ScriptCase):
     script = "agent-start.sh"
 
     def fake_ps(self, args):
-        """a ps that reports one parent process with these args (SessionStart carries no permission_mode)"""
+        """a ps that reports one parent process with these args (SessionStart carries no permission_mode); start asks
+        for the whole table once (`ps -A -o pid= -o ppid= -o args=`, one start), and this test process is the
+        script's parent, so the one row is <this pid> 1 <args>"""
         d = tempfile.mkdtemp(prefix="fakeps-")
         self.addCleanup(shutil.rmtree, d, True)
         path = os.path.join(d, "ps")
         with open(path, "w") as fh:
-            fh.write("#!/bin/sh\necho '1 %s'\n" % args)
+            fh.write("#!/bin/sh\necho '%d 1 %s'\n" % (os.getpid(), args))
         os.chmod(path, 0o755)
         return d
 

@@ -1249,27 +1249,36 @@ print_compact_lines() {
 # walk up to 8 parents with ps, take --permission-mode <x> (or --dangerously-skip-permissions). Fail-open, no output
 # when nothing is found.
 parent_session_mode() {
-  local pid=$PPID n=0 row args
+  # ONE ps call for the whole table (not one per parent: that cost up to 9 starts), then walk it in bash
+  local table pid=$PPID n=0 row ppid args line
+  table=$(ps -A -o pid= -o ppid= -o args= 2>/dev/null </dev/null) || return 0
+  [ -n "$table" ] || return 0
   while [ "$n" -lt 8 ] && [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
-    row=$(ps -o ppid= -o args= -p "$pid" 2>/dev/null </dev/null) || return 0
-    row=${row#"${row%%[![:space:]]*}"}
+    row="" ppid="" args=""
+    while IFS= read -r line; do   # builtins only: no awk/grep start per parent
+      line=${line#"${line%%[![:space:]]*}"}
+      [ "${line%%[[:space:]]*}" = "$pid" ] || continue
+      row=${line#* }; row=${row#"${row%%[![:space:]]*}"}
+      break
+    done <<<"$table"
     [ -n "$row" ] || return 0
-    args=${row#* }
+    ppid=${row%% *}; args=${row#* }
     if [[ $args =~ (^|[[:space:]])--permission-mode[[:space:]=]+([A-Za-z]+) ]]; then printf '%s' "${BASH_REMATCH[2]}"; return 0; fi
     case " $args " in *" --dangerously-skip-permissions "*) printf 'bypassPermissions'; return 0;; esac
-    pid=${row%% *}; n=$((n + 1))
+    pid=$ppid; n=$((n + 1))
   done
   return 0
 }
 
 mode_match_line() {
   local want lang sm="${SESSION_MODE:-}"
+  want=$(batch_perm) || return 0     # no Permission mode setting: nothing to compare, so no ps walk at all
+  want=${want%% (from *}
+  [ -n "$want" ] || return 0
   [ -n "$sm" ] || sm=$(parent_session_mode)
   case $sm in default|acceptEdits|plan|auto|bypassPermissions|dontAsk) ;; *) return 0;; esac
   local SESSION_MODE=$sm
-  want=$(batch_perm) || return 0
-  want=${want%% (from *}
-  [ -n "$want" ] && [ "$want" != "$SESSION_MODE" ] || return 0
+  [ "$want" != "$SESSION_MODE" ] || return 0
   # the modes differ (the rare case): the settings script has the last word, as before
   want=$("$PLUGIN_ROOT/bin/agent-settings.sh" get permission_mode 2>/dev/null </dev/null) || return 0
   want=${want%% (from *}

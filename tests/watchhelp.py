@@ -201,6 +201,17 @@ if verb == "terminal send" and os.path.isdir(echo):
     if n > 0:
         with open(df, "w") as fh:
             fh.write(str(n - 1))
+    elif os.path.exists(os.path.join(echo, "tui")):
+        # a real TUI: a sent text lands in the history ABOVE a fresh, empty input box (terminal-submit: the
+        # delayed Return sends it); an empty send (a bare Return) adds nothing
+        text = opt("--text") or ""
+        if text:
+            bf = os.path.join(echo, "buf")
+            rule = "\u2500" * 30
+            old = (rd(bf, "") or "")
+            head = old[:old.rfind(rule + "\n\u276f")] if (rule + "\n\u276f") in old else old
+            with open(bf, "w") as fh:
+                fh.write(head + "\u276f " + text + "\n\n" + rule + "\n\u276f \n" + rule + "\n")
     else:
         with open(os.path.join(echo, "buf"), "a") as fh:
             fh.write("\u276f " + (opt("--text") or "") + "\n")
