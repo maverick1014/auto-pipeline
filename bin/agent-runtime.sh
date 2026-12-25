@@ -14,6 +14,8 @@
 #   bin/agent-runtime.sh read <handle>                     the contents of tab 1 of a Terminal window (terminal only);
 #                                                          also: read <window id> [<tty>]
 #   bin/agent-runtime.sh type <handle> <text>              type the text and return into tab 1 of the window (terminal only);
+#                                                          then read the box back, repeat a bare Return (3 times at most)
+#                                                          while the text is in it, else one UNSENT line and exit 1;
 #                                                          also: type <window id> <tty> <text>
 #   bin/agent-runtime.sh state <handle>                    live | ended | gone | unknown (terminal only)
 #   bin/agent-runtime.sh own-window                        this session's <window id>:<tty>; else (or no answer in 5 s) nothing, exit 1
@@ -341,6 +343,7 @@ _rt_osa_read() {
 # `do script` types the text and a return into what runs in the tab. Claude Code takes a long text (70+ characters)
 # as a paste and leaves it unsent in its input box, so a second, empty `do script` (a bare Return) follows after a
 # short delay (AGENT_RUNTIME_SUBMIT_S, default 0.5): type always submits. An empty box ignores the extra Return.
+# runtime_type then reads the box back and repeats that Return while the text is still there (_rt_type_check).
 _rt_osa_type() {
   local d="${AGENT_RUNTIME_SUBMIT_S:-0.5}"
   case "$d" in ''|*[!0-9.]*) d=0.5;; esac
@@ -552,9 +555,57 @@ runtime_type() {
       local s
       case "${1:-}" in terminal:*) _rt_handle "$1" || return 1; set -- "$_rt_hid" "$_rt_htty" "$2";; esac
       s=$(_rt_osa_type "$1" "$2" "$3") || return 1
-      _rt_osa_run "$s" >/dev/null;;
+      _rt_osa_run "$s" >/dev/null || return 1
+      _rt_type_check "$1" "$2" "$3";;
     *) echo "runtime: type needs the terminal runtime" >&2; return 1;;
   esac
+}
+
+# _rt_unsent <text>: yes when the input box (the last prompt line to the next rule) still holds that text: typed, not
+# sent. The one box reader (type, and AUTO CLEAR through the `unsent` verb). Reads stdin: an orca JSON answer or a
+# window's screen text.
+_rt_unsent() {
+  UNSENT_NEEDLE=$1 python3 -c '
+import json, os, sys
+raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+try:
+    t = json.loads(raw)["result"]["terminal"]["tail"]
+    t = t.split("\n") if isinstance(t, str) else t
+except Exception:
+    t = raw.split("\n")
+rule = lambda l: l.strip().startswith("─")
+for i in range(len(t) - 1, 0, -1):
+    if t[i].startswith("❯") and rule(t[i - 1]):
+        j = i + 1
+        while j < len(t) and not rule(t[j]):
+            j += 1
+        print("yes" if os.environ["UNSENT_NEEDLE"] in "".join(t[i:j]) else "no")
+        break
+else:
+    print("no")
+' 2>/dev/null || echo no
+}
+
+# After type: a long slash text can swallow its Return and stay in the box (exit 0 would be a lie). Read the box back
+# and repeat a bare Return while the text is still there, at most 3 times; still there: one UNSENT line, return 1.
+# Every Return goes through the same tty check as the text.
+_rt_type_check() {
+  local d="${AGENT_RUNTIME_SUBMIT_S:-0.5}" needle=${3%%$'\n'*} n=0 box
+  case "$d" in ''|*[!0-9.]*) d=0.5;; esac
+  needle=${needle:0:40}
+  [ -n "$needle" ] || return 0
+  sleep "$d"
+  while :; do
+    box=$(_rt_osa_run "$(_rt_osa_read "$1" "$2")") || { echo "runtime: type: cannot read the input box back" >&2; return 1; }
+    [ "$(printf '%s' "$box" | _rt_unsent "$needle")" = yes ] || return 0
+    if [ "$n" -ge 3 ]; then
+      echo "UNSENT: the text is still in the input box of window $1 after 3 more Returns" >&2
+      return 1
+    fi
+    n=$((n + 1))
+    _rt_osa_run "$(_rt_osa_in_tab "$1" "$2" "do script \"\" in tab 1 of window id $1")" >/dev/null || return 1
+    sleep "$d"
+  done
 }
 
 # Is the session of this handle still there: the one place for that rule (watch, tell and resume ask it).
@@ -694,6 +745,9 @@ agent-runtime.sh — which runtime this agent is in (orca | terminal | plain | c
                                                          also: read <window id> [<tty>]
   bin/agent-runtime.sh type <handle> <text>              type the text and return into tab 1 of the window (terminal only);
                                                          also: type <window id> <tty> <text>
+                                                         then it reads the box back and repeats a bare Return (3 times at
+                                                         most) while the text is still in it; still there: one UNSENT line, exit 1
+  bin/agent-runtime.sh unsent <text>                     yes|no on stdin (a screen text or orca JSON): is that text still in the input box
   bin/agent-runtime.sh state <handle>                    live | ended | gone | unknown (terminal only)
   bin/agent-runtime.sh own-window                        this session's <window id>:<tty>; else nothing, exit 1
   bin/agent-runtime.sh close <handle>                    close a pane (orca) or a Terminal window (terminal);
@@ -722,6 +776,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
       runtime_type "$@";;
     state) shift; [ $# -eq 1 ] || { _runtime_usage; exit 2; }; runtime_state "$1";;
     own-window) [ $# -eq 1 ] || { _runtime_usage; exit 2; }; runtime_own_window;;
+    unsent) shift; [ $# -eq 1 ] || { _runtime_usage; exit 2; }; _rt_unsent "$1";;
     osa) shift; _rt_osa_text "$@";;
     new-id) shift; [ $# -eq 2 ] || { _runtime_usage; exit 2; }; _rt_new_id "$1" "$2";;
     close) shift; [ $# -eq 1 ] || { _runtime_usage; exit 2; }; runtime_close "$1";;
