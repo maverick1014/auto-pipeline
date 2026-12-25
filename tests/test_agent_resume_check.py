@@ -573,7 +573,8 @@ exit 0
             fh.write(tty + "\n")
 
     def typed(self):
-        return [l for l in self.osa().splitlines() if "do script" in l]
+        # the bare Return step (do script "") that type adds is no text
+        return [l for l in self.osa().splitlines() if "do script" in l and 'do script ""' not in l]
 
     def clear(self):
         return self.repo.run("agent-autoclear.sh", WINDOW, "s1", "--spawned",
@@ -600,7 +601,8 @@ exit 0
         self.clear()
         self.assertEqual(len(self.typed()), 1, self.osa())
         self.assertIn(SAVE, self.typed()[0])
-        self.assertEqual(self.state_lines()[-1], "AUTO CLEAR failed at step 3: tab_changed | %s" % NOW)
+        # type reads the box back with the tty check, so the moved tab is seen at the save prompt (step 2), not a step later
+        self.assertEqual(self.state_lines()[-1], "AUTO CLEAR failed at step 2: tab_changed | %s" % NOW)
 
     def test_a_moved_tab_gets_no_text_from_the_resume_check(self):
         self.tab_is("ttys099")
