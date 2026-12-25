@@ -95,5 +95,75 @@ class TestAutoClearUnsent(ac.ClearCase):
         self.assertNotIn("AUTO CLEAR done", "\n".join(self.state_lines()))
 
 
+BOX_STUB = """#!/usr/bin/env bash
+# a fake Terminal: a script with `contents of` is a box read (answered from $BOX_DIR/read.N, the last file repeats);
+# any other script is logged (a bare Return is a script that has do script "" twice or once without text)
+d="$BOX_DIR"
+case "$*" in
+  *"return contents of tab 1"*)
+    n=$(( $(cat "$d/reads" 2>/dev/null || echo 0) + 1 )); echo $n > "$d/reads"
+    f="$d/read.$n"; [ -f "$f" ] || f="$d/read.last"; cat "$f";;
+  *) printf '%s\\n----\\n' "$*" >> "$d/sends";;
+esac
+exit 0
+"""
+
+SLASH = "/goal " + "do the whole thing, then check it twice " * 8
+
+
+class TestTypeRepeatsReturn(TerminalCase):
+    """type reads the input box back and repeats a bare Return until the text is gone (at most 3 times)."""
+
+    def box(self, *boxes):
+        d = self.repo.base + "/box"
+        os.makedirs(d, exist_ok=True)
+        for f in os.listdir(d):
+            os.remove(os.path.join(d, f))
+        for i, b in enumerate(boxes, 1):
+            with open("%s/read.%d" % (d, i), "w") as fh:
+                fh.write("\n".join(screen(["done"], b)))
+        with open(d + "/read.last", "w") as fh:
+            fh.write("\n".join(screen(["done"], boxes[-1])))
+        self.repo.stub_tool("osascript", BOX_STUB)
+        return {"BOX_DIR": d, "AGENT_RUNTIME": "terminal", "AGENT_RUNTIME_SUBMIT_S": "0"}
+
+    def calls(self):
+        with open(self.repo.base + "/box/sends") as fh:
+            return [c for c in fh.read().split("----\n") if c.strip()]
+
+    def extra_returns(self):
+        # the first call is the type script (text + its own Return); every later call is a repeated bare Return
+        return self.calls()[1:]
+
+    def test_a_long_slash_text_left_in_the_box_gets_one_more_return_then_exit_0(self):
+        env = self.box(SLASH, "")
+        r = self.runtime("type", "42", "ttys001", SLASH, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        extra = self.extra_returns()
+        self.assertEqual(len(extra), 1, extra)
+        self.assertIn('tty of tab 1 of window id 42 is "/dev/ttys001"', extra[0])   # the tty check stays
+        self.assertIn('do script "" in tab 1 of window id 42', extra[0])
+        self.assertNotIn(SLASH[:20], extra[0])
+
+    def test_a_box_that_never_empties_ends_with_unsent_exit_1_and_3_extra_returns(self):
+        env = self.box(SLASH)
+        r = self.runtime("type", "42", "ttys001", SLASH, env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertRegex(r.stderr, r"UNSENT")
+        self.assertEqual(len(self.extra_returns()), 3)
+
+    def test_a_short_text_that_went_gets_no_extra_return(self):
+        env = self.box("")
+        r = self.runtime("type", "42", "ttys001", "hi", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.extra_returns(), [])
+
+    def test_a_handle_form_repeats_too(self):
+        env = self.box(SLASH, "")
+        r = self.runtime("type", "terminal:42:ttys001", SLASH, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.extra_returns()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
