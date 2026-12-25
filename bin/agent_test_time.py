@@ -6,6 +6,7 @@ import argparse
 import glob
 import os
 import re
+import shlex
 import subprocess
 import sys
 import threading
@@ -64,7 +65,7 @@ def room_for_one_more(total):
 
 def run_one(cmd, path):
     start = time.time()
-    proc = subprocess.Popen(cmd.replace("{file}", path), shell=True,
+    proc = subprocess.Popen(cmd.replace("{file}", shlex.quote(path)), shell=True,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     _, status, usage = os.wait4(proc.pid, 0)
     secs = time.time() - start
