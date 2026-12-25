@@ -1458,8 +1458,11 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
 
     def leftovers(self):
         import glob
+        import agent_nightly
         gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
-        return glob.glob(os.path.join(gd, "agent_release_wt_*")), self.git("worktree", "list").count("\n")
+        found = glob.glob(os.path.join(gd, "agent_release_wt_*"))
+        found += glob.glob(agent_nightly.scratch_path(gd, "agent_release_wt_*"))     # this repo's hash only
+        return found, self.git("worktree", "list").count("\n")
 
     def base_gated(self):
         """The fixture's own task (feat-a) gated at its merge commit, and the stub related_cmd committed."""
@@ -1606,6 +1609,140 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
         warns = [l for l in r.stderr.splitlines() if l.startswith("SETTINGS:") and "release_full_run" in l]
         self.assertEqual(len(warns), 1, r.stderr)
         self.assertNotIn("release: no full run", r.stdout)
+
+    # release-bar-deps: the related run sees the git-ignored dependency folders of the main checkout
+
+    DEPS = ("node_modules/dep.txt", "apps/x/node_modules/dep.txt")
+
+    def deps_repo(self, script, extra_conf="", ignore="node_modules\n", deps=DEPS):
+        """A direct commit whose related_cmd runs SCRIPT; DEPS are git-ignored files of the main checkout."""
+        path = os.path.join(self.repo.base, "deps.sh")
+        with open(path, "w") as fh:
+            fh.write("#!/bin/sh\n" + script)
+        self.gate_pass("feat-a")
+        self.commit_wb({".gitignore": ignore}, "ignore")
+        self.direct_code("version=1\nrelated_cmd=sh %s {tests}\n%s" % (path, extra_conf))
+        for rel in deps:
+            self.put(rel, "dep\n")
+
+    NEEDS_DEPS = "test -f node_modules/dep.txt && test -f apps/x/node_modules/dep.txt\n"
+
+    def assert_kept_and_clean(self, files=DEPS):
+        for rel in files:
+            with open(os.path.join(self.repo.dir, rel)) as fh:
+                self.assertEqual(fh.read(), "dep\n", rel)
+        self.assertEqual(self.leftovers(), ([], 0))
+
+    def test_deps_the_related_run_reaches_the_dependency_folders(self):
+        self.deps_repo(self.NEEDS_DEPS)
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+        self.assert_kept_and_clean()
+
+    def test_deps_a_red_run_keeps_the_main_folders_too(self):
+        self.deps_repo(self.NEEDS_DEPS + "echo 'FAIL reached'\nexit 1\n")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("FAIL reached", r.stdout)
+        self.assert_kept_and_clean()
+
+    def test_deps_full_link_files_are_reachable(self):
+        self.deps_repo("test -f local.env\n", "full_link_files=local.env gone.env\n", "local.env\n", ("local.env",))
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("gone.env is not in the main checkout", r.stderr)
+        self.assert_kept_and_clean(("local.env",))
+
+    def test_deps_a_skipped_link_file_is_named_in_a_red_reason(self):
+        self.deps_repo("exit 1\n", "full_link_files=gone.env\n", deps=())
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("gone.env is not in the main checkout", r.stdout)
+
+    def test_deps_no_dependency_folder_is_still_refused(self):
+        self.deps_repo(self.NEEDS_DEPS, deps=())
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_deps_linked_only_after_the_plan(self):
+        import agent_release_bar
+        from unittest import mock
+        self.deps_repo(self.NEEDS_DEPS, ignore="node_modules/\n")     # a symlink is not matched by it
+        self.git("fetch", "-q", "origin")
+        real, seen = subprocess.run, []
+
+        def spy(args, *a, **kw):
+            res = real(args, *a, **kw)
+            if isinstance(args, list) and any(str(x).endswith("agent_level.py") for x in args):
+                wt = args[2]
+                seen.append((os.path.lexists(os.path.join(wt, "node_modules")), "node_modules" in res.stdout))
+            return res
+        with mock.patch.object(agent_release_bar.subprocess, "run", spy):
+            got = agent_release_bar.related_run(self.repo.dir, self.tip, "refs/remotes/origin/main")
+        self.assertEqual(got, (True, ""))
+        self.assertEqual(seen, [(False, False)])
+
+    def test_deps_the_worktree_is_not_under_the_git_folder(self):
+        import fnmatch
+        import agent_nightly
+        seen = os.path.join(self.repo.base, "cwd.txt")
+        self.deps_repo("pwd -P > %s\n" % seen, deps=())
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(seen) as fh:
+            cwd = fh.read().strip()
+        self.assertNotIn("/.git/", cwd)           # jest ignores every such path: a red run would read as green
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        where = os.path.realpath(agent_nightly.scratch_path(gd, "agent_release_wt_*"))
+        self.assertTrue(fnmatch.fnmatch(cwd, where), (cwd, where))     # leftovers() looks where the run was
+        self.assertEqual(self.leftovers(), ([], 0))
+
+    def test_deps_a_leftover_folder_does_not_block_the_run(self):
+        import shutil
+        import agent_nightly
+        import agent_release_bar
+        self.deps_repo("exit 0\n", deps=())
+        self.git("fetch", "-q", "origin")
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        old = agent_nightly.scratch_path(gd, "agent_release_wt_%d" % os.getpid())     # a killed run with this pid
+        os.makedirs(old, exist_ok=True)
+        self.addCleanup(shutil.rmtree, old, True)
+        with open(os.path.join(old, "junk"), "w") as fh:
+            fh.write("x\n")
+        got = agent_release_bar.related_run(self.repo.dir, self.tip, "refs/remotes/origin/main")
+        self.assertEqual(got, (True, ""))
+        self.assertEqual(self.leftovers(), ([], 0))
+
+    def refused_output(self, script):
+        self.deps_repo(script + "exit 1\n", deps=())
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        lines = [l for l in r.stdout.splitlines() if "the related tests are red (exit 1)" in l]
+        self.assertEqual(len(lines), 1, r.stdout)
+        return lines[0]
+
+    OKS = "echo OK\necho OK\necho OK\n"
+
+    def test_deps_the_refusal_names_an_early_fail_line(self):
+        line = self.refused_output("echo 'FAIL src/early.test.ts'\n" + self.OKS)
+        self.assertIn("FAIL src/early.test.ts", line)
+
+    def test_deps_colour_codes_and_the_cap(self):
+        script = "printf '  \\033[1m\\033[31m\\342\\227\\217 \\033[39msuite name\\033[0m\\n'\n"
+        script += "".join("echo \"Cannot find module 'm%d'\"\n" % i for i in range(7))
+        line = self.refused_output(script + self.OKS)
+        self.assertIn("\u25cf suite name", line)
+        self.assertNotIn("\x1b", line)
+        self.assertIn("'m3'", line)
+        self.assertNotIn("'m4'", line)
+        self.assertIn("(+3 more)", line)
+
+    def test_deps_no_known_line_keeps_the_last_three(self):
+        line = self.refused_output("echo one\necho two\necho three\necho four\n")
+        self.assertIn("two / three / four", line)
+        self.assertNotIn("one /", line)
 
 
 class TestBatchReview(TestReleaseChangedTestsBar):

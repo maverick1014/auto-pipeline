@@ -25,6 +25,10 @@ RELATED_LINE = re.compile(r"^RELATED TESTS: (.*?) \| run: (.*)$", re.M)
 GUARD_LINE = re.compile(r"^GUARD TESTS: (.*?) \| run: (.*)$", re.M)
 BATCH_TASK = "batch"                 # the task key of the BATCH REVIEW line (rules/checks.md)
 WT_NAME = "agent_release_wt_%d"
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+# the lines jest and vitest print for a failure (unittest and pytest names: agent_nightly.failed_tests)
+FAIL_LINE = re.compile(r"^FAIL\s+\S|^\u25cf (?!Console$)\S|Cannot find module|\bModule \S.* was not found")
+MAX_FAIL_LINES = 5
 
 
 def full_run_on(root, warn=False):
@@ -85,12 +89,30 @@ def only_version(root, sha):
     return files == [".claude-plugin/plugin.json"] and agent_nightly.version_only(root, sha + "^", sha)
 
 
+def failing_lines(output):
+    """One line that names what failed in the output of a red run (at most MAX_FAIL_LINES names); the last 3 lines
+    when nothing is recognised."""
+    import agent_nightly
+    lines = ANSI.sub("", output).strip().splitlines()
+    found = agent_nightly.failed_tests("\n".join(lines))
+    for line in (l.strip() for l in lines):
+        if FAIL_LINE.search(line) and line not in found:
+            found.append(line)
+    if not found:
+        return " / ".join(lines[-3:])
+    more = len(found) - MAX_FAIL_LINES
+    return " / ".join(x[:200] for x in found[:MAX_FAIL_LINES]) + (" (+%d more)" % more if more > 0 else "")
+
+
 def related_run(root, tip, ref):
     """Run the related tests (and the guard tests of the plan) of the whole change since ref, in a short-lived
     worktree of tip. Returns (ok, reason). Only an explicit `RELATED TESTS: none found | run: -` runs nothing and is
-    green; a plan with no RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused."""
+    green; a plan with no RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused. The worktree gets the
+    main checkout's dependency folders and full_link_files as symlinks, as the nightly's does."""
+    import agent_nightly
     gitdir = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")[1] or os.path.join(root, ".git")
-    wt = os.path.join(gitdir, WT_NAME % os.getpid())
+    wt = agent_nightly.scratch_path(gitdir, WT_NAME % os.getpid())     # never under .git: jest ignores those paths
+    agent_nightly.drop_scratch(root, wt)                                  # a killed run's leftover with this pid
     if git(root, "worktree", "add", "-q", "--detach", wt, tip)[0] != 0:
         return False, "could not make the worktree to run the related tests in"
     try:
@@ -116,22 +138,24 @@ def related_run(root, tip, ref):
         g = GUARD_LINE.search(plan.stdout)
         if g and g.group(2).strip() not in ("", "-"):
             cmds.append(g.group(2).strip())
+        notes = []
+        if cmds:                # linked only after the plan, so a link is never a changed file in it
+            agent_nightly.link_deps(root, wt)
+            notes = agent_nightly.link_files(root, wt)
+            for note in notes:
+                sys.stderr.write(note + "\n")
+        said = "".join("; " + note for note in notes)
         for cmd in cmds:
             try:
                 res = subprocess.run(cmd, shell=True, cwd=wt, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, universal_newlines=True, timeout=3600)
             except (OSError, subprocess.SubprocessError) as exc:
-                return False, "the related tests did not run: %s" % exc
+                return False, "the related tests did not run: %s%s" % (exc, said)
             if res.returncode != 0:
-                tail = " / ".join(res.stdout.strip().splitlines()[-3:])
-                return False, "the related tests are red (exit %d): %s" % (res.returncode, tail)
+                return False, "the related tests are red (exit %d): %s%s" % (res.returncode, failing_lines(res.stdout), said)
         return True, ""
     finally:
-        git(root, "worktree", "remove", "--force", wt)
-        if os.path.exists(wt):
-            import shutil
-            shutil.rmtree(wt, ignore_errors=True)
-        git(root, "worktree", "prune")
+        agent_nightly.drop_scratch(root, wt)      # unlinks first: the removal never reaches the main checkout
 
 
 def prod_ref(root, prod):

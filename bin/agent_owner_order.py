@@ -813,7 +813,7 @@ def numbered_verdict_n_core(prompt, snip, quote, question, before, records=None,
             fenced = any(FENCE.match(l) for l in texts[decide].splitlines())
             return "fail", n, "the question stands inside %s" % ("fenced code" if fenced else "code"), None
         if canonical_match(question, "\n".join(texts)) is None:
-            return "absent", n, "the question is not in the assistant message before it", None
+            return "absent", n, "the question is not in the assistant message before it" + looked_for(question), None
         if not any(it[0] == n for it in items):
             return "fail", n, 'the newest question list has no "%d." question' % n, None
         at = ""
@@ -1265,7 +1265,17 @@ def retention_tail():
     return "; " + note if note else ""
 
 
-def reason(unasked, owner_old, others, folders, repo, hours):
+def looked_for(question):
+    """The tail of a "question is not in the assistant message" refusal: the text that was looked for."""
+    if question is None or question is AUTO:
+        return ""
+    text = " ".join(question.split())
+    if len(text) > 200:
+        text = text[:200] + "..."
+    return '; looked for: "%s" (it must be a word-for-word part of that message, a paraphrase does not count)' % text
+
+
+def reason(unasked, owner_old, others, folders, repo, hours, question=None):
     longer = [o for o in others if o[0] == "longer"]
     others = [o for o in others if o[0] != "longer"]
     if not folders:
@@ -1282,10 +1292,10 @@ def reason(unasked, owner_old, others, folders, repo, hours):
             lead = unasked[-1][8] if len(unasked[-1]) > 8 else ""
             if lead:    # owner-yes-multiblock: the whole item is meant, with its "N. "; nothing is matched without it
                 return ("the question is not in the assistant message before that prompt: --question needs its number "
-                        'prefix "%s" (the whole item); the item is: %s' % (lead, near))
+                        'prefix "%s" (the whole item); the item is: %s' % (lead, near)) + looked_for(question)
             return ("the question is not in the assistant message before that prompt: "
-                    "--question matches no whole item; the closest is: " + near)
-        return "the question is not in the assistant message before that prompt"
+                    "--question matches no whole item; the closest is: " + near) + looked_for(question)
+        return "the question is not in the assistant message before that prompt" + looked_for(question)
     if owner_old:
         newest = max(owner_old, key=lambda h: h[0])
         return "older than %dh (newest %s)" % (hours, minute_of(newest[0]))
@@ -1388,7 +1398,7 @@ def run_common(repo, quote, question=None):
     inside, old, others, folders, unasked = search(repo, quote, hours, whole=short, question=question)
     if inside:
         return inside, None
-    return None, reason(unasked, old, others, folders, repo, hours)
+    return None, reason(unasked, old, others, folders, repo, hours, question)
 
 
 def verify(argv):
