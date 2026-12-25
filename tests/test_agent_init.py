@@ -158,15 +158,84 @@ class TestCreatesTheFiles(InitCase):
 
 @shared_fixture(guard=REPO_BASE, remember_repo=True)
 class TestAgentsMd(InitCase):
-    def test_it_points_at_this_plugin_by_absolute_path(self):
+    def test_a_dev_checkout_path_is_not_written(self):
+        # a --plugin-dir checkout or a dev worktree dies with the checkout: AGENTS.md names no path of it
         self.assertOk(self.init())
-        expected = ("Run %s/bin/agent-start.sh first. "
-                    "No work until the quiz says PASS." % self.repo.plugin)
-        self.assertEqual(self.read("AGENTS.md").strip(), expected)
+        text = self.read("AGENTS.md")
+        self.assertNotIn(self.repo.plugin, text)
+        self.assertEqual(text.strip(), AGENTS_GENERIC)
 
     def test_it_is_one_line(self):
         self.assertOk(self.init())
         self.assertEqual(len(self.read("AGENTS.md").strip().splitlines()), 1)
+
+AGENTS_GENERIC = ("Run the auto-pipeline plugin's bin/agent-start.sh first. "
+                  "No work until the quiz says PASS.")
+
+
+class TestAgentsMdForACacheInstall(InitCase):
+    """A cache install lives in <cache>/<name>/<name>/<version>/: the version folder dies on the next update."""
+
+    def setUp(self):
+        super().setUp()
+        import shutil
+        self.cache = os.path.join(self.project, "home", "plugins", "cache", "auto-pipeline", "auto-pipeline")
+        self.plug = os.path.join(self.cache, "0.1.0")
+        shutil.copytree(self.repo.plugin, self.plug)
+
+    def run_init(self, *args):
+        import subprocess
+        return subprocess.run(
+            [os.path.join(self.plug, "bin", "agent-init.sh"), *args, self.project],
+            cwd=self.project, env=self.repo._env({}), capture_output=True, text=True, input="")
+
+    def test_fresh_init_writes_no_version_folder(self):
+        self.assertOk(self.run_init())
+        text = self.read("AGENTS.md")
+        self.assertNotIn("0.1.0", text)
+        self.assertIn(self.cache, text)
+        self.assertIn("bin/agent-start.sh first. No work until the quiz says PASS.", text)
+
+    def test_the_line_resolves_to_the_newest_version_after_an_update(self):
+        import shutil, subprocess
+        self.assertOk(self.run_init())
+        line = self.read("AGENTS.md").strip()
+        shutil.copytree(self.plug, os.path.join(self.cache, "0.10.0"))
+        shutil.rmtree(self.plug)
+        shutil.copytree(os.path.join(self.cache, "0.10.0"), os.path.join(self.cache, "0.9.0"))
+        cmd = line[len("Run "):line.index(" first.")]
+        out = subprocess.run(["sh", "-c", "echo " + cmd], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(out, os.path.join(self.cache, "0.10.0", "bin", "agent-start.sh"))
+
+    def test_an_old_versioned_line_is_refreshed_and_other_lines_kept(self):
+        with open(os.path.join(self.project, "AGENTS.md"), "w") as fh:
+            fh.write("House rules: never force push.\n"
+                     "Run /gone/plugins/cache/auto-pipeline/auto-pipeline/0.0.1/bin/agent-start.sh first. "
+                     "No work until the quiz says PASS.\n"
+                     "Run ./bin/agent-start.sh first. Follow its output.\n")
+        self.assertOk(self.run_init())
+        lines = self.read("AGENTS.md").splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0], "House rules: never force push.")
+        self.assertNotIn("0.0.1", lines[1])
+        self.assertIn(self.cache, lines[1])
+        self.assertEqual(lines[2], "Run ./bin/agent-start.sh first. Follow its output.")
+
+    def test_a_second_run_changes_nothing(self):
+        self.assertOk(self.run_init())
+        first = self.read("AGENTS.md")
+        self.assertOk(self.run_init())
+        self.assertEqual(self.read("AGENTS.md"), first)
+
+
+class TestAgentsMdRefreshesADeadDevPath(InitCase):
+    def test_a_dead_dev_worktree_line_becomes_the_generic_line(self):
+        with open(os.path.join(self.project, "AGENTS.md"), "w") as fh:
+            fh.write("Run /gone/full-flow-terminal-test/bin/agent-start.sh first. "
+                     "No work until the quiz says PASS.\n")
+        self.assertOk(self.init())
+        self.assertEqual(self.read("AGENTS.md").strip(), AGENTS_GENERIC)
+
 
 class TestAgentsMdKeepsItsOwnText(InitCase):
     def test_an_existing_agents_md_keeps_its_own_text(self):
