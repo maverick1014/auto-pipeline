@@ -181,7 +181,7 @@ stage_of() {
 # stdin: the state file -> 1 when the newest wake line is still unanswered (a QUESTION:/MOCK READY with no later
 # ANSWER:, a DONE/CLOSE CASE with no later TELL), else 0 (the same rule as agent_watch.py scan_state)
 wake_waiting() {
-  awk -v R="$RE" '$0~R{w=($0~/^([[][^]]*[]] )?[QM]/)?1:2} /^TELL |^ *([[][^]]*[]] +)?ANSWER:/{if(w==1||/^T/)w=0} END{print (w>0)?1:0}'
+  awk -v R="$RE" '$0~R{w=($0~/^([[][^]]*[]] )?[QM]/)?1:2} /^TELL [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] /{w=0} /^ *([[][^]]*[]] +)?(ANSWER:|(ACK|[mM]ock yes)([^A-Za-z0-9_]|$))/{if(w==1)w=0} END{print (w>0)?1:0}'
 }
 
 # sets FN (signal count), FL (line count), FLAST (last signal line), FSTAGE (stage value), FW (1 = newest wake line unanswered)
