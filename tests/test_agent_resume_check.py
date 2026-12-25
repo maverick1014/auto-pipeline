@@ -604,6 +604,24 @@ exit 0
         # type reads the box back with the tty check, so the moved tab is seen at the save prompt (step 2), not a step later
         self.assertEqual(self.state_lines()[-1], "AUTO CLEAR failed at step 2: tab_changed | %s" % NOW)
 
+    def test_a_text_that_stays_in_the_box_is_failed_as_unsent_not_osascript_failed(self):
+        import test_agent_terminal_submit as ts
+        boxed = os.path.join(self.repo.base, "boxed.txt")
+        with open(boxed, "w") as fh:
+            fh.write("\n".join(ts.screen(["done"], SAVE)))
+        # once a text script ran, the window shows that text in the input box for good
+        self.repo.stub_tool("osascript", """#!/bin/bash
+printf "%%s\\n" "$*" >> "%s"
+case "$*" in
+  *"repeat with"*) echo 77; exit 0;;
+  *"contents of"*) if [ -f "%s.typed" ]; then cat "%s"; else cat "%s"; fi;;
+  *"do script \\"AUTO"*) touch "%s.typed";;
+esac
+exit 0
+""" % (self.osa_log, boxed, boxed, self.shown, boxed))
+        self.clear()
+        self.assertEqual(self.state_lines()[-1], "AUTO CLEAR failed at step 2: unsent | %s" % NOW)
+
     def test_a_moved_tab_gets_no_text_from_the_resume_check(self):
         self.tab_is("ttys099")
         self.assertOk(self.repo.run("agent-resume-check.sh", "run", WINDOW, "s1", "--after", "compact", "--spawned",
