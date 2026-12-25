@@ -74,8 +74,11 @@
 #
 # Creates, only when missing, in the project root: the four agent_*.txt task
 # files (empty), .secrets/ (empty dir) and AGENTS.md (one line pointing at this
-# plugin, relative to the project root when the plugin is packed inside it, e.g.
-# .claude/auto-pipeline, absolute otherwise).
+# plugin: relative to the project root when the plugin is packed inside it, e.g.
+# .claude/auto-pipeline; a cache install names the cache folder above the version and
+# resolves the newest version when run; a dev checkout is not named). A line this script
+# wrote earlier with another path is refreshed in place on a re-run and on --upgrade;
+# other lines are never touched.
 # Writes agent_repo.conf (this repo's facts, committed) when missing, or adds only the
 # keys it lacks, never changing a value that is set (bin/agent_repo_init.py). It times
 # the build and the guard tests once, only under the RAM/CPU cap, unless --no-measure.
@@ -377,17 +380,35 @@ dir_secrets() {
 
 file_agents_md() {
   path="$ROOT/AGENTS.md"
+  local tail_txt=" first. No work until the quiz says PASS." ref
+  # The line must stay true after a plugin update: a cache install (<cache>/<name>/<name>/<version>) names the parent
+  # of the version folder and resolves the newest version when the line is run; a packed plugin is relative; a dev
+  # checkout (--plugin-dir, a worktree) is never written, its path dies with the checkout.
   case "$PLUGIN_ROOT" in
-    "$ROOT"/*) plugin_ref="${PLUGIN_ROOT#"$ROOT"/}";;
-    *) plugin_ref="$PLUGIN_ROOT";;
+    "$ROOT"/*) line="Run ${PLUGIN_ROOT#"$ROOT"/}/bin/agent-start.sh$tail_txt";;
+    */plugins/cache/*/*/*) ref="${PLUGIN_ROOT%/*}"
+      line="Run \"\$(ls -d \"$ref\"/*/ | sort -V | tail -n 1)bin/agent-start.sh\"$tail_txt";;
+    *) line="Run the auto-pipeline plugin's bin/agent-start.sh$tail_txt";;
   esac
-  line="Run $plugin_ref/bin/agent-start.sh first. No work until the quiz says PASS."
-  # init-on-upgrade never touches an AGENTS.md that is there (a symlink to CLAUDE.md included): the plugin path in the
-  # line changes with every version, so a re-run would append one more line each time
-  if [ "$UPGRADE" = 1 ] && { [ -e "$path" ] || [ -L "$path" ]; }; then return 0; fi
+  # a symlink (to CLAUDE.md) is never written through
+  if [ -L "$path" ]; then return 0; fi
   if [ -e "$path" ]; then
+    # refresh in place every line this script generated earlier ("Run <path>/bin/agent-start.sh first. No work until
+    # the quiz says PASS.") when it differs; any other line is the user's and stays
+    if AGENTS_LINE="$line" AGENTS_TAIL="$tail_txt" awk '
+      BEGIN { l = ENVIRON["AGENTS_LINE"]; t = ENVIRON["AGENTS_TAIL"]; n = length(t) }
+      { if (substr($0, 1, 4) == "Run " && length($0) > n + 4 && substr($0, length($0) - n + 1) == t && index($0, "agent-start.sh") && $0 != l) { print l; ch = 1 } else print }
+      END { exit ch ? 0 : 1 }' "$path" > "$path.tmp.$$"; then
+      cat "$path.tmp.$$" > "$path" || { rm -f "$path.tmp.$$"; return 1; }
+      rm -f "$path.tmp.$$"
+      echo "updated: AGENTS.md"
+      return 0
+    fi
+    rm -f "$path.tmp.$$"
     if grep -qF "$line" "$path" 2>/dev/null; then
       echo "kept: AGENTS.md"
+    elif [ "$UPGRADE" = 1 ]; then
+      return 0   # init-on-upgrade never appends: an AGENTS.md of the user's own stays as it is
     else
       printf '%s\n' "$line" >> "$path" || return 1
       echo "appended: AGENTS.md"

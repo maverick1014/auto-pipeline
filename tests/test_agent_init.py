@@ -179,7 +179,10 @@ class TestAgentsMdForACacheInstall(InitCase):
     def setUp(self):
         super().setUp()
         import shutil
-        self.cache = os.path.join(self.project, "home", "plugins", "cache", "auto-pipeline", "auto-pipeline")
+        import tempfile
+        home = tempfile.mkdtemp(prefix="ap_cache_")      # outside the project: not a packed plugin
+        self.addCleanup(shutil.rmtree, home, True)
+        self.cache = os.path.join(home, "plugins", "cache", "auto-pipeline", "auto-pipeline")
         self.plug = os.path.join(self.cache, "0.1.0")
         shutil.copytree(self.repo.plugin, self.plug)
 
@@ -194,7 +197,7 @@ class TestAgentsMdForACacheInstall(InitCase):
         text = self.read("AGENTS.md")
         self.assertNotIn("0.1.0", text)
         self.assertIn(self.cache, text)
-        self.assertIn("bin/agent-start.sh first. No work until the quiz says PASS.", text)
+        self.assertIn('bin/agent-start.sh" first. No work until the quiz says PASS.', text)
 
     def test_the_line_resolves_to_the_newest_version_after_an_update(self):
         import shutil, subprocess
@@ -203,9 +206,10 @@ class TestAgentsMdForACacheInstall(InitCase):
         shutil.copytree(self.plug, os.path.join(self.cache, "0.10.0"))
         shutil.rmtree(self.plug)
         shutil.copytree(os.path.join(self.cache, "0.10.0"), os.path.join(self.cache, "0.9.0"))
-        cmd = line[len("Run "):line.index(" first.")]
+        cmd = line[len("Run "):line.index(" first.")]      # one shell word, quoted: the path may hold spaces
         out = subprocess.run(["sh", "-c", "echo " + cmd], capture_output=True, text=True).stdout.strip()
-        self.assertEqual(out, os.path.join(self.cache, "0.10.0", "bin", "agent-start.sh"))
+        self.assertEqual(os.path.realpath(out),
+                         os.path.realpath(os.path.join(self.cache, "0.10.0", "bin", "agent-start.sh")))
 
     def test_an_old_versioned_line_is_refreshed_and_other_lines_kept(self):
         with open(os.path.join(self.project, "AGENTS.md"), "w") as fh:
