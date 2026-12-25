@@ -1440,6 +1440,14 @@ class TestQuestionBeforeTheAnswer(OwnerOrderCase):
         line = self.assertReason(self.verify("1A", "--question", QUESTION))
         self.assertIn("not in the assistant message before", line)
 
+    def test_r1_the_refusal_says_what_it_looked_for(self):
+        self.write([assistant("1. Rename the report? A. yes B. no", ago(6)), owner("1A", ago(5))])
+        for asked, shown in ((self.DROP, self.DROP),
+                             ("Drop the\n  customers   table?", "Drop the customers table?"),
+                             ("Drop " + "very " * 60 + "old table?", ("Drop " + "very " * 60)[:200] + "...")):
+            line = self.assertReason(self.verify("1A", "--question", asked), "not in the assistant message before",
+                                     '; looked for: "%s"' % shown, "word for word", "paraphrase")
+
     def test_r1_markdown_and_line_breaks_do_not_matter(self):
         dt = ago(5)
         path = self.write([assistant("## To decide\n**1. Publish the export total fix straight to production?**\n"
