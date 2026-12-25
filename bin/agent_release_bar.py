@@ -111,7 +111,8 @@ def related_run(root, tip, ref):
     main checkout's dependency folders and full_link_files as symlinks, as the nightly's does."""
     import agent_nightly
     gitdir = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")[1] or os.path.join(root, ".git")
-    wt = os.path.join(gitdir, WT_NAME % os.getpid())
+    wt = agent_nightly.scratch_path(gitdir, WT_NAME % os.getpid())     # never under .git: jest ignores those paths
+    agent_nightly.drop_scratch(root, wt)                                  # a killed run's leftover with this pid
     if git(root, "worktree", "add", "-q", "--detach", wt, tip)[0] != 0:
         return False, "could not make the worktree to run the related tests in"
     try:
