@@ -127,6 +127,7 @@ COPY_BIN = [
     "agent_state.py",        # state-trim: state add / state trim
     "agent_followup.py",     # follow-up-todo: FOLLOW-UP lines of requirements/*.md (todo done, todo followups)
     "agent-autoclear.sh",    # state-trim: the auto /clear waiter
+    "agent-resume-check.sh", "agent_resume.py",   # resume-reliable: did the session go on after a clear or compaction
     "agent-guard.sh",        # board-trust: the launch hook (bash prefilter)
     "agent_guard.py",        # board-trust: its logic
     "agent_secret_guard.py", "agent-secret.sh",   # secret-print-guard: the Bash check and the env-copy helper
@@ -135,7 +136,7 @@ COPY_BIN = [
     "agent_owner_order.py",  # owner-relay: its logic (requirements/owner-relay.md)
     "agent_retention.py",  # transcript-retention: the cleanupPeriodDays reader (the refusal line of a verify)
     "agent_model.py",        # model-floor: the header check, the hook, the MODEL OK record
-    "agent_share.py",        # agent-files: where the task files live, the commits, the merge drivers, who may work a task
+    "agent_share.py",        # agent-files: where the task files live, the history commits on ap-data
 ]
 
 # Copied into the temp plugin's root.
@@ -493,10 +494,10 @@ class ScriptRepo:
 
     # settings-configure: old agent.conf key -> Configure key (and value)
     CONF_KEY = {"fast_lane_deputy": "helper_model", "merge_deputy": "helper_model",
-                "worker": "helper_model", "board_guard": "todo_before_agent"}
+                "worker": "helper_model"}
     # owner 1A 2026-11-25: core paths are repo facts, in <project>/agent_repo.conf
     REPO_KEYS = ("level3_paths", "level4_paths", "core_paths")   # check-blocks: core_paths too
-    BOOL_KEYS = ("auto_update", "auto_resume", "todo_before_agent")
+    BOOL_KEYS = ("auto_update", "auto_resume")
     NUMBER_KEYS = ("max_usage_percent", "watch_quiet_min",
                    "housekeep_interval_min", "city_port", "city_idle_min")
 
@@ -538,9 +539,7 @@ class ScriptRepo:
             raise AssertionError("%s is a fixed constant now (%r)" % (key, agent_conf.CONSTANTS[key]))
         if new not in [s["key"] for s in agent_conf.SETTINGS]:
             raise AssertionError("%s is not a setting" % key)
-        if key == "board_guard":
-            value = value == "on"
-        elif new in self.BOOL_KEYS and isinstance(value, str):
+        if new in self.BOOL_KEYS and isinstance(value, str):
             value = value in ("on", "yes", "true")
         elif new in self.NUMBER_KEYS and isinstance(value, str) and value.strip().lstrip("-").isdigit():
             value = int(value)
@@ -764,6 +763,7 @@ class ScriptRepo:
         # fixture's own origin, and never waits long on a stub
         env.pop("AGENT_CLEANUP_DONE", None)
         env.setdefault("AGENT_RELEASE_FULL_RUN", "on")    # release-changed-tests-bar: the older release tests keep the nightly bar; its own tests set off
+        env.setdefault("AGENT_RESUME_OFF", "1")       # resume-reliable: no detached resume check unless a test asks for one
         env.setdefault("AGENT_NO_TMP_SWEEP", "1")     # housekeep's temp sweep (machine-health): never on the real temp folder
         env.setdefault("AGENT_CLEANUP_TIMEOUT", "3")
         env.pop("ORCA_STUB_SLEEP", None)
@@ -814,6 +814,8 @@ class ScriptRepo:
         env.setdefault("AGENT_RESERVE_FILE", os.path.join(self.base, "reservations.json"))
         env.setdefault("AGENT_FAKE_RAM", "10")
         env.setdefault("AGENT_FAKE_CPU", "10")
+        # a watch with a task on the queue sweeps past --max (room-check-one-rule): every test watch is capped at 3 extra sweeps
+        env.setdefault("AGENT_WATCH_QUEUE_HOLD_SWEEPS", "3")
         # check-blocks section 44 F2: the scripts honour AGENT_FAKE_NOW only under this switch
         env.setdefault("AGENT_TESTING", "1")
         # the start only spawns the background update worker; a test runs it inline so its result shows in the same start

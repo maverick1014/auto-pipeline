@@ -9,8 +9,6 @@
    `files restore <file>` puts the newest saved copy back as the working copy and the kept copy (and, for a file in
    git, commits it like any write), ONE line "restored <file> from <saved path>"; no saved copy: exit 1, one line.
    Each time a copy is saved, that file's saved copies older than 7 days are swept, except the newest 5, which stay.
-2  agent-start.sh: a data_branch value git does not accept as a branch name ("my branch") is said as
-   "not valid, the default ap-data is used", like the other two settings.
 """
 
 import glob
@@ -132,18 +130,6 @@ class TestTheSavedCopiesAreSwept(KeptCase):
         self.overwrite()
         self.af("todo", "add", "e2", "small", "the e2 task", "30")
         self.assertEqual(len(self.saved()), 7)
-
-
-class TestAnInvalidDataBranchIsSaid(FilesCase):
-    def test_the_start_names_the_default(self):
-        self.commit_all()
-        path = os.path.join(self.dir, "agent_repo.conf")
-        write(path, read(path) + "data_branch=my branch\n")
-        out = self.repo.run("agent-start.sh").stdout
-        said = [l for l in out.splitlines() if "data_branch" in l]
-        self.assertEqual(len(said), 1, out)
-        self.assertIn("not valid, the default ap-data is used", said[0])
-        self.assertNotIn("the repo value counts", said[0])
 
 
 if __name__ == "__main__":

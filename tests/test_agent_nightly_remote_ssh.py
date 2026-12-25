@@ -28,6 +28,8 @@ class SshNightly(SshMixin, RemoteCase):
 
 
 class TestOrcaAbsent(SshNightly):
+    ALIAS = ENV                    # no Orca, so no address of the machine: the ssh host of the same name
+
     def setUp(self):
         super().setUp()
         self.repo.no_orca()
@@ -229,6 +231,10 @@ exec /bin/ps "$@"
 
 
 class TestOrcaUp(SshNightly):
+    def setUp(self):
+        super().setUp()
+        self.flag("address", self.ADDRESS)              # Orca and the ssh host (another name) name one machine
+
     def test_orca_answers_ssh_is_never_called(self):
         self.machine_ssh()
         head = self.git("rev-parse", "HEAD")
@@ -246,6 +252,51 @@ class TestOrcaUp(SshNightly):
         self.assertEqual(self.status_file()["result"], "green")
         self.assertNotIn("worktree create", self.verbs())
         self.assertTrue(self.ssh_calls())
+
+    def test_orca_down_a_host_at_another_address_is_not_used(self):
+        self.machine_ssh()
+        self.flag("address", "192.0.2.99")
+        self.flag("down")
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("not reachable", r.stdout)
+        self.assertEqual(self.ssh_calls(), [])
+
+
+class TestAForcedRoute(SshNightly):
+    """settings-cleanup section 1: `ssh:<alias>` and `orca:<name>` in the machines setting."""
+
+    def setUp(self):
+        super().setUp()
+        self.flag("address", self.ADDRESS)
+        self.machine_ssh()
+
+    def test_ssh_runs_over_ssh_also_when_orca_would_answer(self):
+        self.repo.set_conf("extra_machines", "ssh:" + self.ALIAS)
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.status_file()["result"], "green")
+        self.assertTrue(self.ssh_calls())
+        self.assertNotIn("worktree create", self.verbs())
+        self.assertEqual(self.ssh_worktrees(), [])
+
+    def test_orca_runs_through_the_environment_of_the_bare_name(self):
+        self.repo.set_conf("extra_machines", "orca:" + ENV)
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.status_file()["result"], "green")
+        named = {c[c.index("--environment") + 1] for c in self.calls() if "--environment" in c}
+        self.assertEqual(named, {ENV})
+        self.assertEqual(self.left_over(), [])
+        self.assertEqual(self.ssh_calls(), [])
+
+    def test_orca_down_is_a_refusal_never_an_ssh_run(self):
+        self.repo.set_conf("extra_machines", "orca:" + ENV)
+        self.flag("down")
+        r = self.nightly("--start", "--wait")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("not reachable", r.stdout)
+        self.assertEqual(self.ssh_calls(), [])
 
 
 if __name__ == "__main__":

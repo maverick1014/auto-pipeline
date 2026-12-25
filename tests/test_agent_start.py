@@ -1480,7 +1480,7 @@ QUIZ_Q6 = """Q6. A verified relayed owner order (its check line says verified) s
   C. Merge: you read his verified words as his yes for that merge; store them with what you read (--means) and where he typed them (--relayed-from), no second yes
   D. Refuse: production needs a fixed sentence"""
 
-QUIZ_Q7 = """Q7. Memory in use now plus what a new run needs (a new agent pane or a test run) would pass the Max memory % limit. You:
+QUIZ_Q7 = """Q7. Memory in use now plus what a new run needs (a new agent pane or a test run) would pass the Max cap RAM/CPU use % limit. You:
   A. Start it anyway: it is only one
   B. Start it with a smaller model or fewer test processes
   C. Start nothing new: a test run waits until agent-room.sh says it fits (a never measured run starts at once under a memory monitor); for a pane, close done and idle panes and stop test runs first, never a working agent; still over: tell the main manager
@@ -2752,6 +2752,42 @@ class TestLeftRunning(CleanCase):
         self.assertIn("CronList", check[0])
 
 
+class TestOpenTasksKeepTheirLines(CleanCase):
+    """CLEAN-1: --clean keeps the CHECK and LAUNCH lines of a task still open."""
+    X_CHECK = "CHECK about-page BUILD: pass | by about-page Deputy | at abc123abc123 | built | 2026-12-25 10:00"
+    X_LAUNCH = "LAUNCH tm_about-page: tm-pane | task about-page | Sonnet Task Manager | since 2026-12-25 09:00 | pid 7 | by main"
+    Y_CHECK = "CHECK old-job BUILD: pass | by old-job Deputy | at def456def456 | built | 2026-12-24 10:00"
+    Y_LAUNCH = "LAUNCH tm_old-job: tm-pane | task old-job | Sonnet Task Manager | since 2026-12-24 09:00 | pid 8 | by main"
+
+    def test_open_task_lines_stay_closed_task_lines_are_archived(self):
+        me = self.main()
+        self.write_todo("about-page | build the page")
+        self.write_state("\n".join([self.X_CHECK, self.Y_CHECK, self.X_LAUNCH, self.Y_LAUNCH]) + "\n")
+        self.assertOk(self.clean(pid=me))
+        lines = self.state_lines()
+        self.assertIn(self.X_CHECK, lines)
+        self.assertIn(self.X_LAUNCH, lines)
+        self.assertNotIn(self.Y_CHECK, lines)
+        self.assertNotIn(self.Y_LAUNCH, lines)
+        with open(self.repo.path(self.archives()[0])) as fh:
+            archived = fh.read()
+        self.assertIn(self.Y_CHECK, archived)
+        self.assertIn(self.X_CHECK, archived)
+
+    def test_a_task_name_that_only_starts_the_same_is_not_kept(self):
+        me = self.main()
+        self.write_todo("about | x")
+        self.write_state(self.X_CHECK + "\n")
+        self.assertOk(self.clean(pid=me))
+        self.assertNotIn(self.X_CHECK, self.state_lines())
+
+    def test_no_open_task_no_carried_lines(self):
+        me = self.main()
+        self.write_state(self.X_CHECK + "\n")
+        self.assertOk(self.clean(pid=me))
+        self.assertNotIn(self.X_CHECK, self.state_lines())
+
+
 class TestTheArchive(CleanCase):
     def test_the_old_state_moves_next_to_it_same_bytes(self):
         me = self.main()
@@ -3218,6 +3254,10 @@ class TestStartLine(StartResumeCase):
             with self.subTest(kind=kind):
                 self.assertEqual(self.watch_lines(self.start(AGENT_RUNTIME=kind)), [])
 
+    def test_terminal_mode_prints_the_line_too(self):
+        self.targets()
+        self.assertEqual(self.watch_lines(self.start(AGENT_RUNTIME="terminal")), [self.not_running(2, "alpha, beta")])
+
     def test_a_spawned_task_manager_gets_no_line(self):
         self.targets()
         self.assertEqual(self.watch_lines(self.start(AGENT_ROLE="task-manager")), [])
@@ -3367,6 +3407,44 @@ class TestModeMatchNotice(ScriptCase):
     """mode-match (2026-11-25): one start line when this session's mode (hook stdin
     "permission_mode") differs from the Permission mode setting; else nothing."""
     script = "agent-start.sh"
+
+    def fake_ps(self, args):
+        """a ps that reports one parent process with these args (SessionStart carries no permission_mode)"""
+        d = tempfile.mkdtemp(prefix="fakeps-")
+        self.addCleanup(shutil.rmtree, d, True)
+        path = os.path.join(d, "ps")
+        with open(path, "w") as fh:
+            fh.write("#!/bin/sh\necho '1 %s'\n" % args)
+        os.chmod(path, 0o755)
+        return d
+
+    def start_parent(self, args, setting=None, sid="mm-p", mode=None):
+        if setting:
+            self.repo.set_conf("permission_mode", setting)
+        payload = {"session_id": sid, "source": "startup", "cwd": self.repo.cwd}
+        if mode is not None:
+            payload["permission_mode"] = mode
+        path = self.fake_ps(args) + os.pathsep + os.environ.get("PATH", "")
+        out = self.assertOk(self.repo.run("agent-start.sh", stdin=json.dumps(payload),
+                                          env={"AGENT_ROLE": "task-manager", "PATH": path}))
+        return [l for l in out.splitlines() if l.startswith("MODE MISMATCH:")]
+
+    def test_parent_args_differ(self):
+        lines = self.start_parent("claude --permission-mode acceptEdits")
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("session acceptEdits".replace("session ", "runs in "), lines[0])
+        self.assertIn("bypassPermissions", lines[0])
+
+    def test_parent_args_equal_or_unknown(self):
+        self.assertEqual(self.start_parent("claude --permission-mode acceptEdits", setting="acceptEdits", sid="mm-p2"), [])
+        self.assertEqual(self.start_parent("claude --permission-mode weird", sid="mm-p3"), [])
+        self.assertEqual(self.start_parent("claude", sid="mm-p4"), [])
+
+    def test_hook_mode_unknown_prints_nothing(self):
+        self.assertEqual(self.start_parent("claude", mode="weird", sid="mm-p5"), [])
+
+    def test_hook_mode_wins_over_parent_args(self):
+        self.assertEqual(self.start_parent("claude --permission-mode acceptEdits", mode="bypassPermissions", sid="mm-p6"), [])
 
     def start(self, mode="auto", lang=None, setting=None, sid="mm-1"):
         if lang:

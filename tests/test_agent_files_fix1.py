@@ -5,8 +5,6 @@ A  A repo that still TRACKS an agent file on its code branch (not moved) behaves
    branch starts only once the repo is moved: no agent file tracked AND the exact ignore line "agent_completed.txt" in
    .gitignore (written only by files move and by init of this version). agent-start.sh prints ONE line while the repo
    is not moved: the agent files are still on the code branch and `agent-file.sh files move` moves them.
-B  The data branch texts say the truth: any branch may be named, the production branch too; then the files live under
-   .ap-data/ on that branch, an origin is needed, a commit there can start a deploy. No "refused" in them.
 C  After a sync (files sync, the pull before a decision, a push retry) that brought new finished records, the estimate
    no estimator run starts (estimate-runner-cheap: the model trains once a day in the night window, never after a sync).
 D  One network timeout constant, share_net_timeout_s = 15 in bin/agent_conf.py CONSTANTS (tests may lower it with
@@ -21,9 +19,6 @@ E  In a moved repo every write of an agent file through the scripts also refresh
    "WARNING" that names both paths.
 F  files move refuses while a merge is in progress (MERGE_HEAD exists): exit 1, "nothing moved". A missing agent file
    is said as missing ("<file>: missing").
-G  agent-start.sh: an invalid repo value (task_take=everyone) is said as "not valid, the default <value> is used".
-H  The refusal "belongs to <owner>" also names the current git name and the way back, in one line: set git user.name
-   back to the stored name, then assign the tasks to the new name.
 """
 
 import os
@@ -37,8 +32,8 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from scripthelp import ROOT  # noqa: E402
-from test_agent_files import (AGENT_FILES, LOCAL, NOW, FilesCase, OldRepoCase, PairCase, data_file, git,  # noqa: E402
-                              read, tip, todo_line, tracked, write)
+from test_agent_files import (NOW, FilesCase, OldRepoCase, PairCase, data_file, git, read, tip,  # noqa: E402
+                              todo_line, tracked, write)
 
 
 def git_dir(path):
@@ -134,30 +129,6 @@ class TestAFreshRepoNeedsNoMove(FilesCase):
         self.assertEqual(tip(self.dir), "")
 
 
-# ---------------------------------------------------------------- B
-
-
-class TestBTheTextsSayTheTruth(unittest.TestCase):
-    def check(self, text, where):
-        self.assertNotIn("refused", text.lower(), where)
-        self.assertIn(".ap-data/", text, where)
-        self.assertIn("deploy", text, where)
-
-    def test_plugin_json(self):
-        import json
-        with open(os.path.join(ROOT, ".claude-plugin", "plugin.json")) as fh:
-            self.check(json.load(fh)["userConfig"]["data_branch"]["description"], "plugin.json")
-
-    def test_the_settings_table(self):
-        sys.path.insert(0, os.path.join(ROOT, "bin"))
-        import agent_conf
-        row = [s for s in agent_conf.SETTINGS if s["key"] == "data_branch"][0]
-        self.check(row["description"], "agent_conf.py")
-
-    def test_agent_share_says_no_refusal_for_now(self):
-        self.assertNotIn("refused for now", read(os.path.join(ROOT, "bin", "agent_share.py")))
-
-
 # ---------------------------------------------------------------- C
 
 
@@ -172,13 +143,6 @@ class TestCASyncThatBringsRecordsTrainsNothing(PairCase):
         time.sleep(1.5)
         self.assertFalse(os.path.exists(log), "an estimator run started after a sync")
 
-    def test_a_sync_that_brings_no_record_starts_none(self):
-        self.af("idea", "add", "only an idea")
-        self.sync(self.b)
-        time.sleep(1)
-        self.assertFalse(os.path.exists(os.path.join(git_dir(self.b), "agent_estimate.log")))
-
-
 # ---------------------------------------------------------------- D
 
 
@@ -187,14 +151,13 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
         super().build()
         self.commit_all()
         self.make_remote()
-        self.af("files", "set", "task_files", "ideas")
         # test-slim-3: the hanging remote also writes one line to a log each time it is called, so a test can
         # count the calls instead of timing them
         self.hang_log = os.path.join(self.repo.base, "hang_calls.log")
         for key in ("uploadpack", "receivepack"):
             git(self.dir, "config", "remote.origin.%s" % key,
                 "echo %s >> '%s'; sleep 600; git-%s" % (key, self.hang_log, key.replace("pack", "-pack")))
-        self.env = {"AGENT_SHARE_TIMEOUT": "3"}
+        self.env = {"AGENT_SHARE_TIMEOUT": "3", "AGENT_CLEANUP_DONE": "1"}   # no cleanup pass: its fetch is not counted here
 
     def slow_af(self, *args):
         # same as af, with a 600 s process deadline (the helper's default is 90 s: a loaded machine can pass it)
@@ -203,6 +166,11 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
         self.assertNotIn("Traceback", r.stderr)
         self.assertOk(r)
         return r
+
+    def finish(self, task):
+        """One write of the history: todo done (todo add writes the local todo only: no network)."""
+        self.af("todo", "add", task, "small", "the %s task" % task, "30")
+        return self.slow_af("todo", "done", task, "--work", "5", "--type", "script", "--lane", "fast")
 
     def hang_calls(self):
         return read(self.hang_log).split() if os.path.exists(self.hang_log) else []
@@ -267,28 +235,28 @@ class TestDAHangingRemoteCostsOneTimeout(FilesCase):
         # called exactly once by the first command (one timeout, not two), and not at all by the second
         # (the network is skipped), whatever the time each took
         began = time.time()
-        r1 = self.slow_af("idea", "add", "first")
+        r1 = self.finish("first")
         # the 3 s timeout cut the call: it came back before the 60 s hang ended (fullrun-fix-1217: 3 s timeout, not 1 s,
         # and 55 s, so six parallel runs on a loaded machine cannot fail it; the call count below is the exact proof of one timeout)
         # load-proof: the hang is 600 s, the bound 300 s: only a call that was never cut can reach it
         self.assertLess(time.time() - began, 300, r1.stdout + r1.stderr)
         self.assertEqual(len(self.hang_calls()), 1, "one call, one timeout: %s %s" % (r1.stdout, r1.stderr))
         self.assertTrue(os.path.exists(os.path.join(git_dir(self.dir), "agent_share_offline")))
-        r2 = self.slow_af("idea", "add", "second")
+        r2 = self.finish("second")
         self.assertEqual(len(self.hang_calls()), 1, "the network was not skipped: %s %s" % (r2.stdout, r2.stderr))
         said = [l for l in (r2.stdout + r2.stderr).splitlines() if "ap-data" in l]
         self.assertEqual(len(said), 1, r2.stdout + r2.stderr)
-        self.assertIn("second", data_file(self.dir, "agent_ideas.txt") or "", "the commit must still be made")
+        self.assertIn("| second |", data_file(self.dir, "agent_completed.txt") or "", "the commit must still be made")
 
     def test_after_five_minutes_it_tries_again(self):
-        self.af("idea", "add", "first", env=self.env)
+        self.finish("first")
         marker = os.path.join(git_dir(self.dir), "agent_share_offline")
         old = time.time() - 6 * 60
         os.utime(marker, (old, old))
         for key in ("uploadpack", "receivepack"):
             git(self.dir, "config", "--unset", "remote.origin.%s" % key)
-        self.af("idea", "add", "second", env=self.env)
-        self.assertIn("second", data_file(self.bare, "agent_ideas.txt") or "")
+        self.finish("second")
+        self.assertIn("| second |", data_file(self.bare, "agent_completed.txt") or "")
         self.assertFalse(os.path.exists(marker))
 
 
@@ -301,7 +269,6 @@ class TestDBLocalGitIsNotTimedLikeTheNetwork(FilesCase):
     def build(self):
         super().build()
         self.commit_all()
-        self.af("files", "set", "task_files", "ideas")
         self.slow = os.path.join(self.repo.base, "slowgit")
         os.makedirs(self.slow, exist_ok=True)
         real = subprocess.run(["which", "git"], capture_output=True, text=True).stdout.strip()
@@ -313,10 +280,11 @@ class TestDBLocalGitIsNotTimedLikeTheNetwork(FilesCase):
     def test_a_slow_local_call_still_makes_the_commit(self):
         before = tip(self.dir)
         env = {"AGENT_SHARE_TIMEOUT": "1", "PATH": self.slow + os.pathsep + self.repo._path()}
-        self.af("idea", "add", "a slow-disk idea", env=env)
+        self.af("todo", "add", "t", "small", "the t task", "30")
+        self.af("todo", "done", "t", "--work", "5", "--type", "script", "--lane", "fast", env=env)
         after = tip(self.dir)
         self.assertNotEqual(before, after)
-        self.assertIn("a slow-disk idea", data_file(self.dir, "agent_ideas.txt") or "")
+        self.assertIn("| t |", data_file(self.dir, "agent_completed.txt") or "")
 
 
 class TestEKeptCopies(FilesCase):
@@ -399,37 +367,6 @@ class TestFTheMoveRefusesAMergeAndSaysMissing(OldRepoCase):
         out = self.af("files", "move").stdout
         line = [l for l in out.splitlines() if l.startswith("agent_estimate.txt:")][0]
         self.assertIn("missing", line)
-
-
-# ---------------------------------------------------------------- G
-
-
-class TestGAnInvalidRepoValueIsSaid(FilesCase):
-    def test_the_start_names_the_default(self):
-        self.commit_all()
-        path = os.path.join(self.dir, "agent_repo.conf")
-        write(path, read(path) + "task_take=everyone\n")
-        out = self.repo.run("agent-start.sh").stdout
-        said = [l for l in out.splitlines() if "task_take" in l]
-        self.assertEqual(len(said), 1, out)
-        self.assertIn("not valid, the default owner is used", said[0])
-        self.assertNotIn("the repo value counts", said[0])
-
-
-# ---------------------------------------------------------------- H
-
-
-class TestHTheWayBackAfterANameChange(PairCase):
-    def test_the_refusal_names_both_names_and_the_way_back(self):
-        self.put_line(todo_line("t", owner="Dana"))
-        git(self.dir, "config", "user.name", "Dana Lee")
-        r = self.af("todo", "stage", "t", "brief", ok=False)
-        self.assertEqual(r.returncode, 1)
-        line = [l for l in r.stderr.splitlines() if "belongs to Dana" in l]
-        self.assertEqual(len(line), 1, r.stderr)
-        self.assertIn("Dana Lee", line[0])
-        self.assertIn("git user.name", line[0])
-        self.assertIn("assign", line[0])
 
 
 if __name__ == "__main__":

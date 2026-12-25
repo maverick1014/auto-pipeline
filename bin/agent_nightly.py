@@ -211,6 +211,40 @@ UNVERIFIED_HOLD_S = 6 * 3600   # an entry whose start time is unknown or empty e
 PANE_HOLD_S = 15 * 60       # a pane reserved at launch is dropped after 15 minutes when it never measured itself (C7)
 
 
+PANE_TTY_SEEN_S = 3 * 60       # a terminal pane whose tty runs a live session is dropped after 3 minutes (room-pane-measured)
+
+
+def handle_tty(handle):
+    """The tty name of a terminal-runtime handle `terminal:<window id>:<tty>` ("ttys012", /dev/ stripped), else ""."""
+    parts = str(handle or "").split(":", 2)
+    if len(parts) < 3 or parts[0] != "terminal":
+        return ""
+    tty = parts[2].strip()
+    return tty[5:] if tty.startswith("/dev/") else tty
+
+
+def tty_pids(tty):
+    """The pids that run on that tty ([] when none or ps cannot say)."""
+    if not re.match(r"^[A-Za-z0-9]+$", tty or ""):
+        return []
+    try:
+        out = subprocess.run(["ps", "-t", tty, "-o", "pid="], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [int(x) for x in out.split() if x.isdigit()]
+
+
+def pid_tty(pid):
+    """The tty name of a process ("ttys012"), "" when none."""
+    try:
+        out = subprocess.run(["ps", "-o", "tty=", "-p", str(int(pid))], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=10).stdout.strip()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+    return "" if out in ("", "?", "??", "-") else out
+
+
 def proc_start(pid):
     """The process start time (`ps -o lstart=`), "" when the pid is gone."""
     try:
@@ -241,7 +275,12 @@ def still_live(j):
     """A reservation is live while its pid runs with the start time stored with it (a reused pid is not it);
     a handle entry (a pane reserved at launch, no pid yet) lives 15 minutes."""
     if not j.get("pid") and (j.get("handle") or j.get("key")):
-        return time.time() - float(j.get("started", 0) or 0) < PANE_HOLD_S
+        age = time.time() - float(j.get("started", 0) or 0)
+        if age >= PANE_HOLD_S:
+            return False
+        tty = handle_tty(j.get("handle"))
+        # a terminal-runtime pane never sets ORCA_TERMINAL_HANDLE: a live session on its tty is the measured pane
+        return not (tty and age >= PANE_TTY_SEEN_S and tty_pids(tty))
     if not pid_alive(j.get("pid")):
         return False
     stored = j.get("start")
@@ -372,7 +411,7 @@ def machine_limits(strict=False):
 
 
 def max_sessions():
-    """The Max Claude sessions setting; 0 or unset = by RAM: 4 when the machine has 8 GB or less, else 8."""
+    """The Max agents at once setting; 0 or unset = by RAM: 4 when the machine has 8 GB or less, else 8."""
     got = number("max_sessions", 0)
     if got > 0:
         return got
@@ -747,10 +786,12 @@ def measure_pane(pid, cwd):
         except OSError:
             pass
         handle = os.environ.get("ORCA_TERMINAL_HANDLE", "")
-        if handle:
+        tty = pid_tty(pid)
+        if handle or tty:
             jobs, _ = load_jobs()
             try:
-                save_jobs([j for j in jobs if j.get("handle") != handle])
+                save_jobs([j for j in jobs if not (handle and j.get("handle") == handle)
+                           and not (tty and not j.get("pid") and handle_tty(j.get("handle")) == tty)])
             except OSError:
                 pass
     return 0
@@ -1230,7 +1271,7 @@ def rerun_over():
 
 def rerun_where(root):
     """("local", "") | ("remote", env) | ("refuse", line) for the failures rerun: the same decision as the full run
-    (plan: full_run_where and the Extra machines), made once. Prints one line when it starts and where, or the
+    (plan: full_run_where and the other remote machines), made once. Prints one line when it starts and where, or the
     refusal; never runs here when the full run is to go elsewhere."""
     if "where" not in RERUN:
         mode, env = plan(root)
@@ -1506,12 +1547,13 @@ class RunLock:
 
 # ------------------------------------------------------------------ the full run on a connected machine (nightly-on-machine)
 # Where it runs: the repo fact full_run_where (either | remote | local, agent_repo.conf) and the person's setting
-# "Extra machines" (a name, never in a repo file). Reached through Orca, else ssh (agent_remote.py).
+# "Other remote machines" (a name, never in a repo file). Reached through Orca, else ssh (agent_remote.py): `env` below is the
+# entry as typed; orca gets the bare name (remote.orca_name).
 
 WHERE_VALUES = ("either", "remote", "local")
 WHERE_LABEL = "connected machine"
 NOTE_PREFIXES = ("full_cmd exit", "related_cmd exit", "full_setup_cmd failed", "the connected machine", "no room on the connected machine", "... and ")   # a failed row that is not a test name
-SET_LINE = "set Extra machines in /plugin Configure"
+SET_LINE = "set Other remote machines in /plugin Configure"
 REMOTE = {}                     # the remote run going on (env, path, handle): a stop signal removes it
 
 
@@ -1525,7 +1567,7 @@ def full_where(root):
 
 def machine_name():
     try:
-        names = agent_conf.extra_machines()     # the first of the Extra machines list
+        names = remote.machines()               # the first of the other remote machines list
         return names[0] if names else ""
     except Exception:
         return ""
@@ -1538,12 +1580,13 @@ def reachable(env):
 def plan(root):
     """("local", <why or "">) | ("remote", <environment>) | ("refuse", <one line>) for the full run of this repo.
     A local answer that could have been remote carries the one line that says why (nightly-scratch)."""
-    where, env = full_where(root), machine_name()
+    where = full_where(root)
     if where == "local":
         return "local", ""
+    env = machine_name()
     if where == "either":
         if not env:
-            return "local", "NIGHTLY: runs here: no Extra machines set"
+            return "local", "NIGHTLY: runs here: no other remote machines set"
         if not reachable(env):
             return "local", "NIGHTLY: runs here: the machine %s missed its check (%s)" % (env, remote.check_note(env))
         return "remote", env
@@ -1552,7 +1595,7 @@ def plan(root):
     if not reachable(env):
         return "refuse", ("NIGHTLY: refused: full_run_where=remote and the connected machine %s is not reachable%s; "
                           "the run never falls back to this machine"
-                          % (env, " (%s)" % remote.check_note(env) if remote.alias(env) else ""))
+                          % (env, " (%s)" % remote.check_note(env)))
     return "remote", env
 
 
@@ -1635,9 +1678,9 @@ def remote_cleanup(env, path, handle, who="the next --start"):
         why = remote.worktree_remove(env, path)
         return "the remote worktree %s was not removed (%s); %s removes it" % (path, why, who) if why else ""
     if handle:
-        orca_call(["terminal", "close", "--terminal", handle, "--environment", env, "--json"], 30)
+        orca_call(["terminal", "close", "--terminal", handle, "--environment", remote.orca_name(env), "--json"], 30)
     data, why = orca_call(["worktree", "rm", "--worktree", "path:" + path, "--force", "--delete-branch",
-                           "--environment", env, "--json"], 90)
+                           "--environment", remote.orca_name(env), "--json"], 90)
     if data is None:
         return "the remote worktree %s was not removed (%s); %s removes it" % (path, why, who)
     return ""
@@ -1647,7 +1690,7 @@ def remote_worktrees(env):
     """The paths of the worktrees on the machine: Orca's list, or the folder an ssh run makes them in."""
     if remote.METHODS.get(env) == "ssh":
         return remote.worktree_list(env)
-    data, _ = orca_call(["worktree", "list", "--environment", env, "--json"], 60)
+    data, _ = orca_call(["worktree", "list", "--environment", remote.orca_name(env), "--json"], 60)
     rows = result_of(data).get("worktrees") or []
     return [str(row["path"]) for row in rows if isinstance(rows, list) and isinstance(row, dict) and row.get("path")]
 
@@ -1815,7 +1858,7 @@ def parse_remote(lines, token):
 
 
 def read_terminal(env, handle):
-    data, _ = orca_call(["terminal", "read", "--terminal", handle, "--limit", "400", "--environment", env,
+    data, _ = orca_call(["terminal", "read", "--terminal", handle, "--limit", "400", "--environment", remote.orca_name(env),
                          "--json"], 60)
     tail = (result_of(data).get("terminal") or {}).get("tail") if data else None
     return tail if isinstance(tail, list) else None
@@ -2005,7 +2048,7 @@ def remote_try(root, env, commit, cmd, job=None):
         pass
     if remote.METHODS.get(env) == "ssh":
         return remote_try_ssh(root, env, commit, cmd, job, out)
-    data, why = orca_call(["worktree", "create", "--environment", env, "--repo", "name:" + repo_label(root),
+    data, why = orca_call(["worktree", "create", "--environment", remote.orca_name(env), "--repo", "name:" + repo_label(root),
                            "--name", (job or {}).get("name") or remote_name(root, commit), "--base-branch", (job or {}).get("base") or commit, "--no-parent",
                            "--setup", "skip", "--json"], 180)
     wt = result_of(data).get("worktree") if data else None
@@ -2017,12 +2060,12 @@ def remote_try(root, env, commit, cmd, job=None):
     handle = None
     REMOTE.update(env=env, path=path, handle=None)
     try:
-        data, _ = orca_call(["terminal", "list", "--environment", env, "--worktree", "path:" + path, "--json"], 60)
+        data, _ = orca_call(["terminal", "list", "--environment", remote.orca_name(env), "--worktree", "path:" + path, "--json"], 60)
         rows = result_of(data).get("terminals") or []
         if rows and isinstance(rows[0], dict):
             handle = rows[0].get("handle")
         if not handle:
-            data, _ = orca_call(["terminal", "create", "--environment", env, "--worktree", "path:" + path,
+            data, _ = orca_call(["terminal", "create", "--environment", remote.orca_name(env), "--worktree", "path:" + path,
                                  "--json"], 60)
             handle = (result_of(data).get("terminal") or {}).get("handle") or result_of(data).get("handle")
         REMOTE["handle"] = handle
@@ -2035,13 +2078,13 @@ def remote_try(root, env, commit, cmd, job=None):
         lines = remote_lines(base64.b64encode(script.encode("utf-8")).decode("ascii"))
         wait_prompt(env, handle)
         for line in lines:
-            sent, why = orca_call(["terminal", "send", "--environment", env, "--terminal", handle, "--text", line,
+            sent, why = orca_call(["terminal", "send", "--environment", remote.orca_name(env), "--terminal", handle, "--text", line,
                                    "--enter", "--json"], 60)
             if sent is None:
                 out["failed"] = ["the connected machine did not take the command (%s)" % why]
                 return out
         got = watch_run(env, root, key, token, idle_s, lambda: read_terminal(env, handle),
-                        lambda: orca_call(["terminal", "send", "--environment", env, "--terminal", handle,
+                        lambda: orca_call(["terminal", "send", "--environment", remote.orca_name(env), "--terminal", handle,
                                            "--interrupt", "--json"], 30), out)
         if got is not None:
             interpret_run(got, out, commit, label)
@@ -2309,12 +2352,12 @@ def remote_refusal(root, key, argv, flags):
     except Exception:
         never = []
     if never and (os.path.basename(main_root(root)).lower() in never or repo_label(root).lower() in never):
-        return "this repo is in the Configure list 'Tests: never send these repos to another machine'"
+        return "never send: this repo is in the Configure list 'Load: Repos that stay on this machine'"
     if is_browser_e2e(argv):
         return "a browser E2E run stays on this machine"
     env = machine_name()
     if not env:
-        return "no Extra machines set"
+        return "no other remote machines set"
     if not url:
         return "the repo has no origin to carry the temp ref"
     if not reachable(env):

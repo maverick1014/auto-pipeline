@@ -675,3 +675,64 @@ class TestH7ToH9(Room):
         self.assertIn("agent-room.sh", out)
         self.assertNotIn("agent-nightly.sh --start", out)
         self.assertIn("reserve-pane --pending", out)
+
+
+class TestRoomPaneMeasured(Room):
+    """room-pane-measured: a terminal-runtime pane (handle terminal:<window id>:<tty>) has no ORCA_TERMINAL_HANDLE, so
+    its launch reservation was never dropped by measure-pane and counted twice with the live pane."""
+
+    def tty_process(self):
+        """A live process whose controlling terminal is a fresh pty: (pid, "ttysNNN")."""
+        import pty
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        tty = os.path.basename(os.ttyname(slave))
+        import fcntl
+        import termios
+
+        def own_tty():
+            os.setsid()
+            fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+        p = subprocess.Popen(["sleep", "60"], stdin=slave, stdout=slave, stderr=slave, preexec_fn=own_tty)
+        os.close(slave)
+        self.addCleanup(p.kill)
+        pid = p.pid
+        self.assertTrue(wait_until(lambda: tty in subprocess.run(["ps", "-o", "tty=", "-p", str(pid)],
+                                                                 capture_output=True, text=True).stdout, 10))
+        return pid, tty
+
+    def handles(self):
+        return [j.get("handle") for j in self.jobs()]
+
+    def test_measure_drops_the_terminal_reservation_of_that_tty(self):
+        pid, tty = self.tty_process()
+        h = "terminal:21262:/dev/%s" % tty
+        self.assertEqual(self.room("reserve-pane", h, "550").returncode, 0)
+        self.assertEqual(self.room("reserve-pane", "terminal:9:/dev/ttys999", "550").returncode, 0)
+        self.assertIn("(unmeasured)", self.room("list").stdout)
+        r = self.room("measure-pane", str(pid))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(h, self.handles())
+        self.assertIn("terminal:9:/dev/ttys999", self.handles())     # another pane's reservation stays
+
+    def test_a_terminal_reservation_with_a_live_session_on_its_tty_expires_early(self):
+        pid, tty = self.tty_process()
+        h = "terminal:21262:%s" % tty
+        old = time.time() - 4 * 60
+        self.write_jobs([{"handle": h, "mb": 550, "kind": "pane", "what": "pane " + h, "started": old},
+                         {"handle": "terminal:9:ttys999", "mb": 550, "kind": "pane", "what": "x", "started": old}])
+        self.room("list")
+        self.assertEqual(self.handles(), ["terminal:9:ttys999"])     # no process on ttys999: held to 15 min
+
+    def test_a_young_terminal_reservation_is_kept(self):
+        pid, tty = self.tty_process()
+        h = "terminal:21262:%s" % tty
+        self.write_jobs([{"handle": h, "mb": 550, "kind": "pane", "what": "pane " + h, "started": time.time() - 30}])
+        self.room("list")
+        self.assertEqual(self.handles(), [h])
+
+    def test_a_stale_terminal_reservation_is_dropped_after_the_hold(self):
+        h = "terminal:21262:ttys998"
+        self.write_jobs([{"handle": h, "mb": 550, "kind": "pane", "what": "x", "started": time.time() - 16 * 60}])
+        self.room("list")
+        self.assertEqual(self.handles(), [])

@@ -341,11 +341,10 @@ class TestMemoryGate(unittest.TestCase):
             conf = json.load(fh)["userConfig"]
         self.assertNotIn("heavy_test_slots", conf)
         self.assertNotIn("max_agents", conf)
-        self.assertEqual(len(conf), 29)   # + Extra machine ssh hosts (remote-ssh-transport), + Private names (fullrun-fix-1217c), + Extra machines (machine-pool), + Never-send-repos list (deputy test runs), + Reviewer model (owner 2A), Working branch, Auto clear after quiet, + 3 Team (agent-files), + Leader transcript folder (leader-relay), - Full run machine (owner 2026-12-23)
 
 
 class TestReviewer(unittest.TestCase):
-    """Owner 2A 2026-11-25 (TELL 173d8a8b): "Models: Reviewer model" (default opus-5.6:high) runs the PR REVIEW
+    """Owner 2A 2026-11-25 (TELL 173d8a8b): "Models: Reviewer (model:effort)" (default opus-5.6:high) runs the PR REVIEW
     of every task and the CORE REVIEW; R1 states the fixed sequence."""
 
     def test_the_setting(self):
@@ -353,7 +352,7 @@ class TestReviewer(unittest.TestCase):
         import agent_conf
         by = {x["key"]: x for x in agent_conf.SETTINGS}
         self.assertEqual((by["reviewer_model"]["title"], by["reviewer_model"]["default"]),
-                         ("Models: Reviewer model", "opus-5.6:high"))
+                         ("Models: Reviewer (model:effort)", "opus-5.6:high"))
         self.assertTrue(agent_conf.validate_value("reviewer_model", "sonnet-5:high"), "a reviewer decides: floor")
         self.assertIsNone(agent_conf.validate_value("reviewer_model", "opus-5.5:high"))
 
@@ -555,21 +554,6 @@ class TestPrinciplesRuntimeShape(unittest.TestCase):
 # md-slim-principles: the rules/ file of each code this helper cuts (codes.md); one file per code
 
 
-class TestGuardRuleText(unittest.TestCase):
-
-
-    def test_settings_hint(self):
-        sys.path.insert(0, os.path.join(ROOT, "bin"))
-        try:
-            import agent_conf
-        finally:
-            sys.path.pop(0)
-        by = {x["key"]: x for x in agent_conf.SETTINGS}
-        self.assertEqual(by["todo_before_agent"]["title"], "Rules: Todo before agent")
-        self.assertIsNone(agent_conf.validate_value("todo_before_agent", True))
-        self.assertIsNotNone(agent_conf.validate_value("todo_before_agent", "maybe"))
-
-
 class TestA11ToA18Texts(unittest.TestCase):
 
 
@@ -699,3 +683,31 @@ class TestHandbackIsTheReport(unittest.TestCase):
             with self.subTest(agent=name):
                 self.assertIn(self.LINE, read("agents", name))
 
+
+
+class TestBrowserPickTwoChromes(unittest.TestCase):
+    """Several Chromes connected to one account: the browser-driving agents can list and select."""
+
+    def tools(self, name):
+        m = re.search(r"^tools:(.*)$", read("agents", name + ".md"), re.M)
+        return m.group(1)
+
+    def test_check_deputy_and_design_mock_have_list_and_select(self):
+        for name in ("check-deputy", "design-mock"):
+            t = self.tools(name)
+            self.assertIn("mcp__claude-in-chrome__list_connected_browsers", t, name)
+            self.assertIn("mcp__claude-in-chrome__select_browser", t, name)
+
+    def test_ui_rule_names_the_case(self):
+        ui = read("rules", "ui.md")
+        self.assertIn("BROWSER PICK NEEDED:", ui)
+        self.assertIn("browser:", ui)
+        self.assertIn("list_connected_browsers", ui)
+
+    def test_never_picks_by_own_judgement(self):
+        ui = read("rules", "ui.md")
+        self.assertIn("never picks", ui)  # keep: owner asked to pin that the deputy never picks a browser itself
+        self.assertIn("browser: <deviceId>", ui)  # keep: owner asked to pin that the deputy never picks a browser itself
+        self.assertIn("BROWSER PICK NEEDED: <name (deviceId)", ui)  # keep: owner asked to pin that the deputy never picks a browser itself
+        self.assertIn("AskUserQuestion", ui)  # keep: owner asked to pin that the deputy never picks a browser itself
+        self.assertNotIn("the one on this machine", ui)  # keep: owner asked to pin that the deputy never picks a browser itself

@@ -13,7 +13,7 @@ Read when: you write an agent_* file, add or remove a doc, or the owner gives a 
 - `agent_todo.txt` = open tasks only, always current. Done → `agent_completed.txt` (one `data` line written by `agent-file.sh todo done`, no test results). No other task tracking. Never launch an agent to write these files: `bin/agent-file.sh` does
 - `agent_completed.txt` is never deleted, trimmed or cleaned; only an explicit owner order does
 - The housekeep pass never closes a todo line: it flags one whose branch is merged, and one gone stale (no worktree line, no open wait, quiet longer than the interval of W8)
-- Finished records, the estimate model and (setting "Team: Task files in git") ideas and todo go to the data branch (`ap-data`), written and pushed by the script; the repo value in `agent_repo.conf` wins over a member's setting. A hand-changed working copy: the next write saves the old copy and warns; `agent-file.sh files restore <file>` puts it back. A shared todo task is worked only by its owner, assignee or taker (`todo assign`, `todo take`)
+- Finished records and the estimate model go to the data branch (`ap-data`), written and pushed by the script; the todo and the ideas stay local. A hand-changed working copy: the next write saves the old copy and warns; `agent-file.sh files restore <file>` puts it back
 
 ## R6. Ideas file
 - `agent_ideas.txt` = optional improvements outside the current task, nothing else. A gap or should-fix that affects the result (correctness, completeness, money figures, V3 = V4 parity) → `todo add`, never an idea

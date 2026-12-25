@@ -164,18 +164,6 @@ class TestBoardNote(unittest.TestCase):
         self.assertNotIn("not deployed", self.board(self.w))
 
 
-class TestShareWarnsOnTheDeployBranch(unittest.TestCase):
-    def test_the_data_branch_warning_compares_with_the_deploy_branch(self):
-        import agent_share
-        d = tempfile.mkdtemp(prefix="deploybr_share_")
-        self.addCleanup(subprocess.run, ["rm", "-rf", d])
-        sh(d, "init", "-q", "-b", "main")
-        with open(os.path.join(d, "agent_repo.conf"), "w") as fh:
-            fh.write("prerelease_branch=main\ndeploy_branch=production\n")
-        self.assertEqual(agent_share.production_branch(d), "main")
-        self.assertEqual(agent_share.deploy_branch(d), "production")
-
-
 class DeployCase(PromoteCase):
     def conf(self, text):
         self.commit_wb({"agent_repo.conf": text}, "repo conf")      # committed: a branch switch keeps it

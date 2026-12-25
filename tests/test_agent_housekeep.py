@@ -1342,13 +1342,13 @@ class TestCleanupReal(tc.CleanupCase):
 
 
 class TestConfKey(unittest.TestCase):
-    """settings-configure: "Stuck: Tidy every (min)" in Configure (housekeep_interval_min)."""
+    """settings-configure: "Housekeep: Clean up every (min)" in Configure (housekeep_interval_min)."""
 
     def test_the_setting(self):
         by = {x["key"]: x for x in agent_conf.SETTINGS}
         field = by["housekeep_interval_min"]
         self.assertEqual((field["title"], field["default"], field["min"], field["max"]),
-                         ("Stuck: Tidy every (min)", 120, 0, 1440))
+                         ("Housekeep: Clean up every (min)", 120, 0, 1440))
         self.assertIn("0 = off", field["description"])
         for good in ("0", "1", "120", "1440"):
             self.assertIsNone(agent_conf.validate_value("housekeep_interval_min", good), good)

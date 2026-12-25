@@ -64,6 +64,44 @@ class Versions:
 
 # ------------------------------------------------------------ 1: the check
 
+class TestRunningDevCheckout(Versions, ScriptCase):
+    """version-dev-checkout: `running` from a dev checkout (claude --plugin-dir) prints its plugin.json version."""
+    script = "agent-version.sh"
+
+    def dev_root(self, version="9.9.9", git=True):
+        d = self.repo.plugin
+        os.makedirs(os.path.join(d, ".claude-plugin"), exist_ok=True)
+        with open(os.path.join(d, ".claude-plugin", "plugin.json"), "w") as fh:
+            json.dump({"name": "auto-pipeline", "version": version}, fh)
+        if git:
+            env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+            for a in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+                subprocess.run(["git", "-C", d] + a, env=env, check=True, capture_output=True)
+        return d
+
+    def test_a_dev_checkout_prints_its_version_with_a_marker(self):
+        d = self.dev_root()
+        sha = subprocess.run(["git", "-C", d, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+        out = self.assertOk(self.ver("running"))
+        self.assertTrue(out.startswith("9.9.9 (dev checkout "), out)
+        self.assertIn(os.path.realpath(d), out)
+        self.assertIn("@" + sha, out)
+
+    def test_a_dev_checkout_without_git_still_prints(self):
+        self.dev_root(git=False)
+        out = self.assertOk(self.ver("running"))
+        self.assertTrue(out.startswith("9.9.9 (dev checkout "), out)
+
+    def test_a_cache_path_is_unchanged(self):
+        self.stale_setup("0.34.1", None)
+        self.assertEqual(self.assertOk(self.ver("running")), "0.34.1\n")
+
+    def test_no_plugin_json_says_so_with_exit_1(self):
+        r = self.ver("running")
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("no plugin version found", r.stderr)
+
+
 class TestCheck(Versions, ScriptCase):
     script = "agent-version.sh"
 
@@ -120,7 +158,9 @@ class TestCheck(Versions, ScriptCase):
         self.add_version(self.cache_dir(), "0.35.0")
         r = self.ver("check")
         self.assertEqual((r.returncode, r.stdout, r.stderr), (1, "", ""))
-        self.assertEqual(self.assertOk(self.ver("running")), "")
+        r = self.ver("running")   # no plugin.json there: say so, never print empty (version-dev-checkout)
+        self.assertEqual((r.returncode, r.stdout), (1, ""))
+        self.assertIn("no plugin version found", r.stderr)
 
     def test_a_cloud_pack_is_never_stale(self):
         self.add_version(self.cache_dir(), "0.35.0")

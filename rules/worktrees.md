@@ -2,7 +2,7 @@
 Read when: you open a worktree, merge a task, clean up, run the sweep or read a HOUSEKEEP block. Where a job runs: rules/resources.md.
 
 ## W7. Big feature (full lane)
-- Before opening a worktree: any idle or done worktree → a deputy cleans them all first (W8). A worktree needs Orca (`agent-runtime.sh kind`; read Orca's own guide first: `orca skills get --topic orca-cli --full --json`, `orca agent-context --json` is the current schema); one task manager inside, it spawns workers as needed. Plain or cloud → no worktree, no second terminal: the main manager runs the task with `Agent` subagents, each admitted by S3
+- Before opening a worktree: any idle or done worktree → a deputy cleans them all first (W8). A task manager worktree needs orca or terminal (`agent-runtime.sh kind`). Orca: read its own guide first: `orca skills get --topic orca-cli --full --json`, `orca agent-context --json` is the current schema. Terminal: `git worktree add`, this machine only. One task manager inside, it spawns workers as needed. Plain or cloud → no worktree, no second terminal: the main manager runs the task with `Agent` subagents, each admitted by S3
 - One agent = one worktree = one branch = one terminal. Push at every stage
 
 ## W8. Merge and cleanup

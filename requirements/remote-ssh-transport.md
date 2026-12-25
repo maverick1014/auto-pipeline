@@ -1,5 +1,7 @@
 # remote-ssh-transport
 
+The alias setting was replaced 2026-12-24 by requirements/settings-cleanup.md section 1; the rest stands.
+
 Owner 2026-12-23: "actually the connection method dont care what it use, as long as connected will do." (asked whether the flow works without Orca). pc2 now answers `ssh pc2` (key auth, set up 2026-12-23).
 
 ## Change

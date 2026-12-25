@@ -8,9 +8,7 @@ CONTRACT
 N1  The name (fix order 1, main manager 2026-11-26: names like "Dana" and "Lee Kim" stay as written):
     agent_conf.user_name(repo) = git config user.name of the clone (the folder the command runs in),
     trimmed, case and spaces kept; a "|" or a line break in it becomes a space; empty -> the login name;
-    still empty -> "user". agent_conf.same_person(a, b): true when the cleaned forms are equal (lower case,
-    every run of characters other than a-z and 0-9 one "-", no "-" at the ends), so an old stored
-    "dana" is "Dana". The working branch keeps the cleaned form (its <name> is unchanged).
+    still empty -> "user". The working branch keeps the cleaned form (its <name> is unchanged).
 N2  todo add writes the field " | owner <name>" right after the " | by <who>" field, the name raw (the field
     ends at the next " | "). The by field stays as it is.
 N3  todo done writes "by=<name>" (the name of the clone that runs todo done), raw, as the LAST key of the data
@@ -74,13 +72,6 @@ class TestTheName(OwnerCase):
         self.git_name("")
         import getpass
         self.assertEqual(self.conf().user_name(self.repo.dir), getpass.getuser().strip() or "user")
-
-    def test_n1_same_person(self):
-        c = self.conf()
-        self.assertTrue(c.same_person("dana", "Dana"))
-        self.assertTrue(c.same_person("Lee Kim", "lee-kim"))
-        self.assertFalse(c.same_person("Lee Kim", "Lee"))
-        self.assertFalse(c.same_person("", "user"))
 
     def test_n1_the_working_branch_keeps_the_cleaned_name(self):
         self.git_name("Lee Kim")

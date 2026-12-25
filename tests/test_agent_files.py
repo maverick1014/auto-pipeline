@@ -1,96 +1,27 @@
-"""agent-files: local by default, shared by choice, a name on every record (requirements/agent-files.md).
+"""agent-files: where the agent files live, and a name on every record (requirements/agent-files.md).
 
-The contract the workers build to. One class per feature; the examples of section 7 are the classes named Ex<n>.
+Every agent file (agent_todo.txt, agent_ideas.txt, agent_worktree.txt, agent_completed.txt, agent_estimate.txt) is
+git-ignored and untracked in the main checkout: no worktree gets a copy. The todo and the ideas are local, always
+(sharing them through git was removed, requirements/settings-cleanup.md). agent_completed.txt and agent_estimate.txt also
+go onto the fixed branch ap-data: whatever script writes one commits it there (git plumbing: HEAD and the index of the
+checkout never move) and pushes `origin ap-data` at once. A push refused because the remote moved: fetch, merge, push
+again. Any other failure: the work goes on, one line says so, the next write pushes it. No remote: commit only.
+  agent_completed.txt   every new line of both sides stays; a line one side removed is removed
+  agent_estimate.txt    ours
+agent_repo.conf task_place=tree (written by the cloud pack only): the files stay tracked in the code tree, no ap-data.
 
-Facts, in the committed agent_repo.conf ("key=value"; "key = value" reads the same). task_files and task_take are
-also settings of the person (/plugin Configure: "Task files in git", "Who may take a task"): a repo value wins, no repo
-value = the person's Configure, no setting = the default. init writes neither key:
-  task_files=local (default) | ideas | ideas,todo      which task files are in git besides the history
-  task_take=owner (default) | anyone                    who may work a task of a todo in git
-  task_place=data (default) | tree                      where the files in git go: the data branch, or the code tree
-                                                        (written by the cloud pack only)
-
-The place is ONE function (bin/agent_share.py place()). The data branch name is a third value with the same rule as
-task_files and task_take: agent_repo.conf data_branch= wins, else the Configure setting "Data branch", default
-"ap-data" (bin/agent_conf.py SETTINGS). A change of the place or of a default costs one line. A branch that holds code
-(the production or the working branch, or a branch with any file that is not an agent file) carries them under
-".ap-data/" (tests/test_agent_files_codebranch.py); it needs an origin: without one `files set data_branch` exits 1
-and a Configure or repo value that names one leaves the files on the default ap-data, every write says so in one line
-("needs an origin").
-
-Where a file lives (section 2), place data:
-  Every agent file (agent_todo.txt, agent_ideas.txt, agent_worktree.txt, agent_completed.txt, agent_estimate.txt) is
-  git-ignored (an exact line "<file>" in .gitignore) and untracked in the main checkout: no worktree gets a copy.
-  In git: agent_completed.txt and agent_estimate.txt always, agent_ideas.txt / agent_todo.txt when task_files names
-  them. Local: the others (agent_worktree.txt always).
-  In git = whatever script writes the file commits the changed in-git files onto refs/heads/ap-data (git plumbing: a
-  tree that holds only agent files, a commit on the local data branch; HEAD and the index of the checkout never move)
-  and pushes `origin ap-data` at once. A push refused because the remote moved: fetch, merge (below), push again. Any
-  other failure (offline, refused): the work goes on, the commit stays, the next write pushes it, one line says so
-  ("ap-data: not pushed (<why>); the next write pushes it"). No remote: commit only, no line.
-  Sync = fetch origin ap-data, then a 3-way merge into the working copy (base = the merge base, ours = the working
-  copy, theirs = the remote tip), committed (both tips as parents) and pushed:
-    agent_completed.txt, agent_ideas.txt   every new line of both sides stays; a line one side removed is removed
-    agent_todo.txt                         per task name: removed by either side = dropped (a finished task never
-                                           comes back); changed by one side = that change; changed by both = the
-                                           side whose tip commit is newer
-    agent_estimate.txt                     ours; after a sync that brought new records the model is trained again
-  A sync runs before a file in git is read for a decision: files sync, next, todo take, todo assign, todo stage, board,
-  the board guard's dispatch check, files move.
-  No git identity: a fallback identity is used; nothing asks who you are, git's own words never reach the output.
-Place tree (cloud): the task files stay tracked in the tree, nothing extra is ignored, committed with the work.
-
-The name (section 3, TELL c4ec5b42) = `git config user.name` of the clone, trimmed, spaces kept ("Lee Kim"); git has
-none: the login name. ONE function (estimate-improve's agent_conf.user_name once merged; until then this contract).
-Stored and shown raw; two names are the same person when their cleaned forms are equal (lower case, every run of
-other characters one "-"), so a stored "dana" matches "Dana". A field value ends at the next " | ".
-  idea add      "<text> | <date> | by <name>"
-  park add      "PARKED: ... | by <name>"        (the last field)
-  todo line     " | owner <name>" (written by todo add, task estimate-improve), " | assignee <name>", " | taken <name>"
+The name = `git config user.name` of the clone, trimmed, spaces kept; git has none: the login name.
+  idea add "<text> | <date> | by <name>", park add "... | by <name>", todo line " | owner <name>"
   idea list, board, questions   "[<name>]" beside the record (questions --json: "by")
 
 Commands (bin/agent-file.sh):
-  files show                    "files: task_files=<v> task_take=<v> place=<ap-data|tree>", then one line per agent
-                                file: "<file>: local" or "<file>: in git"
-  files sync                    the sync above, by hand
-  files move                    in the main checkout only. (1) The code branch's upstream ahead: keep the agent files'
-                                content, pull (merge), put the content back (a file removed upstream keeps it).
-                                (2) Every tracked agent file is copied to <git common dir>/agent-files-kept/ and taken
-                                out of the code branch (git rm --cached), content kept; the ignore lines are written;
-                                one code-branch commit holds the removals and .gitignore. (3) The in-git files go onto
-                                ap-data (synced with origin's, created when missing, pushed). (4) Turning the todo into
-                                git gives every open todo line with no owner field " | owner <name>".
-                                Refused (exit 1, nothing moves): run outside the main checkout ("run it in the main
-                                checkout"), a staged change of any other file ("the index has staged changes").
-                                One line per file ("<file>: local (...)" / "<file>: in git (...)"; "(already)" when
-                                nothing changed for it); last line "files move: done" or "files move: nothing changed".
+  files show                    "files: place=<ap-data|tree>", then "<file>: local" or "<file>: in git" per agent file
+  files sync                    fetch origin ap-data, merge, commit, push
+  files move                    main checkout only: every tracked agent file leaves the code branch, content kept (a copy in
+                                <git common dir>/agent-files-kept/), the ignore lines are written, the history goes onto
+                                ap-data. Refused, nothing moves: outside the main checkout, a staged change of another file.
                                 Run twice, the second run changes nothing. It never pushes the code branch.
-  files set task_files <local|ideas|ideas,todo>    the fact in agent_repo.conf (one code-branch commit of that file),
-                                then files move
-  files set task_take <owner|anyone>               the fact in agent_repo.conf (one code-branch commit of that file)
-  todo assign <task> <name>     todo in git, the owner only: " | assignee <name>"
-  todo take <task>              todo in git, task_take=anyone: sync, refuse when someone took it, " | taken <name>",
-                                commit, push; the push refused because the remote moved: sync and check again; the
-                                remote holds another taker = refused, the local line becomes the remote's.
-                                Success: "todo take: <task> is yours"
-
-Who may work a task (section 4), only when the todo is in git ("work" = a dispatch through the board guard,
-todo stage, todo done, the merge gate, and the approval words: todo target, todo checks --remove):
-  taken <x>     only x                     else "<task> was taken by <x>"
-  assignee <x>  only x                     else "<task> is assigned to <x>"
-  owner <x>     task_take=owner: only x    else "<task> belongs to <x>; ask them to assign it"
-                task_take=anyone: free     a dispatch or a stage of a free task: "<task> is free: take it first
-                                           (agent-file.sh todo take <task>)"
-  no owner      no check
-  todo assign by another than the owner: "<task> belongs to <owner>; only the owner assigns"
-  todo assign with a local todo: refused, the line says the todo is local
-  todo take with task_take=owner: "todo take: task_take is owner; ask <owner> to assign it"
-A local todo: no check, no name asked. The logic lives in bin/agent_share.py (python3, stdlib only).
-
-The settings (owner 2026-11-26): files move with a Configure value that shares (task_files not local, or task_take
-anyone) and no repo value writes that value into agent_repo.conf (one code-branch commit) and says so in one line
-naming agent_repo.conf. agent-start.sh prints one line per fact when the person's Configure differs from the repo value:
-it names the repo value ("task_files=<v>") and agent_repo.conf.
+  files set task_place <data|tree>   the fact in agent_repo.conf, one code-branch commit
 """
 
 import atexit
@@ -109,7 +40,6 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from scripthelp import ROOT, ScriptCase, ScriptRepo  # noqa: E402
-from sharedrepo import tree_state  # noqa: E402
 
 AGENT_FILES = ("agent_todo.txt", "agent_ideas.txt", "agent_worktree.txt", "agent_completed.txt",
                "agent_estimate.txt")
@@ -227,19 +157,12 @@ def _copy_of(template, configs):
     return repo
 
 
-# a first step many tests of a class start with (a todo line put in, a task finished) is done once from the
-# template state and kept as a folder: key -> (folder, the base it was made in, its config files)
-_STEPS = {}
-
-
 def _drop_templates():
     for value in _TEMPLATES.values():
         if len(value) == 2:   # the packed project of Ex5
             shutil.rmtree(value[0].base, ignore_errors=True)
             continue
         value[0].cleanup()
-    for folder, _old, _configs in _STEPS.values():
-        shutil.rmtree(folder, ignore_errors=True)
 
 
 atexit.register(_drop_templates)
@@ -255,32 +178,8 @@ class FilesCase(ScriptCase):
     script = "agent-file.sh"
     name = "Dana"
 
-    uses_steps = False   # True: setUp notes the state of the copy, so once_from_pristine can tell it is untouched
-
     def template_extra(self):
         return ()
-
-    def once_from_pristine(self, key, step):
-        """step() is the first thing a test does to its copy. The first test of the process runs it and keeps the
-        folder it made; a later test that starts from an untouched copy (same files, nothing run) gets that folder
-        instead of running it again. A copy that was touched before runs step() itself."""
-        state = getattr(self, "_start_state", None)
-        base = self.repo.base
-        if state is None or tree_state(base) != state:
-            return step()
-        skey = (self._template_key, key)
-        if skey in _STEPS:
-            folder, old, configs = _STEPS[skey]
-            shutil.rmtree(base)
-            shutil.copytree(folder, base, symlinks=True)
-            for rel in configs:
-                write(os.path.join(base, rel), read(os.path.join(base, rel)).replace(old, base))
-        else:
-            step()
-            folder = os.path.realpath(tempfile.mkdtemp(prefix="auto_pipeline_step_"))
-            shutil.copytree(base, folder, symlinks=True, dirs_exist_ok=True)
-            _STEPS[skey] = (folder, base, _config_files(base))
-        self._start_state = None
 
     def build(self):
         self.repo = ScriptRepo(init_project=False)
@@ -302,12 +201,10 @@ class FilesCase(ScriptCase):
             attrs = {k: v for k, v in vars(scratch).items() if k not in start and k != "repo"}
             _TEMPLATES[key] = (scratch.repo, attrs, _config_files(scratch.repo.base))
         template, attrs, configs = _TEMPLATES[key]
-        self._template_key = key
         self.repo = _copy_of(template, configs)
         self.addCleanup(self.repo.cleanup)
         for name, value in attrs.items():
             setattr(self, name, _remap(copy.deepcopy(value), template.base, self.repo.base))
-        self._start_state = tree_state(self.repo.base) if self.uses_steps else None
 
     def af(self, *args, cwd=None, ok=True, env=None):
         e = {"AGENT_FAKE_NOW": NOW}
@@ -385,7 +282,7 @@ class Ex1SetupInANewRepo(FilesCase):
         self.assertNotIn("task_files", conf)
         self.assertNotIn("task_take", conf)
         self.assertFalse(ignored(self.dir, "agent_repo.conf"))
-        self.assertIn("files: task_files=local task_take=owner", self.af("files", "show").stdout)
+        self.assertNotIn("data_branch", conf)
 
     def test_init_twice_changes_nothing(self):
         before = {n: read(os.path.join(self.dir, n)) for n in (".gitignore", "agent_repo.conf")}
@@ -394,125 +291,11 @@ class Ex1SetupInANewRepo(FilesCase):
 
     def test_files_show_names_where_each_file_lives(self):
         out = self.af("files", "show").stdout
-        self.assertIn("files: task_files=local task_take=owner place=ap-data", out)
+        self.assertEqual(out.splitlines()[0], "files: place=ap-data")
         for name in LOCAL:
             self.assertIn("%s: local" % name, out)
         self.assertIn("agent_completed.txt: in git", out)
         self.assertIn("agent_estimate.txt: in git", out)
-
-    def test_a_spaced_fact_reads_the_same(self):
-        path = os.path.join(self.dir, "agent_repo.conf")
-        write(path, read(path) + "task_files = ideas\n")
-        out = self.af("files", "show").stdout
-        self.assertIn("task_files=ideas", out)
-        self.assertIn("agent_ideas.txt: in git", out)
-
-    def test_the_data_branch_is_one_setting_with_the_default_ap_data(self):
-        sys.path.insert(0, self.repo.plugin_bin)
-        try:
-            import agent_conf
-            row = [x for x in agent_conf.SETTINGS if x["key"] == "data_branch"]
-            self.assertEqual(len(row), 1)
-            self.assertEqual(row[0]["default"], DATA)
-            self.assertNotIn("data_branch", agent_conf.CONSTANTS)
-        finally:
-            sys.path.remove(self.repo.plugin_bin)
-
-
-class TestTheSettingsAreThePersonsDefault(FilesCase):
-    """Owner 2026-11-26 (TELL 3a14d2f4): two settings in Configure are the person's default; the repo value wins."""
-
-    def test_the_settings_table_shows_both(self):
-        out = self.assertOk(self.repo.run("agent-settings.sh"))
-        self.assertIn("Task files in git", out)
-        self.assertIn("Who may take a task", out)
-        manifest = json.load(open(os.path.join(ROOT, ".claude-plugin", "plugin.json")))["userConfig"]
-        self.assertEqual(manifest["task_files"]["default"], "local")
-        self.assertEqual(manifest["task_take"]["default"], "owner")
-        self.assertEqual(manifest["task_files"]["options"], ["local", "ideas", "ideas,todo"])
-        self.assertEqual(manifest["task_take"]["options"], ["owner", "anyone"])
-
-    def test_no_repo_value_configure_decides(self):
-        self.repo.set_conf("task_files", "ideas")
-        self.repo.set_conf("task_take", "anyone")
-        out = self.af("files", "show").stdout
-        self.assertIn("task_files=ideas", out)
-        self.assertIn("task_take=anyone", out)
-        self.assertIn("agent_ideas.txt: in git", out)
-
-    def test_the_repo_value_wins_and_the_start_says_so(self):
-        self.commit_all()
-        self.af("files", "set", "task_files", "local")
-        self.repo.set_conf("task_files", "ideas,todo")
-        self.assertIn("task_files=local", self.af("files", "show").stdout)
-        out = self.repo.run("agent-start.sh").stdout
-        said = [l for l in out.splitlines() if "task_files=local" in l and "agent_repo.conf" in l]
-        self.assertEqual(len(said), 1, out)
-
-    def test_no_line_at_start_when_they_agree(self):
-        self.commit_all()
-        self.af("files", "set", "task_take", "owner")
-        out = self.repo.run("agent-start.sh").stdout
-        self.assertEqual([l for l in out.splitlines() if "task_take=" in l], [], out)
-
-    def test_the_move_writes_a_shared_default_into_the_repo(self):
-        self.commit_all()
-        self.repo.set_conf("task_files", "ideas,todo")
-        out = self.af("files", "move").stdout
-        self.assertEqual(self.conf().get("task_files"), "ideas,todo")
-        # "the command that turns sharing on writes the three values there" (section 2, Settings)
-        self.assertEqual(self.conf().get("task_take"), "owner")
-        self.assertEqual(self.conf().get("data_branch"), DATA)
-        self.assertIn("task_files=ideas,todo", git(self.dir, "show", "HEAD:agent_repo.conf"))
-        said = [l for l in out.splitlines() if "agent_repo.conf" in l and "task_files=ideas,todo" in l]
-        self.assertEqual(len(said), 1, out)
-        self.assertIsNotNone(data_file(self.dir, "agent_todo.txt"))
-
-    def test_a_repo_data_branch_wins(self):
-        self.commit_all()
-        path = os.path.join(self.dir, "agent_repo.conf")
-        write(path, read(path) + "data_branch=team-data\n")
-        self.repo.set_conf("data_branch", "mine-data")
-        self.af("todo", "add", "t", "small", "the t task", "30")
-        self.af("todo", "done", "t", "--work", "5", "--type", "script", "--lane", "fast")
-        self.assertIn("| t |", data_file(self.dir, "agent_completed.txt", ref="team-data") or "")
-        self.assertEqual(tip(self.dir, "mine-data"), "")
-        self.assertEqual(tip(self.dir, DATA), "")
-
-    def test_a_configure_data_branch_is_used_when_the_repo_has_none(self):
-        self.repo.set_conf("data_branch", "mine-data")
-        self.af("todo", "add", "t", "small", "the t task", "30")
-        self.af("todo", "done", "t", "--work", "5", "--type", "script", "--lane", "fast")
-        self.assertIn("| t |", data_file(self.dir, "agent_completed.txt", ref="mine-data") or "")
-        self.assertIn("place=mine-data", self.af("files", "show").stdout)
-
-    def test_a_code_branch_without_an_origin_is_refused_with_one_line(self):
-        # TELL 50d02f90: a code branch carries the files under .ap-data/ on top of the remote tip
-        # (tests/test_agent_files_codebranch.py); with no origin there is no remote tip: refused, the files stay on
-        # the default ap-data and every write says so in one line
-        self.commit_all()
-        code = git(self.dir, "symbolic-ref", "--short", "HEAD").strip()
-        self.repo.set_conf("data_branch", code)
-        self.af("todo", "add", "t", "small", "the t task", "30")
-        sha = head(self.dir)
-        r = self.af("todo", "done", "t", "--work", "5", "--type", "script", "--lane", "fast")
-        self.assertEqual(len([l for l in (r.stdout + r.stderr).splitlines() if "needs an origin" in l]), 1,
-                         r.stdout + r.stderr)
-        self.assertEqual(head(self.dir), sha)
-        self.assertNotIn(".ap-data", git(self.dir, "ls-tree", "--name-only", code))
-        self.assertIn("| t |", data_file(self.dir, "agent_completed.txt") or "")
-
-    def test_the_settings_table_shows_the_data_branch(self):
-        out = self.assertOk(self.repo.run("agent-settings.sh"))
-        self.assertIn("Data branch", out)
-        manifest = json.load(open(os.path.join(ROOT, ".claude-plugin", "plugin.json")))["userConfig"]
-        self.assertEqual(manifest["data_branch"]["default"], DATA)
-
-    def test_the_move_writes_nothing_for_the_local_default(self):
-        self.commit_all()
-        self.af("files", "move")
-        self.assertNotIn("task_files", self.conf())
-
 
 # ---------------------------------------------------------------- section 5 and 7: the move command
 
@@ -640,47 +423,115 @@ class TestFilesSet(FilesCase):
         super().build()
         self.commit_all()
 
-    def test_sharing_the_ideas_puts_them_on_the_data_branch(self):
-        write(os.path.join(self.dir, "agent_ideas.txt"), "an idea | 2026-11-26 09:00 | by Dana\n")
-        out = self.af("files", "set", "task_files", "ideas").stdout
-        self.assertIn("agent_ideas.txt: in git", out)
-        self.assertEqual(self.conf().get("task_files"), "ideas")
-        self.assertIn("task_files=ideas", git(self.dir, "show", "HEAD:agent_repo.conf"))
-        self.assertEqual(data_file(self.dir, "agent_ideas.txt"), "an idea | 2026-11-26 09:00 | by Dana\n")
-        self.assertIsNone(data_file(self.dir, "agent_todo.txt"))
-        self.assertTrue(ignored(self.dir, "agent_ideas.txt"))
-        self.assertEqual(porcelain(self.dir).strip(), "", porcelain(self.dir))
-
-    def test_back_to_local_stops_the_writes(self):
-        self.af("files", "set", "task_files", "ideas,todo")
-        self.af("files", "set", "task_files", "local")
-        data = tip(self.dir)
-        self.af("todo", "add", "x", "small", "the x task", "30")
-        self.af("idea", "add", "a local idea")
-        self.assertEqual(tip(self.dir), data)
-
-    def test_turning_the_todo_on_names_the_unnamed_open_lines(self):
-        write(os.path.join(self.dir, "agent_todo.txt"),
-              todo_line("old") + "\n" + todo_line("kept", owner="Lee Kim") + "\n")
-        self.af("files", "set", "task_files", "ideas,todo")
-        lines = read(os.path.join(self.dir, "agent_todo.txt")).splitlines()
-        self.assertTrue(lines[0].endswith(" | owner Dana"), lines[0])
-        self.assertEqual(lines[1].count(" | owner "), 1, lines[1])
-        self.assertIn(" | owner Lee Kim", lines[1])
-        self.assertEqual(data_file(self.dir, "agent_todo.txt"), read(os.path.join(self.dir, "agent_todo.txt")))
-
-    def test_a_bad_value_is_refused(self):
-        r = self.af("files", "set", "task_files", "everything", ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertNotIn("task_files", self.conf())
-        r = self.af("files", "set", "task_take", "boss", ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertNotIn("task_take", self.conf())
-
-    def test_task_take_is_committed(self):
-        self.af("files", "set", "task_take", "anyone")
-        self.assertEqual(self.conf().get("task_take"), "anyone")
+    def test_the_place_is_committed_and_the_tree_makes_no_data_branch(self):
+        self.af("files", "set", "task_place", "tree")
+        self.assertEqual(self.conf().get("task_place"), "tree")
         self.assertEqual(head_files(self.dir), ["agent_repo.conf"])
+        self.assertEqual(self.af("files", "show").stdout.splitlines()[0], "files: place=tree")
+        self.af("todo", "add", "t", "small", "the t task", "30")
+        self.af("todo", "done", "t", "--work", "20", "--type", "script", "--lane", "fast")
+        self.assertEqual(tip(self.dir), "")
+
+    def test_a_bad_value_and_the_removed_keys_are_refused(self):
+        before = read(os.path.join(self.dir, "agent_repo.conf"))
+        for key, value in (("task_place", "nowhere"), ("task_files", "ideas,todo"), ("task_take", "anyone"),
+                           ("data_branch", "main")):
+            with self.subTest(key=key):
+                r = self.af("files", "set", key, value, ok=False)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+                self.assertEqual(read(os.path.join(self.dir, "agent_repo.conf")), before)
+
+
+class TestTheOldSharingKeysDoNothing(FilesCase):
+    """agent_repo.conf and Configure still hold the removed keys: the todo and the ideas are local all the same, the
+    history goes onto ap-data, anybody works any task."""
+
+    OLD = {"task_files": "ideas,todo", "task_take": "anyone", "data_branch": "team-data"}
+
+    def build(self):
+        super().build()
+        path = os.path.join(self.dir, "agent_repo.conf")
+        write(path, read(path) + "".join("%s = %s\n" % kv for kv in sorted(self.OLD.items())))
+        self.commit_all()
+        self.repo._settings(lambda options: options.update(self.OLD))
+
+    def old_shared_todo(self):
+        """ap-data as the removed feature left it: it holds a todo and ideas too."""
+        entries = ""
+        for name, text in (("agent_ideas.txt", "an old shared idea | 2026-11-01 10:00 | by Lee Kim\n"),
+                           ("agent_todo.txt", todo_line("old-shared", owner="Lee Kim") + "\n")):
+            tmp = os.path.join(self.repo.base, "blob")
+            write(tmp, text)
+            entries += "100644 blob %s\t%s\n" % (git(self.dir, "hash-object", "-w", tmp).strip(), name)
+        tree = subprocess.run(["git", "-C", self.dir, "mktree"], input=entries, capture_output=True, text=True,
+                              check=True).stdout.strip()
+        sha = git(self.dir, "commit-tree", tree, "-m", "shared before").strip()
+        git(self.dir, "update-ref", "refs/heads/" + DATA, sha)
+
+    def test_the_todo_and_the_ideas_stay_local(self):
+        self.old_shared_todo()
+        out = self.af("files", "show").stdout
+        self.assertEqual(out.splitlines()[0], "files: place=ap-data")
+        for name in LOCAL:
+            self.assertIn("%s: local" % name, out)
+        before = tip(self.dir)
+        self.af("idea", "add", "a local idea")
+        self.af("todo", "add", "t", "small", "the t task", "30")
+        self.af("files", "sync")
+        self.assertEqual(tip(self.dir), before)
+        self.assertNotIn("old-shared", read(os.path.join(self.dir, "agent_todo.txt")))
+        self.assertNotIn("old shared", read(os.path.join(self.dir, "agent_ideas.txt")))
+        self.af("todo", "done", "t", "--work", "5", "--type", "script", "--lane", "fast")
+        self.assertIn("| t |", data_file(self.dir, "agent_completed.txt") or "")
+        self.assertIn("old-shared", data_file(self.dir, "agent_todo.txt") or "", "what was shared is never deleted")
+
+    def test_no_other_data_branch_is_made(self):
+        self.af("todo", "add", "t", "small", "the t task", "30")
+        self.af("todo", "done", "t", "--work", "5", "--type", "script", "--lane", "fast")
+        self.assertIn("| t |", data_file(self.dir, "agent_completed.txt") or "")
+        self.assertEqual(tip(self.dir, "team-data"), "")
+
+    def test_the_task_of_another_person_is_worked(self):
+        for extra in ("", " | assignee Sam", " | taken Sam"):
+            with self.subTest(extra=extra):
+                write(os.path.join(self.dir, "agent_todo.txt"), todo_line("t", owner="Lee Kim", extra=extra) + "\n")
+                self.assertEqual(self.dispatch("t").returncode, 0)
+                self.af("todo", "stage", "t", "brief")
+                self.af("todo", "done", "t", "--work", "5", "--type", "script", "--lane", "fast")
+
+    def dispatch(self, task):
+        """The main manager of this clone launches '<task> Deputy' through the board guard."""
+        gd = git(self.dir, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        write(os.path.join(gd, "agent_main.lock"), "%d 2026-11-26 09:00 s-main term_main\n" % os.getpid())
+        cfg = os.path.join(self.repo.base, "cfg")
+        os.makedirs(cfg, exist_ok=True)
+        payload = {"session_id": "s1", "transcript_path": os.path.join(cfg, "t.jsonl"), "cwd": self.dir,
+                   "permission_mode": "bypassPermissions", "hook_event_name": "PreToolUse", "tool_name": "Agent",
+                   "tool_use_id": "toolu_%d" % len(os.listdir(cfg)),
+                   "tool_input": {"description": "%s Deputy" % task, "prompt": "brief",
+                                  "subagent_type": "auto-pipeline:fast-lane-deputy", "run_in_background": True}}
+        r = self.repo.run("agent-guard.sh", cwd=self.dir, stdin=json.dumps(payload),
+                          env={"CLAUDE_PID": str(os.getpid()), "CLAUDE_CONFIG_DIR": cfg, "AGENT_FAKE_NOW": NOW})
+        self.assertNotIn("Traceback", r.stderr)
+        return r
+
+    def test_take_and_assign_are_no_commands(self):
+        write(os.path.join(self.dir, "agent_todo.txt"), todo_line("t", owner="Dana") + "\n")
+        for args in (("take", "t"), ("assign", "t", "Sam")):
+            with self.subTest(args=args):
+                self.assertEqual(self.af("todo", *args, ok=False).returncode, 2)
+                self.assertEqual(read(os.path.join(self.dir, "agent_todo.txt")), todo_line("t", owner="Dana") + "\n")
+
+
+class TestABarName(FilesCase):
+    def test_a_bar_name_never_closes_a_task(self):
+        # script-speed (TELL dddf2dd3): a name holding " | " is no todo line
+        write(os.path.join(self.dir, "agent_todo.txt"), todo_line("t") + "\n")
+        r = self.af("todo", "done", "t | small", "--work", "5", "--type", "script", "--lane", "fast", ok=False)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("no todo line named: t | small", r.stderr)
+        self.assertEqual(read(os.path.join(self.dir, "agent_todo.txt")), todo_line("t") + "\n")
 
 
 # ---------------------------------------------------------------- section 2 and 7: the writers commit to ap-data
@@ -734,32 +585,6 @@ class Ex3TodoDoneCommitsTheHistory(FilesCase):
         self.assertIn("todo done t", log)
 
 
-class Ex4SharedIdeasOnly(FilesCase):
-    def build(self):
-        super().build()
-        self.commit_all()
-        self.af("files", "set", "task_files", "ideas")
-
-    def test_idea_add_puts_a_commit_on_the_data_branch(self):
-        before, sha = tip(self.dir), head(self.dir)
-        self.af("idea", "add", "a shared idea")
-        self.assertNotEqual(tip(self.dir), before)
-        self.assertIn("a shared idea", data_file(self.dir, "agent_ideas.txt"))
-        self.assertEqual(head(self.dir), sha)
-
-    def test_idea_rm_too(self):
-        self.af("idea", "add", "one")
-        self.af("idea", "add", "two")
-        self.af("idea", "rm", "1")
-        self.assertNotIn("one", data_file(self.dir, "agent_ideas.txt"))
-        self.assertIn("two", data_file(self.dir, "agent_ideas.txt"))
-
-    def test_todo_add_puts_none(self):
-        before = tip(self.dir)
-        self.af("todo", "add", "t", "small", "the t task", "30")
-        self.assertEqual(tip(self.dir), before)
-
-
 class Ex12AFailedPushNeverBlocks(FilesCase):
     def test_todo_done_succeeds_and_the_next_write_pushes_both(self):
         self.commit_all()
@@ -780,7 +605,7 @@ class Ex12AFailedPushNeverBlocks(FilesCase):
         self.assertIn("| t2 |", remote)
 
 
-class Ex5TheCloudPackSharesBoth(unittest.TestCase):
+class Ex5TheCloudPackKeepsTheFilesInTheTree(unittest.TestCase):
     def setUp(self):
         # test-slim-3: the packed project is made once per process and copied for every test
         if "pack" not in _TEMPLATES:
@@ -834,10 +659,16 @@ class Ex5TheCloudPackSharesBoth(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
-    def test_the_pack_leaves_both_shared_in_the_tree(self):
-        lines = read(os.path.join(self.target, "agent_repo.conf")).splitlines()
-        self.assertIn("task_files=ideas,todo", lines)
-        self.assertIn("task_place=tree", lines)
+    def test_the_place_alone_keeps_them_in_the_tree(self):
+        conf = read(os.path.join(self.target, "agent_repo.conf"))
+        self.assertIn("task_place=tree", conf.splitlines())
+        self.assertNotIn("task_files", conf)
+        r = subprocess.run([os.path.join(self.target, ".claude", "auto-pipeline", "bin", "agent-file.sh"), "files", "show"],
+                           cwd=self.target, env=self.env, capture_output=True, text=True, input="", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[0], "files: place=tree")
+        for name in ("agent_todo.txt", "agent_ideas.txt", "agent_completed.txt", "agent_estimate.txt"):
+            self.assertIn("%s: in git" % name, r.stdout)
 
     def test_the_task_files_are_not_ignored(self):
         for name in ("agent_todo.txt", "agent_ideas.txt", "agent_completed.txt"):
@@ -958,279 +789,37 @@ class Ex10ALocalTodoNeverAsksWhoYouAre(FilesCase):
 
 
 class PairCase(FilesCase):
-    """Dana's clone (self.dir) and Lee Kim's clone (self.b) of one bare repo, the todo and ideas in git."""
-
-    take = "owner"
-    uses_steps = True
-
-    def template_extra(self):
-        return (self.take,)
+    """Dana's clone (self.dir) and Lee Kim's clone (self.b) of one bare repo."""
 
     def build(self):
         super().build()
         git(self.dir, "config", "user.email", "dana@example.invalid")
         self.commit_all()
         self.make_remote()
-        self.af("files", "set", "task_files", "ideas,todo")
-        if self.take != "owner":
-            self.af("files", "set", "task_take", self.take)
-        git(self.dir, "push", "-q")
+        self.af("todo", "add", "first", "small", "the first task", "30")
+        self.af("todo", "done", "first", "--work", "5", "--type", "script", "--lane", "fast")
         self.b = os.path.join(self.repo.base, "leekim")
         subprocess.run(["git", "clone", "-q", self.bare, self.b], check=True, capture_output=True)
         git(self.b, "config", "user.name", "Lee Kim")
         git(self.b, "config", "user.email", "leekim@example.invalid")
         self.af("files", "move", cwd=self.b)
 
-    def todo_of(self, path):
-        p = os.path.join(path, "agent_todo.txt")
-        return read(p) if os.path.exists(p) else ""
-
-    def line_of(self, path, task):
-        for line in self.todo_of(path).splitlines():
-            if line.split(" | ", 1)[0] == task:
-                return line
-        return None
-
     def sync(self, path):
         return self.af("files", "sync", cwd=path)
 
-    def put_line(self, line):
-        """A todo line written by hand into Dana's working copy, synced to both clones (done once per process
-        from the template state: a test that starts with it gets the folder the first one made)."""
-        self.once_from_pristine(("put_line", line), lambda: self._put_line(line))
-
-    def _put_line(self, line):
-        with open(os.path.join(self.dir, "agent_todo.txt"), "a") as fh:
-            fh.write(line + "\n")
-        self.sync(self.dir)
-        self.sync(self.b)
-        self.assertEqual(self.line_of(self.b, line.split(" | ", 1)[0]), line)
-
-    def remote_todo(self):
-        return data_file(self.bare, "agent_todo.txt") or ""
-
-    def dispatch(self, path, task):
-        """The main manager of that clone launches '<task> Deputy' through the board guard."""
-        gd = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
-        write(os.path.join(gd, "agent_main.lock"), "%d 2026-11-26 09:00 s-main term_main\n" % os.getpid())
-        cfg = os.path.join(self.repo.base, "cfg")
-        os.makedirs(cfg, exist_ok=True)
-        payload = {"session_id": "s1", "transcript_path": os.path.join(cfg, "t.jsonl"), "cwd": path,
-                   "permission_mode": "bypassPermissions", "hook_event_name": "PreToolUse", "tool_name": "Agent",
-                   "tool_use_id": "toolu_%d" % len(os.listdir(cfg)),
-                   "tool_input": {"description": "%s Deputy" % task, "prompt": "brief",
-                                  "subagent_type": "auto-pipeline:fast-lane-deputy", "run_in_background": True}}
-        r = self.repo.run("agent-guard.sh", cwd=path, stdin=json.dumps(payload),
-                          env={"CLAUDE_PID": str(os.getpid()), "CLAUDE_CONFIG_DIR": cfg, "AGENT_FAKE_NOW": NOW})
-        self.assertNotIn("Traceback", r.stderr)
-        return r
-
 
 class TestTheSharedSetup(PairCase):
-    def test_his_clone_has_the_shared_files_and_tracks_none(self):
+    def test_his_clone_has_the_history_and_tracks_no_agent_file(self):
+        self.assertIn("| first |", read(os.path.join(self.b, "agent_completed.txt")))
         self.assertEqual(tip(self.b), tip(self.dir))
         for name in AGENT_FILES:
             self.assertFalse(tracked(self.b, name), name)
         self.assertEqual(porcelain(self.b).strip(), "", porcelain(self.b))
 
-    def test_every_write_is_pushed_at_once(self):
-        self.af("idea", "add", "pushed at once")
-        self.assertIn("pushed at once", data_file(self.bare, "agent_ideas.txt") or "")
-        self.af("todo", "add", "t", "small", "the t task", "30")
-        self.assertIn("t | ", self.remote_todo())
-
-    def test_two_new_ideas_at_the_end_both_stay(self):
-        self.af("idea", "add", "hers")
-        self.af("idea", "add", "his", cwd=self.b)
-        self.sync(self.dir)
-        for path in (self.dir, self.b):
-            ideas = read(os.path.join(path, "agent_ideas.txt"))
-            self.assertIn("hers", ideas)
-            self.assertIn("his", ideas)
-        self.assertEqual(tip(self.bare), tip(self.dir))
-
-
-class Ex6AssignOnlyByTheOwner(PairCase):
-    def test_a_dispatch_of_his_task_is_refused_until_he_assigns_it(self):
-        self.af("todo", "add", "t", "small", "the t task", "30")
-        self.assertIn(" | owner Dana", self.line_of(self.dir, "t") or "")
-        r = self.dispatch(self.b, "t")
-        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
-        self.assertIn("t belongs to Dana", r.stderr)
-        self.af("todo", "assign", "t", "Lee Kim")
-        self.sync(self.b)
-        self.assertIn(" | assignee Lee Kim", self.line_of(self.b, "t"))
-        r = self.dispatch(self.b, "t")
-        self.assertEqual(r.returncode, 0, r.stderr)
-
-    def test_he_may_not_assign_her_task(self):
-        self.put_line(todo_line("t", owner="Dana"))
-        r = self.af("todo", "assign", "t", "x", cwd=self.b, ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("t belongs to Dana; only the owner assigns", r.stderr)
-        self.assertNotIn("assignee", self.line_of(self.b, "t"))
-
-
-class TestDesignDonePullsAndGates(PairCase):
-    """design done / design cancel go through the same pull + who-may-work gate as todo stage."""
-
-    def test_design_done_of_her_task_is_refused_like_todo_stage(self):
-        self.put_line(todo_line("t", owner="Dana", extra=" | design"))
-        before = self.line_of(self.b, "t")
-        stage = self.af("todo", "stage", "t", "brief", cwd=self.b, ok=False)
-        for args in (("design", "done", "t"), ("design", "cancel", "t", "no longer needed")):
-            with self.subTest(args=args):
-                r = self.af(*args, cwd=self.b, ok=False)
-                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-                self.assertEqual(r.stderr, stage.stderr)
-                self.assertEqual(self.line_of(self.b, "t"), before)
-
-    def test_design_done_pulls_the_newest_todo_first(self):
-        self.put_line(todo_line("t", owner="Dana", extra=" | assignee Lee Kim | design"))
-        self.af("todo", "add", "fresh", "small", "a fresh task", "30")
-        self.sync(self.dir)
-        self.assertIsNone(self.line_of(self.b, "fresh"))
-        self.af("design", "done", "t", cwd=self.b)
-        self.assertIsNotNone(self.line_of(self.b, "fresh"))
-        self.assertIn(" | designed", self.line_of(self.b, "t"))
-
-    def test_a_stale_assignment_is_refused_after_the_pull(self):
-        self.put_line(todo_line("t", owner="Dana", extra=" | assignee Lee Kim | design"))
-        self.af("todo", "assign", "t", "Sam")
-        self.assertIn("assignee Lee Kim", self.line_of(self.b, "t"))
-        r = self.af("design", "done", "t", cwd=self.b, ok=False)
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("t is assigned to Sam", r.stderr)
-        self.assertNotIn("designed", self.line_of(self.b, "t"))
-
-
-class TestWhoMayWorkIt(PairCase):
-    def test_stage_and_done_of_her_task_are_refused(self):
-        self.put_line(todo_line("t", owner="Dana"))
-        for args in (("todo", "stage", "t", "brief"), ("todo", "done", "t", "--work", "5")):
-            with self.subTest(args=args):
-                r = self.af(*args, cwd=self.b, ok=False)
-                self.assertEqual(r.returncode, 1)
-                self.assertIn("t belongs to Dana; ask them to assign it", r.stderr)
-        self.assertIsNotNone(self.line_of(self.b, "t"))
-
-    def test_an_assigned_task_is_his_to_work(self):
-        self.put_line(todo_line("t", owner="Dana", extra=" | assignee Lee Kim"))
-        self.af("todo", "stage", "t", "brief", cwd=self.b)
-        r = self.af("todo", "stage", "t", "brief", ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("t is assigned to Lee Kim", r.stderr)
-
-    def test_the_dispatch_reads_the_newest_todo(self):
-        self.put_line(todo_line("t", owner="Dana"))
-        self.af("todo", "assign", "t", "Lee Kim")
-        r = self.dispatch(self.b, "t")
-        self.assertEqual(r.returncode, 0, r.stderr)
-
-    def test_the_merge_gate_refuses_her_task(self):
-        self.put_line(todo_line("t", owner="Dana", extra=" | checks PR REVIEW"))
-        r = self.af("checks", "gate", "t", "--dir", self.b, cwd=self.b, ok=False)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("t belongs to Dana", r.stdout + r.stderr)
-
-    def test_approval_words_count_only_in_her_session(self):
-        self.put_line(todo_line("t", owner="Dana"))
-        r = self.af("todo", "target", "t", "production", "--owner-quote", "publish t when it is done",
-                    "--means", "publish t to production", cwd=self.b, ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("t belongs to Dana", r.stderr)
-        self.assertNotIn("target production", self.line_of(self.b, "t"))
-
-    def test_an_unnamed_line_has_no_check(self):
-        self.put_line(todo_line("t"))
-        self.af("todo", "stage", "t", "brief", cwd=self.b)
-
-    def test_take_needs_task_take_anyone(self):
-        self.put_line(todo_line("t", owner="Dana"))
-        r = self.af("todo", "take", "t", cwd=self.b, ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("ask Dana to assign it", r.stderr)
-
-    def test_next_reads_the_newest_todo(self):
-        self.af("todo", "add", "fresh", "small", "a fresh task", "30")
-        self.assertIsNone(self.line_of(self.b, "fresh"))
-        self.af("next", cwd=self.b)
-        self.assertIsNotNone(self.line_of(self.b, "fresh"))
-
-
-class TestALocalTodoHasNoCheck(FilesCase):
-    def test_someone_elses_line_is_yours_locally(self):
-        write(os.path.join(self.dir, "agent_todo.txt"), todo_line("t", owner="Lee Kim") + "\n")
-        self.af("todo", "stage", "t", "brief")
-        r = self.af("todo", "assign", "t", "x", ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("local", r.stderr)
-
-
-class Ex8TakeWhenAnyoneMay(PairCase):
-    take = "anyone"
-
-    def test_the_second_taker_is_told_who_took_it(self):
-        self.put_line(todo_line("t", owner="Dana"))
-        self.assertIn("t is yours", self.af("todo", "take", "t").stdout)
-        self.assertIn(" | taken Dana", self.remote_todo(), "todo take did not push at once")
-        r = self.af("todo", "take", "t", cwd=self.b, ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("t was taken by Dana", r.stderr)
-        self.assertNotIn("taken Lee Kim", self.line_of(self.b, "t"))
-
-    def test_from_the_same_state_one_gets_it(self):
-        # Lee Kim's push meets the remote moved by Dana's take in between (pre-push hook): sync, check again
-        self.put_line(todo_line("t", owner="Dana"))
-        hook = os.path.join(self.b, ".git", "hooks", "pre-push")
-        mark = os.path.join(self.repo.base, "raced")
-        write(hook, "#!/bin/sh\n[ -e '%s' ] && exit 0\ntouch '%s'\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n"
-                    "cd '%s' && AGENT_FAKE_NOW='%s' '%s' todo take t >/dev/null 2>&1\nexit 0\n"
-              % (mark, mark, self.dir, NOW, os.path.join(self.repo.plugin_bin, "agent-file.sh")))
-        os.chmod(hook, 0o755)
-        r = self.af("todo", "take", "t", cwd=self.b, ok=False)
-        self.assertTrue(os.path.exists(mark), "the race hook never ran")
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("t was taken by Dana", r.stderr)
-        self.assertIn(" | taken Dana", self.remote_todo())
-        self.assertNotIn("taken Lee Kim", self.remote_todo())
-        self.assertNotIn("taken Lee Kim", self.line_of(self.b, "t"))
-
-    def test_a_free_task_must_be_taken_before_it_is_worked(self):
-        self.put_line(todo_line("t", owner="Dana"))
-        r = self.dispatch(self.b, "t")
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("t is free: take it first", r.stderr)
-        self.af("todo", "take", "t", cwd=self.b)
-        self.assertEqual(self.dispatch(self.b, "t").returncode, 0)
-
-
-class ExBarNameTakenByAnother(PairCase):
-    """script-speed FIX ORDER 1 item 1 (TELL dddf2dd3): a name holding " | " is no todo line, so it never reaches
-    the shared-todo check: Lee Kim cannot close Dana's taken task t by naming it "t | small"."""
-    take = "anyone"
-
-    def test_a_bar_name_never_closes_a_task_another_took(self):
-        self.put_line(todo_line("t", owner="Dana"))
-        self.assertIn("t is yours", self.af("todo", "take", "t").stdout)
-        self.sync(self.b)
-        r = self.af("todo", "done", "t | small", "--work", "5", "--type", "script", "--lane", "fast",
-                    cwd=self.b, ok=False)
-        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
-        self.assertIn("no todo line named: t | small", r.stderr)
-        self.assertIn(" | taken Dana", self.line_of(self.b, "t") or "")
-        self.assertIn(" | taken Dana", self.remote_todo())
-
-
 class Ex9TwoPeopleFinishAtOnce(PairCase):
-    take = "anyone"
-
-    def test_both_records_stay_and_neither_task_comes_back(self):
+    def test_both_records_stay(self):
         self.af("todo", "add", "a", "small", "the a task", "30")
-        self.af("todo", "add", "b", "small", "the b task", "30")
-        self.sync(self.b)
-        self.af("todo", "take", "a")
-        self.af("todo", "take", "b", cwd=self.b)
+        self.af("todo", "add", "b", "small", "the b task", "30", cwd=self.b)
         self.af("todo", "done", "a", "--work", "10", "--type", "script", "--lane", "fast")
         self.af("todo", "done", "b", "--work", "10", "--type", "script", "--lane", "fast", cwd=self.b)
         for path in (self.dir, self.b):
@@ -1240,11 +829,36 @@ class Ex9TwoPeopleFinishAtOnce(PairCase):
                 done = read(os.path.join(path, "agent_completed.txt"))
                 self.assertIn("| a |", done)
                 self.assertIn("| b |", done)
-                self.assertIsNone(self.line_of(path, "a"))
-                self.assertIsNone(self.line_of(path, "b"))
                 self.assertEqual(porcelain(path).strip(), "", porcelain(path))
         self.assertEqual(tip(self.dir), tip(self.b))
         self.assertEqual(tip(self.bare), tip(self.dir))
+
+
+class TestATeammateOnAnOlderPlugin(PairCase):
+    """His older version still shares the todo on ap-data: this version never puts an older copy over his."""
+
+    def put_todo(self, path, text):
+        """What the older version does in the clone PATH: one commit on ap-data with this todo, pushed."""
+        tmp = os.path.join(self.repo.base, "blob")
+        write(tmp, text)
+        blob = git(path, "hash-object", "-w", tmp).strip()
+        rows = [l for l in git(path, "ls-tree", "refs/heads/" + DATA).splitlines() if not l.endswith("\tagent_todo.txt")]
+        tree = subprocess.run(["git", "-C", path, "mktree"], input="\n".join(rows + ["100644 blob %s\tagent_todo.txt" % blob]) + "\n",
+                              capture_output=True, text=True, check=True).stdout.strip()
+        sha = git(path, "commit-tree", tree, "-p", tip(path), "-m", "his todo").strip()
+        git(path, "update-ref", "refs/heads/" + DATA, sha)
+        git(path, "push", "-q", "origin", "refs/heads/" + DATA)
+
+    def test_his_newer_todo_stays_on_the_branch(self):
+        self.put_todo(self.b, todo_line("his-first", owner="Lee Kim") + "\n")
+        self.sync(self.dir)                                          # our tip now holds his first copy
+        self.put_todo(self.b, todo_line("his-second", owner="Lee Kim") + "\n")
+        self.af("todo", "add", "mine", "small", "my task", "30")
+        self.af("todo", "done", "mine", "--work", "5", "--type", "script", "--lane", "fast")     # both sides moved
+        self.sync(self.dir)
+        self.assertEqual(tip(self.dir), tip(self.dir, "origin/" + DATA) or tip(self.dir))
+        self.assertIn("his-second", data_file(self.dir, "agent_todo.txt") or "")
+        self.assertIn("| mine |", data_file(self.dir, "agent_completed.txt") or "")
 
 
 if __name__ == "__main__":

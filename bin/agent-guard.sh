@@ -54,7 +54,7 @@ record_mode() {
 record_mode 2>/dev/null || true
 
 re_bash='"tool_name"[[:space:]]*:[[:space:]]*"Bash"'
-re_orca='orca([[:space:]]|\\\\|\\n|\\t)+(terminal|worktree|orchestration)|agent-runtime\.sh[^[:alnum:]]{1,6}close|agent-room\.sh[^[:alnum:]]{1,6}reserve-pane'
+re_orca='orca([[:space:]]|\\\\|\\n|\\t)+(terminal|worktree|orchestration)|agent-runtime\.sh.*(launch|type|close)|runtime_(launch|type|close)|agent-room\.sh[^[:alnum:]]{1,6}reserve-pane'
 re_point='agent-file\.sh.*(todo.{1,8}add|checks.{1,8}gate)|agent-promote\.sh|git.*push'
 # relay-verify hardening: python also runs for a write that may touch a protected path (transcripts, plugin dirs,
 # a pack's bin): Bash only when the command text holds one of the words, Write/Edit/NotebookEdit only when the
@@ -100,7 +100,7 @@ elif [[ $p =~ $re_bash ]] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; 
     n=${c//\\n/}                 # the JSON \n escapes (a backslash-newline), then quotes, backslashes, braces, commas
     n=${n//[\"\'\\\{\},]/}
     m=${c//[\"\'\\]/}           # secret-print-guard: quotes and backslashes out, the JSON \n kept
-    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || [[ $m =~ $re_secret ]] || [[ $c =~ $re_never ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
+    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || [[ $n =~ $re_orca ]] || [[ $m =~ $re_orca ]] || [[ $m =~ $re_secret ]] || [[ $c =~ $re_never ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
   fi
 fi
 shopt -u nocasematch

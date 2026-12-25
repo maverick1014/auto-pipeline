@@ -15,6 +15,7 @@ if HERE not in sys.path:
 
 from scripthelp import ROOT, ScriptCase  # noqa: E402
 import json
+import shutil
 import signal
 import subprocess
 import time
@@ -25,6 +26,8 @@ from watchhelp import ALL_STUB  # noqa: E402
 import tempfile  # noqa: E402
 import functools  # noqa: E402
 from scripthelp import BIN  # noqa: E402
+
+REMOTE_MAX = 640     # agent_watch.REMOTE_CMD_MAX: the one remote read command is shorter than this
 
 WATCH_STUB = r'''#!/usr/bin/env python3
 """Fake orca for agent-watch tests. Never talks to the real app."""
@@ -371,11 +374,17 @@ class TestFileSignal(WatchCase):
     def test_baseline_lines_do_not_fire(self):
         self.append_state("DONE PASS feat", "QUESTION: an old one?",
                           "CLOSE CASE feat: unfinished", "DONE FAIL feat: old",
-                          "MOCK READY feat: mock/feat-mock.html")
+                          "MOCK READY feat: mock/feat-mock.html", "ANSWER: yes", "TELL 0123abcd go on")
         self.screens([STILL])
         text = self.out(self.watch())
         self.assertNotIn("WATCH SIGNAL", text)
         self.assertEqual(self.watch_line(text), "WATCH STALL feat")
+
+    def test_first_read_unanswered_mock_ready_fires(self):
+        self.append_state("MOCK READY feat: mock/feat-mock.html")
+        self.screens(self.moving())
+        text = self.out(self.watch())
+        self.assertEqual(self.watch_line(text), "WATCH SIGNAL feat: MOCK READY feat: mock/feat-mock.html")
 
     def test_a_new_line_of_each_kind_fires(self):
         for line in ("QUESTION: which port, 8080 or 9090?", "DONE PASS feat",
@@ -1060,7 +1069,7 @@ class TestSweepAndWake(AllCase):
         self.assertLessEqual(len(sends), len(tm_reads))
         for call in sends:
             self.assertEqual(self.opt(call, "--terminal"), t["shell"], call)
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
         shell_reads = [c for c in self.terminal_calls("read") if self.opt(c, "--terminal") == t["shell"]]
         self.assertTrue([c for c in shell_reads if "--cursor" in c], shell_reads)
         for call in self.terminal_calls("read") + sends:
@@ -1158,10 +1167,20 @@ class TestSweepAndWake(AllCase):
     def test_b5_first_sight_old_lines_are_the_baseline(self):
         self.task("alpha")
         self.append_state("alpha", "DONE PASS alpha", "QUESTION: an old one?", "ANSWER: yes",
-                          "CLOSE CASE alpha: unfinished", "MOCK READY alpha: mock/x.html", "DONE FAIL alpha: old")
+                          "CLOSE CASE alpha: unfinished", "MOCK READY alpha: mock/x.html", "DONE FAIL alpha: old",
+                          "TELL 0123abcd fixing")
         text = self.text(self.run_all(max_sweeps="3"))
         self.assertNotIn("WATCH SIGNAL", text)
         self.assertEqual(self.status()["tasks"]["alpha"]["signals"], 5)
+
+    def test_b5_first_sight_unanswered_signal_fires_once(self):
+        self.task("alpha")
+        self.append_state("alpha", "QUESTION: old? | 2026-11-10 09:00", "ANSWER: yes",
+                          "MOCK READY alpha: mock/x.html")
+        text = self.text(self.run_all(max_sweeps="3"))
+        self.assertEqual(self.one_watch(text), "WATCH SIGNAL alpha: MOCK READY alpha: mock/x.html")
+        text = self.text(self.run_all(max_sweeps="3"))          # a previous watch run reported it: no repeat
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
 
     def test_b5_a_count_below_the_saved_one_is_the_new_baseline(self):
         t = self.task("alpha")
@@ -1246,6 +1265,7 @@ class TestSweepAndWake(AllCase):
                     self.setUp()
                     self.task("alpha", frames=screen)
                     self.append_state("alpha", "HEARTBEAT alpha: old", last, "HEARTBEAT alpha: still waiting")
+                    self.run_all(max_sweeps="1")          # the first read reports the unanswered line (once)
                     text = self.text(self.run_all(max_sweeps="6"))
                     self.assertEqual(self.one_watch(text), "WATCH MAX all")
                     self.assertIn("alpha waiting", self.sweeps(text)[-1])
@@ -1263,6 +1283,7 @@ class TestSweepAndWake(AllCase):
     def test_b9_login_expired_still_fires_while_waiting(self):
         self.task("alpha", frames=[frame(1), ["API Error: 401 · Please run /login"] + idle(0)])
         self.append_state("alpha", "QUESTION: port?")
+        self.run_all(max_sweeps="1")                  # the first read reports the unanswered line (once)
         text = self.text(self.run_all(max_sweeps="6"))
         self.assertEqual(self.one_watch(text), "WATCH STALL alpha: login expired")
 
@@ -1446,7 +1467,7 @@ class TestAllReviewFixes(AllCase):
         self.assertEqual(self.one_watch(text), "WATCH SIGNAL %s: [Opus 5.5 xhigh] DONE PASS %s"
                          % (self.LONG_NAME, self.LONG_NAME))
         for call in self.terminal_calls("send"):
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
 
     def test_r1_a_command_that_would_be_500_or_more_is_never_sent(self):
         self.task("alpha", env=ENV, sub="x" * 120 + "/" + "y" * 120)
@@ -1456,7 +1477,7 @@ class TestAllReviewFixes(AllCase):
         self.assertTrue(st["why"].startswith("read command too long"), st["why"])
         self.assertIn("watch: alpha not watched: read command too long", text)
         for call in self.terminal_calls("send"):
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
 
     def test_r2_a_task_not_baselined_in_a_run_keeps_its_saved_count(self):
         self.task("alpha")
@@ -2317,6 +2338,59 @@ class CarryCase(AllCase):
         return t, self.text(self.run_all(max_sweeps="4"))
 
 
+class TestTheStatusCarriesAnOpenClearState(CarryCase):
+    """remote-clear-board: the status field `resume` holds the newest open resume state of a task (resume, failed or
+    skipped, the board's own regexes and end lines), for a task here and for a task on another machine alike."""
+    FAILED = "AUTO CLEAR failed at step 3: tab_changed | 2026-11-25 12:10"
+    SKIPPED = "AUTO CLEAR skipped: no pane to type into, type /clear by hand | 2026-11-25 12:10"
+    QUESTION = "QUESTION: RESUME FAILED after clear: no movement in 5 min | 2026-11-25 12:10"
+
+    def resume_after(self, env, *lines):
+        self.setUp()
+        # the watch's own read-two ACK would end the open state: a guard line (the board never counts it as movement)
+        self.carry(env, [HB] + list(lines), on_read={2: "CONTEXT: still here"})
+        return self.status()["tasks"]["alpha"].get("resume")
+
+    def test_a_failed_auto_clear_reaches_the_status(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertEqual(self.resume_after(env, self.FAILED), self.FAILED)
+
+    def test_a_skipped_auto_clear_reaches_the_status(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertEqual(self.resume_after(env, self.SKIPPED), self.SKIPPED)
+
+    def test_a_later_done_or_resume_ok_closes_it(self):
+        for env in (None, ENV):
+            for end in ("AUTO CLEAR done | 2026-11-25 12:12", "RESUME OK | 2026-11-25 12:12"):
+                with self.subTest(env=env, end=end):
+                    self.assertFalse(self.resume_after(env, self.FAILED, end))
+
+    def test_a_session_that_moved_on_closes_it(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertFalse(self.resume_after(env, self.FAILED, "STEP 4: workers | 2026-11-25 12:15"))
+
+    def test_an_open_resume_question_is_unchanged(self):
+        for env in (None, ENV):
+            with self.subTest(env=env):
+                self.assertEqual(self.resume_after(env, self.QUESTION), self.QUESTION)
+
+    def test_the_remote_read_agrees_with_the_board_on_every_ending(self):
+        import agent_board
+        endings = [[self.FAILED], [self.SKIPPED], [self.FAILED, "AUTO CLEAR done"], [self.SKIPPED, "RESUME OK"],
+                   [self.FAILED, "STEP 4: workers"], [self.FAILED, self.SKIPPED], [self.SKIPPED, self.FAILED],
+                   [self.FAILED, "", "CONTEXT 70%"], ["STEP 1", "DONE PASS x"]]
+        for lines in endings:
+            with self.subTest(lines=lines):
+                got = self.resume_after(ENV, *lines)
+                found = agent_board.resume_state([HB] + lines)
+                self.assertEqual(bool(got), found is not None, (got, found))
+                if found:
+                    self.assertEqual(agent_board.resume_state([got])[0], found[0])
+
+
 class TestNewestLineDecidesTheStage(CarryCase):
     def test_a_heartbeat_newer_than_the_last_stage_line_wins(self):
         for env in (None, ENV):
@@ -2633,7 +2707,7 @@ class TestWatchSlot(AllCase):
         self.task("alpha")
         self.queued("q")
         self.run_all(max_sweeps="3")
-        text = self.text(self.run_all(max_sweeps="2"))
+        text = self.text(self.run_all(max_sweeps="2", env={"AGENT_WATCH_QUEUE_HOLD_SWEEPS": "2"}))
         self.assertEqual(self.one_watch(text), "WATCH MAX all")
 
     def test_after_an_open_task_no_wake(self):
@@ -2641,7 +2715,25 @@ class TestWatchSlot(AllCase):
         self.todo("alpha-line")
         self.assertOk(self.repo.run("agent-file.sh", "todo", "stage", "alpha-line", "tests"))
         self.queued("q", after="alpha-line")
-        text = self.text(self.run_all(max_sweeps="2"))
+        text = self.text(self.run_all(max_sweeps="2", env={"AGENT_WATCH_QUEUE_HOLD_SWEEPS": "2"}))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+
+    def test_a_queued_task_keeps_the_watch_sweeping_past_max(self):
+        """room-check-one-rule: with a task on the queue the watch does not end at --max (it says so once); the test
+        seam stops it after 2 extra sweeps. Nothing queued: WATCH MAX at --max as before, no such line."""
+        self.task("alpha")
+        self.todo("alpha-line")
+        self.assertOk(self.repo.run("agent-file.sh", "todo", "stage", "alpha-line", "tests"))
+        self.queued("q", after="alpha-line")
+        text = self.text(self.run_all(max_sweeps="2", env={"AGENT_WATCH_QUEUE_HOLD_SWEEPS": "2"}))
+        self.assertEqual(text.count("sweeping on past --max"), 1, text)
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+
+    def test_nothing_queued_ends_at_max_without_the_hold_line(self):
+        self.task("alpha")
+        self.todo("plain")
+        text = self.text(self.run_all(max_sweeps="2", env={"AGENT_WATCH_QUEUE_HOLD_SWEEPS": "2"}))
+        self.assertNotIn("sweeping on past --max", text)
         self.assertEqual(self.one_watch(text), "WATCH MAX all")
 
     def test_a_line_that_never_queued_never_wakes(self):
@@ -2675,7 +2767,7 @@ class TestHeartbeatBeat(CarryCase):
         sends = [c for c in self.terminal_calls("send") if self.opt(c, "--terminal") == t["shell"]]
         self.assertTrue(sends)
         for call in sends:
-            self.assertLess(len(self.opt(call, "--text") or ""), 500, call)
+            self.assertLess(len(self.opt(call, "--text") or ""), REMOTE_MAX, call)
         reads = [c for c in self.terminal_calls("read")
                  if self.opt(c, "--terminal") == t["shell"] and "--cursor" in c]
         self.assertLessEqual(len(reads), len(sends) * 20)
@@ -2744,13 +2836,14 @@ class TestIdleOwnerWait(AllCase):
         self.assertEqual(self.one_watch(text), "WATCH MAX all")
         self.assertEqual(self.sweep_count(text), 2, text)
 
-    def test_a_queue_wait_still_ends_at_max(self):
+    def test_a_queue_wait_keeps_sweeping_past_max(self):
+        """room-check-one-rule (was: ends at max): a queued task keeps the watch alive; the test cap is 3 extra sweeps."""
         self.owner_wait("beta")
         self.todo("alpha")
         self.assertOk(self.repo.run("agent-file.sh", "todo", "wait", "alpha", "on", "queue", "--after", "beta"))
         text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
         self.assertEqual(self.one_watch(text), "WATCH MAX all")
-        self.assertEqual(self.sweep_count(text), 2, text)
+        self.assertEqual(self.sweep_count(text), 5, text)
 
     def test_an_empty_todo_file_still_ends_at_max(self):
         text = self.text(self.run_all("--interval-min", "100", max_sweeps="2", env=self.ENV))
@@ -2968,3 +3061,73 @@ class TestSavedBriefDoesNotWake(WatchCase):
             fh.write(STATE_HEAD)
         text = self.fire_on_read(saved)
         self.assertTrue(self.watch_line(text).startswith("WATCH SIGNAL feat: QUESTION: which port?"))
+
+
+class TestReplaceStandDown(AllCase):
+    """watch-replace-check: only the real seat of a repo (a watch started in the main checkout, cwd or
+    CLAUDE_PROJECT_DIR) replaces an older --all watch. A watch started in a linked worktree of the repo never does.
+    A plain SIGTERM always stops a watch."""
+
+    ENVW = {"AGENT_RUNTIME": "orca", "AGENT_WATCH_INTERVAL_S": "1"}
+
+    def start(self, cwd, env=None):
+        e = dict(self.ENVW)
+        e.update(env or {})
+        proc = self.repo.popen("agent-watch.sh", "--all", "--max", "200", env=e, cwd=cwd)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        return proc
+
+    def wait_status(self, proc):
+        for _ in range(100):
+            if os.path.exists(self.status_path) and self.status().get("pid") == proc.pid:
+                return
+            time.sleep(0.1)
+        self.fail("the watch never wrote its status file")
+
+    @real_command_line
+    def test_a_watch_started_in_a_worktree_does_not_replace_the_main_watch(self):
+        self.task("alpha")
+        main = self.start(self.repo.dir)
+        self.wait_status(main)
+        wt = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, wt, True)
+        wtdir = os.path.join(wt, "wt")
+        subprocess.run(["git", "-C", self.repo.dir, "worktree", "add", "-q", "-b", "wtbranch", wtdir], check=True)
+        side = self.start(wtdir)
+        out, err = side.communicate(timeout=20)
+        self.assertNotIn("replaced pid", out + err)
+        time.sleep(1.5)
+        self.assertIsNone(main.poll(), "the main watch was stopped by a worktree watch")
+        self.assertEqual(self.status().get("pid"), main.pid)
+        main.kill()
+        mout, merr = main.communicate(timeout=15)
+        self.assertNotIn("WATCH REPLACED", mout + merr)
+
+    @real_command_line
+    def test_a_second_main_checkout_watch_replaces_even_with_cwd_outside(self):
+        self.task("alpha")
+        old = self.start(self.repo.dir)
+        self.wait_status(old)
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        new = self.start(outside, env={"CLAUDE_PROJECT_DIR": self.repo.dir})
+        out, err = old.communicate(timeout=20)
+        self.assertEqual(old.returncode, 0, out + err)
+        self.assertIn("WATCH REPLACED all: a newer watch runs", out)
+        new.kill()
+
+    @real_command_line
+    def test_a_plain_sigterm_stops_a_watch_in_every_state(self):
+        self.task("alpha")
+        for status_pid in ("own", "dead"):
+            with self.subTest(status_pid=status_pid):
+                proc = self.start(self.repo.dir)
+                self.wait_status(proc)
+                if status_pid == "dead":
+                    st = self.status()
+                    st["pid"] = dead_pid()
+                    self.write_status(st)
+                proc.terminate()
+                out, err = proc.communicate(timeout=15)
+                self.assertNotEqual(proc.returncode, 0, out + err)
+                self.assertNotIn("WATCH REPLACED", out + err)
