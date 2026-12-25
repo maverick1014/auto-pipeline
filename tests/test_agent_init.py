@@ -1015,7 +1015,7 @@ class TestModuleCmd(unittest.TestCase):
         return agent_repo_init.module_cmd(related, guards)
 
     def test_shell_characters_stay_one_argument(self):
-        for guard in ("app/(settings)/x.test.ts", "app/[id]/x.test.ts", "app/a b/x.test.ts"):
+        for guard in ("web/(settings)/x.test.ts", "web/[id]/x.test.ts", "web/a b/x.test.ts"):
             with self.subTest(guard=guard):
                 self.assertEqual(shlex.split(self.module_cmd("run {tests}", [guard])), ["run", guard])
         for guard, module in (("t/(g)/test_a.py", "t.(g).test_a"), ("t/[id]/test_a.py", "t.[id].test_a"),
@@ -1024,8 +1024,8 @@ class TestModuleCmd(unittest.TestCase):
                 self.assertEqual(shlex.split(self.module_cmd("run {modules}", [guard])), ["run", module])
 
     def test_a_plain_path_is_unchanged(self):
-        self.assertEqual(self.module_cmd("run {modules} -- {tests}", ["tests/test_a.py", "app/x.test.ts"]),
-                         "run tests.test_a app/x.test.ts -- tests/test_a.py app/x.test.ts")
+        self.assertEqual(self.module_cmd("run {modules} -- {tests}", ["tests/test_a.py", "web/x.test.ts"]),
+                         "run tests.test_a web/x.test.ts -- tests/test_a.py web/x.test.ts")
 
     def test_the_space_after_a_comma_is_not_part_of_the_path(self):
         self.assertEqual(shlex.split(self.module_cmd("run {modules}", "tests/test_a.py, tests/test_b.py".split(","))),
