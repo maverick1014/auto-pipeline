@@ -16,7 +16,7 @@ The report's TIME line keeps work and wait apart: est, actual (agent work only),
 2. `unfinished` → review it against the requirement doc, then decide:
    - **finish first** → `SendMessage` it, text starting `[<model> <effort>]`: go on to DONE, then report `DONE PASS <name>` as usual; later `/merge`.
    - **close now** → keep the pushed branch, never delete it.
-     - First save its data: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh state save "<worktree path>" "<name>"` copies the task manager's `agent_state.txt` (click path, TIME, report) to `agent_state.<name>.<date time>.txt` in the main repo; name the printed `state saved:` line in your decision log. It fails → do not remove the worktree.
+     - First save its data: `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh state save "<worktree path>" "<name>"` copies the task manager's `agent_state.txt` (click path, TIME, report) to `agent_state.<name>.<date time>.txt` in the main repo and files the task's CHECK lines into the main `agent_state.txt` (no duplicates, so the gate on the pushed branch still sees them); name the printed `state saved:` line in your decision log. It fails → do not remove the worktree.
      - Close its pane (orca or terminal): `${CLAUDE_PLUGIN_ROOT}/bin/agent-runtime.sh close <terminal handle>`.
      - Remove the worktree: orca → `orca worktree rm --worktree path:<worktree path> --json`; terminal or plain → `git worktree remove <worktree path>`, then `git worktree prune`.
      - `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh worktree rm "<worktree path>"`.
