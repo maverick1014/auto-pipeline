@@ -386,6 +386,17 @@ class TestFileSignal(WatchCase):
         text = self.out(self.watch())
         self.assertEqual(self.watch_line(text), "WATCH SIGNAL feat: MOCK READY feat: mock/feat-mock.html")
 
+    def test_first_read_mock_ready_answered_by_mock_yes_or_ack_does_not_fire(self):
+        # the same answer rule as scan_state: ANSWER:, ACK or "mock yes" (any [tag] prefix) answers a MOCK READY
+        for answer in ("mock yes", "Mock yes, go on", "ACK feat: seen", "[Opus 5.5 high]   ANSWER: yes"):
+            with self.subTest(answer=answer):
+                self.setUp()
+                self.append_state("MOCK READY feat: mock/feat-mock.html", answer)
+                self.screens([STILL])
+                text = self.out(self.watch())
+                self.assertNotIn("WATCH SIGNAL", text)
+                self.assertEqual(self.watch_line(text), "WATCH STALL feat")
+
     def test_a_new_line_of_each_kind_fires(self):
         for line in ("QUESTION: which port, 8080 or 9090?", "DONE PASS feat",
                      "DONE FAIL feat: 2 tests red", "CLOSE CASE feat: finished",

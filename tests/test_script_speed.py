@@ -138,7 +138,7 @@ class TestStartCounts(CountCase):
         r, starts = self.counted("agent-start.sh", env={"CLAUDE_PID": NOBODY})
         self.assertOk(r)
         self.assertIn("ROLE: task manager, human-direct", r.stdout)
-        self.assertStarts(starts, 25, python3=1)
+        self.assertStarts(starts, 26, python3=1)   # 25 + 1: the mode check (mode-mismatch-start) reads the parent chain with ONE ps
 
     def test_quiz(self):
         r, starts = self.counted("agent-start.sh", "--quiz", env=TASK)
