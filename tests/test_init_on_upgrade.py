@@ -191,10 +191,23 @@ class TestRepoUpgrade(UpgradeCase):
         self.assertTrue(os.path.islink(agents))
         self.assertEqual(self.read_bytes(agents), before)
 
+    def test_an_old_generated_line_is_refreshed_in_place_and_user_lines_are_kept(self):
+        agents = self.repo.path("AGENTS.md")
+        with open(agents, "w") as fh:
+            fh.write("Notes\nRun /old/versions/0.1.0/bin/agent-start.sh first. No work until the quiz says PASS.\nmore\n")
+        self.write_conf(OLD_CONF)
+        if os.path.exists(self.vfile):
+            os.remove(self.vfile)
+        self.start()
+        lines = open(agents).read().splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertEqual((lines[0], lines[2]), ("Notes", "more"))
+        self.assertNotIn("0.1.0", lines[1])
+        self.assertTrue(lines[1].endswith("bin/agent-start.sh first. No work until the quiz says PASS."))
+
     def test_an_existing_agents_md_with_any_start_line_is_never_touched(self):
         agents = self.repo.path("AGENTS.md")
-        for text in ("Run /old/versions/0.1.0/bin/agent-start.sh first. No work until the quiz says PASS.\n",
-                     "Notes\nRun ./bin/agent-start.sh first. Follow its output.\nmore\n",
+        for text in ("Notes\nRun ./bin/agent-start.sh first. Follow its output.\nmore\n",
                      "my own words only\n"):
             with self.subTest(text=text):
                 with open(agents, "w") as fh:
