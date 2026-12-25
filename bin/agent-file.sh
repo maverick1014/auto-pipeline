@@ -104,7 +104,7 @@
 #   agent-file.sh board [--self] [--full]                     -> the table of everything open (/auto-pipeline:todo): 4 columns (task, what, status with its percent, one done-by time: the p50 one); --full: today's 10 columns (agents, debugging); --self: this session's task only
 #   agent-file.sh map                                         -> one row per bin/ script and per skill: its name and its one-line job (the first line of its own header, a skill's description); "(no header)" when a script has none; read only, needs no project
 #   agent-file.sh state block                                 -> a block on stdin goes into agent_state.txt as it is, " | <date time>" on its first line only, then one blank line; an empty block or a line that state add refuses: refused, file unchanged
-#   agent-file.sh state save "<worktree path>" "<task>"      -> close now / unfinished cleanup: the worktree's agent_state.txt is copied to <main repo>/agent_state.<task>.<date time>.txt before the worktree is removed; prints where
+#   agent-file.sh state save "<worktree path>" "<task>"      -> close now / unfinished cleanup: the worktree's agent_state.txt is copied to <main repo>/agent_state.<task>.<date time>.txt before the worktree is removed, and its CHECK lines of that task are gathered into <main repo>/agent_state.txt (lines there skipped, as checks gather); prints where
 #   agent-file.sh todo next "<name>" "<text>"                -> close now: only the text of the open line changes; est, guess, builder, stage log, wait and the rest stay (todo add would drop them); a design line is refused
 #   agent-file.sh state add "<line>"                         -> agent_state.txt of this folder gets "<line> | <date time>" (one line, " | " inside is fine)
 #   agent-file.sh tell "<task>" "[<model> <effort>] <msg>"    -> the block "TELL <sha8> ..." at the end of that task's agent_state.txt, then one pointer line into its TM pane (rules D1-D8, requirements/one-watcher.md); prints "TELL OK <task> <sha8>"
@@ -1821,6 +1821,9 @@ state_save() {
       echo 'agent_state.*.txt'; } >> "$excl"
   fi
   echo "state saved: $src -> $dst"
+  # the builder's CHECK lines of this task go into the main agent_state.txt too (lines there skipped), so the gate on the
+  # pushed branch still sees them after the worktree is gone (close-gathers-checks)
+  checks_py gather "$task" --dir "$wt" || refuse "state save: could not gather the CHECK lines of $task; do not remove the worktree"
 }
 state_run() {
   case "${1:-}" in
