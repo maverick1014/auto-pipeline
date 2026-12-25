@@ -14,6 +14,7 @@ thing done. Python 3.9, stdlib only. See requirements/check-blocks.md section 3,
 import math
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -457,8 +458,9 @@ def timed(cmd, root, cap_s):
 
 
 def module_cmd(related, guards):
-    mods = " ".join(py_module(g) if g.endswith(".py") else g for g in guards)
-    return related.replace("{modules}", mods).replace("{tests}", " ".join(guards))
+    guards = [g.strip() for g in guards]        # the command goes to sh -c: each path and module is one quoted word
+    mods = " ".join(shlex.quote(py_module(g) if g.endswith(".py") else g) for g in guards)
+    return related.replace("{modules}", mods).replace("{tests}", " ".join(shlex.quote(g) for g in guards))
 
 
 def measure(root, have, no_measure, cap, resources, cap_s, out):

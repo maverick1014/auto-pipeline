@@ -71,12 +71,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
-from scripthelp import ScriptCase, ScriptRepo
+from scripthelp import BIN, ScriptCase, ScriptRepo
 from sharedrepo import REPO_BASE, shared_fixture
 import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 import getpass  # noqa: E402
 import re  # noqa: E402
+import shlex  # noqa: E402
 from scripthelp import BIN  # noqa: E402
 import test_agent_checks as tcr  # noqa: E402
 import pty  # noqa: E402
@@ -1003,6 +1004,32 @@ class TestMeasure(WorkingInitCase):
         self.assertEqual(r.stdout.count("measured guard"), 1)
         r = self.init(env={"AGENT_INIT_MEASURE_CAP_S": "1"})
         self.assertNotIn("measured guard", r.stdout)
+
+
+class TestModuleCmd(unittest.TestCase):
+    """quote-other-fills: the measured guard command goes to sh -c: each path and module is one word."""
+
+    def module_cmd(self, related, guards):
+        sys.path.insert(0, BIN)
+        import agent_repo_init
+        return agent_repo_init.module_cmd(related, guards)
+
+    def test_shell_characters_stay_one_argument(self):
+        for guard in ("web/(settings)/x.test.ts", "web/[id]/x.test.ts", "web/a b/x.test.ts"):
+            with self.subTest(guard=guard):
+                self.assertEqual(shlex.split(self.module_cmd("run {tests}", [guard])), ["run", guard])
+        for guard, module in (("t/(g)/test_a.py", "t.(g).test_a"), ("t/[id]/test_a.py", "t.[id].test_a"),
+                              ("t/a b/test_a.py", "t.a b.test_a")):
+            with self.subTest(guard=guard):
+                self.assertEqual(shlex.split(self.module_cmd("run {modules}", [guard])), ["run", module])
+
+    def test_a_plain_path_is_unchanged(self):
+        self.assertEqual(self.module_cmd("run {modules} -- {tests}", ["tests/test_a.py", "web/x.test.ts"]),
+                         "run tests.test_a web/x.test.ts -- tests/test_a.py web/x.test.ts")
+
+    def test_the_space_after_a_comma_is_not_part_of_the_path(self):
+        self.assertEqual(shlex.split(self.module_cmd("run {modules}", "tests/test_a.py, tests/test_b.py".split(","))),
+                         ["run", "tests.test_a", "tests.test_b"])
 
 
 class TestReviewInit(WorkingInitCase):

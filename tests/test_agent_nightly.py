@@ -613,6 +613,22 @@ class TestC5Failures(Nightly):
         self.assertIn("Merge feat-n (W8)", rows[0])
         self.assertNotIn("feat-a", rows[0])
 
+    def test_a_path_with_shell_characters_is_rerun_as_one_argument(self):
+        rel = "tests/(settings)/[id]/x y.test.ts"
+        self.put({"run_one.py": "import sys\n(p,) = sys.argv[1:]\nsys.exit('red' in open(p).read())\n",
+                  "agent_repo.conf": "version=1\nfull_cmd=true\nrelated_cmd=python3 run_one.py {tests}\n"})
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "runner")
+        green = self.git("rev-parse", "HEAD")
+        self.merge("feat-a", {rel: "green\n"}, "Merge feat-a (W8)")
+        self.merge("feat-n", {rel: "red\n"}, "Merge feat-n (W8)")
+        with open(os.path.join(self.gitdir(), "agent_nightly.json"), "w") as fh:
+            json.dump({"started": "x", "commit": self.git("rev-parse", "HEAD"), "finished": "y", "result": "red",
+                       "failed": [rel + "::case"], "last_green": green}, fh)
+        r = self.nightly("--failures", env=self.env())
+        row = [l for l in r.stdout.splitlines() if l.startswith(rel)][0]
+        self.assertIn("Merge feat-n (W8)", row, r.stdout)
+
     def test_an_unknown_test_id_stays_unknown(self):
         self.nightly("--start", "--wait", env=self.env())
         green = self.git("rev-parse", "HEAD")
