@@ -58,6 +58,12 @@ class TimeCase(unittest.TestCase):
 
 
 class TestOneRowPerFile(TimeCase):
+    def test_a_path_with_shell_characters_is_one_argument(self):
+        os.makedirs(os.path.join(self.base, "tests", "(settings)", "[id]"))
+        rel = self.fake("tests/(settings)/[id]/a b_test.py")
+        r = self.run_tool("--cmd", self.cmd(), rel)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_each_file_runs_once_with_its_name_in_the_command(self):
         a = self.fake("tests/test_a.py", 0.2)
         b = self.fake("tests/test_b.py", 0.0)
