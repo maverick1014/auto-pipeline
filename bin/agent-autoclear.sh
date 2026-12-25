@@ -223,29 +223,8 @@ type_text() {
   bg sleep "$check_sec"
 }
 
-# unsent <text>: yes when the input box (the last prompt line to the next rule) still holds that text: typed, not sent.
-# Reads stdin: an orca JSON answer or a window's screen text.
-unsent() {
-  UNSENT_NEEDLE=$1 python3 -c '
-import json, os, sys
-raw = sys.stdin.buffer.read().decode("utf-8", "replace")
-try:
-    t = json.loads(raw)["result"]["terminal"]["tail"]
-    t = t.split("\n") if isinstance(t, str) else t
-except Exception:
-    t = raw.split("\n")
-rule = lambda l: l.strip().startswith("─")
-for i in range(len(t) - 1, 0, -1):
-    if t[i].startswith("❯") and rule(t[i - 1]):
-        j = i + 1
-        while j < len(t) and not rule(t[j]):
-            j += 1
-        print("yes" if os.environ["UNSENT_NEEDLE"] in "".join(t[i:j]) else "no")
-        break
-else:
-    print("no")
-' 2>/dev/null || echo no
-}
+# unsent <text>: yes when the input box still holds that text: typed, not sent (the one box reader is in agent-runtime.sh)
+unsent() { rt unsent "$1"; }
 
 # sent_check <step> <text>: after the last text was typed, the box must not still hold it: one more Return, one more
 # look, else the step fails (a long text can stay in the box unsent)
