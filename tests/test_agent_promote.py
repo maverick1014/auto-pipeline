@@ -1458,8 +1458,11 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
 
     def leftovers(self):
         import glob
+        import agent_nightly
         gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
-        return glob.glob(os.path.join(gd, "agent_release_wt_*")), self.git("worktree", "list").count("\n")
+        found = glob.glob(os.path.join(gd, "agent_release_wt_*"))
+        found += glob.glob(agent_nightly.scratch_path(gd, "agent_release_wt_*"))     # this repo's hash only
+        return found, self.git("worktree", "list").count("\n")
 
     def base_gated(self):
         """The fixture's own task (feat-a) gated at its merge commit, and the stub related_cmd committed."""
@@ -1680,6 +1683,37 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
             got = agent_release_bar.related_run(self.repo.dir, self.tip, "refs/remotes/origin/main")
         self.assertEqual(got, (True, ""))
         self.assertEqual(seen, [(False, False)])
+
+    def test_deps_the_worktree_is_not_under_the_git_folder(self):
+        import fnmatch
+        import agent_nightly
+        seen = os.path.join(self.repo.base, "cwd.txt")
+        self.deps_repo("pwd -P > %s\n" % seen, deps=())
+        r = self.promote()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with open(seen) as fh:
+            cwd = fh.read().strip()
+        self.assertNotIn("/.git/", cwd)           # jest ignores every such path: a red run would read as green
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        where = os.path.realpath(agent_nightly.scratch_path(gd, "agent_release_wt_*"))
+        self.assertTrue(fnmatch.fnmatch(cwd, where), (cwd, where))     # leftovers() looks where the run was
+        self.assertEqual(self.leftovers(), ([], 0))
+
+    def test_deps_a_leftover_folder_does_not_block_the_run(self):
+        import shutil
+        import agent_nightly
+        import agent_release_bar
+        self.deps_repo("exit 0\n", deps=())
+        self.git("fetch", "-q", "origin")
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        old = agent_nightly.scratch_path(gd, "agent_release_wt_%d" % os.getpid())     # a killed run with this pid
+        os.makedirs(old, exist_ok=True)
+        self.addCleanup(shutil.rmtree, old, True)
+        with open(os.path.join(old, "junk"), "w") as fh:
+            fh.write("x\n")
+        got = agent_release_bar.related_run(self.repo.dir, self.tip, "refs/remotes/origin/main")
+        self.assertEqual(got, (True, ""))
+        self.assertEqual(self.leftovers(), ([], 0))
 
     def refused_output(self, script):
         self.deps_repo(script + "exit 1\n", deps=())
