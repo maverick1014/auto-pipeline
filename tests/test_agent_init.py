@@ -173,31 +173,42 @@ AGENTS_GENERIC = ("Run the auto-pipeline plugin's bin/agent-start.sh first. "
                   "No work until the quiz says PASS.")
 
 
-class TestAgentsMdForACacheInstall(InitCase):
-    """A cache install lives in <cache>/<name>/<name>/<version>/: the version folder dies on the next update."""
+VF_FOLDER = '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/auto-pipeline/auto-pipeline"'
+TAIL = " first. No work until the quiz says PASS."
+VF_LINE = 'Run "$(printf \'%s\\n\' ' + VF_FOLDER + '/*/ | sort -V | tail -n 1)bin/agent-start.sh"' + TAIL
+
+
+class CacheCase(InitCase):
+    """A cache install lives in <config>/plugins/cache/<m>/<n>/<version>/: the version folder dies on the next update,
+    the config folder differs per machine and profile: the line names both unexpanded."""
 
     def setUp(self):
         super().setUp()
         import shutil
         import tempfile
-        home = tempfile.mkdtemp(prefix="ap_cache_")      # outside the project: not a packed plugin
-        self.addCleanup(shutil.rmtree, home, True)
-        self.cache = os.path.join(home, "plugins", "cache", "auto-pipeline", "auto-pipeline")
+        self.cfg = tempfile.mkdtemp(prefix="ap_cfg_")      # outside the project: not a packed plugin
+        self.addCleanup(shutil.rmtree, self.cfg, True)
+        self.cache = os.path.join(self.cfg, "plugins", "cache", "auto-pipeline", "auto-pipeline")
         self.plug = os.path.join(self.cache, "0.1.0")
         shutil.copytree(self.repo.plugin, self.plug)
 
-    def run_init(self, *args):
+    def run_init(self, *args, plug=None, cfg=None):
         import subprocess
+        plug = plug or self.plug
+        env = self.repo._env({"CLAUDE_CONFIG_DIR": cfg or self.cfg})
         return subprocess.run(
-            [os.path.join(self.plug, "bin", "agent-init.sh"), *args, self.project],
-            cwd=self.project, env=self.repo._env({}), capture_output=True, text=True, input="")
+            [os.path.join(plug, "bin", "agent-init.sh"), *args, self.project],
+            cwd=self.project, env=env, capture_output=True, text=True, input="")
 
-    def test_fresh_init_writes_no_version_folder(self):
+    def write(self, text, mode="w"):
+        with open(os.path.join(self.project, "AGENTS.md"), mode, newline="") as fh:
+            fh.write(text)
+
+
+class TestAgentsMdForACacheInstall(CacheCase):
+    def test_fresh_init_writes_the_unexpanded_version_free_line(self):
         self.assertOk(self.run_init())
-        text = self.read("AGENTS.md")
-        self.assertNotIn("0.1.0", text)
-        self.assertIn(self.cache, text)
-        self.assertIn('bin/agent-start.sh" first. No work until the quiz says PASS.', text)
+        self.assertEqual(self.read("AGENTS.md").strip(), VF_LINE)
 
     def test_the_line_resolves_to_the_newest_version_after_an_update(self):
         import shutil, subprocess
@@ -206,30 +217,95 @@ class TestAgentsMdForACacheInstall(InitCase):
         shutil.copytree(self.plug, os.path.join(self.cache, "0.10.0"))
         shutil.rmtree(self.plug)
         shutil.copytree(os.path.join(self.cache, "0.10.0"), os.path.join(self.cache, "0.9.0"))
-        cmd = line[len("Run "):line.index(" first.")]      # one shell word, quoted: the path may hold spaces
-        out = subprocess.run(["sh", "-c", "echo " + cmd], capture_output=True, text=True).stdout.strip()
+        cmd = line[len("Run "):line.index(TAIL)]      # one shell word, quoted: the path may hold spaces
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg)
+        out = subprocess.run(["sh", "-c", "echo " + cmd], capture_output=True, text=True, env=env).stdout.strip()
         self.assertEqual(os.path.realpath(out),
                          os.path.realpath(os.path.join(self.cache, "0.10.0", "bin", "agent-start.sh")))
 
+    def test_an_empty_cache_folder_does_not_resolve_to_a_relative_start_script(self):
+        import subprocess
+        self.assertOk(self.run_init())
+        line = self.read("AGENTS.md").strip()
+        import shutil
+        shutil.rmtree(self.plug)
+        cmd = line[len("Run "):line.index(TAIL)]
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg)
+        out = subprocess.run(["sh", "-c", "echo " + cmd], capture_output=True, text=True, env=env).stdout.strip()
+        self.assertTrue(out.startswith(self.cfg), out)       # an absolute, missing path: fails loudly when run
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_version_free_line_from_another_config_folder_is_kept(self):
+        import tempfile, shutil
+        other = tempfile.mkdtemp(prefix="ap_cfg2_")
+        self.addCleanup(shutil.rmtree, other, True)
+        shutil.copytree(self.cache, os.path.join(other, "plugins", "cache", "auto-pipeline", "auto-pipeline"))
+        self.assertOk(self.run_init())
+        first = self.read("AGENTS.md")
+        self.assertOk(self.run_init(plug=os.path.join(other, "plugins", "cache", "auto-pipeline", "auto-pipeline", "0.1.0"),
+                                    cfg=other))
+        self.assertEqual(self.read("AGENTS.md"), first)
+
+    def test_a_dev_run_keeps_a_version_free_cache_line(self):
+        self.assertOk(self.run_init())
+        first = self.read("AGENTS.md")
+        self.assertOk(self.init())                      # the dev checkout
+        self.assertEqual(self.read("AGENTS.md"), first)
+
+    def test_a_dev_run_with_a_dead_line_beside_a_cache_line_keeps_one_cache_line(self):
+        self.write("Run /gone/x/bin/agent-start.sh" + TAIL + "\n" + VF_LINE + "\n")
+        self.assertOk(self.init())
+        self.assertEqual(self.read("AGENTS.md").strip(), VF_LINE)
+
     def test_an_old_versioned_line_is_refreshed_and_other_lines_kept(self):
-        with open(os.path.join(self.project, "AGENTS.md"), "w") as fh:
-            fh.write("House rules: never force push.\n"
-                     "Run /gone/plugins/cache/auto-pipeline/auto-pipeline/0.0.1/bin/agent-start.sh first. "
-                     "No work until the quiz says PASS.\n"
-                     "Run ./bin/agent-start.sh first. Follow its output.\n")
+        self.write("House rules: never force push.\n"
+                   "Run /gone/plugins/cache/auto-pipeline/auto-pipeline/0.0.1/bin/agent-start.sh" + TAIL + "\n"
+                   "Run ./bin/agent-start.sh first. Follow its output.\n")
         self.assertOk(self.run_init())
         lines = self.read("AGENTS.md").splitlines()
-        self.assertEqual(len(lines), 3)
-        self.assertEqual(lines[0], "House rules: never force push.")
-        self.assertNotIn("0.0.1", lines[1])
-        self.assertIn(self.cache, lines[1])
-        self.assertEqual(lines[2], "Run ./bin/agent-start.sh first. Follow its output.")
+        self.assertEqual(lines, ["House rules: never force push.", VF_LINE,
+                                 "Run ./bin/agent-start.sh first. Follow its output."])
+
+    def test_a_user_line_with_a_command_before_the_start_script_is_kept(self):
+        user = "Run make && ./bin/agent-start.sh" + TAIL
+        self.write(user + "\n")
+        self.assertOk(self.run_init())
+        self.assertEqual(self.read("AGENTS.md").splitlines(), [user, VF_LINE])
+
+    def test_two_old_generated_lines_become_one(self):
+        self.write("Run /a/0.1.0/bin/agent-start.sh" + TAIL + "\nnotes\nRun /b/0.2.0/bin/agent-start.sh" + TAIL + "\n")
+        self.assertOk(self.run_init())
+        self.assertEqual(self.read("AGENTS.md").splitlines(), [VF_LINE, "notes"])
+
+    def test_a_crlf_line_is_refreshed_not_duplicated(self):
+        self.write("Run /a/0.1.0/bin/agent-start.sh" + TAIL + "\r\n")
+        self.assertOk(self.run_init())
+        text = self.read("AGENTS.md")
+        self.assertEqual(text.count("agent-start.sh"), 1)
+        self.assertEqual(text.strip(), VF_LINE)
+
+    def test_a_crlf_version_free_line_is_kept_not_duplicated(self):
+        self.write(VF_LINE + "\r\n")
+        self.assertOk(self.run_init())
+        self.assertEqual(self.read("AGENTS.md").count("agent-start.sh"), 1)
 
     def test_a_second_run_changes_nothing(self):
         self.assertOk(self.run_init())
         first = self.read("AGENTS.md")
         self.assertOk(self.run_init())
         self.assertEqual(self.read("AGENTS.md"), first)
+
+
+class TestAgentsMdForACacheOutsideTheConfigFolder(CacheCase):
+    def test_the_absolute_form_is_the_fallback(self):
+        import tempfile, shutil
+        other = tempfile.mkdtemp(prefix="ap_cfg3_")
+        self.addCleanup(shutil.rmtree, other, True)
+        self.assertOk(self.run_init(cfg=other))
+        text = self.read("AGENTS.md")
+        self.assertIn('"%s"/*/' % self.cache, text)
+        self.assertNotIn("0.1.0", text)
+        self.assertNotIn("CLAUDE_CONFIG_DIR", text)
 
 
 class TestAgentsMdRefreshesADeadDevPath(InitCase):
