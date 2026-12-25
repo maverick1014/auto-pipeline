@@ -1446,7 +1446,7 @@ class TestQuestionBeforeTheAnswer(OwnerOrderCase):
                              ("Drop the\n  customers   table?", "Drop the customers table?"),
                              ("Drop " + "very " * 60 + "old table?", ("Drop " + "very " * 60)[:200] + "...")):
             line = self.assertReason(self.verify("1A", "--question", asked), "not in the assistant message before",
-                                     '; looked for: "%s"' % shown, "word for word", "paraphrase")
+                                     '; looked for: "%s"' % shown, "word-for-word", "paraphrase")
 
     def test_r1_markdown_and_line_breaks_do_not_matter(self):
         dt = ago(5)
