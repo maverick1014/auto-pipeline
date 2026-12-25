@@ -303,7 +303,7 @@ class TestAgentsMdForACacheOutsideTheConfigFolder(CacheCase):
         self.addCleanup(shutil.rmtree, other, True)
         self.assertOk(self.run_init(cfg=other))
         text = self.read("AGENTS.md")
-        self.assertIn('"%s"/*/' % self.cache, text)
+        self.assertIn('"%s"/*/' % os.path.realpath(self.cache), text)
         self.assertNotIn("0.1.0", text)
         self.assertNotIn("CLAUDE_CONFIG_DIR", text)
 
