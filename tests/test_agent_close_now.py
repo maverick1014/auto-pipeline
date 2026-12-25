@@ -95,6 +95,49 @@ class CloseNowSavesState(ScriptCase):
         self.assertNotEqual(self.repo.run("agent-file.sh", "state", "save", wt, "../x").returncode, 0)
 
 
+class CloseGathersChecks(ScriptCase):
+    """close-gathers-checks: state save also files the task's CHECK lines into the main agent_state.txt,
+    so the gate on the pushed branch still sees the builder's blocks after the worktree is gone."""
+    script = "agent-file.sh"
+    BLOCKS = ("DIFF SCAN", "BUILD", "RELATED TESTS", "EXAMPLES TEST")
+
+    def worktree(self):
+        wt = os.path.join(self.repo.base, "wt-about-page")
+        os.makedirs(wt)
+        with open(os.path.join(wt, "agent_state.txt"), "w") as fh:
+            for b in self.BLOCKS:
+                fh.write("CHECK about-page %s: pass | by about-page Deputy | at abc123abc123 | ok | 2026-12-25 10:00\n" % b)
+            fh.write("CHECK other-task BUILD: pass | by x | at abc123abc123 | ok | 2026-12-25 10:00\n")
+        return wt
+
+    def main_checks(self, task):
+        path = self.repo.path("agent_state.txt")
+        if not os.path.exists(path):
+            return []
+        with open(path) as fh:
+            return [l for l in fh.read().splitlines() if l.startswith("CHECK %s " % task)]
+
+    def test_save_files_the_four_builder_lines_and_says_so(self):
+        wt = self.worktree()
+        out = self.assertOk(self.repo.run("agent-file.sh", "state", "save", wt, "about-page"))
+        lines = self.main_checks("about-page")
+        self.assertEqual(len(lines), 4, lines)
+        for b in self.BLOCKS:
+            self.assertTrue(any(("CHECK about-page %s: pass" % b) in l for l in lines), b)
+        self.assertIn("checks gather: about-page 4 lines", out)
+
+    def test_save_twice_adds_no_duplicates(self):
+        wt = self.worktree()
+        self.assertOk(self.repo.run("agent-file.sh", "state", "save", wt, "about-page"))
+        out = self.assertOk(self.repo.run("agent-file.sh", "state", "save", wt, "about-page"))
+        self.assertEqual(len(self.main_checks("about-page")), 4)
+        self.assertIn("checks gather: about-page 0 lines", out)
+
+    def test_other_tasks_lines_are_not_copied(self):
+        wt = self.worktree()
+        self.assertOk(self.repo.run("agent-file.sh", "state", "save", wt, "about-page"))
+        self.assertEqual(self.main_checks("other-task"), [])
+
 
 if __name__ == "__main__":
     unittest.main()
