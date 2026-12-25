@@ -99,7 +99,7 @@ LOCK_WAIT = 30.0        # seconds a writer waits for a file_lock before it refus
 def file_lock(root, name):
     """claims-race-fix: an exclusive flock on <git common dir>/<name>.lock around a read-modify-write, so two of
     these Python writers meet one after the other (no shared temp file, no stale write-back). It covers the Python
-    writers only: the shell and agent_share writers of agent_todo.txt do not take it (a follow-up task). The wait is
+    writers only: the shell writers of agent_todo.txt do not take it (a follow-up task). The wait is
     bounded (LOCK_WAIT, polling LOCK_NB); then a one-line Refuse names the lock file. Never nest it on the same name
     in one process: a second flock on a new open file would wait on the first and end in that refusal.
     No git dir: no lock."""
@@ -298,14 +298,11 @@ CEO_LINE = "by: CEO order (owner words)"
 CEO_NOTE = "by CEO order (owner words)"
 
 
-def verify_owner(ctx, quote, when, prefix, question=None, repo=None, leader=None, session=None):
+def verify_owner(ctx, quote, when, prefix, question=None, repo=None, session=None):
     """Run agent-owner-order.sh verify with the main repo's absolute path; refuse unless it exits 0.
     Returns the typed minute of the prompt (first stdout line `OWNER ORDER verified <file> <date time>`), else ""."""
-    if leader:
-        cmd = [os.path.join(HERE, "agent-owner-order.sh"), "verify", "--relayed-by-leader", leader, "--quote", quote]
-    else:
-        cmd = [os.path.join(HERE, "agent-owner-order.sh"), "verify", "--repo",
-               repo or os.path.abspath(ctx["root"]), "--quote", quote]
+    cmd = [os.path.join(HERE, "agent-owner-order.sh"), "verify", "--repo",
+           repo or os.path.abspath(ctx["root"]), "--quote", quote]
     if when:
         cmd += ["--time", when]
     if question:
@@ -527,23 +524,6 @@ def relay_value(cmd, folder):
     return folder
 
 
-def leader_value(cmd, path, when, relayed_from=None):
-    """--relayed-by-leader <transcript file> (the Leader bot passed the approval on): needs --time. -> the file or None."""
-    if path is None:
-        return None
-    if relayed_from:
-        raise Refuse("%s: --relayed-from and --relayed-by-leader are two sources; give one" % cmd)
-    if not (when or "").strip():
-        raise Refuse("%s: --relayed-by-leader needs --time \"YYYY-MM-DD HH:MM\" (the minute he typed, "
-                     "this machine's local time)" % cmd)
-    path = path.strip()
-    if not path or not os.path.isabs(path):
-        raise Refuse("%s: --relayed-by-leader wants an absolute file path (got: %s)" % (cmd, path or "nothing"))
-    if "\n" in path or "\r" in path or " | " in path:
-        raise Refuse("%s: --relayed-by-leader must not hold a line break or \" | \"" % cmd)
-    return path
-
-
 def relay_repo_refusal(folder):
     """S3: the folder must be a git repo whose main manager lock exists or existed (agent_main.lock or
     agent_main.closed in its git common dir). -> a refusal text or None."""
@@ -560,16 +540,16 @@ def relay_repo_refusal(folder):
             "in its git dir): %s" % folder)
 
 
-def store_words(ctx, task, kind, block, quote, means, question, typed, when, relayed=None, leader=None):
+def store_words(ctx, task, kind, block, quote, means, question, typed, when, relayed=None):
     gd = common_dir(ctx["root"])
     if not gd:
         return
     path = os.path.join(gd, "agent_owner_words.json")
     with file_lock(ctx["root"], "agent_owner_words"):
-        _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader)
+        _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed)
 
 
-def _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed, leader):
+def _store_words(path, ctx, task, kind, block, quote, means, question, typed, when, relayed):
     data = load_json(path)
     ent = data.get(task)
     if not isinstance(ent, dict) or "quote" in ent:     # an old flat record is not kept
@@ -579,8 +559,6 @@ def _store_words(path, ctx, task, kind, block, quote, means, question, typed, wh
         rec["question"] = question
     if relayed:
         rec["relayed_from"] = relayed
-    if leader:
-        rec["relayed_by_leader"] = leader
     if getattr(verify_owner, "by_ceo", False):
         rec["by_ceo"] = True
     if kind == "publish":
@@ -602,43 +580,29 @@ def cmd_owner_words(ctx, a):
     quote, means, question = approval_values("todo add", a[1], a[3] if len(a) > 3 else "",
                                              a[4] if len(a) > 4 and a[4] != "" else None)
     relayed = a[5] if len(a) > 5 and a[5] != "" else None
-    leader = a[6] if len(a) > 6 and a[6] != "" else None
-    leader = leader_value("todo add", leader, when, relayed)
     relayed = relay_value("todo add", relayed)
     typed = verify_owner(ctx, quote, when or None, "todo add: owner words not verified, nothing written: ", question,
-                         relayed, leader)
+                         relayed)
     question = question or verify_owner.canon or None     # owner-order-multi: the item text the verify found
     claim_approval(ctx, "todo add: ", "todo add", task, quote, typed, means, question,
-                   batch=a[7] if len(a) > 7 and a[7] != "" else None)
-    store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed, leader)
-
-
-def work_refusal(ctx, line):
-    """The refusal text when this person may not work the task of this todo line (a shared todo), else None."""
-    try:
-        import agent_share
-        return agent_share.may_work(ctx["root"], line if isinstance(line, str) else " | ".join(line))
-    except ImportError:
-        return None
+                   batch=a[6] if len(a) > 6 and a[6] != "" else None)
+    store_words(ctx, task, "publish", None, quote, means, question, typed, when, relayed)
 
 
 def cmd_todo_target(ctx, a):
-    """todo target <task> production --owner-quote Q --means M [--question X] [--time T] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time "YYYY-MM-DD HH:MM"]:
+    """todo target <task> production --owner-quote Q --means M [--question X] [--time T] [--relayed-from <folder>]:
     the owner's yes after the task was added (FIX ORDER 1 R2). Same checks and record as todo add --target production."""
     if len(a) < 2 or not a[0].strip():
         raise Refuse("todo target: usage: todo target \"<task>\" production --owner-quote \"<words>\" --means \"<action>\" "
-                     "[--question \"<q>\"] [--time <t>] [--relayed-from <folder> | --relayed-by-leader <transcript file> --time \"YYYY-MM-DD HH:MM\"]")
+                     "[--question \"<q>\"] [--time <t>] [--relayed-from <folder>]")
     name, target, rest = a[0], a[1], a[2:]
     todo = Todo(ctx["root"])
     f = need_line(todo, name)
-    why = work_refusal(ctx, f)
-    if why:
-        raise Refuse(why)
     if target != "production":
         raise Refuse("todo target: only production is set this way (got: %s)" % target)
     opts, i = {}, 0
     while i < len(rest):
-        if rest[i] in ("--owner-quote", "--means", "--question", "--time", "--relayed-from", "--relayed-by-leader", "--batch") and i + 1 < len(rest):
+        if rest[i] in ("--owner-quote", "--means", "--question", "--time", "--relayed-from", "--batch") and i + 1 < len(rest):
             if rest[i] in opts:
                 raise Refuse("todo target: %s given twice" % rest[i])
             opts[rest[i]] = rest[i + 1]
@@ -653,10 +617,9 @@ def cmd_todo_target(ctx, a):
     if opts.get("--batch") and line_batch and opts["--batch"].strip() != line_batch.strip():
         raise Refuse("todo target: --batch %s is not the batch of the todo line (%s)" % (opts["--batch"], line_batch))
     when = opts.get("--time")
-    leader = leader_value("todo target", opts.get("--relayed-by-leader"), when, opts.get("--relayed-from"))
     relayed = relay_value("todo target", opts.get("--relayed-from"))
     typed = verify_owner(ctx, quote, when, "todo target: owner words not verified, nothing written: ", question,
-                         relayed, leader)
+                         relayed)
     question = question or verify_owner.canon or None
     claim_approval(ctx, "todo target: ", "todo target", name, quote, typed, means, question,
                    batch=opts.get("--batch") or line_batch)
@@ -674,7 +637,7 @@ def cmd_todo_target(ctx, a):
             if j >= 0:
                 pos = max(pos, j + 1)
         f.insert(pos, "target production")
-    store_words(ctx, name, "publish", None, quote, means, question, typed, when, relayed, leader)
+    store_words(ctx, name, "publish", None, quote, means, question, typed, when, relayed)
     todo.set(name, f)
     print("todo target: %s -> production" % name)
     import agent_conf
@@ -789,12 +752,9 @@ def cmd_todo_checks(ctx, a):
     cur = field_of(f, "checks")
     old = [x.strip() for x in cur.split(",")] if cur else []
     if rest and rest[0] == "--remove":
-        why = work_refusal(ctx, f)
-        if why:
-            raise Refuse(why)
         opts, i = {}, 0
         while i < len(rest):
-            if rest[i] in ("--remove", "--owner-quote", "--means", "--question", "--time", "--relayed-from", "--relayed-by-leader") and i + 1 < len(rest):
+            if rest[i] in ("--remove", "--owner-quote", "--means", "--question", "--time", "--relayed-from") and i + 1 < len(rest):
                 if rest[i] in opts:
                     raise Refuse("todo checks: %s given twice" % rest[i])
                 opts[rest[i]] = rest[i + 1]
@@ -811,10 +771,9 @@ def cmd_todo_checks(ctx, a):
                                                  opts.get("--question"))
         if block in (SIGN, "PR REVIEW"):
             raise Refuse("todo checks: %s is never removed" % block)
-        leader = leader_value("todo checks", opts.get("--relayed-by-leader"), opts.get("--time"), opts.get("--relayed-from"))
         relayed = relay_value("todo checks", opts.get("--relayed-from"))
         typed = verify_owner(ctx, quote, opts.get("--time"), "todo checks: owner order not verified, nothing changed: ",
-                             question, relayed, leader)
+                             question, relayed)
         question = question or verify_owner.canon or None
         if verify_owner.canon and not _names_block(verify_owner.canon, block):    # owner 2026-12-22: the yes must name the block
             raise Refuse("todo checks: the question must name the block %s (e.g. \"Remove %s (what it is)?\"); nothing changed"
@@ -828,7 +787,7 @@ def cmd_todo_checks(ctx, a):
         else:       # a tool block (the diff plans it): only the removal is recorded
             f.insert(anchor(f) + 1, removed)
         record_blocks(ctx["root"], name, removed=[block])
-        store_words(ctx, name, "skip", block, quote, means, question, typed, opts.get("--time"), relayed, leader)
+        store_words(ctx, name, "skip", block, quote, means, question, typed, opts.get("--time"), relayed)
         print("todo checks: %s %s -> %s (removed %s)" % (name, ", ".join(old) or "-", ", ".join(new) or "-", block))
         todo.set(name, f)
         return
@@ -1139,7 +1098,7 @@ def cmd_check(ctx, a):
         raise Refuse("check: the result is pass or fail (got: %s)" % verdict)
     opts, i = {}, 0
     while i < len(rest):
-        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--relayed-by-leader", "--tests-file") and i + 1 < len(rest):
+        if rest[i] in ("--by", "--evidence", "--owner-quote", "--means", "--question", "--time", "--commit", "--relayed-from", "--tests-file") and i + 1 < len(rest):
             opts[rest[i]] = rest[i + 1]
             i += 2
         else:
@@ -1169,17 +1128,15 @@ def cmd_check(ctx, a):
         if not opts.get("--owner-quote", "").strip():
             raise Refuse("check: an OWNER SIGN pass needs --owner-quote \"<the owner's words>\" and --means")
         q, m, x = approval_values("check", opts.get("--owner-quote"), opts.get("--means"), opts.get("--question"))
-        leader = leader_value("check", opts.get("--relayed-by-leader"), opts.get("--time"), opts.get("--relayed-from"))
         relayed = relay_value("check", opts.get("--relayed-from"))
-        opts["--evidence"] = "owner order verified: %s | means: %s%s%s%s | typed: %s" % (
-            q, m, " | question: " + x if x else "", " | relayed from: " + relayed if relayed else "",
-            " | relayed by Leader: " + leader if leader else "", "@TYPED@")
+        opts["--evidence"] = "owner order verified: %s | means: %s%s%s | typed: %s" % (
+            q, m, " | question: " + x if x else "", " | relayed from: " + relayed if relayed else "", "@TYPED@")
     elif "--time" in opts:
         raise Refuse("check: --time belongs to an OWNER SIGN pass only")
     elif "--owner-quote" in opts:
         raise Refuse("check: --owner-quote belongs to an OWNER SIGN pass only")
-    elif "--means" in opts or "--question" in opts or "--relayed-from" in opts or "--relayed-by-leader" in opts:
-        raise Refuse("check: --means, --question, --relayed-from and --relayed-by-leader belong to an OWNER SIGN pass only")
+    elif "--means" in opts or "--question" in opts or "--relayed-from" in opts:
+        raise Refuse("check: --means, --question and --relayed-from belong to an OWNER SIGN pass only")
     for k in ("--by", "--evidence"):
         v = opts.get(k, "")
         if not v.strip():
@@ -1195,7 +1152,7 @@ def cmd_check(ctx, a):
     if sign_pass:
         typed = verify_owner(ctx, opts["--owner-quote"].strip(), opts.get("--time"),
                              "check: owner order not verified, nothing written: ", (opts.get("--question") or "").strip() or None,
-                             relay_value("check", opts.get("--relayed-from")), leader)
+                             relay_value("check", opts.get("--relayed-from")))
         if not x and verify_owner.canon and " | " not in verify_owner.canon:          # owner-order-multi: the evidence shows the item text the verify found
             x = verify_owner.canon
             opts["--evidence"] = opts["--evidence"].replace(" | typed: @TYPED@", " | question: %s | typed: @TYPED@" % x)
@@ -1687,16 +1644,26 @@ def sign_believed(ctx, evidence, task=None):
     if not got:
         return False
     quote, _, question, typed, relayed, leader = got[:6]
+    if leader:
+        return False                  # it came through the removed Leader relay: no approval, stored claim or not
     if task and stored_sign_claim(ctx, task, quote, got[1], typed):
         return True
     ok_time = re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d$", typed)
-    if leader and not ok_time:
-        return False                  # a relay by Leader is checked at its minute; with none it cannot be checked
     try:
-        verify_owner(ctx, quote, typed if ok_time else None, "", question, relayed, leader)
+        verify_owner(ctx, quote, typed if ok_time else None, "", question, relayed)
     except Refuse:
         return False
     return True
+
+
+def relayed_removals(ctx, task):
+    """The blocks whose stored removal came through the removed Leader relay: such a removal does not count."""
+    gd = common_dir(ctx["root"])
+    ent = load_json(os.path.join(gd, "agent_owner_words.json")).get(task) if gd else None
+    skip = ent.get("skip") if isinstance(ent, dict) else None
+    if not isinstance(skip, dict):
+        return set()
+    return set(b for b, rec in skip.items() if isinstance(rec, dict) and rec.get("relayed_by_leader"))
 
 
 def print_owner_words(ctx, task, d, opts, f):
@@ -2108,10 +2075,6 @@ def _cmd_gate(ctx, a):
             i += 2
         else:
             raise Refuse("checks gate: unknown or incomplete option: %s" % rest[i], 2)
-    why = work_refusal(ctx, Todo(ctx["root"]).fields(task) or "")
-    if why:
-        print("GATE REFUSED %s: %s" % (task, why))
-        sys.exit(1)
     print_owner_words(ctx, task, opts.get("--dir", ""), opts, Todo(ctx["root"]).fields(task))
     if "--dir" not in opts:
         raise Refuse("checks gate: --dir <path> is needed", 2)
@@ -2158,6 +2121,8 @@ def _cmd_gate(ctx, a):
     # F11: the brief blocks this task ever had come back; the verified removals are subtracted
     rec_blocks, gone = record_blocks(ctx["root"], task)
     planned |= set(rec_blocks)
+    relayed = relayed_removals(ctx, task)
+    gone = [b for b in gone if b not in relayed]
     planned -= set(gone)
     if "--checks" in opts:
         planned |= set(parse_list(opts["--checks"], True))
@@ -2324,6 +2289,84 @@ def next_warns(ctx):
         pass
 
 
+ALLOC_TTL_S = 900          # the other remote machines are probed (a probe terminal opens there) at most once per 15 minutes
+
+
+def alloc_cache_path(ctx):
+    d = common_dir(ctx["root"])
+    return os.path.join(d, "agent-next-allocate.txt") if d else None
+
+
+def alloc_cache_read(ctx):
+    """The allocator's last answer line when it is younger than the TTL (AGENT_NEXT_ALLOCATE_TTL_S), else None."""
+    path = alloc_cache_path(ctx)
+    try:
+        ttl = float(os.environ.get("AGENT_NEXT_ALLOCATE_TTL_S", ALLOC_TTL_S))
+        with open(path) as fh:
+            stamp, _, line = fh.read().rstrip("\n").partition(" ")
+        if line and 0 <= time.time() - float(stamp) < ttl:
+            return line
+    except (OSError, TypeError, ValueError):
+        pass
+    return None
+
+
+def alloc_cache_write(ctx, line):
+    path = alloc_cache_path(ctx)
+    try:
+        with open(path, "w") as fh:
+            fh.write("%d %s\n" % (time.time(), line))
+    except (OSError, TypeError):
+        pass
+
+
+def admit_pane(ctx, pane):
+    """The one room rule for a queued task (room-check-one-rule): (where, why). where = "" (this machine), another
+    remote machine's name, or None (nobody has room; why says what each refused). Local goes through `agent-room.sh check <MB>
+    --session`, the admission a new pane meets (memory, swap, memory pressure, CPU idle, Claude sessions); when it
+    refuses and other remote machines exist, `agent-allocate.sh pane --repo <root> --mb <MB>` picks one. No thresholds here."""
+    room_cmd = os.environ.get("AGENT_ALLOCATE_ROOM") or os.path.join(HERE, "agent-room.sh")
+    alloc_cmd = os.environ.get("AGENT_NEXT_ALLOCATE") or os.path.join(HERE, "agent-allocate.sh")
+    try:
+        r = subprocess.run([room_cmd, "check", str(pane), "--session"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, universal_newlines=True, timeout=60, cwd=ctx["root"])
+        line = (r.stdout.strip().splitlines() or ["no answer"])[-1]
+        if r.returncode == 0:
+            return "", ""
+    except (OSError, subprocess.SubprocessError) as exc:
+        line = "the room rule gave no answer (%s)" % exc.__class__.__name__
+    why = "this machine " + (line[len("ROOM: no: "):] if line.startswith("ROOM: no: ") else line)
+    try:
+        import agent_conf
+        machines = agent_conf.extra_machines()
+    except Exception:
+        machines = []
+    if not machines:
+        return None, why
+    got = alloc_cache_read(ctx)
+    if got is None:
+        try:
+            r = subprocess.run([alloc_cmd, "pane", "--repo", ctx["root"], "--mb", str(pane)], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True, timeout=150,
+                               cwd=ctx["root"])
+            got = (r.stdout.strip().splitlines() or [""])[0]
+            if r.returncode != 0:
+                got = ""
+        except (OSError, subprocess.SubprocessError) as exc:
+            return None, "%s; the allocator gave no answer (%s)" % (why, exc.__class__.__name__)
+        if got:
+            alloc_cache_write(ctx, got)
+    word, _, rest = got.partition(" ")
+    if word and word not in ("local", "queue"):
+        return word, ""
+    if word == "queue":
+        rest = rest.replace("no machine has room (", "", 1).rstrip(")")
+        # the allocator names this machine too ("local no room: ..."); keep the shorter first form once
+        notes = [n for n in rest.split("; ") if n and not n.startswith("local ")]
+        return None, "; ".join([why] + notes)
+    return None, "%s; %s" % (why, rest or "the allocator gave no answer")
+
+
 def cmd_next(ctx, a):
     next_lines(ctx, a)
     next_warns(ctx)
@@ -2360,6 +2403,10 @@ def next_lines(ctx, a):
               % (used, reserved, pane, limit))
         return
     starts, waits = [], []
+    where, why = "", ""
+    if any(not (field_of(f, "waiting") is not None and field_of(f, "after") and field_of(f, "after") in names_open)
+           for f in cands):
+        where, why = admit_pane(ctx, pane)       # one admission for the sweep: the same rule a new pane meets
     for f in cands:
         name = f[0]
         w = field_of(f, "waiting")
@@ -2368,13 +2415,21 @@ def next_lines(ctx, a):
             waits.append("WAIT %s: after %s still open" % (name, after))
             continue
         sc = scope_of(f)
+        if where is None:
+            waits.append("WAIT %s: %s" % (name, why))
+            continue
         if len(starts) >= free:
             waits.append("WAIT %s: no room for another pane" % name)
+            continue
+        if starts:      # the admission covered ONE pane: the others wait for the next room check
+            waits.append("WAIT %s: one start per room check (next sweep)" % name)
             continue
         est = field_of(f, "est")
         line = "START %s | est %s | %s" % (name, est or "-", f[2])
         if not sc:
             line += " | scope unknown: judge"
+        if where:
+            line += " | on %s" % where
         starts.append(line)
     print("NEXT: %d can start (room %d MB under the %d%% limit)" % (len(starts), room, pct))
     for l in starts + waits:

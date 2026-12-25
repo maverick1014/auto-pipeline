@@ -3,8 +3,7 @@
 
 On a public origin the added lines of a diff are scanned for four kinds of private text:
   repo name    the folder names of the ceo_repos entries, the git folders next to this repo (two levels), the names of
-               the other git remotes, the private_names fact (the plugin setting Private names, never
-               published; a private_names in the tracked agent_repo.conf is still used, with one warning)
+               the other git remotes
   memory file  the *.md names under any .../memory/ folder of the Claude config dirs
   home path    a path under the owner's home (/Users/<name>/..., ~/..., $HOME/...) that lies outside this repo, a permission
                rule like Bash(...) too; only ~/ and $HOME/ paths into OWN_FOLDERS (the plugin's own dot-folders) pass
@@ -112,22 +111,6 @@ def _split(value):
     return [i.strip() for i in (value or "").split(",") if i.strip()]
 
 
-_WARNED = []
-
-
-def private_names(top, main_root, conf, env):
-    """The private_names fact: the plugin setting (Configure), read through agent_conf.get. A value in the tracked
-    agent_repo.conf (conf) is still used, with one warning per run."""
-    import agent_conf
-    names = _split(str(agent_conf.get("private_names", env) or "").replace("\n", ","))
-    old = _split(conf.get("private_names", ""))
-    if old and not _WARNED:
-        _WARNED.append(1)
-        sys.stderr.write("privacy: private_names is in the tracked agent_repo.conf, which publishes the names; move it "
-                         "into the plugin setting Private names (/plugin -> Installed -> auto-pipeline -> Configure)\n")
-    return names + old
-
-
 def _git_dirs(parent, depth):
     """Names of the folders with a .git below PARENT, up to DEPTH levels."""
     out = []
@@ -157,10 +140,10 @@ def other_remotes(top, env):
 
 def repo_names(top, main_root, conf, env=None):
     """The names of the owner's other repos: ceo_repos folders, git folders next to this repo (two levels),
-    other remotes, the private_names fact."""
+    other remotes."""
     env = dict(os.environ if env is None else env)
     own = {os.path.basename(os.path.realpath(p)).lower() for p in (top, main_root)}
-    names = set(private_names(top, main_root, conf, env))
+    names = set()
     for p in _split(conf.get("ceo_repos", "")):
         names.add(os.path.basename(p.rstrip("/")))
     names.update(_git_dirs(os.path.dirname(os.path.realpath(main_root)), 2))

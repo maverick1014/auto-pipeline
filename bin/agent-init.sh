@@ -74,8 +74,11 @@
 #
 # Creates, only when missing, in the project root: the four agent_*.txt task
 # files (empty), .secrets/ (empty dir) and AGENTS.md (one line pointing at this
-# plugin, relative to the project root when the plugin is packed inside it, e.g.
-# .claude/auto-pipeline, absolute otherwise).
+# plugin: relative to the project root when the plugin is packed inside it, e.g.
+# .claude/auto-pipeline; a cache install names the cache folder above the version and
+# resolves the newest version when run; a dev checkout is not named). A line this script
+# wrote earlier with another path is refreshed in place on a re-run and on --upgrade;
+# other lines are never touched.
 # Writes agent_repo.conf (this repo's facts, committed) when missing, or adds only the
 # keys it lacks, never changing a value that is set (bin/agent_repo_init.py). It times
 # the build and the guard tests once, only under the RAM/CPU cap, unless --no-measure.
@@ -377,17 +380,78 @@ dir_secrets() {
 
 file_agents_md() {
   path="$ROOT/AGENTS.md"
+  local tail_txt=" first. No work until the quiz says PASS." vfpre vfsuf generic cfg cfgp rel folder rc isgeneric
+  vfpre="\"\$(printf '%s\\n' \""
+  vfsuf="\"/*/ | sort -V | tail -n 1)bin/agent-start.sh\""
+  generic="Run the auto-pipeline plugin's bin/agent-start.sh$tail_txt"
+  # The line must stay true after a plugin update and on every machine: a cache install
+  # (<config>/plugins/cache/<m>/<n>/<version>) names the folder above the version, with the config folder unexpanded,
+  # and the line resolves the newest version when it is run (printf, so an empty folder gives a missing absolute path
+  # and fails loudly); a cache outside the config folder is named absolute; a packed plugin is relative; a dev checkout
+  # (--plugin-dir, a worktree) is never written, its path dies with the checkout.
+  cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  cfgp=$(cd "$cfg" 2>/dev/null && pwd -P) || cfgp="$cfg"
+  isgeneric=0
   case "$PLUGIN_ROOT" in
-    "$ROOT"/*) plugin_ref="${PLUGIN_ROOT#"$ROOT"/}";;
-    *) plugin_ref="$PLUGIN_ROOT";;
+    "$ROOT"/*) line="Run ${PLUGIN_ROOT#"$ROOT"/}/bin/agent-start.sh$tail_txt";;
+    "$cfg"/plugins/cache/*/*/*|"$cfgp"/plugins/cache/*/*/*)
+      rel="${PLUGIN_ROOT%/*}"; rel="${rel#"$cfg"/}"; rel="${rel#"$cfgp"/}"
+      folder='${CLAUDE_CONFIG_DIR:-$HOME/.claude}'"/$rel"
+      line="Run $vfpre$folder$vfsuf$tail_txt";;
+    */plugins/cache/*/*/*) line="Run $vfpre${PLUGIN_ROOT%/*}$vfsuf$tail_txt";;
+    *) line="$generic"; isgeneric=1;;
   esac
-  line="Run $plugin_ref/bin/agent-start.sh first. No work until the quiz says PASS."
-  # init-on-upgrade never touches an AGENTS.md that is there (a symlink to CLAUDE.md included): the plugin path in the
-  # line changes with every version, so a re-run would append one more line each time
-  if [ "$UPGRADE" = 1 ] && { [ -e "$path" ] || [ -L "$path" ]; }; then return 0; fi
+  # a symlink (to CLAUDE.md) is never written through
+  if [ -L "$path" ]; then return 0; fi
   if [ -e "$path" ]; then
-    if grep -qF "$line" "$path" 2>/dev/null; then
+    # refresh in place the lines this script generated earlier (one path form, the version-free form, the generic
+    # line; CRLF ends accepted), repeated ones collapse into the first; any other line is the user's and stays. A
+    # generic (dev) run keeps a version-free line that is there. awk exits 0 changed, 2 found and equal, 1 none found.
+    rc=0
+    AGENTS_LINE="$line" AGENTS_TAIL="$tail_txt" AGENTS_GENERIC_LINE="$generic" AGENTS_IS_GENERIC="$isgeneric" \
+      AGENTS_VFPRE="$vfpre" AGENTS_VFSUF="$vfsuf" awk '
+      BEGIN { l = ENVIRON["AGENTS_LINE"]; t = ENVIRON["AGENTS_TAIL"]; n = length(t); gen = ENVIRON["AGENTS_GENERIC_LINE"]
+              isg = ENVIRON["AGENTS_IS_GENERIC"]; pre = ENVIRON["AGENTS_VFPRE"]; suf = ENVIRON["AGENTS_VFSUF"]
+              bad = "&;|$<>(){}*!" sprintf("%c%c%c", 34, 39, 96); cnt = 0; first = 0; drop = 0 }
+      function isgen(b,   mid, p, i, kk, f) {
+        if (substr(b, 1, 4) != "Run " || length(b) <= n + 4 || substr(b, length(b) - n + 1) != t) return 0
+        if (b == gen) return 1
+        mid = substr(b, 5, length(b) - 4 - n)
+        if (index(mid, pre) == 1) {
+          if (length(mid) > length(pre) + length(suf) && substr(mid, length(mid) - length(suf) + 1) == suf) {
+            f = substr(mid, length(pre) + 1, length(mid) - length(pre) - length(suf))
+            if (index(f, "\"") == 0 && index(f, "`") == 0 && index(f, ";") == 0 && index(f, "&") == 0 && index(f, "|") == 0 && index(f, "$(") == 0) return 2
+          }
+          return 0
+        }
+        kk = length("/bin/agent-start.sh")
+        if (length(mid) <= kk || substr(mid, length(mid) - kk + 1) != "/bin/agent-start.sh") return 0
+        p = substr(mid, 1, length(mid) - kk)
+        for (i = 1; i <= length(p); i++) if (index(bad, substr(p, i, 1))) return 0
+        if (substr(p, 1, 1) != "/" && index(p, " ")) return 0
+        return 1
+      }
+      { raw = $0; cr = ""; if (sub(/\r$/, "")) cr = "\r"; k = isgen($0)
+        cnt++; out[cnt] = raw; kind[cnt] = k; body[cnt] = $0; crs[cnt] = cr
+        if (k) { if (!first) first = cnt; else drop++ ; if (k == 2 && vf == "") vf = $0 } }
+      END { if (!first) exit 1
+            eff = (isg == 1 && vf != "") ? vf : l; ch = (drop > 0 || body[first] != eff)
+            for (i = 1; i <= cnt; i++) {
+              if (kind[i] && i != first) continue
+              if (i == first) print eff crs[i]; else print out[i]
+            }
+            exit ch ? 0 : 2 }' "$path" > "$path.tmp.$$" || rc=$?
+    if [ "$rc" = 0 ]; then
+      cat "$path.tmp.$$" > "$path" || { rm -f "$path.tmp.$$"; return 1; }
+      rm -f "$path.tmp.$$"
+      echo "updated: AGENTS.md"
+      return 0
+    fi
+    rm -f "$path.tmp.$$"
+    if [ "$rc" = 2 ]; then
       echo "kept: AGENTS.md"
+    elif [ "$UPGRADE" = 1 ]; then
+      return 0   # init-on-upgrade never appends: an AGENTS.md of the user's own stays as it is
     else
       printf '%s\n' "$line" >> "$path" || return 1
       echo "appended: AGENTS.md"
@@ -406,7 +470,7 @@ file_gitignore() {
     : > "$path" || return 1
     status="created"
   fi
-  for pat in ".secrets/" "agent_state.txt" "agent_monitor.txt" "agent_monitor.txt.tmp.*" ".auto-pipeline/"; do
+  for pat in ".secrets/" "agent_state.txt" "agent_monitor.txt" "agent_monitor.txt.tmp.*" ".auto-pipeline/" ".claude/worktrees/"; do
     grep -qxF "$pat" "$path" 2>/dev/null || printf '%s\n' "$pat" >> "$path" || return 1
   done
   echo "$status: .gitignore"

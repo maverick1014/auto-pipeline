@@ -964,7 +964,7 @@ def start_batch(argv):
     _section(out, "you", body)
     body = ""
     try:
-        body = "".join(w + "\n" for w in ac.warnings() + ac.shared_lines(project))
+        body = "".join(w + "\n" for w in ac.warnings())
     except Exception:
         body = ""
     _section(out, "warn", body)

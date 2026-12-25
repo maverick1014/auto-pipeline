@@ -8,7 +8,9 @@
 # Relaunches a task manager for every worktree line that needs one, then
 # prints the watch line (agent-watch.sh --all) when no watch runs.
 #
-# Orca is not the only runtime (bin/agent-runtime.sh). In plain and cloud mode
+# Orca is not the only runtime (bin/agent-runtime.sh). Terminal mode (macOS Terminal.app) takes the same checks
+# and steps as Orca; its live pane is the window of the task's newest tm-pane LAUNCH record, the relaunch is
+# `claude --resume` in a new window, and the new handle is recorded in agent_state.txt. In plain and cloud mode
 # there are no terminals to relaunch into and nothing to sweep: the table
 # still lists every worktree, in file order, but a row that would have been
 # relaunched under Orca reads "no, plain mode" or "no, cloud mode" instead,
@@ -60,6 +62,8 @@ TODO="$ROOT/agent_todo.txt"
 IDEAS="$ROOT/agent_ideas.txt"
 
 KIND=$(runtime_kind)
+panes=0
+case "$KIND" in orca|terminal) panes=1;; esac
 # Pay for the probe (if any) once, then let every later runtime_ps /
 # runtime_launch below reuse it instead of asking again per worktree. Unset
 # again after the one-shot work (below).
@@ -97,7 +101,7 @@ if [ "$RAM_USED" -ge "$max_usage_percent" ] || [ "$CPU_USED" -ge "$max_usage_per
 # (opus[1m] is a glob there), so the word is quoted with printf %q: a plain name stays bare, a
 # suffixed one reaches claude exactly as opus[1m].
 # The live pane lookup is one runtime call (orca may be down). The memory rule: memory in use +
-# live reservations + the panes planned in this run + one pane's need <= the Max memory % limit.
+# live reservations + the panes planned in this run + one pane's need <= the Max cap RAM/CPU use % limit.
 # "numbers" = "<used MB> <reserved MB> <limit MB> <pane MB>".
 orca_down=0
 ps_tsv=""
@@ -111,10 +115,12 @@ prep_args=(resume-prep)
 if [ -n "${AP_ROOTS_GITDIR:-}" ] && [ "${AP_ROOTS_CWD:-}" = "$PROJECT_CWD" ] && [ "${AP_ROOTS_GITDIR}" = "$PROJECT_GITDIR" ]; then
   prep_args+=(--gitdir "$PROJECT_GITDIR")
 fi
-if [ "$KIND" = "orca" ]; then
+if [ "$panes" -eq 1 ]; then
   prep_args+=(--model "$task_manager")
-  ps_out=$(runtime_ps 2>/dev/null) || orca_down=1
-  [ "$orca_down" -eq 1 ] || prep_args+=(--ps)
+  if [ "$KIND" = "orca" ]; then
+    ps_out=$(runtime_ps 2>/dev/null) || orca_down=1
+    [ "$orca_down" -eq 1 ] || prep_args+=(--ps)
+  fi
   [ -n "${AGENT_WATCH_LINE_DONE:-}" ] || prep_args+=(--watch "$ROOT" "$PLUGIN_ROOT")
 fi
 prep_rc=0
@@ -135,7 +141,7 @@ $_l"; else ps_tsv=$_l; fi;;
     "W$TAB"*) watch_line=${_l#W"$TAB"};;
   esac
 done <<<"$prep_out"
-if [ "$KIND" = "orca" ]; then
+if [ "$panes" -eq 1 ]; then
   if [ -z "$prep_model" ]; then prep_model="${task_manager%%:*}"; fi
   printf -v MODEL '%q' "$prep_model"
   EFFORT=${task_manager#*:}
@@ -169,6 +175,41 @@ live_pane() {
   return 1
 }
 
+# The window of the newest tm-pane LAUNCH record of a task ("since" order, then line order), into term_handle.
+term_record() {
+  local l since best=""
+  term_handle=""
+  [ -f "$ROOT/agent_state.txt" ] || return 0
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in "LAUNCH "*": tm-pane | task $1 | "*" | pane terminal:"*) ;; *) continue;; esac
+    since=""
+    case "$l" in *" | since "*) since=${l#* | since }; since=${since%% | *};; esac
+    [[ $since < $best ]] && continue
+    best=$since
+    term_handle=${l#* | pane }; term_handle=${term_handle%% | *}
+  done <"$ROOT/agent_state.txt"
+}
+
+# pane_is: live, unknown (Terminal did not say), anything else = no live pane
+pane_check() {
+  pane_is=""
+  if [ "$KIND" = "orca" ]; then
+    if live_pane "$1"; then pane_is=live; fi
+    return 0
+  fi
+  term_record "${1##*/}"
+  [ -n "$term_handle" ] || return 0
+  pane_is=$(runtime_state "$term_handle" 2>/dev/null </dev/null) || pane_is=""
+}
+
+# The record of a new window: the watch, the guard and the next resume find it there.
+launch_record() {
+  local f="$ROOT/agent_state.txt" last
+  if [ -s "$f" ]; then last=$(tail -c 1 "$f"); [ -z "$last" ] || printf '\n' >>"$f"; fi
+  printf 'LAUNCH reserve_%s: tm-pane | task %s | %s Task Manager | since %s | pid %s | by main | pane %s | worktree %s\n' \
+    "$1" "$2" "$2" "$(date '+%Y-%m-%d %H:%M')" "${ME:-$$}" "$1" "$3" >>"$f"
+}
+
 if [ "$KIND" = "orca" ] && [ "$orca_down" -eq 1 ]; then
   echo "orca is not answering"
   echo
@@ -192,7 +233,7 @@ else
         esac;;
     esac
 
-    if [ "$KIND" = "orca" ]; then
+    if [ "$panes" -eq 1 ]; then
       relaunched="no, status is idle"
       if [ ! -d "$path" ]; then
         relaunched="no, path is gone"
@@ -200,8 +241,11 @@ else
         relaunched="no, status is idle"
       elif [ "$orca_down" -eq 1 ]; then
         relaunched="no, orca is down"
-      elif live_pane "$path"; then
+      elif pane_check "$path"; [ "$pane_is" = live ]; then
         relaunched="no, pane is live"
+      elif [ "$pane_is" = unknown ]; then
+        # never a second window beside one that may live
+        relaunched="no, Terminal is not answering"
       elif task_name=${path##*/}; case "$task_name" in *\'*) true;; *) ! tm_task_known "$task_name" "$ROOT" "$path";; esac; then
         # the name of the pane comes from the record (todo line or LAUNCH record), never from a guess
         relaunched="no, no task name"
@@ -222,7 +266,9 @@ else
         mode_eff="$permission_mode"
         # the record in the worktree itself, so the pane is a task manager whatever its environment says
         [ "$DRY_RUN" -eq 1 ] || tm_record_write "$path" "$task_name" resume || true
-        cmd="AGENT_ROLE=task-manager claude --name '$task_name Task Manager' --model $MODEL --effort $EFFORT --permission-mode $mode_eff"
+        resume_opt=""; title="TM $module"
+        if [ "$KIND" = "terminal" ]; then resume_opt="--resume '$task_name Task Manager' "; title="$task_name Task Manager"; fi
+        cmd="AGENT_ROLE=task-manager claude $resume_opt--name '$task_name Task Manager' --model $MODEL --effort $EFFORT --permission-mode $mode_eff"
         if [ "$DRY_RUN" -eq 1 ]; then
           relaunched="would"
         else
@@ -235,9 +281,11 @@ else
             room_why=$(printf '%s\n' "$room_why" | sed -n '1s/^ROOM: no: //p')
             cap_lines="${cap_lines}no room (${room_why:-another agent took it first}), not relaunching $path
 "
-          # (runtime_launch is the orca terminal create)
-          elif launch_out=$(runtime_launch "$path" "TM $module" "$cmd" </dev/null); then
-            pane_handle=$(printf '%s' "$launch_out" | python3 -c '
+          # (runtime_launch is the orca terminal create, or a new Terminal window)
+          elif launch_out=$(runtime_launch "$path" "$title" "$cmd" </dev/null); then
+            # terminal: the output is the handle itself; orca: the handle is inside its JSON
+            if [ "$KIND" = "terminal" ]; then pane_handle=$launch_out; else
+              pane_handle=$(printf '%s' "$launch_out" | python3 -c '
 import json, sys
 def find(o):
     if isinstance(o, dict):
@@ -257,15 +305,21 @@ try:
     print(find(json.load(sys.stdin)))
 except Exception:
     print("")' 2>/dev/null) || pane_handle=""
+            fi
             # the reservation takes the new handle (no check); no handle in the answer: it stays under its key
             if [ -n "$pane_handle" ]; then
               (cd "$PROJECT_ROOT" && "$PLUGIN_ROOT/bin/agent-room.sh" reserve-pane --name "$pane_key" "$pane_handle") >/dev/null 2>&1 </dev/null || true
+            fi
+            if [ "$KIND" = "terminal" ] && ! launch_record "$pane_handle" "$task_name" "$path" 2>/dev/null; then
+              cap_lines="${cap_lines}WARN window $pane_handle for $path is not recorded in $ROOT/agent_state.txt: the next resume would not know it
+"
             fi
             relaunched="yes"
           else
             # a failed create gives the reservation back
             (cd "$PROJECT_ROOT" && "$PLUGIN_ROOT/bin/agent-room.sh" release-pane "$pane_key") >/dev/null 2>&1 </dev/null || true
             relaunched="yes"
+            if [ "$KIND" = "terminal" ]; then relaunched="no, launch failed"; fi
           fi
         fi
         if [ "$relaunched" = yes ] || [ "$relaunched" = would ]; then
@@ -298,8 +352,8 @@ echo
 # pinned to this one moment.
 unset AGENT_RUNTIME
 
-# ---- watch line (F1, F2): orca only; agent-start.sh prints it itself when it runs this script ----
-if [ "$KIND" = "orca" ] && [ -z "${AGENT_WATCH_LINE_DONE:-}" ]; then
+# ---- watch line (F1, F2): orca and terminal; agent-start.sh prints it itself when it runs this script ----
+if [ "$panes" -eq 1 ] && [ -z "${AGENT_WATCH_LINE_DONE:-}" ]; then
   # (the line was worked out above, in the one resume-prep start)
   if [ -n "$watch_line" ]; then
     echo "$watch_line"

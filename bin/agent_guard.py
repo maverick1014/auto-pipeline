@@ -110,8 +110,7 @@ def session_pid():
 
 
 def read_conf(main):
-    """(mode, state_keep_hours): mode "on" when the todo_before_agent setting is true, else "record" (never
-    block); state_keep_hours is the fixed constant. Any error: ("record", 24.0). MAIN is kept for old callers."""
+    """state_keep_hours, the fixed constant; 24.0 on any error. MAIN is kept for old callers."""
     try:
         here = os.path.dirname(os.path.abspath(__file__))
         old = sys.dont_write_bytecode
@@ -122,16 +121,10 @@ def read_conf(main):
             import agent_conf
         finally:
             sys.dont_write_bytecode = old
-        hours = 24.0
-        try:
-            value = float(agent_conf.get("state_keep_hours"))
-            if value > 0:
-                hours = value
-        except Exception:
-            pass
-        return ("on" if agent_conf.get("todo_before_agent") is True else "record"), hours
+        value = float(agent_conf.get("state_keep_hours"))
+        return value if value > 0 else 24.0
     except Exception:
-        return "record", 24.0
+        return 24.0
 
 
 def read_todo(main):
@@ -178,18 +171,24 @@ def cut_heredocs(s):
     return "\n".join(out)
 
 
+class _Redir(str):
+    """A word that starts a redirection: optional digits, then an unquoted < or >. A quoted ">x" is a plain str."""
+
+
 def split_commands(s):
     """Simple commands of a shell text: lists of words, quotes removed. Heredoc bodies, comments and
     quoted text never start a command; a command starts after ; & && || | ( $( ` and newline."""
     s = cut_heredocs(s)
     cmds, words = [], []
     cur = [None]
+    redir = [False]
     i, n = 0, len(s)
 
     def endword():
         if cur[0] is not None:
-            words.append(cur[0])
+            words.append(_Redir(cur[0]) if redir[0] else cur[0])
             cur[0] = None
+        redir[0] = False
 
     def endcmd():
         if words:
@@ -258,6 +257,8 @@ def split_commands(s):
             endcmd()
             i += 1
             continue
+        if c in "<>" and (cur[0] is None or cur[0].isdigit()):
+            redir[0] = True
         add(c)
         i += 1
     endword()
@@ -296,9 +297,68 @@ def expand_vars(v, env):
     return RE_VAR.sub(lambda m: env.get(m.group(1) or m.group(2), m.group(0)), v)
 
 
+RE_BARE_REDIR = re.compile(r"^[0-9]*(<<-?|<<<|<>|>>|[<>]&|[<>])$")   # the operator only: its target is the next word
+RE_HANDLE = re.compile(r"terminal:[0-9]+:ttys[0-9]+")
+RE_TTY = re.compile(r"ttys[0-9]+")
+RUNTIME_VERBS = ("launch", "type", "close")
+
+
+def drop_redirs(words):
+    out, target = [], False
+    for w in words:
+        if isinstance(w, _Redir):
+            target = bool(RE_BARE_REDIR.match(w))
+        elif target:
+            target = False
+        else:
+            out.append(w)
+    return out
+
+
+def runtime_call(words):
+    """(verb, args) of `agent-runtime.sh launch|type|close` or the sourced runtime_<verb>, else None.
+    Redirections are dropped first, so none of them counts as a word of the call."""
+    w = drop_redirs(words)
+    while w and (RE_ASSIGN.match(w[0]) or w[0] in SKIP_WORDS):
+        w = w[1:]
+    if w and os.path.basename(w[0]) in ("bash", "sh", "zsh"):
+        w = w[1:]
+        while w and w[0].startswith("-"):
+            w = w[1:]
+    if w and w[0].startswith("runtime_") and w[0][8:] in RUNTIME_VERBS:
+        return w[0][8:], w[1:]
+    if len(w) > 1 and os.path.basename(w[0]) == "agent-runtime.sh" and w[1] in RUNTIME_VERBS:
+        return w[1], w[2:]
+    return None
+
+
+def window_launch(args, env):
+    """The opts of `launch [--tab] <path> <title> <command>`, as of `orca terminal create`. Missing words are empty."""
+    if args[:1] == ["--tab"]:
+        args = args[1:]
+    path, title, command = (list(args) + ["", "", ""])[:3]
+    path = expand_vars(path, env)
+    if path.startswith("~"):
+        path = os.path.expanduser(path)
+    return {"title": title, "command": command, "worktree": path}
+
+
+def window_type(args):
+    """The opts of `type <handle> <text>` or `type <id> <tty> <text>`, as of `orca terminal send --enter`. No text
+    is Enter alone, a prompt answer."""
+    n = len(args)
+    if n and RE_HANDLE.fullmatch(args[0]):
+        handle, rest = args[0], args[1:]
+    elif n > 1 and RE_TTY.fullmatch(args[1]) or n > 2 and "$" in args[1]:
+        handle, rest = "terminal:%s:%s" % (args[0], args[1]), args[2:]
+    else:   # also 3+ words whose second is no tty: only a handle in a variable can run that, its text is the second
+        handle, rest = (args[0] if n else ""), args[1:]
+    return {"terminal": handle, "text": rest[0] if rest else "", "_tsend": "1", "_enter": "1"}
+
+
 def bash_launches(command):
-    """[(op, opts)] of every orca launch command in a Bash text, in order.
-    op: create | close | wt_create | wt_rm. A worktree value with $NAME is expanded from an earlier
+    """[(op, opts)] of every orca (or Terminal window) launch command in a Bash text, in order.
+    op: create | send | close | reserve | wt_create | wt_rm. A worktree value with $NAME is expanded from an earlier
     NAME=value / export NAME=value of the same text; if it cannot be, it keeps its `$`."""
     found = []
     env = {}
@@ -316,8 +376,15 @@ def bash_launches(command):
         while k < len(words) and (RE_ASSIGN.match(words[k]) or words[k] in SKIP_WORDS):
             k += 1
         w = words[k:]
-        if len(w) >= 3 and os.path.basename(w[0]) == "agent-runtime.sh" and w[1] == "close":
-            found.append(("close", {"terminal": w[2]}))   # the runtime script's close is a pane close
+        call = runtime_call(words)   # the runtime script's verbs are a pane launch, send and close
+        if call:
+            verb, args = call
+            if verb == "launch":
+                found.append(("create", window_launch(args, env)))
+            elif verb == "type":
+                found.append(("send", window_type(args)))
+            elif args:
+                found.append(("close", {"terminal": args[0]}))
             continue
         if len(w) >= 5 and os.path.basename(w[0]) == "agent-room.sh" and w[1] == "reserve-pane" and w[2] == "--name":
             found.append(("reserve", {"name": w[3], "terminal": w[4]}))   # dispatch: the pane of a task manager
@@ -738,19 +805,6 @@ def quiet_todo(ctx):
     return opens or set()
 
 
-def share_module():
-    here = os.path.dirname(os.path.abspath(__file__))
-    old = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        if here not in sys.path:
-            sys.path.insert(0, here)
-        import agent_share
-        return agent_share
-    finally:
-        sys.dont_write_bytecode = old
-
-
 def child_module():
     here = os.path.dirname(os.path.abspath(__file__))
     old = sys.dont_write_bytecode
@@ -780,28 +834,10 @@ def child_task(ctx, task, desc):
             if pid is not None and pid != ctx["pid"]:
                 return ('board guard: "%s" names %s, a task of child repo %s, whose own main manager (pid %s) is '
                         'live: send it there as a peer task.' % (q(desc), task, name, pid),)
-            return (work_block(dict(ctx, main=path), task),)
+            return (None,)
     except Exception:
         return None
     return None
-
-
-def share_pull(main):
-    """A shared todo: the newest data first (quiet, short timeout, a failure = the local file)."""
-    try:
-        share_module().pull(main)
-    except Exception:
-        pass
-
-
-def work_block(ctx, task):
-    """"board guard: <text>" when this person may not work the task of a shared todo, else None."""
-    try:
-        agent_share = share_module()
-        text = agent_share.may_work(ctx["main"], agent_share.todo_line(ctx["main"], task))
-    except Exception:
-        return None
-    return "board guard: %s" % text if text else None
 
 
 def decide_agent(ctx, desc, stype):
@@ -818,8 +854,6 @@ def decide_agent(ctx, desc, stype):
         if pd:
             return Decision(pd[1], pd[0] if (pd[0] == own or pd[0] in opens) else own, pd[2])
         return Decision(kind_t, first if (first == own or first in opens) else own, desc)
-    if role == "main":
-        share_pull(ctx["main"])
     opens, why = read_todo(ctx["main"])
     if role == "free":
         if pd:
@@ -837,7 +871,7 @@ def decide_agent(ctx, desc, stype):
     ro = base in READ_ONLY
     if pd:
         if pd[0] in opens:
-            return Decision(pd[1], pd[0], pd[2], block=work_block(ctx, pd[0]))
+            return Decision(pd[1], pd[0], pd[2])
         if pd[0] == "batch" and pd[1] == "reviewer" and stype == "auto-pipeline:reviewer":
             # the BATCH REVIEW before a publish: a reviewer for the key "batch", which is no todo task
             return Decision(pd[1], "batch", pd[2])
@@ -847,7 +881,7 @@ def decide_agent(ctx, desc, stype):
                 return Decision(pd[1], pd[0], pd[2], block=ct[0])
             return Decision(pd[1], pd[0], pd[2], block=not_open_msg(desc, pd[0]))
     elif first in opens:
-        return Decision(kind_t, first, desc, block=work_block(ctx, first))
+        return Decision(kind_t, first, desc)
     elif not ro:
         ct = child_task(ctx, first, desc)
         if ct:
@@ -892,8 +926,6 @@ def decide_pane(ctx, title):
         if src in ("T1", "T2") and (task == own or task in quiet_todo(ctx)):
             return Decision(kind, task, title)
         return Decision(kind, own, title)
-    if role == "main":
-        share_pull(ctx["main"])
     opens, why = read_todo(ctx["main"])
     if role == "free":
         if src in ("T1", "T2"):
@@ -909,7 +941,7 @@ def decide_pane(ctx, title):
         return Decision("pane", folder_name, title, warn=warn)
     if src in ("T1", "T2"):
         if task in opens:
-            return Decision(kind, task, title, block=work_block(ctx, task))
+            return Decision(kind, task, title)
         if unknown:
             return Decision(kind, task, title)
         ct = child_task(ctx, task, title)
@@ -918,7 +950,7 @@ def decide_pane(ctx, title):
         return Decision(kind, task, title, block='board guard: pane "%s" names %s, which is not an open todo task. '
                         'Run agent-file.sh todo add "%s" ... first.' % (q(title), task, task))
     if src == "T4" and task in opens:
-        return Decision("pane", task, title, block=work_block(ctx, task))
+        return Decision("pane", task, title)
     if src == "T4" and not unknown:
         ct = child_task(ctx, task, title)
         if ct:
@@ -1613,9 +1645,8 @@ def make_context(payload):
                 managed_main, main, common = main, hub, hc.strip()
     if not main or not os.path.isfile(os.path.join(main, "agent_todo.txt")):
         return None
-    mode, keep = read_conf(main)
-    ctx = {"folder": folder, "gitdir": gitdir, "common": common, "main": main, "mode": mode,
-           "keep": keep, "now": now_str(), "pid": session_pid(), "managed_main": managed_main}
+    ctx = {"folder": folder, "gitdir": gitdir, "common": common, "main": main,
+           "keep": read_conf(main), "now": now_str(), "pid": session_pid(), "managed_main": managed_main}
     ctx["role"] = find_role(payload, ctx)
     return ctx
 
@@ -2686,10 +2717,8 @@ def handle(payload):
                 o.get("text") or o.get("body") or "" for op, o in ops if op == "send"]
             for text in texts:
                 block, note = model_header(ctx, text, payload.get('transcript_path'), payload.get("session_id"))
-                if block and ctx["mode"] == "on":
+                if block:
                     return ("BLOCK", block)
-                if block:    # mode record never blocks: a warning
-                    note = block
         answered = prompt_answer_verdict(ctx, payload, ops) if kind == "bash" else None
         if answered:
             return answered
@@ -2754,7 +2783,8 @@ def handle(payload):
         resp = payload.get("tool_response")
         text = resp.get("stdout") if isinstance(resp, dict) else resp
         text = text if isinstance(text, str) else json.dumps(text)
-        handles = re.findall(r'"handle"\s*:\s*"([^"]+)"', text) or re.findall(r"term_[\w-]+", text)
+        handles = re.findall(r'"handle"\s*:\s*"([^"]+)"', text) or \
+            re.findall(r"term_[\w-]+|%s" % RE_HANDLE.pattern, text)
         paths = [m.rsplit("::", 1)[-1] for m in re.findall(r'"worktreeId"\s*:\s*"([^"]+)"', text)] or \
             re.findall(r'"path"\s*:\s*"([^"]+)"', text)
         n = 0
@@ -2772,7 +2802,7 @@ def handle(payload):
                 # manager-answers-prompts: the pane the main manager reserved for a task manager is its own for good
                 # (the reservation is dropped at the pane's first measure); a durable LAUNCH record says so
                 h, task = opts.get("terminal", ""), opts.get("name", "")
-                if h and task and re.match(r"[A-Za-z0-9_.-]+$", h) and re.match(r"[A-Za-z0-9_.-]+$", task):
+                if h and task and (re.match(r"[A-Za-z0-9_.-]+$", h) or RE_HANDLE.fullmatch(h)) and re.match(r"[A-Za-z0-9_.-]+$", task):
                     fields = {"key": "reserve_%s" % h, "kind": "tm-pane", "task": task,
                               "title": clean_title("%s Task Manager" % task), "since": ctx["now"],
                               "pid": str(ctx["pid"]), "by": "main", "pane": h}
@@ -2782,7 +2812,9 @@ def handle(payload):
                         pass
             elif op == "close":
                 h = opts.get("terminal", "")
-                if h:
+                if h.isdigit():     # `agent-runtime.sh close <window id>`: the handle of that window, on any tty
+                    run_edit(ctx, mut_remove(lambda d, h="terminal:%s:" % h: d.get("pane", "").startswith(h)))
+                elif h:
                     run_edit(ctx, mut_remove(lambda d, h=h: d.get("pane") == h))
             elif op == "wt_create" and ctx["role"] == "main" and not payload.get("agent_id") and managed_repo_dirs(ctx["main"]):
                 for made in paths:      # hub-repo-mode: a worktree of a managed repo is marked as the hub's (never tracked)
@@ -2980,10 +3012,9 @@ def record_resume(ctx, to, tid):
 
 def finish(ctx, items, quiet):
     """items: [(Decision, (key, extra) or None)]. Block (whole call) or record, then the protocol line."""
-    if ctx["mode"] == "on":
-        for d, _ in items:
-            if d.block:
-                return ("BLOCK", d.block)
+    for d, _ in items:
+        if d.block:
+            return ("BLOCK", d.block)
     warn = next((d.warn for d, _ in items if d.warn), None)
     for d, rec in items:
         if rec is None:
@@ -3019,10 +3050,61 @@ def conf_module():
         sys.dont_write_bytecode = old
 
 
+def _agent_named(path, name):
+    if os.path.basename(path)[:-3] == name:
+        return True
+    with open(path, encoding="utf-8-sig", errors="replace") as fh:
+        if fh.readline().strip() != "---":
+            return False
+        for line in fh:     # the frontmatter only
+            if line.strip() == "---":
+                break
+            if line.startswith("name:"):
+                return line[5:].strip().strip("\"'") == name
+    return False
+
+
+def _raise(e):
+    raise e
+
+
+def own_agent(payload, name):
+    """True when the session's checkout, the main repo or the user's Claude home has an agent NAME of its own.
+    A read error raises: the caller then leaves the input as it is."""
+    folders = set()
+    for d in {str(payload.get("cwd") or ""), os.environ.get("CLAUDE_PROJECT_DIR", "")} - {""}:
+        rc, top = git(d, "rev-parse", "--show-toplevel")
+        if rc is None:
+            raise OSError("git did not answer")
+        folders.add(os.path.join(top.strip() if rc == 0 else d, ".claude", "agents"))
+        rc, wl = git(d, "worktree", "list", "--porcelain")
+        if rc is None:
+            raise OSError("git did not answer")
+        if rc == 0 and wl.startswith("worktree "):
+            folders.add(os.path.join(wl.split("\n", 1)[0][9:], ".claude", "agents"))
+    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    folders.add(os.path.join(home, "agents"))
+    seen = set()    # a linked subfolder is read once: no loop
+    for folder in folders:
+        try:
+            os.stat(folder)     # not isdir: it hides a folder we may not read
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        for root, dirs, files in os.walk(folder, onerror=_raise, followlinks=True):
+            real = os.path.realpath(root)
+            if real in seen:
+                del dirs[:]
+                continue
+            seen.add(real)
+            if any(f.endswith(".md") and _agent_named(os.path.join(root, f), name) for f in files):
+                return True
+    return False
+
+
 def model_update(payload):
     """helper-model-apply: the tool input of a launch of a plugin agent type with `model` and `effort` of its
-    Configure setting (agent_conf.AGENT_MODEL_SETTING), else None. Only a plugin type ("auto-pipeline:<name>") is
-    touched. The setting always wins over a model or effort the caller set (the reviewer too: reviewer_model is
+    Configure setting (agent_conf.AGENT_MODEL_SETTING), else None. A plugin type is "auto-pipeline:<name>", or the
+    bare <name> when there is no own agent of that name. The setting always wins over a model or effort the caller set (the reviewer too: reviewer_model is
     already floor-checked by agent_conf). The model is the family word the Agent tool
     takes (agent_conf.cli_model); a model it has no word for is left out, the effort still set."""
     if payload.get("hook_event_name") != "PreToolUse" or payload.get("tool_name") not in ("Agent", "Task"):
@@ -3031,11 +3113,10 @@ def model_update(payload):
     if not isinstance(tin, dict):
         return None
     stype = str(tin.get("subagent_type") or "")
-    if not stype.startswith("auto-pipeline:"):
-        return None
     conf = conf_module()
-    key = conf.AGENT_MODEL_SETTING.get(stype.split(":", 1)[1])
-    if not key:
+    name = stype[len("auto-pipeline:"):] if stype.startswith("auto-pipeline:") else stype
+    key = conf.AGENT_MODEL_SETTING.get(name)
+    if not key or (name == stype and own_agent(payload, name)):
         return None
     spec = str(conf.get(key))
     model = conf.cli_model(spec)

@@ -13,6 +13,8 @@ have passed since <git dir>/agent_housekeep.last.
 
 The functions that find a task's targets and panes (read_targets, locate, resolve_tm, resolve_shell,
 orca) are plain module functions on a Ctx, so another command (tell) can reuse them.
+Terminal mode (requirements/terminal-parity.md, C): the panes are Terminal.app windows of this machine (handle
+terminal:<window id>:<tty>), read and typed into through bin/agent-runtime.sh; orca is never called.
 
 --max (watch-owner-wait): idle sweeps (no watched task, every open todo line has an open owner wait: question, review,
 mock or hold) do not count; they end the watch only at the constant watch_idle_cap_hours (24 h in sweeps; env
@@ -27,6 +29,7 @@ import math
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -37,6 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WAKE = re.compile(r"^(\[[^\]]*\] )?(DONE (PASS|FAIL)|DESIGN DONE|DESIGN CANCELLED|CLOSE CASE|QUESTION:|MOCK READY)")
 ANSWER = re.compile(r"^ *(\[[^\]]*\] +)?(ANSWER:|ACK\b|[mM]ock yes\b)")
 QUESTION_LINE = re.compile(r"^(\[[^\]]*\] )?QUESTION:")
+RESUME_FAILED = re.compile(r"^(\[[^\]]*\] )?QUESTION: RESUME FAILED")
 OPEN_WAKE = re.compile(r"^(\[[^\]]*\] )?(MOCK READY|QUESTION:)")
 TELL_LINE = re.compile(r"^TELL [0-9a-f]{8} ")
 LOGIN_TEXTS = ("Please run /login", "OAuth token has expired", "Invalid API key", "API Error: 401")
@@ -44,7 +48,7 @@ GONE_CODES = ("terminal_handle_stale", "terminal_not_found")
 BOX_CHARS = " \t\u2502\u2503\u256d\u256e\u2570\u256f\u2500\u250c\u2510\u2514\u2518\u251c\u2524\u2551\u2550\u2554\u2557\u255a\u255d"
 DEFAULT_MAX = 20
 LAST_CUT = 100
-REMOTE_CMD_MAX = 500        # the one remote read command: shorter than this or the task is not watched (R1)
+REMOTE_CMD_MAX = 640        # the one remote read command: shorter than this or the task is not watched (R1); 500 until remote-clear-board added the resume state (FRES)
 
 
 # ---------------------------------------------------------------- small helpers
@@ -158,6 +162,87 @@ class ShellLock:
         return False
 
 
+# ---------------------------------------------------------------- the terminal runtime
+
+
+RUNTIME_KINDS = ("orca", "terminal", "plain", "cloud")
+_terminal_mode = None
+
+
+def terminal_mode():
+    """True when the runtime is `terminal`: AGENT_RUNTIME, else the setting, else auto. Asked once per run."""
+    global _terminal_mode
+    if _terminal_mode is None:
+        _terminal_mode = runtime_is_terminal()
+    return _terminal_mode
+
+
+def runtime_is_terminal():
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import agent_watchfile
+    kind = os.environ.get("AGENT_RUNTIME", "")
+    if kind not in RUNTIME_KINDS:
+        kind = agent_watchfile.conf_value("", "runtime")
+    if kind in RUNTIME_KINDS:
+        return kind == "terminal"
+    if not agent_watchfile.terminal_app():     # auto under Orca or elsewhere ends here: no process started
+        return False
+    if shutil.which("orca") is None:
+        return True
+    try:                                       # Orca installed: the runtime's own probe says whether it answers
+        r = subprocess.run([os.path.join(HERE, "agent-runtime.sh"), "kind"], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.stdout.strip() == "terminal"
+
+
+def resume_lib():
+    """agent_resume: the window handle, the runtime script call and the input box rule live there."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import agent_resume
+    return agent_resume
+
+
+def is_window(handle):
+    return str(handle).startswith("terminal:") and bool(resume_lib().TERMINAL_HANDLE.fullmatch(handle))
+
+
+def window_state(handle):
+    """live | ended | gone | unknown, as `agent-runtime.sh state` says."""
+    rc, text, _ = resume_lib().terminal_runtime("state", handle)
+    word = text.strip()
+    return word if not rc and word in ("live", "ended", "gone") else "unknown"
+
+
+def window_read(handle):
+    """A window read in the shape of an orca read. A failed read carries no gone code: busy is not lost."""
+    state = window_state(handle)
+    if state in ("ended", "gone"):
+        return Reply(True, {"result": {"terminal": {"status": "exited", "tail": []}}})
+    if state != "live":
+        return Reply(False, err="terminal: Terminal did not answer")
+    pane = resume_lib().Pane(handle)
+    if pane.screen is None:
+        return Reply(False, err="terminal: %s" % pane.error)
+    return Reply(True, {"result": {"terminal": {"status": "running", "tail": pane.screen}}})
+
+
+def window_idle(handle, limit_s):
+    """tell_idle for a window (no `terminal wait` there): poll the screen until nothing is in the way."""
+    deadline = time.time() + limit_s
+    while True:
+        pane = resume_lib().Pane(handle)
+        why = pane.blocked()
+        if not why:
+            return True, ""
+        if time.time() >= deadline:
+            return False, why + idle_screen_note(pane.screen or [])
+        time.sleep(0.3)
+
+
 # ---------------------------------------------------------------- orca
 
 
@@ -174,6 +259,8 @@ class Reply:
 def orca(args, timeout=60):
     """One orca call -> Reply. err: the error code/message from the JSON on stdout, else stderr,
     else "<what> exit <rc>"."""
+    if terminal_mode():     # the one place that keeps every caller off orca
+        return Reply(False, err="orca: not used in terminal mode")
     what = "orca " + " ".join(args[:2])
     try:
         p = subprocess.run(["orca"] + list(args), capture_output=True, text=True, timeout=timeout,
@@ -210,6 +297,10 @@ def env_args(env):
 
 
 def term_read(env, handle, cursor=None):
+    if is_window(handle):
+        return window_read(handle)
+    if terminal_mode():     # an orca handle of an older record: no pane here
+        return Reply(False, err="not a Terminal window handle", code="terminal_not_found")
     args = ["terminal", "read"] + env_args(env) + ["--terminal", handle]
     if cursor:
         args += ["--cursor", cursor]
@@ -230,6 +321,9 @@ def tail_of(term):
 
 def exit_cause_text(env, handle):
     """B11: "(<kind>, exit <code>)" from `terminal wait --for exit`, or "(cause unknown)"."""
+    if is_window(handle):
+        return {"ended": "(session ended, the window is open)", "gone": "(window gone: closed or another tab)"}.get(
+            window_state(handle), "(cause unknown)")
     r = orca(["terminal", "wait"] + env_args(env) + ["--terminal", handle, "--for", "exit",
                                                       "--timeout-ms", "2000", "--json"], timeout=30)
     if r.ok:
@@ -440,6 +534,11 @@ def locate(ctx, target):
     ctx = ctx.for_repo(target.repo)
     if os.path.isdir(target.path):
         return "", None
+    if terminal_mode():     # windows of this machine only
+        env = target.machine or next((r["env"] for r in reversed(launch_records(ctx, target.name)) if r["env"]), "")
+        if env:
+            return None, "on %s: a Terminal session reaches this machine only" % env
+        return None, "folder not here and no machine known"
     recs = [r for r in launch_records(ctx, target.name)
             if r["kind"] == "tm-pane" and r["env"] and record_live(r)]
     env = recs[-1]["env"] if recs else target.machine
@@ -451,6 +550,10 @@ def locate(ctx, target):
 def resolve_tm(ctx, target, env, skip=()):
     """A4: the TM pane handle or None. Newest live tm-pane record, else the terminal list."""
     ctx = ctx.for_repo(target.repo)
+    if terminal_mode():
+        # the newest window, whatever its state or its launcher's pid: an ended or closed one is read, so it is LOST
+        return next((r["pane"] for r in reversed(launch_records(ctx, target.name))
+                     if r["kind"] == "tm-pane" and not r["env"] and is_window(r["pane"]) and r["pane"] not in skip), None)
     recs = [r for r in launch_records(ctx, target.name)
             if r["kind"] == "tm-pane" and r["env"] == (env or "") and r["pane"] and r["pane"] not in skip
             and record_live(r)]
@@ -623,13 +726,14 @@ def remote_command(path):
     VALID STAGE|HEARTBEAT|STEP line (a malformed one is skipped, C50), its first 99 chars>|<last wake line> FEND <newest STAGE line date, "YYYY-MM-DDHH:MM", or empty> (R1: no task name in it; Python picks the task's own stage).
     board-eta: newest by the line's own time = its last two words "<date> <hh:mm>" (a STAGE line's "since" date, a
     heartbeat's "| date"); a tie goes to the later line; a line with no date wins and keeps the time seen so far.
-    Under 500 chars or the task is not watched; a DESIGN DONE line is not read here (no room in 500; the Design Helper runs on the laptop, its state file is local)
+    Under REMOTE_CMD_MAX (640) chars or the task is not watched; a DESIGN DONE line is not read here (no room; the Design Helper runs on the laptop, its state file is local)
     (R1: a send is cut only near 4 KB (W16), the tell chunks are 300; a state path of 127 chars must fit)."""
-    return ("awk '/^(\\[[^]]*\\] )?(DONE (PASS|FAIL)|CLOSE CASE|QUESTION:|MOCK READY)/"
+    return ("awk 'NF{r=/^AUTO CLEAR [fs]/?substr($0,1,99):/^(AUTO CLEAR [wq]|RESUME [CF]|CONTEXT|QUESTION: RESUME)/?r:\"\"}"
+            "/^(\\[[^]]*\\] )?(DONE (PASS|FAIL)|CLOSE CASE|QUESTION:|MOCK READY)/"
             "{n++;l=$0;w=/^(\\[[^]]*\\] )?[QM]/?1:2}/^TELL |^ *(\\[[^]]*\\] +)?ANSWER:/{if(w==1||/^T/)w=0}"
             "/^(STAGE [^ ]+:|HEARTBEAT [^ ]+: step [0-7]|STEP [0-7])/"
             "{d=$(NF-1)$NF;if(d~/^20[0-9]*-/){if(/^STA/&&d>s)s=d;if(d<m)next;m=d}v=substr($0,1,99);t=/tarted/}"
-            "END{print \"FSIG\",n,NR,w,t,v\"|\"substr(l,1,%d),\"FEND\",s}' %s"
+            "END{print \"FSIG\",n,NR,w,t,v\"|\"substr(l,1,%d),\"FEND\",s,\"FRES\",r}' %s"
             % (LAST_CUT, shlex.quote(path + "/agent_state.txt")))
 
 
@@ -643,7 +747,7 @@ def split_fsig(rest):
     return rest[:i], rest[i + 1:]
 
 
-FSIG = re.compile(r"^FSIG (\d*) (\d+) (\d*) ([01]?) (.*) FEND ?(\d{4}-\d\d-\d\d\d\d:\d\d)?$")
+FSIG = re.compile(r"^FSIG (\d*) (\d+) (\d*) ([01]?) (.*) FEND ?(\d{4}-\d\d-\d\d\d\d:\d\d)?(?: ?FRES ?(.*))?$")
 
 
 class Obs:
@@ -660,6 +764,24 @@ class Obs:
 
 
 # ---------------------------------------------------------------- the engine
+
+
+def resume_flag(last, waiting):
+    """resume-reliable: the last wake line when it is an open "QUESTION: RESUME FAILED" line, else ""."""
+    return last if waiting > 0 and RESUME_FAILED.match(last or "") else ""
+
+
+def board_resume_line(text):
+    """remote-clear-board: the newest open resume line of a state file text (resume, auto clear failed or skipped),
+    by the board's own regexes and end lines (agent_board.resume_open), "" for none or when the board cannot load."""
+    try:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import agent_board
+        found = agent_board.resume_open(text.split("\n")[-agent_board.RESUME_TAIL:])
+    except Exception:
+        return ""
+    return found[3] if found else ""
 
 
 class Task:
@@ -684,6 +806,7 @@ class Task:
         self.confirmed = self.changed = ""
         self.stall_reason, self.stall_screen, self.stall_fp = "", "", None
         self.prompt_since = ""      # prompt-trap: when this pane was first seen on a permission prompt
+        self.resume = ""            # resume-reliable: the open RESUME FAILED line of the last read
         self.urgent = False
 
 
@@ -720,10 +843,12 @@ class Engine:
             if t.stall_reason:
                 stall = t.stall_reason + "\n" + t.stall_screen
             old = self.saved.get(name) or {}
+            # never read by this process: the saved value stands
+            resume = t.resume if t.resume or t.confirmed else old.get("resume") or ""
             if self.follow:         # the follower never moves the reported position: the next watch signals its lines
                 # signals, last, stall, stall_file and lost stay as the reporting watch saved them
                 tasks[name] = dict(old, path=t.path, env=t.env, pane=t.pane, shell=t.shell, watched=t.watched,
-                                   why=t.why, confirmed=t.confirmed or old.get("confirmed") or "",
+                                   why=t.why, resume=resume, confirmed=t.confirmed or old.get("confirmed") or "",
                                    changed=t.changed or old.get("changed") or "")
                 # no_tm_lost: the follower never saves a true of its own; it keeps the reporting watch's value and
                 # only clears it once it has seen the task watched again
@@ -733,7 +858,7 @@ class Engine:
                 continue
             tasks[name] = {
                 "path": t.path, "env": t.env, "pane": t.pane, "shell": t.shell, "watched": t.watched,
-                "why": t.why,
+                "why": t.why, "resume": resume,
                 "signals": t.base if t.base is not None else (old.get("signals")
                                                               if isinstance(old.get("signals"), int) else None),
                 "last": t.last if t.last is not None else old.get("last"),
@@ -761,6 +886,17 @@ class Engine:
             out("%s watch: cannot write %s: %s" % (hhmm(), self.ctx.status_path, e))
 
     # ---- B15
+
+    def is_seat(self):
+        """watch-replace-check: False when this watch was started inside a linked worktree of the repo (cwd or
+        CLAUDE_PROJECT_DIR, as Ctx reads it): such a watch (a test or side run) never replaces the main one."""
+        try:
+            for w in self.ctx.git_worktrees():
+                if not same_path(w, self.ctx.main) and under(self.ctx.cwd, w):
+                    return False
+        except Exception:
+            pass
+        return True
 
     def replace_older(self):
         st = self.load_status()
@@ -939,6 +1075,7 @@ class Engine:
             o.fn, o.fl, o.last, o.w, o.wakes = scan_state(text)
             o.answered = wake_answers(text)
             o.stage, o.beat, o.since = stage_of(text, t.name)
+            t.resume = resume_flag(o.last, o.w) or board_resume_line(text)
             body = [l for l in text.split("\n") if l.strip()]
             o.started = bool(body) and "tarted" in body[-1]
             return o
@@ -948,6 +1085,7 @@ class Engine:
         o.fn, o.fl, o.w = int(hit.group(1) or 0), int(hit.group(2)), int(hit.group(3) or 0)
         o.started = hit.group(4) == "1"
         v, o.last = split_fsig(hit.group(5))
+        t.resume = resume_flag(o.last, o.w) or (hit.group(7) or "")
         o.stage, o.beat = progress_of_line(v, t.name) or ("", "")
         o.since = (hit.group(6) or "")[:10] + " " + (hit.group(6) or "")[10:] if hit.group(6) else ""
         return o
@@ -1027,6 +1165,10 @@ class Engine:
                 t.last = saved["last"] if isinstance(saved.get("last"), str) else o.last
         else:
             t.base, t.last = o.fn, o.last
+            if not saved and o.fn > 0 and o.w > 0:
+                # watch-first-read-signal: a task this watch never saw, its newest wake line still unanswered
+                # (no later ANSWER:, ACK or TELL): the manager was never told, so it is not baseline
+                t.base, t.last = o.fn - 1, ""
         if o.fn > t.base or (o.fn == t.base and o.last[:LAST_CUT] != (t.last or "")[:LAST_CUT]):
             t.urgent = True
         screen = "\n".join(o.lines)
@@ -1082,6 +1224,13 @@ class Engine:
         except (OSError, subprocess.SubprocessError):
             pass
         title = "%s Task Manager" % t.name
+        if terminal_mode():
+            def quoted(text):
+                return "'" + text.replace("'", "'\\''") + "'"
+            script = shlex.quote(os.path.join(root, "bin", "agent-runtime.sh"))
+            return ("  relaunch %s: %s launch %s %s \"AGENT_ROLE=task-manager claude --resume '%s' --name '%s' "
+                    "--model '%s' --effort %s --permission-mode %s\"; then agent-file.sh tell: continue from agent_state.txt"
+                    % (t.name, script, quoted(t.path), quoted(title), title, title, model, effort, mode))
         return ("  relaunch %s: orca terminal create %s--worktree path:%s --title \"%s\" --command "
                 "\"AGENT_ROLE=task-manager claude --resume '%s' --name '%s' --model '%s' --effort %s --permission-mode %s\" --json; "
                 "then agent-file.sh tell: continue from agent_state.txt"
@@ -1329,7 +1478,7 @@ class Engine:
         swap over 90%). Looks every AGENT_HEALTH_EVERY_S (300) seconds, not on every sweep: each look is a shell on that
         machine. Never raises, never ends the watch (it is a line, not a wake)."""
         try:
-            if time.time() < self.health_next:
+            if terminal_mode() or time.time() < self.health_next:     # the machines are Orca's
                 return
             self.health_next = time.time() + self.health_every()
             if HERE not in sys.path:
@@ -1402,7 +1551,7 @@ class Engine:
                 if not mine:
                     continue
                 r = subprocess.run([script, "next"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.DEVNULL, universal_newlines=True, cwd=rctx.main, timeout=60)
+                                   stderr=subprocess.DEVNULL, universal_newlines=True, cwd=rctx.main, timeout=240)
                 if r.returncode != 0:
                     continue
                 for line in r.stdout.splitlines():
@@ -1484,7 +1633,14 @@ class Engine:
                 out("%s watch follower ends: %s" % (hhmm(), why))
                 return 0
         else:
-            self.replace_older()
+            if not self.is_seat():
+                pid = self.load_status().get("pid")
+                if isinstance(pid, int) and pid != os.getpid() and pid_alive(pid) and is_all_watch(pid):
+                    out("%s watch --all ends: a watch runs (pid %d); a watch started in a worktree of the repo "
+                        "never takes its place" % (hhmm(), pid))     # watch-replace-check
+                    return 0
+            else:
+                self.replace_older()
             self.print_unheard()
         status = self.load_status()
         self.saved = {k: v for k, v in (status.get("tasks") or {}).items() if isinstance(v, dict)}
@@ -1524,16 +1680,35 @@ class Engine:
                 # the idle cap (watch_idle_cap_hours) does
                 n -= 1
                 idle_n += 1
-                if idle_n >= cap:
+                if idle_n >= cap and not self.hold_for_queue():
                     out("WATCH MAX all")
                     return 0
                 continue
             idle_n = 0
-            if n >= self.max:
+            if n >= self.max and not self.hold_for_queue():     # a queued task keeps the sweep going (room-check-one-rule)
                 out("WATCH MAX all")
                 if self.follow:
                     self.note_unheard([], final=True)
                 return 0
+
+    def hold_for_queue(self):
+        """True while any todo line (own or child repo) waits on the queue: the watch does not end at WATCH MAX, it keeps
+        rechecking the room every sweep. One line says so, once. AGENT_WATCH_QUEUE_HOLD_SWEEPS (tests): the most extra sweeps."""
+        try:
+            if not self.queued_names():
+                return False
+        except Exception:
+            return False
+        self.held = getattr(self, "held", 0) + 1
+        try:
+            limit = int(os.environ.get("AGENT_WATCH_QUEUE_HOLD_SWEEPS") or 0)
+        except ValueError:
+            limit = 0
+        if limit > 0 and self.held > limit:
+            return False
+        if self.held == 1:
+            out("%s watch --all: a task waits on the queue, sweeping on past --max" % hhmm())
+        return True
 
     def idle_cap(self):
         """Idle sweeps that end the watch: watch_idle_cap_hours in sweeps (AGENT_WATCH_IDLE_CAP_SWEEPS: tests)."""
@@ -1807,9 +1982,18 @@ PROMPT_OWN = ("answer it yourself (you launched it): read the pane, check the co
               "-> one owner question")
 
 
+# the same for a Terminal window: the script types there, and nothing of Orca applies
+PROMPT_WINDOW = ("answer it yourself (you launched it): read the pane, check the command is within the task, log it "
+                 "(agent-file.sh state add), then send the choice by its option number (agent-runtime.sh type <handle> "
+                 "<number>); wrong -> reject: tell the child to cancel and do it another way, with the reason; cannot "
+                 "decide -> one owner question")
+
+
 def prompt_advice(own):
     """manager-answers-prompts: the text after a blocked-on-prompt stall. own: the pane was launched by the main
     manager (it answers itself); else only a human answers."""
+    if own and terminal_mode():
+        return PROMPT_WINDOW
     return PROMPT_OWN if own else HUMAN_ONLY
 
 
@@ -1895,6 +2079,8 @@ def resolve_tm_cached(ctx, t, env):
     """The TM pane of a task: a LAUNCH record first, else the listed one (kept until it is gone). R3b: a pane
     reported LOST counts as gone; it is the answer only when nothing else is found."""
     ctx = ctx.for_repo(t.repo)
+    if terminal_mode():     # a LOST window stays the newest: an older one is never reported after it
+        return resolve_tm(ctx, t, env) or ""
     skip = t.gone | t.lost
     recs = [r for r in launch_records(ctx, t.name)
             if r["kind"] == "tm-pane" and r["env"] == (env or "") and r["pane"] and r["pane"] not in skip
@@ -1962,6 +2148,8 @@ def tell_find_tm(ctx, target, env, skip=()):
     for r in reversed(recs):
         if not pane_gone(env, r["pane"]):
             return r["pane"]
+    if terminal_mode():     # no other source: resolve_tm would answer with a window just seen ended or gone
+        return None
     pane = resolve_tm(ctx, target, env, skip=skip)
     if pane:
         return pane
@@ -2023,6 +2211,8 @@ def tell_resolve(ctx, task):
         data = {}
     entry = ((data.get("tasks") if isinstance(data, dict) else None) or {}).get(task)
     where = tell_where(ctx, task)
+    if terminal_mode():
+        entry = None            # the watch may not have seen a new window yet: the LAUNCH records are newer
     if where and isinstance(entry, dict) and (str(entry.get("path") or ""), str(entry.get("env") or "")) != (where.path, where.machine):
         entry = None                                    # an older place: `todo where` names the current worktree
     if isinstance(entry, dict) and entry.get("pane") and entry.get("path"):
@@ -2098,6 +2288,10 @@ def tell_write_local(path, block, record=None):
 
 
 def shell_send(env, shell, cmd):
+    """Type cmd and Enter into a pane: a shell pane, or (tell) the task manager's own."""
+    if is_window(shell):
+        rc, _, err = resume_lib().terminal_runtime("type", shell, cmd)
+        return Reply(not rc, err="terminal: %s" % err if rc else "")
     return orca(["terminal", "send"] + env_args(env) + ["--terminal", shell, "--text", cmd, "--enter", "--json"])
 
 
@@ -2170,9 +2364,40 @@ def tell_write_remote_locked(env, shell, path, block, sha, record=None):
     return False, "hash differs" if seen_other else "no answer from the shell pane"
 
 
-def pointer_seen(env, pane, sha, cursor=None):
+def input_box_range(lines):
+    """(first, end) line indexes of the input box: the LAST prompt line (box chars ignored) that has a rule line
+    right above it, up to the next rule line (a wrapped text has more lines); None when the screen has no box."""
+    def rule(l):
+        return l.strip().startswith("\u2500")
+    for i in range(len(lines) - 1, 0, -1):
+        if lines[i].lstrip(BOX_CHARS).startswith("\u276f") and rule(lines[i - 1]):
+            j = i + 1
+            while j < len(lines) and not rule(lines[j]):
+                j += 1
+            return i, j
+    return None
+
+
+def pointer_state(lines, sha):
+    """`seen` (the pointer is on the screen outside the input box, or the screen has no box), `boxed` (it is only
+    in the input box: typed, not sent) or `none`."""
+    key = "TELL " + sha
+    box = input_box_range(lines)
+    outside = [l for k, l in enumerate(lines) if not box or not box[0] <= k < box[1]]
+    if any(key in l for l in outside):
+        return "seen"
+    if box and any(key in l for l in lines[box[0]:box[1]]):
+        return "boxed"
+    return "none"
+
+
+def pointer_read(env, pane, sha, cursor=None):
     r = term_read(env, pane, cursor or None)
-    return r.ok and any(("TELL " + sha) in l for l in tail_of(terminal_of(r) or {}))
+    return pointer_state(tail_of(terminal_of(r) or {}), sha) if r.ok else "none"
+
+
+def pointer_seen(env, pane, sha, cursor=None):
+    return pointer_read(env, pane, sha, cursor) == "seen"
 
 
 
@@ -2221,6 +2446,8 @@ def tell_idle(env, pane, limit_s):
     """T2: wait up to limit_s for an idle pane: tui-idle answered AND the input prompt shows (no `esc to interrupt`).
     (True, "") or (False, why of the last try): `tui-idle not reached (<error>)`, `no prompt line` or
     `esc to interrupt shown`, then the screen note. A timeout is False; the caller never sends then."""
+    if is_window(pane):
+        return window_idle(pane, limit_s)
     deadline = time.time() + limit_s
     why = "tui-idle not reached"
     while True:
@@ -2263,6 +2490,7 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
     idle_end = time.time() + idle_s                  # one total across both attempts
     waited = 0.0
     why = ""
+    lost = ""                                        # a window whose session is no longer there
     for attempt in range(2):
         if cursor and pointer_seen(env, pane, sha):
             return True, ""
@@ -2276,14 +2504,29 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
         waited += time.time() - t0
         if not got:
             continue
+        if is_window(pane):     # asked again right before the type: the box of an ended session is a shell's input
+            state = window_state(pane)
+            if state == "unknown":
+                why = "Terminal did not answer"
+                continue
+            if state != "live":
+                lost = state
+                break
         if not shell_send(env, pane, text).ok:
             continue
         sent += 1
         deadline = time.time() + echo_s
+        resubmitted = False
         while True:
             if (cursor and pointer_seen(env, pane, sha, cursor)) or pointer_seen(env, pane, sha):
                 return True, ""
             if time.time() >= deadline:
+                if not resubmitted and pointer_read(env, pane, sha) == "boxed":
+                    # typed but not sent (a long text stays in the input box): one more Return, then wait again
+                    resubmitted = True
+                    shell_send(env, pane, "")
+                    deadline = time.time() + echo_s
+                    continue
                 break
             time.sleep(0.3)
         if tell_acked(ctx, env, shell, path, sha):
@@ -2293,9 +2536,13 @@ def tell_deliver(ctx, env, pane, shell, path, sha, sig, echo_s):
         if tell_acked(ctx, env, shell, path, sha) or pointer_seen(env, pane, sha):
             return True, ""
         time.sleep(0.5)
+    if not sent and lost:
+        return False, "no pane (the session is %s) (block is in the file)" % lost
     if not sent:
         return False, "pane not idle after %ds%s (block is in the file)" % (
             int(round(waited)), " - " + why if why else "")
+    if pointer_read(env, pane, sha) == "boxed":
+        return False, "pointer unsent in the input box (block is in the file)"
     return False, "pointer not seen (block is in the file)"
 
 

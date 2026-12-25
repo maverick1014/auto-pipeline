@@ -42,6 +42,7 @@ except Exception:                    # a sweep never fails for it
     G = None
 try:
     import agent_conf
+    import agent_share
     UNUSED_PANE_MIN = agent_conf.CONSTANTS.get("unused_pane_min", UNUSED_PANE_MIN)
 except Exception:
     pass
@@ -203,7 +204,6 @@ class Sweep(object):
         self._deploy = ""
         self._tasks = None
         self._ups = None
-        self._data = None
         self.plugin = plugin
         self.kind = kind
         self.apply = apply_
@@ -296,7 +296,7 @@ class Sweep(object):
             return False
         if self.name_reason(branch):
             return True
-        if branch == self.data_branch():
+        if branch == agent_share.DATA_BRANCH:     # its own history: never merged nor removed
             return True
         if self._wb is None:
             wb, prefix = "", "ap-main-"
@@ -471,18 +471,6 @@ class Sweep(object):
             if branch in machine["branches"]:
                 return "worktree on %s" % machine["name"]
         return self.pr_reason(branch, copies, tip)
-
-    def data_branch(self):
-        """The configured data branch (agent_conf data_branch, default ap-data): it has its own history, never
-        merged nor removed."""
-        if self._data is None:
-            self._data = "ap-data"
-            try:
-                import agent_share
-                self._data = agent_share.branch(self.root) or "ap-data"
-            except Exception:
-                pass
-        return self._data
 
     def production(self):
         """The production branch (G1, F13): the one function agent_conf.production_branch."""

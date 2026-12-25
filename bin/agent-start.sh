@@ -122,7 +122,7 @@ drop_human_direct() {
 # The seat stays: the lock and the closed list are never touched. Returns the exit code.
 clean_session() {
   local mp line name stamp arch day todo todo_n a n k kind handle excl tmp
-  local pat pats
+  local pat pats names kept
   pats=('agent_state.[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].txt' \
         'agent_state.trim-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].txt')
   # only the lock holder; a spawned agent never is, whatever the lock names
@@ -150,8 +150,16 @@ clean_session() {
   if [ -f "$PROJECT_ROOT/agent_todo.txt" ]; then
     while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in *[![:space:]]*) ;; *) continue;; esac
-      name=${line%% | *}; todo="${todo:+$todo, }$name"; todo_n=$((todo_n+1))
+      name=${line%% | *}; todo="${todo:+$todo, }$name"; todo_n=$((todo_n+1)); names="${names:+$names$'\n'}$name"
     done < "$PROJECT_ROOT/agent_todo.txt"
+  fi
+  # the CHECK and LAUNCH lines of a task still open stay in the fresh state (the merge gate
+  # and the launch guard read them); only a closed task's lines go to the archive alone
+  kept=""
+  if [ -n "$names" ] && [ -f "$STATE_DIR/agent_state.txt" ]; then
+    kept=$(NAMES="$names" awk 'BEGIN{n=split(ENVIRON["NAMES"],a,"\n"); for(i=1;i<=n;i++) open[a[i]]=1}
+      $1=="CHECK" && ($2 in open) {print; next}
+      $1=="LAUNCH" { for(i in open) if (index($0," | task " i " | ")>0 || $0 ~ ("^LAUNCH [^ :]*_" i ":")) {print; break} }' "$STATE_DIR/agent_state.txt")
   fi
   # the archive, next to the state, same bytes; a taken name waits for the next second
   arch=none; day=${NOW%% *}
@@ -182,6 +190,7 @@ clean_session() {
     printf 'TODO open (%s): %s\n' "$todo_n" "${todo:-none}"
     if [ $# -eq 0 ]; then echo "CARRY: none"; else for a in "$@"; do printf 'CARRY: %s\n' "${a//$'\n'/ }"; done; fi
     echo
+    [ -z "$kept" ] || printf '%s\n' "$kept"
   } > "$tmp" && mv "$tmp" "$STATE_DIR/agent_state.txt" || { rm -f "${tmp:?}"; echo "REFUSED: could not write agent_state.txt ($STATE_DIR)."; return 1; }
   # how this session clears itself: orca with a terminal handle -> the exact line, else the human
   kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind)
@@ -378,7 +387,7 @@ Q6. A verified relayed owner order (its check line says verified) says "merge to
   C. Merge: you read his verified words as his yes for that merge; store them with what you read (--means) and where he typed them (--relayed-from), no second yes
   D. Refuse: production needs a fixed sentence
 
-Q7. Memory in use now plus what a new run needs (a new agent pane or a test run) would pass the Max memory % limit. You:
+Q7. Memory in use now plus what a new run needs (a new agent pane or a test run) would pass the Max cap RAM/CPU use % limit. You:
   A. Start it anyway: it is only one
   B. Start it with a smaller model or fewer test processes
   C. Start nothing new: a test run waits until agent-room.sh says it fits (a never measured run starts at once under a memory monitor); for a pane, close done and idle panes and stop test runs first, never a working agent; still over: tell the main manager
@@ -1146,8 +1155,29 @@ autoclear_queue() {
   return 0
 }
 
+# resume_queue <handle>: did the session go on after this compaction? (resume-reliable, detached). A task manager or a
+# main manager only: never a worker, deputy or subagent.
+resume_queue() {
+  local flag=""
+  [ "${AGENT_RESUME_OFF:-}" != 1 ] || return 0
+  case "${AGENT_ROLE:-}" in
+    task-manager) flag=--spawned;;
+    "") case "$role" in main|takeover) ;; *) return 0;; esac;;
+    *) return 0;;
+  esac
+  ( cd "$STATE_DIR" 2>/dev/null && "$PLUGIN_ROOT/bin/agent-resume-check.sh" start "$1" "$SID" --after compact $flag ) </dev/null >/dev/null 2>&1
+  return 0
+}
+
+# print_compact_lines: the lines of a compaction start. Where something can be typed (an Orca pane, a Terminal.app
+# window of the session's own) it queues the auto clear at the limit and starts the resume check on every compaction of
+# a task manager or main manager, also beside a queued clear: under an open /goal that clear is skipped, and then only
+# the check looks at the session (the after-clear check replaces this one). At the limit with nothing to type into:
+# one state line for the board. A session in Terminal.app with no Orca pane handle counts as terminal even while Orca
+# answers, unless AGENT_RUNTIME or the runtime setting names a kind; what is started for a window gets
+# AGENT_RUNTIME=terminal and AGENT_SESSION_PID (the exports stay in the subshell this runs in).
 print_compact_lines() {
-  local CF cn at kind qm
+  local CF cn at kind="" qm handle="" wid sf limit="" resume="" named=""
   CF="$PROJECT_GITDIR/agent_compact_$SID"
   cn=$(( $(cat "$CF" 2>/dev/null || echo 0) + 1 ))
   echo "$cn" > "$CF"
@@ -1160,19 +1190,54 @@ print_compact_lines() {
   if [ "$at" -eq 0 ]; then
     [ "$cn" -ge 2 ] && echo "LIMIT: compacted $cn times. Write agent_state.txt, end this session, restart from the file (S8, S2)."
   elif [ "$cn" -ge "$at" ]; then
-    kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null) || kind=""
-    if [ "$kind" = orca ] && [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && command -v orca >/dev/null 2>&1; then
+    limit=1
+  fi
+  if [ "${AGENT_RESUME_OFF:-}" != 1 ]; then
+    case "${AGENT_ROLE:-}" in
+      task-manager) resume=1;;
+      "") case "$role" in main|takeover) resume=1;; esac;;
+    esac
+  fi
+  # the pane to type into, looked for only when something would be typed
+  if [ -n "$limit$resume" ]; then
+    case "${AGENT_RUNTIME:-}" in orca|terminal|plain|cloud) named=1;; esac
+    if [ -z "$named" ] && [ -z "${ORCA_TERMINAL_HANDLE:-}" ] && [ "${TERM_PROGRAM:-}" = Apple_Terminal ] \
+       && [ "${CLAUDE_CODE_REMOTE:-}" != true ] \
+       && [ "$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && _rt_os)" = Darwin ]; then
+      case "$(setting runtime 2>/dev/null)" in orca|terminal|plain|cloud) ;; *) kind=terminal;; esac
+    fi
+    [ -n "$kind" ] || kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null) || kind=""
+    case "$kind" in
+      orca)
+        if [ -n "${ORCA_TERMINAL_HANDLE:-}" ] && command -v orca >/dev/null 2>&1; then
+          handle=${ORCA_TERMINAL_HANDLE//[[:space:]]/_}
+        fi;;
+      terminal)
+        # <window id>:<tty>: the tty lets the waiters see that tab 1 is still this session's tab
+        wid=$(AGENT_RUNTIME=terminal "$PLUGIN_ROOT/bin/agent-runtime.sh" own-window 2>/dev/null </dev/null) \
+          && handle="terminal:$wid";;
+    esac
+    case "$handle" in
+      terminal:*) export AGENT_RUNTIME=terminal AGENT_SESSION_PID="${ME:-$(agent_pid)}";;
+    esac
+  fi
+  if [ -n "$limit" ]; then
+    if [ -n "$handle" ]; then
       qm=$(conf_int clear_quiet_min 30)
       if [ "$qm" -gt 0 ]; then
         echo "LIMIT: compacted $cn times. Save agent_state.txt now. This pane gets a save prompt and /clear at its next idle prompt once no human has typed for $qm minutes (S8)."
       else
         echo "LIMIT: compacted $cn times. Save agent_state.txt now, then stop. This pane gets a save prompt and /clear at its next idle prompt (S8)."
       fi
-      autoclear_queue "${ORCA_TERMINAL_HANDLE//[[:space:]]/_}" "$cn"
+      autoclear_queue "$handle" "$cn"
     else
       echo "LIMIT: compacted $cn times. No pane to type into: save agent_state.txt, then tell the human to type /clear."
+      sf="$STATE_DIR/agent_state.txt"
+      { [ -s "$sf" ] && [ -n "$(tail -c1 "$sf")" ] && echo
+        printf 'AUTO CLEAR skipped: no pane to type into, type /clear by hand | %s\n' "$NOW"; } >> "$sf" 2>/dev/null
     fi
   fi
+  [ -z "$handle" ] || resume_queue "$handle"
   return 0
 }
 
@@ -1180,12 +1245,40 @@ print_compact_lines() {
 # differs from the Permission mode setting. Claude Code holds a cross-session message
 # for the human's approval when the modes differ; this tells the human early. Nothing
 # when the modes match, the session's mode is missing, or the setting is unreadable.
+# parent_session_mode: this session's mode from the claude process args (SessionStart carries no permission_mode):
+# walk up to 8 parents with ps, take --permission-mode <x> (or --dangerously-skip-permissions). Fail-open, no output
+# when nothing is found.
+parent_session_mode() {
+  # ONE ps call for the whole table (not one per parent: that cost up to 9 starts), then walk it in bash
+  local table pid=$PPID n=0 row ppid args line
+  table=$(ps -A -o pid= -o ppid= -o args= 2>/dev/null </dev/null) || return 0
+  [ -n "$table" ] || return 0
+  while [ "$n" -lt 8 ] && [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
+    row="" ppid="" args=""
+    while IFS= read -r line; do   # builtins only: no awk/grep start per parent
+      line=${line#"${line%%[![:space:]]*}"}
+      [ "${line%%[[:space:]]*}" = "$pid" ] || continue
+      row=${line#* }; row=${row#"${row%%[![:space:]]*}"}
+      break
+    done <<<"$table"
+    [ -n "$row" ] || return 0
+    ppid=${row%% *}; args=${row#* }
+    if [[ $args =~ (^|[[:space:]])--permission-mode[[:space:]=]+([A-Za-z]+) ]]; then printf '%s' "${BASH_REMATCH[2]}"; return 0; fi
+    case " $args " in *" --dangerously-skip-permissions "*) printf 'bypassPermissions'; return 0;; esac
+    pid=$ppid; n=$((n + 1))
+  done
+  return 0
+}
+
 mode_match_line() {
-  local want lang
-  [ -n "${SESSION_MODE:-}" ] || return 0
-  want=$(batch_perm) || return 0
+  local want lang sm="${SESSION_MODE:-}"
+  want=$(batch_perm) || return 0     # no Permission mode setting: nothing to compare, so no ps walk at all
   want=${want%% (from *}
-  [ -n "$want" ] && [ "$want" != "$SESSION_MODE" ] || return 0
+  [ -n "$want" ] || return 0
+  [ -n "$sm" ] || sm=$(parent_session_mode)
+  case $sm in default|acceptEdits|plan|auto|bypassPermissions|dontAsk) ;; *) return 0;; esac
+  local SESSION_MODE=$sm
+  [ "$want" != "$SESSION_MODE" ] || return 0
   # the modes differ (the rare case): the settings script has the last word, as before
   want=$("$PLUGIN_ROOT/bin/agent-settings.sh" get permission_mode 2>/dev/null </dev/null) || return 0
   want=${want%% (from *}
@@ -1399,7 +1492,7 @@ watch_live() {
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; } && [ -x "$PLUGIN_ROOT/bin/agent-nightly.sh" ] && nightly_maybe_due; then
   if ! watch_live; then
     if ( cd "$PROJECT_ROOT" 2>/dev/null && "$PLUGIN_ROOT/bin/agent-nightly.sh" --due ) >/dev/null 2>&1 </dev/null; then
-      # nightly-on-machine: a repo whose full run goes to the connected machine (full_run_where, "Extra machines"):
+      # nightly-on-machine: a repo whose full run goes to the connected machine (full_run_where, "Other remote machines"):
       # --start itself places it there (or says in one line why not); no local room check, no "a machine runs it" line
       nl_where=$(cd "$PROJECT_ROOT" 2>/dev/null && "$PLUGIN_ROOT/bin/agent-nightly.sh" --where 2>/dev/null </dev/null) || nl_where=""
       if [ "$nl_where" = remote ] || [ "$nl_where" = refused ]; then
@@ -1545,15 +1638,15 @@ fi
 run_start_batch
 NORMAL_TEXT=$(print_normal_lines; printf 'X'); NORMAL_TEXT=${NORMAL_TEXT%X}
 WARN_TEXT=$(state_warn_text; stale_pack_text; printf 'X'); WARN_TEXT=${WARN_TEXT%X}
-# F1/F2: one WATCH line for the main manager or a takeover, orca only. The line comes from the files (no orca call);
+# F1/F2: one WATCH line for the main manager or a takeover, orca or terminal only. The line comes from the files (no orca call);
 # the runtime probe is made only when there is a line to print.
 WATCH_TEXT=""
 if [ -z "${AGENT_ROLE:-}" ] && { [ "$role" = main ] || [ "$role" = takeover ]; }; then
   watch_line=$(printf '%s' "$B_WATCH")
   if [ -n "$watch_line" ]; then
     watch_kind=$(. "$PLUGIN_ROOT/bin/agent-runtime.sh" && runtime_kind 2>/dev/null </dev/null) || watch_kind=""
-    [ "$watch_kind" = orca ] && WATCH_TEXT="$watch_line
-"
+    case "$watch_kind" in orca|terminal) WATCH_TEXT="$watch_line
+";; esac
   fi
 fi
 if [ -n "${NIGHTLY_LINE:-}" ]; then WATCH_TEXT="${WATCH_TEXT}${NIGHTLY_LINE}

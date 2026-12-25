@@ -41,8 +41,8 @@
 #                                     overwritten
 #   agent_*.txt, .secrets/,
 #   AGENTS.md                        from running the packed agent-init.sh
-#   agent_repo.conf                  from the same run, then task_files=ideas,todo
-#                                     and task_place=tree (bin/agent_share.py set):
+#   agent_repo.conf                  from the same run, then task_place=tree
+#                                     (bin/agent_share.py set):
 #                                     a cloud session pushes only its own branch, so
 #                                     the task files stay tracked in the tree and are
 #                                     committed with the work, no data branch
@@ -331,9 +331,8 @@ PY
 # the relative path. ----
 INIT_OUT=$("$PACK/bin/agent-init.sh" --no-branch --here "$TARGET") || die "agent-init.sh"
 
-# ---- a cloud session can push only its own branch: the task files are shared (ideas and todo) and stay tracked
-# in the tree, committed with the work. The facts go in agent_repo.conf, then the five ignore lines init added go. ----
-python3 "$PACK/bin/agent_share.py" "$TARGET" set task_files ideas,todo --no-commit --no-move >/dev/null || die "task_files"
+# ---- a cloud session can push only its own branch: the task files stay tracked in the tree, committed with the
+# work. The fact goes in agent_repo.conf, then the five ignore lines init added go. ----
 python3 "$PACK/bin/agent_share.py" "$TARGET" set task_place tree --no-commit >/dev/null || die "task_place"
 python3 "$PACK/bin/agent_share.py" "$TARGET" ignore || die "ignore lines"
 

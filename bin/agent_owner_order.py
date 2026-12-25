@@ -3,9 +3,6 @@
 Read only. Rules: requirements/owner-relay.md. Python 3.9 stdlib only.
 Usage (through agent-owner-order.sh):
   agent_owner_order.py <cwd> <session pid> verify|line [options]
-Leader relay (requirements/leader-relay.md): verify --relayed-by-leader <transcript file> --quote "<words>"
---time "YYYY-MM-DD HH:MM". The file must lie directly in the Configure folder "Approval: Leader transcript
-folder"; --time is this machine's local minute; only the quote is printed.
 """
 
 import calendar
@@ -40,7 +37,6 @@ INJECTED_NAMES = ("system-reminder", "task-notification", "command-name", "comma
                   "channel")
 INJECTED_OPEN = re.compile(r"<(?:" + "|".join(INJECTED_NAMES) + r")(?![a-z0-9_-])[^>]*>.*\Z", re.S)
 INJECTED_STARTS = ("Another Claude session sent a message", "This session is being continued from a previous conversation")
-LEADER_KEY = "leader_transcript_folder"
 
 
 class Usage(Exception):
@@ -1269,7 +1265,7 @@ def retention_tail():
     return "; " + note if note else ""
 
 
-def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND):
+def reason(unasked, owner_old, others, folders, repo, hours):
     longer = [o for o in others if o[0] == "longer"]
     others = [o for o in others if o[0] != "longer"]
     if not folders:
@@ -1305,7 +1301,7 @@ def reason(unasked, owner_old, others, folders, repo, hours, not_found=NOT_FOUND
         newest = max(others, key=lambda o: (o[1], o[2]))
         return "only in %s %s line (%s %s)" % (article(kinds), ", ".join(kinds),
                                               shown(newest[3]), minute_of(newest[1]))
-    return not_found + retention_tail() if not_found == NOT_FOUND else not_found
+    return NOT_FOUND + retention_tail()
 
 
 # ------------------------------------------------------------------ args
@@ -1395,321 +1391,8 @@ def run_common(repo, quote, question=None):
     return None, reason(unasked, old, others, folders, repo, hours)
 
 
-# ------------------------------------------------------------------ Leader's transcript
-
-INJECTED_FIRST = ("<system-reminder", "<task-notification", "<local-command-", "<command-")
-IMAGE_MARK = re.compile(r"\[Image #\d+\]")
-LEADER_SOURCES = ("sdk", "typed", "queued")
-WHY_C = ("his words cannot be told from the text Orca put into this prompt; "
-         "he says it again in a new message or in the repo session")
-WHY_BAD = "the last paragraph of that prompt is not his (a fence left open, or it starts with '[' or '>>>')"
-WHY_TEXT = ("the quote is only in text Orca put into that prompt "
-            "(a note, a fenced block or an earlier paragraph)")
-
-
-def leader_kind(obj, has_result):
-    """The record kind in Leader's chat; None for a candidate (his prompt may be in it)."""
-    if obj.get("type") == "assistant":
-        return "assistant"
-    if "toolUseResult" in obj or has_result:
-        return "tool_result"
-    if flag(obj, "isMeta"):
-        return "meta"
-    if flag(obj, "isCompactSummary"):
-        return "compact summary"
-    origin = obj.get("origin")
-    okind = origin.get("kind") if isinstance(origin, dict) else None
-    if okind == "peer":
-        return "peer"
-    if okind == "task-notification":
-        return "task notification"
-    if obj.get("promptSource") == "system":
-        return "system"
-    source = obj.get("promptSource")
-    if flag(obj, "isSidechain") or source not in LEADER_SOURCES:
-        return "other"
-    human = isinstance(origin, dict) and okind == "human"
-    if source == "sdk":
-        if "origin" in obj and not human:
-            return "other"
-    elif not human:
-        return "other"
-    return None
-
-
-def is_header(line):
-    return (line.startswith("[") and line.rstrip().endswith("]") and not IMAGE_MARK.match(line)
-            and not AGENT_HEADER.search(line))
-
-
-def his_part(text):
-    """-> (state, his text): state "a" or "b" (his part found), "c" (cannot be told) or "bad"."""
-    lines = text.split("\n")
-    fence = [False] * len(lines)
-    open_fence, unbalanced, any_mark = False, False, False
-    for n, line in enumerate(lines):
-        mark = line.rstrip()
-        if mark == "<<<" and not open_fence:
-            open_fence, any_mark = True, True
-        elif mark == ">>>":
-            any_mark = True
-            if open_fence:
-                open_fence = False
-            else:
-                unbalanced = True
-        elif is_header(line):
-            any_mark = True
-        fence[n] = open_fence
-    if not any_mark:
-        return "a", text
-    if unbalanced or open_fence:
-        return "bad", ""
-    blanks = [n for n, line in enumerate(lines) if not line.strip() and not fence[n]]
-    if not blanks:
-        return "bad", ""
-    last = blanks[-1]
-    j = last
-    while j >= 0 and not lines[j].strip():
-        j -= 1
-    if j < 0 or not (lines[j].rstrip() == ">>>" or is_header(lines[j])):
-        return "c", ""
-    his = "\n".join(lines[last + 1:]).strip()
-    if (not his or his.startswith("[")
-            or any(l.rstrip() in ("<<<", ">>>") or is_header(l) for l in his.split("\n"))):
-        return "bad", ""
-    return "b", his
-
-
-def scan_leader(fh, mtime, path, quote, now, cutoff, whole, question, acc):
-    """Sort every record of Leader's transcript that holds QUOTE into ACC (owner_in by minute, owner_old,
-    others, unasked, orca). -> (non-blank lines, lines that are JSON objects)."""
-    owner_in, owner_old, others, unasked, orca = acc
-    pending, pending_t = [], []
-    caveat = False
-    seen = objects = 0
-    for raw in fh:
-        if not raw.strip():
-            continue
-        seen += 1
-        try:
-            obj = json.loads(raw)
-        except Exception:
-            continue
-        if not isinstance(obj, dict):
-            continue
-        objects += 1
-        if obj.get("type") not in ("user", "assistant"):
-            continue
-        text, results, has_result = content_parts(obj.get("message"))
-        skip, caveat = local_state(obj, text, has_result, caveat)
-        if skip:
-            continue
-        kind = leader_kind(obj, has_result)
-        before = ""
-        records, stamps = [], []
-        if obj.get("type") == "assistant":
-            pending.append(text)
-            pending_t.append(parse_ts(obj.get("timestamp") or ""))
-        elif kind is None:
-            before = "\n".join(pending)
-            records, stamps, pending, pending_t = pending, pending_t, [], []
-        epoch = parse_ts(obj.get("timestamp") or "")
-        if epoch is None or epoch > now + 60:
-            continue
-        records, stamps, before = written_before(records, stamps, epoch, before)
-        if find_quote(normalise(text + "\n" + results), quote) < 0:
-            continue
-        hit = (epoch, mtime, path, "", record_id(obj), None, None)
-        cause = None
-        if kind is not None:
-            others.append((kind,) + hit)
-            continue
-        if text.lstrip().startswith(INJECTED_FIRST):
-            others.append(("injected",) + hit)
-            continue
-        if agent_typed(cut_injected(cut_pasted(text))):
-            others.append(("agent-typed",) + hit)
-            continue
-        state, his = his_part(text)
-        if state in ("c", "bad"):
-            orca.append((state,) + hit)
-            continue
-        cut1 = cut_pasted(his)
-        cut = cut_injected(cut1)
-        if agent_typed(cut):
-            kind = "agent-typed"
-        elif injected_whole(cut):
-            kind = "injected"
-        else:
-            cut_norm = normalise(cut)
-            if "</pasted_content>" not in cut and find_quote(cut_norm, quote) >= 0:
-                kind = "owner"
-            elif find_quote(normalise(cut1), quote) >= 0:
-                kind = "injected"
-            elif find_quote(normalise(his), quote) >= 0:
-                kind = "pasted"
-            else:
-                orca.append(("text",) + hit)
-                continue
-        claim = None
-        cq = cp = cs = None
-        if kind == "owner":     # ONE cleaned text for every number/letter check
-            cq, cp, cs = normalise(clean_text(quote)), clean_text(cut), normalise(clean_text(cut_norm))
-        if kind == "owner" and whole:
-            if question is not None and numbered_start(cq):
-                kind, cause, claim = numbered_claim(cp, cs, cq, question, before, kind, records, stamps)
-            elif cut_norm != quote:
-                kind = "longer"
-        elif kind == "owner" and question is not None and long_numbered(cq) \
-                and (cs == cq or cq in quote_lines(cp, cq)):
-            kind, cause, claim = numbered_claim(cp, cs, cq, question, before, kind, records, stamps)   # a long numbered answer too
-        if kind in ("owner", "longer") and question is not None and not isinstance(claim, tuple) and claim != "unasked":
-            cause = cause or long_fallthrough(cq, question, cp)
-            if cause:
-                kind = "longer"
-        if kind == "longer" and cause:
-            hit = hit[:5] + (cause, quote)
-        if kind == "owner" and question is not None:
-            got = None if claim == "unasked" else (claim or canonical_match(question, before))
-            if got is None:
-                unasked.append(hit[:5] + (None, None, closest_item(question, before), missing_prefix(question, before)))
-                continue
-            hit = hit[:5] + got
-        if kind == "owner":
-            if epoch >= cutoff:
-                key = minute_of(epoch)
-                old = owner_in.get(key)
-                if old is None or mtime > old[1]:
-                    owner_in[key] = hit
-            else:
-                owner_old.append(hit)
-        else:
-            others.append((kind,) + hit)
-    return seen, objects
-
-
-def leader_reason(acc, folder, real, hours):
-    owner_in, owner_old, others, unasked, orca = acc
-    not_found = "no such prompt in Leader's transcript"
-    longer_only = any(o[0] == "longer" for o in others) and all(o[0] == "longer" for o in others)
-    if orca and not unasked and not owner_old and not longer_only:
-        newest = max(orca, key=lambda o: o[1])
-        return {"c": WHY_C, "bad": WHY_BAD}.get(newest[0], WHY_TEXT)
-    return reason(unasked, owner_old, others, [folder], real, hours, not_found=not_found)
-
-
-def leader_folder():
-    """The Leader transcript folder from Configure only (never the env, never a default); "" = not set."""
-    try:
-        import agent_conf
-        options, _ = agent_conf._read_options(os.environ)
-        value, why = agent_conf._check(agent_conf.BY_KEY[LEADER_KEY], options.get(LEADER_KEY, ""))
-    except Exception:
-        return ""
-    if why or not isinstance(value, str):
-        return ""
-    return os.path.expanduser(value) if value else ""
-
-
-def leader_time(value):
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", value):
-        try:
-            datetime.datetime.strptime(value, "%Y-%m-%d %H:%M")
-            return value
-        except ValueError:
-            pass
-    raise Usage("bad --time: %s (use \"YYYY-MM-DD HH:MM\")" % value)
-
-
-def verify_leader(opts):
-    """verify --relayed-by-leader <file> --quote ... --time ...: the quote in Leader's transcript."""
-    if "--repo" in opts or "--machine" in opts:
-        raise Usage("--relayed-by-leader does not go with --repo or --machine")
-    path = opts["--relayed-by-leader"]
-    if "--time" not in opts:
-        raise Usage("missing --time")
-    when = leader_time(opts["--time"])
-    if not path or "\n" in path or "\r" in path or not os.path.expanduser(path).startswith("/"):
-        raise Usage("--relayed-by-leader needs the absolute path of one transcript file")
-    quote = get_quote(opts)
-    question = auto_question(get_question(opts), quote)
-    pre = "OWNER ORDER not verified: "
-    if action_answer(quote, question):
-        print(pre + ACTION_WHY)
-        return 1
-    given = shown(os.path.expanduser(path))
-    folder = leader_folder()
-    if not folder:
-        print(pre + "no Leader folder is set (Configure: Approval: Leader transcript folder)")
-        return 1
-    try:
-        folder_real = os.path.realpath(folder)
-        if not os.path.isdir(folder_real):
-            print("%sthe Leader folder is not a folder: %s" % (pre, shown(folder)))
-            return 1
-        real = os.path.realpath(os.path.expanduser(path))
-        if (os.path.dirname(real) != folder_real or not real.endswith(".jsonl")
-                or (os.path.lexists(real) and not os.path.isfile(real))):
-            print("%snot Leader's transcript: %s" % (pre, given))
-            return 1
-    except (OSError, ValueError):
-        print("%sthe transcript cannot be read: %s" % (pre, given))
-        return 1
-    limit = conf_number("leader_transcript_max_mb", 200)
-    hours = conf_number("owner_order_hours", DEFAULT_HOURS)
-    min_chars = conf_number("owner_order_min_chars", DEFAULT_MIN_CHARS)
-    acc = ({}, [], [], [], [])
-    short = width(quote) < min_chars
-    try:
-        with open(real, "r", encoding="utf-8", errors="replace") as fh:
-            info = os.fstat(fh.fileno())
-            if info.st_size > limit * 1024 * 1024:
-                print("%sthe transcript is larger than %d MB: %s" % (pre, limit, shown(real)))
-                return 1
-            if info.st_size == 0:
-                seen = objects = 0
-            else:
-                now = time.time()
-                seen, objects = scan_leader(fh, info.st_mtime, real, quote, now, now - hours * 3600,
-                                          short, question, acc)
-    except (OSError, UnicodeError, ValueError):
-        print("%sthe transcript cannot be read: %s" % (pre, given))
-        return 1
-    if not seen:
-        print("%sthe transcript is empty: %s" % (pre, given))
-        return 1
-    if not objects:
-        print("%sthe transcript is not JSON lines: %s" % (pre, given))
-        return 1
-    if short and question is None:
-        print("%squote too short (%d < %d): %s" % (pre, width(quote), min_chars, short_hint()))
-        return 1
-    owner_in = acc[0]
-    inside = sorted(owner_in.values(), key=lambda h: (h[0], h[1]), reverse=True)
-    if inside:
-        kept = [h for h in inside if minute_of(h[0]) == when]
-        if not kept:
-            print("%sthe time does not match (the prompt is at %s)" % (
-                pre, ", ".join(minute_of(h[0]) for h in inside)))
-            return 1
-        print("OWNER ORDER verified %s %s" % (shown(real), minute_of(kept[0][0])))
-        print('match: "%s"' % quote)
-        if "--with-id" in opts:
-            print("prompt: %s" % kept[0][4])
-            if kept[0][5]:
-                print("canonical: %s" % kept[0][5])
-                print("item: %s" % kept[0][6])
-        if question is not None and question is not AUTO:
-            print('question: "%s"' % question)
-        return 0
-    print(pre + leader_reason(acc, folder_real, real, hours))
-    return 1
-
-
 def verify(argv):
-    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--relayed-by-leader", "--with-id", "--session"))
-    if "--relayed-by-leader" in opts:
-        return verify_leader(opts)
+    opts = parse_args(argv, ("--repo", "--quote", "--time", "--machine", "--question", "--with-id", "--session"))
     if "--repo" not in opts:
         raise Usage("missing --repo")
     if not os.path.expanduser(opts["--repo"]).startswith("/"):

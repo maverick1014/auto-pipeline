@@ -27,6 +27,8 @@
 #   WATCH MAX <name>              --max sweeps done
 #                                 --all: a sweep with no watched task and only owner waits (every open todo line has an open
 #                                 waiting question|review|mock|hold) is not counted: it ends only at watch_idle_cap_hours (24)
+# terminal runtime (Terminal.app windows): --all only, over the task managers of this machine (no orca call); the
+# one-pane form prints one line that points to --all, exit 0.
 # plain or cloud runtime (AGENT_RUNTIME, the runtime setting, CLAUDE_CODE_REMOTE): prints
 # "watch: not used in <kind> mode", exit 0. A probe that alone says plain is tried 3 times
 # (AGENT_WATCH_RETRY_S seconds apart, default 2); plain all 3: exit 1, never 0.
@@ -86,7 +88,9 @@ if [ "$KIND" = plain ] && [ -z "$EXPLICIT" ]; then
   fi
 fi
 case "$KIND" in
-  terminal) echo "watch: not used in terminal mode; Terminal sessions are watched and closed by hand (bin/agent-runtime.sh read <window id>)"; exit 0 ;;
+  terminal)
+    [ -n "$ALL" ] || { echo "watch: one pane is watched only under orca; in terminal mode run bin/agent-watch.sh --all"; exit 0; }
+    export AGENT_RUNTIME=terminal ;;     # python takes the kind, it does not work it out again
   plain|cloud) echo "watch: not used in $KIND mode"; exit 0 ;;
 esac
 
@@ -174,7 +178,13 @@ stage_of() {
   awk -v p="STAGE $NAME: " 'index($0,p)==1{v=substr($0,length(p)+1)}END{sub(/ \| since.*/,"",v);print v}' "$1" 2>/dev/null
 }
 
-# sets FN (signal count), FL (line count), FLAST (last signal line), FSTAGE (stage value)
+# stdin: the state file -> 1 when the newest wake line is still unanswered (a QUESTION:/MOCK READY with no later
+# ANSWER:, a DONE/CLOSE CASE with no later TELL), else 0 (the same rule as agent_watch.py scan_state)
+wake_waiting() {
+  awk -v R="$RE" '$0~R{w=($0~/^([[][^]]*[]] )?[QM]/)?1:2} /^TELL [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] /{w=0} /^ *([[][^]]*[]] +)?(ANSWER:|(ACK|[mM]ock yes)([^A-Za-z0-9_]|$))/{if(w==1)w=0} END{print (w>0)?1:0}'
+}
+
+# sets FN (signal count), FL (line count), FLAST (last signal line), FSTAGE (stage value), FW (1 = newest wake line unanswered)
 file_read() {
   local f q qn cmd cur body rest k mark rc
   if [ -z "$ENVNAME" ]; then
@@ -184,8 +194,10 @@ file_read() {
     FL=$(wc -l <"$f" | tr -d ' ')
     FLAST=$(grep -E "$RE" "$f" | tail -1)
     FSTAGE=$(stage_of "$f")
+    FW=$(wake_waiting <"$f")
     return 0
   fi
+  FW=0                       # a task on another machine: its old lines stay baseline (the shell command is size-capped)
   orca_read "$SH" "" || return 1
   cur=$(printf '%s' "$RAW" | json_part cursor)
   [ -n "$cur" ] || { LASTERR="no latestCursor in the shell pane read"; return 1; }
@@ -249,7 +261,12 @@ last15() { printf '%s\n' "$SCREEN" | tail -15; }
 # ---- baselines ----
 BASE_N=""
 PREV_OK=0; PREV_SCREEN=""; PREV_N=""; PREV_L=""
-if file_read; then BASE_N=$FN; PREV_N=$FN; PREV_L=$FL; fi
+if file_read; then
+  BASE_N=$FN; PREV_N=$FN; PREV_L=$FL
+  # watch-first-read-signal (a local task): this watch never saw the task, and its newest wake line is still unanswered (no later
+  # ANSWER: or TELL): the manager was never told, so that line is not baseline: the first sweep raises it
+  if [ "${FN:-0}" -gt 0 ] && [ "${FW:-0}" = 1 ]; then BASE_N=$((FN - 1)); fi
+fi
 set -f
 carry_stage
 if tm_read; then PREV_OK=1; PREV_SCREEN=$SCREEN; fi
