@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -806,7 +807,7 @@ class TestTextOnly(BlocksCase):
     of the edge table). Any doubt: planned as before."""
 
     CONF = ("api_paths=apps/api/**\nui_paths=apps/web/**\ncore_paths=apps/api/auth/\n"
-            "contract_paths=apps/api/shared/**\ndata_scripts=apps/api/fix/**\n")
+            "contract_paths=apps/api/shared/**,pkg/shared/**\ndata_scripts=apps/api/fix/**\n")
     A = "Order page: pick the other shelf"
     B = "Order page: pick the shelf the box went to, if there is one"
     SRC = "export const x = [\n  { n: 1, name: 'Box', action: '%s', kinds: ['K_ONE'] },\n];\n"
@@ -901,6 +902,50 @@ class TestTextOnly(BlocksCase):
             with self.subTest(name):
                 self.assertEqual(self.pairs(fmt % self.A, fmt % self.B, ext), [])
 
+    def test_a_file_that_talks_to_the_database_is_never_text_only(self):
+        a, b = self.A, self.B
+        owner, member = "Owner of the whole company", "Member of the whole company"
+        upsert = ("export const f = (db, tenantId) => db.customer.upsert({\n  where: { tenantId, label: '%s' },\n"
+                  "  create: { tenantId, label: '%s' },\n  update: {},\n});\n")
+        for name, old, new in (
+                ("a where filter", "db.role.findFirst({ where: { tenantId, title: '%s' } });\n" % owner,
+                 "db.role.findFirst({ where: { tenantId, title: '%s' } });\n" % member),
+                ("upsert, both copies", upsert % (a, a), upsert % (b, b)),
+                ("a flat count", "await db.count({ label: '%s' });\n" % a, "await db.count({ label: '%s' });\n" % b),
+                ("a stored value", "db.page.create({ data: { title: '%s' } });\n" % a,
+                 "db.page.create({ data: { title: '%s' } });\n" % b),
+                ("a where key alone", "const q = { where : { title: '%s' } };\n" % a,
+                 "const q = { where : { title: '%s' } };\n" % b)):
+            with self.subTest(name):
+                self.assertEqual(self.pairs(old, new), [])
+
+    def test_a_database_word_in_a_comment_or_a_string_does_not_count(self):
+        src = "// where: db.count( the box\nf('where: db.create(');\nconst a = { title: '%s' };\n"
+        self.assertEqual(self.pairs(src % self.A, src % self.B), [(self.A, self.B)])
+
+    def test_a_failed_search_keeps_the_plan(self):
+        mod = level_module()
+        self.base({self.API: self.SRC % self.A}, self.CONF)
+        self.put({self.API: self.SRC % self.B})
+        repo = mock.Mock(top=self.repo.dir, mb=self.git("rev-parse", "base"))
+        real = mod.git
+
+        def told(grep):
+            def fake(top, *args, **kw):
+                if args[0] != "grep":
+                    return real(top, *args, **kw)
+                if isinstance(grep, Exception):
+                    raise grep
+                return subprocess.CompletedProcess(args, grep[0], b"", grep[1])
+            with mock.patch.object(mod, "git", fake):
+                return mod.text_only(repo, self.API, "M", "code")
+
+        self.assertEqual(told((1, b"")), [(self.A, self.B)])
+        for name, grep in (("an error code", (128, b"")), ("a file it could not read", (1, b"error: 'a': denied\n")),
+                           ("too long to run", OSError(7, "Argument list too long"))):
+            with self.subTest(name):
+                self.assertEqual(told(grep), [])
+
     # ---- the files of a repo: the plan
     def plan(self, base=None, after=None, path=None, do=None):
         """The plan of the base case (API file, text A to B) plus `base` files and `after` changes."""
@@ -931,11 +976,25 @@ class TestTextOnly(BlocksCase):
     def test_the_plan_of_a_text_change_prints_the_texts(self):
         r = self.plan()
         self.light(r)
-        self.assertIn("\nTEXT ONLY: %s: SECURITY and CONTRACT CHECK not planned for user text; PR REVIEW reads it:\n"
+        self.assertIn("\nTEXT ONLY: %s: SECURITY not planned for user text; PR REVIEW reads it:\n"
                       "  - %s\n  + %s\n" % (self.API, self.A, self.B), r.stdout)
         got = self.blocks(r)
         for block in ("PR REVIEW", "DIFF SCAN", "BUILD"):
             self.assertIn(block, got)
+
+    def test_the_note_names_only_the_blocks_it_dropped(self):
+        note = "\nTEXT ONLY: %s: %%s not planned for user text;" % self.API
+        code = ("f(1);\n", "f(2);\n")
+        for name, path, dropped, stays in (
+                ("a UI change too", "apps/web/page.ts", "SECURITY and CONTRACT CHECK", None),
+                ("a contract file too", "pkg/shared/t.ts", "SECURITY", "CONTRACT CHECK"),
+                ("a contract spec of the API", "apps/api/shared/t.spec.ts", "SECURITY", "CONTRACT CHECK"),
+                ("a core file too", "apps/api/auth/t.spec.ts", "SECURITY", "CORE REVIEW")):
+            with self.subTest(name):
+                r = self.plan({path: code[0]}, {path: code[1]})
+                self.assertIn(note % dropped, r.stdout)
+                if stays:
+                    self.assertIn(stays, self.blocks(r))
 
     def test_light_with_what_comes_with_a_text_change(self):
         spec = "expect('%s');\n"
