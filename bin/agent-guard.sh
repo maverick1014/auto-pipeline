@@ -83,10 +83,18 @@ if [ -z "$hub" ]; then
     [ -f "$_hg/agent_hub" ] && hub=1
   fi
 fi
+# what prefilter_max measures for a Bash call: the whole payload (a long description sends a short command to python,
+# which reads more than the prefilter), and only in PostToolUse the command alone (a long tool output counts for
+# nothing). A JSON string holds its quotes as \", so no text in the input or output is this key. A payload that also
+# holds the PreToolUse key, or no event or another one, is measured whole.
+re_pre='"hook_event_name"[[:space:]]*:[[:space:]]*"PreToolUse"'
+re_post='"hook_event_name"[[:space:]]*:[[:space:]]*"PostToolUse"'
+post=
+if [[ $p =~ $re_post ]] && ! [[ $p =~ $re_pre ]]; then post=1; fi
 shopt -s nocasematch   # file names ignore case on macOS: no spelling of a protected word skips python
 re_rg='"tool_name"[[:space:]]*:[[:space:]]*"(Read|Grep)"'
 # bash 3.2 takes seconds to strip quotes from a long text and a hook that times out lets the call through: a Bash
-# command (or Read / Grep payload) over this many characters skips the quote stripping and python decides
+# payload (PostToolUse Bash: command) over this many characters skips the quote stripping and python decides
 prefilter_max=1000
 if [[ $p =~ $re_rg ]]; then
   # secret-print-guard: Read and Grep go to python only when the payload names a secret file (.env, .secrets)
@@ -102,8 +110,10 @@ elif [[ $p =~ $re_wt ]]; then
     [[ $wp =~ $re_words ]] || [[ $wp =~ $re_never ]] || exit 0
   fi
 elif [[ $p =~ $re_bash ]] && [[ $p =~ $re_cmd ]]; then
-  c=${BASH_REMATCH[1]}     # the size that counts is the command's: a long tool output starts no python
-  if [ "${#c}" -le "$prefilter_max" ] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; then
+  c=${BASH_REMATCH[1]}
+  size=${#p}
+  [ -z "$post" ] || size=${#c}
+  if [ "$size" -le "$prefilter_max" ] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; then
     n=${c//\\n/}                 # the JSON \n escapes (a backslash-newline), then quotes, backslashes, braces, commas
     n=${n//[\"\'\\\{\},]/}
     m=${c//[\"\'\\]/}           # secret-print-guard: quotes and backslashes out, the JSON \n kept

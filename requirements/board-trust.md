@@ -62,7 +62,7 @@ A tm's own task: its line in agent_worktree.txt (this folder), else `TODO LINE: 
 | a PreToolUse check that is too slow: python's own timer ends it (2 s CPU on every call; 3 s wall time too when the command, or the Grep / Read input, is over 4000 characters; both stop before anything is locked or written) | refused, one stderr line `board guard: this call takes too long to check; ...` |
 | a hook timeout (PreToolUse 10 s, else 5 s) or any other error: unreadable or missing agent_todo.txt, bad JSON, lock busy > 2 s | allowed + one stderr line `board guard: <what>; allowed` |
 | `board_guard=record` (template default, every repo) / `on` (auto-pipeline's own agent.conf) / `off` in agent.conf, `agent-settings.sh board_guard <v>` (validated). A missing, empty, unreadable or bad value = record (owner 3A 2026-11-20) | record only / block + record / nothing. Read at every call: no restart |
-| Bash call with no `orca` in the command | bash builtins only, no python start (~5 ms); python also starts for a command over 1000 characters (the output of the tool does not count) |
+| Bash call with no `orca` in the command | bash builtins only, no python start (~5 ms); python also starts for a payload over 1000 characters (PostToolUse: a command over 1000 characters, the output of the tool does not count) |
 | status line | counts live subagent records of the task (`· 2 代理` / `· 2 agents`); panes only on the board (an orca list call is too slow for the status line) |
 
 Hooks: PreToolUse `Agent|Task|Bash` (check + record), PostToolUse `Agent|Task|Bash` (add agent id or pane handle; a foreground `completed` result removes), SubagentStart (adds agent id when PostToolUse comes late), SubagentStop (removes). `state trim` keeps LAUNCH lines.
