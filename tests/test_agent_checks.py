@@ -1284,19 +1284,19 @@ class TestGuardTestsPlan(GateBase):
         both = "a\ndup\n1\n2\n3\n4\n5\n6\ndup\nz\n"
         self.moved_after_the_pass("rules/tests.md", both, both.replace("a\ndup\n", "a\n"), both.replace("dup\nz\n", "z\n"))
 
-    def broken_git(self, words):
+    def broken_git(self, words, code=129):
         """The env of a gate whose git fails for the calls that hold `words`."""
         shim = os.path.join(self.repo.base, "shim")
         os.makedirs(shim, exist_ok=True)
         with open(os.path.join(shim, "git"), "w") as fh:
-            fh.write('#!/bin/sh\ncase "$*" in *"%s"*) exit 129;; esac\nexec "%s" "$@"\n' % (words, shutil.which("git")))
+            fh.write('#!/bin/sh\ncase "$*" in *"%s"*) exit %d;; esac\nexec "%s" "$@"\n' % (words, code, shutil.which("git")))
         os.chmod(os.path.join(shim, "git"), 0o755)
         return {"PATH": shim + os.pathsep + os.environ["PATH"]}
 
-    def refused_with_git_broken(self, words, named):
+    def refused_with_git_broken(self, words, named, code=129):
         self.passed({"rules/tests.md": "b\n"})
         self.later({"web.js": "z()\n"})
-        r = self.gate(env=self.broken_git(words))
+        r = self.gate(env=self.broken_git(words, code))
         self.assert_refused(self.OLD, r)
         self.assertIn("changed after it (%s)" % named, r.stdout)
         self.assert_pass()
@@ -1313,6 +1313,79 @@ class TestGuardTestsPlan(GateBase):
         self.assert_pass()
         self.later({"rules/*.md": "c\n"})
         self.assert_refused(self.OLD)
+
+    # guard-pass-code-conflict: a hand-resolved conflict in another file leaves the pass; one in a rule file does not
+
+    NOTE = "a rule or guard file changed after it (%s): run them again"
+
+    def resolved(self, trunk, by_hand, gone=(), trunk_gone=()):
+        """Merge a base commit (`trunk` written, `trunk_gone` deleted) that conflicts; the hand's answer is committed."""
+        self.git("checkout", "-q", "-b", "trunk", "base")
+        if trunk_gone:
+            self.git("rm", "-q", *trunk_gone)
+        self.commit_push(dict({"trunk.txt": "t\n"}, **trunk))
+        self.git("checkout", "-q", "feat")
+        r = subprocess.run(["git", "-C", self.repo.dir, "merge", "-q", "--no-ff", "trunk"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.git("rm", "-r", "-q", "-f", "--ignore-unmatch", *(gone or ["none"]))
+        self.write(by_hand)
+        self.git("add", "-A", "rules", "web.js")
+        self.git("commit", "-q", "--no-edit")
+        self.git("push", "-q", "origin", "feat")
+        self.review()
+        return self.gate("--base", "trunk")
+
+    def passed_with_code(self, files, before=None):
+        self.passed(dict({"web.js": "task\n"}, **files), before=dict({"web.js": "a\n"}, **(before or {})))
+
+    def test_39_a_code_conflict_resolved_by_hand_leaves_the_pass(self):
+        self.passed_with_code({"rules/tests.md": self.LONG.replace("2", "two")}, before={"rules/tests.md": self.LONG})
+        self.assert_pass(self.resolved({"web.js": "trunk\n", "rules/tests.md": self.LONG.replace("7", "seven")},
+                                       {"web.js": "both\n"}))
+
+    def test_40_a_code_conflict_and_a_rule_edit_names_only_the_edited_file(self):
+        self.passed_with_code({"rules/tests.md": "b\n", "rules/other.md": "b\n"})
+        r = self.resolved({"web.js": "trunk\n"}, {"web.js": "both\n", "rules/other.md": "a\n"})
+        self.assert_refused(self.OLD, r)
+        self.assertIn(self.NOTE % "rules/other.md", r.stdout)
+
+    def test_41_one_of_two_rule_edits_undone_after_the_pass(self):
+        self.passed({"rules/tests.md": "b\n", "rules/other.md": "b\n"})
+        self.later({"rules/other.md": "a\n"})
+        r = self.gate()
+        self.assert_refused(self.OLD, r)
+        self.assertIn(self.NOTE % "rules/other.md", r.stdout)
+
+    def test_42_the_base_moved_on_but_is_not_merged_then_own_code(self):
+        self.passed({"rules/tests.md": "b\n"})
+        self.git("checkout", "-q", "-b", "trunk", "base")
+        self.commit_push({"rules/tests.md": "t\n", "web.js": "t\n"})
+        self.git("checkout", "-q", "feat")
+        self.later({"web.js": "z()\n"})
+        self.assert_pass(self.gate("--base", "trunk"))
+
+    def test_43_a_rule_file_the_base_deleted_kept_by_hand(self):
+        self.passed({"rules/规则.md": "b\n"}, before={"rules/规则.md": "a\n", "web.js": "a\n"})    # the merge tree keeps it too
+        r = self.resolved({}, {}, trunk_gone=["rules/规则.md"])
+        self.assert_refused(self.OLD, r)
+
+    def test_44_a_deleted_rule_file_back_under_the_bases_new_name(self):
+        self.passed_with_code({"rules/tests.md": "b\n"}, before={"rules/old.md": self.LONG})
+        self.git("rm", "-q", "rules/old.md")
+        self.git("commit", "-q", "-m", "drop a rule file")
+        self.guard("pass")
+        r = self.resolved({"rules/new.md": self.LONG}, {"rules/new.md": self.LONG}, trunk_gone=["rules/old.md"])
+        self.assert_refused(self.OLD, r)
+        self.assertIn(self.NOTE % "rules/new.md", r.stdout)
+
+    def test_45_a_rule_file_that_gave_way_to_a_folder_of_the_base(self):
+        self.passed_with_code({"rules/tests.md": "b\n", "rules/new.md": "b\n"})
+        r = self.resolved({"rules/new.md/x.txt": "t\n"}, {}, gone=["rules/new.md~HEAD"])
+        self.assert_refused(self.OLD, r)
+        self.assertIn(self.NOTE % "rules/new.md", r.stdout)
+
+    def test_46_a_merge_tree_that_ends_with_1_and_prints_nothing_does_not_stand(self):
+        self.refused_with_git_broken("merge-tree --write-tree", "rules/tests.md", 1)
 
     TWO = "version=1\nrelated_cmd=python3 -m unittest {tests}\nguard_tests=tests/test_g.py,tests/test_gone.py\n"
     WARN = "WARNING: guard_tests in agent_repo.conf lists files that do not exist: "

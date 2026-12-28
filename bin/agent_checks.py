@@ -2016,7 +2016,8 @@ def only_base_merged(d, old, head, base):
 def guard_pass_old(d, at, head, base):
     """guard-tests-stale-and-walkers: the rule files and listed guard files because of which the GUARD TESTS pass at `at`
     does not stand for `head` (all of the task's when git cannot compare them), else []. It stands when only the base was merged in, or when `at` with the base of `head`
-    merged in holds these files as `head` does (a moved line counts, the base's own changes do not). A conflict, a git
+    merged in holds these files as `head` does (a moved line counts, the base's own changes do not). A conflict in
+    another file does not count; a rule or guard file that conflicts there is named, however it was resolved. A git
     without `merge-tree --write-tree` (before 2.38), an error or a timeout: it does not stand."""
     if at_head(d, at, head, base) is None:
         return []
@@ -2024,24 +2025,31 @@ def guard_pass_old(d, at, head, base):
     import agent_level
     listed = [g.strip() for g in agent_conf.repo_conf(agent_level.main_root(d))[0].get("guard_tests", "").split(",")]
 
-    def out(*args):
-        return subprocess.run(["git", "-C", d] + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              timeout=60, check=True).stdout.decode(errors="surrogateescape")
+    def out(*args, ok=(0,)):
+        r = subprocess.run(["git", "-C", d] + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+        if r.returncode not in ok:
+            raise subprocess.SubprocessError("git %s: exit %d" % (args[0], r.returncode))
+        return r.stdout.decode(errors="surrogateescape")
+
+    def held(paths):
+        return {n for n in paths if n and (agent_level.is_rule(n) or n in listed)}
     try:
         names = set()
         for spec in ("%s...%s" % (base, at), "%s...%s" % (base, head)):
             names |= set(out("diff", "--no-renames", "--name-only", "-z", spec).split("\0"))
     except (OSError, subprocess.SubprocessError):
         return ["git could not list the changed files"]
-    names = sorted(n for n in names if n and (agent_level.is_rule(n) or n in listed))
+    names = sorted(held(names))
     if not names:
         return []
     try:
-        tree = out("merge-tree", "--write-tree", at, out("merge-base", base, head).strip()).split("\n")[0]
+        # exit 1 = conflicts: the tree id, then the conflicted paths ("<path>~<side>" when a folder is in the way)
+        tree, *torn = out("merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", at,
+                          out("merge-base", base, head).strip(), ok=(0, 1)).split("\0")
         differ = out("diff", "--no-renames", "--name-only", "-z", tree, head, "--", *[":(top,literal)" + n for n in names])
     except (OSError, subprocess.SubprocessError):
         return names
-    return [n for n in differ.split("\0") if n]
+    return sorted({n for n in differ.split("\0") if n} | held(p for t in torn for p in (t, t.rsplit("~", 1)[0])))
 
 
 def soon(now):
