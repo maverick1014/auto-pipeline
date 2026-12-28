@@ -1030,7 +1030,7 @@ class TestGuardTestsPlan(GateBase):
         self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: GUARD TESTS %s" % why, r.stdout)
 
     def test_01_code_that_no_guard_reads_needs_no_line(self):
-        self.task({"app.js": "z()\n"})
+        self.task({"web.js": "z()\n"})
         self.others()
         lines = self.level()
         self.assertNotIn("GUARD TESTS", lines[0])
@@ -1061,20 +1061,20 @@ class TestGuardTestsPlan(GateBase):
         self.assert_refused("missing")
 
     def test_06_a_filed_fail_refuses_though_not_planned(self):
-        self.task({"app.js": "z()\n"})
+        self.task({"web.js": "z()\n"})
         self.others()
         self.guard("fail")
         self.assert_refused("fail")
 
     def test_07_a_newer_pass_clears_the_fail(self):
-        self.task({"app.js": "z()\n"})
+        self.task({"web.js": "z()\n"})
         self.others()
         self.guard("fail")
         self.guard("pass", env={"AGENT_FAKE_NOW": "2098-01-01 10:00"})     # same minute: a fail wins
         self.assert_pass(self.gate(env={"AGENT_FAKE_NOW": "2098-01-01 10:05"}))
 
     def test_08_asked_by_name_in_the_todo_checks(self):
-        self.task({"app.js": "z()\n"})
+        self.task({"web.js": "z()\n"})
         self.ok("todo", "checks", "t", "PR REVIEW,GUARD TESTS")
         self.others()
         self.assert_refused("missing")
@@ -1086,7 +1086,7 @@ class TestGuardTestsPlan(GateBase):
         self.assert_refused("fail")
 
     def test_10_a_block_the_owners_words_removed_stays_out(self):
-        self.task({"app.js": "z()\n"})
+        self.task({"web.js": "z()\n"})
         self.others()
         self.guard("fail")
         self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho verified\nexit 0\n")
@@ -1096,14 +1096,14 @@ class TestGuardTestsPlan(GateBase):
         self.assert_pass()
 
     def test_11_a_later_commit_that_touches_a_rule_file(self):
-        self.task({"app.js": "z()\n"})
+        self.task({"web.js": "z()\n"})
         self.others()
         self.commit_push({"rules/tests.md": "c\n"})
         self.review()
         self.assert_refused("missing")
 
     def test_12_a_rule_change_merged_in_from_the_base_is_not_the_tasks(self):
-        self.task({"app.js": "z()\n"})
+        self.task({"web.js": "z()\n"})
         self.git("checkout", "-q", "-b", "trunk", "base")
         self.commit_push({"rules/tests.md": "c\n"})
         self.git("checkout", "-q", "feat")
@@ -1113,7 +1113,7 @@ class TestGuardTestsPlan(GateBase):
         self.assert_pass(self.gate("--base", "trunk"))
 
     def test_13_a_deleted_rule_file_needs_the_line(self):
-        self.task({"app.js": "z()\n"})
+        self.task({"web.js": "z()\n"})
         self.git("rm", "-q", "rules/other.md")
         self.git("commit", "-q", "-m", "drop a rule file")
         self.git("push", "-q", "origin", "feat")
@@ -1143,7 +1143,7 @@ class TestGuardTestsPlan(GateBase):
         self.assert_pass()
 
     def test_16_a_plan_that_cannot_be_computed_stops_the_gate(self):
-        self.task({"app.js": "z()\n"})
+        self.task({"web.js": "z()\n"})
         self.others()
         r = self.gate("--base", "nope")
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
