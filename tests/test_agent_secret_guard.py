@@ -708,6 +708,20 @@ class TestNeverSilent(unittest.TestCase):
             with self.assertRaises(RuntimeError):     # main() turns it into one WARN line
                 agent_guard.run(payload)
 
+    def test_a_bash_call_past_its_checks_is_not_refused_by_a_board_error(self):
+        import io
+        import json as _json
+        import unittest.mock as mock
+        import agent_guard
+        payload = _json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1",
+                               "tool_input": {"command": "git push"}, "tool_use_id": "toolu_x6", "cwd": ROOT})
+        out = io.StringIO()
+        with mock.patch.object(agent_guard, "make_context", side_effect=RuntimeError("x")) as ctx, \
+                mock.patch.object(sys, "stdin", io.StringIO(payload)), mock.patch.object(sys, "stdout", out):
+            agent_guard.main()
+        self.assertTrue(ctx.called)
+        self.assertEqual(out.getvalue().strip(), "WARN board guard: RuntimeError x; allowed")
+
     def test_a_broken_read_check_warns_and_allows(self):
         got = self.run_with_broken_check("Read", {"file_path": "/app/.env"})
         self.assertEqual(got[0], "WARN", got)
@@ -776,6 +790,12 @@ class TestOldLetThroughs(GuardCase):
                 self.refused(self.pre_bash(cmd))
         self.clean(self.pre_bash("echo x > %s" % LONE))
 
+    def test_a_lone_surrogate_is_checked_like_any_character(self):
+        r = self.pre_bash("cat %s/.env" % LONE)
+        self.refused(r)
+        self.assertIn("secret guard: refused", r.stderr)        # the real check, not "could not be checked"
+        self.clean(self.pre_bash("rm %s" % LONE))
+
     def test_a_locale_that_cannot_print_the_path_still_refuses(self):
         r = self.pre_bash("cat \u6587/.env", extra_env={"LC_ALL": "en_US.ISO8859-1"})
         self.refused(r)
@@ -803,6 +823,9 @@ class TestOldLetThroughs(GuardCase):
         for n in (5, 6, 30):
             with self.subTest(n=n):
                 self.refused(self.pre_bash(nested(n, "cat .env")))
+        for n in (6, 30):
+            with self.subTest(deep=n):
+                self.assertIn("nested too deep", self.pre_bash(nested(n, "cat .env")).stderr)
         self.refused(self.pre_bash(nested(6, "date") + "; cut -d= -f1 .env"))     # accepted over-block
         self.clean(self.pre_bash(nested(30, "date")))
         self.clean(self.pre_bash(nested(5, "date") + "; cut -d= -f1 .env"))
@@ -812,6 +835,15 @@ class TestOldLetThroughs(GuardCase):
 
     def test_a_heredoc_line_ending_in_a_backslash_does_not_swallow_the_end_line(self):
         self.refused(self.pre_bash("cat > f <<'EOF'\na \\\nEOF\ncat .env"))
+
+    def test_a_newline_after_an_escaped_backslash_or_a_comment_still_starts_a_command(self):
+        with open(self.repo.path(".env"), "w") as fh:
+            fh.write("KEY=%s\n" % FAKE)
+        for cmd in ("echo a\\\\\ngrep -r KEY .", "# note\\\ngrep -r KEY ."):
+            with self.subTest(cmd=cmd):
+                r = self.pre_bash(cmd)
+                self.refused(r)
+                self.assertIn("secret guard: refused", r.stderr)
 
     def test_everyday_commands_stay_allowed(self):
         for cmd in ('git commit -m "a\nremove b"', 'echo "$TMPDIR/x"', "grep -E 'a\\.b' f"):

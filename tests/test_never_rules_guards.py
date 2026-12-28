@@ -132,6 +132,17 @@ class OldLetThroughs(NeverCase):
             with self.subTest(cmd=cmd):
                 self.refused(self.bash(cmd), ("board guard",))
 
+    def test_a_split_rm_after_a_newline(self):
+        for cmd in ("cd x\nr\\m -rf $X", "cd x\nr''m -rf $X"):
+            with self.subTest(cmd=cmd):
+                self.refused(self.bash(cmd), ("board guard",))
+
+    def test_words_only_one_stripped_copy_of_the_prefilter_shows(self):
+        # the copy without the JSON \n joins a backslash-newline; the copy that keeps it reads \n as the letter n
+        for cmd in ("r\\\nm -rf $X", "echo x > age\\nt_state.txt"):
+            with self.subTest(cmd=cmd):
+                self.refused(self.bash(cmd), ("board guard",))
+
     def test_allowed(self):
         for cmd in ('cd x\nrm -rf "${X:?}/a"', "make && \\\n   rm -rf build", 'git commit -m "a\nremove b"'):
             with self.subTest(cmd=cmd):
