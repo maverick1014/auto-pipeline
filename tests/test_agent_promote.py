@@ -1806,6 +1806,108 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
         self.assertIn("two / three / four", line)
         self.assertNotIn("one /", line)
 
+    # release-plan-timeout: the plan run that is too slow or cannot start refuses the release in one line
+    def plan_ready(self):
+        log = self.base_gated()
+        self.commit_wb({"src/b.py": "b = 1\n", "tests/test_b.py": "import b\n"}, "direct fix")
+        self.git("fetch", "-q", "origin")
+        self.review()
+        return log
+
+    def check_with_plan_raising(self, exc):
+        """agent_release_bar.check with only the agent_level.py run raising exc(argv)."""
+        import subprocess
+        from unittest import mock
+        import agent_release_bar as bar
+        real = subprocess.run
+
+        def spy(args, *a, **kw):
+            if isinstance(args, list) and any(str(x).endswith("agent_level.py") for x in args):
+                raise exc(args)
+            return real(args, *a, **kw)
+        with mock.patch.object(bar.subprocess, "run", spy):
+            return bar.check(self.repo.dir, self.tip, "main")
+
+    def test_a_timed_out_plan_refuses_and_its_partial_output_is_never_used(self):
+        import subprocess
+        import agent_release_bar as bar
+        log = self.plan_ready()
+        for said in (None, "RELATED TESTS: none found | run: -\n"):
+            with self.subTest(output=said):
+                ok, line = self.check_with_plan_raising(lambda a: subprocess.TimeoutExpired(a, 600, output=said))
+                self.assertFalse(ok, line)
+                self.assertEqual(line, (
+                    "NIGHTLY: release not ok: the test plan of this release took over 600 s; set release_full_run=on in "
+                    "agent_repo.conf and run %s/agent-nightly.sh --start, a green full run takes its place" % bar.HERE))
+                self.assertEqual(self.lines_of(log), [])
+                self.assertEqual(self.leftovers(), ([], 0))
+
+    def test_a_plan_that_cannot_start_refuses_in_one_line(self):
+        log = self.plan_ready()
+        ok, line = self.check_with_plan_raising(lambda a: OSError(35, "Resource temporarily unavailable"))
+        self.assertFalse(ok, line)
+        self.assertEqual(line, "NIGHTLY: release not ok: the test plan of this release did not run: [Errno 35] Resource "
+                               "temporarily unavailable; run the check again")
+        self.assertEqual(self.lines_of(log), [])
+        self.assertEqual(self.leftovers(), ([], 0))
+
+    def edit_plugin(self, name, old, new):
+        path = os.path.join(self.repo.plugin_bin, name)
+        with open(path) as fh:
+            text = fh.read()
+        self.assertIn(old, text, name)
+        with open(path, "w") as fh:
+            fh.write(text.replace(old, new, 1))
+
+    def real_slow_plan(self):
+        """A direct commit, and in this test's plugin copy a plan run that sleeps past a cut limit."""
+        self.plan_ready()
+        with open(os.path.join(self.repo.plugin_bin, "agent_release_bar.py")) as fh:
+            named = "PLAN_LIMIT_S = 600" in fh.read()
+        if named:                                   # the else is the code before this task, for the red run
+            self.edit_plugin("agent_release_bar.py", "PLAN_LIMIT_S = 600", "PLAN_LIMIT_S = 2")
+        else:
+            self.edit_plugin("agent_release_bar.py", "timeout=300", "timeout=2")
+        self.edit_plugin("agent_level.py", "def main():\n    try:",
+                         "def main():\n    __import__('time').sleep(30)\n    try:")
+        self.verified(True)
+
+    def test_a_real_slow_plan_release_ok_says_one_line(self):
+        self.real_slow_plan()
+        r = self.repo.run("agent-nightly.sh", "--release-ok")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual(len(r.stdout.strip().splitlines()), 1, r.stdout)
+        self.assertIn("NIGHTLY: release not ok: the test plan of this release took over 2 s", r.stdout)
+        self.assertEqual(self.leftovers(), ([], 0))
+
+    def test_a_real_slow_plan_the_publish_is_refused(self):
+        self.real_slow_plan()
+        before = self.git("rev-parse", "origin/main")
+        r = self.promote()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("NIGHTLY: release not ok", r.stdout)
+        self.assertIn("refused:", r.stdout)
+        self.assertEqual(self.git("rev-parse", "origin/main"), before)
+
+    def test_a_real_slow_plan_the_skip_words_still_publish(self):
+        self.real_slow_plan()
+        r = self.promote("--skip-full-run-quote", "skip the full run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+
+    def test_the_way_out_release_full_run_on_and_a_green_full_run(self):
+        self.plan_ready()
+        with open(os.path.join(self.repo.dir, "agent_repo.conf"), "a") as fh:
+            fh.write("release_full_run=on\n")          # not committed: the BATCH REVIEW of the tip stays valid
+        self.green()
+        r = self.repo.run("agent-nightly.sh", "--release-ok")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = PromoteCase.promote(self)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.git("rev-parse", "origin/main"), self.tip)
+
 
 class TestBatchReview(TestReleaseChangedTestsBar):
     """direct-lane-small: direct commits since the last release need a BATCH REVIEW pass at or after the newest."""
@@ -1824,6 +1926,25 @@ class TestBatchReview(TestReleaseChangedTestsBar):
     def setUp(self):
         super().setUp()
         self.repo.auto_batch_review = False       # these cases file their own reviews
+
+    LAUNCH = "; launch it with description `batch Reviewer: BATCH REVIEW`, agent type auto-pipeline:reviewer"
+
+    def test_the_refusal_line_ends_with_the_launch_form(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        self.git("fetch", "-q", "origin")
+        for full_run, extra in (("off", ""), ("on", "release_full_run=on\n")):
+            with self.subTest(release_full_run=full_run):
+                if extra:
+                    self.commit_wb({"agent_repo.conf": conf + extra}, "full run bar")
+                    self.git("fetch", "-q", "origin")
+                r = self.repo.run("agent-nightly.sh", "--release-ok")
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                lines = [l for l in r.stdout.splitlines() if "BATCH REVIEW" in l]
+                self.assertEqual(len(lines), 1, r.stdout)
+                self.assertIn("direct commits need a BATCH REVIEW (task batch): no BATCH REVIEW pass (", lines[0])
+                self.assertTrue(lines[0].endswith(")" + self.LAUNCH), lines[0])
 
     def test_direct_commits_with_no_review_are_refused_and_named(self):
         log, conf = self.related_stub()

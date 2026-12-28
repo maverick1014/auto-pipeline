@@ -4424,6 +4424,29 @@ class TestRelatedClasses(unittest.TestCase):
         "class TestS6(Base):\n    x = 1\n\n\n"
         "class TestS7(unittest.TestCase):\n    x = 1\n    if x:\n        def test_n(self):\n            pass\n")
 
+    def test_a_test_file_is_lexed_once_per_run_and_the_plan_is_the_same(self):
+        # release-plan-timeout: changed files x test files re-lexed the same test files; a release of 338 files timed out
+        from unittest import mock
+        shared = "// ../src/a ../src/b ../src/c are named in this comment only\ntest('s', () => {})\n"
+        self.BASE = dict(self.BASE, **{
+            "src/a.js": "export const a = 1\n", "src/b.js": "export const b = 1\n", "src/c.js": "export const c = 1\n",
+            "tests/shared.test.js": shared,
+            "tests/all.test.js": "import '../src/a'\nimport '../src/b'\nimport '../src/c'\n"})
+        conf = "related_cmd=npx jest {tests}\n"
+        changes = dict(("src/%s.js" % n, "export const %s = 2\n" % n) for n in "abc")
+        want = ["tests/all.test.js"]
+        self.assertEqual(self.run_change(changes, conf=conf).get("RELATED TESTS"), want)
+        lexer, own = level_module().COMMENT_FAMILIES[".js"]
+        seen = []
+
+        def counting(text):
+            seen.append(text)
+            return lexer(text)
+        with mock.patch.dict(level_module().COMMENT_FAMILIES, {".js": (counting, own)}):
+            out = self.run_change(changes, conf=conf)
+        self.assertEqual(out.get("RELATED TESTS"), want)
+        self.assertEqual(seen.count(shared), 1)
+
     def test_a_changed_helper_base_class_is_never_selected_only_its_test_subclasses(self):
         # live 0.72.6: _NotSetUpCase / _PlainCase (no test_ method, own or inherited) came back as "0 tests ran" = red
         self.BASE = dict(self.BASE, **self.HELPER)
