@@ -83,6 +83,9 @@ if [ -z "$hub" ]; then
 fi
 shopt -s nocasematch   # file names ignore case on macOS: no spelling of a protected word skips python
 re_rg='"tool_name"[[:space:]]*:[[:space:]]*"(Read|Grep)"'
+# bash 3.2 takes seconds to strip quotes from a long text and a hook that times out lets the call through: a Bash
+# payload over this many characters skips the prefilter and python decides
+prefilter_max=1000
 if [[ $p =~ $re_rg ]]; then
   # secret-print-guard: Read and Grep go to python only when the payload names a secret file (.env, .secrets)
   m=${p//[\"\'\\]/}
@@ -94,7 +97,7 @@ elif [[ $p =~ $re_wt ]]; then
     wp=${BASH_REMATCH[2]}   # BASH_REMATCH is reset by the next match
     [[ $wp =~ $re_words ]] || [[ $wp =~ $re_never ]] || exit 0
   fi
-elif [[ $p =~ $re_bash ]] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; then
+elif [[ $p =~ $re_bash ]] && [ "${#p}" -le "$prefilter_max" ] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; then
   if [[ $p =~ $re_cmd ]]; then
     c=${BASH_REMATCH[1]}
     n=${c//\\n/}                 # the JSON \n escapes (a backslash-newline), then quotes, backslashes, braces, commas
