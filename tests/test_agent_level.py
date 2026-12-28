@@ -919,6 +919,21 @@ class TestTextOnly(BlocksCase):
             with self.subTest(name):
                 self.assertEqual(self.pairs(old, new), [])
 
+    def test_every_spelling_of_a_database_call_counts(self):
+        src = "%s\nconst a = { title: '%s' };\n"
+        for name, call in (("type arguments", "db.query<Row>(sql);"),
+                           ("nested type arguments", "repo.find<Array<Row>>(q);"),
+                           ("type arguments not read simply", "repo.find<{ a: (x) => void }>(q);"),
+                           ("an optional object", "repo?.find(q);"),
+                           ("an optional call", "repo.find?.(q);"),
+                           ("a line break before the bracket", "repo.find\n  (q);"),
+                           ("a line break before the name", "repo.\n  find(q);"),
+                           ("a shorthand where", "run({ where });"),
+                           ("a shorthand where first", "run({ where, take: 1 });"),
+                           ("a shorthand where last", "run({ take: 1, where });")):
+            with self.subTest(name):
+                self.assertEqual(self.pairs(src % (call, self.A), src % (call, self.B)), [])
+
     def test_a_database_word_in_a_comment_or_a_string_does_not_count(self):
         src = "// where: db.count( the box\nf('where: db.create(');\nconst a = { title: '%s' };\n"
         self.assertEqual(self.pairs(src % self.A, src % self.B), [(self.A, self.B)])
