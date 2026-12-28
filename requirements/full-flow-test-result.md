@@ -6,8 +6,10 @@ List: `requirements/full-flow-test-list.md` (123 checks). Run on the laptop, 202
 |---|---|---|---|---|
 | Checks of the list | 87 | 10 | 7 | 19 |
 | Extra checks met on the way | 4 | 7 | 0 | 0 |
+| After the rerun of 2026-12-25 (last section, both rounds): checks of the list | 98 | 2 | 7 | 16 |
+| After the rerun: extra checks | 15 | 0 | 0 | 0 |
 
-Failed in the list: A8, A10, D3, E4, E6, E7, F3, F5, H2, H4. Failed extra: DISPATCH-2, TRUST-1, SETTINGS-1, DISPATCH-3, ROOM-1, CLEAR-1, CLEAN-1.
+First run, failed in the list: A8, A10, D3, E4, E6, E7, F3, F5, H2, H4. Failed extra: DISPATCH-2, TRUST-1, SETTINGS-1, DISPATCH-3, ROOM-1, CLEAR-1, CLEAN-1.
 
 ## Fix tasks (one line each, the evidence is in the row named)
 
@@ -197,3 +199,113 @@ Failed in the list: A8, A10, D3, E4, E6, E7, F3, F5, H2, H4. Failed extra: DISPA
 | H2-REST | pass | after the tester typed go once: the session saved agent_state.txt, /clear ran at 00:39 (new session), counter file gone |
 | CLEAR-1 | fail | AUTO CLEAR done was written at 00:40 while the continue text (over 200 characters) sat unsent in the input box of terminal:21264; expected: done only after the text was submitted, else a failed line |
 | CLEAN-1 | fail | after --clean the merge gate finds no pass of the open task: checks gate about-page on a scratch checkout of about-page says missing for all 7 blocks; with the archive as --results the 4 builder blocks pass again, but PR REVIEW is refused (no reviewer launched by the main manager). Expected: the passes of a task that is still open stay usable |
+
+## Rerun 2026-12-25
+
+Second run on the merged fixes (batch fft-fixes, base 478ef6cb), laptop, runtime terminal, same sandbox, 2026-12-25 01:21 to 02:04. Scope: every row above that failed, was not run or passed with a limit, one new full pass E0-E12 and close K1-K2 (tasks calc-mul and contact-page), and the cheap script checks again. The rows above stay as the first run left them.
+
+Second round, 2026-12-25 08:31 to 10:22, at 30a3dc78 (merge of 82b4dcec with the fixes type-repeat-return, close-gathers-checks and agents-md-plugin-path): E6, AGENTS-1 and CLOSE-GATE again, and F5, F7, F8, F11, now with one connected Chrome. About 90 minutes of it were waiting for memory.
+
+| State after the rerun | pass | fail | skip | not run |
+|---|---|---|---|---|
+| After round 1: checks of the list (123) | 95 | 1 | 7 | 20 |
+| After round 1: extra checks | 13 | 2 | 0 | 0 |
+| After round 2: checks of the list (123) | 98 | 2 | 7 | 16 |
+| After round 2: extra checks | 15 | 0 | 0 | 0 |
+
+Still failing in the list: F7, F11 (both reached for the first time in round 2). Failing extra: none. Fixed since the first run: A8, A10, D3, E4, E6, E7, F3, F5, H2, H4, DISPATCH-2, DISPATCH-3, TRUST-1, SETTINGS-1, ROOM-1, CLEAR-1, CLEAN-1. Fixed between the rounds: E6, AGENTS-1, CLOSE-GATE. Not run: the 16 owner items of QUESTION 5.
+
+### Fix tasks of the rerun
+
+Open:
+
+| Task name | What is wrong | Rows |
+|---|---|---|
+| gate-second-check-deputy | the merge gate refuses a task whose FLOW CHECK and UI CHECK were done by two check deputies: `launched()` in bin/agent_checks.py wants the pass dated at or after the newest launch of that kind, so the second deputy voids the pass of the first. `agents/check-deputy.md` says "One check, then you end", so two deputies are the normal way. Fix idea: record the block with the launch, or accept a pass dated at or after any launch by main (the commit check already refuses old passes) | F7 |
+| done-report-time-line | the main manager's done report after a full-lane merge has no TIME line. Probable cause: only rules/time.md asks for it; step 5 of skills/merge/SKILL.md says "H3 shape", and H3 in rules/human.md does not name it. Fix idea: name the line in that step, or let `todo done` print it ready to paste | F11 |
+| watch-first-read-now | small: a signal that is there when a running watch first meets a task comes one full interval late | E7 (limit) |
+
+Merged between the rounds, proven in round 2 (goal-type-return as type-repeat-return, close-now-gather as close-gathers-checks):
+
+| Task name | What was wrong | Rows |
+|---|---|---|
+| goal-type-return | `agent-runtime.sh type` leaves a long slash command (/goal of 290 and 322 characters) unsent in the input box and exits 0; a longer delay does not help, a later `type <handle> ""` does. Fix idea: read the box after typing and press Return until it is empty, else a failure exit (as sent_check does in bin/agent-autoclear.sh). The unsent text then blocks every tell. The tests only read the script text, none covers a slash command | E6 |
+| close-now-gather | close-case part A "close now" does not run `checks gather` before the worktree is removed, so the merge gate later misses every builder pass | CLOSE-GATE |
+| agents-md-plugin-path | init writes the absolute plugin folder into AGENTS.md and never refreshes it; a folder that is gone stopped a worker here; after a plugin update the line would still name the old version folder (read in the code, not run) | AGENTS-1 |
+
+### Rows
+
+| ID | Result | Evidence |
+|---|---|---|
+| A7 | pass | this task manager: ROLE: task-manager (spawned by an agent), 5 READ NOW files, quiz 16/16 PASS |
+| A8 | pass | window with --permission-mode acceptEdits, setting bypassPermissions: one MODE MISMATCH line in Chinese that names both ways to align (transcript e27e24ec) |
+| A10 | pass | agent-version.sh running: 0.72.10 (dev checkout .../full-flow-rerun @478ef6cb), exit 0 |
+| B3, B6, B10 | pass | untyped owner words: not verified, nothing written; unknown setting: 3 closest titles; 200: out of range 1-100; language still zh |
+| C2 | pass | one p50 10m line, range 5-15m, 3 like lines |
+| D1, D2, D5-D8 | pass | calc-mul Deputy: own worktree, model claude-sonnet-5-6; red 23f5be4 (4 failed), green 5c8bc49; 4 CHECK lines, RELATED TESTS only tests.test_calc.MulTest; origin/calc-mul pushed; first line DONE PASS |
+| D3 | pass | the deputy ran agent-file.sh deputy-start; branch log: b371146 calc-mul: start, 23f5be4 failing tests, 5c8bc49 mul; report: No questions |
+| E0-E3 | pass | agent order, not the owner's words (that part stays OWNER open): terminal branch of dispatch, worktree and branch contact-page, window terminal:21270:ttys004, LAUNCH tm-pane by main, reservation 550 MB under the handle; no trust prompt (parent folder already trusted) |
+| E4 | pass | TELL OK contact-page fae203ee: pointer of about 100 characters submitted by itself, block in the worktree file; with text left in the box: TELL FAIL e81e9c67: pane not idle after 60s - the input box is not empty (the right refusal) |
+| E5 | pass | STAGE contact-page: brief and ACK fae203ee within 1 minute |
+| E6 | pass | round 2, idle sandbox window: /goal lines of 290, 322, 332 and 600 characters typed by agent-runtime.sh type: exit 0, box empty, each in the transcript as the /goal command with "Goal set". The UNSENT exit 1 path did not occur live, only its unit test covers it. Round 1 was a fail: /goal of about 290 characters typed at 01:28, exit 0, still unsent at 01:35, and it blocked every tell (TELL FAIL e81e9c67 for the mock yes); 322 characters unsent with a delay of 0.5, 1 and 2 s, 50 characters and a plain text of 316 submitted |
+| E7 | pass | with a limit: MOCK READY 01:27 before the first sweep; the 01:30 sweep only added the task, WATCH SIGNAL contact-page: MOCK READY came in the 01:35 sweep and woke the manager. One interval late: `run()` in bin/agent_watch.py skips the wait only for a task found at the watch start |
+| E8 | pass | the tester's yes, not the owner's: mock 010c44b, the task manager waited from 01:27 to 01:36, todo wait on mock opened and closed |
+| E9, E10 | pass | 499179d failing tests (4 of 5) before the worker's efdb994; the worker touched only the two html files |
+| E11, E12, E13 | pass | HEARTBEAT steps 2, 4, 7 with computed minutes (task shorter than 15 minutes); === REPORT ===, DONE PASS, indented CHECK lines, click path, TIME: est 31m, actual 4m, wait 9m, FACTS; origin/contact-page 734cfe9; the 01:40 sweep woke the manager |
+| F1, F2, F3 | pass | calc-mul: PR REVIEW by the sandbox main manager at 5c8bc49, GATE PASS, MERGE PASS ff52ba0 on origin/ap-main-maverick, branches and worktree gone, todo line in agent_completed.txt; .claude/worktrees/ is ignored by what init wrote, the exclude line of the first run was removed before |
+| F4 | pass | contact-page Review, PR REVIEW: pass at 734cfe9 |
+| F5 | pass | round 2, the one connected Chrome, page server on a scratch copy of 734cfe9, two check deputies (sonnet medium) launched by the sandbox main manager at 09:56 and 09:57: FLOW CHECK (index, Contact, Home, error path contact.html opened directly) and UI CHECK (4 comparisons with the mock at 900px and in a 375x812 iframe, window not resized) pass, one CHECK line per block, console clean, own tab closed. Phone width is an iframe, not a real phone. The stop with two Chromes: see F5-STOP |
+| F7 | fail | round 2, 09:58: checks gather: contact-page 2 lines, 6 blocks pass, then "FLOW CHECK: no check deputy launched by the main manager for contact-page, not accepted", GATE REFUSED, exit 1. Both launches were recorded (09:56, 09:57); the second one voids the first pass. With one deputy for both blocks (10:02) the same gate says 7 blocks pass, GATE PASS contact-page, exit 0; F8 went on from there |
+| F8 | pass | round 2, 10:20: merge deputy contact-page Merge, 33 s: 3ac1f07 Merge contact-page (W8) on origin/ap-main-maverick of the sandbox (git ls-remote), branch gone local and on origin, worktree gone, window terminal:21291 closed without a dialog, todo and worktree lines gone, line in agent_completed.txt; agent-cleanup.sh --apply kept only about-page |
+| F11 | fail | round 2, 10:21, done report of contact-page: Chinese, result, what changed, one next step and both end sections are there; the line "TIME: est, actual, wait" is missing, no estimate and no total wait. The fast-lane report of calc-mul in round 1 had it: TIME: est 4m, actual 3m, wait 0m |
+| F9 | pass | window 21266 is the window this command runs in (ttys000); close it by hand, exit 1 |
+| G1, G2, G3, G6, G7 | pass | ROOM: ok; natural refusal (8 Claude sessions, cap 8) with the same reason in agent-file.sh next; q2-task after dep-task, released by todo done; the watch sweeps on past --max for a queued task; <second machine> route orca+ssh answers |
+| H5 | pass | manager window with an open /goal, two /compact 70 s apart: AUTO CLEAR queued: compacted 2 times, AUTO CLEAR skipped: this chat has an open /goal, nothing typed (CLEAR_QUIET_MIN=0 in the window). A first try with 40 s between the two was the tester's fault: a start of the same source within 60 s is skipped (AGENT_START_DEDUPE_SEC), so it is not counted |
+| H2, H3 | pass | third compaction of the manager window at 02:01: AUTO CLEAR queued, save prompt submitted and answered, /clear, new session with the CLEARED text and the state block, continue text submitted by itself, watch restarted, AUTO CLEAR done 02:02 (CLEAR_QUIET_MIN=0 in the window) |
+| H4 | pass | with a limit: after the real clear the check saw the session move and ended without a line; run by hand with a 12 s window on the idle manager while owner question Q1 was open: RESUME RESENT after clear, text submitted, RESUME OK after clear. The RESUME FAILED line was not seen live, no window stayed idle after the second send |
+| H7, H8 | pass | window closed: resume --dry-run row "would", WATCH LOST contact-page with the relaunch line, claude --resume in terminal:21271 is the same session with its old talk, TELL fef33ac5 acknowledged |
+| K1 | pass | the close case line (62 characters) submitted by itself; CLOSE CASE contact-page written, the task manager waited. It wrote finished while FLOW CHECK and UI CHECK had not run, in both rounds |
+| K2 | pass | close now: state save made agent_state.contact-page.2026-12-25-015035.txt (click path, TIME, report), window closed, worktree and its line removed, branch 734cfe9 kept on origin, decision logged; todo next changed only the text: est, guess, builder, stage log, waited 10m and the open wait are still on the line. The gate afterwards: see CLOSE-GATE |
+| K4 | pass | first --clean: LEFT RUNNING, REFUSED, exit 1, files unchanged; second: ARCHIVE, fresh state with CARRY, CHECK: run CronList, NEXT: ask the human to type /clear |
+| I2, I6, I7 | pass | untyped words, --relayed-from without a manager, --relayed-by-leader: refused, no line written |
+| J1, J3, J5, J7 | pass | cat, head, grep, awk on .env and grep -rn refused; .env.example and cut -f1 allowed (hook input by hand) |
+| L2, M3 | pass | housekeep refused outside the main manager seat; city HTTP 200, stopped |
+
+### Extra checks of the rerun
+
+| ID | Result | Evidence |
+|---|---|---|
+| DISPATCH-1 | pass | LAUNCH line by the guard with the pane handle, removed when the window is closed |
+| DISPATCH-2 | pass | 146, 155 and 316 characters of plain text submitted by themselves; the /goal case is E6 |
+| DISPATCH-3 | pass | TELL OK only when the pointer had left the input box; TELL FAIL while the box was taken |
+| SETTINGS-1 | pass | agent-init.sh --upgrade on the sandbox with HOME = a copy of the real settings: Local repos (init) keeps the other repo and adds the sandbox, two plugin-owned lines get the new wording, nothing dropped; the real ~/.claude/settings.json kept its checksum fd0bfb85 through every window |
+| ROOM-1 | pass | reservation of terminal:21270 (01:25) listed at 01:28:49, gone at 01:29:08 |
+| F3-INIT | pass | init on upgrade writes .claude/worktrees/ into .gitignore |
+| F5-STOP | pass | check deputy: tabs_context_mcp refused (Multiple Chrome browsers), list_connected_browsers read, nothing selected, no page opened, first line BROWSER PICK NEEDED: Browser 1, Browser 2, no check line written |
+| AGENTS-1 | pass | round 2, cache install in a scratch HOME: init --upgrade turned the dead absolute path into a line without a version and kept the owner's own line; a first init writes the same line; its command runs agent-start.sh of 0.72.10, and of 0.73.0 once that version is beside it; 2 more upgrades change nothing. Round 1 was a fail: the line named a folder that was gone, the first worker stopped before any work |
+| CLEAN-1 | pass | after --clean the fresh state keeps the CHECK and LAUNCH lines the main manager had for the open task contact-page, and the gate reads PR REVIEW: pass from it |
+| CLOSE-GATE | pass | round 2, live at 09:49: close now, state save prints "checks gather: contact-page 4 lines", window and worktree gone; the gate at 734cfe9: PR REVIEW, DIFF SCAN, BUILD, RELATED TESTS, EXAMPLES TEST pass, refused only for FLOW CHECK and UI CHECK missing. Round 1 was a fail: the four builder passes were missing after close now |
+| TRUST-1 | pass | new folder outside the trusted sandbox, window opened by the sandbox manager: menu "No, exit / Yes, I trust this folder", Down plus Return as the dispatch text says now: the session is open |
+
+### Smaller findings of the rerun (no check failed on them)
+
+| What | Seen |
+|---|---|
+| `agent-start.sh` inside a deputy | still prints ROLE: main manager and runs the manager start steps |
+| `git worktree unlock` on an unlocked worktree | still exits 128 in the merge deputy |
+| `agent-file.sh worktree rm` | prints "worktree removed" for a path that has no line |
+| `agent-test-run.sh --remote-ok` | prints "runs on the machine ..." first and then "runs here: repo_not_found" |
+| `agent-level.sh check` | MODULE TESTS both "cannot plan" and NOT TRIGGERED; RELATED TESTS names tests/test_calc.py for two html files |
+| `todo wait ... --who "flow tester"` | counted as owner in wsplit |
+| Typed pointer | the window says "Removed 1 invisible character from your prompt"; the text arrives whole |
+| `rules/ui.md` browser pick | "stores the answer (repo/user setting)": there is no such setting; `agents/check-deputy.md` asks for CHECK PASS or CHECK FAIL as the first line, the rule for BROWSER PICK NEEDED |
+| LAUNCH lines of closed windows | stay when the close command holds the handle in a variable (`H=terminal:..; close "$H"`): bin/agent_guard.py does not expand it for close |
+| Todo line after close now | still says "on local <removed worktree>" |
+| Relaunch line of the watch | has no AGENT_RUNTIME and no --plugin-dir; right for an installed plugin, to be added by hand for a checkout under test |
+| /goal of 1100 characters (round 2) | submitted, exit 0, but Claude Code takes it as pasted text: a plain message, no goal is set; 600 characters worked |
+| `CLOSE CASE <name>: finished` | written while planned browser blocks have not run; the skill does not say whether finished means the own work or all planned blocks |
+| `claude --resume '<name>'` | stops at a session list when the task was opened twice; the watch's relaunch line uses the same command |
+| Watch of the installed 0.72.10 | reported a live Terminal window as LOST; the relaunch then made a second process on the same session |
+| Browser display name | changes between two reads, the deviceId stays |
+| `agent-room.sh check 550 --session` for a subagent | the main manager used the stricter pane check for the merge deputy and waited 16 minutes; the plain check said ok |
+| `todo done` | counts a room wait that nobody recorded with `todo wait` as work: contact-page work=38, the task report says 8 |
