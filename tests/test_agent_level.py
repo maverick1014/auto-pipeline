@@ -2318,11 +2318,28 @@ class TestThisRepoCorePaths(BlocksCase):
             return [l.strip() for l in fh if l.startswith("core_paths=")][0]
 
     def test_the_real_core_paths_plan_core_review(self):
-        hit = ["bin/agent-promote.sh", "bin/agent-start.sh", "bin/agent_cleanup.py", "bin/agent_nightly.py"]
+        hit = [".claude/settings.json", "bin/agent-init.sh", "bin/agent-promote.sh", "bin/agent-start.sh",
+               "bin/agent_cleanup.py", "bin/agent_nightly.py"]
         paths = hit + ["bin/agent_city.py", "guide/page.md"]
         r = self.run_case(dict((p, "x = 1\n") for p in paths), dict((p, "x = 2\n") for p in paths),
                           conf=self.core() + "\n")
         self.assertEqual(self.detail(r, "CORE REVIEW"), ", ".join(hit))
+
+    def test_every_hook_script_is_a_core_path(self):
+        sys.path.insert(0, BIN)
+        import agent_level
+        with open(os.path.join(ROOT, "hooks", "hooks.json")) as fh:
+            hooks = json.load(fh)["hooks"]
+        scripts = set()
+        for entries in hooks.values():
+            for entry in entries:
+                for hook in entry["hooks"]:
+                    scripts.update(re.findall(r"bin/[\w.-]+\.(?:sh|py)", hook["command"].replace('"', "")))
+        self.assertIn("bin/agent-start.sh", scripts)
+        # the city's display, left out by the main manager (the ask part of agent_city.py is a later split)
+        display = {"bin/agent-city-hook.sh", "bin/agent_city.py"}
+        globs = agent_level.split_globs(self.core().split("=", 1)[1])
+        self.assertEqual(sorted(s for s in scripts - display if agent_level.first_glob(globs, s) is None), [])
 
     def test_every_entry_matches_a_tracked_file(self):
         sys.path.insert(0, BIN)
