@@ -1524,6 +1524,7 @@ def drop_scratch(root, wt):
         unlink_files(root, wt)
         git(root, "worktree", "remove", "--force", wt)
         shutil.rmtree(wt, ignore_errors=True)
+    git(root, "worktree", "unlock", wt)       # a killed `worktree add` leaves it locked, and prune skips a locked one
     git(root, "worktree", "prune")
 
 
@@ -2634,6 +2635,12 @@ def do_run(cwd, rerun=False):
     st = read_status(gitdir) or {}
     prev = st.get("prev") if st.get("result") == "running" else st
     commit = tip_of(root)
+    if not commit:                      # git could not read it: no run, and the last record stays
+        if lock.fh:
+            lock.fh.close()
+        print("NIGHTLY: not started: git could not read the tip of the working branch (no commit or no answer); "
+              "start it again")
+        return 1
     job, extra = None, {}
     if rerun:
         got, why = rerun_plan(root, prev, commit)
@@ -2872,10 +2879,14 @@ def need_stored(root):
 
 
 def tip_of(root):
-    """The tip of the working branch (local branch), else HEAD."""
-    wb = working_branch(root)
-    return ((wb and git(root, "rev-parse", "--verify", "-q", "refs/heads/" + wb + "^{commit}"))
-            or git(root, "rev-parse", "HEAD"))
+    """The tip of the working branch (local branch), else HEAD; "" when git could not read the branch (never HEAD's)."""
+    import agent_release_bar as bar
+    try:
+        wb = agent_conf.working_branch(root, read=bar.reader(root))
+        sha = bar.ref_sha(root, "refs/heads/" + wb) if wb else ""
+    except bar.GitFailed:
+        return ""
+    return sha or git(root, "rev-parse", "HEAD")
 
 
 def version_only(root, old, new):
@@ -2894,10 +2905,9 @@ def version_only(root, old, new):
     return a == b and all('"version"' in l for l in changed)
 
 
-def released_commits(root):
+def released_commits(root, tip):
     """The commits a green nightly may have run on for a release: the tip of the working branch, and its parent
     when the tip only bumps the plugin version (a nightly started after the bump runs on the tip)."""
-    tip = tip_of(root)
     if not tip:
         return []
     files = git(root, "diff", "--name-only", tip + "^", tip).splitlines()
@@ -3358,9 +3368,9 @@ def sync_chain(root, g, t, prod):
     return merges, ""
 
 
-def clean_merges_line(root, g, tip):
+def clean_merges_line(root, g, tip, prod):
     """(line, "") when TIP needs no run after the green record on G, else (None, why)."""
-    merges, why = sync_chain(root, g, tip, production_branch(root))
+    merges, why = sync_chain(root, g, tip, prod)
     if merges is None:
         return None, why
     diff = name_status(root, g, tip)
@@ -3368,7 +3378,7 @@ def clean_merges_line(root, g, tip):
         g[:7], merges, len(diff or [])), ""
 
 
-def docs_only_line(root, st, target):
+def docs_only_line(root, st, target, prod):
     """docs-only-gate (owner 2026-12-16): the line when every path changed since the last green full run (else since
     production) up to TARGET is a document or an agent file (agent_level.docs_only), else "". No full run is needed."""
     base = ""
@@ -3376,11 +3386,9 @@ def docs_only_line(root, st, target):
     if green and target and is_ancestor(root, green, target):
         base = green
     else:
-        prod = production_branch(root)
-        for ref in ("refs/remotes/origin/" + prod, "refs/heads/" + prod):
-            if git(root, "rev-parse", "--verify", "-q", ref + "^{commit}"):
-                base = git(root, "merge-base", ref, target)
-                break
+        import agent_release_bar as bar
+        ref = bar.prod_ref(root, prod)       # a failed read raises: no docs-only line
+        base = git(root, "merge-base", ref, target) if ref else ""
     if not base or base == target:
         return ""
     diff = name_status(root, base, target)          # the net change, and every commit of its own (a revert hides one)
@@ -3395,20 +3403,27 @@ def docs_only_line(root, st, target):
 def release_ok(cwd):
     root, gitdir = main_root(cwd), common_dir(cwd)
     import agent_release_bar         # release-changed-tests-bar: release_full_run=off (default) needs no full run
-    if not agent_release_bar.full_run_on(root, warn=True):
-        ok, line = agent_release_bar.check(root, tip_of(root), production_branch(root))
+    full = agent_release_bar.full_run_on(root, warn=True)
+    try:                      # each fact is read once, strictly, and that value is used for the whole check
+        prod = agent_conf.production_branch(root, read=agent_release_bar.reader(root))
+    except agent_release_bar.GitFailed as exc:
+        print("NIGHTLY: release not ok: %s; run the check again" % exc)
+        return 1
+    tip = tip_of(root)
+    if not full:
+        ok, line = agent_release_bar.check(root, tip, prod)
         print(line)
         return 0 if ok else 1
-    ok, line = agent_release_bar.batch_review(root, tip_of(root), production_branch(root))   # direct-lane-small: both paths
+    ok, line = agent_release_bar.batch_review(root, tip, prod)     # direct-lane-small: both paths
     if not ok:
         print(line)
         return 1
-    accept = released_commits(root)
+    accept = released_commits(root, tip)
     target = accept[-1] if accept else ""
     st = read_status(gitdir)
     if target:
         try:
-            line = docs_only_line(root, st, target)
+            line = docs_only_line(root, st, target, prod)
         except Exception:
             line = ""
         if line:
@@ -3428,7 +3443,7 @@ def release_ok(cwd):
     if st.get("commit") not in accept:
         if st.get("result") == "green" and not st.get("override"):
             try:
-                line, why = clean_merges_line(root, st.get("commit") or "", accept[0])
+                line, why = clean_merges_line(root, st.get("commit") or "", accept[0], prod)
             except Exception:
                 line, why = None, ""
             if line:

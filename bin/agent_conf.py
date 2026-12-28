@@ -1803,17 +1803,22 @@ def _repo_branch_keys(repo):
 _DEFAULT_BRANCH_MEMO = {}   # repo root -> default branch, once per process (the statusline must not repeat git calls)
 
 
-def default_branch(repo):
+def default_branch(repo, read=None):
     """The repo's default branch: the target of origin/HEAD, else main when refs/heads/main or origin/main exists,
-    else master when it exists, else the current branch (else main). Resolved once per process per repo."""
+    else master when it exists, else the current branch (else main). Resolved once per process per repo.
+    read(*git_args) -> text: the release check's strict reader (raises on a failed read); never from the memo."""
+    if read:
+        return _default_branch_uncached(repo, read)
     key = os.path.realpath(repo)
     if key not in _DEFAULT_BRANCH_MEMO:
         _DEFAULT_BRANCH_MEMO[key] = _default_branch_uncached(repo)
     return _DEFAULT_BRANCH_MEMO[key]
 
 
-def _default_branch_uncached(repo):
+def _default_branch_uncached(repo, read=None):
     def git(*a):
+        if read:
+            return read(*a)
         try:
             r = subprocess.run(["git", "-C", repo] + list(a), stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, timeout=30)
@@ -1830,12 +1835,12 @@ def _default_branch_uncached(repo):
     return git("symbolic-ref", "--short", "-q", "HEAD") or "main"
 
 
-def production_branch(repo):
+def production_branch(repo, read=None):
     """The prerelease branch of a repo, the branch tasks publish to (one function for everyone; the old name of the
     fact): prerelease_branch in agent_repo.conf, else production_branch (the old key), else the default branch
     (origin/HEAD, else main or master, else the current branch, else main)."""
     keys = _repo_branch_keys(repo)
-    return keys.get("prerelease_branch") or keys.get("production_branch") or default_branch(repo)
+    return keys.get("prerelease_branch") or keys.get("production_branch") or default_branch(repo, read)
 
 
 prerelease_branch = production_branch
@@ -1896,12 +1901,14 @@ def user_name(repo):
     return who or "user"
 
 
-def working_branch(repo, derive=False):
+def working_branch(repo, derive=False, read=None):
     """The working branch of this clone. Without derive: the stored git config auto-pipeline.workingbranch, or
     None when nothing is stored (nothing is stored by a read). With derive=True (init and the start only): the
     setting with <name> = git user.name cleaned (empty: the login name, else "user"), stored at once. A setting
     equal to the production branch is never used: the default form is used instead, with one stderr line."""
     def cfg(*a):
+        if read:
+            return read(*a)
         try:
             r = subprocess.run(["git", "-C", repo] + list(a), stdout=subprocess.PIPE,
                                stderr=subprocess.DEVNULL, timeout=30)
@@ -1912,7 +1919,7 @@ def working_branch(repo, derive=False):
         return form.replace("<name>", _clean_name(user_name(repo)) or "user") if "<name>" in form else form
     stored = cfg("config", "--local", "--get", "auto-pipeline.workingbranch")
     if stored:
-        if stored != production_branch(repo):
+        if stored != production_branch(repo, read):
             return stored
         sys.stderr.write('working branch: "%s" is the production branch; using %s\n'
                          % (stored, named(WORKING_BRANCH_DEFAULT)))

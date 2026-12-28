@@ -10,7 +10,7 @@
 #
 # Orca is not the only runtime (bin/agent-runtime.sh). Terminal mode (macOS Terminal.app) takes the same checks
 # and steps as Orca; its live pane is the window of the task's newest tm-pane LAUNCH record, the relaunch is
-# `claude --resume` in a new window, and the new handle is recorded in agent_state.txt. In plain and cloud mode
+# `claude --resume` in a new Terminal tab, and the new handle is recorded in agent_state.txt. In plain and cloud mode
 # there are no terminals to relaunch into and nothing to sweep: the table
 # still lists every worktree, in file order, but a row that would have been
 # relaunched under Orca reads "no, plain mode" or "no, cloud mode" instead,
@@ -281,7 +281,7 @@ else
             room_why=$(printf '%s\n' "$room_why" | sed -n '1s/^ROOM: no: //p')
             cap_lines="${cap_lines}no room (${room_why:-another agent took it first}), not relaunching $path
 "
-          # (runtime_launch is the orca terminal create, or a new Terminal window)
+          # (runtime_launch is the orca terminal create, or a new Terminal tab)
           elif launch_out=$(runtime_launch "$path" "$title" "$cmd" </dev/null); then
             # terminal: the output is the handle itself; orca: the handle is inside its JSON
             if [ "$KIND" = "terminal" ]; then pane_handle=$launch_out; else
