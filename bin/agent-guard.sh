@@ -13,8 +13,9 @@
 # into the PreToolUse additionalContext JSON on stdout; never a gate.
 # python never signals by exit code (python3 exits 2 for a missing script, which
 # would look like a block). The one exception: a PreToolUse check that takes too long is ended by python's own
-# timer (SIGPROF / SIGALRM) and is refused here, because a hook that times out lets the call through; every other
-# python failure is "allowed". This wrapper exits non-zero only with 2.
+# timer (SIGPROF / SIGALRM) and is refused here, because a hook that times out lets the call through. An internal
+# error in the checks of a Bash call is refused by agent_guard.py itself (a BLOCK line); every other python failure
+# is "allowed". This wrapper exits non-zero only with 2.
 
 IFS= read -r -d '' p
 
@@ -64,6 +65,7 @@ re_point='agent-file\.sh.*(todo.{1,8}add|checks.{1,8}gate)|agent-promote\.sh|git
 re_words='projects|plugins|agent_plugin_live_|agent_owner_|agent_task_blocks|\.claude/auto-pipeline/bin|\.auto-pipeline|ceo|agent_ceo_registry|resume|claude[^|;&]*[[:space:]]-r'   # resume: `claude --resume <the CEO session id>` is checked in python
 re_secret='\.env|\.secrets|grep[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*[rR]|--recursive|--dereference-recursive|-d[[:space:]]*recurse)'   # secret-print-guard: a command naming a secret file, or a recursive grep, goes to python
 re_never='agent_[[:alnum:]_.-]*\.txt|reset[^|;&]*--hard|(^|\\[nrt]|[^[:alnum:]_-])(rm|rmdir|mv)([^[:alnum:]_-]|$)'   # never-rules-guards: agent_*.txt, git reset --hard, rm / rmdir / mv go to python
+re_split='[nrt](rm|rmdir|mv)([^[:alnum:]_-]|$)'   # the copy that keeps the JSON \n as n: a split rm right after a newline
 re_cmd='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 re_wt='"tool_name"[[:space:]]*:[[:space:]]*"(Write|Edit|NotebookEdit)"'
 re_path='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
@@ -118,7 +120,7 @@ elif [[ $p =~ $re_bash ]] && [[ $p =~ $re_cmd ]]; then
     n=${n//[\"\'\\\{\},]/}
     m=${c//[\"\'\\]/}           # secret-print-guard: quotes and backslashes out, the JSON \n kept
     # protected words are tested on the raw text and on both stripped copies: a quote or backslash inside hides none
-    [[ $c =~ $re_words ]] || [[ $m =~ $re_words ]] || [[ $n =~ $re_words ]] || [[ $m =~ $re_never ]] || [[ $n =~ $re_never ]] || [[ $n =~ $re_secret ]] || [[ $n =~ pipeline|ceo ]] || [[ $n =~ $re_orca ]] || [[ $m =~ $re_orca ]] || [[ $m =~ $re_secret ]] || [[ $c =~ $re_never ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
+    [[ $c =~ $re_words ]] || [[ $m =~ $re_words ]] || [[ $n =~ $re_words ]] || [[ $m =~ $re_never ]] || [[ $m =~ $re_split ]] || [[ $n =~ $re_never ]] || [[ $n =~ $re_secret ]] || [[ $n =~ pipeline|ceo ]] || [[ $n =~ $re_orca ]] || [[ $m =~ $re_orca ]] || [[ $m =~ $re_secret ]] || [[ $c =~ $re_never ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
   fi
 fi
 shopt -u nocasematch

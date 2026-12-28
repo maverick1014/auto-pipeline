@@ -1029,11 +1029,14 @@ class Check:
 
 
 def secret_block(command, cwd=None):
-    """A one-line refusal text, or None. An unexpected error is raised: the caller prints the WARN line."""
+    """A one-line refusal text, or None. An unexpected error is raised: the caller (agent_guard.handle) refuses
+    the call."""
     del LAST_WARNS[:]
     # backslash-newline is joined for this name check only: in the whole command it would swallow a heredoc's end line
     flat = re.sub(r"[\"'\\]", "", command.replace("\\\n", "")).lower()
-    if ".env" not in flat and ".secrets" not in flat and not grep_rec(flat):
+    # the grep is looked for without the join too: after an escaped backslash or a comment, a newline ends the command
+    if (".env" not in flat and ".secrets" not in flat and not grep_rec(flat)
+            and not grep_rec(re.sub(r"[\"'\\]", "", command).lower())):
         return None
     ck = Check(str(cwd) if cwd and os.path.isabs(str(cwd)) else os.getcwd())
     try:
