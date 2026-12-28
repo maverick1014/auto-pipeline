@@ -442,12 +442,12 @@ file_agents_md() {
             }
             exit ch ? 0 : 2 }' "$path" > "$path.tmp.$$" || rc=$?
     if [ "$rc" = 0 ]; then
-      cat "$path.tmp.$$" > "$path" || { rm -f "$path.tmp.$$"; return 1; }
-      rm -f "$path.tmp.$$"
+      cat "$path.tmp.$$" > "$path" || { rm -f "${path:?}.tmp.$$"; return 1; }
+      rm -f "${path:?}.tmp.$$"
       echo "updated: AGENTS.md"
       return 0
     fi
-    rm -f "$path.tmp.$$"
+    rm -f "${path:?}.tmp.$$"
     if [ "$rc" = 2 ]; then
       echo "kept: AGENTS.md"
     elif [ "$UPGRADE" = 1 ]; then

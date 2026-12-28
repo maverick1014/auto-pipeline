@@ -2115,7 +2115,8 @@ _RE_SEQ = re.compile(r"(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")  
 
 def _seq_items(inner, cap):
     """Items of a {x..y[..step]} group (integers or single letters, either direction); None when it is no sequence;
-    False when it holds more than cap items."""
+    False when it holds more than cap items, or a number of over 18 digits (int() raises on a very long one, and a
+    check that raises lets the call through)."""
     m = _RE_SEQ.match(inner)
     if not m:
         return None
@@ -2123,6 +2124,8 @@ def _seq_items(inner, cap):
     if a.lstrip("-").isdigit() != b.lstrip("-").isdigit():
         return None
     num = a.lstrip("-").isdigit()
+    if any(len(v.lstrip("-")) > 18 for v in (a, b, st) if v):
+        return False
     x, y = (int(a), int(b)) if num else (ord(a), ord(b))
     step = abs(int(st)) if st and int(st) else 1
     if abs(y - x) // step + 1 > cap:
