@@ -1257,6 +1257,12 @@ class TestGuardTestsPlan(GateBase):
         self.guard("pass")
         self.assert_pass()
 
+    def test_32_a_base_merge_that_brings_the_tasks_own_rule_change(self):
+        self.passed({"rules/tests.md": "b\n"})
+        self.assertEqual(self.trunk({"rules/tests.md": "b\n"}), 0)
+        self.review()
+        self.assert_pass(self.gate("--base", "trunk"))
+
     TWO = "version=1\nrelated_cmd=python3 -m unittest {tests}\nguard_tests=tests/test_g.py,tests/test_gone.py\n"
     WARN = "WARNING: guard_tests in agent_repo.conf lists files that do not exist: "
 

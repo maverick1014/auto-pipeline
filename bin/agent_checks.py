@@ -1970,10 +1970,12 @@ def at_head(d, at, head, base):
     return None
 
 
-def patch_id(d, spec):
-    """`git patch-id --verbatim` of `git diff <spec>`; "" when the diff is empty or git fails."""
+def patch_id(d, spec, *paths):
+    """`git patch-id --verbatim` of `git diff <spec>`; "" when the diff is empty or git fails. With paths (from the repo
+    top, taken literally): only theirs, a rename as delete + add, no context lines (a base change beside them does not count)."""
+    only = ["--no-renames", "-U0", spec, "--"] + [":(top,literal)" + p for p in paths] if paths else [spec]
     try:
-        diff = subprocess.run(["git", "-C", d, "diff", "--no-ext-diff", "--no-textconv", spec], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+        diff = subprocess.run(["git", "-C", d, "diff", "--no-ext-diff", "--no-textconv"] + only, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
         if diff.returncode != 0 or not diff.stdout.strip():
             return ""
         r = subprocess.run(["git", "-C", d, "patch-id", "--verbatim"], input=diff.stdout, stdout=subprocess.PIPE,
@@ -2011,6 +2013,25 @@ def only_base_merged(d, old, head, base):
         return None
     a = patch_id(d, "%s...%s" % (base, full))
     return full if a and a == patch_id(d, "%s...%s" % (base, head)) else None
+
+
+def guard_pass_old(d, at, head, base):
+    """guard-tests-stale-and-walkers: the rule files and listed guard files of the task when its own change to them is not
+    the one the GUARD TESTS pass at `at` saw, else [] (only the base merged in, or nothing of them changed)."""
+    if at_head(d, at, head, base) is None:
+        return []
+    import agent_conf
+    import agent_level
+    listed = [g.strip() for g in agent_conf.repo_conf(agent_level.main_root(d))[0].get("guard_tests", "").split(",")]
+    old, new = "%s...%s" % (base, at), "%s...%s" % (base, head)
+    names = set()
+    for spec in (old, new):
+        names |= set(git_line(d, "diff", "--no-renames", "--name-only", "-z", spec).split("\0"))
+    names = sorted(n for n in names if n and (agent_level.is_rule(n) or n in listed))
+    if not names:
+        return []
+    was = patch_id(d, old, *names)
+    return [] if was and was == patch_id(d, new, *names) else names
 
 
 def soon(now):
@@ -2241,6 +2262,10 @@ def _cmd_gate(ctx, a):
             else:
                 lines.append("%s: the pass was at %s, not a commit of this branch, not accepted" % (b, r[3]))
             refused.append("%s not on this branch" % b)
+        elif b == "GUARD TESTS" and (later := guard_pass_old(d, r[3], head, base)):
+            lines.append("GUARD TESTS: pass at %s, a rule or guard file changed after it (%s): run them again"
+                         % (r[3], ", ".join(later[:3])))
+            refused.append("GUARD TESTS older than a rule file change")
         elif b == SIGN and only_base_merged(d, r[3], head, base):
             lines.append("OWNER SIGN carried from %s (only base merged, own diff same)" % r[3][:8])
         elif b in HEAD_BLOCKS and at_head(d, r[3], head, base) is not None:
