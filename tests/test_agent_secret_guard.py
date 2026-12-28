@@ -900,6 +900,8 @@ KEYWORD_ALLOWED = [
     # the assignment of a child, not of this shell
     "env @ node x; echo $V", "do sudo @ node x; echo $V", "time env @ node x; echo $V", "sudo time @ node x; echo $V",
     "/usr/bin/time @ node x; echo $V", "docker exec web @ node x; echo $V",
+    # used on its own command: the shell expands $F before the assignment, so nothing is printed
+    "for i in a; do F=.env cat $F; done",
 ]
 DECLARE_REFUSED = [
     "f() { local @; echo $V; }; f", "f() { local V=$(cat .env); echo $V; }", "export F=.env; cat $F",
@@ -959,7 +961,12 @@ SUB_CD_REFUSED = [
     'f() { local V=@ ROOT=$(cd clean && pwd); grep -rn API_KEY .; psql "$V"; }; f',
     "export V=@ ROOT=$(cd clean && pwd); grep -rn API_KEY .",
     "for i in a; do V=@ D=$(cd clean && pwd); grep -r K .; done",
-    "D=$(cd clean && pwd); grep -r K .",
+]
+# run from clean/ (no .env): the base refuses each through the cd inside $( ), which the guard must still follow
+SUB_CD_TRACE_REFUSED = [
+    'ROOT=$(cd "$X" && pwd); grep -rn password "$ROOT"',
+    'ROOT=$(cd ../dirty && pwd); cd "$ROOT" && grep -rn K .',
+    'ROOT=$(cd ../dirty && pwd); grep -rn K . "$ROOT"',
 ]
 
 
@@ -971,8 +978,10 @@ class TestSubstitutionKeepsCwd(GuardCase):
         self.d = tempfile.mkdtemp(prefix="sub_cd_")
         self.addCleanup(shutil.rmtree, self.d, True)
         os.mkdir(os.path.join(self.d, "clean"))
-        with open(os.path.join(self.d, ".env"), "w") as fh:
-            fh.write("K=%s\n" % FAKE)
+        os.mkdir(os.path.join(self.d, "dirty"))
+        for folder in (self.d, os.path.join(self.d, "dirty")):
+            with open(os.path.join(folder, ".env"), "w") as fh:
+                fh.write("K=%s\n" % FAKE)
 
     def test_a_cd_inside_a_substitution_is_not_ours(self):
         for row in SUB_CD_REFUSED:
@@ -980,11 +989,22 @@ class TestSubstitutionKeepsCwd(GuardCase):
             with self.subTest(cmd=cmd):
                 self.assertIsNotNone(sg.secret_block(cmd, self.d), cmd)
 
+    def test_the_cd_of_a_substitution_still_leaves_its_trace(self):
+        for cmd in SUB_CD_TRACE_REFUSED:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(sg.secret_block(cmd, os.path.join(self.d, "clean")), cmd)
+
+    def test_a_late_mark_keeps_the_unresolved_cd(self):
+        """The first $( ) reads .env, so only the late mark of D runs the second one: its cd must not clear the note."""
+        clean = os.path.join(self.d, "clean")
+        cmd = 'cd "$X"; for i in a; do V=%s D=$(cd %s && pwd); grep -rn password .; done' % (READ_K[2:], clean)
+        self.assertIsNotNone(sg.secret_block(cmd, clean), cmd)
+
     def test_a_plain_cd_still_moves_the_root(self):
         self.assertIsNone(sg.secret_block("cd clean && grep -r K .", self.d))
 
     def test_through_the_whole_hook(self):
-        r = self.pre_bash("D=$(cd clean && pwd); grep -r K .", cwd=self.d)
+        r = self.pre_bash("{ D=$(cd clean && pwd) grep -r K .; }", cwd=self.d)
         self.assertEqual(r.returncode, 2, r.stderr)
         self.assertNotIn(FAKE, r.stdout + r.stderr)
         r = self.pre_bash("cd clean && grep -r K .", cwd=self.d)
