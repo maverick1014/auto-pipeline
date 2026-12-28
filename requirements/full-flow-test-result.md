@@ -8,6 +8,7 @@ List: `requirements/full-flow-test-list.md` (123 checks). Run on the laptop, 202
 | Extra checks met on the way | 4 | 7 | 0 | 0 |
 | After the rerun of 2026-12-25 (last section, both rounds): checks of the list | 98 | 2 | 7 | 16 |
 | After the rerun: extra checks | 15 | 0 | 0 | 0 |
+| After round 3 of 2026-12-28 (last section): checks of the list | 99 | 1 | 7 | 16 |
 
 First run, failed in the list: A8, A10, D3, E4, E6, E7, F3, F5, H2, H4. Failed extra: DISPATCH-2, TRUST-1, SETTINGS-1, DISPATCH-3, ROOM-1, CLEAR-1, CLEAN-1.
 
@@ -309,3 +310,36 @@ Merged between the rounds, proven in round 2 (goal-type-return as type-repeat-re
 | Browser display name | changes between two reads, the deviceId stays |
 | `agent-room.sh check 550 --session` for a subagent | the main manager used the stricter pane check for the merge deputy and waited 16 minutes; the plain check said ok |
 | `todo done` | counts a room wait that nobody recorded with `todo wait` as work: contact-page work=38, the task report says 8 |
+
+## Round 3, 2026-12-28
+
+16:33 to 16:46, laptop, runtime terminal, same sandbox, the released 0.72.15 (e917bc27) through `--plugin-dir`, Terminal.app closed before the start, one connected Chrome. Scope: the full lane of `about-page` from the open worktree to the done report, to see F7 and F11 again after the fixes gate-launch-per-block and done-report-time-line. No other row was run again.
+
+| State after round 3 | pass | fail | skip | not run |
+|---|---|---|---|---|
+| Checks of the list (123) | 99 | 1 | 7 | 16 |
+| Extra checks | 15 | 0 | 0 | 0 |
+
+Fixed: F7, F11. Failing: E3 (it passed in round 2, with a Terminal window order that hid the bug).
+
+| ID | Result | Evidence |
+|---|---|---|
+| E3 | fail | `agent-runtime.sh launch` printed terminal:23158:ttys005, the session was in window 23183: the script pairs the id of the front window with the tty of the new one. Seen twice of two launches; read says "tab changed (1003)", the watch says "no task manager pane". Way round: find the window by the printed tty, `agent-room.sh reserve-pane --name about-page <real handle>`; everything after it worked. Task terminal-launch-cold-handle |
+| E7 | pass | with the known limit: DONE PASS written 16:38, the watch signal came 16:44, one sweep late. Task watch-first-read-now |
+| F4 | pass | about-page Review, PR REVIEW: pass at 5f4c516, 0 blockers, 1 should-fix (task about-text) |
+| F5 | pass | two check deputies one after the other: FLOW CHECK (6 steps, real clicks) 16:42, UI CHECK (4 comparisons with the mock, 900px and a 375px iframe, not a real phone) 16:43 |
+| F7 | pass | checks gather: about-page 7 lines, exit 0; gate at 5f4c516: 7 blocks pass, FLOW CHECK and UI CHECK by two deputies both accepted, GATE PASS about-page, exit 0 |
+| F8 | pass | 53bb924 Merge about-page (W8) on origin/ap-main-maverick of the sandbox; window, worktree and branches gone, todo done |
+| F10 | pass | agent-cleanup.sh --apply after the merge: nothing to clean |
+| F11 | pass | the done report has the line TIME: est 75m, actual 6m, wait 5260m (the wait is the open question of 2026-12-25), then both end sections, in Chinese |
+
+Smaller findings of round 3 (no check failed on them):
+
+| Where | Finding |
+|---|---|
+| `agent-level.sh check` | RELATED TESTS listed tests/test_calc.py, which names none of the changed files |
+| DIFF SCAN | no finding for a test that pins exactly 1 paragraph without a `# keep:` line |
+| LAUNCH record | no script corrects or removes a line with a wrong handle; it is still there after the merge |
+| `agent-start.sh` in a `--plugin-dir` test session | the automatic update moved the plugin registration of the machine's other projects to the new version |
+| `/goal` | not typed: the task manager had finished in its first turn |
+| Browser list | empty for about a minute while Chrome starts |
