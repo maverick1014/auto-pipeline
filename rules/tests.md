@@ -18,6 +18,7 @@ Read when: you write, pick or run a test, run a live test round, or fix a bug a 
 ## Live test round
 - Owner 2026-12-28: "mark it down first. then use alternative way to cover the blocked part and keep going". A round on real windows, a browser or a device runs to its end: each issue is one line (step, seen, expected, way round), the blocked part is covered another way, the next step starts. The failed step stays a fail in the result, also when the way round works; a way round never skips a gate, a guard or a permission check
 - Only a hard block pauses the round (no other way, and a later step needs it): fix it at once, then the round goes on from that step by itself. The other issues become tasks after the round
+- A round is not a FLOW CHECK or UI CHECK (no 15-minute time box). A builder fixes a hard block through the normal flow, never the agent running the round
 - The order for another session says this, and names the line it writes when it is done or stopped; the sender's wait wakes on both, and when nothing new is written for 8 minutes
 
 ## W20. Standard
