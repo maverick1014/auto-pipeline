@@ -819,6 +819,54 @@ class TestTargets(AllCase):
         self.assertTrue([l for l in self.lines(text) if re.match(r"^%s watch: \+ beta$" % HHMM, l)], text)
         self.assertEqual(self.one_watch(text), "WATCH SIGNAL beta: QUESTION: beta port?")
 
+    def add_late(self, lines=(), env=None):
+        """alpha is watched from the start; beta, its state file already holding lines, gets its worktree line
+        after sweep 1, so sweep 2 is the first that meets it."""
+        a = self.task("alpha")
+        b = self.task("beta", env=env, row=False)
+        self.append_state("beta", *lines)
+        self.add_row_on_read(a, b)
+
+    def add_row_on_read(self, a, b):
+        line = "%s | beta | working | since 2026-11-24 10:02" % b["path"]
+        self.hook(a["pane"], '[ "$1" = "2" ] && printf "%%s\\n" %s >> %s\n'
+                  % (sh_quote(line), sh_quote(self.repo.path("agent_worktree.txt"))))
+
+    def test_a2_a_signal_already_there_wakes_in_the_sweep_that_meets_the_task(self):
+        for env in (None, ENV):
+            for line in ("DONE PASS beta", "DONE FAIL beta: 2 red", "QUESTION: beta port?",
+                         "MOCK READY beta: mock/beta.html", "CLOSE CASE beta: finished"):
+                with self.subTest(line=line, env=env):
+                    self.setUp()
+                    self.add_late([line], env=env)
+                    text = self.text(self.run_all(max_sweeps="8"))
+                    self.assertEqual(self.one_watch(text), "WATCH SIGNAL beta: " + line)
+                    self.assertEqual(len(self.sweeps(text)), 2, text)
+                    self.assertIn("beta waiting", self.sweeps(text)[-1])
+
+    def test_a2_a_new_task_with_no_unhandled_signal_does_not_wake(self):
+        for lines in ((), ("QUESTION: port?", "ANSWER: 8080"),
+                      ("DONE PASS beta", "TELL 1234abcd [Opus 5.5 xhigh] | 2026-11-24 09:10")):
+            with self.subTest(lines=lines):
+                self.setUp()
+                self.add_late(lines)
+                text = self.text(self.run_all(max_sweeps="3"))
+                self.assertEqual(self.one_watch(text), "WATCH MAX all")
+                self.assertIn("beta ok", self.sweeps(text)[1])
+
+    def test_a2_a_signal_reported_before_a_restart_does_not_wake_again(self):
+        a = self.task("alpha")
+        b = self.task("beta")
+        self.on_task_read("beta", {2: "DONE PASS beta"})
+        self.assertEqual(self.one_watch(self.text(self.run_all())), "WATCH SIGNAL beta: DONE PASS beta")
+        self.rows.pop()                       # beta joins the restarted watch only after its first sweep
+        self.write_rows()
+        self.reset_reads(a["pane"])
+        self.add_row_on_read(a, b)
+        text = self.text(self.run_all(max_sweeps="3"))
+        self.assertEqual(self.one_watch(text), "WATCH MAX all")
+        self.assertIn("beta ", self.sweeps(text)[1])
+
     def test_a2_a_line_that_leaves_is_dropped_with_no_exit(self):
         a = self.task("alpha")
         self.task("beta")
