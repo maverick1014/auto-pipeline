@@ -2258,8 +2258,9 @@ TEXT_SQL = re.compile(r"(?:select|insert|update|delete|create|alter|drop|truncat
                       r".*\b(?:from|into|set|table|index|to|as|on|view|column)\b", re.I)
 TEXT_AI = re.compile(r"prompt|llm|openai|anthropic|gemini|claude|gpt|input_?schema|seed", re.I)  # behaviour or data
 JS_TEST = re.compile(r"\.(?:[a-z0-9]+-)?(?:spec|test)\.[cm]?[jt]sx?$")     # stricter than in_test_place: names only
-TEXT_DB = re.compile(r"\bwhere\s*:|\.(?:find\w*|count|upsert|update\w*|insert\w*|save|create\w*|delete\w*|remove|query|"
-                     r"exist\w*)\s*\(")             # in code: the file talks to the database, a literal may filter or store
+TEXT_DB = re.compile(r"\bwhere\s*:|[{,]\s*where\s*(?=[,}])"          # in code: the file talks to the database
+                     r"|\.\s*(?:find\w*|count|upsert|update\w*|insert\w*|save|create\w*|delete\w*|remove|query|exist\w*)"
+                     r"\s*(?:\(|<|\?\.\s*\()")                                  # <: type arguments, not read further
 
 
 def is_user_text(lit):
