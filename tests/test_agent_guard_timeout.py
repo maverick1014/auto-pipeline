@@ -20,6 +20,7 @@ import signal
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -190,7 +191,8 @@ class TestTimer(TimedCase):
         self.passes(self.stalled("sleep", self.LONG, event="PostToolUse"))
 
 
-class TestOtherFailuresStayAllowed(TimedCase):
+class PathCase(TimedCase):
+    """A hook run with its own PATH, so with a python of the test's choice."""
 
     def path_dir(self, python=None):
         d = tempfile.mkdtemp(prefix="guard_path_")
@@ -205,6 +207,9 @@ class TestOtherFailuresStayAllowed(TimedCase):
 
     def run_with(self, path, payload):
         return self.hook(payload, extra_env=dict(self.env(), PATH=path))
+
+
+class TestOtherFailuresStayAllowed(PathCase):
 
     def test_python_that_exits_3_or_is_missing(self):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git push"}}
@@ -221,6 +226,66 @@ class TestOtherFailuresStayAllowed(TimedCase):
                                  "tool_input": {"command": "ls"}, "tool_response": {"stdout": "x" * 30000}})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertFalse(os.path.exists(mark))
+
+
+class TestLongDescription(PathCase):
+    """PreToolUse measures the whole payload, as before: a short command with a long description goes to python,
+    which catches words the shell prefilter misses. Only PostToolUse measures the command alone."""
+
+    DESC = "d" * 900
+    FAKE = '"hook_event_name":"PostToolUse"'
+    # built from pieces, so that no command an agent runs on this file holds them
+    COMMANDS = (
+        ("plugin dir", 'echo x > ~/.claude/plu""gins/x'),
+        ("transcript", "tee ~/.claude/proj" + "\\" + "ects/p/a.jsonl"),
+        ("rm variable", 'r""m -rf $X/y'),
+        ("owner send", "$@".join(("o", "rca terminal send --terminal t1 --text /auto-pipe", "line:as", "sign-c", "eo"))),
+    )
+
+    def pre(self, command, description, **extra):
+        return self.tool("Bash", dict({"command": command, "description": description}, **extra))
+
+    def refused(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+
+    def test_long_description_does_not_hide_the_command(self):
+        for name, command in self.COMMANDS:
+            with self.subTest(name):
+                self.refused(self.pre(command, self.DESC))
+
+    def test_the_event_cannot_be_faked(self):
+        for name, command in self.COMMANDS:
+            with self.subTest(name, where="command"):
+                self.refused(self.pre(command + " # " + self.FAKE + " " + self.DESC, "x"))
+            with self.subTest(name, where="description"):
+                self.refused(self.pre(command, self.FAKE + " " + self.DESC))
+            with self.subTest(name, where="a key of the tool input"):
+                self.refused(self.pre(command, self.DESC, hook_event_name="PostToolUse"))
+
+    def test_an_unknown_or_missing_event_measures_the_payload(self):
+        for event in ("Other", None):
+            with self.subTest(event=event):
+                mark = os.path.join(self.fakehome, "ran-%s" % event)
+                payload = {"tool_name": "Bash", "tool_input": {"command": "ls", "description": "d" * 1200}}
+                if event:
+                    payload["hook_event_name"] = event
+                self.run_with(self.path_dir("#!/bin/sh\n: > '%s'\nexit 3\n" % mark), payload)
+                self.assertTrue(os.path.exists(mark))
+
+
+class TestTimersOff(unittest.TestCase):
+
+    def test_both_timers_are_off_when_make_context_is_called(self):
+        seen = []
+
+        def context(payload):
+            seen.append((signal.getitimer(signal.ITIMER_PROF)[0], signal.getitimer(signal.ITIMER_REAL)[0]))
+
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": ROOT,
+                   "tool_input": {"command": "git push " + "a" * 5000}}
+        with mock.patch.object(agent_guard, "make_context", context):
+            agent_guard.run(json.dumps(payload))
+        self.assertEqual(seen, [(0.0, 0.0)])
 
 
 class TestHookLimit(unittest.TestCase):
