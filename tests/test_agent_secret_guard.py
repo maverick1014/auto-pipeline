@@ -577,7 +577,9 @@ class TestSecretGuard3(unittest.TestCase):
         def other_warn(p):
             res = real(p)
             return ("WARN", "board guard: other check; allowed") if res[0] == "OK" else res
-        with mock.patch.object(sg, "secret_block", side_effect=ValueError("x")), \
+        with mock.patch.object(sg, "secret_block", side_effect=ValueError("x")):
+            self.assertEqual(agent_guard.run(_json.dumps(payload))[0], "BLOCK")
+        with mock.patch.object(sg, "secret_block", side_effect=ImportError("x")), \
                 mock.patch.object(agent_guard, "handle", other_warn):
             got = agent_guard.run(_json.dumps(payload))
         self.assertIn("could not check", got[1])
@@ -678,11 +680,47 @@ class TestNeverSilent(unittest.TestCase):
                 mock.patch.object(sg, "tool_block", side_effect=KeyError("boom FAKE_NOT_A_SECRET")):
             return agent_guard.run(_json.dumps(payload))
 
-    def test_a_broken_bash_check_warns_and_allows(self):
+    def test_a_broken_bash_check_refuses(self):
         got = self.run_with_broken_check("Bash", {"command": "cat .env"})
-        self.assertEqual(got[0], "WARN", got)
-        self.assertEqual(got[1], "secret guard: could not check (ValueError); allowed")
+        self.assertEqual(got[0], "BLOCK", got)
+        self.assertEqual(got[1], "board guard: this command could not be checked (ValueError) and is refused; "
+                                 "write it in a simpler form")
         self.assertNotIn(FAKE, got[1])
+
+    def test_a_missing_guard_file_warns_and_allows(self):
+        import json as _json
+        import unittest.mock as mock
+        import agent_guard
+        with mock.patch.dict(sys.modules, {"agent_secret_guard": None}):
+            got = agent_guard.run(_json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                               "session_id": "s1", "tool_input": {"command": "cat .env"},
+                                               "tool_use_id": "toolu_x4", "cwd": ROOT}))
+        self.assertEqual(got[0], "WARN", got)
+        self.assertEqual(got[1], "secret guard: could not check (ModuleNotFoundError); allowed")
+
+    def test_an_error_in_the_board_part_stays_allowed(self):
+        import json as _json
+        import unittest.mock as mock
+        import agent_guard
+        payload = _json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": "s1",
+                               "tool_input": {"description": "d"}, "tool_use_id": "toolu_x5", "cwd": ROOT})
+        with mock.patch.object(agent_guard, "make_context", side_effect=RuntimeError("x")):
+            with self.assertRaises(RuntimeError):     # main() turns it into one WARN line
+                agent_guard.run(payload)
+
+    def test_a_bash_call_past_its_checks_is_not_refused_by_a_board_error(self):
+        import io
+        import json as _json
+        import unittest.mock as mock
+        import agent_guard
+        payload = _json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1",
+                               "tool_input": {"command": "git push"}, "tool_use_id": "toolu_x6", "cwd": ROOT})
+        out = io.StringIO()
+        with mock.patch.object(agent_guard, "make_context", side_effect=RuntimeError("x")) as ctx, \
+                mock.patch.object(sys, "stdin", io.StringIO(payload)), mock.patch.object(sys, "stdout", out):
+            agent_guard.main()
+        self.assertTrue(ctx.called)
+        self.assertEqual(out.getvalue().strip(), "WARN board guard: RuntimeError x; allowed")
 
     def test_a_broken_read_check_warns_and_allows(self):
         got = self.run_with_broken_check("Read", {"file_path": "/app/.env"})
@@ -702,7 +740,7 @@ class TestNeverSilent(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 sg.secret_block("cat .env")
 
-    def test_the_hook_prints_the_warn_line_once_on_stderr(self):
+    def test_the_hook_refuses_a_broken_bash_check_with_one_line(self):
         d = tempfile.mkdtemp(prefix="secret_guard_warn_")
         self.addCleanup(shutil.rmtree, d, True)
         shim = os.path.join(d, "agent_secret_guard.py")
@@ -716,8 +754,101 @@ class TestNeverSilent(unittest.TestCase):
                                "tool_input": {"command": "cat .env"}, "tool_use_id": "toolu_x3"})
         r = subprocess.run([os.path.join(d, "agent-guard.sh")], input=payload, capture_output=True, text=True,
                            cwd=d, timeout=30)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertEqual(r.stderr.strip(), "board guard: this command could not be checked (OSError) and is refused; "
+                                           "write it in a simpler form")
+
+
+LONE = "\ud800"        # a lone surrogate
+
+
+def nested(n, inner):
+    return "echo $(" * n + inner + ")" * n
+
+
+class TestOldLetThroughs(GuardCase):
+    """guard-old-let-throughs, through the whole hook. The commands are data: never run."""
+
+    def refused(self, r):
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+        self.assertIn("guard", r.stderr)
+
+    def clean(self, r):
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stderr.strip(), "")
+
+    def test_a_typed_sub_word_is_plain_text(self):
+        r = self.pre_bash("echo __SUB7__; cat .env")
+        self.refused(r)
+        self.assertIn("secret guard: refused `cat`", r.stderr)
+        self.clean(self.pre_bash("echo __SUB7__; cut -d= -f1 .env"))
+
+    def test_a_lone_surrogate_does_not_open_the_guard(self):
+        for cmd in ("echo x > %s; cat .env" % LONE, "cat %s/.env" % LONE, "cp x ~/.claude/plugins/%s" % LONE):
+            with self.subTest(cmd=ascii(cmd)):
+                self.refused(self.pre_bash(cmd))
+        self.clean(self.pre_bash("echo x > %s" % LONE))
+
+    def test_a_lone_surrogate_is_checked_like_any_character(self):
+        r = self.pre_bash("cat %s/.env" % LONE)
+        self.refused(r)
+        self.assertIn("secret guard: refused", r.stderr)        # the real check, not "could not be checked"
+        self.clean(self.pre_bash("rm %s" % LONE))
+
+    def test_a_locale_that_cannot_print_the_path_still_refuses(self):
+        r = self.pre_bash("cat \u6587/.env", extra_env={"LC_ALL": "en_US.ISO8859-1"})
+        self.refused(r)
+        self.assertIn("secret guard", r.stderr)
+
+    def gone_cwd(self, command):
+        d = tempfile.mkdtemp(prefix="guard_gone_")
+        self.addCleanup(shutil.rmtree, d, True)
+        import json as _json
+        payload = _json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "session_id": "s1",
+                               "tool_input": {"command": command}, "tool_use_id": self.tid(), "cwd": d})
+        return subprocess.run(["bash", "-c", 'cd "$1" && rmdir "$1" && exec "$2"', "_", d,
+                               os.path.join(ROOT, "bin", "agent-guard.sh")], input=payload, capture_output=True,
+                              text=True, timeout=30, env=dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg))
+
+    def test_a_deleted_working_folder(self):
+        r = self.gone_cwd("cat .env")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("secret guard: refused `cat`", r.stderr)
+        r = self.gone_cwd("cut -d= -f1 .env")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stderr.strip(), "secret guard: could not check (OSError); allowed")
+        self.assertNotIn("allowed", r.stderr)
+
+    def test_nesting_deeper_than_the_limit_is_refused_only_near_a_secret(self):
+        for n in (5, 6, 30):
+            with self.subTest(n=n):
+                self.refused(self.pre_bash(nested(n, "cat .env")))
+        for n in (6, 30):
+            with self.subTest(deep=n):
+                self.assertIn("nested too deep", self.pre_bash(nested(n, "cat .env")).stderr)
+        self.refused(self.pre_bash(nested(6, "date") + "; cut -d= -f1 .env"))     # accepted over-block
+        self.clean(self.pre_bash(nested(30, "date")))
+        self.clean(self.pre_bash(nested(5, "date") + "; cut -d= -f1 .env"))
+
+    def test_a_backslash_newline_inside_the_secret_name(self):
+        self.refused(self.pre_bash("cat .e\\\nnv"))
+
+    def test_a_heredoc_line_ending_in_a_backslash_does_not_swallow_the_end_line(self):
+        self.refused(self.pre_bash("cat > f <<'EOF'\na \\\nEOF\ncat .env"))
+
+    def test_a_newline_after_an_escaped_backslash_or_a_comment_still_starts_a_command(self):
+        with open(self.repo.path(".env"), "w") as fh:
+            fh.write("KEY=%s\n" % FAKE)
+        for cmd in ("echo a\\\\\ngrep -r KEY .", "# note\\\ngrep -r KEY ."):
+            with self.subTest(cmd=cmd):
+                r = self.pre_bash(cmd)
+                self.refused(r)
+                self.assertIn("secret guard: refused", r.stderr)
+
+    def test_everyday_commands_stay_allowed(self):
+        for cmd in ('git commit -m "a\nremove b"', 'echo "$TMPDIR/x"', "grep -E 'a\\.b' f"):
+            with self.subTest(cmd=cmd):
+                self.clean(self.pre_bash(cmd))
 
 
 class TestGateFiles(unittest.TestCase):
