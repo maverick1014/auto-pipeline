@@ -1838,7 +1838,8 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
                 self.assertFalse(ok, line)
                 self.assertEqual(line, (
                     "NIGHTLY: release not ok: the test plan of this release took over 600 s; set release_full_run=on in "
-                    "agent_repo.conf and run %s/agent-nightly.sh --start, a green full run takes its place" % bar.HERE))
+                    "agent_repo.conf and run %s/agent-nightly.sh --start, a green full run takes its place (%s)"
+                    % (bar.HERE, self.tip[:7])))
                 self.assertEqual(self.lines_of(log), [])
                 self.assertEqual(self.leftovers(), ([], 0))
 
@@ -1847,7 +1848,7 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
         ok, line = self.check_with_plan_raising(lambda a: OSError(35, "Resource temporarily unavailable"))
         self.assertFalse(ok, line)
         self.assertEqual(line, "NIGHTLY: release not ok: the test plan of this release did not run: [Errno 35] Resource "
-                               "temporarily unavailable; run the check again")
+                               "temporarily unavailable; run the check again (%s)" % self.tip[:7])
         self.assertEqual(self.lines_of(log), [])
         self.assertEqual(self.leftovers(), ([], 0))
 

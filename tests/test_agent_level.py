@@ -4427,13 +4427,13 @@ class TestRelatedClasses(unittest.TestCase):
     def test_a_test_file_is_lexed_once_per_run_and_the_plan_is_the_same(self):
         # release-plan-timeout: changed files x test files re-lexed the same test files; a release of 338 files timed out
         from unittest import mock
-        shared = "// ../src/a ../src/b ../src/c are named in this comment only\ntest('s', () => {})\n"
-        self.BASE = dict(self.BASE, **{
-            "src/a.js": "export const a = 1\n", "src/b.js": "export const b = 1\n", "src/c.js": "export const c = 1\n",
-            "tests/shared.test.js": shared,
-            "tests/all.test.js": "import '../src/a'\nimport '../src/b'\nimport '../src/c'\n"})
+        names = ("alpha", "beta", "gamma")
+        shared = "// ../src/alpha ../src/beta ../src/gamma are named in this comment only\ntest('s', () => {})\n"
+        self.BASE = dict(self.BASE, **dict(("src/%s.js" % n, "export const %s = 1\n" % n) for n in names))
+        self.BASE.update({"tests/shared.test.js": shared,
+                          "tests/all.test.js": "".join("import '../src/%s'\n" % n for n in names)})
         conf = "related_cmd=npx jest {tests}\n"
-        changes = dict(("src/%s.js" % n, "export const %s = 2\n" % n) for n in "abc")
+        changes = dict(("src/%s.js" % n, "export const %s = 2\n" % n) for n in names)
         want = ["tests/all.test.js"]
         self.assertEqual(self.run_change(changes, conf=conf).get("RELATED TESTS"), want)
         lexer, own = level_module().COMMENT_FAMILIES[".js"]
