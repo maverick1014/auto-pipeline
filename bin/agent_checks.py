@@ -2166,6 +2166,8 @@ def _cmd_gate(ctx, a):
     head = git_line(d, "rev-parse", "HEAD")
     own = own_commits(d, head, base)
     res = read_results(paths, task, opened, soon(ctx["now"]), lambda at: commit_place(d, at, head, own))
+    if "GUARD TESTS" not in gone and "GUARD TESTS" not in plan and res.get("GUARD TESTS", ("",))[0] == "fail":
+        plan = sorted(plan + ["GUARD TESTS"], key=order_key)     # a filed fail refuses, planned or not
     # child-gate-launches: a task of a child repo is launched by the parent's main manager, whose guard records live in
     # the root's git dir: read the --dir repo's records and the root's (once each), no third repo
     launches = []
