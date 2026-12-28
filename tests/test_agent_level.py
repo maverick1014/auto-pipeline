@@ -3,6 +3,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
@@ -799,6 +800,317 @@ class TestSecurityContract(BlocksCase):
         self.assertEqual(agent_blocks.NAMES.index("SECURITY") + 1, agent_blocks.NAMES.index("CONTRACT CHECK"))
         self.assertIn("SECURITY", agent_blocks.TOOL_NAMES)
         self.assertIn("CONTRACT CHECK", agent_blocks.TOOL_NAMES)
+
+
+class TestTextOnly(BlocksCase):
+    """text-only-no-reviewer: an API change of user text only plans neither SECURITY nor CONTRACT CHECK (rows Y and N
+    of the edge table). Any doubt: planned as before."""
+
+    CONF = ("api_paths=apps/api/**\nui_paths=apps/web/**\ncore_paths=apps/api/auth/\n"
+            "contract_paths=apps/api/shared/**,pkg/shared/**\ndata_scripts=apps/api/fix/**\n")
+    A = "Order page: pick the other shelf"
+    B = "Order page: pick the shelf the box went to, if there is one"
+    SRC = "export const x = [\n  { n: 1, name: 'Box', action: '%s', kinds: ['K_ONE'] },\n];\n"
+    API = "apps/api/issues.ts"
+
+    def pairs(self, old, new, ext=".ts"):
+        return level_module().text_changes(old, new, ext)
+
+    @staticmethod
+    def obj(value, key="title", q="'"):
+        return "const a = { n: 1, %s: %s%s%s };\n" % (key, q, value, q)
+
+    # ---- straight on the two sources
+    def test_user_text_is_told(self):
+        a, b = self.A, self.B
+        two = "const a = [{ title: '%s' }, { hint: '%s' }];\n"
+        quoted = "Don't close the box before the count"
+        for name, old, new, want in (
+                ("Y1 base case", self.SRC % a, self.SRC % b, [(a, b)]),
+                ("Y3 two texts in one file", two % (a, "Press the key to go on"), two % (b, "Press the key to stop here"),
+                 [(a, b), ("Press the key to go on", "Press the key to stop here")]),
+                ("Y4 double quotes and an apostrophe", self.obj(a, q='"'), self.obj(quoted, q='"'), [(a, quoted)]),
+                ("Y5 title, last property", self.obj(a), self.obj(b), [(a, b)])):
+            with self.subTest(name):
+                self.assertEqual(self.pairs(old, new), want)
+
+    def test_everything_else_is_not_text_only(self):
+        a, b, obj = self.A, self.B, self.obj
+        both = lambda fmt: (fmt % a, fmt % b)
+        value = lambda old, new, key="title": (obj(old, key), obj(new, key))
+        rows = [
+            ("N1 a version", value("4.1.80", "4.1.81")),
+            ("N2 a number", ("const a = { n: 1 };\n", "const a = { n: 2 };\n")),
+            ("N3 text and code", (obj(a) + "f(1);\n", obj(b) + "f(2);\n")),
+            ("N13 the old text a second time", (obj(a) + obj(a, "hint"), obj(b) + obj(a, "hint"))),
+            ("the new text already elsewhere in the file", (obj(a) + obj(b, "hint"), obj(b) + obj(b, "hint"))),
+            ("the old text escaped elsewhere in the file",
+             (obj("Press the \"Send\" key to go") + 'f("Press the \\"Send\\" key to go");\n',
+              obj(b) + 'f("Press the \\"Send\\" key to go");\n')),
+            ("N14 name", value(a, b, "name")),
+            ("N15 message", value(a, b, "message")),
+            ("N16 an exception argument", both("throw new Bad('%s');\n")),
+            ("N17 compared", both("if (x === '%s') f();\n")),
+            ("N18 case", both("switch (x) { case '%s': f(); }\n")),
+            ("N19 an enum word", value("in_progress", "is_done")),
+            ("N20 two words", value("Old box", "New box")),
+            ("N21 three words", value("Pick old box", "Pick new box")),
+            ("N22 a lower case start", value("pick the other shelf now", "pick the new shelf now")),
+            ("N23 braces", value("Hello {name} your box is here", "Hello you your box is here")),
+            ("N24 percent", value("Box %s is on the shelf", "The box is on the shelf")),
+            ("N25 brackets", value("Box [name] is on the shelf", "The box is on the shelf")),
+            ("N26 colon name", value("Box :name is on the shelf", "The box is on the shelf")),
+            ("N27 a tag", value(a, "Pick the <b>other</b> shelf of the two")),
+            ("N28 a url", value(a, "Read it at https://example.com/a before you go")),
+            ("N29 a domain", value(a, "Read it at example.com before you go")),
+            ("N30 SQL", value("Select id from the users", "Select name from the users")),
+            ("N31 a date format", value("DD MMM YYYY HH:mm", "DD MMM YY HH:mm", "format")),
+            ("N32 CSS classes", value("flex items-center gap-2 mt-4 px-2", "flex items-start gap-2 mt-4 px-2")),
+            ("N33 backticks", both("const a = { title: `%s` };\n")),
+            ("N34 a template value", ("const a = { title: `Box ${n} is on the shelf` };\n",
+                                      "const a = { title: `The box ${n} is on the shelf` };\n")),
+            ("N35 concatenation", both("const a = { title: '%s' + more };\n")),
+            ("N36 a method on the literal", both("const a = { title: '%s'.length };\n")),
+            ("N37 a two line template", both("const a = { title: `%s\nmore` };\n")),
+            ("N38 an escape", value(a, "Pick the box\\nfrom the other shelf")),
+            ("N39 a comment only", both("// %s\nf();\n")),
+            ("N40 text and a comment", (obj(a) + "// one\n", obj(b) + "// two\n")),
+            ("N41 the word prompt", (obj(a) + "ask(prompt);\n", obj(b) + "ask(prompt);\n")),
+            ("the word prompt only in the old text", value("Answer the prompt on the screen", b)),
+            ("N48 a quoted key", both("const a = { 'title': '%s' };\n")),
+            ("N49 the lexer is unsure", both("const a = { title: '%s' };\nconst b = 'open\n")),
+            ("N50 re-wrapped", (obj(a), "const a = {\n  n: 1,\n  title: '%s',\n};\n" % b)),
+            ("N51 a log call", both("log.warn('%s');\n")),
+            ("N52 a translate call", both("const a = { title: t('%s') };\n")),
+            ("N53 a type union", both("type T = { title: '%s' | 'x' };\n")),
+            ("N54 a bidi control character", value(a, "Pick the other \u202eshelf of the two")),
+            ("N55 empty", value(a, "")),
+            ("N61 as const", both("const a = { title: '%s' as const, n: 1 };\n")),
+            ("N62 one good and one bad", (obj(a) + obj(a.upper(), "name"), obj(b) + obj(b, "name"))),
+        ]
+        for name, (old, new) in rows:
+            with self.subTest(name):
+                self.assertNotEqual(old, new)
+                self.assertEqual(self.pairs(old, new), [])
+
+    def test_other_languages_are_not_read(self):
+        for name, ext, fmt in (("N43 JSX text", ".tsx", "export const H = () => <h1>%s</h1>;\n"),
+                               ("N44 locale JSON", ".json", '{"title": "%s"}\n'),
+                               ("N45 Python", ".py", 'a = {"title": "%s"}\n'),
+                               ("N46 Dart", ".dart", "final a = {title: '%s'};\n"),
+                               ("N47 SQL file", ".sql", "SELECT '%s';\n")):
+            with self.subTest(name):
+                self.assertEqual(self.pairs(fmt % self.A, fmt % self.B, ext), [])
+
+    def test_a_file_that_talks_to_the_database_is_never_text_only(self):
+        a, b = self.A, self.B
+        owner, member = "Owner of the whole company", "Member of the whole company"
+        upsert = ("export const f = (db, tenantId) => db.customer.upsert({\n  where: { tenantId, label: '%s' },\n"
+                  "  create: { tenantId, label: '%s' },\n  update: {},\n});\n")
+        for name, old, new in (
+                ("a where filter", "db.role.findFirst({ where: { tenantId, title: '%s' } });\n" % owner,
+                 "db.role.findFirst({ where: { tenantId, title: '%s' } });\n" % member),
+                ("upsert, both copies", upsert % (a, a), upsert % (b, b)),
+                ("a flat count", "await db.count({ label: '%s' });\n" % a, "await db.count({ label: '%s' });\n" % b),
+                ("a stored value", "db.page.create({ data: { title: '%s' } });\n" % a,
+                 "db.page.create({ data: { title: '%s' } });\n" % b),
+                ("a where key alone", "const q = { where : { title: '%s' } };\n" % a,
+                 "const q = { where : { title: '%s' } };\n" % b)):
+            with self.subTest(name):
+                self.assertEqual(self.pairs(old, new), [])
+
+    def test_every_spelling_of_a_database_call_counts(self):
+        src = "%s\nconst a = { title: '%s' };\n"
+        for name, call in (("type arguments", "db.query<Row>(sql);"),
+                           ("nested type arguments", "repo.find<Array<Row>>(q);"),
+                           ("type arguments not read simply", "repo.find<{ a: (x) => void }>(q);"),
+                           ("an optional object", "repo?.find(q);"),
+                           ("an optional call", "repo.find?.(q);"),
+                           ("a line break before the bracket", "repo.find\n  (q);"),
+                           ("a line break before the name", "repo.\n  find(q);"),
+                           ("a shorthand where", "run({ where });"),
+                           ("a shorthand where first", "run({ where, take: 1 });"),
+                           ("a shorthand where last", "run({ take: 1, where });")):
+            with self.subTest(name):
+                self.assertEqual(self.pairs(src % (call, self.A), src % (call, self.B)), [])
+
+    def test_a_literal_in_the_arguments_of_a_call_is_never_text_only(self):
+        obj = "{ label: '%s' }"
+        for name, fmt in (("a where call", "qb.where(%s);" % obj),
+                          ("a helper", "byLabel(%s);" % obj),
+                          ("new", "const r = new Row(%s);" % obj),
+                          ("a frozen list", "const L = Object.freeze([%s]);" % obj),
+                          ("an arrow body in a call", "run(() => { return %s; });" % obj),
+                          ("a generic call", "make<Row>(%s);" % obj),
+                          ("an optional call", "go?.(%s);" % obj),
+                          ("a bracket call", "db['count'](%s);" % obj),
+                          ("a tagged template", "tag`a ${%s} b`;" % obj),
+                          ("a decorator that is no API doc", "@Can(%s)\nclass X {}" % obj),
+                          ("an API doc decorator inside a call", "wrap(@ApiOperation(%s) class {});" % obj),
+                          ("a bracket in a regex", "f(/\\)/, %s);" % obj),
+                          ("a bracket in a regex class", "f(/[)]/, %s);" % obj),
+                          ("unbalanced brackets", "const a = [%s;" % obj)):
+            with self.subTest(name):
+                self.assertEqual(self.pairs((fmt + "\n") % self.A, (fmt + "\n") % self.B), [])
+
+    def test_a_literal_outside_any_call_is_light(self):
+        for name, fmt in (("an API doc decorator", "class X {\n  @ApiOperation({ summary: '%s' })\n  f() {}\n}\n"),
+                          ("a constants object after a finished call", "boot(svc, (x) => [x]);\nconst a = { label: '%s' };\n"),
+                          ("after a template", "const u = `a ${b(c)} d`;\nconst a = { label: '%s' };\n")):
+            with self.subTest(name):
+                self.assertEqual(self.pairs(fmt % self.A, fmt % self.B), [(self.A, self.B)])
+
+    def test_a_database_word_in_a_comment_or_a_string_does_not_count(self):
+        src = "// where: db.count( the box\nf('where: db.create(');\nconst a = { title: '%s' };\n"
+        self.assertEqual(self.pairs(src % self.A, src % self.B), [(self.A, self.B)])
+
+    def test_a_failed_search_keeps_the_plan(self):
+        mod = level_module()
+        self.base({self.API: self.SRC % self.A}, self.CONF)
+        self.put({self.API: self.SRC % self.B})
+        repo = mock.Mock(top=self.repo.dir, mb=self.git("rev-parse", "base"))
+        real = mod.git
+
+        def told(grep):
+            def fake(top, *args, **kw):
+                if args[0] != "grep":
+                    return real(top, *args, **kw)
+                if isinstance(grep, Exception):
+                    raise grep
+                return subprocess.CompletedProcess(args, grep[0], b"", grep[1])
+            with mock.patch.object(mod, "git", fake):
+                return mod.text_only(repo, self.API, "M", "code")
+
+        self.assertEqual(told((1, b"")), [(self.A, self.B)])
+        for name, grep in (("an error code", (128, b"")), ("a file it could not read", (1, b"error: 'a': denied\n")),
+                           ("too long to run", OSError(7, "Argument list too long"))):
+            with self.subTest(name):
+                self.assertEqual(told(grep), [])
+
+    # ---- the files of a repo: the plan
+    def plan(self, base=None, after=None, path=None, do=None):
+        """The plan of the base case (API file, text A to B) plus `base` files and `after` changes."""
+        path = path or self.API
+        TestKinds.tearDown_repo(self)
+        files = {path: self.SRC % self.A}
+        files.update(base or {})
+        self.base(files, self.CONF)
+        changes = {path: self.SRC % self.B}
+        changes.update(after or {})
+        self.put(changes)
+        if do:
+            do(os.path.join(self.repo.dir, path))
+        return self.check()
+
+    def light(self, r):
+        got = self.blocks(r)
+        self.assertNotIn("SECURITY", got, r.stdout)
+        self.assertNotIn("CONTRACT CHECK", got, r.stdout)
+        self.assertIn("\nTEXT ONLY: ", r.stdout)
+
+    def planned(self, r, contract=False):
+        got = self.blocks(r)
+        self.assertIn("SECURITY", got, r.stdout)
+        self.assertEqual("CONTRACT CHECK" in got, contract, r.stdout)
+        self.assertNotIn("TEXT ONLY", r.stdout)
+
+    def test_the_plan_of_a_text_change_prints_the_texts(self):
+        r = self.plan()
+        self.light(r)
+        self.assertIn("\nTEXT ONLY: %s: SECURITY not planned for user text; PR REVIEW reads it:\n"
+                      "  - %s\n  + %s\n" % (self.API, self.A, self.B), r.stdout)
+        got = self.blocks(r)
+        for block in ("PR REVIEW", "DIFF SCAN", "BUILD"):
+            self.assertIn(block, got)
+
+    def test_the_note_names_only_the_blocks_it_dropped(self):
+        note = "\nTEXT ONLY: %s: %%s not planned for user text;" % self.API
+        code = ("f(1);\n", "f(2);\n")
+        for name, path, dropped, stays in (
+                ("a UI change too", "apps/web/page.ts", "SECURITY and CONTRACT CHECK", None),
+                ("a contract file too", "pkg/shared/t.ts", "SECURITY", "CONTRACT CHECK"),
+                ("a contract spec of the API", "apps/api/shared/t.spec.ts", "SECURITY", "CONTRACT CHECK"),
+                ("a core file too", "apps/api/auth/t.spec.ts", "SECURITY", "CORE REVIEW")):
+            with self.subTest(name):
+                r = self.plan({path: code[0]}, {path: code[1]})
+                self.assertIn(note % dropped, r.stdout)
+                if stays:
+                    self.assertIn(stays, self.blocks(r))
+
+    def test_light_with_what_comes_with_a_text_change(self):
+        spec = "expect('%s');\n"
+        version = "export const VERSION = '%s';\n"
+        ui_test = "apps/web/page.test.ts"
+        for name, base, after in (
+                ("Y2 its spec, a changelog, a document",
+                 {"apps/api/issues.spec.ts": spec % self.A},
+                 {"apps/api/issues.spec.ts": spec % self.B, "changelog/a.md": "one\n", "docs/n.md": "two\n"}),
+                ("Y6 a UI version constant", {"apps/web/version.ts": version % "1.0.0"},
+                 {"apps/web/version.ts": version % "1.0.1"}),
+                ("Y7 UI code", {"apps/web/version.ts": "f(1);\n"}, {"apps/web/version.ts": "f(2);\n"}),
+                ("Y8 the old text in a UI test, changed with it", {ui_test: spec % self.A}, {ui_test: spec % self.B}),
+                ("Y9 the old text in a document", {"docs/n.md": "%s\n" % self.A}, {})):
+            with self.subTest(name):
+                self.light(self.plan(base, after))
+
+    def test_the_same_text_in_another_file_keeps_the_plan(self):
+        compare = "if (a === '%s') f();\n"
+        web = "apps/web/page.ts"
+        low = "if (a.toLowerCase() === '%s') f();\n" % self.A.lower()
+        for name, base, after, contract in (
+                ("N10 a UI compare the diff does not touch", {web: compare % self.A}, {}, False),
+                ("N11 the diff adds a compare of the new text", {web: "f();\n"}, {web: compare % self.B}, True),
+                ("N12 in lower case", {web: low}, {}, False),
+                ("N63 the diff removes a compare of the old text", {web: compare % self.A}, {web: "f();\n"}, True),
+                ("an untracked file holds the new text", {}, {"tools/new.sh": "grep '%s' log\n" % self.B}, False),
+                ("escaped in a UI file", {web: "f('Don\\'t close the box before the count');\n",
+                                          self.API: 'const a = { title: "%s" };\n' % self.A},
+                 {self.API: 'const a = { title: "Don\'t close the box before the count" };\n'}, False)):
+            with self.subTest(name):
+                self.planned(self.plan(base, after), contract)
+
+    def test_another_api_change_keeps_the_plan(self):
+        r = self.plan({"apps/api/users.ts": "a()\n"}, {"apps/api/users.ts": "b()\n"})
+        self.planned(r)
+        self.assertEqual(self.detail(r, "SECURITY"), "%s, apps/api/users.ts" % self.API)        # N4
+        for name, rel in (("N56 blood-test.ts", "apps/api/blood-test.ts"), ("N64 LabTest.ts", "apps/api/LabTest.ts"),
+                          ("N65 test/run.ts", "apps/api/test/run.ts"), ("N57 a README", "apps/api/README.md")):
+            with self.subTest(name):
+                self.planned(self.plan({rel: "a()\n"}, {rel: "b()\n"}))
+        with self.subTest("N8 only a spec of the API"):
+            spec = {"apps/api/issues.spec.ts": "a()\n"}
+            self.planned(self.run_case_fresh(spec, {"apps/api/issues.spec.ts": "b()\n"}))
+
+    def run_case_fresh(self, before, after):
+        TestKinds.tearDown_repo(self)
+        return self.run_case(before, after, conf=self.CONF)
+
+    def test_files_that_are_never_text_only(self):
+        for name, path, block in (("N5 core", "apps/api/auth/a.ts", "CORE REVIEW"),
+                                  ("N7 data script", "apps/api/fix/a.ts", "DATA CHECK"),
+                                  ("N42 a seed file", "apps/api/coa-seed.ts", None),
+                                  ("a prompt folder", "apps/api/prompts/a.ts", None)):
+            with self.subTest(name):
+                r = self.plan(path=path)
+                self.planned(r)
+                if block:
+                    self.assertIn(block, self.blocks(r))
+        with self.subTest("N6 a contract path"):
+            self.planned(self.plan(path="apps/api/shared/a.ts"), contract=True)
+        with self.subTest("N9 a new file"):
+            self.planned(self.run_case_fresh({}, {self.API: self.SRC % self.B}))
+
+    def test_a_mode_link_or_name_change_keeps_the_plan(self):
+        def link(full):
+            os.rename(full, full + ".real.ts")
+            os.symlink(os.path.basename(full) + ".real.ts", full)
+
+        with self.subTest("N58 exec bit"):
+            self.planned(self.plan(do=lambda full: os.chmod(full, 0o755)))
+        with self.subTest("N59 became a link"):
+            self.planned(self.plan(do=link))
+        with self.subTest("N60 renamed"):
+            self.planned(self.plan(do=lambda full: os.rename(full, full[:-3] + "2.ts")))
 
 
 class TestBudget(BlocksCase):

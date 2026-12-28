@@ -2820,6 +2820,57 @@ class TestSecurityGate(TestGate):
 
 
 @only_own
+class TestTextOnlyGate(TestGate):
+    """text-only-no-reviewer: a fast-lane change of user text in an API file passes on the main manager's own PR REVIEW
+    (rows G of the edge table)."""
+
+    SRC = "export const x = [{ n: 1, action: '%s' }];\n"
+
+    def case(self, old="Order page: pick the other shelf",
+             new="Order page: pick the shelf the box went to, if there is one", builder="t Deputy",
+             by="auto-pipeline Manager"):
+        self.commit_push({"agent_repo.conf": "api_paths=apps/api/**\n", "apps/api/issues.ts": self.SRC % old})
+        self.git("tag", "-f", "base")
+        self.commit_push({"apps/api/issues.ts": self.SRC % new})
+        os.remove(os.path.join(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip(),
+                               "agent_launches.jsonl"))       # no reviewer was launched
+        self.ok("todo", "builder", "t", builder)
+        if builder == "t Deputy":
+            deputy_launched(self.repo.dir, "t")
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", by, "--evidence", "read old and new text")
+
+    def refused_with(self, line, *extra):
+        r = self.gate(*extra)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(line, r.stdout.splitlines())
+
+    def test_a_text_change_passes_on_the_managers_review(self):
+        self.case()
+        r = self.gate()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE PASS t")
+
+    def test_a_stored_word_is_not_a_text(self):
+        self.case(old="cash_book", new="bank_book")
+        self.refused_with("SECURITY: missing")
+
+    def test_the_builder_cannot_review_a_text_change(self):
+        self.case(by="t Deputy")
+        self.refused_with("PR REVIEW: pass by the builder (t Deputy), not accepted")
+
+    def test_a_task_managers_text_change_needs_a_launched_reviewer(self):
+        self.case(builder="t Task Manager")
+        self.refused_with("PR REVIEW: pass by the main manager (auto-pipeline Manager), not accepted: a launched "
+                          "reviewer files it")
+
+    def test_a_block_the_brief_names_stays(self):
+        self.case()
+        self.ok("todo", "checks", "t", "SECURITY")
+        self.refused_with("SECURITY: missing")
+
+
+@only_own
 class TestFastLaneGate(TestGate):
     """fast-lane-simple: a fast-lane task takes the main manager's own PR REVIEW and no FLOW or UI CHECK."""
     PLAN = "FLOW CHECK,UI CHECK"
