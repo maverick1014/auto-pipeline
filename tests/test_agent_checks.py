@@ -1941,7 +1941,7 @@ class TestLaunchPerBlock(TestGate):
 
 @only_own
 class TestCoreReviewAtTheHead(TestLaunchPerBlock):
-    """core-review-at-head: a CORE REVIEW pass counts only at the head being merged, on any diff; on a gate change its
+    """core-review-at-head: a CORE REVIEW pass counts only at the head being merged, on any diff; its
     launch is read by block."""
 
     TOOLS = ("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS")
@@ -2381,7 +2381,7 @@ class TestFastLaneGate(TestGate):
                 with open(self.launches_file(), "w") as fh:
                     fh.write(deputy_only)
                     if blocks is not False:
-                        rec = {"task": "t", "type": "reviewer", "by": "main", "at": minute(-60)}
+                        rec = {"task": "t", "type": "reviewer", "by": "main", "at": minute()}
                         if blocks:
                             rec["blocks"] = blocks
                         fh.write(json.dumps(rec) + "\n")
