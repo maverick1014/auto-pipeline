@@ -2147,7 +2147,7 @@ class TestCoreReviewAtTheHead(TestLaunchPerBlock):
         self.filed("PR REVIEW", "10:05")
         self.filed("CORE REVIEW", "10:05")
         at = self.head()
-        self.commit_push({"app.js": "z()\n"})
+        self.commit_push({"fix.js": "z()\n"})
         self.passes(*self.TOOLS)
         self.filed("PR REVIEW", "10:40")
         with self.subTest("the old CORE pass"):
