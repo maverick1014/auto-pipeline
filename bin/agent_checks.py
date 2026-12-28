@@ -1780,7 +1780,7 @@ def default_base(root, d, f):
     return prod
 
 
-HEAD_BLOCKS = ("PR REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK", "OWNER SIGN", "DB CHECK", "DATA CHECK")
+HEAD_BLOCKS = ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK", "OWNER SIGN", "DB CHECK", "DATA CHECK")
 LAUNCH_KIND = {"PR REVIEW": ("reviewer", "reviewer"), "SECURITY": ("reviewer", "reviewer"),
                "CONTRACT CHECK": ("reviewer", "reviewer"), "FLOW CHECK": ("check-deputy", "check deputy"),
                "UI CHECK": ("check-deputy", "check deputy")}
@@ -1864,7 +1864,8 @@ def by_main_manager(who):
 def launched(launches, kind, date, block=None):
     """A record of this kind by the main manager exists and the pass is dated at or after the newest. With a block:
     only the records that name it, or name none. Give a block only for one in HEAD_BLOCKS: its pass is also held to
-    the head, so an older launch can never carry a pass of old code."""
+    the head, so an older launch can never carry a pass of old code. BATCH REVIEW is no head block: call without a
+    block."""
     ats = [at for (t, by, at, named) in launches
            if t == kind and by == "main" and (block is None or not named or block in named)]
     return bool(ats) and bool(date) and date >= max(ats)
