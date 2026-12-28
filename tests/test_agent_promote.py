@@ -2228,6 +2228,16 @@ class TestReleaseBarGitFailure(TestReleaseChangedTestsBarRound2):
         time.sleep(3.5)                                  # no surviving checkout writes into the folder later
         self.assertEqual(self.leftovers(), ([], 0))
 
+    def test_10b_a_locked_leftover_worktree_is_dropped_too(self):
+        import agent_nightly
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        wt = agent_nightly.scratch_path(gd, "agent_release_wt_%d" % os.getpid())     # as a killed add leaves it
+        self.addCleanup(shutil.rmtree, wt, True)
+        self.git("worktree", "add", "-q", "--detach", wt, self.tip)
+        self.git("worktree", "lock", wt)
+        agent_nightly.drop_scratch(self.repo.dir, wt)
+        self.assertEqual(self.leftovers(), ([], 0))
+
     def bytes_run(self, script):
         self.deps_repo(script, deps=())
         self.git("fetch", "-q", "origin")

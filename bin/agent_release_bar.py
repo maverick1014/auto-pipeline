@@ -47,20 +47,59 @@ def full_run_on(root, warn=False):
     return value not in ("", "off")
 
 
+class GitFailed(Exception):
+    """git gave no answer: the release is refused (refusing), never judged on an empty text."""
+
+
+GIT_WHAT = {"log": "list the commits since the last release", "rev-parse": "read the repo",
+            "merge-base": "compare two commits", "diff": "list the files of a commit",
+            "ls-tree": "list the files at the tip", "worktree": "make the worktree to run the tests in"}
+ANSWERS_NO = (("rev-parse", "--verify"), ("merge-base", "--is-ancestor"))   # their exit 1 is "no", not a failure
+
+
 def git(root, *args, timeout=120):
+    """(exit code, stdout). Exit 1 of `rev-parse --verify` and `merge-base --is-ancestor` is an answer (no); every
+    other failure and a timeout raise GitFailed."""
     try:
-        res = subprocess.run(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                             universal_newlines=True, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return 1, ""
-    return res.returncode, res.stdout.strip()
+        with subprocess.Popen(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              universal_newlines=True, errors="replace", start_new_session=True) as proc:
+            try:
+                out, said = proc.communicate(timeout=timeout)
+            except BaseException:
+                import agent_nightly
+                agent_nightly.kill_group(proc)    # the group: the checkout child of a killed `worktree add` writes on
+                raise
+    except subprocess.TimeoutExpired:
+        why = "it took over %d s" % timeout
+    except (OSError, subprocess.SubprocessError) as exc:
+        why = str(exc)
+    else:
+        if proc.returncode == 0 or (proc.returncode == 1 and args[:2] in ANSWERS_NO):
+            return proc.returncode, out.strip()
+        lines = said.strip().splitlines()
+        first = [l for l in lines if l.startswith("fatal:")] + lines
+        why = "exit %d%s" % (proc.returncode, ": " + first[0][:200] if first else "")
+    raise GitFailed("git could not %s (%s)" % (GIT_WHAT.get(args[0], args[0]), why))
+
+
+NO_TIP = "git could not read the tip of the working branch (no commit or no answer)"
+
+
+def refusing(fn):
+    """A check whose (ok, line) is one refusal line when git gave no answer."""
+    def run(*args):
+        try:
+            return fn(*args)
+        except GitFailed as exc:
+            return False, "NIGHTLY: release not ok: %s; run the check again" % exc
+    return run
 
 
 def commits(root, ref, tip):
     """[(sha, [parents], subject)] on the first-parent line of the working branch since ref, oldest first."""
-    rc, text = git(root, "log", "--first-parent", "--reverse", "--format=%H%x00%P%x00%s", "%s..%s" % (ref, tip))
+    text = git(root, "log", "--first-parent", "--reverse", "--format=%H%x00%P%x00%s", "%s..%s" % (ref, tip))[1]
     rows = []
-    for line in text.splitlines() if rc == 0 else []:
+    for line in text.splitlines():
         sha, parents, subject = (line.split("\0") + ["", ""])[:3]
         rows.append((sha, parents.split(), subject))
     return rows
@@ -140,7 +179,6 @@ def guard_files(root, tip):
     """(the listed guard files the release runs whole, a note for the release line): none when they are heavy or
     related_cmd is not set. A file that is not at the tip is left out while another one is."""
     import agent_level
-    import agent_nightly
     conf = agent_conf.repo_conf(root)[0]
     listed = [g.strip() for g in conf.get("guard_tests", "").split(",") if g.strip()]
     if not listed:
@@ -150,7 +188,8 @@ def guard_files(root, tip):
     n = agent_level.seconds(conf, "guard_seconds")
     if n is not None and n > agent_conf.CONSTANTS["check_budget_s"]:
         return [], "; guard tests not run: heavy (guard_seconds=%d)" % n
-    have = [g for g in listed if agent_nightly.at_commit(root, tip, g)]
+    names = set(git(root, "ls-tree", "-r", "-z", "--name-only", "--full-tree", tip)[1].split("\0"))
+    have = [g for g in listed if os.path.normpath(g) in names]
     lost = [g for g in listed if g not in have]
     if have and lost:
         return have, "; guard files not at the tip, left out: %s" % ", ".join(lost)
@@ -163,12 +202,11 @@ def related_run(root, tip, ref, guards=(), related=True):
     related test and is green (planned_cmds). The worktree gets the main checkout's dependency folders and
     full_link_files as symlinks, as the nightly's does."""
     import agent_nightly
-    gitdir = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")[1] or os.path.join(root, ".git")
+    gitdir = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")[1]
     wt = agent_nightly.scratch_path(gitdir, WT_NAME % os.getpid())     # never under .git: jest ignores those paths
     agent_nightly.drop_scratch(root, wt)                                  # a killed run's leftover with this pid
-    if git(root, "worktree", "add", "-q", "--detach", wt, tip)[0] != 0:
-        return False, "could not make the worktree to run the related tests in"
     try:
+        git(root, "worktree", "add", "-q", "--detach", wt, tip)
         cmds = []
         if related:
             planned, why = planned_cmds(wt, ref)
@@ -188,7 +226,7 @@ def related_run(root, tip, ref, guards=(), related=True):
         for what, cmd in cmds:
             try:
                 res = subprocess.run(cmd, shell=True, cwd=wt, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, universal_newlines=True, timeout=3600)
+                                     stderr=subprocess.STDOUT, universal_newlines=True, errors="replace", timeout=3600)
             except (OSError, subprocess.SubprocessError) as exc:
                 return False, "the %s tests did not run: %s%s" % (what, exc, said)
             if res.returncode != 0:
@@ -212,7 +250,7 @@ def kind_of(root, ref, sha, parents, subject):
         return "task"
     if len(parents) > 1 and git(root, "merge-base", "--is-ancestor", parents[1], ref)[0] == 0:
         return "skip"
-    if len(parents) <= 1 and VERSION_BUMP.match(subject) and only_version(root, sha):
+    if len(parents) == 1 and VERSION_BUMP.match(subject) and only_version(root, sha):
         return "skip"
     return "skip" if docs_only_range(root, one) else "direct"
 
@@ -222,13 +260,16 @@ def direct_commits(root, ref, tip):
     return [sha for sha, parents, subject in commits(root, ref, tip) if kind_of(root, ref, sha, parents, subject) == "direct"]
 
 
+@refusing
 def batch_review(root, tip, prod):
     """direct-lane-small: (ok, why). Direct commits need a BATCH REVIEW pass of task `batch` at or after the newest of
     them, written by a reviewer the main manager launched for that task (a record dated at or before the pass), not by
     the main manager. Used on both release paths (release_full_run on and off)."""
     ref = prod_ref(root, prod)
-    if not ref or not tip:
-        return True, ""                      # the caller's own check says there is no production branch or tip
+    if not tip:
+        raise GitFailed(NO_TIP)
+    if not ref:
+        return True, ""                      # the caller's own check says there is no production branch
     direct = direct_commits(root, ref, tip)
     if not direct:
         return True, ""
@@ -252,11 +293,14 @@ def batch_review(root, tip, prod):
     return True, ""
 
 
+@refusing
 def check(root, tip, prod):
     """(ok, line): the release_full_run=off bar for the working branch tip against the production branch prod."""
     ref = prod_ref(root, prod)
-    if not ref or not tip:
-        return False, "NIGHTLY: release not ok: no production branch %s or no working branch tip to compare" % prod
+    if not tip:
+        raise GitFailed(NO_TIP)
+    if not ref:
+        return False, "NIGHTLY: release not ok: no production branch %s to compare" % prod
     tasks, untested, direct = [], [], []
     for sha, parents, subject in commits(root, ref, tip):
         kind = kind_of(root, ref, sha, parents, subject)
@@ -271,7 +315,7 @@ def check(root, tip, prod):
                     return False, "NIGHTLY: release not ok: %s of %s failed at its merge (%s); fix it first" % (block, task, sha[:7])
             res = task_result(root, task)
             at = resolve(root, res[1]) if res and res[1] else ""
-            if not res or res[0] != "pass" or at not in (resolve(root, head), sha):
+            if not res or res[0] != "pass" or at not in (head, sha):
                 untested.append(task)        # no pass at its merged head: its tests run below, like a direct commit
         elif kind == "direct":
             direct.append(sha)

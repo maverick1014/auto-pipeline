@@ -1524,6 +1524,7 @@ def drop_scratch(root, wt):
         unlink_files(root, wt)
         git(root, "worktree", "remove", "--force", wt)
         shutil.rmtree(wt, ignore_errors=True)
+    git(root, "worktree", "unlock", wt)       # a killed `worktree add` leaves it locked, and prune skips a locked one
     git(root, "worktree", "prune")
 
 
@@ -2634,6 +2635,12 @@ def do_run(cwd, rerun=False):
     st = read_status(gitdir) or {}
     prev = st.get("prev") if st.get("result") == "running" else st
     commit = tip_of(root)
+    if not commit:                      # git could not read it: no run, and the last record stays
+        if lock.fh:
+            lock.fh.close()
+        print("NIGHTLY: not started: git could not read the tip of the working branch (no commit or no answer); "
+              "start it again")
+        return 1
     job, extra = None, {}
     if rerun:
         got, why = rerun_plan(root, prev, commit)
@@ -2872,10 +2879,10 @@ def need_stored(root):
 
 
 def tip_of(root):
-    """The tip of the working branch (local branch), else HEAD."""
+    """The tip of the working branch (local branch), else HEAD; "" when git could not read the branch (never HEAD's)."""
     wb = working_branch(root)
-    return ((wb and git(root, "rev-parse", "--verify", "-q", "refs/heads/" + wb + "^{commit}"))
-            or git(root, "rev-parse", "HEAD"))
+    raw = git_raw(root, "rev-parse", "--verify", "-q", "refs/heads/" + wb + "^{commit}", codes=(0, 1)) if wb else ""
+    return "" if raw is None else raw.strip() or git(root, "rev-parse", "HEAD")
 
 
 def version_only(root, old, new):
