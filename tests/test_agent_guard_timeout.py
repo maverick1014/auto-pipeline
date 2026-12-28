@@ -90,6 +90,41 @@ class TestLongCommands(TimedCase):
         self.passes(self.bash("cat > f <<'EOF'\n" + "abc def\n" * 112500 + "EOF"))
 
 
+class TestLongNumbers(TimedCase):
+    """int() raises on a number of over 4300 digits: an ordinary python failure, so the whole call was allowed."""
+
+    BIG = "7" * 5000
+    GROUPS = ("{1..%s}" % BIG, "{%s..1}" % BIG, "{1..3..%s}" % BIG, "{-%s..1}" % BIG, "{a..c..%s}" % BIG)
+
+    def test_a_long_number_next_to_a_disguised_send(self):
+        for group in self.GROUPS:
+            with self.subTest(group=group[:12]):
+                self.check("echo " + group + "; " + DISGUISED_SEND, OWNER_LINE, 1.0)
+
+    def test_a_harmless_command_with_long_numbers_stays_allowed(self):
+        for command in ["echo " + g for g in self.GROUPS] + ["echo " + " ".join(self.GROUPS)]:
+            with self.subTest(command=command[:20]):
+                r = self.bash(command)
+                self.passes(r)
+                self.assertNotIn("failed", r.stderr)
+                self.assertNotIn("Error", r.stderr)
+
+    def test_over_18_digits_is_over_the_cap(self):
+        long = "1" * 19
+        for inner in ("1..%s" % long, "%s..%s" % (long, long), "1..3..%s" % long, "-%s..1" % long,
+                      "a..c..%s" % long):
+            with self.subTest(inner=inner):
+                self.assertIs(agent_guard._seq_items(inner, 64), False)
+
+    def test_18_digits_or_fewer_are_as_before(self):
+        most = "9" * 18
+        self.assertIs(agent_guard._seq_items("1.." + most, 64), False)
+        self.assertEqual(agent_guard._seq_items("%s..%s" % (most, most), 64), [most])
+        self.assertEqual(agent_guard._seq_items("-%s..-%s" % (most, most), 64), ["-" + most])
+        self.assertEqual(agent_guard._seq_items("1..3..%s" % ("0" * 17 + "1"), 64), ["1", "2", "3"])
+        self.assertIsNone(agent_guard._seq_items("a..%s" % ("1" * 19), 64))
+
+
 class TestGrepLongPattern(TimedCase):
 
     def grep(self, pattern, path):
