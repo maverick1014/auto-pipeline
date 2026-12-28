@@ -1783,7 +1783,7 @@ def default_base(root, d, f):
 HEAD_BLOCKS = ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK", "OWNER SIGN", "DB CHECK", "DATA CHECK")
 LAUNCH_KIND = {"PR REVIEW": ("reviewer", "reviewer"), "SECURITY": ("reviewer", "reviewer"),
                "CONTRACT CHECK": ("reviewer", "reviewer"), "FLOW CHECK": ("check-deputy", "check deputy"),
-               "UI CHECK": ("check-deputy", "check deputy")}
+               "UI CHECK": ("check-deputy", "check deputy"), "CORE REVIEW": ("reviewer", "reviewer")}
 
 
 def read_launches(gd, task):
@@ -1801,7 +1801,7 @@ def read_launches(gd, task):
                     continue
                 if isinstance(o, dict) and o.get("task") == task:
                     named = o.get("blocks")
-                    named = tuple(b for b in named if isinstance(b, str) and (b in LAUNCH_KIND or b == "CORE REVIEW")) \
+                    named = tuple(b for b in named if isinstance(b, str) and b in LAUNCH_KIND) \
                         if isinstance(named, list) else ()
                     out.append((str(o.get("type", "")), str(o.get("by", "")), str(o.get("at", "")), named))
     except IOError:
@@ -2222,6 +2222,9 @@ def _cmd_gate(ctx, a):
                      or not launched(launches, "reviewer", r[4], b if b in HEAD_BLOCKS else None)):
             lines.append("%s: a gate change needs a launched reviewer" % b)
             refused.append("%s needs a launched reviewer (gate change)" % b)
+        elif b == "CORE REVIEW" and by_main_manager(r[1]):
+            lines.append("%s: pass by the main manager (%s), not accepted: a launched reviewer files it" % (b, r[1]))
+            refused.append("%s by the main manager" % b)
         elif b in LAUNCH_KIND and not launched(launches, LAUNCH_KIND[b][0], r[4], b) \
                 and not (fast and b == "PR REVIEW" and by_main_manager(r[1])):
             lines.append("%s: no %s launched by the main manager for %s, not accepted" % (b, LAUNCH_KIND[b][1], task))
