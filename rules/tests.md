@@ -1,5 +1,5 @@
 # Tests
-Read when: you write, pick or run a test, or fix a bug a review or check found.
+Read when: you write, pick or run a test, run a live test round, or fix a bug a review or check found.
 
 ## R8 (tests)
 - Standard (owner 2026-12-23, strict; binds every repo with the plugin): W20. Tests stay a cheap guard: light related tests in every task; a bug that a review or check finds gets a small test with its fix
@@ -14,6 +14,11 @@ Read when: you write, pick or run a test, or fix a bug a review or check found.
 
 ## S5. Test runs
 - Every test run goes through `agent-test-run.sh` (reserves its measured peak MB, a monitor watches it) and caps its own parallelism; one that can run in the background does, by default
+
+## Live test round
+- Owner 2026-12-28: "mark it down first. then use alternative way to cover the blocked part and keep going". A round on real windows, a browser or a device runs to its end: each issue is one line (step, seen, expected, way round), the blocked part is covered another way, the next step starts. The failed step stays a fail in the result, also when the way round works; a way round never skips a gate, a guard or a permission check
+- Only a hard block pauses the round (no other way, and a later step needs it): fix it at once, then the round goes on from that step by itself. The other issues become tasks after the round
+- The order for another session says this, and names the line it writes when it is done or stopped; the sender's wait wakes on both, and when nothing new is written for 8 minutes
 
 ## W20. Standard
 - Tests first, with a red proof, only for money, permission, approval and gate logic; other code: a behaviour test when it pays. A rule-wording change is a doc change: no test run, no EXAMPLES TEST. Tests that run in seconds run on the laptop

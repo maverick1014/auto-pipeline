@@ -6,7 +6,7 @@ List: `requirements/full-flow-test-list.md` (123 checks). Run on the laptop, 202
 |---|---|---|---|---|
 | Checks of the list | 87 | 10 | 7 | 19 |
 | Extra checks met on the way | 4 | 7 | 0 | 0 |
-| After the rerun of 2026-12-25 (last section, both rounds): checks of the list | 98 | 2 | 7 | 16 |
+| After the rerun of 2026-12-25 (section "Rerun 2026-12-25", both rounds): checks of the list | 98 | 2 | 7 | 16 |
 | After the rerun: extra checks | 15 | 0 | 0 | 0 |
 | After round 3 of 2026-12-28 (last section): checks of the list | 99 | 1 | 7 | 16 |
 
