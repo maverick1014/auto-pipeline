@@ -41,8 +41,9 @@ Known limits (names): `${F:-.env}`; `.secrets$X/`; .env followed by $? $# $$ $! 
 read; `find -name '.env*' | xargs cat`; `ls .env* | while read f; do cat $f; done`; a `for` clears the old marks (value
 and path) of its variable also when it never runs (a skipped branch, a function not called) or runs in a nested shell
 (sh -c, `( )`, `$( )`, a pipeline, `&`); `V+=..`, `A[0]=..`; an assignment or `local` that is the first command of
-`function f { .. }` without (), or comes after `coproc`; after a comment or an escaped backslash at a line end, a
-recursive grep whose own word is split by a backslash-newline is not looked at.
+`function f { .. }` without (), or comes after `coproc`; a cd inside a leading assignment's $( ) moves the folder the
+guard looks at (`D=$(cd clean && pwd); grep -r K .`); `R="$X"; grep -rn password "$R"` is not followed; after a comment
+or an escaped backslash at a line end, a recursive grep whose own word is split by a backslash-newline is not looked at.
 
 Accepted over-blocks: `X=.example; cat .env$X`; `echo "${V:+set}"` of a value (use `[ -n "$V" ] && echo set`); printing
 the names cut from the lines of `while read l; do ..; done < .env` (use cut -d= -f1); a later plain assignment does not
@@ -733,11 +734,7 @@ class Check:
             return False            # the text __SUB9__ typed in the command itself
         if i not in self.memo:
             self.memo[i] = False
-            saved = (self.cwd, self.cwd_note)
-            try:
-                self.memo[i] = self.run(self.subs[i][0], False)
-            finally:
-                self.cwd, self.cwd_note = saved     # $( ) is a subshell: its cd never moves ours
+            self.memo[i] = self.run(self.subs[i][0], False)
         return self.memo[i]
 
     # -- a text
@@ -782,9 +779,15 @@ class Check:
                 stdin_t = True
             elif op == "<<<" and self.word_taint(t):
                 stdin_t = True
-        out = self.command(words, assigns, stdin_t, st["r"])
+        late = []
+        out = self.command(words, assigns, stdin_t, st["r"], late)
         by_sub = any(self.sub_only_taint(x) for x in words) or \
             any(op == "<<<" and self.sub_only_taint(t) for op, t in st["r"])
+        # marked only now, so the command itself is judged without them; a $( ) first run here moves no folder
+        saved = (self.cwd, self.cwd_note)
+        for m in late:
+            self.assign(m)
+        self.cwd, self.cwd_note = saved
         # where does stdout go
         dest = None
         for op, t in st["r"]:
@@ -812,15 +815,17 @@ class Check:
         if self.word_taint(m.group(2)):
             self.tvars.add(m.group(1))
 
-    def command(self, words, assigns, stdin_t, redirs, here=True):
-        """here: only shell keywords so far, so an assignment word is one of this shell."""
+    def command(self, words, assigns, stdin_t, redirs, late=None):
+        """late: a list that takes the assignments of this shell (after keywords only, or by a declaring builtin), for
+        stage() to mark; None (docker exec, kubectl exec) collects nothing."""
         w = list(words)
+        here = late is not None        # only shell keywords so far
         while w:
             b = os.path.basename(w[0])
             m = RE_ASSIGN.match(w[0])
             if m:
                 if here:
-                    self.assign(m)
+                    late.append(m)
                 assigns.append(w.pop(0))
                 continue
             here = here and w[0] in KEYWORDS
@@ -840,9 +845,8 @@ class Check:
         cmd = os.path.basename(w[0])
         args = w[1:]
         self.cmd = cmd
-        if cmd in DECLARERS:
-            for m in filter(None, map(RE_ASSIGN.match, args)):
-                self.assign(m)
+        if cmd in DECLARERS and late is not None:
+            late.extend(filter(None, map(RE_ASSIGN.match, args)))
         if cmd == "for" and len(args) > 2 and args[1] == "in":
             self.loop_var(args[0], args[2:])
             return False
@@ -868,7 +872,7 @@ class Check:
             try:
                 if cmd == "ssh":
                     return self.run(" ".join(remote), False) if remote else False
-                return self.command(remote, [], False, [], here=False) if remote else False
+                return self.command(remote, [], False, []) if remote else False
             finally:
                 self.cwd, self.cwd_note, self.remote = saved
         if cmd == "git":
