@@ -8,6 +8,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OKF = "ok " + os.path.join(HERE, "test_agent_checks.py")      # evidence that names a test file that exists
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+import contextlib  # noqa: E402
+import io  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
 import subprocess  # noqa: E402
@@ -17,6 +19,7 @@ import atexit  # noqa: E402
 import shutil  # noqa: E402
 import tempfile  # noqa: E402
 import time  # noqa: E402
+from unittest import mock  # noqa: E402
 import test_agent_checks as tcr  # noqa: E402
 
 
@@ -2041,3 +2044,254 @@ class TestBatchReview(TestReleaseChangedTestsBar):
             r = self.repo.run("agent-nightly.sh", "--release-ok")
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("BATCH REVIEW", r.stdout)
+
+
+class TestReleaseBarGitFailure(TestReleaseChangedTestsBarRound2):
+    """release-bar-git-failure: a git call that fails or times out never lets a release through."""
+
+    locals().update({n: None for n in dir(TestReleaseChangedTestsBarRound2) if n.startswith("test_")})
+
+    NO_ANSWER = "NIGHTLY: release not ok: git could not %s ("
+
+    def failing(self, match, how="exit", nth=None):
+        """Every git command (only the NTH ones when given) for which match(argv) is true fails: exit 128, or it
+        hangs and its time limit is cut short. Popen is patched: subprocess.run and Popen both go through it."""
+        real, hits = subprocess.Popen, []
+
+        class Fail(real):
+            cut = False
+
+            def __init__(self, args, *a, **kw):
+                if isinstance(args, list) and args[:1] == ["git"] and match(args):
+                    hits.append(args)
+                    if nth is None or len(hits) in nth:
+                        self.cut = how == "timeout"
+                        args = ["sleep", "30"] if self.cut else ["sh", "-c", "echo 'fatal: boom' >&2; exit 128"]
+                super().__init__(args, *a, **kw)
+
+            def communicate(self, input=None, timeout=None):
+                return super().communicate(input, 0.2 if self.cut and timeout else timeout)
+        return mock.patch.object(subprocess, "Popen", Fail)
+
+    def bar(self, match=None, prod="main", how="exit", nth=None):
+        import agent_release_bar
+        with self.failing(match or (lambda a: False), how, nth):
+            return agent_release_bar.check(self.repo.dir, self.tip, prod)
+
+    def release_ok(self, match):
+        """(exit code, output) of agent-nightly.sh --release-ok, run here so that git can be made to fail."""
+        import agent_conf
+        import agent_nightly
+        agent_conf._DEFAULT_BRANCH_MEMO.clear()
+        out = io.StringIO()
+        with self.failing(match), contextlib.redirect_stdout(out):
+            rc = agent_nightly.release_ok(self.repo.dir)
+        return rc, out.getvalue()
+
+    def assert_refused(self, got, what, *more):
+        ok, line = got
+        self.assertFalse(ok, line)
+        self.assertEqual(len(line.splitlines()), 1, line)
+        self.assertTrue(line.startswith(self.NO_ANSWER % what), line)
+        for text in more:
+            self.assertIn(text, line)
+
+    def untested_direct(self):
+        self.commit_wb({"src/z.py": "z = 1\n"}, "untested direct")
+        self.git("fetch", "-q", "origin")
+
+    def on_path(self):
+        """release_full_run=on, a green full run, an unreviewed direct commit."""
+        self.commit_wb({"agent_repo.conf": "version=1\nrelease_full_run=on\n"}, "conf")
+        self.commit_wb({"src/b.py": "b = 1\n"}, "direct fix")
+        self.green()
+        self.git("fetch", "-q", "origin")
+
+    def sync_merge(self):
+        self.base_gated()
+        self.git("switch", "-q", "-c", "hot", "main")
+        self.put("hotfix.txt", "x\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "hot")
+        self.git("push", "-q", "origin", "hot:main")
+        self.git("switch", "-q", self.wb)
+        self.git("fetch", "-q", "origin")
+        self.git("merge", "-q", "--no-ff", "origin/main", "-m", "sync")
+        self.tip = self.git("rev-parse", "HEAD")
+
+    def test_01_the_log_times_out(self):
+        self.untested_direct()
+        self.assert_refused(self.bar(lambda a: "log" in a, how="timeout"),
+                            "list the commits since the last release", "(it took over 120 s); run the check again")
+
+    def test_02_the_log_exits_128(self):
+        self.untested_direct()
+        self.assert_refused(self.bar(lambda a: "log" in a), "list the commits since the last release",
+                            "(exit 128: fatal: boom); run the check again")
+
+    def test_03_only_the_log_of_the_batch_review_fails(self):
+        self.base_gated()
+        self.commit_wb({"src/b.py": "b = 1\n", "tests/test_b.py": "import b\n"}, "direct fix")
+        self.git("fetch", "-q", "origin")
+        self.assert_refused(self.bar(lambda a: "log" in a, nth=[2]), "list the commits since the last release")
+
+    def test_04_full_run_on_the_log_fails(self):
+        self.on_path()
+        rc, out = self.release_ok(lambda a: "log" in a and "--first-parent" in a)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.NO_ANSWER % "list the commits since the last release", out)
+
+    def test_05_full_run_on_both_reads_of_the_production_branch_fail(self):
+        self.on_path()
+        rc, out = self.release_ok(lambda a: a[-1].endswith("/main^{commit}"))
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.NO_ANSWER % "read the repo", out)
+
+    def test_06_a_local_production_branch_ahead_never_stands_in_for_an_unread_one(self):
+        self.untested_direct()
+        self.git("update-ref", "refs/heads/main", self.tip)
+        self.assert_refused(self.bar(lambda a: a[-1] == "refs/remotes/origin/main^{commit}"), "read the repo")
+
+    def test_07_two_failed_lookups_are_not_an_equal_commit(self):
+        log = self.base_gated()
+        first, head = self.make_task("feat-m", commits=2)
+        self.gate_pass("feat-m", first)
+        self.git("fetch", "-q", "origin")
+        end = "^{commit}"
+        got = self.bar(lambda a: a[-1].endswith(end) and any(s.startswith(a[-1][:-len(end)]) for s in (first, head)))
+        self.assert_refused(got, "read the repo")
+        self.assertEqual(self.lines_of(log), [])
+
+    def test_08_an_unread_working_branch_is_never_judged_as_head(self):
+        self.untested_direct()
+        self.git("switch", "-q", "--detach", "main")
+        rc, out = self.release_ok(lambda a: a[-1] == "refs/heads/%s^{commit}" % self.wb)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.NO_ANSWER % "read the tip of the working branch", out)
+
+    def test_08b_the_nightly_does_not_start_on_an_unread_working_branch(self):
+        import agent_nightly
+        self.git("switch", "-q", "--detach", "main")
+        out = io.StringIO()
+        with mock.patch.object(agent_nightly, "full_cmd", lambda root: "true"), \
+                mock.patch.object(agent_nightly, "plan", lambda root: ("local", "")), \
+                mock.patch.object(agent_nightly, "wait_room", lambda *a, **kw: (False, "no room")), \
+                mock.patch.object(agent_nightly, "wait_idle", lambda me: None), \
+                mock.patch.object(agent_nightly.signal, "signal", lambda *a: None), \
+                self.failing(lambda a: a[-1] == "refs/heads/%s^{commit}" % self.wb), contextlib.redirect_stdout(out):
+            rc = agent_nightly.do_run(self.repo.dir)
+        self.assertEqual(rc, 1, out.getvalue())
+        self.assertIn("git could not read the tip of the working branch", out.getvalue())
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        self.assertIsNone(agent_nightly.read_status(gd))
+
+    def guard_release(self, listed):
+        """A release of one gated task since base1, with the guard files LISTED; returns the log of related_cmd."""
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.commit_wb({"tests/test_guard.py": "x = 1\n", "tests/test_g2.py": "x = 2\n",
+                        "agent_repo.conf": conf + "guard_tests=%s\n" % listed}, "conf")
+        self.git("branch", "base1", self.wb)
+        _, head = self.make_task("feat-m")
+        self.gate_pass("feat-m", head)
+        return log
+
+    def test_09_an_unread_file_list_of_the_tip_leaves_no_guard_out(self):
+        log = self.guard_release("tests/test_guard.py,tests/test_g2.py")
+        got = self.bar(lambda a: "cat-file" in a or "ls-tree" in a, prod="base1")
+        self.assert_refused(got, "list the files at the tip")
+        self.assertEqual(self.lines_of(log), [])
+
+    def test_10_a_timed_out_worktree_add_leaves_nothing(self):
+        import time
+        import agent_nightly
+        self.base_gated()
+        self.commit_wb({"src/b.py": "b = 1\n", "tests/test_b.py": "import b\n", ".gitattributes": "*.slow filter=slow\n",
+                        "a.slow": "x\n"}, "direct")
+        self.review()
+        self.git("config", "filter.slow.smudge", "sleep 3; cat")
+        self.git("config", "filter.slow.required", "true")
+        self.git("fetch", "-q", "origin")
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+        self.addCleanup(shutil.rmtree, agent_nightly.scratch_path(gd, "agent_release_wt_%d" % os.getpid()), True)
+        real = subprocess.Popen
+
+        class Short(real):
+            def communicate(self, input=None, timeout=None):
+                add = "worktree" in self.args and "add" in self.args
+                return super().communicate(input, 1 if add and timeout else timeout)
+        import agent_release_bar
+        with mock.patch.object(subprocess, "Popen", Short):
+            got = agent_release_bar.check(self.repo.dir, self.tip, "main")
+        self.assert_refused(got, "make the worktree to run the tests in", "(it took over 120 s)")
+        self.assertEqual(self.leftovers(), ([], 0))
+        time.sleep(3.5)                                  # no surviving checkout writes into the folder later
+        self.assertEqual(self.leftovers(), ([], 0))
+
+    def bytes_run(self, script):
+        self.deps_repo(script, deps=())
+        self.git("fetch", "-q", "origin")
+        self.review()
+        return self.bar()
+
+    def test_11_a_red_run_that_prints_no_utf8_is_refused(self):
+        ok, line = self.bytes_run("printf 'FAIL caf\\351\\n'\nexit 1\n")
+        self.assertFalse(ok, line)
+        self.assertIn("the related tests are red (exit 1): FAIL ", line)
+        self.assertEqual(self.leftovers(), ([], 0))
+
+    def test_12_a_green_run_that_prints_no_utf8_is_ok(self):
+        ok, line = self.bytes_run("printf 'caf\\351\\n'\n")
+        self.assertTrue(ok, line)
+        self.assertEqual(self.leftovers(), ([], 0))
+
+    def test_13_an_unanswered_ancestor_question_is_named(self):
+        self.sync_merge()
+        for how in ("exit", "timeout"):
+            with self.subTest(how):
+                self.assert_refused(self.bar(lambda a: "--is-ancestor" in a, how=how), "compare two commits")
+
+    def test_16_an_empty_range_is_ok(self):
+        ok, line = self.bar(prod=self.wb)
+        self.assertTrue(ok, line)
+        self.assertIn("0 tasks with related tests green", line)
+
+    def test_17_a_pass_at_a_commit_that_is_gone_runs_the_related_tests_once(self):
+        log = self.base_gated()
+        self.make_task("feat-m")
+        self.git("fetch", "-q", "origin")
+        with open(os.path.join(self.repo.dir, "agent_state.txt"), "a") as fh:
+            fh.write("CHECK feat-m RELATED TESTS: pass | by feat-m Deputy | at deadbeefdeadbeef | %s | "
+                     "2026-11-25 10:00\n" % OKF)
+        ok, line = self.bar()
+        self.assertTrue(ok, line)
+        self.assertEqual(len(self.lines_of(log)), 1)
+
+    def test_18_no_production_branch_on_origin_uses_the_local_one(self):
+        self.base_gated()
+        self.git("branch", "base1", self.wb)
+        self.commit_wb({"src/b.py": "b = 1\n", "tests/test_b.py": "import b\n"}, "direct fix")
+        self.review()
+        ok, line = self.bar(prod="base1")
+        self.assertTrue(ok, line)
+        self.assertIn("1 direct commits tested", line)
+
+    def test_20_a_docs_only_commit_whose_diff_fails_counts_as_direct(self):
+        self.base_gated()
+        self.commit_wb({"README.md": "hello\n"}, "docs")
+        self.git("fetch", "-q", "origin")
+        ok, line = self.bar(lambda a: "diff" in a)
+        self.assertFalse(ok, line)
+        self.assertIn("direct commits need a BATCH REVIEW", line)
+
+    def test_22_a_guard_listed_with_a_dot_slash_is_found(self):
+        log = self.guard_release("tests/test_guard.py,./tests/test_g2.py")
+        ok, line = self.bar(prod="base1")
+        self.assertTrue(ok, line)
+        self.assertNotIn("left out", line)
+        self.assertIn("test_g2.py", self.lines_of(log)[0])
+
+    def test_23_a_stored_working_branch_that_is_not_there_is_head(self):
+        import agent_nightly
+        self.git("config", "--local", "auto-pipeline.workingbranch", "gone-branch")
+        self.assertEqual(agent_nightly.tip_of(self.repo.dir), self.git("rev-parse", "HEAD"))
