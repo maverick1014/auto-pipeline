@@ -867,18 +867,18 @@ BARE_STILL_REFUSED = [
 ]
 BARE_ALLOWED = [
     "[ -f .env$X ] && echo yes", "cp .env.example .env$X", "for n in a b; do cp .env.$n /tmp/$n; done",
-    "docker run --env-file .env.$STAGE app", "docker compose --env-file .env$STAGE up -d", "cut -d= -f1 .env$X",
+    "docker run --env-file .env.$STAGE web", "docker compose --env-file .env$STAGE up -d", "cut -d= -f1 .env$X",
     "V=$(grep '^KEY=' .env$X | cut -d= -f2-); psql \"$V\"", "cat .env.example", "git log -p --grep '\\.env$' -- src",
     # C
     'for f in .env*; do cut -d= -f1 "$f"; done',
     "for f in .env a; do cut -d= -f1 $f; done; for f in b; do head $f; done",
     "F=.env; for F in a b; do cat $F; done",
     # a substitution as the command word is a known limit; these must not become over-blocks
-    "env $(cat .env | xargs) node app.js", "export $(grep -v '^#' .env | xargs) && node app.js",
+    "env $(cat .env | xargs) node server.js", "export $(grep -v '^#' .env | xargs) && node server.js",
     'eval "$(cat .env)"', "A=($(cat .env))", "A=(\n$(cat .env)\n)", "conf[db]=$(grep KEY .env | cut -d= -f2-)",
     "echo $(( $(grep PORT .env | cut -d= -f2) + 1 ))", "if (( $(grep PORT .env | cut -d= -f2) > 1 )); then :; fi",
     "[[ ( $(grep KEY .env) == x ) ]] && echo has", "sudo -u $(grep DB_USER .env | cut -d= -f2) psql",
-    "$(which python) app.py --env .env", "$(cut -d= -f1 .env)",
+    "$(which python) run.py --env .env", "$(cut -d= -f1 .env)",
 ]
 
 
