@@ -2102,12 +2102,61 @@ class TestCoreReviewAtTheHead(TestLaunchPerBlock):
             self.records(("reviewer", "10:00"))
             self.assertPass()
 
-    def test_a_plain_diff_core_pass_takes_a_pr_review_launch(self):
+    def test_a_plain_diff_core_pass_refuses_a_pr_review_launch(self):
         self.passes(*self.TOOLS)
         self.filed("PR REVIEW", "10:05")
         self.filed("CORE REVIEW", "10:05")
         self.records(("reviewer", "10:00", ["PR REVIEW", "SECURITY", "CONTRACT CHECK"]))
-        self.assertPass()
+        lines = self.verdict()
+        self.assertNotLaunched("CORE REVIEW", lines)
+        self.assertEqual(lines[-1], "GATE REFUSED t: CORE REVIEW not launched by the main manager", "\n".join(lines))
+
+    def core_by(self, by):
+        self.ok("check", "t", "CORE REVIEW", "pass", "--by", by, "--evidence", "read the core",
+                env={"AGENT_FAKE_NOW": "2099-01-01 10:05"})
+
+    def test_a_plain_diff_core_pass_needs_a_launched_reviewer_and_never_the_main_manager(self):
+        self.passes(*self.TOOLS)
+        self.filed("PR REVIEW", "10:05")
+        self.records(("reviewer", "10:00"))
+        with self.subTest("by the reviewer, a launch naming no block"):
+            self.core_by("t Judge")
+            self.assertPass()
+        for by in ("main", "auto-pipeline Manager", "main manager"):
+            with self.subTest(by=by):
+                self.core_by(by)
+                lines = self.verdict()
+                self.assertIn("CORE REVIEW: pass by the main manager (%s), not accepted: a launched reviewer files it"
+                              % by, lines)
+                self.assertEqual(lines[-1], "GATE REFUSED t: CORE REVIEW by the main manager", "\n".join(lines))
+
+    def test_a_gate_change_core_pass_by_the_main_manager_keeps_the_gate_change_words(self):
+        self.make_gate_change()
+        self.passes(*self.TOOLS)
+        self.filed("PR REVIEW", "10:05")
+        self.records(("reviewer", "10:00"))
+        self.core_by("auto-pipeline Manager")
+        lines = self.verdict()
+        self.assertIn(self.NOT_LAUNCHED, lines)
+        self.assertEqual(lines[-1], "GATE REFUSED t: CORE REVIEW needs a launched reviewer (gate change)",
+                         "\n".join(lines))
+
+    def test_a_plain_diff_fix_round_takes_the_resumed_reviewers_new_pass(self):
+        self.all_but_core()
+        self.records(("reviewer", "10:00", ["PR REVIEW", "CORE REVIEW"]))
+        self.filed("PR REVIEW", "10:05")
+        self.filed("CORE REVIEW", "10:05")
+        at = self.head()
+        self.commit_push({"app.js": "z()\n"})
+        self.passes(*self.TOOLS)
+        self.filed("PR REVIEW", "10:40")
+        with self.subTest("the old CORE pass"):
+            lines = self.verdict()
+            self.assertIn("CORE REVIEW: pass at %s, not at the head %s, not accepted"
+                          % (at[:12], self.head()[:12]), lines)
+        with self.subTest("filed again at the new head"):
+            self.filed("CORE REVIEW", "10:40")
+            self.assertPass()
 
 
 @only_own
@@ -2314,6 +2363,33 @@ class TestFastLaneGate(TestGate):
         r = self.gate("--checks", "CORE REVIEW")
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("CORE REVIEW: missing", r.stdout.splitlines())
+
+    def test_a_fast_lane_core_review_needs_a_launched_reviewer_that_files_it(self):
+        self.fast_lane()
+        self.review("auto-pipeline Manager")
+        with open(self.launches_file()) as fh:
+            deputy_only = fh.read()
+        by_main = "CORE REVIEW: pass by the main manager (auto-pipeline Manager), not accepted: " \
+                  "a launched reviewer files it"
+        none = "CORE REVIEW: no reviewer launched by the main manager for t, not accepted"
+        for name, blocks, by, want in (
+                ("no reviewer, by the Manager", False, "auto-pipeline Manager", by_main),
+                ("no reviewer, by a reviewer", False, "t Review", none),
+                ("only an unnamed spec-review launch, by the Manager", None, "auto-pipeline Manager", by_main),
+                ("a CORE REVIEW launch, by the reviewer", ["CORE REVIEW"], "t Review", "CORE REVIEW: pass (by t Review)")):
+            with self.subTest(name):
+                with open(self.launches_file(), "w") as fh:
+                    fh.write(deputy_only)
+                    if blocks is not False:
+                        rec = {"task": "t", "type": "reviewer", "by": "main", "at": minute(-60)}
+                        if blocks:
+                            rec["blocks"] = blocks
+                        fh.write(json.dumps(rec) + "\n")
+                self.ok("check", "t", "CORE REVIEW", "pass", "--by", by, "--evidence", "read the core")
+                r = self.gate("--checks", "CORE REVIEW")
+                lines = r.stdout.splitlines()
+                self.assertIn(want, lines)
+                self.assertEqual(r.returncode, 0 if want.startswith("CORE REVIEW: pass (") else 1, r.stdout)
 
     def test_a_gate_change_is_never_fast_lane(self):
         # gate-self-check example 1: the branch touches the gate; the main manager's own review is not enough
