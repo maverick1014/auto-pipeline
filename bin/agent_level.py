@@ -2246,6 +2246,87 @@ def diff_scan(repo, changed, kinds, scope):
     return out
 
 
+# ------------------------------------------------------------------ text only (text-only-no-reviewer)
+# An API file whose change is user text only does not plan SECURITY or CONTRACT CHECK. Any doubt: planned as before.
+
+TEXT_KEYS = ("action", "caption", "description", "footer", "heading", "help", "helperText", "hint", "label",
+             "placeholder", "subtitle", "summary", "title", "tooltip")
+TEXT_KEY = re.compile(r"[{,]\s*(?:%s):[ \t]*$" % "|".join(TEXT_KEYS))      # in the code right before the literal
+TEXT_WORD = re.compile(r"[(\"\u201c\u2018]*[^\W_]+(?:[-/'\u2019][^\W_]+)*[)\"\u201d\u2019]*[.,;:!?\u2026]*[)\"\u201d\u2019]*")
+TEXT_SIGNS = ("&", "-", "\u2013", "\u2014", "\u203a", "\u2192")
+TEXT_SQL = re.compile(r"(?:select|insert|update|delete|create|alter|drop|truncate|with|grant|revoke|merge|replace)\b"
+                      r".*\b(?:from|into|set|table|index|to|as|on|view|column)\b", re.I)
+TEXT_AI = re.compile(r"prompt|llm|openai|anthropic|gemini|claude|gpt|input_?schema|seed", re.I)  # behaviour or data
+JS_TEST = re.compile(r"\.(?:[a-z0-9]+-)?(?:spec|test)\.[cm]?[jt]sx?$")     # stricter than in_test_place: names only
+
+
+def is_user_text(lit):
+    """A quoted literal that reads as a sentence: a capital first, 4 words or more, plain words and punctuation only."""
+    body = lit[1:-1]
+    words = body.split(" ")
+    return (lit[0] in "\"'" and body[:1].isupper() and not TEXT_SQL.match(body)
+            and all(w in TEXT_SIGNS or TEXT_WORD.fullmatch(w) for w in words)
+            and sum(1 for w in words if len(re.sub(r"[\W\d_]", "", w)) > 1) >= 4)
+
+
+def written_forms(text):
+    """TEXT as a source may hold it: as it is, or with a quote escaped."""
+    return set((text, text.replace("'", "\\'"), text.replace('"', '\\"')))
+
+
+def text_changes(old, new, ext):
+    """[(old, new)] when the two sources differ only in user text at a text key; else [] (also: no lexer, unsure)."""
+    if ext not in SLASH_JS or TEXT_AI.search(old) or TEXT_AI.search(new):
+        return []
+    a, b = lex_slash(old, ext), lex_slash(new, ext)
+    if a is None or b is None or len(a) != len(b):
+        return []
+    pairs, rest = [], []
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x == y:
+            rest.append(x[1])
+            continue
+        if not (x[0] == y[0] == "str" and 0 < i < len(a) - 1 and a[i - 1][0] == a[i + 1][0] == "code"
+                and TEXT_KEY.search(a[i - 1][1]) and a[i + 1][1].lstrip()[:1] in (",", "}")
+                and is_user_text(x[1]) and is_user_text(y[1])):
+            return []
+        pairs.append((x[1][1:-1], y[1][1:-1]))
+    rest = "\0".join(rest).lower()
+    return [] if any(f.lower() in rest for p in pairs for t in p for f in written_forms(t)) else pairs
+
+
+def text_only(repo, path, status, kind):
+    """The [(old, new)] texts of an API file whose change is user text only and is found in no other file; else []."""
+    full = os.path.join(repo.top, path)
+    if status != "M" or kind != "code" or TEXT_AI.search(path) or os.path.islink(full):
+        return []                                               # core, data, migration, ci ...: planned as before
+    if git(repo.top, "diff", "--summary", "--no-renames", repo.mb, "--", path).stdout.strip():
+        return []                                               # a mode or type change
+    try:
+        with open(full, "rb") as fh:
+            new = fh.read().decode("utf-8")
+        old = git(repo.top, "show", "%s:%s" % (repo.mb, path)).stdout.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    pairs = text_changes(old, new, ext_of(path))
+    if not pairs:
+        return []
+    wanted = []
+    for form in sorted(set(f for p in pairs for t in p for f in written_forms(t))):
+        wanted += ["-e", form]
+    grep = ["grep", "-l", "-z", "-i", "-F"] + wanted
+    # the work tree, and the base: a compare that this diff removes counts too
+    for args, prefix in ((grep[:1] + ["--untracked"] + grep[1:] + ["--", "."], ""),
+                         (grep + [repo.mb, "--", "."], repo.mb + ":")):
+        hit = git(repo.top, *args, check=False)
+        if hit.returncode not in (0, 1):
+            return []
+        files = [text_of(f)[len(prefix):] for f in hit.stdout.split(b"\0") if f]
+        if any(f != path and ext_of(f) not in DOC_EXT and not in_test_place(f) for f in files):
+            return []                                           # the same text elsewhere: it may be compared
+    return pairs
+
+
 # ------------------------------------------------------------------ RELATED TESTS and groups
 
 def needle(text):
@@ -3421,6 +3502,15 @@ def run(argv):
     api_globs, ui_globs = split_globs(conf.get("api_paths", "")), split_globs(conf.get("ui_paths", ""))
     api = sorted(p for p in changed if first_glob(api_globs, p) is not None)
     ui = sorted(p for p in changed if first_glob(ui_globs, p) is not None)
+    contract_globs = split_globs(conf.get("contract_paths", ""))
+    contract = sorted(p for p in changed if first_glob(contract_globs, p) is not None)
+    texts = [(p, [] if p in contract else text_only(repo, p, changed[p], kinds[p][0]))
+             for p in api if not JS_TEST.search(p)]
+    if texts and all(t for _, t in texts):      # text-only-no-reviewer: as if the diff did not touch the API
+        notes.append("TEXT ONLY: %s: SECURITY and CONTRACT CHECK not planned for user text; PR REVIEW reads it:"
+                     % ", ".join(p for p, _ in texts))
+        notes += ["  - %s\n  + %s" % pair for _, t in texts for pair in t]
+        api = []
     if api:
         triggered["SECURITY"] = ", ".join(api)
         if ui:
@@ -3435,8 +3525,6 @@ def run(argv):
             if found:
                 rel = "docs/" + os.path.basename(found[0])
                 notes.append("ui_standard not set; %s found: set ui_standard=%s" % (rel, rel))
-    contract_globs = split_globs(conf.get("contract_paths", ""))
-    contract = sorted(p for p in changed if first_glob(contract_globs, p) is not None)
     if contract:   # the surface shared with a parent or child repo (child-contract-check)
         triggered["CONTRACT CHECK"] = ", ".join(sorted(set(contract + (api + ui if api and ui else []))))
         extra["CONTRACT CHECK"] = counterpart_lines(main_root(top))

@@ -864,7 +864,7 @@ class TestTextOnly(BlocksCase):
             ("N29 a domain", value(a, "Read it at example.com before you go")),
             ("N30 SQL", value("Select id from the users", "Select name from the users")),
             ("N31 a date format", value("DD MMM YYYY HH:mm", "DD MMM YY HH:mm", "format")),
-            ("N32 CSS classes", value("Flex items-center gap-2 mt-4 px-2", "Flex items-start gap-2 mt-4 px-2")),
+            ("N32 CSS classes", value("flex items-center gap-2 mt-4 px-2", "flex items-start gap-2 mt-4 px-2")),
             ("N33 backticks", both("const a = { title: `%s` };\n")),
             ("N34 a template value", ("const a = { title: `Box ${n} is on the shelf` };\n",
                                       "const a = { title: `The box ${n} is on the shelf` };\n")),
