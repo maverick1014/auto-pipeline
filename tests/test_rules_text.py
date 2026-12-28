@@ -711,3 +711,16 @@ class TestBrowserPickTwoChromes(unittest.TestCase):
         self.assertIn("BROWSER PICK NEEDED: <name (deviceId)", ui)  # keep: owner asked to pin that the deputy never picks a browser itself
         self.assertIn("AskUserQuestion", ui)  # keep: owner asked to pin that the deputy never picks a browser itself
         self.assertNotIn("the one on this machine", ui)  # keep: owner asked to pin that the deputy never picks a browser itself
+
+
+class TestDoneReportTimeLine(unittest.TestCase):
+    """done-report-time-line: the two texts read at a done report name the TIME line of rules/time.md."""
+
+    def test_merge_step_5_and_the_report_rule_name_the_time_line(self):
+        step = part(read("skills", "merge", "SKILL.md"), "5. On `MERGE PASS`", "6. On `MERGE FAIL`")
+        for pin in ("TIME: est <n>m, actual <n>m, wait <n>m", "rules/time.md", "agent_completed.txt",
+                    "`est=`", "`work=`", "`wait=`"):
+            self.assertIn(pin, step)
+        report = part(read("rules", "human.md"), "## H3. Report")
+        self.assertIn("TIME line", report)
+        self.assertIn("rules/time.md", report)
