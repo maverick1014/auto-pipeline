@@ -3349,6 +3349,8 @@ def run(argv):
                 heavy.append(("GUARD TESTS", n, "nightly or pre-release"))
             else:
                 guard = guard_items(repo, guard_listed, changed, kinds) if is_linked(repo) else guards_of(repo, guard_listed, changed, kinds)
+                if not guard and of("rule"):
+                    guard = guard_listed       # a rule file no class names: a guard that walks the folder reads it
                 run_cmd = fill(related_cmd, guard) if related_cmd else "-"
                 if is_linked(repo):
                     related = [r for r in related if r not in guard]
@@ -3356,10 +3358,10 @@ def run(argv):
                         triggered["RELATED TESTS"] = "%s | run: %s" % (", ".join(related), fill(related_cmd, related) if related_cmd else "-")
                     elif "RELATED TESTS" in triggered and "none found" not in triggered["RELATED TESTS"]:
                         triggered["RELATED TESTS"] = "none found | run: -"
-                if guard or not is_linked(repo):
+                if guard:
                     triggered["GUARD TESTS"] = "%s | run: %s" % (", ".join(guard), run_cmd)
-                else:
-                    triggered["GUARD TESTS"] = "none found (no rule file touched; the rules tests wait for the release run) | run: -"
+                else:       # nothing to run = not planned: the gate reads the same BLOCKS
+                    notes.append("GUARD TESTS: none found (no rule file touched and no guard test reads a changed file) | run: -")
 
     signs = []
     db = of("migration", "schema")

@@ -41,7 +41,7 @@ BLOCKS = [
        "a dependency, lockfile, CI or test-config change"),
     _b("GUARD TESTS", "tool", "code or text changed",
        "the repo's tree-scanning tests (listed in the repo file); only when a rule file "
-       "(rules/, skills/, agents/, PRINCIPLES.md, GLOSSARY.md) is touched, and then only the guard classes that name it"),
+       "(rules/, skills/, agents/, PRINCIPLES.md, GLOSSARY.md) is touched, and then only the guard classes that name it; when no class names the rule file, the listed guard files run whole"),
     _b("DB CHECK", "tool", "a migration or schema file is in the diff",
        "dry run on a data copy, counts before and after, rollback plan",
        "only when the migration changes or removes data or columns"),
