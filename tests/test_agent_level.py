@@ -934,6 +934,32 @@ class TestTextOnly(BlocksCase):
             with self.subTest(name):
                 self.assertEqual(self.pairs(src % (call, self.A), src % (call, self.B)), [])
 
+    def test_a_literal_in_the_arguments_of_a_call_is_never_text_only(self):
+        obj = "{ label: '%s' }"
+        for name, fmt in (("a where call", "qb.where(%s);" % obj),
+                          ("a helper", "byLabel(%s);" % obj),
+                          ("new", "const r = new Row(%s);" % obj),
+                          ("a frozen list", "const L = Object.freeze([%s]);" % obj),
+                          ("an arrow body in a call", "run(() => { return %s; });" % obj),
+                          ("a generic call", "make<Row>(%s);" % obj),
+                          ("an optional call", "go?.(%s);" % obj),
+                          ("a bracket call", "db['count'](%s);" % obj),
+                          ("a tagged template", "tag`a ${%s} b`;" % obj),
+                          ("a decorator that is no API doc", "@Can(%s)\nclass X {}" % obj),
+                          ("an API doc decorator inside a call", "wrap(@ApiOperation(%s) class {});" % obj),
+                          ("a bracket in a regex", "f(/\\)/, %s);" % obj),
+                          ("a bracket in a regex class", "f(/[)]/, %s);" % obj),
+                          ("unbalanced brackets", "const a = [%s;" % obj)):
+            with self.subTest(name):
+                self.assertEqual(self.pairs((fmt + "\n") % self.A, (fmt + "\n") % self.B), [])
+
+    def test_a_literal_outside_any_call_is_light(self):
+        for name, fmt in (("an API doc decorator", "class X {\n  @ApiOperation({ summary: '%s' })\n  f() {}\n}\n"),
+                          ("a constants object after a finished call", "boot(app, (x) => [x]);\nconst a = { label: '%s' };\n"),
+                          ("after a template", "const u = `a ${b(c)} d`;\nconst a = { label: '%s' };\n")):
+            with self.subTest(name):
+                self.assertEqual(self.pairs(fmt % self.A, fmt % self.B), [(self.A, self.B)])
+
     def test_a_database_word_in_a_comment_or_a_string_does_not_count(self):
         src = "// where: db.count( the box\nf('where: db.create(');\nconst a = { title: '%s' };\n"
         self.assertEqual(self.pairs(src % self.A, src % self.B), [(self.A, self.B)])
