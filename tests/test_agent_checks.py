@@ -2160,6 +2160,116 @@ class TestCoreReviewAtTheHead(TestLaunchPerBlock):
 
 
 @only_own
+class TestManagerFilesReviewBlocks(TestLaunchPerBlock):
+    """manager-files-review-blocks: once a reviewer or check deputy was launched, the main manager's own pass line
+    of its block does not count; only PR REVIEW in the fast lane is the main manager's."""
+
+    MANAGERS = ("main", "auto-pipeline Manager", "manager")
+    REVIEWER_BLOCKS = ("PR REVIEW", "SECURITY", "CONTRACT CHECK")
+    CHECK_BLOCKS = ("FLOW CHECK", "UI CHECK")
+    ALL_PLAN = "PR REVIEW,SECURITY,CONTRACT CHECK,FLOW CHECK,UI CHECK,CORE REVIEW"
+    LAUNCHED = (("reviewer", "10:00"), ("check-deputy", "10:00"))
+
+    def by(self, block, who, at="10:05"):
+        self.ok("check", "t", block, "pass", "--by", who, "--evidence", "read it",
+                env={"AGENT_FAKE_NOW": "2099-01-01 " + at})
+
+    def lines(self):
+        return self.gate("--checks", self.ALL_PLAN, env=self.NOW).stdout.splitlines()
+
+    def refusal(self, block, who):
+        kind = "check deputy" if block in self.CHECK_BLOCKS else "reviewer"
+        return "%s: pass by the main manager (%s), not accepted: a launched %s files it" % (block, who, kind)
+
+    def assertRefusedByMain(self, block, who, lines):
+        self.assertIn(self.refusal(block, who), lines)
+        self.assertIn("%s by the main manager" % block, lines[-1])
+
+    def fast_lane(self, *launches):
+        self.ok("todo", "builder", "t", "t Deputy")
+        self.records(("fast-lane-deputy", "10:00"), *launches)
+
+    def tools(self):
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+
+    def test_full_lane_with_a_launch_only_the_launched_agent_files(self):
+        self.tools()
+        self.records(*self.LAUNCHED)
+        for blocks, agent in ((self.REVIEWER_BLOCKS, "t Review"), (self.CHECK_BLOCKS, "t Check")):
+            for block in blocks:
+                for who in self.MANAGERS:
+                    with self.subTest(block=block, by=who):
+                        self.by(block, who)
+                        self.assertRefusedByMain(block, who, self.lines())
+                with self.subTest(block=block, by=agent):
+                    self.by(block, agent)
+                    self.assertIn("%s: pass (by %s)" % (block, agent), self.lines())
+
+    def test_full_lane_with_nothing_launched(self):
+        self.tools()
+        self.records()
+        for who, want in (("main", self.refusal("PR REVIEW", "main")),
+                          ("auto-pipeline Manager", self.refusal("PR REVIEW", "auto-pipeline Manager")),
+                          ("t Review", "PR REVIEW: no reviewer launched by the main manager for t, not accepted")):
+            with self.subTest(by=who):
+                self.by("PR REVIEW", who)
+                self.assertIn(want, self.lines())
+
+    def test_fast_lane_pr_review_is_the_main_managers(self):
+        self.tools()
+        self.fast_lane()
+        for who in ("auto-pipeline Manager", "manager"):
+            with self.subTest(by=who):
+                self.by("PR REVIEW", who)
+                lines = self.gate(env=self.NOW).stdout.splitlines()
+                self.assertIn("PR REVIEW: pass (by %s)" % who, lines)
+                self.assertEqual(lines[-1], "GATE PASS t", "\n".join(lines))
+
+    def test_fast_lane_security_and_contract_are_the_reviewers(self):
+        self.tools()
+        self.fast_lane(("reviewer", "10:00"))
+        for block in ("SECURITY", "CONTRACT CHECK"):
+            for who in self.MANAGERS:
+                with self.subTest(block=block, by=who):
+                    self.by(block, who)
+                    self.assertRefusedByMain(block, who, self.lines())
+
+    def test_the_main_manager_filing_over_the_reviewer_needs_the_reviewer_again(self):
+        self.tools()
+        self.records(*self.LAUNCHED)
+        for who, at, want in (("t Review", "10:05", "PR REVIEW: pass (by t Review)"),
+                              ("main", "10:10", self.refusal("PR REVIEW", "main")),
+                              ("t Review", "10:15", "PR REVIEW: pass (by t Review)")):
+            with self.subTest(by=who, at=at):
+                self.by("PR REVIEW", who, at)
+                self.assertIn(want, self.lines())
+
+    def test_the_builder_words_stay(self):
+        self.tools()
+        self.records(*self.LAUNCHED)
+        for builder, who in (("", "t Task Manager"), ("main", "auto-pipeline Manager")):
+            if builder:
+                self.ok("todo", "builder", "t", builder)
+            for block in self.REVIEWER_BLOCKS + self.CHECK_BLOCKS + ("CORE REVIEW",):
+                with self.subTest(block=block, by=who):
+                    self.by(block, who)
+                    self.assertIn("%s: pass by the builder (%s), not accepted" % (block, who), self.lines())
+
+    def test_a_gate_change(self):
+        self.commit_push({"bin/agent_checks.py": "# a\n"})
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS")
+        self.records(*self.LAUNCHED)
+        for block in self.REVIEWER_BLOCKS + ("CORE REVIEW",):
+            with self.subTest(block=block):
+                self.by(block, "auto-pipeline Manager")
+                self.assertIn("%s: a gate change needs a launched reviewer" % block, self.lines())
+        for block in self.CHECK_BLOCKS:
+            with self.subTest(block=block):
+                self.by(block, "auto-pipeline Manager")
+                self.assertRefusedByMain(block, "auto-pipeline Manager", self.lines())
+
+
+@only_own
 class TestF2Launches(TestGate):
     def launches_file(self):
         return os.path.join(self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip(),
@@ -2334,7 +2444,8 @@ class TestFastLaneGate(TestGate):
         r = self.gate("--checks", self.PLAN)
         self.assertEqual(r.returncode, 1, r.stdout)
         lines = r.stdout.splitlines()
-        self.assertIn("PR REVIEW: no reviewer launched by the main manager for t, not accepted", lines)
+        self.assertIn("PR REVIEW: pass by the main manager (auto-pipeline Manager), not accepted: a launched "
+                      "reviewer files it", lines)
         self.assertIn("FLOW CHECK: missing", lines)
         self.assertIn("UI CHECK: missing", lines)
 
@@ -2437,7 +2548,8 @@ class TestFastLaneGate(TestGate):
         r = self.gate("--checks", self.PLAN)
         self.assertEqual(r.returncode, 1, r.stdout)
         lines = r.stdout.splitlines()
-        self.assertIn("PR REVIEW: no reviewer launched by the main manager for t, not accepted", lines)
+        self.assertIn("PR REVIEW: pass by the main manager (auto-pipeline Manager), not accepted: a launched "
+                      "reviewer files it", lines)
         self.assertIn("FLOW CHECK: missing", lines)
 
     def test_a_deputy_record_by_someone_other_than_the_main_manager_is_not_fast_lane(self):

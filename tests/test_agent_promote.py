@@ -1773,6 +1773,18 @@ class TestBatchReview(TestReleaseChangedTestsBar):
         self.assertIn(self.tip[:7], r.stdout)
         self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
 
+    def test_a_batch_review_by_the_main_manager_is_refused(self):
+        log, conf = self.related_stub()
+        self.gate_pass("feat-a")
+        self.direct_code(conf)
+        for who in ("main", "manager"):
+            with self.subTest(by=who):
+                self.review(by=who)
+                r = self.promote()
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertIn("the BATCH REVIEW pass is by the main manager", r.stdout)
+                self.assertNotEqual(self.git("rev-parse", "origin/main"), self.tip)
+
     def test_a_review_at_the_newest_direct_commit_allows_the_publish(self):
         log, conf = self.related_stub()
         self.gate_pass("feat-a")
