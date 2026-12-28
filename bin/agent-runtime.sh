@@ -10,7 +10,7 @@
 #   bin/agent-runtime.sh kind                              orca | terminal | plain | cloud
 #   bin/agent-runtime.sh ps                                the worktree JSON, or nothing
 #   bin/agent-runtime.sh browser                           chrome | headless | none
-#   bin/agent-runtime.sh launch [--tab] <path> <title> <command>   open a pane (orca) or a Terminal window (terminal); prints its handle
+#   bin/agent-runtime.sh launch <path> <title> <command>   open a pane (orca) or a tab of the Terminal window (terminal); prints its handle
 #   bin/agent-runtime.sh read <handle>                     the contents of tab 1 of a Terminal window (terminal only);
 #                                                          also: read <window id> [<tty>]
 #   bin/agent-runtime.sh type <handle> <text>              type the text and return into tab 1 of the window (terminal only);
@@ -41,8 +41,14 @@
 #   4. no orca, macOS (uname Darwin; AGENT_RUNTIME_OS for a test) and
 #      TERM_PROGRAM=Apple_Terminal                     -> terminal
 #   5. anything else                                   -> plain
-# terminal (macOS Terminal.app): launch opens a new window (no Accessibility needed); `launch --tab` makes a tab with
-# cmd-T through System Events (needs Accessibility for Terminal, else error 1002). launch prints the handle
+# terminal (macOS Terminal.app): the sessions are tabs of one window, and nothing takes the keyboard or the front (no
+# Accessibility needed). AppleScript sees every tab as its own window with its own id, the session as its tab 1. A closed
+# Terminal is started in the background with window tabbing on for that run only (`open -g ... -AppleWindowTabbingMode
+# always`; no saved setting changes), and its one empty default window takes the session; a running one without any
+# window is quit and started the same way. A running one with windows is never quit: the session is a plain `do script`,
+# a tab when Terminal was started as above or the human's AppleWindowTabbingMode is `always`, else its own window and
+# one line on stderr says the `defaults write` command (never run by the plugin). One launch at a time (a file lock), so
+# two never take the same empty window; without the lock it is a plain `do script`. launch prints the handle
 # terminal:<window id>:<tty> (the tty is read in the script that made the tab; a new window's id is that of the window
 # whose tab 1 has that tty, never the front window's; none within 3 s: exit 1); read, type, close and state take it, and
 # read, type and close also the bare window id. state: live = a claude process on the tty, ended = none, gone = window
@@ -178,12 +184,15 @@ runtime_ps() {
 # ---- launch / close ---------------------------------------------------------
 
 runtime_launch() {
-  local path title run_cmd kind tab=0
-  if [ "${1:-}" = "--tab" ]; then tab=1; shift; fi
+  local path title run_cmd kind
+  if [ "${1:-}" = "--tab" ]; then
+    echo "runtime: launch --tab was removed: launch opens a tab by itself (see -h)" >&2
+    return 2
+  fi
   path=$1; title=$2; run_cmd=$3
   kind=$(runtime_kind)
   case "$kind" in
-    terminal) _rt_terminal_launch "$tab" "$path" "$title" "$run_cmd"; return $?;;
+    terminal) _rt_terminal_launch "$path" "$title" "$run_cmd"; return $?;;
     orca)
       local out rc handle
       rc=0
@@ -273,16 +282,6 @@ _rt_osa_ids() {
   printf '%s\n' 'tell application "Terminal" to get id of every window'
 }
 
-# cmd-T in the frontmost Terminal window (needs Accessibility for Terminal, else error 1002).
-_rt_osa_cmd_t() {
-  cat <<'EOF'
-tell application "System Events"
-  if (name of first application process whose frontmost is true) is not "Terminal" then error "Terminal is not frontmost"
-  keystroke "t" using command down
-end tell
-EOF
-}
-
 # A new window: do script with no target opens one. The front window is not always that one (another window stays in
 # front, or a Terminal that was closed opens its own default window first), so the id is that of the window whose tab 1
 # has the new tty. It needs a moment to show up: 10 tries, 0.3 s apart. Answer "<id> /dev/<tty>", else "none /dev/<tty>".
@@ -312,17 +311,50 @@ end tell
 EOF
 }
 
-# Into tab 1 of the window id the caller worked out as the NEW one (never "selected tab of" the manager's window).
+# The one window of a Terminal that was just started, when it is one window with one tab: "<id> /dev/<tty>",
+# else "windows <count>".
+_rt_osa_free_window() {
+  cat <<'EOF'
+with timeout of 2 seconds
+tell application "Terminal"
+  if (count of windows) is 1 then
+    if (count of tabs of window 1) is 1 then return (id of window 1 as text) & " " & (tty of tab 1 of window 1)
+  end if
+  return "windows " & (count of windows)
+end tell
+end timeout
+EOF
+}
+
+# Quit a Terminal that has no window: the count and the quit in one script. Answers the count (0 = quit was sent).
+_rt_osa_quit_empty() {
+  cat <<'EOF'
+with timeout of 5 seconds
+tell application "Terminal"
+  set n to count of windows
+  if n is 0 then quit
+  return n
+end tell
+end timeout
+EOF
+}
+
+# <window id> <tty> <title> <command> <path>: into tab 1 of that empty window, only while it is still on that tty.
+# Nothing after the do script can fail, so a caller that falls back on an error never starts the session twice.
 _rt_osa_launch_in() {
   local line
   _rt_id_ok "$1" || return 1
-  line="cd $(printf '%q' "$4") && $3"
+  _rt_tty_ok "$2" || return 1
+  line="cd $(printf '%q' "$5") && $4"
   cat <<EOF
 tell application "Terminal"
+  if tty of tab 1 of window id $1 is not "/dev/$2" then error "tab changed" number 1003
   set newTab to do script $(_rt_q "$line") in tab 1 of window id $1
-  set custom title of newTab to $(_rt_q "$2")
-  return "$1 " & (tty of newTab)
+  try
+    set custom title of newTab to $(_rt_q "$3")
+  end try
 end tell
+return "$1 /dev/$2"
 EOF
 }
 
@@ -384,14 +416,6 @@ end tell
 EOF
 }
 
-_rt_osa_activate() {
-  printf '%s\n' 'tell application "Terminal" to activate'
-}
-
-_rt_osa_frontmost() {
-  printf '%s\n' 'tell application "System Events" to get name of first application process whose frontmost is true'
-}
-
 _rt_osa_tty() {
   _rt_id_ok "$1" || return 1
   # a Terminal that does not answer holds the caller 5 seconds at most: error -1712 (state: unknown; close: nothing touched)
@@ -403,46 +427,15 @@ _rt_osa_close() {
   printf '%s\n' "tell application \"Terminal\" to close window id $1 saving no"
 }
 
-# The one id in the second list that is not in the first ("12, 15" style lists). Fails on none or several.
-_rt_new_id() {
-  local id found="" n=0 old
-  old=",$(printf '%s' "$1" | tr -d ' '),"
-  for id in $(printf '%s' "$2" | tr -d ' ' | tr ',' ' '); do
-    case "$old" in *",$id,"*) ;; *) found=$id; n=$((n + 1));; esac
-  done
-  if [ "$n" -ne 1 ]; then
-    echo "runtime: expected one new Terminal window, saw $n" >&2
-    return 1
-  fi
-  printf '%s\n' "$found"
-}
-
-# Runs one script; a failure prints its message, with the Accessibility hint for error 1002.
+# Runs one script; a failure prints its message.
 _rt_osa_run() {
   local out rc=0
   out=$(osascript -e "$1" 2>&1) || rc=$?
   if [ "$rc" -ne 0 ]; then
-    case "$out" in
-      *1002*|*"not allowed"*) echo "runtime: grant Accessibility to Terminal (System Settings > Privacy & Security > Accessibility), then retry: $out" >&2;;
-      *) echo "runtime: osascript failed: $out" >&2;;
-    esac
+    echo "runtime: osascript failed: $out" >&2
     return 1
   fi
   printf '%s\n' "$out"
-}
-
-# Terminal to the front, and wait (bounded) until it is: cmd-T goes to the frontmost app, so it is never sent otherwise.
-_rt_front_terminal() {
-  local i=0 front=""
-  _rt_osa_run "$(_rt_osa_activate)" >/dev/null || return 1
-  while [ "$i" -lt 10 ]; do
-    front=$(_rt_osa_run "$(_rt_osa_frontmost)") || return 1
-    [ "$front" = Terminal ] && return 0
-    i=$((i + 1))
-    sleep "${AGENT_RUNTIME_POLL_S:-0.3}"
-  done
-  echo "runtime: Terminal did not come to the front (front app: ${front:-unknown}); no keystroke sent" >&2
-  return 1
 }
 
 # The processes on one tty that are targets: every one but the login and the tab's own shell (the shell whose PPID
@@ -543,22 +536,110 @@ _rt_launch_handle() {
   printf 'terminal:%s:%s\n' "$_rt_hid" "$_rt_htty"
 }
 
-_rt_terminal_launch() {
-  local tab=$1 path=$2 title=$3 run_cmd=$4 oldIds newIds id s
-  command -v osascript >/dev/null 2>&1 || { echo "runtime: osascript not found (terminal needs macOS)" >&2; return 1; }
-  if [ "$tab" != 1 ]; then
-    s=$(_rt_osa_run "$(_rt_osa_launch_window "$path" "$title" "$run_cmd")") || return 1
-    _rt_launch_handle "$s"
-    return $?
+# Terminal's command line when this user's Terminal runs, else nothing. ps never starts it.
+_rt_terminal_proc() {
+  ps -xww -o command= 2>/dev/null | awk '/^\/[^ ]*\/Terminal\.app\/Contents\/MacOS\/Terminal($| )/ { print; exit }'
+}
+
+# The human's saved setting puts new windows into tabs (Terminal's own value wins over the global one).
+_rt_tabbing_saved() {
+  local v
+  v=$(defaults read com.apple.Terminal AppleWindowTabbingMode 2>/dev/null) ||
+    v=$(defaults read -g AppleWindowTabbingMode 2>/dev/null) || v=""
+  [ "$v" = always ]
+}
+
+# Terminal is gone within about 5 s.
+_rt_terminal_wait_gone() {
+  local i=0 end=$((SECONDS + 5))
+  while [ "$i" -lt 17 ] && [ "$SECONDS" -lt "$end" ]; do
+    [ -z "$(_rt_terminal_proc)" ] && return 0
+    i=$((i + 1))
+    sleep "${AGENT_RUNTIME_POLL_S:-0.3}"
+  done
+  return 1
+}
+
+# Starts a closed Terminal in the background, window tabbing on for this run only. Sets _rt_free="<id> <tty>" when it
+# then has exactly one window that holds only its login shell. No answer within about 5 s, more windows, something
+# running in it: _rt_free stays empty. The argument is looked for in ps: a Terminal somebody else opened is not used.
+_rt_terminal_start() {
+  local i=0 end=$((SECONDS + 5)) out id tty
+  open -g -a Terminal --args -AppleWindowTabbingMode always >/dev/null 2>&1 </dev/null || return 0
+  while [ "$i" -lt 17 ] && [ "$SECONDS" -lt "$end" ]; do
+    case "$(_rt_terminal_proc)" in
+      *"-AppleWindowTabbingMode always"*)
+        out=$(_rt_osa_timed "$(_rt_osa_free_window)") || out=""
+        case "$out" in
+          [0-9]*" /dev/ttys"*)
+            id=${out%% *}; tty=${out#* /dev/}
+            if _rt_id_ok "$id" 2>/dev/null && _rt_tty_ok "$tty" 2>/dev/null &&
+               [ -n "$(ps -t "$tty" -o pid= 2>/dev/null)" ] && [ -z "$(_rt_tty_procs "$tty")" ]; then
+              _rt_free="$id $tty"
+              return 0
+            fi;;
+          ''|"windows 0") ;;
+          "windows "*) return 0;;
+        esac;;
+    esac
+    i=$((i + 1))
+    sleep "${AGENT_RUNTIME_POLL_S:-0.3}"
+  done
+  return 0
+}
+
+# One launch at a time on this machine: a lock on fd 7, which ends with the process. Waits 30 s at most.
+_rt_launch_lock() {
+  local f=${AGENT_RUNTIME_LOCK:-$HOME/.claude/agent-terminal-launch.lock}
+  mkdir -p "${f%/*}" 2>/dev/null || true
+  { exec 7>>"$f"; } 2>/dev/null || return 1
+  python3 -c '
+import fcntl, sys, time
+end = time.time() + 30
+while True:
+    try:
+        fcntl.flock(7, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        break
+    except OSError:
+        if time.time() >= end:
+            sys.exit(1)
+        time.sleep(0.1)
+' 2>/dev/null || { exec 7>&-; return 1; }
+}
+
+# <locked 0|1> <path> <title> <command>. Only the holder of the lock starts, quits or takes an empty window.
+_rt_launch_session() {
+  local locked=$1 path=$2 title=$3 run_cmd=$4 proc s="" handle _rt_free=""
+  proc=$(_rt_terminal_proc)
+  if [ "$locked" = 1 ]; then
+    if [ -n "$proc" ] && [ "$(_rt_osa_timed "$(_rt_osa_quit_empty)")" = 0 ] && _rt_terminal_wait_gone; then
+      proc=""
+    fi
+    [ -n "$proc" ] || _rt_terminal_start
   fi
-  oldIds=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
-  _rt_front_terminal || return 1
-  _rt_osa_run "$(_rt_osa_cmd_t)" >/dev/null || return 1
-  newIds=$(_rt_osa_run "$(_rt_osa_ids)") || return 1
-  id=$(_rt_new_id "$oldIds" "$newIds") || return 1
-  s=$(_rt_osa_launch_in "$id" "$title" "$run_cmd" "$path") || return 1
-  s=$(_rt_osa_run "$s") || return 1
-  _rt_launch_handle "$s"
+  if [ -n "$_rt_free" ]; then
+    s=$(_rt_osa_run "$(_rt_osa_launch_in "${_rt_free% *}" "${_rt_free#* }" "$title" "$run_cmd" "$path")") || s=""
+  fi
+  if [ -z "$s" ]; then
+    s=$(_rt_osa_run "$(_rt_osa_launch_window "$path" "$title" "$run_cmd")") || return 1
+  fi
+  handle=$(_rt_launch_handle "$s") || return 1
+  printf '%s\n' "$handle"
+  case "$proc" in
+    ''|*"-AppleWindowTabbingMode always"*) ;;
+    *) _rt_tabbing_saved ||
+         echo "runtime: the session opened as its own window because Terminal was already open; to make tabs the default run \`defaults write com.apple.Terminal AppleWindowTabbingMode always\`, then restart Terminal" >&2;;
+  esac
+  return 0
+}
+
+_rt_terminal_launch() {
+  local locked=0 rc=0
+  command -v osascript >/dev/null 2>&1 || { echo "runtime: osascript not found (terminal needs macOS)" >&2; return 1; }
+  _rt_launch_lock && locked=1
+  _rt_launch_session "$locked" "$@" || rc=$?
+  [ "$locked" = 0 ] || exec 7>&-
+  return "$rc"
 }
 
 runtime_read() {
@@ -700,12 +781,11 @@ runtime_own_window() {
 _rt_osa_text() {
   case "${1:-}" in
     launch-window) [ $# -eq 4 ] && _rt_osa_launch_window "$2" "$3" "$4";;
-    launch-in) [ $# -eq 4 ] && _rt_osa_launch_in "$2" "$3" "$4" "/tmp";;
+    launch-in) [ $# -eq 5 ] && _rt_osa_launch_in "$2" "$3" "$4" "$5" "/tmp";;
+    free-window) _rt_osa_free_window;;
+    quit-empty) _rt_osa_quit_empty;;
     ids) _rt_osa_ids;;
-    activate) _rt_osa_activate;;
-    frontmost) _rt_osa_frontmost;;
     tty) [ $# -eq 2 ] && _rt_osa_tty "$2";;
-    cmd-t) _rt_osa_cmd_t;;
     read) { [ $# -eq 2 ] || [ $# -eq 3 ]; } && { shift; _rt_osa_read "$@"; };;
     type) [ $# -eq 4 ] && _rt_osa_type "$2" "$3" "$4";;
     window-of) [ $# -eq 2 ] && _rt_osa_window_of "$2";;
@@ -763,7 +843,7 @@ agent-runtime.sh — which runtime this agent is in (orca | terminal | plain | c
   bin/agent-runtime.sh kind                              orca | terminal | plain | cloud
   bin/agent-runtime.sh ps                                the worktree JSON, or nothing
   bin/agent-runtime.sh browser                           chrome | headless | none
-  bin/agent-runtime.sh launch [--tab] <path> <title> <command>   open a pane (orca) or a Terminal window (terminal; --tab a tab); prints its handle
+  bin/agent-runtime.sh launch <path> <title> <command>   open a pane (orca) or a tab of the Terminal window (terminal); prints its handle
   bin/agent-runtime.sh read <handle>                     the contents of tab 1 of a Terminal window (terminal only);
                                                          also: read <window id> [<tty>]
   bin/agent-runtime.sh type <handle> <text>              type the text and return into tab 1 of the window (terminal only);
@@ -788,8 +868,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     ps) runtime_ps;;
     browser) runtime_browser;;
     launch) shift
-      if [ "${1:-}" = "--tab" ]; then [ $# -eq 4 ] || { _runtime_usage; exit 2; }
-      else [ $# -eq 3 ] || { _runtime_usage; exit 2; }; fi
+      [ "${1:-}" = "--tab" ] || [ $# -eq 3 ] || { _runtime_usage; exit 2; }
       runtime_launch "$@";;
     read) shift
       case "${1:-}" in terminal:*) [ $# -eq 1 ];; *) [ $# -eq 1 ] || [ $# -eq 2 ];; esac || { _runtime_usage; exit 2; }
@@ -801,7 +880,6 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
     own-window) [ $# -eq 1 ] || { _runtime_usage; exit 2; }; runtime_own_window;;
     unsent) shift; [ $# -eq 1 ] || { _runtime_usage; exit 2; }; _rt_unsent "$1";;
     osa) shift; _rt_osa_text "$@";;
-    new-id) shift; [ $# -eq 2 ] || { _runtime_usage; exit 2; }; _rt_new_id "$1" "$2";;
     close) shift; [ $# -eq 1 ] || { _runtime_usage; exit 2; }; runtime_close "$1";;
     *) _runtime_usage; exit 2;;
   esac

@@ -133,9 +133,9 @@ if "then quit" in text:
     if os.path.exists(app) and not ids:
         if not os.path.exists(os.path.join(D, "quit_stuck")):
             wr(app, "")
-        print("quit")
+        print("0")
     else:
-        print("windows")
+        print(len(ids) or 1)
     sys.exit(0)
 if "count of tabs of window 1" in text:
     if os.path.exists(os.path.join(D, "deaf")):

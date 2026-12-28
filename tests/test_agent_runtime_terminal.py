@@ -159,7 +159,8 @@ class TestScriptText(TerminalCase):
 
     def test_the_quit_checks_the_windows_in_the_same_script(self):
         text = self.osa("quit-empty")
-        self.assertIn("(count of windows) is 0 then quit", text)
+        self.assertIn("if n is 0 then quit", text)
+        self.assertLess(text.index("count of windows"), text.index("then quit"))
 
     def test_read_and_close(self):
         self.assertIn("contents of tab 1 of window id 42", self.osa("read", "42"))
