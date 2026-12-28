@@ -63,7 +63,7 @@ re_point='agent-file\.sh.*(todo.{1,8}add|checks.{1,8}gate)|agent-promote\.sh|git
 # path does. Everything else stays a fast exit 0.
 re_words='projects|plugins|agent_plugin_live_|agent_owner_|agent_task_blocks|\.claude/auto-pipeline/bin|\.auto-pipeline|ceo|agent_ceo_registry|resume|claude[^|;&]*[[:space:]]-r'   # resume: `claude --resume <the CEO session id>` is checked in python
 re_secret='\.env|\.secrets|grep[[:space:]]([^|;&]*[[:space:]])?(-[A-Za-z]*[rR]|--recursive|--dereference-recursive|-d[[:space:]]*recurse)'   # secret-print-guard: a command naming a secret file, or a recursive grep, goes to python
-re_never='agent_[[:alnum:]_.-]*\.txt|reset[^|;&]*--hard|(^|[^[:alnum:]_-])(rm|rmdir|mv)([^[:alnum:]_-]|$)'   # never-rules-guards: agent_*.txt, git reset --hard, rm / rmdir / mv go to python
+re_never='agent_[[:alnum:]_.-]*\.txt|reset[^|;&]*--hard|(^|\\[nrt]|[^[:alnum:]_-])(rm|rmdir|mv)([^[:alnum:]_-]|$)'   # never-rules-guards: agent_*.txt, git reset --hard, rm / rmdir / mv go to python
 re_cmd='"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
 re_wt='"tool_name"[[:space:]]*:[[:space:]]*"(Write|Edit|NotebookEdit)"'
 re_path='"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)"'
@@ -117,7 +117,8 @@ elif [[ $p =~ $re_bash ]] && [[ $p =~ $re_cmd ]]; then
     n=${c//\\n/}                 # the JSON \n escapes (a backslash-newline), then quotes, backslashes, braces, commas
     n=${n//[\"\'\\\{\},]/}
     m=${c//[\"\'\\]/}           # secret-print-guard: quotes and backslashes out, the JSON \n kept
-    [[ $c =~ $re_words ]] || [[ $n =~ pipeline|ceo ]] || [[ $n =~ $re_orca ]] || [[ $m =~ $re_orca ]] || [[ $m =~ $re_secret ]] || [[ $c =~ $re_never ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
+    # protected words are tested on the raw text and on both stripped copies: a quote or backslash inside hides none
+    [[ $c =~ $re_words ]] || [[ $m =~ $re_words ]] || [[ $n =~ $re_words ]] || [[ $m =~ $re_never ]] || [[ $n =~ $re_never ]] || [[ $n =~ $re_secret ]] || [[ $n =~ pipeline|ceo ]] || [[ $n =~ $re_orca ]] || [[ $m =~ $re_orca ]] || [[ $m =~ $re_secret ]] || [[ $c =~ $re_never ]] || [[ $c == *\{* || $c == *\$\'* ]] || exit 0   # a brace group may split any word
   fi
 fi
 shopt -u nocasematch

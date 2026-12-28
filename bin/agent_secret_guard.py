@@ -91,6 +91,10 @@ class Stop(Exception):
     pass
 
 
+class TooDeep(Exception):
+    pass
+
+
 def is_secret_path(p):
     """True when the path names .env, .env.* (not the example kinds) or anything under .secrets/."""
     if not p or len(p) > 400:
@@ -632,7 +636,7 @@ def grep_rec(text):
 
 
 class Check:
-    def __init__(self):
+    def __init__(self, cwd):
         self.subs = []
         self.memo = {}
         self.tvars = set()      # variables holding a secret value
@@ -645,7 +649,7 @@ class Check:
         self.cmd = ""
         self.depth = 0
         self.steps = 0
-        self.cwd = os.getcwd()
+        self.cwd = cwd
         self.cwd_note = None    # set when a cd could not be resolved: relative roots are then not checked
         self.remote = False     # inside ssh / docker exec / kubectl exec
         self.warns = []
@@ -687,6 +691,8 @@ class Check:
         return any(self.sub_taint(int(m.group(1))) for m in RE_SUB.finditer(w))
 
     def sub_taint(self, i):
+        if i >= len(self.subs):
+            return False            # the text __SUB9__ typed in the command itself
         if i not in self.memo:
             self.memo[i] = False
             self.memo[i] = self.run(self.subs[i][0], False)
@@ -697,7 +703,7 @@ class Check:
         self.depth += 1
         if self.depth > 6:
             self.depth -= 1
-            return False
+            raise TooDeep()
         try:
             text = lift_subs(cut_heredocs(text), self.subs)
             pipes = parse(text)
@@ -1025,14 +1031,16 @@ class Check:
 def secret_block(command, cwd=None):
     """A one-line refusal text, or None. An unexpected error is raised: the caller prints the WARN line."""
     del LAST_WARNS[:]
-    flat = re.sub(r"[\"'\\]", "", command).lower()
+    # backslash-newline is joined for this name check only: in the whole command it would swallow a heredoc's end line
+    flat = re.sub(r"[\"'\\]", "", command.replace("\\\n", "")).lower()
     if ".env" not in flat and ".secrets" not in flat and not grep_rec(flat):
         return None
-    ck = Check()
-    if cwd and os.path.isabs(str(cwd)):
-        ck.cwd = str(cwd)
+    ck = Check(str(cwd) if cwd and os.path.isabs(str(cwd)) else os.getcwd())
     try:
         ck.run(command, True)
+    except TooDeep:
+        return ("secret guard: refused: the command is nested too deep to check and names a secret file or a "
+                "recursive grep; split it into short commands")
     except Stop:
         what = ck.src or "a value read from a secret file"
         return "secret guard: refused `%s` on %s: it would print a secret value into the tool output; %s" % (
