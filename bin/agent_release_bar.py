@@ -53,13 +53,17 @@ class GitFailed(Exception):
 
 GIT_WHAT = {"log": "list the commits since the last release", "rev-parse": "read the repo",
             "merge-base": "compare two commits", "diff": "list the files of a commit",
-            "ls-tree": "list the files at the tip", "worktree": "make the worktree to run the tests in"}
-ANSWERS_NO = (("rev-parse", "--verify"), ("merge-base", "--is-ancestor"))   # their exit 1 is "no", not a failure
+            "ls-tree": "list the files at the tip", "worktree": "make the worktree to run the tests in",
+            "config": "read the repo", "show-ref": "read the repo", "symbolic-ref": "read the repo"}
+# the exit codes that are an answer ("no"), not a failure. show-ref --exists: 2 absent, 129 a git before 2.43 has no
+# such option (known limit: there a ref that cannot be read still counts as absent)
+ANSWERS_NO = {("rev-parse", "--verify"): (1,), ("merge-base", "--is-ancestor"): (1,), ("config", "--local"): (1,),
+              ("symbolic-ref", "--short"): (1,), ("show-ref", "--exists"): (2, 129)}
 
 
 def git(root, *args, timeout=120):
-    """(exit code, stdout). Exit 1 of `rev-parse --verify` and `merge-base --is-ancestor` is an answer (no); every
-    other failure and a timeout raise GitFailed."""
+    """(exit code, stdout). The exit codes of ANSWERS_NO are an answer; every other failure and a timeout raise
+    GitFailed."""
     try:
         with subprocess.Popen(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               universal_newlines=True, errors="replace", start_new_session=True) as proc:
@@ -74,7 +78,7 @@ def git(root, *args, timeout=120):
     except (OSError, subprocess.SubprocessError) as exc:
         why = str(exc)
     else:
-        if proc.returncode == 0 or (proc.returncode == 1 and args[:2] in ANSWERS_NO):
+        if proc.returncode == 0 or proc.returncode in ANSWERS_NO.get(args[:2], ()):
             return proc.returncode, out.strip()
         lines = said.strip().splitlines()
         first = [l for l in lines if l.startswith("fatal:")] + lines
@@ -93,6 +97,27 @@ def refusing(fn):
         except GitFailed as exc:
             return False, "NIGHTLY: release not ok: %s; run the check again" % exc
     return run
+
+
+def ref_sha(root, ref):
+    """The commit REF names, "" when there is no such ref. rev-parse exits 1 also for a ref file that cannot be read
+    or is empty, or whose object is gone: absent is only what show-ref says is absent."""
+    rc, sha = git(root, "rev-parse", "--verify", "-q", ref + "^{commit}")
+    if rc == 0:
+        return sha
+    if git(root, "show-ref", "--exists", ref)[0] == 0:
+        raise GitFailed("git could not read the repo (%s is there but names no commit)" % ref)
+    return ""
+
+
+def reader(root):
+    """The strict git reader agent_conf takes in the release check: the text, "" for a "no", else GitFailed."""
+    def read(*args):
+        if args[:2] == ("rev-parse", "--verify"):
+            return ref_sha(root, args[-1])
+        rc, text = git(root, *args)
+        return text if rc == 0 else ""
+    return read
 
 
 def commits(root, ref, tip):
@@ -238,7 +263,7 @@ def related_run(root, tip, ref, guards=(), related=True):
 
 def prod_ref(root, prod):
     for cand in ("refs/remotes/origin/" + prod, "refs/heads/" + prod):
-        if git(root, "rev-parse", "--verify", "-q", cand + "^{commit}")[0] == 0:
+        if ref_sha(root, cand):
             return cand
     return None
 
