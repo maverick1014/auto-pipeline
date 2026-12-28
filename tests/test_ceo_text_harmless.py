@@ -126,7 +126,7 @@ class TestRefused(CeoTextCase):
         "cat > .git/hooks/pre-commit <<'EOF'\nTEXT\nEOF",
         "echo TEXT > .GIT/config",
         "echo TEXT > agent_state.txt",
-        "echo TEXT > ~/x",
+        "echo TEXT > ~nobody",
         "echo TEXT > 'a*'",
         "echo TEXT > tests",
         "echo TEXT > ~/.auto-pipeline/ceo.json",
