@@ -69,7 +69,8 @@ RE_SECRET_PAT = re.compile(r"pass|secret|token|key|database_url|dsn|credential|p
 LAST_WARNS = []         # the WARN lines of the last secret_block call (the caller prints them, never silent)
 WAY_OUT = ("a recursive grep prints the .env/.secrets values it finds: add -l (names only), or "
            "--exclude='.env*' --exclude-dir=.secrets, or use a narrower root (src, app)")
-RE_GREP_REC = re.compile(r"\b[ef]?grep\b[^|;&]*?\s-(?:-recursive|-dereference-recursive|-directories=recurse|[A-Za-z]*[rR]|d\s*recurse)")
+RE_GREP_WORD = re.compile(r"\b[ef]?grep\b")
+RE_REC_FLAG = re.compile(r"\s-(?:-recursive|-dereference-recursive|-directories=recurse|[A-Za-z]*[rR]|d\s*recurse)")
 RE_JQ_NAMES = re.compile(r"(?:\.\s*\|\s*)?(?:keys|keys_unsorted)(?:\[\])?|length|has\([^()]*\)|"
                          r"to_entries\[\]\s*\|\s*\.key|(?:\.\s*\|\s*)?keys\s*\|\s*\.\[\]")
 INTERP = {"python", "python3", "node", "ruby", "perl", "php", "lua", "deno", "bun"}
@@ -620,6 +621,16 @@ def remote_words(cmd, args):
     return None
 
 
+def grep_rec(text):
+    """A grep word and after it a recursive flag, inside one part of the line (split at | ; &). Only the first grep
+    word of a part is looked from: a search from every grep word takes too long on a long line."""
+    for part in re.split(r"[|;&]", text):
+        m = RE_GREP_WORD.search(part)
+        if m and RE_REC_FLAG.search(part, m.end()):
+            return True
+    return False
+
+
 class Check:
     def __init__(self):
         self.subs = []
@@ -902,7 +913,8 @@ class Check:
         pat = pattern_indexes(args) if cmd in GREPS else set()
         srcs = [a for k, a in enumerate(args) if k not in pat and self.secret_word(a)]
         if cmd in GREPS or cmd in ("sed", "gsed", "awk", "gawk", "mawk", "nawk", "jq", "yq", "gojq"):
-            srcs = [a for a in srcs if not self.is_script_word(cmd, args, a)]
+            script = self.script_word(cmd, args)       # once per command, not once per word
+            srcs = [a for a in srcs if a != script]
         return srcs
 
     def grep_roots(self, args):
@@ -993,8 +1005,8 @@ class Check:
                 return True
         return False
 
-    def is_script_word(self, cmd, args, a):
-        """True when a is the pattern of a grep or the script of a sed or awk (no file)."""
+    def script_word(self, cmd, args):
+        """The word that is the pattern of a grep or the script of a sed or awk (no file), else None."""
         letters = "efmABCdD" if cmd in GREPS else ("Fvf" if cmd.endswith("awk") else "efl")
         jq = cmd in ("jq", "yq", "gojq")
         if jq:
@@ -1004,7 +1016,7 @@ class Check:
         if cmd == "yq" and len(pos) > 1 and pos[0] in ("e", "eval", "eval-all", "ea"):
             pos = pos[1:]
         has_e = not jq and any(x in ("-e", "-f") or x.startswith(("--expression", "--regexp", "--file")) for x in args)
-        return bool(pos) and not has_e and pos[0] == a
+        return pos[0] if pos and not has_e else None
 
     def bare(self, cmd):
         return self.sourced
@@ -1014,7 +1026,7 @@ def secret_block(command, cwd=None):
     """A one-line refusal text, or None. An unexpected error is raised: the caller prints the WARN line."""
     del LAST_WARNS[:]
     flat = re.sub(r"[\"'\\]", "", command).lower()
-    if ".env" not in flat and ".secrets" not in flat and not RE_GREP_REC.search(flat):
+    if ".env" not in flat and ".secrets" not in flat and not grep_rec(flat):
         return None
     ck = Check()
     if cwd and os.path.isabs(str(cwd)):

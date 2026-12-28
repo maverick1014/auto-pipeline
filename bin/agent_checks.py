@@ -1780,14 +1780,15 @@ def default_base(root, d, f):
     return prod
 
 
-HEAD_BLOCKS = ("PR REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK", "OWNER SIGN", "DB CHECK", "DATA CHECK")
+HEAD_BLOCKS = ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK", "FLOW CHECK", "UI CHECK", "OWNER SIGN", "DB CHECK", "DATA CHECK")
 LAUNCH_KIND = {"PR REVIEW": ("reviewer", "reviewer"), "SECURITY": ("reviewer", "reviewer"),
                "CONTRACT CHECK": ("reviewer", "reviewer"), "FLOW CHECK": ("check-deputy", "check deputy"),
-               "UI CHECK": ("check-deputy", "check deputy")}
+               "UI CHECK": ("check-deputy", "check deputy"), "CORE REVIEW": ("reviewer", "reviewer")}
 
 
 def read_launches(gd, task):
-    """The guard's records of this task: [(type, by, at)] from <git common dir>/agent_launches.jsonl."""
+    """The guard's records of this task: [(type, by, at, blocks)] from <git common dir>/agent_launches.jsonl; blocks
+    empty (an old record, or no clear name in the description) = it counts for every block."""
     out = []
     if not gd:
         return out
@@ -1799,7 +1800,10 @@ def read_launches(gd, task):
                 except ValueError:
                     continue
                 if isinstance(o, dict) and o.get("task") == task:
-                    out.append((str(o.get("type", "")), str(o.get("by", "")), str(o.get("at", ""))))
+                    named = o.get("blocks")
+                    named = tuple(b for b in named if isinstance(b, str) and b in LAUNCH_KIND) \
+                        if isinstance(named, list) else ()
+                    out.append((str(o.get("type", "")), str(o.get("by", "")), str(o.get("at", "")), named))
     except IOError:
         pass
     return out
@@ -1852,14 +1856,18 @@ def gate_change_files(d, base, head):
 
 
 def by_main_manager(who):
-    """The main manager signs as `main` or `<repo> Manager`; a task manager is not it."""
+    """The main manager signs as `main`, `manager` or `<repo> Manager`; a task manager is not it."""
     w = who.strip().lower()
-    return w == "main" or (w.endswith(" manager") and not w.endswith("task manager"))
+    return w in ("main", "manager") or (w.endswith(" manager") and not w.endswith("task manager"))
 
 
-def launched(launches, kind, date):
-    """A record of this kind by the main manager exists and the pass is dated at or after the newest."""
-    ats = [at for (t, by, at) in launches if t == kind and by == "main"]
+def launched(launches, kind, date, block=None):
+    """A record of this kind by the main manager exists and the pass is dated at or after the newest. With a block:
+    only the records that name it, or name none. Give a block only for one in HEAD_BLOCKS: its pass is also held to
+    the head, so an older launch can never carry a pass of old code. BATCH REVIEW is no head block: call without a
+    block."""
+    ats = [at for (t, by, at, named) in launches
+           if t == kind and by == "main" and (block is None or not named or block in named)]
     return bool(ats) and bool(date) and date >= max(ats)
 
 
@@ -2175,10 +2183,10 @@ def _cmd_gate(ctx, a):
     # rule 3: fast lane at the gate only when the guard saw the main manager launch a fast-lane deputy for the task
     # launch-line-prune: the guard's durable record (agent_launches.jsonl) of a fast-lane deputy launched by the main
     # manager names the builder too, so a LAUNCH line lost from agent_state.txt cannot flip the lane
-    deputy_by_record = ["%s Deputy" % task] if any(t == "fast-lane-deputy" and by == "main" for (t, by, at) in launches) \
+    deputy_by_record = ["%s Deputy" % task] if any(t == "fast-lane-deputy" and by == "main" for (t, by, at, _) in launches) \
         else []
     fast = is_fast_lane(builders + deputy_by_record) and not gate_files \
-        and any(t == "fast-lane-deputy" and by == "main" for (t, by, at) in launches)
+        and any(t == "fast-lane-deputy" and by == "main" for (t, by, at, _) in launches)
     main_built = any(by_main_manager(b) for b in builders)
     if fast:
         plan = [b for b in plan if b not in FAST_LANE_SKIPS]
@@ -2210,10 +2218,15 @@ def _cmd_gate(ctx, a):
             lines.append("%s: pass by the builder (%s), not accepted" % (b, r[1]))
             refused.append("%s by the builder" % b)
         elif gate_files and b in ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK") \
-                and (by_main_manager(r[1]) or not launched(launches, "reviewer", r[4])):
+                and (by_main_manager(r[1])
+                     or not launched(launches, "reviewer", r[4], b if b in HEAD_BLOCKS else None)):
             lines.append("%s: a gate change needs a launched reviewer" % b)
             refused.append("%s needs a launched reviewer (gate change)" % b)
-        elif b in LAUNCH_KIND and not launched(launches, LAUNCH_KIND[b][0], r[4]) \
+        elif b in LAUNCH_KIND and by_main_manager(r[1]) and not (fast and b == "PR REVIEW"):
+            lines.append("%s: pass by the main manager (%s), not accepted: a launched %s files it"
+                         % (b, r[1], LAUNCH_KIND[b][1]))
+            refused.append("%s by the main manager" % b)
+        elif b in LAUNCH_KIND and not launched(launches, LAUNCH_KIND[b][0], r[4], b) \
                 and not (fast and b == "PR REVIEW" and by_main_manager(r[1])):
             lines.append("%s: no %s launched by the main manager for %s, not accepted" % (b, LAUNCH_KIND[b][1], task))
             refused.append("%s not launched by the main manager" % b)

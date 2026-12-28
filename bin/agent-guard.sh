@@ -12,7 +12,9 @@
 # A line "POINT <line>" may come before the last line: a moment pointer (rules/*.md), turned here
 # into the PreToolUse additionalContext JSON on stdout; never a gate.
 # python never signals by exit code (python3 exits 2 for a missing script, which
-# would look like a block). This wrapper exits non-zero only with 2 for a BLOCK.
+# would look like a block). The one exception: a PreToolUse check that takes too long is ended by python's own
+# timer (SIGPROF / SIGALRM) and is refused here, because a hook that times out lets the call through; every other
+# python failure is "allowed". This wrapper exits non-zero only with 2.
 
 IFS= read -r -d '' p
 
@@ -81,12 +83,25 @@ if [ -z "$hub" ]; then
     [ -f "$_hg/agent_hub" ] && hub=1
   fi
 fi
+# what prefilter_max measures for a Bash call: the whole payload (a long description sends a short command to python,
+# which reads more than the prefilter), and only in PostToolUse the command alone (a long tool output counts for
+# nothing). A JSON string holds its quotes as \", so no text in the input or output is this key. A payload that also
+# holds the PreToolUse key, or no event or another one, is measured whole.
+re_pre='"hook_event_name"[[:space:]]*:[[:space:]]*"PreToolUse"'
+re_post='"hook_event_name"[[:space:]]*:[[:space:]]*"PostToolUse"'
+post=
+if [[ $p =~ $re_post ]] && ! [[ $p =~ $re_pre ]]; then post=1; fi
 shopt -s nocasematch   # file names ignore case on macOS: no spelling of a protected word skips python
 re_rg='"tool_name"[[:space:]]*:[[:space:]]*"(Read|Grep)"'
+# bash 3.2 takes seconds to strip quotes from a long text and a hook that times out lets the call through: a Bash
+# payload (PostToolUse Bash: command) over this many characters skips the quote stripping and python decides
+prefilter_max=1000
 if [[ $p =~ $re_rg ]]; then
   # secret-print-guard: Read and Grep go to python only when the payload names a secret file (.env, .secrets)
-  m=${p//[\"\'\\]/}
-  [[ $m =~ $re_secret ]] || exit 0
+  if [ "${#p}" -le "$prefilter_max" ]; then
+    m=${p//[\"\'\\]/}
+    [[ $m =~ $re_secret ]] || exit 0
+  fi
 elif [ -n "$hub" ] && { [[ $p =~ $re_wt ]] || [[ $p =~ $re_bash ]]; }; then
   :
 elif [[ $p =~ $re_wt ]]; then
@@ -94,9 +109,11 @@ elif [[ $p =~ $re_wt ]]; then
     wp=${BASH_REMATCH[2]}   # BASH_REMATCH is reset by the next match
     [[ $wp =~ $re_words ]] || [[ $wp =~ $re_never ]] || exit 0
   fi
-elif [[ $p =~ $re_bash ]] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; then
-  if [[ $p =~ $re_cmd ]]; then
-    c=${BASH_REMATCH[1]}
+elif [[ $p =~ $re_bash ]] && [[ $p =~ $re_cmd ]]; then
+  c=${BASH_REMATCH[1]}
+  size=${#p}
+  [ -z "$post" ] || size=${#c}
+  if [ "$size" -le "$prefilter_max" ] && ! [[ $p =~ $re_orca ]] && ! [[ $p =~ $re_point ]]; then
     n=${c//\\n/}                 # the JSON \n escapes (a backslash-newline), then quotes, backslashes, braces, commas
     n=${n//[\"\'\\\{\},]/}
     m=${c//[\"\'\\]/}           # secret-print-guard: quotes and backslashes out, the JSON \n kept
@@ -114,6 +131,11 @@ fi
 out=$(printf '%s' "$p" | python3 "$py" 2>/dev/null)
 rc=$?
 last=${out##*$'\n'}
+# agent_guard.py's own timer ended the check (SIGPROF 155, SIGALRM 142): refused, never let through
+if [ "$rc" -eq 155 ] || [ "$rc" -eq 142 ]; then
+  echo "board guard: this call takes too long to check; put long text in a file with the Write tool and run a short command" >&2
+  exit 2
+fi
 if [ "$rc" -ne 0 ]; then
   echo "board guard: agent_guard.py failed (exit $rc); allowed" >&2
   exit 0

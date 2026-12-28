@@ -17,6 +17,7 @@ import fcntl
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -1704,6 +1705,16 @@ def _config_homes():
         return out
 
 
+_HOMES = {}     # the real paths of the config homes, read once per run (run() clears it)
+
+
+def _real_homes():
+    key = (os.environ.get("HOME"), os.environ.get("CLAUDE_CONFIG_DIR"))
+    if key not in _HOMES:
+        _HOMES[key] = [os.path.realpath(os.path.expandvars(os.path.expanduser(h))) for h in _config_homes()]
+    return _HOMES[key]
+
+
 def _under(path, base):
     return path == base or path.startswith(base.rstrip("/") + "/")
 
@@ -1721,7 +1732,7 @@ def protected_path(path, cwd):
     low = real.lower()
     if os.path.basename(low) in OWNER_RECORDS:
         return "owner record"   # transcript-retention: the gate trusts these files in place of the chat; only the plugin's scripts write them
-    homes = [os.path.realpath(os.path.expandvars(os.path.expanduser(h))) for h in _config_homes()]
+    homes = list(_real_homes())
     m = re.match(r"^(.*/Library/Application Support/orca/claude-profiles/[^/]+/home)(/|$)", real, re.I)
     if m:   # an Orca profile home that does not exist (yet) is a config home too
         homes.append(m.group(1))
@@ -2080,7 +2091,7 @@ def protected_block(payload):
             any(w in low for w in VAR_DIR_WORDS) and any(w in low for w in VAR_HOME_WORDS))
     else:
         return None
-    for path in paths:
+    for path in dict.fromkeys(paths):      # each different target once
         why = protected_path(path, cwd)
         if not why and tool == "Bash" and named and re.search(r"\$[A-Za-z_{(]|`|\$\(",
                                                              os.path.expandvars(os.path.expanduser(path))):
@@ -2099,12 +2110,13 @@ def protected_block(payload):
 RE_CEO_CMD = re.compile(r"/auto-pipeline:(?:un)?assign-ceo", re.I)
 
 
-_RE_SEQ = re.compile(r"^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")
+_RE_SEQ = re.compile(r"(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")    # used with .match
 
 
 def _seq_items(inner, cap):
     """Items of a {x..y[..step]} group (integers or single letters, either direction); None when it is no sequence;
-    False when it holds more than cap items."""
+    False when it holds more than cap items, or a number of over 18 digits (int() raises on a very long one, and a
+    check that raises lets the call through)."""
     m = _RE_SEQ.match(inner)
     if not m:
         return None
@@ -2112,6 +2124,8 @@ def _seq_items(inner, cap):
     if a.lstrip("-").isdigit() != b.lstrip("-").isdigit():
         return None
     num = a.lstrip("-").isdigit()
+    if any(len(v.lstrip("-")) > 18 for v in (a, b, st) if v):
+        return False
     x, y = (int(a), int(b)) if num else (ord(a), ord(b))
     step = abs(int(st)) if st and int(st) else 1
     if abs(y - x) // step + 1 > cap:
@@ -2144,42 +2158,77 @@ def _dollar_quotes(text):
     return _RE_DQ.sub(lambda m: _RE_DQ_ESC.sub(_dq_one, m.group(1)), text)
 
 
+_RE_BRACE = re.compile(r"[{},]")
+
+
+def _brace_pairs(t):
+    """{index of a "{": (index of its "}", [indexes of the commas at its own depth])} of every matched pair; one pass."""
+    pairs, stack = {}, []
+    for m in _RE_BRACE.finditer(t):
+        c = m.group()
+        if c == "{":
+            stack.append((m.start(), []))
+        elif not stack:
+            continue
+        elif c == "}":
+            i, cuts = stack.pop()
+            pairs[i] = (m.start(), cuts)
+        else:
+            stack[-1][1].append(m.start())
+    return pairs
+
+
+def _group_items(t, i, j, cap):
+    """_seq_items of t[i+1:j], matched in place first: a deep nest is never copied group by group."""
+    return _seq_items(t[i + 1:j], cap) if _RE_SEQ.match(t, i + 1, j) else None
+
+
+def _over_cap(t, pairs, cap):
+    """True when the groups that are in no other expandable group already give more than cap variants (their counts
+    multiply), or when one of them is a sequence of more than cap items."""
+    total, past = 1, -1
+    for i in sorted(pairs):
+        if i < past:
+            continue
+        j, cuts = pairs[i]
+        if cuts:
+            count = len(cuts) + 1
+        else:
+            items = _group_items(t, i, j, cap)
+            if items is False:
+                return True
+            if items is None:
+                continue
+            count = len(items)
+        total, past = total * count, j
+        if total > cap:
+            return True
+    return False
+
+
 def _brace_variants(text, cap=64):
     """Bash brace expansion of {a,b,...} (nested, several groups): the list of variants, or None above cap."""
+    if _over_cap(text, _brace_pairs(text), cap):
+        return None
     todo, out = [text], []
     while todo:
         t = todo.pop()
-        done = True
-        for i, ch in enumerate(t):
-            if ch != "{":
-                continue
-            depth, cuts, j = 0, [], i
-            while j < len(t):
-                if t[j] == "{":
-                    depth += 1
-                elif t[j] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        break
-                elif t[j] == "," and depth == 1:
-                    cuts.append(j)
-                j += 1
-            if j >= len(t):
-                continue
+        pairs = _brace_pairs(t)
+        for i in sorted(pairs):
+            j, cuts = pairs[i]
             if cuts:
                 pts = [i] + cuts + [j]
                 alts = [t[pts[k] + 1:pts[k + 1]] for k in range(len(pts) - 1)]
             else:
-                alts = _seq_items(t[i + 1:j], cap)
+                alts = _group_items(t, i, j, cap)
                 if alts is False:
                     return None
                 if alts is None:
                     continue
             for alt in alts:
                 todo.append(t[:i] + alt + t[j + 1:])
-            done = False
             break
-        if done:
+        else:
             out.append(t)
         if len(out) + len(todo) > cap:
             return None
@@ -2198,9 +2247,12 @@ def _strip_benign(w, text):
     """w without its benign words, but only when the whole command is one simple read command: none of $ ` | < > ;
     & ( ) [ * ? or a newline (a glob can pick letters out of a benign word), and the first word (after an optional time) is grep, rg, ls, cat, head, tail, wc or stat.
     Anything else could rewrite a benign word into the command, so w stays unchanged and the old block holds."""
-    if re.search(r"[$`|<>;&()\[*?\n]", text) or not re.match(r"\s*(?:time\s+)?(?:grep|rg|ls|cat|head|tail|wc|stat)\s", text):
-        return w
-    return _RE_BENIGN_WORD.sub(" ", w)
+    return _RE_BENIGN_WORD.sub(" ", w) if _simple_read(text) else w
+
+
+def _simple_read(text):
+    return not re.search(r"[$`|<>;&()\[*?\n]", text) \
+        and bool(re.match(r"\s*(?:time\s+)?(?:grep|rg|ls|cat|head|tail|wc|stat)\s", text))
 
 
 def _ceo_old_fallback(text):
@@ -2213,24 +2265,42 @@ def _ceo_old_fallback(text):
 _RE_WORD_SPLIT =re.compile(r"\$\{IFS\}|\$IFS|[\s;&|<>()]+")
 
 
+def _in_order(low, name="assignceo"):
+    """True when the letters of name stand in low in this order, anything between."""
+    p = 0
+    for c in name:
+        p = low.find(c, p) + 1
+        if not p:
+            return False
+    return True
+
+
+def _fold_groups(low):
+    """low with every brace group (with all it holds) turned into one "*"; one pass over the matched pairs."""
+    out, p, pairs = [], 0, _brace_pairs(low)
+    for i in sorted(pairs):
+        if i >= p:
+            out.extend((low[p:i], "*"))
+            p = pairs[i][0] + 1
+    out.append(low[p:])
+    return "".join(out)
+
+
 def _ceo_fallback_hit(text):
     """The whole command is over the brace cap: split it into shell words (whitespace, ; & | < > ( ), ${IFS}), expand
     each word on its own and run the exact match on every variant. A single word that is still over the cap and
     holds the letters of the assign name in order (braces removed) is blocked, fail closed."""
+    simple = _simple_read(text)
     for w in _RE_WORD_SPLIT.split(text):
         if not w:
             continue
         variants = _brace_variants(w)
         if variants is None:
-            low = _strip_benign(w, text).lower()
-            if re.search("a.*?s.*?s.*?i.*?g.*?n.*?c.*?e.*?o", re.sub(r"[^a-z]", "", low)):
+            low = (_RE_BENIGN_WORD.sub(" ", w) if simple else w).lower()
+            if _in_order(re.sub(r"[^a-z]", "", low)):
                 return True
-            while True:  # a group may hold any text: a sequence like {a..z} stands for every letter
-                low2 = re.sub(r"\{[^{}]*\}", "*", low)
-                if low2 == low:
-                    break
-                low = low2
-            if re.search(r"\*?".join("(?:%s|\\*)" % c for c in "assignceo"), re.sub(r"[^a-z*]", "", low)):
+            # a group may hold any text: a sequence like {a..z} stands for every letter
+            if re.search(r"\*?".join("(?:%s|\\*)" % c for c in "assignceo"), re.sub(r"[^a-z*]", "", _fold_groups(low))):
                 return True
         elif any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                  for n in map(_ceo_norm, variants)):
@@ -2238,10 +2308,208 @@ def _ceo_fallback_hit(text):
     return False
 
 
+# guard-ceo-text-false-hit: a let-through decision, so this lexer is its own, strict and small. split_commands,
+# cut_heredocs, _tokens and _walk read loosely (good to block, unsafe to let through) and are not used here.
+# the hook has a few seconds and a hook that times out lets the call through: a refusal stays fast at any length
+CEO_TEXT_LIMIT = 16 * 1024      # characters outside heredoc bodies
+CEO_REDIRECT_LIMIT = 20         # redirects of any form in one command string
+_CEO_NULL = re.compile(r">[ \t]*/dev/null(?=[ \t\n;|&]|$)")
+_CEO_PLAIN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./:@%+,=~^-")
+_CEO_HEADS = frozenset(("true", "cat", "head", "tail", "wc", "ls", "echo"))
+_CEO_SEARCH = frozenset(("grep", "egrep", "fgrep", "rg"))
+_CEO_FLAG = re.compile(r"--|-[abcehilnoqrsvwxABCEFGHILPRgmt0-9]+|--(?:include|exclude|exclude-dir|glob|type|max-count|"
+                       r"color)(?:=.*)?|--(?:count|line-number|ignore-case|fixed-strings|files-with-matches|hidden|"
+                       r"no-ignore|no-heading)", re.S)
+_CEO_HEREDOC = re.compile(r"<<'([A-Za-z0-9_]+)'(?=[ \t\n>]|$)")
+
+
+def _ceo_lex(command):
+    """The commands of a Bash line as dicts {words, redirs, redirected, sep}, words as (value, quoted); None on
+    anything that is not listed here, and at the first character past a limit."""
+    if not isinstance(command, str) or "\0" in command:
+        return None
+    cmds, words, redirs = [], [], []
+    word, quoted = None, False      # the pieces of the word being read (None: none); whether any part was quoted
+    redirected, total, bodies = False, 0, 0     # this command has a redirect; redirects in all; heredoc body length
+    redir, heredoc = False, None    # a > or >> waits for its target; the NAME of this command's heredoc
+    i, n = 0, len(command)
+
+    def end_word():
+        nonlocal word, quoted, redir
+        if word is not None:
+            (redirs if redir else words).append(("".join(word), quoted))
+            word, quoted, redir = None, False, False
+
+    def end_command(sep):
+        nonlocal words, redirs, redirected, heredoc
+        cmds.append({"words": words, "redirs": redirs, "redirected": redirected, "sep": sep})
+        words, redirs, redirected, heredoc = [], [], False, None
+
+    def redirect():
+        nonlocal redirected, total
+        redirected, total = True, total + 1
+        return total <= CEO_REDIRECT_LIMIT
+
+    while i < n:
+        stop = min(n, CEO_TEXT_LIMIT + bodies)     # nothing at or past this is read
+        if i >= stop:
+            return None
+        c = command[i]
+        if c in "'\"":
+            j = i + 1
+            part = []
+            while j < stop and command[j] != c:
+                d = command[j]
+                if c == '"':
+                    if d in "$`":
+                        return None
+                    if d == "\\" and j + 1 < n:
+                        if command[j + 1] == "\n":
+                            return None
+                        if command[j + 1] in '$`"\\':
+                            j += 1
+                            d = command[j]
+                part.append(d)
+                j += 1
+            if j >= stop:
+                return None
+            word, quoted = [] if word is None else word, True
+            if part:
+                word.append("".join(part))
+            i = j + 1
+        elif c in _CEO_PLAIN or c in "*?[]":
+            if not word and (c == "=" or c in "*?[]"):
+                return None
+            word = [] if word is None else word
+            word.append(c)
+            i += 1
+        elif c in " \t":
+            end_word()
+            i += 1
+        elif c == ">":
+            if word is not None and not quoted and "".join(word).isdigit():   # a digit before > is a file descriptor
+                if "".join(word) != "2" or redir or not redirect():
+                    return None
+                word = None
+                if command.startswith(">&1", i) and command[i + 3:i + 4] in ("", " ", "\t", "\n", ";", "|", "&"):
+                    i += 3
+                    continue
+                m = _CEO_NULL.match(command, i)
+                if not m:
+                    return None
+                i = m.end()
+                continue
+            end_word()
+            if redir or not redirect():
+                return None
+            redir = True
+            i += 2 if command.startswith(">>", i) else 1
+        elif c == "<":
+            if word is not None and not quoted and "".join(word).isdigit():
+                return None
+            end_word()
+            m = _CEO_HEREDOC.match(command, i)
+            if not m or redir or heredoc is not None or not words or words[0] != ("cat", False) \
+                    or not redirect():
+                return None
+            heredoc = m.group(1)
+            i = m.end()
+        elif c in ";&|\n":
+            end_word()
+            if redir:
+                return None
+            if c == "\n" and heredoc is not None:
+                name, i = heredoc, i + 1
+                body = i
+                while True:     # the body ends at the first line exactly equal to NAME
+                    if i >= n:
+                        return None
+                    end = command.find("\n", i)
+                    end = n if end < 0 else end
+                    line, i = command[i:end], end + 1
+                    if line == name:
+                        break
+                bodies += i - body
+                end_command("\n")
+                continue
+            if c == "\n":
+                if words or redirected:
+                    end_command("\n")
+                i += 1          # an empty line, or the line break after && || |
+                continue
+            sep = command[i:i + 2] if command[i:i + 2] in ("&&", "||", "|&", ";;", "&>", ";&") else c
+            if sep not in (";", "&&", "||", "|") or heredoc is not None or not (words or redirected):
+                return None
+            end_command(sep)
+            i += len(sep)
+        else:
+            return None
+    end_word()
+    if redir or heredoc is not None or n - bodies > CEO_TEXT_LIMIT:
+        return None
+    if words or redirected:
+        end_command("")
+    if not cmds or cmds[-1]["sep"] in ("&&", "||", "|"):
+        return None
+    return cmds
+
+
+def _ceo_target_ok(path, base):
+    """True when a redirect may write `path`: /dev/null, or a literal file outside /dev and .git that is not
+    protected, not an agent file and, when it exists, a regular file."""
+    if path == "/dev/null":
+        return True
+    if not path or path.startswith("~") or any(ch in path for ch in "*?[$"):
+        return False
+    if not os.path.isabs(path):
+        if not base or not os.path.isabs(base):
+            return False
+        path = os.path.join(base, path)
+    if os.path.exists(path) and not os.path.isfile(path):     # Linux: a pipe under /proc resolves to no real name
+        return False
+    real = os.path.realpath(path)
+    parts = real.lower().split("/")
+    named = [p for p in os.path.normpath(path).lower().split("/") if p]
+    if parts[1] in ("dev", "proc") or named[:1] == ["proc"] or ".git" in parts:
+        return False
+    if os.path.lexists(real) and (os.path.islink(real) or not os.path.isfile(real)):
+        return False
+    return not protected_path(real, base) and not _is_agent_file(real)
+
+
+def ceo_text_harmless(command, cwd):
+    """True when a Bash command that holds the CEO command text can only search for it or write it into a file.
+    Accepted leftover: a file holding it can be written (as Write/Edit can); earlier commands' state is unseen."""
+    cmds = _ceo_lex(command)
+    if not cmds:
+        return False
+    base, targets = cwd, []
+    for k, cmd in enumerate(cmds):      # first every head and flag; the file system is asked about targets after
+        if not cmd["words"] or cmd["words"][0][1]:     # no head word, or a quoted one
+            return False
+        head, args = cmd["words"][0][0], [w for w, _ in cmd["words"][1:]]
+        if head == "cd":
+            if k or cmd["redirected"] or cmd["sep"] not in (";", "&&", "\n") or len(args) != 1:
+                return False
+            base = args[0]
+            if not os.path.isabs(base) or any(ch in base for ch in "*?[$~") or ".." in base.split("/") \
+                    or not os.path.isdir(base) or not os.access(base, os.X_OK):
+                return False
+            continue
+        if head in _CEO_SEARCH:
+            if any(a.startswith("-") and not _CEO_FLAG.fullmatch(a) for a in args):
+                return False
+        elif head not in _CEO_HEADS:
+            return False
+        targets.extend(t for t, _ in cmd["redirs"])
+    return all(_ceo_target_ok(t, base) for t in dict.fromkeys(targets))
+
+
 def ceo_command_block(payload):
     """BLOCK line when an agent's Bash command or SendMessage text holds the owner's CEO command: the prompt hook
     takes a header-less typed prompt as the owner's, so an agent must never put it into a pane or a message.
-    Bash: brace groups expanded, then each variant normalised (letters and ':' only). SendMessage: the literal only."""
+    Bash: brace groups expanded, then each variant normalised (letters and ':' only); a hit passes only when
+    ceo_text_harmless says the raw command cannot send the text anywhere. SendMessage: the literal only."""
     tool = payload.get("tool_name")
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     hit = False
@@ -2254,6 +2522,11 @@ def ceo_command_block(payload):
         elif not hit:
             hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                       for n in map(_ceo_norm, variants))
+        if hit:
+            try:
+                hit = ceo_text_harmless(tin.get("command"), payload.get("cwd")) is not True
+            except Exception:
+                pass    # a crash in the let-through check refuses, as before
     elif tool == "SendMessage":
         hit = bool(RE_CEO_CMD.search(json.dumps(tin, ensure_ascii=False) + " " + json.dumps(tin)))
     else:
@@ -2701,6 +2974,7 @@ def handle(payload):
 
     if ev == "PreToolUse" and kind == "bash" and payload.get("agent_id") and prompt_answers(ops):
         return ("BLOCK", PROMPT_WHY)    # before any early return: a subagent never answers a prompt
+    disarm_timer()
     ctx = make_context(payload)
     if ctx is None:
         return OK
@@ -2745,7 +3019,7 @@ def handle(payload):
         desc = str(tin.get("description") or "")
         stype = str(tin.get("subagent_type") or "") or "general-purpose"
         d = decide_agent(ctx, desc, stype)
-        res = finish(ctx, [(d, (key_of(tid, 1), {"type": stype}))], quiet)
+        res = finish(ctx, [(d, (key_of(tid, 1), {"type": stype}))], quiet, desc)
         return ("WARN", note) if note and res == OK else res
 
     if ev == "PostToolUse":
@@ -2896,12 +3170,27 @@ def other_folders(ctx):
     return out
 
 
-def write_launch_record(ctx, task, stype):
+def named_blocks(kind, description, task):
+    """gate-launch-per-block: the blocks the launch's description names; [] also when the helper cannot run."""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import agent_blocks
+        return agent_blocks.launch_blocks(kind, description, task)
+    except Exception:
+        return []
+
+
+def write_launch_record(ctx, task, stype, description=""):
     """F2: a durable line per reviewer / check-deputy / fast-lane-deputy launch in <git common dir>/agent_launches.jsonl."""
     base = base_type(stype)
     if base not in ("reviewer", "check-deputy", "fast-lane-deputy"):
         return
     rec = {"task": task, "type": base, "by": ctx["role"], "at": ctx["now"]}
+    blocks = named_blocks(base, description, task)
+    if blocks:
+        rec["blocks"] = blocks
     try:
         with open(os.path.join(ctx["common"], "agent_launches.jsonl"), "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
@@ -3010,7 +3299,7 @@ def record_resume(ctx, to, tid):
         pass
 
 
-def finish(ctx, items, quiet):
+def finish(ctx, items, quiet, description=""):
     """items: [(Decision, (key, extra) or None)]. Block (whole call) or record, then the protocol line."""
     for d, _ in items:
         if d.block:
@@ -3023,7 +3312,7 @@ def finish(ctx, items, quiet):
         fields = {"key": key, "kind": d.kind, "task": d.task, "title": clean_title(d.title), "since": ctx["now"],
                   "pid": str(ctx["pid"]), "by": ctx["role"]}
         fields.update(extra)
-        write_launch_record(ctx, d.task, fields.get("type", ""))
+        write_launch_record(ctx, d.task, fields.get("type", ""), description)
         try:
             add_record(ctx, build_launch(fields))
         except Busy:
@@ -3129,6 +3418,50 @@ def model_update(payload):
     return out
 
 
+LONG_INPUT = 4000       # characters: a Bash command or a Grep / Read input over this also gets the wall-clock limit
+CPU_LIMIT_S = 2.0
+WALL_LIMIT_S = 3.0
+
+
+def arm_timer(payload):
+    """A hook that times out lets the call through, so a PreToolUse check ends itself first. No python handler (an
+    `except Exception` would swallow it): the signal ends python and agent-guard.sh refuses the call. CPU time for
+    every call; wall time too for a long input, so a short command that only waits is never refused."""
+    if payload.get("hook_event_name") != "PreToolUse":
+        return
+    tool = payload.get("tool_name")
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    size = 0
+    if tool == "Bash":
+        size = len(str(tin.get("command") or ""))
+    elif tool in ("Grep", "Read"):
+        size = len(json.dumps(tin, ensure_ascii=False))
+    try:
+        both = (signal.SIGPROF, signal.SIGALRM)
+        for s in both:
+            signal.signal(s, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, both)
+        signal.setitimer(signal.ITIMER_PROF, CPU_LIMIT_S)
+        if size > LONG_INPUT:
+            signal.setitimer(signal.ITIMER_REAL, WALL_LIMIT_S)
+    except (AttributeError, OSError, ValueError):
+        return
+    stall = os.environ.get("AGENT_GUARD_TEST_STALL") if os.environ.get("AGENT_TESTING") == "1" else None
+    while stall == "loop":     # test seam: a check that never ends, and one that only waits
+        pass
+    if stall == "sleep":
+        time.sleep(WALL_LIMIT_S + 1)
+
+
+def disarm_timer():
+    """Before anything that locks or writes (make_context): no record is cut in the middle."""
+    try:
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.setitimer(signal.ITIMER_REAL, 0)
+    except (AttributeError, OSError, ValueError):
+        pass
+
+
 def run(raw):
     try:
         payload = json.loads(raw)
@@ -3139,7 +3472,12 @@ def run(raw):
     _POINT.update(moment=None, ctx=None, sid="")
     _UPDATE["input"] = None
     _SECRET_WARN["line"] = ""
-    res = handle(payload)
+    _HOMES.clear()
+    try:
+        arm_timer(payload)
+        res = handle(payload)
+    finally:
+        disarm_timer()
     if res[0] == "BLOCK":
         return res
     if _SECRET_WARN["line"] and res[0] == "OK":
