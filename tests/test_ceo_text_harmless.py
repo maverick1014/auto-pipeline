@@ -11,7 +11,10 @@ CONTRACT (examples from the spec review; TEXT stands for the owner's assign comm
 """
 
 import os
+import shutil
 import sys
+import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -200,6 +203,122 @@ class TestTheNewCheck(unittest.TestCase):
     def test_a_send_message_is_not_asked(self):
         payload = {"tool_name": "SendMessage", "tool_input": {"to": "x", "message": "grep " + TEXT}, "cwd": HERE}
         self.assertIn("only the owner types", agent_guard.ceo_command_block(payload) or "")
+
+
+class TestCasesEachRuleNeeds(CeoTextCase):
+    """Fix order 1, item 4 and 2: one case for each rule that no other case holds."""
+
+    CASES = (
+        'echo "`orca x` TEXT"',
+        "rg * TEXT",
+        "'echo' TEXT",
+        '"grep" TEXT f',
+        "echo TEXT & echo a",
+        "echo TEXT |& cat",
+        "echo TEXT\r",
+        "echo a\\ b TEXT",
+    )
+
+    NO_WORDS = (
+        "echo TEXT |\n2>&1\necho a",
+        "cat <<'EOF'\nTEXT\nEOF\n2>&1",
+        "echo TEXT; 2>/dev/null",
+        "echo TEXT\n2> /dev/null\n",
+        "2>&1 | echo TEXT",
+    )
+
+    def assertOwnerOnly(self, cmd):
+        r = self.bash(cmd)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn("only the owner types", r.stderr)
+
+    def test_one_case_per_rule(self):
+        for template in self.CASES:
+            with self.subTest(cmd=template):
+                self.assertOwnerOnly(self.fill(template))
+
+    def test_a_redirect_with_no_words(self):
+        for template in self.NO_WORDS:
+            with self.subTest(cmd=template):
+                self.assertOwnerOnly(self.fill(template))
+
+    def test_a_protected_absolute_path(self):
+        self.assertOwnerOnly(self.fill("echo TEXT > ") + os.path.join(self.fakehome, ".auto-pipeline", "ceo.json"))
+
+    def test_a_linked_parent_folder(self):
+        os.symlink("/dev", os.path.join(self.dir, "devdir"))
+        os.symlink(os.path.join(self.dir, ".git"), os.path.join(self.dir, "gitdir"))
+        for template in ("echo TEXT > devdir/no_such_entry", "echo TEXT > gitdir/no_such_entry"):
+            with self.subTest(cmd=template):
+                self.assertOwnerOnly(self.fill(template))
+
+
+class TestTargetRules(unittest.TestCase):
+
+    def test_a_relative_target_without_a_folder(self):
+        for cwd in (None, "", "tests"):
+            with self.subTest(cwd=cwd):
+                self.assertFalse(agent_guard.ceo_text_harmless("echo x > f", cwd))
+
+    def test_proc_is_never_a_target(self):
+        for path in ("/proc/1/fd/0", "//proc/self/fd/1", "/proc/no_such_entry", "/private/../proc/x"):
+            with self.subTest(path=path):
+                self.assertFalse(agent_guard.ceo_text_harmless("echo x > " + path, HERE))
+
+    def test_an_existing_path_that_resolves_to_a_missing_name(self):
+        # Linux: /proc/<pid>/fd/0 on a pipe resolves to "pipe:[123]", which does not exist
+        folder = os.path.realpath(tempfile.mkdtemp(prefix="ceo_text_"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        fifo = os.path.join(folder, "pipe")
+        os.mkfifo(fifo)
+        real = os.path.realpath
+        with mock.patch.object(agent_guard.os.path, "realpath",
+                               lambda p, *a, **k: fifo + ":[1]" if p == fifo else real(p, *a, **k)):
+            self.assertFalse(agent_guard.ceo_text_harmless("echo x > " + fifo, folder))
+
+
+class TestFastAtAnyLength(unittest.TestCase):
+    """The hook has 5 s and a hook that times out lets the call through: a refusal is fast at any length."""
+
+    SEND = "; orca terminal send --text '%s'" % TEXT
+    DEEP = "a/" * 150000 + "f"
+    BOUND = 1.0
+
+    def timed(self, command):
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": HERE}
+        start = time.monotonic()
+        got = agent_guard.ceo_command_block(payload)
+        return got, time.monotonic() - start
+
+    def test_long_commands_are_refused_fast(self):
+        for name, command in (("many redirects", "echo x" + " >f1" * 40000 + self.SEND),
+                              ("many true >f;", "true >f1;" * 40000 + self.SEND[1:]),
+                              ("one long word", "echo " + "a" * 600000 + self.SEND),
+                              ("one long quoted word", "echo '" + "a" * 600000 + "'" + self.SEND),
+                              ("deep target and a send", "echo x > " + self.DEEP + self.SEND),
+                              ("deep target, allowed heads", "echo '%s' > %s" % (TEXT, self.DEEP))):
+            with self.subTest(name):
+                got, took = self.timed(command)
+                self.assertIn("only the owner types", got or "")
+                self.assertLess(took, self.BOUND)
+
+    def test_a_large_heredoc_body_passes_fast(self):
+        got, took = self.timed("cat > f <<'EOF'\n%s\n%sEOF\n" % (TEXT, ("x" * 99 + "\n") * 9000))
+        self.assertIsNone(got)
+        self.assertLess(took, self.BOUND)
+
+    def test_the_two_limits(self):
+        fits = "echo '%s' " % TEXT
+        fits += "a" * (16 * 1024 - len(fits))
+        self.assertTrue(agent_guard.ceo_text_harmless(fits, HERE))
+        self.assertFalse(agent_guard.ceo_text_harmless(fits + "a", HERE))
+        self.assertTrue(agent_guard.ceo_text_harmless("echo x" + " 2>&1" * 20, HERE))
+        self.assertFalse(agent_guard.ceo_text_harmless("echo x" + " 2>&1" * 21, HERE))
+
+    def test_no_target_is_looked_at_when_a_head_is_refused(self):
+        with mock.patch.object(agent_guard, "_ceo_target_ok") as look:
+            self.assertFalse(agent_guard.ceo_text_harmless("echo x > f; orca x", HERE))
+        look.assert_not_called()
 
 
 if __name__ == "__main__":
