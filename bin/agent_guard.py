@@ -17,6 +17,7 @@ import fcntl
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -1704,6 +1705,16 @@ def _config_homes():
         return out
 
 
+_HOMES = {}     # the real paths of the config homes, read once per run (run() clears it)
+
+
+def _real_homes():
+    key = (os.environ.get("HOME"), os.environ.get("CLAUDE_CONFIG_DIR"))
+    if key not in _HOMES:
+        _HOMES[key] = [os.path.realpath(os.path.expandvars(os.path.expanduser(h))) for h in _config_homes()]
+    return _HOMES[key]
+
+
 def _under(path, base):
     return path == base or path.startswith(base.rstrip("/") + "/")
 
@@ -1721,7 +1732,7 @@ def protected_path(path, cwd):
     low = real.lower()
     if os.path.basename(low) in OWNER_RECORDS:
         return "owner record"   # transcript-retention: the gate trusts these files in place of the chat; only the plugin's scripts write them
-    homes = [os.path.realpath(os.path.expandvars(os.path.expanduser(h))) for h in _config_homes()]
+    homes = list(_real_homes())
     m = re.match(r"^(.*/Library/Application Support/orca/claude-profiles/[^/]+/home)(/|$)", real, re.I)
     if m:   # an Orca profile home that does not exist (yet) is a config home too
         homes.append(m.group(1))
@@ -2080,7 +2091,7 @@ def protected_block(payload):
             any(w in low for w in VAR_DIR_WORDS) and any(w in low for w in VAR_HOME_WORDS))
     else:
         return None
-    for path in paths:
+    for path in dict.fromkeys(paths):      # each different target once
         why = protected_path(path, cwd)
         if not why and tool == "Bash" and named and re.search(r"\$[A-Za-z_{(]|`|\$\(",
                                                              os.path.expandvars(os.path.expanduser(path))):
@@ -2099,7 +2110,7 @@ def protected_block(payload):
 RE_CEO_CMD = re.compile(r"/auto-pipeline:(?:un)?assign-ceo", re.I)
 
 
-_RE_SEQ = re.compile(r"^(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")
+_RE_SEQ = re.compile(r"(-?\d+|[A-Za-z])\.\.(-?\d+|[A-Za-z])(?:\.\.(-?\d+))?$")    # used with .match
 
 
 def _seq_items(inner, cap):
@@ -2144,42 +2155,77 @@ def _dollar_quotes(text):
     return _RE_DQ.sub(lambda m: _RE_DQ_ESC.sub(_dq_one, m.group(1)), text)
 
 
+_RE_BRACE = re.compile(r"[{},]")
+
+
+def _brace_pairs(t):
+    """{index of a "{": (index of its "}", [indexes of the commas at its own depth])} of every matched pair; one pass."""
+    pairs, stack = {}, []
+    for m in _RE_BRACE.finditer(t):
+        c = m.group()
+        if c == "{":
+            stack.append((m.start(), []))
+        elif not stack:
+            continue
+        elif c == "}":
+            i, cuts = stack.pop()
+            pairs[i] = (m.start(), cuts)
+        else:
+            stack[-1][1].append(m.start())
+    return pairs
+
+
+def _group_items(t, i, j, cap):
+    """_seq_items of t[i+1:j], matched in place first: a deep nest is never copied group by group."""
+    return _seq_items(t[i + 1:j], cap) if _RE_SEQ.match(t, i + 1, j) else None
+
+
+def _over_cap(t, pairs, cap):
+    """True when the groups that are in no other expandable group already give more than cap variants (their counts
+    multiply), or when one of them is a sequence of more than cap items."""
+    total, past = 1, -1
+    for i in sorted(pairs):
+        if i < past:
+            continue
+        j, cuts = pairs[i]
+        if cuts:
+            count = len(cuts) + 1
+        else:
+            items = _group_items(t, i, j, cap)
+            if items is False:
+                return True
+            if items is None:
+                continue
+            count = len(items)
+        total, past = total * count, j
+        if total > cap:
+            return True
+    return False
+
+
 def _brace_variants(text, cap=64):
     """Bash brace expansion of {a,b,...} (nested, several groups): the list of variants, or None above cap."""
+    if _over_cap(text, _brace_pairs(text), cap):
+        return None
     todo, out = [text], []
     while todo:
         t = todo.pop()
-        done = True
-        for i, ch in enumerate(t):
-            if ch != "{":
-                continue
-            depth, cuts, j = 0, [], i
-            while j < len(t):
-                if t[j] == "{":
-                    depth += 1
-                elif t[j] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        break
-                elif t[j] == "," and depth == 1:
-                    cuts.append(j)
-                j += 1
-            if j >= len(t):
-                continue
+        pairs = _brace_pairs(t)
+        for i in sorted(pairs):
+            j, cuts = pairs[i]
             if cuts:
                 pts = [i] + cuts + [j]
                 alts = [t[pts[k] + 1:pts[k + 1]] for k in range(len(pts) - 1)]
             else:
-                alts = _seq_items(t[i + 1:j], cap)
+                alts = _group_items(t, i, j, cap)
                 if alts is False:
                     return None
                 if alts is None:
                     continue
             for alt in alts:
                 todo.append(t[:i] + alt + t[j + 1:])
-            done = False
             break
-        if done:
+        else:
             out.append(t)
         if len(out) + len(todo) > cap:
             return None
@@ -2198,9 +2244,12 @@ def _strip_benign(w, text):
     """w without its benign words, but only when the whole command is one simple read command: none of $ ` | < > ;
     & ( ) [ * ? or a newline (a glob can pick letters out of a benign word), and the first word (after an optional time) is grep, rg, ls, cat, head, tail, wc or stat.
     Anything else could rewrite a benign word into the command, so w stays unchanged and the old block holds."""
-    if re.search(r"[$`|<>;&()\[*?\n]", text) or not re.match(r"\s*(?:time\s+)?(?:grep|rg|ls|cat|head|tail|wc|stat)\s", text):
-        return w
-    return _RE_BENIGN_WORD.sub(" ", w)
+    return _RE_BENIGN_WORD.sub(" ", w) if _simple_read(text) else w
+
+
+def _simple_read(text):
+    return not re.search(r"[$`|<>;&()\[*?\n]", text) \
+        and bool(re.match(r"\s*(?:time\s+)?(?:grep|rg|ls|cat|head|tail|wc|stat)\s", text))
 
 
 def _ceo_old_fallback(text):
@@ -2213,24 +2262,42 @@ def _ceo_old_fallback(text):
 _RE_WORD_SPLIT =re.compile(r"\$\{IFS\}|\$IFS|[\s;&|<>()]+")
 
 
+def _in_order(low, name="assignceo"):
+    """True when the letters of name stand in low in this order, anything between."""
+    p = 0
+    for c in name:
+        p = low.find(c, p) + 1
+        if not p:
+            return False
+    return True
+
+
+def _fold_groups(low):
+    """low with every brace group (with all it holds) turned into one "*"; one pass over the matched pairs."""
+    out, p, pairs = [], 0, _brace_pairs(low)
+    for i in sorted(pairs):
+        if i >= p:
+            out.extend((low[p:i], "*"))
+            p = pairs[i][0] + 1
+    out.append(low[p:])
+    return "".join(out)
+
+
 def _ceo_fallback_hit(text):
     """The whole command is over the brace cap: split it into shell words (whitespace, ; & | < > ( ), ${IFS}), expand
     each word on its own and run the exact match on every variant. A single word that is still over the cap and
     holds the letters of the assign name in order (braces removed) is blocked, fail closed."""
+    simple = _simple_read(text)
     for w in _RE_WORD_SPLIT.split(text):
         if not w:
             continue
         variants = _brace_variants(w)
         if variants is None:
-            low = _strip_benign(w, text).lower()
-            if re.search("a.*?s.*?s.*?i.*?g.*?n.*?c.*?e.*?o", re.sub(r"[^a-z]", "", low)):
+            low = (_RE_BENIGN_WORD.sub(" ", w) if simple else w).lower()
+            if _in_order(re.sub(r"[^a-z]", "", low)):
                 return True
-            while True:  # a group may hold any text: a sequence like {a..z} stands for every letter
-                low2 = re.sub(r"\{[^{}]*\}", "*", low)
-                if low2 == low:
-                    break
-                low = low2
-            if re.search(r"\*?".join("(?:%s|\\*)" % c for c in "assignceo"), re.sub(r"[^a-z*]", "", low)):
+            # a group may hold any text: a sequence like {a..z} stands for every letter
+            if re.search(r"\*?".join("(?:%s|\\*)" % c for c in "assignceo"), re.sub(r"[^a-z*]", "", _fold_groups(low))):
                 return True
         elif any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                  for n in map(_ceo_norm, variants)):
@@ -2432,7 +2499,7 @@ def ceo_text_harmless(command, cwd):
         elif head not in _CEO_HEADS:
             return False
         targets.extend(t for t, _ in cmd["redirs"])
-    return all(_ceo_target_ok(t, base) for t in targets)
+    return all(_ceo_target_ok(t, base) for t in dict.fromkeys(targets))
 
 
 def ceo_command_block(payload):
@@ -2904,6 +2971,7 @@ def handle(payload):
 
     if ev == "PreToolUse" and kind == "bash" and payload.get("agent_id") and prompt_answers(ops):
         return ("BLOCK", PROMPT_WHY)    # before any early return: a subagent never answers a prompt
+    disarm_timer()
     ctx = make_context(payload)
     if ctx is None:
         return OK
@@ -3347,6 +3415,50 @@ def model_update(payload):
     return out
 
 
+LONG_INPUT = 4000       # characters: a Bash command or a Grep / Read input over this also gets the wall-clock limit
+CPU_LIMIT_S = 2.0
+WALL_LIMIT_S = 3.0
+
+
+def arm_timer(payload):
+    """A hook that times out lets the call through, so a PreToolUse check ends itself first. No python handler (an
+    `except Exception` would swallow it): the signal ends python and agent-guard.sh refuses the call. CPU time for
+    every call; wall time too for a long input, so a short command that only waits is never refused."""
+    if payload.get("hook_event_name") != "PreToolUse":
+        return
+    tool = payload.get("tool_name")
+    tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    size = 0
+    if tool == "Bash":
+        size = len(str(tin.get("command") or ""))
+    elif tool in ("Grep", "Read"):
+        size = len(json.dumps(tin, ensure_ascii=False))
+    try:
+        both = (signal.SIGPROF, signal.SIGALRM)
+        for s in both:
+            signal.signal(s, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, both)
+        signal.setitimer(signal.ITIMER_PROF, CPU_LIMIT_S)
+        if size > LONG_INPUT:
+            signal.setitimer(signal.ITIMER_REAL, WALL_LIMIT_S)
+    except (AttributeError, OSError, ValueError):
+        return
+    stall = os.environ.get("AGENT_GUARD_TEST_STALL") if os.environ.get("AGENT_TESTING") == "1" else None
+    while stall == "loop":     # test seam: a check that never ends, and one that only waits
+        pass
+    if stall == "sleep":
+        time.sleep(WALL_LIMIT_S + 1)
+
+
+def disarm_timer():
+    """Before anything that locks or writes (make_context): no record is cut in the middle."""
+    try:
+        signal.setitimer(signal.ITIMER_PROF, 0)
+        signal.setitimer(signal.ITIMER_REAL, 0)
+    except (AttributeError, OSError, ValueError):
+        pass
+
+
 def run(raw):
     try:
         payload = json.loads(raw)
@@ -3357,7 +3469,12 @@ def run(raw):
     _POINT.update(moment=None, ctx=None, sid="")
     _UPDATE["input"] = None
     _SECRET_WARN["line"] = ""
-    res = handle(payload)
+    _HOMES.clear()
+    try:
+        arm_timer(payload)
+        res = handle(payload)
+    finally:
+        disarm_timer()
     if res[0] == "BLOCK":
         return res
     if _SECRET_WARN["line"] and res[0] == "OK":

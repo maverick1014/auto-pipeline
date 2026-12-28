@@ -502,8 +502,12 @@ for event, entries in plugin_hooks.items():
                 continue
             matcher = entry.get("matcher")
             event_list = hooks.setdefault(event, [])
-            if any(GUARD_MARKER in h.get("command", "") and e.get("matcher") == matcher
-                   for e in event_list for h in e.get("hooks", [])):
+            packed = [h for e in event_list if e.get("matcher") == matcher for h in e.get("hooks", [])
+                      if GUARD_MARKER in h.get("command", "")]
+            if packed:
+                for h in packed:       # an older pack keeps the hook's limit of hooks.json
+                    if h.get("timeout") != hook.get("timeout", 5):
+                        h["timeout"], changed = hook.get("timeout", 5), True
                 continue
             new = {"hooks": [{"type": "command",
                               "command": OFF + 'bash "$CLAUDE_PROJECT_DIR"/' + GUARD_MARKER,

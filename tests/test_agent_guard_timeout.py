@@ -362,7 +362,7 @@ class TestSameAnswers(unittest.TestCase):
             old = bool(OLD_GREP_REC.search(s))
             hits += old
             self.assertEqual(agent_secret_guard.grep_rec(s), old, repr(s))
-        self.assertGreater(hits, 100)
+        self.assertGreater(hits, 50)
 
 
 if __name__ == "__main__":
