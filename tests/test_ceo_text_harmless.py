@@ -321,5 +321,24 @@ class TestFastAtAnyLength(unittest.TestCase):
         look.assert_not_called()
 
 
+class TestTheWholeHookIsFast(CeoTextCase):
+    """The shell prefilter runs before python: it too answers inside the hook's 5 s for a long command."""
+
+    BOUND = 3.0     # the hook has 5 s; the shell's quote stripping alone took over 10 s on 4000 characters
+
+    def test_a_long_command_without_orca(self):
+        for name, command, code in (
+                ("a send after a long word", "echo " + "a" * 4000 + "; tmux send-keys '%s'" % TEXT, 2),
+                ("a long target", "echo '%s' > %s" % (TEXT, "a/" * 3000 + "f"), None),
+                ("a large heredoc", "cat > f <<'EOF'\n'%s'\n%sEOF\n" % (TEXT, ("x" * 99 + "\n") * 9000), 0)):
+            with self.subTest(name):
+                start = time.monotonic()
+                r = self.bash(command)
+                took = time.monotonic() - start
+                if code is not None:
+                    self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertLess(took, self.BOUND)
+
+
 if __name__ == "__main__":
     unittest.main()

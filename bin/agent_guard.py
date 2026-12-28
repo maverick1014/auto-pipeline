@@ -2240,6 +2240,10 @@ def _ceo_fallback_hit(text):
 
 # guard-ceo-text-false-hit: a let-through decision, so this lexer is its own, strict and small. split_commands,
 # cut_heredocs, _tokens and _walk read loosely (good to block, unsafe to let through) and are not used here.
+# the hook has a few seconds and a hook that times out lets the call through: a refusal stays fast at any length
+CEO_TEXT_LIMIT = 16 * 1024      # characters outside heredoc bodies
+CEO_REDIRECT_LIMIT = 20         # redirects of any form in one command string
+_CEO_NULL = re.compile(r">[ \t]*/dev/null(?=[ \t\n;|&]|$)")
 _CEO_PLAIN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./:@%+,=~^-")
 _CEO_HEADS = frozenset(("true", "cat", "head", "tail", "wc", "ls", "echo"))
 _CEO_SEARCH = frozenset(("grep", "egrep", "fgrep", "rg"))
@@ -2250,32 +2254,41 @@ _CEO_HEREDOC = re.compile(r"<<'([A-Za-z0-9_]+)'(?=[ \t\n>]|$)")
 
 
 def _ceo_lex(command):
-    """The commands of a Bash line as dicts {words, redirs, sep, heredoc}, words as (value, quoted); None on
-    anything that is not listed here."""
+    """The commands of a Bash line as dicts {words, redirs, redirected, sep}, words as (value, quoted); None on
+    anything that is not listed here, and at the first character past a limit."""
     if not isinstance(command, str) or "\0" in command:
         return None
     cmds, words, redirs = [], [], []
-    word, quoted = None, False      # the word being read (None: none) and whether any part of it was quoted
+    word, quoted = None, False      # the pieces of the word being read (None: none); whether any part was quoted
+    redirected, total, bodies = False, 0, 0     # this command has a redirect; redirects in all; heredoc body length
     redir, heredoc = False, None    # a > or >> waits for its target; the NAME of this command's heredoc
     i, n = 0, len(command)
 
     def end_word():
         nonlocal word, quoted, redir
         if word is not None:
-            (redirs if redir else words).append((word, quoted))
+            (redirs if redir else words).append(("".join(word), quoted))
             word, quoted, redir = None, False, False
 
     def end_command(sep):
-        nonlocal words, redirs, heredoc
-        cmds.append({"words": words, "redirs": redirs, "sep": sep, "heredoc": heredoc is not None})
-        words, redirs, heredoc = [], [], None
+        nonlocal words, redirs, redirected, heredoc
+        cmds.append({"words": words, "redirs": redirs, "redirected": redirected, "sep": sep})
+        words, redirs, redirected, heredoc = [], [], False, None
+
+    def redirect():
+        nonlocal redirected, total
+        redirected, total = True, total + 1
+        return total <= CEO_REDIRECT_LIMIT
 
     while i < n:
+        stop = min(n, CEO_TEXT_LIMIT + bodies)     # nothing at or past this is read
+        if i >= stop:
+            return None
         c = command[i]
         if c in "'\"":
             j = i + 1
             part = []
-            while j < n and command[j] != c:
+            while j < stop and command[j] != c:
                 d = command[j]
                 if c == '"':
                     if d in "$`":
@@ -2288,42 +2301,46 @@ def _ceo_lex(command):
                             d = command[j]
                 part.append(d)
                 j += 1
-            if j >= n:
+            if j >= stop:
                 return None
-            word, quoted = (word or "") + "".join(part), True
+            word, quoted = [] if word is None else word, True
+            if part:
+                word.append("".join(part))
             i = j + 1
         elif c in _CEO_PLAIN or c in "*?[]":
             if not word and (c == "=" or c in "*?[]"):
                 return None
-            word = (word or "") + c
+            word = [] if word is None else word
+            word.append(c)
             i += 1
         elif c in " \t":
             end_word()
             i += 1
         elif c == ">":
-            if word is not None and not quoted and word.isdigit():   # a digit before > is a file descriptor
-                if word != "2" or redir:
+            if word is not None and not quoted and "".join(word).isdigit():   # a digit before > is a file descriptor
+                if "".join(word) != "2" or redir or not redirect():
                     return None
                 word = None
                 if command.startswith(">&1", i) and command[i + 3:i + 4] in ("", " ", "\t", "\n", ";", "|", "&"):
                     i += 3
                     continue
-                m = re.compile(r">[ \t]*/dev/null(?=[ \t\n;|&]|$)").match(command, i)
+                m = _CEO_NULL.match(command, i)
                 if not m:
                     return None
                 i = m.end()
                 continue
             end_word()
-            if redir:
+            if redir or not redirect():
                 return None
             redir = True
             i += 2 if command.startswith(">>", i) else 1
         elif c == "<":
-            if word is not None and not quoted and word.isdigit():
+            if word is not None and not quoted and "".join(word).isdigit():
                 return None
             end_word()
             m = _CEO_HEREDOC.match(command, i)
-            if not m or redir or heredoc is not None or not words or words[0] != ("cat", False):
+            if not m or redir or heredoc is not None or not words or words[0] != ("cat", False) \
+                    or not redirect():
                 return None
             heredoc = m.group(1)
             i = m.end()
@@ -2333,6 +2350,7 @@ def _ceo_lex(command):
                 return None
             if c == "\n" and heredoc is not None:
                 name, i = heredoc, i + 1
+                body = i
                 while True:     # the body ends at the first line exactly equal to NAME
                     if i >= n:
                         return None
@@ -2341,24 +2359,25 @@ def _ceo_lex(command):
                     line, i = command[i:end], end + 1
                     if line == name:
                         break
+                bodies += i - body
                 end_command("\n")
                 continue
             if c == "\n":
-                if words or redirs:
+                if words or redirected:
                     end_command("\n")
                 i += 1          # an empty line, or the line break after && || |
                 continue
             sep = command[i:i + 2] if command[i:i + 2] in ("&&", "||", "|&", ";;", "&>", ";&") else c
-            if sep not in (";", "&&", "||", "|") or heredoc is not None or not (words or redirs):
+            if sep not in (";", "&&", "||", "|") or heredoc is not None or not (words or redirected):
                 return None
             end_command(sep)
             i += len(sep)
         else:
             return None
     end_word()
-    if redir or heredoc is not None:
+    if redir or heredoc is not None or n - bodies > CEO_TEXT_LIMIT:
         return None
-    if words or redirs:
+    if words or redirected:
         end_command("")
     if not cmds or cmds[-1]["sep"] in ("&&", "||", "|"):
         return None
@@ -2376,9 +2395,12 @@ def _ceo_target_ok(path, base):
         if not base or not os.path.isabs(base):
             return False
         path = os.path.join(base, path)
+    if os.path.exists(path) and not os.path.isfile(path):     # Linux: a pipe under /proc resolves to no real name
+        return False
     real = os.path.realpath(path)
     parts = real.lower().split("/")
-    if parts[1] == "dev" or ".git" in parts:
+    named = [p for p in os.path.normpath(path).lower().split("/") if p]
+    if parts[1] in ("dev", "proc") or named[:1] == ["proc"] or ".git" in parts:
         return False
     if os.path.lexists(real) and (os.path.islink(real) or not os.path.isfile(real)):
         return False
@@ -2391,13 +2413,13 @@ def ceo_text_harmless(command, cwd):
     cmds = _ceo_lex(command)
     if not cmds:
         return False
-    base = cwd
-    for k, cmd in enumerate(cmds):
+    base, targets = cwd, []
+    for k, cmd in enumerate(cmds):      # first every head and flag; the file system is asked about targets after
         if not cmd["words"] or cmd["words"][0][1]:     # no head word, or a quoted one
             return False
         head, args = cmd["words"][0][0], [w for w, _ in cmd["words"][1:]]
         if head == "cd":
-            if k or cmd["redirs"] or cmd["sep"] not in (";", "&&", "\n") or len(args) != 1:
+            if k or cmd["redirected"] or cmd["sep"] not in (";", "&&", "\n") or len(args) != 1:
                 return False
             base = args[0]
             if not os.path.isabs(base) or any(ch in base for ch in "*?[$~") or ".." in base.split("/") \
@@ -2409,9 +2431,8 @@ def ceo_text_harmless(command, cwd):
                 return False
         elif head not in _CEO_HEADS:
             return False
-        if not all(_ceo_target_ok(t, base) for t, _ in cmd["redirs"]):
-            return False
-    return True
+        targets.extend(t for t, _ in cmd["redirs"])
+    return all(_ceo_target_ok(t, base) for t in targets)
 
 
 def ceo_command_block(payload):
