@@ -2078,13 +2078,13 @@ class TestReleaseBarGitFailure(TestReleaseChangedTestsBarRound2):
         with self.failing(match or (lambda a: False), how, nth):
             return agent_release_bar.check(self.repo.dir, self.tip, prod)
 
-    def release_ok(self, match):
+    def release_ok(self, match, how="exit", nth=None):
         """(exit code, output) of agent-nightly.sh --release-ok, run here so that git can be made to fail."""
         import agent_conf
         import agent_nightly
         agent_conf._DEFAULT_BRANCH_MEMO.clear()
         out = io.StringIO()
-        with self.failing(match), contextlib.redirect_stdout(out):
+        with self.failing(match, how, nth), contextlib.redirect_stdout(out):
             rc = agent_nightly.release_ok(self.repo.dir)
         return rc, out.getvalue()
 
@@ -2305,3 +2305,80 @@ class TestReleaseBarGitFailure(TestReleaseChangedTestsBarRound2):
         import agent_nightly
         self.git("config", "--local", "auto-pipeline.workingbranch", "gone-branch")
         self.assertEqual(agent_nightly.tip_of(self.repo.dir), self.git("rev-parse", "HEAD"))
+
+    CONFIG_READ = staticmethod(lambda a: "auto-pipeline.workingbranch" in a and "--get" in a)
+
+    def head_on_production(self):
+        self.untested_direct()
+        self.git("switch", "-q", "--detach", "main")
+
+    def assert_release_refused(self, match, what, how="exit"):
+        rc, out = self.release_ok(match, how)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.NO_ANSWER % what, out)
+
+    def test_24_an_unread_stored_working_branch_is_never_judged_as_head(self):
+        self.head_on_production()
+        for how in ("exit", "timeout"):
+            with self.subTest(how):
+                self.assert_release_refused(self.CONFIG_READ, "read the tip of the working branch", how)
+
+    def test_25_a_publish_with_one_failed_read_of_the_working_branch_pushes_nothing(self):
+        self.repo.auto_batch_review = False
+        self.head_on_production()
+        before = self.git("ls-remote", "origin", "refs/heads/main")
+        for nth in (1, 2):
+            with self.subTest(read=nth):
+                with self.failing(self.CONFIG_READ, nth=[nth]):
+                    r = PromoteCase.promote(self)
+                self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+                self.assertEqual(self.git("ls-remote", "origin", "refs/heads/main"), before)
+
+    def break_ref(self, ref):
+        with open(os.path.join(self.repo.dir, ".git", ref), "w"):
+            pass
+
+    def test_26_an_empty_ref_file_of_origins_production_branch_is_not_an_absent_branch(self):
+        self.untested_direct()
+        self.git("update-ref", "refs/heads/main", self.tip)
+        self.break_ref("refs/remotes/origin/main")
+        self.assert_refused(self.bar(), "read the repo")
+
+    def test_27_an_empty_ref_file_of_the_working_branch_is_not_head(self):
+        self.head_on_production()
+        self.break_ref("refs/heads/" + self.wb)
+        rc, out = self.release_ok(lambda a: False)
+        self.assertEqual(rc, 1, out)
+        self.assertIn(self.NO_ANSWER % "read the tip of the working branch", out)
+
+    def test_28_an_unread_production_branch_is_no_docs_only_line(self):
+        self.commit_wb({"agent_repo.conf": "version=1\nrelease_full_run=on\n"}, "conf")
+        self.review()
+        self.make_task("feat-m")
+        self.git("update-ref", "refs/heads/main", self.tip)
+        self.commit_wb({"README.md": "hello\n"}, "docs")
+        self.git("fetch", "-q", "origin")
+        rc, out = self.release_ok(lambda a: a[-1] == "refs/remotes/origin/main^{commit}", nth=[2])
+        self.assertEqual(rc, 1, out)
+        self.assertNotIn("docs-only", out)
+
+    def test_29_an_unread_default_branch_is_not_main(self):
+        self.untested_direct()
+        self.git("push", "-q", "origin", "main:prod")
+        self.git("fetch", "-q", "origin")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/prod")
+        self.git("push", "-q", "origin", self.tip + ":main")
+        self.git("fetch", "-q", "origin")
+        self.assert_release_refused(lambda a: "symbolic-ref" in a and a[-1] == "refs/remotes/origin/HEAD",
+                                    "read the repo")
+
+    def test_30_nothing_stored_is_head_and_no_origin_head_is_as_before(self):
+        import agent_nightly
+        self.gate_pass("feat-a")
+        self.git("fetch", "-q", "origin")
+        rc, out = self.release_ok(lambda a: False)
+        self.assertEqual(rc, 0, out)
+        self.git("config", "--local", "--unset", "auto-pipeline.workingbranch")
+        self.assertEqual(agent_nightly.tip_of(self.repo.dir), self.git("rev-parse", "HEAD"))
+        rc, out = self.release_ok(lambda a: False)
+        self.assertEqual(rc, 0, out)
