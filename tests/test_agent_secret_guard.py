@@ -854,7 +854,7 @@ class TestOldLetThroughs(GuardCase):
 BARE_REFUSED = [
     # A: .env followed directly by an expansion
     "cat .env$SUFFIX", 'cat ".env${X}"', "cat .env$(echo .prod)", "cat .env`echo .prod`", "cat .env$1",
-    "cat .env{,.prod}", 'cat ".env${X:-a/b}"', "cat .env${X:-${Y}/b}", "F=.env$X; cat $F",
+    "cat .env$@", "cat .env$*", "cat .env{,.prod}", 'cat ".env${X:-a/b}"', "cat .env${X:-${Y}/b}", "F=.env$X; cat $F",
     "cp .env$X /tmp/y; cat /tmp/y", "source .env$X; echo $KEY", "git show HEAD:.env$X",
     # C: the loop variable of `for`
     "for f in .env .env.local; do cat $f; done", 'for f in .env*; do echo "== $f"; grep DB_ "$f"; done',
@@ -880,6 +880,135 @@ BARE_ALLOWED = [
     "[[ ( $(grep KEY .env) == x ) ]] && echo has", "sudo -u $(grep DB_USER .env | cut -d= -f2) psql",
     "$(which python) run.py --env .env", "$(cut -d= -f1 .env)",
 ]
+
+
+# secret-guard-do-assign. @ is a value read into V
+READ_K = "V=$(grep '^K=' .env | cut -d= -f2-)"
+KEYWORD_REFUSED = [
+    'for K in A B; do V=$(grep "^$K=" .env | cut -d= -f2-); echo "$K=$V"; done', "for i in a; do F=.env; cat $F; done",
+    "for i in a; do @ && echo $V; done", "for i in a; do A=1 @; echo $V; done", "if true; then @; echo $V; fi",
+    "if a; then :; else @; echo $V; fi", "if @; then echo $V; fi", "if a; then :; elif @; then echo $V; fi",
+    "while @; do echo $V; done", "until @; do :; done; echo $V", "! @; echo $V", "{ @; echo $V; }",
+    "f() { @; echo $V; }; f", "time -p @; echo $V", "for i in a; do { @; echo $V; }; done",
+    "while IFS= read -r l; do V=$l; echo $V; done < .env",
+    "case x in a) @; echo $V;; esac", "if true && @; then echo $V; fi",       # refused before this task too
+]
+KEYWORD_ALLOWED = [
+    'for k in A; do @; psql "$V"; done', "for k in A; do @; echo ${#V}; done",
+    'for k in A; do @; [ -n "$V" ] && echo "$k set"; done', 'for k in A; do @; printf %s "$V" | shasum; done',
+    "if ! @; then echo missing; fi", "for d in a b; do E=$d/.env; [ -f $E ] || continue; cut -d= -f1 $E; done",
+    # the assignment of a child, not of this shell
+    "env @ node x; echo $V", "do sudo @ node x; echo $V", "time env @ node x; echo $V", "sudo time @ node x; echo $V",
+    "/usr/bin/time @ node x; echo $V", "docker exec web @ node x; echo $V",
+    # used on its own command: the shell expands $F before the assignment, so nothing is printed
+    "for i in a; do F=.env cat $F; done",
+]
+DECLARE_REFUSED = [
+    "f() { local @; echo $V; }; f", "f() { local V=$(cat .env); echo $V; }", "export F=.env; cat $F",
+    "declare F=.env; cat $F", "declare -x @; echo $V", "typeset @; echo $V", "readonly F=.env; cat $F",
+    "for i in a; do export F=.env; cat $F; done", "builtin export A=1 F=.env; cat $F",
+]
+DECLARE_ALLOWED = [
+    "export @; node x.js", 'f() { local @; psql "$V"; }; f', "declare -a A", "export PATH=$PATH:/x",
+    "readonly F=.env.example; cat $F", "local F=.env; cut -d= -f1 $F",
+]
+
+
+class TestKeywordAssign(unittest.TestCase):
+    """secret-guard-do-assign: an assignment after a shell keyword, or by local, declare, typeset, readonly and
+    export. The commands are data."""
+
+    def check(self, rows, refused):
+        for row in rows:
+            cmd = row.replace("@", READ_K)
+            with self.subTest(cmd=cmd):
+                self.assertEqual(sg.secret_block(cmd) is not None, refused, cmd)
+
+    def test_after_a_keyword_refused(self):
+        self.check(KEYWORD_REFUSED, True)
+
+    def test_after_a_keyword_allowed(self):
+        self.check(KEYWORD_ALLOWED, False)
+
+    def test_declaring_builtin_refused(self):
+        self.check(DECLARE_REFUSED, True)
+
+    def test_declaring_builtin_allowed(self):
+        self.check(DECLARE_ALLOWED, False)
+
+
+class TestKeywordAssignHook(GuardCase):
+
+    def test_through_the_whole_hook(self):
+        for cmd in ("for i in a; do F=.env; cat $F; done", "export F=.env; cat $F"):
+            with self.subTest(cmd=cmd):
+                r = self.pre_bash(cmd)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+                self.assertIn("secret guard", r.stderr)
+        for cmd in ('for k in A; do @; psql "$V"; done', "export @; node x.js"):
+            cmd = cmd.replace("@", READ_K)
+            with self.subTest(cmd=cmd):
+                r = self.pre_bash(cmd)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("secret guard", r.stderr)
+
+
+# a cd inside $( ) is a subshell: it must not move the root of a later recursive grep. @ is the substitution of READ_K
+SUB_CD_REFUSED = [
+    "if ROOT=$(cd clean && pwd) grep -rn API_KEY .; then :; fi",
+    "{ D=$(cd clean && pwd) grep -r K .; }",
+    'f() { local V=@ ROOT=$(cd clean && pwd); grep -rn API_KEY .; psql "$V"; }; f',
+    "export V=@ ROOT=$(cd clean && pwd); grep -rn API_KEY .",
+    "for i in a; do V=@ D=$(cd clean && pwd); grep -r K .; done",
+]
+# run from clean/ (no .env): the base refuses each through the cd inside $( ), which the guard must still follow
+SUB_CD_TRACE_REFUSED = [
+    'ROOT=$(cd "$X" && pwd); grep -rn password "$ROOT"',
+    'ROOT=$(cd ../dirty && pwd); cd "$ROOT" && grep -rn K .',
+    'ROOT=$(cd ../dirty && pwd); grep -rn K . "$ROOT"',
+]
+
+
+class TestSubstitutionKeepsCwd(GuardCase):
+    """secret-guard-do-assign: the folder of a fake .env, with a clean/ folder that holds none. The commands are data."""
+
+    def setUp(self):
+        super().setUp()
+        self.d = tempfile.mkdtemp(prefix="sub_cd_")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        os.mkdir(os.path.join(self.d, "clean"))
+        os.mkdir(os.path.join(self.d, "dirty"))
+        for folder in (self.d, os.path.join(self.d, "dirty")):
+            with open(os.path.join(folder, ".env"), "w") as fh:
+                fh.write("K=%s\n" % FAKE)
+
+    def test_a_cd_inside_a_substitution_is_not_ours(self):
+        for row in SUB_CD_REFUSED:
+            cmd = row.replace("@", READ_K[2:])
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(sg.secret_block(cmd, self.d), cmd)
+
+    def test_the_cd_of_a_substitution_still_leaves_its_trace(self):
+        for cmd in SUB_CD_TRACE_REFUSED:
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(sg.secret_block(cmd, os.path.join(self.d, "clean")), cmd)
+
+    def test_a_late_mark_keeps_the_unresolved_cd(self):
+        """The first $( ) reads .env, so only the late mark of D runs the second one: its cd must not clear the note."""
+        clean = os.path.join(self.d, "clean")
+        cmd = 'cd "$X"; for i in a; do V=%s D=$(cd %s && pwd); grep -rn password .; done' % (READ_K[2:], clean)
+        self.assertIsNotNone(sg.secret_block(cmd, clean), cmd)
+
+    def test_a_plain_cd_still_moves_the_root(self):
+        self.assertIsNone(sg.secret_block("cd clean && grep -r K .", self.d))
+
+    def test_through_the_whole_hook(self):
+        r = self.pre_bash("{ D=$(cd clean && pwd) grep -r K .; }", cwd=self.d)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertNotIn(FAKE, r.stdout + r.stderr)
+        r = self.pre_bash("cd clean && grep -r K .", cwd=self.d)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 class TestBareForms(unittest.TestCase):
