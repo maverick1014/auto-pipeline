@@ -313,7 +313,7 @@ Merged between the rounds, proven in round 2 (goal-type-return as type-repeat-re
 
 ## Round 3, 2026-12-28
 
-16:33 to 16:46, laptop, runtime terminal, same sandbox, the released 0.72.15 (e917bc27) through `--plugin-dir`, Terminal.app closed before the start, one connected Chrome. Scope: the full lane of `about-page` from the open worktree to the done report, to see F7 and F11 again after the fixes gate-launch-per-block and done-report-time-line. No other row was run again.
+16:33 to 16:46, laptop, runtime terminal, same sandbox, the released 0.72.15 (e917bc27) through `--plugin-dir`, Terminal closed before the start, one connected Chrome. Scope: the full lane of `about-page` from the open worktree to the done report, to see F7 and F11 again after the fixes gate-launch-per-block and done-report-time-line. No other row was run again.
 
 | State after round 3 | pass | fail | skip | not run |
 |---|---|---|---|---|
