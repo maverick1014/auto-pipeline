@@ -14,6 +14,10 @@ No real window is ever opened, read, typed into or closed. The state is a folder
     hook.sh         bash, run after each typed text
     command, title  what the launch gave to the window
 
+A launch is answered as its script asks: "id of front window" gets the id in $TERM_STUB_DIR/front (else the new
+window), a search by tty gets the window whose tab 1 has the new tty, else "none". $TERM_STUB_DIR/no_window: the new
+session shows up in no window; tab2 (a window id): it is tab 2 of that window, so no tab 1 has its tty.
+
 A folder that is not there is a closed window (error -1728). launch_fail in $TERM_STUB_DIR: every launch fails.
 ps answers for these ttys and pids only; every other question goes to the real ps. The fake pids are above the
 highest real pid, and AGENT_RUNTIME_KILL is a stub too, so nothing real can be ended."""
@@ -78,7 +82,7 @@ ids = sorted((x for x in os.listdir(W)), key=int)
 if "id of every window" in text:
     print(", ".join(ids))
     sys.exit(0)
-if "repeat with" in text:
+if "repeat with" in text and "do script" not in text:
     tty = re.search(r'"/dev/(ttys\d+)"', text)
     for i in ids:
         if tty and rd(os.path.join(W, i, "tty")).strip() == tty.group(1):
@@ -90,6 +94,11 @@ if typed and " in tab " not in text:
     if os.path.exists(os.path.join(D, "launch_fail")):
         fail("Terminal got an error: the window did not open. (-10000)")
     new = str(max([900] + [int(i) for i in ids]) + 1)
+    front = rd(os.path.join(D, "front")).strip()
+    lost = os.path.exists(os.path.join(D, "no_window")) or os.path.exists(os.path.join(D, "tab2"))
+    if lost:
+        print("%s /dev/ttys%s" % (front or new, new) if "id of front window" in text else "none /dev/ttys" + new)
+        sys.exit(0)
     folder = os.path.join(W, new)
     os.makedirs(folder)
     title = re.search(r'custom title of \w+ to "((?:[^"\\]|\\.)*)"', text)
@@ -98,7 +107,13 @@ if typed and " in tab " not in text:
     wr(os.path.join(folder, "tty"), "ttys" + new)
     wr(os.path.join(folder, "ps"), "4%s001 1 login\n4%s002 4%s001 -zsh\n4%s003 4%s002 claude\n" % ((new,) * 5))
     wr(os.path.join(folder, "above"), "Welcome to Claude Code")
-    print("%s /dev/ttys%s" % (new, new))
+    if "id of front window" in text:
+        found = front or new
+    elif "tty of tab 1 of oneWindow" in text:
+        found = next((i for i in ids + [new] if rd(os.path.join(W, i, "tty")).strip() == "ttys" + new), "none")
+    else:
+        found = "none"
+    print("%s /dev/ttys%s" % (found, new))
     sys.exit(0)
 win = re.search(r"window id (\d+)", text)
 if not win:

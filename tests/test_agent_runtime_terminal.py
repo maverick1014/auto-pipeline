@@ -112,7 +112,8 @@ class TestScriptText(TerminalCase):
         self.assertIn('tell application "Terminal"', text)
         self.assertIn("do script", text)
         self.assertNotIn(" in tab", text)
-        self.assertIn("id of front window", text)
+        self.assertNotIn("front window", text)          # the front window is not always the new one
+        self.assertIn("tty of tab 1 of oneWindow", text)
         self.assertIn("tty of newTab", text)            # in the script that made the tab: it cannot change in between
         self.assertIn("cd /tmp/my\\\\ wt", text)       # printf %q of the path, then escaped for AppleScript
         self.assertIn("custom title", text)
@@ -233,6 +234,60 @@ class TestLaunchReadClose(TerminalCase):
         self.repo.set_conf("runtime", "plain")
         r = self.runtime("launch", "/tmp/wt", "T", "claude")
         self.assertNotEqual(r.returncode, 0)
+
+
+class TestLaunchHandle(Windows, RuntimeCase):
+    """The handle of a launch names the window that holds the new session's tty, never just the front one."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub_terminal()
+
+    def launch_it(self):
+        return self.runtime("launch", "/tmp/wt", "TM alpha", "claude", env=self.term_env)
+
+    def mark(self, name, text=""):
+        with open(os.path.join(self.term_dir, name), "w") as fh:
+            fh.write(text)
+
+    def test_another_window_in_front_still_gives_the_new_window(self):
+        self.window()
+        self.mark("front", "812")
+        self.assertEqual(self.assertOk(self.launch_it()), "terminal:901:ttys901\n")
+
+    def test_terminal_closed_before_with_its_own_default_window_in_front(self):
+        self.window(wid=950, tty="ttys000", claude=False)    # the empty window Terminal opens by itself
+        self.mark("front", "950")
+        self.assertEqual(self.assertOk(self.launch_it()), "terminal:951:ttys951\n")
+
+    def assertNoHandle(self, tty):
+        r = self.launch_it()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, "")
+        lines = r.stderr.splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertIn(tty, lines[0])
+        self.assertIn("session is open", lines[0])
+
+    def test_a_tty_in_no_window_is_one_line_and_no_handle(self):
+        self.window()
+        self.mark("front", "812")
+        self.mark("no_window")
+        self.assertNoHandle("ttys901")
+
+    def test_a_tty_in_tab_2_of_a_window_is_no_handle(self):
+        self.window()
+        self.window(wid=813, tty="ttys905")
+        self.mark("front", "813")
+        self.mark("tab2", "813")
+        self.assertNoHandle("ttys901")
+
+    def test_the_search_is_retried_for_about_3_seconds_at_most(self):
+        text = self.assertOk(self.runtime("osa", "launch-window", "/tmp/wt", "T", "claude"))
+        tries = int(re.search(r"repeat (\d+) times", text).group(1))
+        pause = float(re.search(r"delay ([0-9.]+)", text).group(1))
+        self.assertGreater(tries, 1)
+        self.assertTrue(2 <= tries * pause <= 4, (tries, pause))
 
 
 class TestRefusedIds(TerminalCase):
