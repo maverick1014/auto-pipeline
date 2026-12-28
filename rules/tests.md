@@ -8,8 +8,8 @@ Read when: you write, pick or run a test, or fix a bug a review or check found.
 - Full lane: the task manager writes the failing tests, the worker writes code until they pass; no test = not started. Fast lane: R1
 
 ## W4. Multi-agent tests
-- Each task tests only the part it touched: RELATED TESTS are test classes picked by `agent-level` (`<test file>::<Class>`): the classes the task added or changed, the classes that call the changed code, the contract classes; never a wildcard or a whole big file for a small change. GUARD TESTS run only when a rules/, skills/, agents/, PRINCIPLES.md or GLOSSARY.md file is touched, and then only the guard classes that name it. MODULE TESTS only when its trigger fires, light ones only; a heavy one goes to the release run or the nightly
-- A fix round re-runs only the tests that failed plus the touched test class. The main manager and the merge deputy never re-run tests the task manager passed; on a merge conflict test only the conflicted part
+- Each task tests only the part it touched: RELATED TESTS are test classes picked by `agent-level` (`<test file>::<Class>`): the classes the task added or changed, the classes that call the changed code, the contract classes; never a wildcard or a whole big file for a small change. GUARD TESTS: the run line `agent-level` prints (a rule file in the diff: the listed guard files whole). MODULE TESTS only when its trigger fires, light ones only; a heavy one goes to the release run or the nightly
+- A fix round re-runs only the tests that failed plus the touched test class, and GUARD TESTS when it touches a rule or guard file. The main manager and the merge deputy never re-run tests the task manager passed; on a merge conflict test only the conflicted part
 - Batch (owner 2026-12-17): a deputy runs only the test files it added or changed plus the rules guard tests, filed as RELATED TESTS with the note "one full run at batch end"; the batch gets ONE full run before the publish and the heavy set `agent-level` names waits for it
 
 ## S5. Test runs
