@@ -43,7 +43,8 @@
 #   5. anything else                                   -> plain
 # terminal (macOS Terminal.app): launch opens a new window (no Accessibility needed); `launch --tab` makes a tab with
 # cmd-T through System Events (needs Accessibility for Terminal, else error 1002). launch prints the handle
-# terminal:<window id>:<tty> (the tty is read in the script that made the tab); read, type, close and state take it, and
+# terminal:<window id>:<tty> (the tty is read in the script that made the tab; a new window's id is that of the window
+# whose tab 1 has that tty, never the front window's; none within 3 s: exit 1); read, type, close and state take it, and
 # read, type and close also the bare window id. state: live = a claude process on the tty, ended = none, gone = window
 # closed or tab 1 has another tty, unknown = Terminal gave another error. own-window finds it by the session's tty: tab 1 of a window only,
 # because type always goes to tab 1 (a session in another tab has no window). A tab can be dragged elsewhere at any
@@ -282,7 +283,9 @@ end tell
 EOF
 }
 
-# A new window: do script with no target opens one, and it is the front window then.
+# A new window: do script with no target opens one. The front window is not always that one (another window stays in
+# front, or a Terminal that was closed opens its own default window first), so the id is that of the window whose tab 1
+# has the new tty. It needs a moment to show up: 10 tries, 0.3 s apart. Answer "<id> /dev/<tty>", else "none /dev/<tty>".
 _rt_osa_launch_window() {
   local line
   line="cd $(printf '%q' "$1") && $3"
@@ -290,7 +293,21 @@ _rt_osa_launch_window() {
 tell application "Terminal"
   set newTab to do script $(_rt_q "$line")
   set custom title of newTab to $(_rt_q "$2")
-  return (id of front window as text) & " " & (tty of newTab)
+  set newTty to missing value
+  repeat 10 times
+    try
+      set newTty to tty of newTab
+    end try
+    if newTty is not missing value then
+      repeat with oneWindow in windows
+        try
+          if tty of tab 1 of oneWindow is newTty then return (id of oneWindow as text) & " " & newTty
+        end try
+      end repeat
+    end if
+    delay 0.3
+  end repeat
+  return "none " & (newTty as text)
 end tell
 EOF
 }
@@ -513,6 +530,12 @@ _rt_terminal_close() {
 
 # The handle of a launch answer "<window id> /dev/<tty>". Without a tty nothing can reach the window, so it is named.
 _rt_launch_handle() {
+  case "$1" in
+    "none /dev/"*)
+      echo "runtime: no Terminal window has tab 1 on ${1#none }; the session is open on that tty, close it by hand" >&2
+      return 1;;
+    none*) echo "runtime: the new Terminal session is open but gave no tty (answer: $1); close it by hand" >&2; return 1;;
+  esac
   if ! _rt_handle "terminal:${1%% *}:${1#* /dev/}" 2>/dev/null; then
     echo "runtime: Terminal window ${1%% *} is open but gave no tty (answer: $1); close it by hand" >&2
     return 1
