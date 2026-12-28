@@ -851,6 +851,77 @@ class TestOldLetThroughs(GuardCase):
                 self.clean(self.pre_bash(cmd))
 
 
+BARE_REFUSED = [
+    # A: .env followed directly by an expansion
+    "cat .env$SUFFIX", 'cat ".env${X}"', "cat .env$(echo .prod)", "cat .env`echo .prod`", "cat .env$1",
+    "cat .env{,.prod}", 'cat ".env${X:-a/b}"', "cat .env${X:-${Y}/b}", "F=.env$X; cat $F",
+    "cp .env$X /tmp/y; cat /tmp/y", "source .env$X; echo $KEY", "git show HEAD:.env$X",
+    # C: the loop variable of `for`
+    "for f in .env .env.local; do cat $f; done", 'for f in .env*; do echo "== $f"; grep DB_ "$f"; done',
+    "for l in $(cat .env); do echo $l; done",
+]
+BARE_STILL_REFUSED = [
+    "cat .env.$X", "cat .env.${X}", "cat .secrets/$D",
+    # the loop words are read before the variable loses its old marks
+    "V=$(cat .env); for V in $V; do echo $V; done", "F=.env; for F in $F; do cat $F; done",
+]
+BARE_ALLOWED = [
+    "[ -f .env$X ] && echo yes", "cp .env.example .env$X", "for n in a b; do cp .env.$n /tmp/$n; done",
+    "docker run --env-file .env.$STAGE web", "docker compose --env-file .env$STAGE up -d", "cut -d= -f1 .env$X",
+    "V=$(grep '^KEY=' .env$X | cut -d= -f2-); psql \"$V\"", "cat .env.example", "git log -p --grep '\\.env$' -- src",
+    # C
+    'for f in .env*; do cut -d= -f1 "$f"; done',
+    "for f in .env a; do cut -d= -f1 $f; done; for f in b; do head $f; done",
+    "F=.env; for F in a b; do cat $F; done",
+    # a substitution as the command word is a known limit; these must not become over-blocks
+    "env $(cat .env | xargs) node server.js", "export $(grep -v '^#' .env | xargs) && node server.js",
+    'eval "$(cat .env)"', "A=($(cat .env))", "A=(\n$(cat .env)\n)", "conf[db]=$(grep KEY .env | cut -d= -f2-)",
+    "echo $(( $(grep PORT .env | cut -d= -f2) + 1 ))", "if (( $(grep PORT .env | cut -d= -f2) > 1 )); then :; fi",
+    "[[ ( $(grep KEY .env) == x ) ]] && echo has", "sudo -u $(grep DB_USER .env | cut -d= -f2) psql",
+    "$(which python) run.py --env .env", "$(cut -d= -f1 .env)",
+]
+
+
+class TestBareForms(unittest.TestCase):
+    """secret-guard-bare-forms: .env followed by an expansion; the variable of a `for` loop. The commands are data."""
+
+    def test_each_refused_form(self):
+        for cmd in BARE_REFUSED + BARE_STILL_REFUSED:
+            with self.subTest(cmd=cmd):
+                got = sg.secret_block(cmd)
+                self.assertIsNotNone(got, cmd)
+                self.assertTrue(got.startswith("secret guard: refused"), got)
+
+    def test_each_allowed_form(self):
+        for cmd in BARE_ALLOWED:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(sg.secret_block(cmd), cmd)
+
+
+class TestBareFormsHook(GuardCase):
+
+    def test_through_the_whole_hook(self):
+        for cmd in ("cat .env$SUFFIX", "for f in .env .env.local; do cat $f; done"):
+            with self.subTest(cmd=cmd):
+                r = self.pre_bash(cmd)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
+                self.assertIn("secret guard", r.stderr)
+        for cmd in ("cp .env.example .env$X", "cut -d= -f1 .env$X", 'for f in .env*; do cut -d= -f1 "$f"; done'):
+            with self.subTest(cmd=cmd):
+                r = self.pre_bash(cmd)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertNotIn("secret guard", r.stderr)
+
+    def test_a_grep_word_split_by_a_backslash_newline_is_joined(self):
+        with open(self.repo.path(".env"), "w") as fh:
+            fh.write("KEY=%s\n" % FAKE)
+        r = self.pre_bash("gr\\\nep -r KEY .", cwd=self.repo.dir)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("secret guard: refused", r.stderr)
+        self.assertNotIn(FAKE, r.stdout + r.stderr)
+
+
 class TestGateFiles(unittest.TestCase):
 
     def test_the_secret_guard_is_a_gate_file(self):

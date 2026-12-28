@@ -29,6 +29,20 @@ Known limit: the check reads the command text only. A script file that prints a 
 path built at run time, interpreter code that hides the file name (node -p "require('dotenv').config()...", python -c
 with a computed path), `docker compose config` (it prints the resolved env_file values), a plain `git diff` that names
 no path, rg/ag/ack with --hidden, and a recursive grep whose root is a deeper folder are not seen.
+
+Known limits (values): a substitution that reads a secret as the command word is not refused (`$(cat .env)`, most
+likely by a typed space in `V= $(grep ...)`: the shell prints the value in its "command not found" error); `V=$(..);
+$V` (the shape the hint teaches, and the only way to run a program named in .env); eval or sh -c of a bare value; a
+value with spaces in `. .env`, eval or `env $(..)` (a piece is run as a command); an error of export, ls, cd or `.` on a
+value argument; a redirect target built from a value; `( $(cat .env) )`; an array printed after `A=($(cat .env))`;
+`$(cat .env)=1`.
+
+Known limits (names): `${F:-.env}`; `.secrets$X/`; .env followed by $? $# $$ $! $-; `set -x` / `bash -x` before a secret
+read; `find -name '.env*' | xargs cat`; `ls .env* | while read f; do cat $f; done`; a `for` in a nested shell clears the
+marks of the outer variable of the same name; after a comment or an escaped backslash
+at a line end, a recursive grep whose own word is split by a backslash-newline is not looked at.
+
+Accepted over-block: `X=.example; cat .env$X`.
 """
 
 import fnmatch
@@ -76,6 +90,7 @@ RE_JQ_NAMES = re.compile(r"(?:\.\s*\|\s*)?(?:keys|keys_unsorted)(?:\[\])?|length
 INTERP = {"python", "python3", "node", "ruby", "perl", "php", "lua", "deno", "bun"}
 VISIBLE_DEV = ("/dev/stdout", "/dev/stderr", "/dev/tty", "/proc/self/fd/1", "/proc/self/fd/2", "/dev/fd/1", "/dev/fd/2")
 RE_SUB = re.compile(r"__SUB(\d+)__")
+RE_ENV_PART = re.compile(r"\.env(?:\$[a-z0-9_{@*]|__sub\d+__|\{)")   # lower case: .env$X .env${X} .env$(..) .env{,.prod}
 RE_ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 RE_VAR = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 RE_INTERP_FILE = re.compile(r"(?<![\w.])\.env(?:\.[\w.-]*)?(?![\w])|\.secrets/")
@@ -107,12 +122,27 @@ def is_secret_path(p):
     base = parts[-1]
     if base in EXEMPT:
         return False
-    if base == ".env" or base.startswith(".env."):
+    if base == ".env" or base.startswith(".env.") or RE_ENV_PART.match(base):
         return True
     if base.startswith(".") and any(ch in base for ch in "*?[") and \
             any(fnmatch.fnmatchcase(c, base) for c in (".env", ".env.local", ".env.production")):
         return True
-    return False
+    return "{" in p and bool(RE_ENV_PART.match(last_part_outside_braces(p).lower()))
+
+
+def last_part_outside_braces(p):
+    """The last path part, where a "/" inside ${ } or a brace list splits nothing: .env${X:-a/b} is one part."""
+    depth, part = 0, []
+    for c in p:
+        if c == "{":
+            depth += 1
+        elif c == "}" and depth:
+            depth -= 1
+        if c not in "/\\":
+            part.append(c)
+        elif not depth:
+            part = []
+    return "".join(part)
 
 
 # ------------------------------------------------------------------ the text parse
@@ -790,6 +820,9 @@ class Check:
         cmd = os.path.basename(w[0])
         args = w[1:]
         self.cmd = cmd
+        if cmd == "for" and len(args) > 2 and args[1] == "in":
+            self.loop_var(args[0], args[2:])
+            return False
         if cmd == "cd":
             if self.remote:
                 return False
@@ -913,6 +946,15 @@ class Check:
                 return stdin_t
             return out
         return False
+
+    def loop_var(self, name, words):
+        """`for name in words`: name loses its old marks and takes those of the words."""
+        path = any([self.secret_word(w) for w in words])        # read first: a word may hold $name itself
+        value = any([self.word_taint(w) for w in words])
+        for marks, on in ((self.pvars, path), (self.tvars, value)):
+            marks.discard(name)
+            if on:
+                marks.add(name)
 
     def file_words(self, cmd, args):
         """The words of a reader's args that name a secret file; a grep pattern or a sed/awk/jq script is no file."""
