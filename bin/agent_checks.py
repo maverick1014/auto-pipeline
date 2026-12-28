@@ -1970,12 +1970,10 @@ def at_head(d, at, head, base):
     return None
 
 
-def patch_id(d, spec, *paths):
-    """`git patch-id --verbatim` of `git diff <spec>`; "" when the diff is empty or git fails. With paths (from the repo
-    top, taken literally): only theirs, a rename as delete + add, no context lines (a base change beside them does not count)."""
-    only = ["--no-renames", "-U0", spec, "--"] + [":(top,literal)" + p for p in paths] if paths else [spec]
+def patch_id(d, spec):
+    """`git patch-id --verbatim` of `git diff <spec>`; "" when the diff is empty or git fails."""
     try:
-        diff = subprocess.run(["git", "-C", d, "diff", "--no-ext-diff", "--no-textconv"] + only, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
+        diff = subprocess.run(["git", "-C", d, "diff", "--no-ext-diff", "--no-textconv", spec], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)
         if diff.returncode != 0 or not diff.stdout.strip():
             return ""
         r = subprocess.run(["git", "-C", d, "patch-id", "--verbatim"], input=diff.stdout, stdout=subprocess.PIPE,
@@ -2016,22 +2014,34 @@ def only_base_merged(d, old, head, base):
 
 
 def guard_pass_old(d, at, head, base):
-    """guard-tests-stale-and-walkers: the rule files and listed guard files of the task when its own change to them is not
-    the one the GUARD TESTS pass at `at` saw, else [] (only the base merged in, or nothing of them changed)."""
+    """guard-tests-stale-and-walkers: the rule files and listed guard files because of which the GUARD TESTS pass at `at`
+    does not stand for `head` (all of the task's when git cannot compare them), else []. It stands when only the base was merged in, or when `at` with the base of `head`
+    merged in holds these files as `head` does (a moved line counts, the base's own changes do not). A conflict, a git
+    without `merge-tree --write-tree` (before 2.38), an error or a timeout: it does not stand."""
     if at_head(d, at, head, base) is None:
         return []
     import agent_conf
     import agent_level
     listed = [g.strip() for g in agent_conf.repo_conf(agent_level.main_root(d))[0].get("guard_tests", "").split(",")]
-    old, new = "%s...%s" % (base, at), "%s...%s" % (base, head)
-    names = set()
-    for spec in (old, new):
-        names |= set(git_line(d, "diff", "--no-renames", "--name-only", "-z", spec).split("\0"))
+
+    def out(*args):
+        return subprocess.run(["git", "-C", d] + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=60, check=True).stdout.decode(errors="surrogateescape")
+    try:
+        names = set()
+        for spec in ("%s...%s" % (base, at), "%s...%s" % (base, head)):
+            names |= set(out("diff", "--no-renames", "--name-only", "-z", spec).split("\0"))
+    except (OSError, subprocess.SubprocessError):
+        return ["git could not list the changed files"]
     names = sorted(n for n in names if n and (agent_level.is_rule(n) or n in listed))
     if not names:
         return []
-    was = patch_id(d, old, *names)
-    return [] if was and was == patch_id(d, new, *names) else names
+    try:
+        tree = out("merge-tree", "--write-tree", at, out("merge-base", base, head).strip()).split("\n")[0]
+        differ = out("diff", "--no-renames", "--name-only", "-z", tree, head, "--", *[":(top,literal)" + n for n in names])
+    except (OSError, subprocess.SubprocessError):
+        return names
+    return [n for n in differ.split("\0") if n]
 
 
 def soon(now):
