@@ -11,6 +11,7 @@ sign: "no", "yes", or the condition text. OWNER SIGN is no row: the tool plans i
 No text here holds a pipe character (it is a table cell).
 """
 
+import re
 import sys
 
 
@@ -74,6 +75,29 @@ BLOCKS = [
        "one read-only count on real data: how many existing records would be refused, and the largest "
        "real size. No read access: skipped with one printed line, never silently"),
 ]
+
+# gate-launch-per-block: the blocks each launched judge can be named for, and the bare words that make a name unclear
+LAUNCH_NAMES = {"reviewer": ("PR REVIEW", "CORE REVIEW", "SECURITY", "CONTRACT CHECK"),
+                "check-deputy": ("FLOW CHECK", "UI CHECK")}
+BARE_WORD = re.compile(r"(?i)(?<![a-z0-9])(pr|core|security|contract|flow|ui)(?![a-z0-9])")
+
+
+def launch_blocks(kind, description, task):
+    """The blocks an Agent launch's description names; [] when it names none or is not clear (the launch then counts
+    for every block of its kind). The prompt is never read: real prompts name the other block too."""
+    text = " ".join(str(description).split())
+    text = re.sub(r"^%s(?![\w-])" % re.escape(task), "", text)
+    out = []
+    for name in LAUNCH_NAMES.get(kind, ()):
+        text, n = re.subn(r"(?<![\w-])%s(?![\w-])" % name, "/", text)
+        if n:
+            out.append(name)
+    if BARE_WORD.search(text):
+        return []
+    if "PR REVIEW" in out:   # the PR reviewer files these two as well
+        out += [b for b in ("SECURITY", "CONTRACT CHECK") if b not in out]
+    return out
+
 
 NET = [
     {"name": "NIGHTLY RUN",

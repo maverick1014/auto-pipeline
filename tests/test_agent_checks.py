@@ -1730,6 +1730,213 @@ def minute(delta_s=0):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(time.time() + delta_s))
 
 
+def bin_module(name):
+    path = os.path.join(ROOT, "bin")
+    if path not in sys.path:
+        sys.path.insert(0, path)
+    return __import__(name)
+
+
+class TestLaunchBlockNames(unittest.TestCase):
+    """gate-launch-per-block rule 1: the blocks a launch description names (the prompt is never read)."""
+
+    def names(self, kind, desc, task="t"):
+        return list(bin_module("agent_blocks").launch_blocks(kind, desc, task))
+
+    def test_full_names(self):
+        for kind, desc, want in (
+                ("check-deputy", "t Check: FLOW CHECK", ["FLOW CHECK"]),
+                ("check-deputy", "t Check: UI CHECK", ["UI CHECK"]),
+                ("check-deputy", "t  Check:  FLOW  CHECK, UI CHECK", ["FLOW CHECK", "UI CHECK"]),
+                ("check-deputy", "t Check: FLOW CHECK, no UI CHECK", ["FLOW CHECK", "UI CHECK"]),
+                ("reviewer", "t Review: CORE REVIEW", ["CORE REVIEW"]),
+                ("reviewer", "t Review: PR REVIEW", ["PR REVIEW", "SECURITY", "CONTRACT CHECK"])):
+            with self.subTest(desc=desc):
+                self.assertEqual(self.names(kind, desc), want)
+
+    def test_no_clear_name_is_empty(self):
+        for kind, desc in (
+                ("check-deputy", "t Check"), ("reviewer", "t Review"), ("reviewer", "t Review: PR + CORE"),
+                ("reviewer", "t Review: SPEC REVIEW"), ("check-deputy", "t Check: RELEASE SMOKE"),
+                ("check-deputy", "t Check: FLOW and UI CHECK"), ("check-deputy", "t Check: FLOW/UI CHECK"),
+                ("check-deputy", "t Check: UI CHECK + flow check"), ("check-deputy", "t Check: flow check"),
+                ("check-deputy", "t Check: UI-CHECK"), ("reviewer", "t Review: PR REVIEW of the security fix"),
+                ("reviewer", "t Review: UI CHECK"), ("fast-lane-deputy", "t Deputy: UI CHECK"),
+                ("worker", "t Dev: PR REVIEW")):
+            with self.subTest(desc=desc):
+                self.assertEqual(self.names(kind, desc), [])
+
+    def test_the_task_name_is_dropped(self):
+        self.assertEqual(self.names("check-deputy", "login-flow Check: UI CHECK", "login-flow"), ["UI CHECK"])
+
+
+@only_own
+class TestLaunchPerBlock(TestGate):
+    """gate-launch-per-block (F7): a pass is judged against the newest launch for its own block."""
+
+    NOW = {"AGENT_FAKE_NOW": "2099-01-01 11:00"}
+
+    def setUp(self):
+        super().setUp()
+        self.ok("todo", "checks", "t", "FLOW CHECK,UI CHECK")
+
+    def records(self, *rows):
+        """(kind, "HH:MM"[, blocks[, by]]); blocks left out = an old record with no field."""
+        gd = self.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+        with open(os.path.join(gd, "agent_launches.jsonl"), "w") as fh:
+            for row in rows:
+                rec = {"task": "t", "type": row[0], "by": row[3] if len(row) > 3 else "main",
+                       "at": "2099-01-01 " + row[1]}
+                if len(row) > 2:
+                    rec["blocks"] = row[2]
+                fh.write(json.dumps(rec) + "\n")
+
+    def filed(self, block, at):
+        self.ok("check", "t", block, "pass", "--by", "t Judge", "--evidence", "read it",
+                env={"AGENT_FAKE_NOW": "2099-01-01 " + at})
+
+    def verdict(self):
+        return self.gate(env=self.NOW).stdout.splitlines()
+
+    def base_passes(self, pr="10:05"):
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        if pr:
+            self.filed("PR REVIEW", pr)
+
+    def assertPass(self):
+        lines = self.verdict()
+        self.assertEqual(lines[-1], "GATE PASS t", "\n".join(lines))
+
+    def assertNotLaunched(self, block, lines=None):
+        lines = lines or self.verdict()
+        kind = "reviewer" if "REVIEW" in block else "check deputy"
+        self.assertIn("%s: no %s launched by the main manager for t, not accepted" % (block, kind), lines)
+
+    REV = ("reviewer", "10:00")
+
+    def test_a_second_deputy_for_the_other_block_keeps_the_first_pass(self):
+        self.base_passes()
+        self.records(self.REV, ("check-deputy", "10:00", ["FLOW CHECK"]), ("check-deputy", "10:12", ["UI CHECK"]))
+        self.filed("FLOW CHECK", "10:10")
+        self.filed("UI CHECK", "10:20")
+        self.assertPass()
+
+    def test_one_launch_for_both_and_a_pass_in_the_launch_minute(self):
+        self.base_passes()
+        self.records(self.REV, ("check-deputy", "10:12", ["FLOW CHECK", "UI CHECK"]))
+        self.filed("FLOW CHECK", "10:12")
+        self.filed("UI CHECK", "10:20")
+        self.assertPass()
+
+    def test_a_core_review_launch_keeps_the_pr_pass(self):
+        self.base_passes()
+        self.records(("reviewer", "10:00", ["PR REVIEW", "SECURITY", "CONTRACT CHECK"]),
+                     ("reviewer", "10:30", ["CORE REVIEW"]), ("check-deputy", "10:00"))
+        self.filed("FLOW CHECK", "10:10")
+        self.filed("UI CHECK", "10:10")
+        self.assertPass()
+
+    def test_a_resumed_deputy_files_at_the_new_head(self):
+        self.base_passes(pr=None)
+        self.records(self.REV, ("check-deputy", "10:00", ["FLOW CHECK", "UI CHECK"]))
+        self.filed("FLOW CHECK", "10:10")
+        self.commit_push({"app.js": "z()\n"})
+        self.base_passes(pr="10:30")
+        self.filed("FLOW CHECK", "10:30")
+        self.filed("UI CHECK", "10:30")
+        self.assertPass()
+
+    def test_a_newer_launch_of_the_same_block_needs_a_new_pass(self):
+        self.base_passes()
+        self.records(self.REV, ("check-deputy", "10:00", ["FLOW CHECK"]), ("check-deputy", "10:12", ["UI CHECK"]),
+                     ("check-deputy", "10:15", ["FLOW CHECK"]))
+        self.filed("FLOW CHECK", "10:10")
+        self.filed("UI CHECK", "10:20")
+        lines = self.verdict()
+        self.assertNotLaunched("FLOW CHECK", lines)
+        self.assertEqual(lines[-1], "GATE REFUSED t: FLOW CHECK not launched by the main manager")
+
+    def test_a_launch_of_the_other_block_only(self):
+        self.base_passes()
+        self.records(self.REV, ("check-deputy", "10:00", ["UI CHECK"]))
+        self.filed("FLOW CHECK", "10:10")
+        self.filed("UI CHECK", "10:10")
+        self.assertNotLaunched("FLOW CHECK")
+
+    def test_a_fix_round_refuses_the_old_pass_by_the_head_rule(self):
+        self.base_passes(pr=None)
+        self.records(self.REV, ("check-deputy", "10:00", ["FLOW CHECK"]), ("check-deputy", "10:30", ["UI CHECK"]))
+        self.filed("FLOW CHECK", "10:10")
+        self.commit_push({"app.js": "z()\n"})
+        self.base_passes(pr="10:40")
+        self.filed("UI CHECK", "10:40")
+        lines = self.verdict()
+        self.assertTrue([l for l in lines if l.startswith("FLOW CHECK: pass at ") and "not at the head" in l], lines)
+
+    def test_no_launch_by_the_main_manager(self):
+        self.base_passes()
+        self.filed("FLOW CHECK", "10:10")
+        self.filed("UI CHECK", "10:10")
+        both = ["FLOW CHECK", "UI CHECK"]
+        for rows in ([], [("check-deputy", "10:00", both, "tm")], [("worker", "10:00", both)]):
+            with self.subTest(rows=rows):
+                self.records(self.REV, *rows)
+                self.assertNotLaunched("FLOW CHECK")
+
+    def test_a_record_with_no_known_block_counts_for_every_block(self):
+        self.base_passes()
+        self.filed("FLOW CHECK", "10:10")
+        self.filed("UI CHECK", "10:20")
+        for extra in ((), (None,), ("UI CHECK",), ([],), (["FOO"],)):
+            with self.subTest(blocks=extra):
+                self.records(self.REV, ("check-deputy", "10:00") + extra)
+                self.assertPass()
+                self.records(self.REV, ("check-deputy", "10:00", ["FLOW CHECK", "UI CHECK"]),
+                             ("check-deputy", "10:15") + extra)
+                self.assertNotLaunched("FLOW CHECK")
+
+    def gate_change(self):
+        """A gate change with a CORE REVIEW pass at 10:05 at the current head."""
+        self.commit_push({"bin/agent_checks.py": "# a\n"})
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS")
+        self.filed("CORE REVIEW", "10:05")
+
+    def test_a_gate_change_core_pass_needs_the_newest_reviewer_launch(self):
+        self.gate_change()
+        self.commit_push({"bin/agent_checks.py": "# b, the fix\n"})
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS")
+        self.filed("PR REVIEW", "10:40")
+        self.records(("reviewer", "10:00", ["CORE REVIEW"]), ("reviewer", "10:30", ["PR REVIEW"]))
+        lines = self.verdict()
+        self.assertIn("CORE REVIEW: a gate change needs a launched reviewer", lines)
+        self.assertNotIn("PR REVIEW: a gate change needs a launched reviewer", lines)
+
+    def test_a_gate_change_reads_the_block_for_pr_review(self):
+        self.gate_change()
+        self.filed("PR REVIEW", "10:05")
+        self.records(("reviewer", "10:00"), ("reviewer", "10:30", ["CORE REVIEW"]))
+        lines = self.verdict()
+        self.assertIn("CORE REVIEW: a gate change needs a launched reviewer", lines)
+        self.assertNotIn("PR REVIEW: a gate change needs a launched reviewer", lines)
+
+    def test_one_pr_review_launch_covers_security_and_contract(self):
+        self.commit_push({"agent_repo.conf": "api_paths=apps/api/**\nui_paths=apps/web/**\n",
+                          "apps/api/users.ts": "a()\n", "apps/web/page.ts": "a()\n"})
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS")
+        self.records(("reviewer", "10:00", ["PR REVIEW", "SECURITY", "CONTRACT CHECK"]))
+        for b in ("PR REVIEW", "SECURITY", "CONTRACT CHECK"):
+            self.filed(b, "10:10")
+        lines = self.verdict()
+        for b in ("PR REVIEW", "SECURITY", "CONTRACT CHECK"):
+            self.assertIn("%s: pass (by t Judge)" % b, lines)
+
+    def test_batch_review_counts_every_newer_reviewer_launch(self):
+        checks = bin_module("agent_checks")
+        launches = [("reviewer", "main", "2099-01-01 10:30", ("CORE REVIEW",))]
+        self.assertFalse(checks.launched(launches, "reviewer", "2099-01-01 10:10"))
+        self.assertTrue(checks.launched(launches, "reviewer", "2099-01-01 10:30"))
+
+
 @only_own
 class TestF2Launches(TestGate):
     def launches_file(self):

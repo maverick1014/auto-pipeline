@@ -1331,6 +1331,21 @@ class TestF2TheGuardWritesTheRecord(GuardCase):
         recs = [r for r in self.records() if r.get("task") == "batch"]
         self.assertEqual([(r["type"], r["by"]) for r in recs], [("reviewer", "main")])
 
+    def test_the_record_names_the_blocks_of_the_description_only(self):
+        # gate-launch-per-block: the prompt names the other block, only the description counts
+        self.make_main()
+        self.put_todo("t")
+        for desc, prompt, st in (("t Check: FLOW CHECK", "not the UI CHECK", "check-deputy"),
+                                 ("t Check: UI CHECK", "FLOW CHECK passed", "check-deputy"),
+                                 ("t Review: PR REVIEW", "brief", "reviewer"),
+                                 ("t Check", "FLOW CHECK", "check-deputy")):
+            self.assertAllowed(self.hook({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_input": {
+                "description": desc, "prompt": prompt, "subagent_type": "auto-pipeline:" + st,
+                "run_in_background": True}, "tool_use_id": self.tid()}))
+        self.assertEqual([r.get("blocks") for r in self.records()],
+                         [["FLOW CHECK"], ["UI CHECK"], ["PR REVIEW", "SECURITY", "CONTRACT CHECK"], None])
+        self.assertNotIn("blocks", self.records()[-1])
+
     def test_batch_named_deputies_are_still_refused(self):
         self.make_main()
         self.put_todo("t")

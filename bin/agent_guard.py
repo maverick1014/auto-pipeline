@@ -2745,7 +2745,7 @@ def handle(payload):
         desc = str(tin.get("description") or "")
         stype = str(tin.get("subagent_type") or "") or "general-purpose"
         d = decide_agent(ctx, desc, stype)
-        res = finish(ctx, [(d, (key_of(tid, 1), {"type": stype}))], quiet)
+        res = finish(ctx, [(d, (key_of(tid, 1), {"type": stype}))], quiet, desc)
         return ("WARN", note) if note and res == OK else res
 
     if ev == "PostToolUse":
@@ -2896,12 +2896,27 @@ def other_folders(ctx):
     return out
 
 
-def write_launch_record(ctx, task, stype):
+def named_blocks(kind, description, task):
+    """gate-launch-per-block: the blocks the launch's description names; [] also when the helper cannot run."""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import agent_blocks
+        return agent_blocks.launch_blocks(kind, description, task)
+    except Exception:
+        return []
+
+
+def write_launch_record(ctx, task, stype, description=""):
     """F2: a durable line per reviewer / check-deputy / fast-lane-deputy launch in <git common dir>/agent_launches.jsonl."""
     base = base_type(stype)
     if base not in ("reviewer", "check-deputy", "fast-lane-deputy"):
         return
     rec = {"task": task, "type": base, "by": ctx["role"], "at": ctx["now"]}
+    blocks = named_blocks(base, description, task)
+    if blocks:
+        rec["blocks"] = blocks
     try:
         with open(os.path.join(ctx["common"], "agent_launches.jsonl"), "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
@@ -3010,7 +3025,7 @@ def record_resume(ctx, to, tid):
         pass
 
 
-def finish(ctx, items, quiet):
+def finish(ctx, items, quiet, description=""):
     """items: [(Decision, (key, extra) or None)]. Block (whole call) or record, then the protocol line."""
     for d, _ in items:
         if d.block:
@@ -3023,7 +3038,7 @@ def finish(ctx, items, quiet):
         fields = {"key": key, "kind": d.kind, "task": d.task, "title": clean_title(d.title), "since": ctx["now"],
                   "pid": str(ctx["pid"]), "by": ctx["role"]}
         fields.update(extra)
-        write_launch_record(ctx, d.task, fields.get("type", ""))
+        write_launch_record(ctx, d.task, fields.get("type", ""), description)
         try:
             add_record(ctx, build_launch(fields))
         except Busy:
