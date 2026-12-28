@@ -979,6 +979,177 @@ class TestGate(GateBase):
         self.assertIn("builder u Deputy", self.fields("u"))
 
 
+class TestGuardTestsPlan(GateBase):
+    """guard-tests-plan-gate: GUARD TESTS is in agent-level's BLOCKS exactly when it has guard tests to run; a filed
+    fail refuses, planned or not, unless the owner's words removed the block. Each test files every other block."""
+
+    CONF = "version=1\nrelated_cmd=python3 -m unittest {tests}\nguard_tests=tests/test_g.py\n"
+    GUARD = ("import unittest\n\n\nclass TestNamed(unittest.TestCase):\n    def test_a(self):\n        x = 'tests.md'\n\n\n"
+             "class TestReads(unittest.TestCase):\n    def test_b(self):\n        read('bin', 'seen.py')\n")
+
+    def task(self, files, conf=None, before=None):
+        """The base holds the conf, one guard and two rule files; the task's own diff is only `files`."""
+        self.git("checkout", "-q", "-B", "feat", "base")
+        base = {".gitignore": "__pycache__/\n", "agent_repo.conf": conf or self.CONF, "tests/test_g.py": self.GUARD,
+                "rules/tests.md": "a\n", "rules/other.md": "a\n", "bin/seen.py": "a = 1\n"}
+        base.update(before or {})
+        self.write(base)
+        self.git("add", "-f", *base)
+        self.git("commit", "-q", "-m", "base files")
+        self.git("tag", "-f", "base")
+        self.write(files)
+        self.git("add", *files)
+        self.git("commit", "-q", "-m", "change")
+        self.git("push", "-q", "-f", "-u", "origin", "HEAD")
+
+    def others(self):
+        self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS")
+        self.review()
+
+    def review(self):
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Judge", "--evidence", "read it")
+
+    def guard(self, verdict, env=None):
+        self.ok("check", "t", "GUARD TESTS", verdict, "--by", "t Deputy", "--evidence", "ran them", env=env)
+
+    def level(self):
+        r = subprocess.run([os.path.join(self.repo.plugin_bin, "agent-level.sh"), "check", "--base", "base"],
+                           cwd=self.repo.dir, capture_output=True, text=True,
+                           env={k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout.splitlines()
+
+    def assert_pass(self, r=None):
+        r = r or self.gate()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE PASS t")
+
+    def assert_refused(self, why, r=None):
+        r = r or self.gate()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.splitlines()[-1], "GATE REFUSED t: GUARD TESTS %s" % why, r.stdout)
+
+    def test_01_code_that_no_guard_reads_needs_no_line(self):
+        self.task({"app.js": "z()\n"})
+        self.others()
+        lines = self.level()
+        self.assertNotIn("GUARD TESTS", lines[0])
+        self.assertIn("GUARD TESTS: none found (no rule file touched and no guard test reads a changed file) | run: -",
+                      lines)
+        self.assert_pass()
+
+    def test_02_a_rule_file_a_guard_class_names_needs_the_line(self):
+        self.task({"rules/tests.md": "b\n"})
+        self.others()
+        self.assert_refused("missing")
+
+    def test_03_a_rule_file_no_class_names_runs_the_whole_guard_files(self):
+        self.task({"rules/other.md": "b\n"})
+        self.others()
+        self.assertIn("GUARD TESTS: tests/test_g.py | run: python3 -m unittest tests/test_g.py", self.level())
+        self.assert_refused("missing")
+
+    def test_04_a_guard_of_test_functions_only_runs_whole_on_a_rule_touch(self):
+        self.task({"rules/tests.md": "b\n"}, before={"tests/test_g.py": "def test_a():\n    open('rules/tests.md')\n"})
+        self.others()
+        self.assertIn("GUARD TESTS: tests/test_g.py | run: python3 -m unittest tests/test_g.py", self.level())
+        self.assert_refused("missing")
+
+    def test_05_a_code_file_a_guard_reads_needs_the_line(self):
+        self.task({"bin/seen.py": "a = 2\n"})
+        self.others()
+        self.assert_refused("missing")
+
+    def test_06_a_filed_fail_refuses_though_not_planned(self):
+        self.task({"app.js": "z()\n"})
+        self.others()
+        self.guard("fail")
+        self.assert_refused("fail")
+
+    def test_07_a_newer_pass_clears_the_fail(self):
+        self.task({"app.js": "z()\n"})
+        self.others()
+        self.guard("fail")
+        self.guard("pass", env={"AGENT_FAKE_NOW": "2098-01-01 10:00"})     # same minute: a fail wins
+        self.assert_pass(self.gate(env={"AGENT_FAKE_NOW": "2098-01-01 10:05"}))
+
+    def test_08_asked_by_name_in_the_todo_checks(self):
+        self.task({"app.js": "z()\n"})
+        self.ok("todo", "checks", "t", "PR REVIEW,GUARD TESTS")
+        self.others()
+        self.assert_refused("missing")
+
+    def test_09_docs_only_with_a_filed_fail(self):
+        self.task({"docs/a.md": "b\n"})
+        self.others()
+        self.guard("fail")
+        self.assert_refused("fail")
+
+    def test_10_a_block_the_owners_words_removed_stays_out(self):
+        self.task({"app.js": "z()\n"})
+        self.others()
+        self.guard("fail")
+        self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho verified\nexit 0\n")
+        r = self.af("todo", "checks", "t", "--remove", "GUARD TESTS", "--owner-quote", "the guard tests can wait",
+                    "--means", "leave out GUARD TESTS for t")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assert_pass()
+
+    def test_11_a_later_commit_that_touches_a_rule_file(self):
+        self.task({"app.js": "z()\n"})
+        self.others()
+        self.commit_push({"rules/tests.md": "c\n"})
+        self.review()
+        self.assert_refused("missing")
+
+    def test_12_a_rule_change_merged_in_from_the_base_is_not_the_tasks(self):
+        self.task({"app.js": "z()\n"})
+        self.git("checkout", "-q", "-b", "trunk", "base")
+        self.commit_push({"rules/tests.md": "c\n"})
+        self.git("checkout", "-q", "feat")
+        self.git("merge", "-q", "--no-ff", "-m", "merge base", "trunk")
+        self.git("push", "-q", "origin", "feat")
+        self.others()
+        self.assert_pass(self.gate("--base", "trunk"))
+
+    def test_13_a_deleted_rule_file_needs_the_line(self):
+        self.task({"app.js": "z()\n"})
+        self.git("rm", "-q", "rules/other.md")
+        self.git("commit", "-q", "-m", "drop a rule file")
+        self.git("push", "-q", "origin", "feat")
+        self.others()
+        self.assert_refused("missing")
+
+    def test_14_a_heavy_guard_set_is_not_asked(self):
+        self.task({"rules/tests.md": "b\n"}, conf=self.CONF + "guard_seconds=300\n")
+        self.others()
+        self.assert_pass()
+
+    def test_14_no_guards_listed_is_not_asked(self):
+        self.task({"rules/tests.md": "b\n"}, conf=self.CONF.replace("guard_tests=tests/test_g.py\n", ""))
+        self.others()
+        self.assert_pass()
+
+    def test_15_wide_scope_with_no_guard_near_the_change(self):
+        self.task({"apps/b/x.js": "z()\n"},
+                  conf="version=1\nrelated_scope=wide\nrelated_cmd=npx jest {tests}\nguard_tests=apps/a/g.test.js\n",
+                  before={"apps/a/package.json": '{"name":"a"}', "apps/b/package.json": '{"name":"b"}',
+                          "apps/a/g.test.js": "walk()\n", "apps/b/x.js": "a()\n"})
+        self.others()
+        lines = self.level()
+        self.assertNotIn("GUARD TESTS", lines[0])
+        self.assertEqual([l for l in lines if l.startswith("GUARD TESTS:")],
+                         ["GUARD TESTS: none found (no rule file touched and no guard test reads a changed file) | run: -"])
+        self.assert_pass()
+
+    def test_16_a_plan_that_cannot_be_computed_stops_the_gate(self):
+        self.task({"app.js": "z()\n"})
+        self.others()
+        r = self.gate("--base", "nope")
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertNotIn("GATE PASS", r.stdout)
+
+
 class TestBounceRecord(GateBase):
     """time-split: one bounce per source and head commit; the builder's own fail is none; a write error is one note."""
 
