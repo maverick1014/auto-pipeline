@@ -2309,6 +2309,30 @@ class TestReviewCorePaths(BlocksCase):
         self.assertIn("Payment Service/", r.stderr)
 
 
+class TestThisRepoCorePaths(BlocksCase):
+    """core-paths-start-scripts (rules/checks.md, the launched reviewer): this repo's real core_paths plans CORE
+    REVIEW for the start, publish and delete scripts, and every entry names a tracked file."""
+
+    def core(self):
+        with open(os.path.join(ROOT, "agent_repo.conf")) as fh:
+            return [l.strip() for l in fh if l.startswith("core_paths=")][0]
+
+    def test_the_real_core_paths_plan_core_review(self):
+        hit = ["bin/agent-promote.sh", "bin/agent-start.sh", "bin/agent_cleanup.py", "bin/agent_nightly.py"]
+        paths = hit + ["bin/agent_city.py", "guide/page.md"]
+        r = self.run_case(dict((p, "x = 1\n") for p in paths), dict((p, "x = 2\n") for p in paths),
+                          conf=self.core() + "\n")
+        self.assertEqual(self.detail(r, "CORE REVIEW"), ", ".join(hit))
+
+    def test_every_entry_matches_a_tracked_file(self):
+        sys.path.insert(0, BIN)
+        import agent_level
+        tracked = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True,
+                                 check=True).stdout.splitlines()
+        globs = agent_level.split_globs(self.core().split("=", 1)[1])
+        self.assertEqual([g for g in globs if not any(agent_level.glob_match(g, p) for p in tracked)], [])
+
+
 class TestAcceptanceExamples(BlocksCase):
     """Section 5 of the requirement. The trigger table wins: a row's Blocks are a subset
     of what the tool prints (DIFF SCAN and GUARD run whenever they trigger), its Not run
