@@ -18,6 +18,12 @@ A launch is answered as its script asks: "id of front window" gets the id in $TE
 window), a search by tty gets the window whose tab 1 has the new tty, else "none". $TERM_STUB_DIR/no_window: the new
 session shows up in no window; tab2 (a window id): it is tab 2 of that window, so no tab 1 has its tty.
 
+The app itself: $TERM_STUB_DIR/app holds Terminal's command line as `ps -o command=` shows it; empty = Terminal is closed;
+no file = running, started with the tabbing argument, never quit (the default of the tests that do not care). Stubs
+`open` (starts a closed Terminal: one default window with only a login shell, or $TERM_STUB_DIR/restore of them) and
+`defaults` (files defaults_app and defaults_global; none = not set). $TERM_STUB_DIR/deaf: the started Terminal answers
+no question about its windows; quit_stuck: a quit does not end it; slow: seconds that question takes.
+
 A folder that is not there is a closed window (error -1728). launch_fail in $TERM_STUB_DIR: every launch fails.
 ps answers for these ttys and pids only; every other question goes to the real ps. The fake pids are above the
 highest real pid, and AGENT_RUNTIME_KILL is a stub too, so nothing real can be ended."""
@@ -25,8 +31,47 @@ highest real pid, and AGENT_RUNTIME_KILL is a stub too, so nothing real can be e
 import os
 import shutil
 
+APP = "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"
+TABBED = APP + " -AppleWindowTabbingMode always"
+
+OPEN = r'''#!/usr/bin/env python3
+import fcntl, os, sys
+D = os.environ["TERM_STUB_DIR"]
+lock = open(os.path.join(D, "app.lock"), "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
+with open(os.path.join(D, "log"), "a") as fh:
+    fh.write("OPEN " + " ".join(sys.argv[1:]) + "\n----\n")
+app = os.path.join(D, "app")
+if os.path.exists(app) and not open(app).read():
+    args = sys.argv[sys.argv.index("--args") + 1:] if "--args" in sys.argv else []
+    with open(app, "w") as fh:
+        fh.write(" ".join(["%s"] + args))
+    restore = os.path.join(D, "restore")
+    for n in range(int(open(restore).read()) if os.path.exists(restore) else 1):
+        wid = str(700 + n)
+        folder = os.path.join(D, "win", wid)
+        os.makedirs(folder)
+        for name, text in (("tty", "ttys" + wid), ("above", ""),
+                           ("ps", "4%%s001 1 login\n4%%s002 4%%s001 -zsh\n" %% ((wid,) * 3))):
+            with open(os.path.join(folder, name), "w") as fh:
+                fh.write(text)
+''' % APP
+
+DEFAULTS = r'''#!/usr/bin/env python3
+import os, sys
+D = os.environ["TERM_STUB_DIR"]
+with open(os.path.join(D, "log"), "a") as fh:
+    fh.write("DEFAULTS " + " ".join(sys.argv[1:]) + "\n----\n")
+if sys.argv[1] != "read":
+    sys.exit(2)
+path = os.path.join(D, "defaults_global" if sys.argv[2] == "-g" else "defaults_app")
+if not os.path.exists(path):
+    sys.exit(1)
+print(open(path).read())
+'''
+
 OSASCRIPT = r'''#!/usr/bin/env python3
-import os, re, subprocess, sys, time
+import fcntl, os, re, subprocess, sys, time
 D = os.environ["TERM_STUB_DIR"]
 W = os.path.join(D, "win")
 a = sys.argv[1:]
@@ -78,7 +123,41 @@ def screen(folder):
         rd(os.path.join(folder, "above")), rule, rd(os.path.join(folder, "box")), rule)
 
 
+app = os.path.join(D, "app")
+if "count of tabs of window 1" in text:
+    time.sleep(float(rd(os.path.join(D, "slow")) or 0))
+lock = open(os.path.join(D, "app.lock"), "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
 ids = sorted((x for x in os.listdir(W)), key=int)
+if "then quit" in text:
+    if os.path.exists(app) and not ids:
+        if not os.path.exists(os.path.join(D, "quit_stuck")):
+            wr(app, "")
+        print("quit")
+    else:
+        print("windows")
+    sys.exit(0)
+if "count of tabs of window 1" in text:
+    if os.path.exists(os.path.join(D, "deaf")):
+        fail("Terminal got an error: AppleEvent timed out. (-1712)")
+    if len(ids) == 1:
+        print("%s /dev/%s" % (ids[0], rd(os.path.join(W, ids[0], "tty")).strip()))
+    else:
+        print("windows %d" % len(ids))
+    sys.exit(0)
+if "set newTab to do script" in text and " in tab " in text:
+    wid = re.search(r"window id (\d+)", text).group(1)
+    folder = os.path.join(W, wid)
+    want = re.search(r'"/dev/(ttys\d+)"', text).group(1)
+    if rd(os.path.join(folder, "tty")).strip() != want:
+        fail("tab changed (1003)")
+    typed = re.search(r'do script "((?:[^"\\]|\\.)*)"', text)
+    title = re.search(r'custom title of \w+ to "((?:[^"\\]|\\.)*)"', text)
+    wr(os.path.join(folder, "command"), literal(typed), "a")
+    wr(os.path.join(folder, "title"), literal(title) if title else "")
+    wr(os.path.join(folder, "ps"), "4%s003 4%s002 claude\n" % (wid, wid), "a")
+    print("%s /dev/%s" % (wid, want))
+    sys.exit(0)
 if "id of every window" in text:
     print(", ".join(ids))
     sys.exit(0)
@@ -151,7 +230,7 @@ else:
     print("ok")
 '''
 
-PS = r'''#!/usr/bin/env python3
+PS_TEXT = r'''#!/usr/bin/env python3
 import os, sys
 W = os.path.join(os.environ["TERM_STUB_DIR"], "win")
 a = sys.argv[1:]
@@ -177,6 +256,13 @@ def values(flag):
 
 ttys = [t.replace("/dev/", "") for t in values("-t")]
 pids = values("-p")
+if a[-1:] == ["command="] and not ttys and not pids:
+    app = os.path.join(os.environ["TERM_STUB_DIR"], "app")
+    print("/bin/zsh -l")
+    line = open(app).read() if os.path.exists(app) else "%s"
+    if line:
+        print(line)
+    sys.exit(0)
 cols = [c for k, w in enumerate(a[:-1]) if w.startswith("-") and w.endswith("o") for c in a[k + 1].split(",")]
 every = any(w.startswith("-") and not w.startswith("--") and ("A" in w or "a" in w or "e" in w) for w in a if w != "-e")
 if ttys:
@@ -192,6 +278,8 @@ for r in rows:
     print(" ".join(r.get(n, "-") for n in names))
 sys.exit(0 if rows else 1)
 '''
+
+PS = PS_TEXT.replace('else "%s"', 'else "%s"' % TABBED)
 
 KILL = r'''#!/usr/bin/env python3
 import os, sys
@@ -217,7 +305,9 @@ class Windows:
         self.repo.stub_tool("osascript", OSASCRIPT)
         self.repo.stub_tool("ps", PS)
         kill = self.repo.stub_tool("fakekill", KILL)
-        self.term_env = {"TERM_STUB_DIR": self.term_dir, "AGENT_RUNTIME": "terminal", "AGENT_RUNTIME_KILL": kill,
+        self.repo.stub_tool("open", OPEN)
+        self.repo.stub_tool("defaults", DEFAULTS)
+        self.term_env = {"AGENT_RUNTIME_LOCK": os.path.join(self.term_dir, "launch.lock"), "TERM_STUB_DIR": self.term_dir, "AGENT_RUNTIME": "terminal", "AGENT_RUNTIME_KILL": kill,
                          "AGENT_RUNTIME_POLL_S": "0"}
 
     def win(self, wid, *name):

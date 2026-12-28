@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import unittest
 
@@ -18,7 +19,7 @@ BIN = os.path.join(HERE, "..", "bin")
 if BIN not in sys.path:
     sys.path.insert(0, BIN)
 
-from terminalhelp import Windows  # noqa: E402
+from terminalhelp import APP, TABBED, Windows  # noqa: E402
 from test_agent_runtime import RuntimeCase  # noqa: E402
 import agent_conf  # noqa: E402
 
@@ -49,7 +50,12 @@ class TerminalCase(RuntimeCase):
         with open(self.osa_answers, "w") as fh:
             fh.write("\n".join(answers) + "\n")
         self.repo.stub_tool("osascript", OSA_STUB)
-        return {"OSA_LOG": self.osa_log, "OSA_ANSWERS": self.osa_answers}
+        # a launch also looks at the app: never the real ps, open or defaults of the machine that runs the test
+        self.repo.stub_tool("ps", "#!/usr/bin/env bash\necho '%s'\n" % TABBED)
+        self.repo.stub_tool("open", "#!/usr/bin/env bash\nexit 1\n")
+        self.repo.stub_tool("defaults", "#!/usr/bin/env bash\nexit 1\n")
+        return {"OSA_LOG": self.osa_log, "OSA_ANSWERS": self.osa_answers,
+                "AGENT_RUNTIME_LOCK": os.path.join(self.repo.base, "launch.lock"), "AGENT_RUNTIME_POLL_S": "0"}
 
     def stub_ps(self, lists, own=("ttys001",)):
         lists_f = os.path.join(self.repo.base, "ps.lists")
@@ -127,7 +133,8 @@ class TestScriptText(TerminalCase):
         self.assertEqual(len(re.findall(r'(?<!\\)"', inner)), 2)
 
     def test_no_reserved_word_is_a_variable(self):
-        for verb in (("launch-window", "/a", "t", "c"), ("ids",), ("cmd-t",), ("launch-in", "7", "t", "c"),
+        for verb in (("launch-window", "/a", "t", "c"), ("ids",), ("quit-empty",), ("free-window",),
+                     ("launch-in", "7", "ttys007", "t", "c"),
                      ("read", "7"), ("close", "7")):
             text = self.osa(*verb)
             for word in RESERVED:
@@ -136,18 +143,23 @@ class TestScriptText(TerminalCase):
     def test_ids_lists_every_window_id(self):
         self.assertIn("id of every window", self.osa("ids"))
 
-    def test_cmd_t_checks_terminal_is_frontmost_first(self):
-        text = self.osa("cmd-t")
-        self.assertIn("System Events", text)
-        self.assertIn("frontmost", text)
-        self.assertIn('keystroke "t" using command down', text)
-        self.assertLess(text.index("frontmost"), text.index("keystroke"))
-
-    def test_tab_launch_types_into_the_new_window_not_the_selected_tab(self):
-        text = self.osa("launch-in", "42", "T", "claude")
+    def test_the_free_window_launch_checks_the_tty_in_the_script_that_types(self):
+        text = self.osa("launch-in", "42", "ttys042", "T", "claude")
         self.assertIn("in tab 1 of window id 42", text)
-        self.assertIn("tty of newTab", text)
+        self.assertIn('"/dev/ttys042"', text)
+        self.assertLess(text.index('"/dev/ttys042"'), text.index("do script"))
         self.assertNotIn("selected tab", text)
+
+    def test_no_script_takes_the_keyboard_or_the_front(self):
+        for verb in (("launch-window", "/a", "t", "c"), ("quit-empty",), ("free-window",),
+                     ("launch-in", "7", "ttys007", "t", "c")):
+            text = self.osa(*verb)
+            for word in ("activate", "System Events", "keystroke", "frontmost"):
+                self.assertNotIn(word, text, verb)
+
+    def test_the_quit_checks_the_windows_in_the_same_script(self):
+        text = self.osa("quit-empty")
+        self.assertIn("(count of windows) is 0 then quit", text)
 
     def test_read_and_close(self):
         self.assertIn("contents of tab 1 of window id 42", self.osa("read", "42"))
@@ -158,65 +170,26 @@ class TestScriptText(TerminalCase):
         self.assertNotEqual(r.returncode, 0)
 
 
-class TestNewId(TerminalCase):
-    def new_id(self, a, b):
-        return self.assertOk(self.runtime("new-id", a, b)).strip()
-
-    def test_the_one_new_id(self):
-        self.assertEqual(self.new_id("12, 15", "12, 15, 21"), "21")
-
-    def test_from_an_empty_list(self):
-        self.assertEqual(self.new_id("", "9"), "9")
-
-    def test_no_new_id_fails(self):
-        r = self.runtime("new-id", "1, 2", "1, 2")
-        self.assertNotEqual(r.returncode, 0)
-
-    def test_two_new_ids_fail_rather_than_guess(self):
-        r = self.runtime("new-id", "1", "1, 2, 3")
-        self.assertNotEqual(r.returncode, 0)
-
-
 class TestLaunchReadClose(TerminalCase):
     def setUp(self):
         super(TestLaunchReadClose, self).setUp()
         self.repo.set_conf("runtime", "terminal")
 
     def test_default_launch_opens_one_window_and_prints_its_handle(self):
-        env = self.stub_osa(["31 /dev/ttys904"])
+        env = self.stub_osa(["windows", "31 /dev/ttys904"])
         out = self.assertOk(self.runtime("launch", "/tmp/wt", "TM alpha", "claude", env=env))
         self.assertEqual(out, "terminal:31:ttys904\n")
         calls = self.osa_calls()
-        self.assertEqual(len(calls), 1)
-        self.assertNotIn("keystroke", calls[0])
+        self.assertEqual(len(calls), 2)
+        self.assertIn("do script", calls[1])
 
     def test_a_launch_with_no_tty_in_its_answer_fails_and_names_the_window(self):
         for answer in ("31 missing value", "31", "31 /dev/pts4"):
             with self.subTest(answer=answer):
-                r = self.runtime("launch", "/tmp/wt", "TM alpha", "claude", env=self.stub_osa([answer]))
+                r = self.runtime("launch", "/tmp/wt", "TM alpha", "claude", env=self.stub_osa(["windows", answer]))
                 self.assertNotEqual(r.returncode, 0)
                 self.assertEqual(r.stdout, "")
                 self.assertIn("31", r.stderr)
-
-    def test_tab_launch_uses_the_new_window_id(self):
-        env = self.stub_osa(["12, 15", "", "Terminal", "", "12, 15, 21", "21 /dev/ttys909"])
-        out = self.assertOk(self.runtime("launch", "--tab", "/tmp/wt", "TM alpha", "claude", env=env))
-        self.assertEqual(out, "terminal:21:ttys909\n")
-        calls = self.osa_calls()
-        self.assertIn("in tab 1 of window id 21", calls[-1])
-        self.assertIn("activate", calls[1])
-        self.assertIn("frontmost", calls[2])
-        self.assertIn("keystroke", calls[3])
-
-    def test_error_1002_says_to_grant_accessibility(self):
-        env = self.stub_osa(["12"])
-        self.repo.stub_tool("osascript", "#!/usr/bin/env bash\n"
-                            "case \"$*\" in *keystroke*) echo 'execution error: not allowed (1002)' >&2; exit 1;; "
-                            "*'get name of first application process'*) echo Terminal;; "
-                            "*) echo 12;; esac\n")
-        r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("grant Accessibility to Terminal", r.stderr)
 
     def test_read_prints_the_contents(self):
         env = self.stub_osa(["hello screen"])
@@ -229,6 +202,15 @@ class TestLaunchReadClose(TerminalCase):
         env.update(self.stub_ps(["100 1 login\n101 100 -zsh"]))
         self.assertOk(self.runtime("close", "31", env=env))
         self.assertIn("close window id 31", self.osa_calls()[1])
+
+    def test_launch_tab_is_one_usage_line_and_no_script(self):
+        env = self.stub_osa(["x"])
+        r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, "")
+        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
+        self.assertIn("--tab", r.stderr)
+        self.assertEqual(self.osa_calls(), [])
 
     def test_plain_still_cannot_launch(self):
         self.repo.set_conf("runtime", "plain")
@@ -290,6 +272,158 @@ class TestLaunchHandle(Windows, RuntimeCase):
         self.assertTrue(2 <= tries * pause <= 4, (tries, pause))
 
 
+class TestLaunchOneWindow(Windows, RuntimeCase):
+    """The sessions are tabs of one window: how Terminal is started, and when it is left alone."""
+
+    def setUp(self):
+        super().setUp()
+        self.stub_terminal()
+
+    def mark(self, name, text=""):
+        with open(os.path.join(self.term_dir, name), "w") as fh:
+            fh.write(text)
+
+    def launch_it(self, path="/tmp/wt", title="TM alpha"):
+        return self.runtime("launch", path, title, "claude", env=self.term_env)
+
+    def launched(self):
+        r = self.launch_it()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r
+
+    def windows(self):
+        return sorted(os.listdir(os.path.join(self.term_dir, "win")))
+
+    def seen(self, start):
+        return [c for c in self.script_log() if c.startswith(start)]
+
+    def quits(self):
+        with open(os.path.join(self.term_dir, "app")) as fh:
+            return fh.read() == ""
+
+    def assertStartedTabbed(self):
+        self.assertEqual(self.seen("OPEN "), ["OPEN -g -a Terminal --args -AppleWindowTabbingMode always\n"])
+
+    def assertOneNoteLine(self, r):
+        lines = r.stderr.splitlines()
+        self.assertEqual(len(lines), 1, r.stderr)
+        self.assertIn("own window because Terminal was already open", lines[0])
+        self.assertIn("defaults write com.apple.Terminal AppleWindowTabbingMode always", lines[0])
+        self.assertIn("restart Terminal", lines[0])
+        self.assertEqual([c for c in self.seen("DEFAULTS ") if not c.startswith("DEFAULTS read ")], [])
+
+    def test_closed_starts_tabbed_and_uses_the_default_window(self):
+        self.mark("app")
+        r = self.launched()
+        self.assertEqual(r.stdout, "terminal:700:ttys700\n")
+        self.assertEqual(r.stderr, "")
+        self.assertStartedTabbed()
+        self.assertEqual(self.windows(), ["700"])
+        self.assertIn("claude", self.got(700, "command"))
+        self.assertEqual(self.got(700, "title"), "TM alpha")
+
+    def test_closed_with_two_restored_windows_opens_a_new_one(self):
+        self.mark("app")
+        self.mark("restore", "2")
+        r = self.launched()
+        self.assertEqual(r.stdout, "terminal:901:ttys901\n")
+        self.assertEqual(r.stderr, "")
+        self.assertEqual(self.windows(), ["700", "701", "901"])
+        for wid in (700, 701):
+            self.assertEqual(self.got(wid, "command") + self.got(wid, "typed"), "")
+
+    def test_a_default_window_that_runs_something_is_not_typed_into(self):
+        self.mark("app")
+        with open(os.path.join(self.bin_dir(), "open"), "a") as fh:
+            fh.write("open(os.path.join(D, 'win', '700', 'ps'), 'a').write('4700003 4700002 vim\\n')\n")
+        r = self.launched()
+        self.assertEqual(r.stdout, "terminal:901:ttys901\n")
+        self.assertEqual(self.got(700, "command"), "")
+
+    def bin_dir(self):
+        return self.repo.bin
+
+    def test_running_without_a_window_is_quit_and_started_tabbed(self):
+        self.mark("app", APP)
+        r = self.launched()
+        self.assertEqual(r.stdout, "terminal:700:ttys700\n")
+        self.assertEqual(r.stderr, "")
+        self.assertStartedTabbed()
+        self.assertEqual(self.windows(), ["700"])
+
+    def test_a_quit_that_does_not_end_it_still_launches(self):
+        self.mark("app", APP)
+        self.mark("quit_stuck")
+        r = self.launched()
+        self.assertEqual(r.stdout, "terminal:901:ttys901\n")
+        self.assertEqual(self.seen("OPEN "), [])
+        self.assertOneNoteLine(r)
+
+    def humans_window(self, app=APP):
+        self.mark("app", app)
+        self.window(claude=False)
+
+    def test_running_with_a_window_and_no_setting_says_one_line(self):
+        self.humans_window()
+        r = self.launched()
+        self.assertEqual(r.stdout, "terminal:901:ttys901\n")
+        self.assertOneNoteLine(r)
+        self.assertEqual(self.seen("OPEN "), [])
+        self.assertFalse(self.quits())
+        self.assertEqual(self.got(812, "command") + self.got(812, "typed"), "")
+
+    def test_the_saved_setting_always_says_nothing(self):
+        for name in ("defaults_app", "defaults_global"):
+            with self.subTest(name=name):
+                self.humans_window()
+                self.mark(name, "always")
+                self.assertEqual(self.launched().stderr, "")
+                os.remove(os.path.join(self.term_dir, name))
+
+    def test_an_app_setting_wins_over_the_global_one(self):
+        self.humans_window()
+        self.mark("defaults_app", "manual")
+        self.mark("defaults_global", "always")
+        self.assertOneNoteLine(self.launched())
+
+    def test_started_tabbed_before_says_nothing(self):
+        self.humans_window(app=TABBED)
+        r = self.launched()
+        self.assertEqual(r.stderr, "")
+        self.assertEqual(self.seen("OPEN "), [])
+
+    def test_no_answer_in_time_still_launches(self):
+        self.mark("app")
+        self.mark("deaf")
+        started = time.time()
+        r = self.launched()
+        self.assertLess(time.time() - started, 30)
+        self.assertEqual(r.stdout, "terminal:901:ttys901\n")
+        self.assertStartedTabbed()
+        self.assertEqual(self.got(700, "command"), "")
+
+    def test_an_open_that_fails_still_launches(self):
+        self.mark("app")
+        self.repo.stub_tool("open", "#!/usr/bin/env bash\nexit 1\n")
+        self.assertEqual(self.launched().stdout, "terminal:901:ttys901\n")
+
+    def test_two_launches_at_once_from_closed_get_two_sessions(self):
+        self.mark("app")
+        self.mark("slow", "0.5")
+        got = []
+        threads = [threading.Thread(target=lambda n=n: got.append(self.launch_it("/tmp/wt%d" % n, "TM %d" % n)))
+                   for n in (1, 2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual([r.returncode for r in got], [0, 0], [r.stderr for r in got])
+        self.assertEqual(sorted(r.stdout for r in got), ["terminal:700:ttys700\n", "terminal:901:ttys901\n"])
+        for wid in (700, 901):
+            self.assertEqual(self.got(wid, "command").count("claude"), 1, wid)
+        self.assertStartedTabbed()
+
+
 class TestRefusedIds(TerminalCase):
     def setUp(self):
         super(TestRefusedIds, self).setUp()
@@ -301,13 +435,6 @@ class TestRefusedIds(TerminalCase):
             r = self.runtime(verb, "abc", env=env)
             self.assertNotEqual(r.returncode, 0, verb)
         self.assertEqual(self.osa_calls(), [])
-
-    def test_tab_launch_with_a_refused_new_id_fails(self):
-        env = self.stub_osa(["12", "", "Terminal", "", "12, abc", "ok"])
-        r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertEqual(len(self.osa_calls()), 5)   # ids, activate, frontmost, cmd-T, ids: never the do script
-
 
 PS_STUB = """#!/usr/bin/env bash
 # `ps -t TTY` answers the next block of $PS_LISTS (blocks split by a == line; the last block repeats);
@@ -329,24 +456,10 @@ echo "KILL $*" >> "$OSA_LOG"
 """
 
 
-class TestFrontAndClose(TerminalCase):
+class TestClose(TerminalCase):
     def setUp(self):
-        super(TestFrontAndClose, self).setUp()
+        super(TestClose, self).setUp()
         self.repo.set_conf("runtime", "terminal")
-
-    def test_tab_launch_refuses_when_another_app_stays_in_front(self):
-        env = self.stub_osa(["12", ""] + ["Lark"] * 20)
-        env["AGENT_RUNTIME_POLL_S"] = "0"
-        r = self.runtime("launch", "--tab", "/tmp/wt", "T", "claude", env=env)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("did not come to the front", r.stderr)
-        for c in self.osa_calls():
-            self.assertNotIn("keystroke", c)
-
-    def test_the_front_scripts(self):
-        self.assertIn('tell application "Terminal" to activate', self.osa("activate"))
-        self.assertIn("frontmost", self.osa("frontmost"))
-        self.assertIn("tty of tab 1 of window id 5", self.osa("tty", "5"))
 
     def test_close_ends_the_tty_verifies_it_then_closes_then_checks(self):
         env = self.stub_osa(["/dev/ttys012", "", "3, 4"])
