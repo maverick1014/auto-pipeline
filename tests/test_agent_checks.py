@@ -1258,8 +1258,8 @@ class TestGuardTestsPlan(GateBase):
         self.assert_pass()
 
     def test_32_a_base_merge_that_brings_the_tasks_own_rule_change(self):
-        self.passed({"rules/tests.md": "b\n"})
-        self.assertEqual(self.trunk({"rules/tests.md": "b\n"}), 0)
+        self.passed({"rules/tests.md": "b\n", "rules/other.md": "b\n"})
+        self.assertEqual(self.trunk({"rules/tests.md": "b\n", "notes.txt": "n\n"}), 0)
         self.review()
         self.assert_pass(self.gate("--base", "trunk"))
 
