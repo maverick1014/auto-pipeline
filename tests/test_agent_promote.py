@@ -1610,6 +1610,68 @@ class TestReleaseChangedTestsBarRound2(TestReleaseChangedTestsBar):
         self.assertEqual(len(warns), 1, r.stderr)
         self.assertNotIn("release: no full run", r.stdout)
 
+    # guard-tests-stale-and-walkers: the listed guard files run whole on the release tip, tasks-only releases too
+
+    def guard_release(self, rc=0, guards="tests/test_guard.py", extra="", change=None):
+        """A release since base1 (the conf and the guard are already in it): one gated task, or `change` alone."""
+        import agent_release_bar
+        log, conf = self.related_stub(rc=rc)
+        self.gate_pass("feat-a")
+        self.commit_wb({"tests/test_guard.py": "x = 1\n",
+                        "agent_repo.conf": conf + "guard_tests=%s\n%s" % (guards, extra)}, "conf")
+        self.git("branch", "base1", self.wb)
+        if change:
+            self.commit_wb(change, "docs")
+        else:
+            _, head = self.make_task("feat-m")
+            self.gate_pass("feat-m", head)
+        ok, line = agent_release_bar.check(self.repo.dir, self.tip, "base1")
+        return ok, line, self.lines_of(log)
+
+    def test_a_tasks_only_release_with_red_guards_is_refused(self):
+        ok, line, ran = self.guard_release(rc=1)
+        self.assertFalse(ok, line)
+        self.assertIn("the guard tests are red", line)
+        self.assertEqual(ran, ["tests/test_guard.py"])
+
+    def test_a_tasks_only_release_runs_the_guards_once(self):
+        ok, line, ran = self.guard_release()
+        self.assertTrue(ok, line)
+        self.assertTrue(line.endswith("1 tasks with related tests green, guard tests green"), line)
+        self.assertEqual(ran, ["tests/test_guard.py"])
+
+    def test_heavy_guards_are_not_run_and_the_line_says_so(self):
+        ok, line, ran = self.guard_release(extra="guard_seconds=99999\n")
+        self.assertTrue(ok, line)
+        self.assertTrue(line.endswith("; guard tests not run: heavy (guard_seconds=99999)"), line)
+        self.assertEqual(ran, [])
+
+    def test_guards_with_no_related_cmd_are_not_run_and_the_line_says_so(self):
+        ok, line, ran = self.guard_release(extra="related_cmd=\n")
+        self.assertTrue(ok, line)
+        self.assertTrue(line.endswith("; guard tests not run: related_cmd is not set"), line)
+
+    def test_a_docs_only_release_runs_no_guard(self):
+        ok, line, ran = self.guard_release(change={"README.md": "hello\n"})
+        self.assertTrue(ok, line)
+        self.assertNotIn("guard", line)
+        self.assertEqual(ran, [])
+
+    def test_a_guard_missing_at_the_tip_is_named_and_the_others_run(self):
+        ok, line, ran = self.guard_release(guards="tests/test_guard.py,tests/test_gone.py")
+        self.assertTrue(ok, line)
+        self.assertTrue(line.endswith(", guard tests green; guard files not at the tip, left out: tests/test_gone.py"), line)
+        self.assertEqual(ran, ["tests/test_guard.py"])
+
+    def test_on_runs_no_guard_in_the_release_check(self):
+        log, conf = self.related_stub()
+        self.put("tests/test_guard.py", "x = 1\n")
+        self.commit_wb({"agent_repo.conf": conf + "guard_tests=tests/test_guard.py\nrelease_full_run=on\n"}, "conf")
+        self.green()
+        r = self.repo.run("agent-nightly.sh", "--release-ok")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.lines_of(log), [])
+
     # release-bar-deps: the related run sees the git-ignored dependency folders of the main checkout
 
     DEPS = ("node_modules/dep.txt", "apps/x/node_modules/dep.txt")
