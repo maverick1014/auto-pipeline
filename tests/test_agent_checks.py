@@ -1149,6 +1149,191 @@ class TestGuardTestsPlan(GateBase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertNotIn("GATE PASS", r.stdout)
 
+    # guard-tests-stale-and-walkers: a rule file runs the whole guard files; an older pass does not count
+
+    OLD = "older than a rule file change"
+    LONG = "1\n2\n3\n4\n5\n6\n7\n8\n"
+
+    def run_line(self, *files):
+        return "GUARD TESTS: %s | run: python3 -m unittest %s" % (", ".join(files), " ".join(files))
+
+    def passed(self, files, **kw):
+        """The task's own diff is `files`; every block has its pass at this head."""
+        self.task(files, **kw)
+        self.others()
+        self.guard("pass")
+
+    def later(self, files):
+        self.commit_push(files)
+        self.review()
+
+    def trunk(self, files):
+        """A commit on the base, then merged into the task; a conflict is left open."""
+        self.git("checkout", "-q", "-b", "trunk", "base")
+        self.commit_push(files)
+        self.git("checkout", "-q", "feat")
+        r = subprocess.run(["git", "-C", self.repo.dir, "merge", "-q", "--no-ff", "-m", "merge base", "trunk"],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            self.git("push", "-q", "origin", "feat")
+        return r.returncode
+
+    def test_17_a_rule_file_one_class_names_runs_the_whole_file_for_the_walkers(self):
+        walker = self.GUARD.replace("read('bin', 'seen.py')", "os.listdir('rules')")
+        self.task({"rules/tests.md": "b\n"}, before={"tests/test_g.py": walker})
+        self.assertIn(self.run_line("tests/test_g.py"), self.level())
+
+    def test_18_two_guard_files_both_whole_though_one_names_the_rule(self):
+        conf = self.CONF.replace("tests/test_g.py", "tests/test_g.py,tests/test_h.py")
+        self.task({"rules/tests.md": "b\n"}, conf=conf, before={"tests/test_h.py": "def test_a():\n    pass\n"})
+        self.assertIn(self.run_line("tests/test_g.py", "tests/test_h.py"), self.level())
+
+    def test_19_a_code_file_a_guard_reads_runs_the_class_only(self):
+        self.task({"bin/seen.py": "a = 2\n"})
+        self.assertIn(self.run_line("tests/test_g.py::TestReads"), self.level())
+
+    def test_20_a_guard_of_another_language_in_an_unrelated_package_stays_out(self):
+        conf = self.CONF.replace("tests/test_g.py", "tests/test_g.py,apps/a/g.test.ts")
+        self.task({"rules/tests.md": "b\n"}, conf=conf,
+                  before={"apps/a/package.json": '{"name":"a"}', "apps/a/g.test.ts": "walk()\n"})
+        self.assertIn(self.run_line("tests/test_g.py"), self.level())
+
+    def test_21_wide_scope_runs_every_python_guard_on_a_rule_file(self):
+        conf = ("version=1\nrelated_scope=wide\nrelated_cmd=python3 -m unittest {tests}\n"
+                "guard_tests=tests/test_g.py,apps/a/test_w.py\n")
+        self.task({"rules/tests.md": "b\n"}, conf=conf,
+                  before={"apps/a/package.json": '{"name":"a"}', "apps/a/test_w.py": "def test_a():\n    pass\n"})
+        self.assertIn(self.run_line("apps/a/test_w.py", "tests/test_g.py"), self.level())
+
+    def test_22_a_rule_file_changed_after_the_pass(self):
+        self.passed({"rules/tests.md": "b\n"})
+        self.later({"rules/tests.md": "c\n"})
+        r = self.gate()
+        self.assert_refused(self.OLD, r)
+        self.assertIn("a rule or guard file changed after it (rules/tests.md)", r.stdout)
+
+    def test_23_a_guard_file_changed_after_the_pass(self):
+        self.passed({"rules/tests.md": "b\n"})
+        self.later({"tests/test_g.py": self.GUARD + "# more\n"})
+        self.assert_refused(self.OLD)
+
+    def test_24_a_code_commit_after_the_pass(self):
+        self.passed({"rules/tests.md": "b\n"})
+        self.later({"web.js": "z()\n"})
+        self.assert_pass()
+
+    def test_25_a_base_merge_with_another_rule_file_then_own_code(self):
+        self.passed({"rules/tests.md": "b\n"})
+        self.assertEqual(self.trunk({"rules/other.md": "c\n"}), 0)
+        self.review()
+        self.assert_pass(self.gate("--base", "trunk"))
+        self.later({"web.js": "z()\n"})
+        self.assert_pass(self.gate("--base", "trunk"))
+
+    def test_26_a_base_merge_near_the_tasks_lines_then_own_code(self):
+        self.passed({"rules/tests.md": self.LONG.replace("2", "two")}, before={"rules/tests.md": self.LONG})
+        self.assertEqual(self.trunk({"rules/tests.md": self.LONG.replace("4", "four")}), 0)
+        self.later({"web.js": "z()\n"})
+        self.assert_pass(self.gate("--base", "trunk"))
+
+    def test_27_a_rule_conflict_resolved_by_hand_after_the_pass(self):
+        self.passed({"rules/tests.md": "b\n"})
+        self.assertNotEqual(self.trunk({"rules/tests.md": "t\n"}), 0)
+        self.write({"rules/tests.md": "b and t\n"})
+        self.git("commit", "-q", "-a", "--no-edit")
+        self.git("push", "-q", "origin", "feat")
+        self.review()
+        self.assert_refused(self.OLD, self.gate("--base", "trunk"))
+
+    def test_28_a_rule_edit_and_its_undo_after_the_pass(self):
+        self.passed({"rules/tests.md": "b\n"})
+        self.commit_push({"rules/other.md": "c\n"})
+        self.later({"rules/other.md": "a\n"})
+        self.assert_pass()
+
+    def test_29_a_new_pass_at_the_head(self):
+        self.passed({"rules/tests.md": "b\n"})
+        self.later({"rules/tests.md": "c\n"})
+        self.guard("pass")
+        self.assert_pass()
+
+    def test_32_a_base_merge_that_brings_the_tasks_own_rule_change(self):
+        self.passed({"rules/tests.md": "b\n", "rules/other.md": "b\n"})
+        self.assertEqual(self.trunk({"rules/tests.md": "b\n", "notes.txt": "n\n"}), 0)
+        self.review()
+        self.assert_pass(self.gate("--base", "trunk"))
+
+    def moved_after_the_pass(self, name, before, first, then, **task):
+        """Base `before`, the task's change `first` with its pass, then a commit that only moves it: `then`."""
+        files = dict({name: first}, **task)
+        self.passed(files, before={name: before})
+        self.later({name: then})
+        r = self.gate()
+        self.assert_refused(self.OLD, r)
+        self.assertIn("changed after it (%s" % name, r.stdout)
+
+    def test_33_an_added_rule_line_moved_from_the_top_to_the_bottom(self):
+        self.moved_after_the_pass("rules/tests.md", self.LONG, "new\n" + self.LONG, self.LONG + "new\n")
+
+    def test_34_an_added_return_moved_to_another_test_of_a_guard_file(self):
+        two = "def test_x():\n    a = 1\n    assert a\n\n\ndef test_y():\n    b = 1\n    assert b\n"
+        self.moved_after_the_pass("tests/test_g.py", two, two.replace("    a = 1\n", "    return\n    a = 1\n"),
+                                  two.replace("    b = 1\n", "    return\n    b = 1\n"), **{"rules/tests.md": "b\n"})
+
+    def test_35_the_other_copy_of_a_repeated_line_deleted(self):
+        both = "a\ndup\n1\n2\n3\n4\n5\n6\ndup\nz\n"
+        self.moved_after_the_pass("rules/tests.md", both, both.replace("a\ndup\n", "a\n"), both.replace("dup\nz\n", "z\n"))
+
+    def broken_git(self, words):
+        """The env of a gate whose git fails for the calls that hold `words`."""
+        shim = os.path.join(self.repo.base, "shim")
+        os.makedirs(shim, exist_ok=True)
+        with open(os.path.join(shim, "git"), "w") as fh:
+            fh.write('#!/bin/sh\ncase "$*" in *"%s"*) exit 129;; esac\nexec "%s" "$@"\n' % (words, shutil.which("git")))
+        os.chmod(os.path.join(shim, "git"), 0o755)
+        return {"PATH": shim + os.pathsep + os.environ["PATH"]}
+
+    def refused_with_git_broken(self, words, named):
+        self.passed({"rules/tests.md": "b\n"})
+        self.later({"web.js": "z()\n"})
+        r = self.gate(env=self.broken_git(words))
+        self.assert_refused(self.OLD, r)
+        self.assertIn("changed after it (%s)" % named, r.stdout)
+        self.assert_pass()
+
+    def test_36_a_changed_file_list_git_cannot_give_does_not_stand(self):
+        self.refused_with_git_broken("diff --no-renames --name-only -z", "git could not list the changed files")
+
+    def test_37_a_merge_tree_that_fails_does_not_stand(self):
+        self.refused_with_git_broken("merge-tree --write-tree", "rules/tests.md")
+
+    def test_38_a_rule_file_name_with_a_glob_character_is_taken_literally(self):
+        self.passed({"rules/*.md": "b\n"})
+        self.later({"rules/sub/note.md": "n\n"})        # the glob would match it; it is no rule file
+        self.assert_pass()
+        self.later({"rules/*.md": "c\n"})
+        self.assert_refused(self.OLD)
+
+    TWO = "version=1\nrelated_cmd=python3 -m unittest {tests}\nguard_tests=tests/test_g.py,tests/test_gone.py\n"
+    WARN = "WARNING: guard_tests in agent_repo.conf lists files that do not exist: "
+
+    def test_30_a_listed_guard_that_does_not_exist_is_left_out(self):
+        self.task({"rules/tests.md": "b\n"}, conf=self.TWO)
+        lines = self.level()
+        self.assertIn(self.run_line("tests/test_g.py"), lines)
+        self.assertIn(self.WARN + "tests/test_gone.py", lines)
+
+    def test_31_the_only_guard_deleted_stays_planned(self):
+        self.task({"rules/tests.md": "b\n"})
+        self.git("rm", "-q", "tests/test_g.py")
+        self.git("commit", "-q", "-m", "drop the guard")
+        self.git("push", "-q", "origin", "feat")
+        lines = self.level()
+        self.assertIn(self.run_line("tests/test_g.py"), lines)
+        self.assertIn(self.WARN + "tests/test_g.py", lines)
+        self.others()
+        self.assert_refused("missing")
+
 
 class TestBounceRecord(GateBase):
     """time-split: one bounce per source and head commit; the builder's own fail is none; a write error is one note."""

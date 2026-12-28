@@ -2599,7 +2599,7 @@ def beside(test, path):
 # it off). A task runs the test classes it added or changed (from the diff hunks, with their subclasses), the classes that
 # CALL the changed code (a changed function name or a quoted changed shell subcommand, in a test file that also names the
 # file), the contract classes of agent_blocks.py / the check-block table, and the guard (rules) classes that name a touched
-# rule file. A code file with none of these falls back to its own test file, then to the old name scan. An entry is
+# rule file (GUARD TESTS itself runs the python guard files whole then, guard_items). A code file with none of these falls back to its own test file, then to the old name scan. An entry is
 # "<test file>::<Class>", or the whole file when a change is outside every class. Cross-breaks are caught by the release run.
 SHELL_LABEL = re.compile(r"^ {0,4}([A-Za-z][\w|-]*)\)")
 PY_DEF = re.compile(r"^(\s*)(?:async\s+)?def\s+(\w+)")
@@ -2833,8 +2833,9 @@ def entries(whole, cls, repo=None):
 
 
 def guard_items(repo, listed, changed, kinds):
-    """The guard (rules) test entries: the classes of the guard files that name a touched rule file, or that read a changed
-    code file (read("bin", "x")); nothing when no rule file is touched and no guard reads a changed file."""
+    """The guard (rules) test entries: with a rule file touched, every listed python guard file whole (a guard that walks
+    the folder names no file); else the classes that read a changed code file (read("bin", "x")), nothing when no guard
+    reads one. Guards in other languages: the package pick (guards_of)."""
     work = [p for p in changed if set(kinds[p][0].split("+")) & {"code", "style", "text", "rule"} and p not in listed]
     cls = {}
     other = [g for g in listed if ext_of(g) != ".py"]
@@ -2842,17 +2843,15 @@ def guard_items(repo, listed, changed, kinds):
         cls_files = set(guards_of(repo, other, changed, kinds))
     else:
         cls_files = set()
+    if any("rule" in kinds[p][0].split("+") for p in work):
+        return entries(cls_files | set(g for g in listed if ext_of(g) == ".py"), {}, repo)
     for g in listed:
         if ext_of(g) != ".py":
             continue
         for c in py_classes(repo.content(g)):
             for p in work:
                 name = os.path.basename(p)
-                if "rule" in kinds[p][0].split("+"):
-                    hit = needle(p).search(c["text"]) or needle(name).search(c["text"])
-                else:
-                    hit = re.search(r"(?:read|join)\([^)\n]*[\"']%s[\"']" % re.escape(name), c["text"])
-                if hit:
+                if re.search(r"(?:read|join)\([^)\n]*[\"']%s[\"']" % re.escape(name), c["text"]):
                     cls.setdefault(g, set()).add(c["name"])
     return entries(cls_files, cls, repo)
 
@@ -3340,6 +3339,10 @@ def run(argv):
         if found:
             notes.append("REAL DATA: a read-only source is now found (%s); set real_data=%s in agent_repo.conf" % (found, found))
     guard = []
+    lost = [g for g in guard_listed if not os.path.isfile(os.path.join(top, g))]
+    if lost and of("code", "style", "text", "rule"):
+        notes.append("WARNING: guard_tests in agent_repo.conf lists files that do not exist: %s" % ", ".join(lost))
+        guard_listed = [g for g in guard_listed if g not in lost] or guard_listed   # none left: planned as before, its run is red
     if of("code", "style", "text", "rule"):
         if not guard_listed:
             notes.append("GUARD TESTS: none listed in agent_repo.conf (init writes them)")
@@ -3349,8 +3352,10 @@ def run(argv):
                 heavy.append(("GUARD TESTS", n, "nightly or pre-release"))
             else:
                 guard = guard_items(repo, guard_listed, changed, kinds) if is_linked(repo) else guards_of(repo, guard_listed, changed, kinds)
+                if of("rule") and not is_linked(repo):     # related_scope=wide: the python guards too, whatever their package
+                    guard = sorted(set(guard) | set(g for g in guard_listed if ext_of(g) == ".py"))
                 if not guard and of("rule"):
-                    guard = guard_listed       # a rule file no class names: a guard that walks the folder reads it
+                    guard = guard_listed       # only guards of other languages, none in a touched package
                 run_cmd = fill(related_cmd, guard) if related_cmd else "-"
                 if is_linked(repo):
                     related = [r for r in related if r not in guard]

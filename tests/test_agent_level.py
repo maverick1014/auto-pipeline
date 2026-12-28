@@ -4326,8 +4326,8 @@ class TestDbCopyFacts(BlocksCase):
 
 class TestRelatedClasses(unittest.TestCase):
     """fix-round-tests: the default selection is class level (owner 2026-12-22): the classes a task added or changed, the
-    classes that call the changed code, the contract classes, and only the guard classes that name a touched rule file.
-    related_scope=wide turns it off."""
+    classes that call the changed code, the contract classes; a touched rule file runs the python guard files whole
+    (guard-tests-stale-and-walkers). related_scope=wide turns it off."""
 
     CONF = ("related_cmd=python3 tests/run2.py {tests}\nguard_tests=tests/test_rules_text.py,tests/test_rules_structure.py\n"
             "rule_docs=PRINCIPLES.md,GLOSSARY.md,rules/*.md,agents/*.md,skills/*/SKILL.md\n")
@@ -4537,9 +4537,9 @@ class TestRelatedClasses(unittest.TestCase):
         out = self.run_change({"bin/agent-file.sh": self.BASE["bin/agent-file.sh"].replace("echo one", "echo uno")})
         self.assertEqual(out.get("RELATED TESTS"), ["tests/test_agent_shell.py::TestCheck"], out)
 
-    def test_a_rules_touch_adds_only_the_guard_classes_that_name_the_file(self):
+    def test_a_rules_touch_runs_the_listed_guard_files_whole(self):
         out = self.run_change({"rules/tests.md": "W4. tests\n- b\n"})
-        self.assertEqual(out.get("GUARD TESTS"), ["tests/test_rules_text.py::TestTestsRule"], out)
+        self.assertEqual(out.get("GUARD TESTS"), ["tests/test_rules_structure.py", "tests/test_rules_text.py"], out)
 
     def test_a_blocks_or_checks_change_selects_only_the_r8_table_classes(self):
         for rel, body in (("bin/agent_blocks.py", "BLOCKS = 2\n"), ("rules/checks.md", "R8. Check blocks\n- b\n")):
