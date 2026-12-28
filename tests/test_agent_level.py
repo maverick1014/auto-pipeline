@@ -955,7 +955,7 @@ class TestTextOnly(BlocksCase):
 
     def test_a_literal_outside_any_call_is_light(self):
         for name, fmt in (("an API doc decorator", "class X {\n  @ApiOperation({ summary: '%s' })\n  f() {}\n}\n"),
-                          ("a constants object after a finished call", "boot(app, (x) => [x]);\nconst a = { label: '%s' };\n"),
+                          ("a constants object after a finished call", "boot(svc, (x) => [x]);\nconst a = { label: '%s' };\n"),
                           ("after a template", "const u = `a ${b(c)} d`;\nconst a = { label: '%s' };\n")):
             with self.subTest(name):
                 self.assertEqual(self.pairs(fmt % self.A, fmt % self.B), [(self.A, self.B)])
