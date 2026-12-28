@@ -2238,10 +2238,208 @@ def _ceo_fallback_hit(text):
     return False
 
 
+# guard-ceo-text-false-hit: a let-through decision, so this lexer is its own, strict and small. split_commands,
+# cut_heredocs, _tokens and _walk read loosely (good to block, unsafe to let through) and are not used here.
+# the hook has a few seconds and a hook that times out lets the call through: a refusal stays fast at any length
+CEO_TEXT_LIMIT = 16 * 1024      # characters outside heredoc bodies
+CEO_REDIRECT_LIMIT = 20         # redirects of any form in one command string
+_CEO_NULL = re.compile(r">[ \t]*/dev/null(?=[ \t\n;|&]|$)")
+_CEO_PLAIN = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./:@%+,=~^-")
+_CEO_HEADS = frozenset(("true", "cat", "head", "tail", "wc", "ls", "echo"))
+_CEO_SEARCH = frozenset(("grep", "egrep", "fgrep", "rg"))
+_CEO_FLAG = re.compile(r"--|-[abcehilnoqrsvwxABCEFGHILPRgmt0-9]+|--(?:include|exclude|exclude-dir|glob|type|max-count|"
+                       r"color)(?:=.*)?|--(?:count|line-number|ignore-case|fixed-strings|files-with-matches|hidden|"
+                       r"no-ignore|no-heading)", re.S)
+_CEO_HEREDOC = re.compile(r"<<'([A-Za-z0-9_]+)'(?=[ \t\n>]|$)")
+
+
+def _ceo_lex(command):
+    """The commands of a Bash line as dicts {words, redirs, redirected, sep}, words as (value, quoted); None on
+    anything that is not listed here, and at the first character past a limit."""
+    if not isinstance(command, str) or "\0" in command:
+        return None
+    cmds, words, redirs = [], [], []
+    word, quoted = None, False      # the pieces of the word being read (None: none); whether any part was quoted
+    redirected, total, bodies = False, 0, 0     # this command has a redirect; redirects in all; heredoc body length
+    redir, heredoc = False, None    # a > or >> waits for its target; the NAME of this command's heredoc
+    i, n = 0, len(command)
+
+    def end_word():
+        nonlocal word, quoted, redir
+        if word is not None:
+            (redirs if redir else words).append(("".join(word), quoted))
+            word, quoted, redir = None, False, False
+
+    def end_command(sep):
+        nonlocal words, redirs, redirected, heredoc
+        cmds.append({"words": words, "redirs": redirs, "redirected": redirected, "sep": sep})
+        words, redirs, redirected, heredoc = [], [], False, None
+
+    def redirect():
+        nonlocal redirected, total
+        redirected, total = True, total + 1
+        return total <= CEO_REDIRECT_LIMIT
+
+    while i < n:
+        stop = min(n, CEO_TEXT_LIMIT + bodies)     # nothing at or past this is read
+        if i >= stop:
+            return None
+        c = command[i]
+        if c in "'\"":
+            j = i + 1
+            part = []
+            while j < stop and command[j] != c:
+                d = command[j]
+                if c == '"':
+                    if d in "$`":
+                        return None
+                    if d == "\\" and j + 1 < n:
+                        if command[j + 1] == "\n":
+                            return None
+                        if command[j + 1] in '$`"\\':
+                            j += 1
+                            d = command[j]
+                part.append(d)
+                j += 1
+            if j >= stop:
+                return None
+            word, quoted = [] if word is None else word, True
+            if part:
+                word.append("".join(part))
+            i = j + 1
+        elif c in _CEO_PLAIN or c in "*?[]":
+            if not word and (c == "=" or c in "*?[]"):
+                return None
+            word = [] if word is None else word
+            word.append(c)
+            i += 1
+        elif c in " \t":
+            end_word()
+            i += 1
+        elif c == ">":
+            if word is not None and not quoted and "".join(word).isdigit():   # a digit before > is a file descriptor
+                if "".join(word) != "2" or redir or not redirect():
+                    return None
+                word = None
+                if command.startswith(">&1", i) and command[i + 3:i + 4] in ("", " ", "\t", "\n", ";", "|", "&"):
+                    i += 3
+                    continue
+                m = _CEO_NULL.match(command, i)
+                if not m:
+                    return None
+                i = m.end()
+                continue
+            end_word()
+            if redir or not redirect():
+                return None
+            redir = True
+            i += 2 if command.startswith(">>", i) else 1
+        elif c == "<":
+            if word is not None and not quoted and "".join(word).isdigit():
+                return None
+            end_word()
+            m = _CEO_HEREDOC.match(command, i)
+            if not m or redir or heredoc is not None or not words or words[0] != ("cat", False) \
+                    or not redirect():
+                return None
+            heredoc = m.group(1)
+            i = m.end()
+        elif c in ";&|\n":
+            end_word()
+            if redir:
+                return None
+            if c == "\n" and heredoc is not None:
+                name, i = heredoc, i + 1
+                body = i
+                while True:     # the body ends at the first line exactly equal to NAME
+                    if i >= n:
+                        return None
+                    end = command.find("\n", i)
+                    end = n if end < 0 else end
+                    line, i = command[i:end], end + 1
+                    if line == name:
+                        break
+                bodies += i - body
+                end_command("\n")
+                continue
+            if c == "\n":
+                if words or redirected:
+                    end_command("\n")
+                i += 1          # an empty line, or the line break after && || |
+                continue
+            sep = command[i:i + 2] if command[i:i + 2] in ("&&", "||", "|&", ";;", "&>", ";&") else c
+            if sep not in (";", "&&", "||", "|") or heredoc is not None or not (words or redirected):
+                return None
+            end_command(sep)
+            i += len(sep)
+        else:
+            return None
+    end_word()
+    if redir or heredoc is not None or n - bodies > CEO_TEXT_LIMIT:
+        return None
+    if words or redirected:
+        end_command("")
+    if not cmds or cmds[-1]["sep"] in ("&&", "||", "|"):
+        return None
+    return cmds
+
+
+def _ceo_target_ok(path, base):
+    """True when a redirect may write `path`: /dev/null, or a literal file outside /dev and .git that is not
+    protected, not an agent file and, when it exists, a regular file."""
+    if path == "/dev/null":
+        return True
+    if not path or path.startswith("~") or any(ch in path for ch in "*?[$"):
+        return False
+    if not os.path.isabs(path):
+        if not base or not os.path.isabs(base):
+            return False
+        path = os.path.join(base, path)
+    if os.path.exists(path) and not os.path.isfile(path):     # Linux: a pipe under /proc resolves to no real name
+        return False
+    real = os.path.realpath(path)
+    parts = real.lower().split("/")
+    named = [p for p in os.path.normpath(path).lower().split("/") if p]
+    if parts[1] in ("dev", "proc") or named[:1] == ["proc"] or ".git" in parts:
+        return False
+    if os.path.lexists(real) and (os.path.islink(real) or not os.path.isfile(real)):
+        return False
+    return not protected_path(real, base) and not _is_agent_file(real)
+
+
+def ceo_text_harmless(command, cwd):
+    """True when a Bash command that holds the CEO command text can only search for it or write it into a file.
+    Accepted leftover: a file holding it can be written (as Write/Edit can); earlier commands' state is unseen."""
+    cmds = _ceo_lex(command)
+    if not cmds:
+        return False
+    base, targets = cwd, []
+    for k, cmd in enumerate(cmds):      # first every head and flag; the file system is asked about targets after
+        if not cmd["words"] or cmd["words"][0][1]:     # no head word, or a quoted one
+            return False
+        head, args = cmd["words"][0][0], [w for w, _ in cmd["words"][1:]]
+        if head == "cd":
+            if k or cmd["redirected"] or cmd["sep"] not in (";", "&&", "\n") or len(args) != 1:
+                return False
+            base = args[0]
+            if not os.path.isabs(base) or any(ch in base for ch in "*?[$~") or ".." in base.split("/") \
+                    or not os.path.isdir(base) or not os.access(base, os.X_OK):
+                return False
+            continue
+        if head in _CEO_SEARCH:
+            if any(a.startswith("-") and not _CEO_FLAG.fullmatch(a) for a in args):
+                return False
+        elif head not in _CEO_HEADS:
+            return False
+        targets.extend(t for t, _ in cmd["redirs"])
+    return all(_ceo_target_ok(t, base) for t in targets)
+
+
 def ceo_command_block(payload):
     """BLOCK line when an agent's Bash command or SendMessage text holds the owner's CEO command: the prompt hook
     takes a header-less typed prompt as the owner's, so an agent must never put it into a pane or a message.
-    Bash: brace groups expanded, then each variant normalised (letters and ':' only). SendMessage: the literal only."""
+    Bash: brace groups expanded, then each variant normalised (letters and ':' only); a hit passes only when
+    ceo_text_harmless says the raw command cannot send the text anywhere. SendMessage: the literal only."""
     tool = payload.get("tool_name")
     tin = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     hit = False
@@ -2254,6 +2452,11 @@ def ceo_command_block(payload):
         elif not hit:
             hit = any("autopipeline:assignceo" in n or "autopipeline:unassignceo" in n
                       for n in map(_ceo_norm, variants))
+        if hit:
+            try:
+                hit = ceo_text_harmless(tin.get("command"), payload.get("cwd")) is not True
+            except Exception:
+                pass    # a crash in the let-through check refuses, as before
     elif tool == "SendMessage":
         hit = bool(RE_CEO_CMD.search(json.dumps(tin, ensure_ascii=False) + " " + json.dumps(tin)))
     else:
