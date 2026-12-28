@@ -720,7 +720,7 @@ class TestDoneReportTimeLine(unittest.TestCase):
         step = part(read("skills", "merge", "SKILL.md"), "5. On `MERGE PASS`", "6. On `MERGE FAIL`")
         for pin in ("TIME: est <n>m, actual <n>m, wait <n>m", "rules/time.md", "agent_completed.txt",
                     "`est=`", "`work=`", "`wait=`"):
-            self.assertIn(pin, step)
+            self.assertIn(pin, step)  # keep: the brief asked to pin that both report texts name the TIME line
         report = part(read("rules", "human.md"), "## H3. Report")
-        self.assertIn("TIME line", report)
-        self.assertIn("rules/time.md", report)
+        self.assertIn("TIME line", report)  # keep: the brief asked to pin that both report texts name the TIME line
+        self.assertIn("rules/time.md", report)  # keep: the brief asked to pin that both report texts name the TIME line

@@ -36,7 +36,7 @@ description: Main manager only. After a task manager reports DONE PASS, send the
    ```
    The numbers come from the report's TIME and FACTS lines (actual = agent work only). `todo done` measures the work itself; a typed `--work` is kept apart as typed= and never wins. A number you do not know → leave that option out, never guess.
    The guard (`bin/agent-guard.sh`) records the merge deputy under the task and refuses it when the task line is no longer open, so the todo line stays open until the deputy's own `todo done`.
-5. On `MERGE PASS` (target production: after your own `todo done`): `git log --oneline -2`, `git worktree list`, `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh show`. All clean → report to the human in H3 shape.
+5. On `MERGE PASS` (target production: after your own `todo done`): `git log --oneline -2`, `git worktree list`, `${CLAUDE_PLUGIN_ROOT}/bin/agent-file.sh show`. All clean → report to the human in H3 shape, with one line `TIME: est <n>m, actual <n>m, wait <n>m` (rules/time.md). Its numbers are in the task's line in `agent_completed.txt`, which `todo done` just wrote: est = `est=`, actual = `work=`, wait = `wait=`. Never guess a number; write a missing one as "-".
    The report has a line `REMOTE BRANCH LEFT <branch>: delete denied`? Then delete it yourself: `git push origin --delete <branch>`; denied for you too → hand the owner one line `! git push origin --delete <branch>`. Never retry a denied push.
    The merged task leaves `agent-watch.sh --all` by itself (its worktree line goes); no watch to stop.
    Then run `${CLAUDE_PLUGIN_ROOT}/bin/agent-cleanup.sh --apply` (the sweep after every merge, W8).
