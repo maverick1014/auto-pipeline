@@ -13,7 +13,7 @@ Kick-off answers (main manager, 2026-12-24 15:28): `launch` prints the full hand
 
 ## A. Guard (gate logic: spec review before code)
 
-Rule A1. `agent-runtime.sh launch [--tab] <path> <title> <command>` in a Bash call is a launch, the same as `orca terminal create --worktree path:<path> --title <title> --command <command>`: the same decision (`decide_pane`), the same refusal text, the same LAUNCH record, the same hub check (AP_HUB), the same dispatch pointer. It holds in every runtime kind.
+Rule A1. `agent-runtime.sh launch [--tab] <path> <title> <command>` in a Bash call is a launch, the same as `orca terminal create --worktree path:<path> --title <title> --command <command>`: the same decision (`decide_pane`), the same refusal text, the same LAUNCH record, the same hub check (AP_HUB), the same dispatch pointer. It holds in every runtime kind. `--tab` was removed and the runtime refuses it; the guard still reads that form as a launch and judges it the same way.
 - It is a launch whatever the number of words after it: missing words are empty, extra words are ignored. An empty title is decided as for orca (`--name` in the command, else blocked for main).
 - Before the words are counted, every redirection is dropped: a word that starts with optional digits and then `<` or `>` (so also `0<`, `1>`, `<<`, `<<<`, `<>`, `>&2`, `2>&1`). When the word holds only the operator, the next word (its target) is dropped too. The same for `type` and `close`.
 - The script is recognised by its basename as the first word, after `NAME=value` words, or after `bash`, `sh` or `zsh` (any path) with leading `-` options. The same for `type` and `close`.
@@ -41,7 +41,7 @@ Examples (role main, `about-page` is an open todo task, `ghost` is not):
 | G2 | G1, output `terminal:812:ttys004` | the record gets `pane terminal:812:ttys004` |
 | G3 | G1 with `ghost Task Manager` | blocked: not an open todo task |
 | G4 | title `My window` | blocked: names no open todo task |
-| G5 | `launch --tab <path> <title> <command>` | as G1, title and path read after `--tab` |
+| G5 | `launch --tab <path> <title> <command>` (removed: the runtime refuses it) | as G1, title and path read after `--tab` |
 | G6 | full path in quotes, `bash <path>/agent-runtime.sh launch ...`, `bash -x <path>/agent-runtime.sh launch ...`, `AGENT_RUNTIME=terminal <path>/agent-runtime.sh launch ...`, inside `$( )`, `. <path>/agent-runtime.sh; runtime_launch ...` | as G1 / G3 |
 | G6b | `bash <path>/agent-runtime.sh type 812 ttys004 1`; `bash <path>/agent-runtime.sh close 812` | as G16; as G15 |
 | G7 | `WT=/w/about-page; agent-runtime.sh launch "$WT" ...` | as G1, worktree expanded |
@@ -78,9 +78,9 @@ All G tests run through `agent-guard.sh`, with no `plugins`, `projects` or `resu
 
 ## B. Runtime and resume
 
-- `launch` prints the handle (window and tab launch), the tty read in the same script that made the tab. `read`, `type` and `close` take the handle, or the old forms with a bare window id. `close <handle>` refuses with error 1003 when tab 1 has another tty: nothing is killed, nothing is closed
+- `launch` prints the handle, the tty read in the same script that made the tab. `read`, `type` and `close` take the handle, or the old forms with a bare window id. `close <handle>` refuses with error 1003 when tab 1 has another tty: nothing is killed, nothing is closed
 - `state <handle>` prints `live` (a `claude` process on the tty), `ended`, `gone`, or `unknown` (Terminal gave another error). The watch, tell and resume ask it, so the rule is in one place. A Terminal that does not answer holds it 5 seconds at most, then `unknown`
-- `agent-resume.sh` in terminal mode: a working or final line whose window is alive (its LAUNCH handle, not gone, not ended) → `no, pane is live`; else a new window with `AGENT_ROLE=task-manager claude --resume '<task> Task Manager' ...`. The task-name, resource and room checks of the orca branch hold; `--dry-run` says `would`. `unknown` → `no, Terminal is not answering`: never a second window beside one that may live. A failed launch says `no, launch failed` and gives the reservation back. The new handle goes into the reservation and a LAUNCH record. Never "start by hand with the Agent tool". The LAUNCH record cannot be written → one `WARN` line names the window, because the next resume would not know it
+- `agent-resume.sh` in terminal mode: a working or final line whose window is alive (its LAUNCH handle, not gone, not ended) → `no, pane is live`; else a new session with `AGENT_ROLE=task-manager claude --resume '<task> Task Manager' ...`. The task-name, resource and room checks of the orca branch hold; `--dry-run` says `would`. `unknown` → `no, Terminal is not answering`: never a second window beside one that may live. A failed launch says `no, launch failed` and gives the reservation back. The new handle goes into the reservation and a LAUNCH record. Never "start by hand with the Agent tool". The LAUNCH record cannot be written → one `WARN` line names the window, because the next resume would not know it
 
 ## C. Watch and tell
 

@@ -22,7 +22,6 @@
 #   bin/agent-runtime.sh close <handle>                    close a pane (orca) or a Terminal window (terminal);
 #                                                          terminal also: close <window id>
 #   bin/agent-runtime.sh osa <what> [args]                 the AppleScript text only, runs nothing (the tests read it)
-#   bin/agent-runtime.sh new-id "<ids old>" "<ids new>"    the one window id that is new
 #   bin/agent-runtime.sh -h                                this help
 #
 # KIND is worked out fresh on every script run (every start of a script), never
