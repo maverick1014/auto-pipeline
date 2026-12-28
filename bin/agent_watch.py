@@ -808,6 +808,7 @@ class Task:
         self.prompt_since = ""      # prompt-trap: when this pane was first seen on a permission prompt
         self.resume = ""            # resume-reliable: the open RESUME FAILED line of the last read
         self.urgent = False
+        self.unread = None          # the baseline read, kept while it holds a signal not handled yet
 
 
 class Engine:
@@ -1171,6 +1172,7 @@ class Engine:
                 t.base, t.last = o.fn - 1, ""
         if o.fn > t.base or (o.fn == t.base and o.last[:LAST_CUT] != (t.last or "")[:LAST_CUT]):
             t.urgent = True
+            t.unread = o
         screen = "\n".join(o.lines)
         t.prev_ok, t.prev_screen, t.prev_fp = True, screen, (o.fn, o.fl)
         t.confirmed = now_text()
@@ -1449,7 +1451,13 @@ class Engine:
                         events.append(("WATCH LOST %s: no task manager pane" % t.name, [line] if line else None))
                 states.append((t.name, "not watched"))
             elif t.name in fresh:
-                states.append((t.name, "ok"))
+                # watch-first-read-now: a signal already there wakes in this sweep; with none, stall and lost
+                # counting starts at the next one
+                state = "ok"
+                if t.unread is not None:
+                    t.prev_ok = False
+                    state = self.evaluate(t, t.unread, events)
+                states.append((t.name, state))
             else:
                 states.append((t.name, self.evaluate(t, self.observe(t), events)))
         self.scan_orphans()
