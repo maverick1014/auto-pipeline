@@ -1326,7 +1326,7 @@ def first_failing_merge(root, gitdir, rel, merges):
     if not base or not rel or not merges:
         return None
     merges = merges[:MAX_RERUN_MERGES]
-    cmd = fill(base, [rel])
+    cmd = fill(base, [rel], quote=True)
     mode, env = rerun_where(root)
     if mode == "refuse":
         return None                                         # one line said why; nothing runs, here or there
