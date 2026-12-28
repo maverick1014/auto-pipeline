@@ -38,11 +38,15 @@ value argument; a redirect target built from a value; `( $(cat .env) )`; an arra
 `$(cat .env)=1`.
 
 Known limits (names): `${F:-.env}`; `.secrets$X/`; .env followed by $? $# $$ $! $-; `set -x` / `bash -x` before a secret
-read; `find -name '.env*' | xargs cat`; `ls .env* | while read f; do cat $f; done`; a `for` in a nested shell clears the
-marks of the outer variable of the same name; after a comment or an escaped backslash
-at a line end, a recursive grep whose own word is split by a backslash-newline is not looked at.
+read; `find -name '.env*' | xargs cat`; `ls .env* | while read f; do cat $f; done`; a `for` clears the old marks (value
+and path) of its variable also when it never runs (a skipped branch, a function not called) or runs in a nested shell
+(sh -c, `( )`, `$( )`, a pipeline, `&`); `V+=..`, `A[0]=..`; an assignment or `local` that is the first command of
+`function f { .. }` without (), or comes after `coproc`; after a comment or an escaped backslash at a line end, a
+recursive grep whose own word is split by a backslash-newline is not looked at.
 
-Accepted over-block: `X=.example; cat .env$X`.
+Accepted over-blocks: `X=.example; cat .env$X`; `echo "${V:+set}"` of a value (use `[ -n "$V" ] && echo set`); printing
+the names cut from the lines of `while read l; do ..; done < .env` (use cut -d= -f1); a later plain assignment does not
+clear a mark.
 """
 
 import fnmatch
@@ -63,6 +67,10 @@ GREPS = {"grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 WRAPPERS = {"sudo", "time", "nohup", "command", "builtin", "exec", "nice", "stdbuf", "doas", "timeout", "!", "if", "then",
             "else", "elif", "do", "while", "until", "{", "}", "ionice", "setsid", "unbuffer"}
+# shell grammar: an assignment after these words is one of this shell (after env, sudo ... it is the child's)
+KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"}
+# builtins whose NAME=VALUE words are assignments of this shell
+DECLARERS = {"local", "declare", "typeset", "readonly", "export"}
 # wrapper options that take a value: (short letters, long names); the count of positional words the wrapper takes
 WRAP_OPTS = {"sudo": ("ugChpDRTUrtc", {"user", "group", "host", "prompt", "chdir", "chroot", "role", "type",
                                        "command-timeout", "other-user", "close-from"}, 0),
@@ -761,11 +769,7 @@ class Check:
             m = RE_ASSIGN.match(words[k])
             if not m:
                 break
-            name, val = m.group(1), m.group(2)
-            if self.secret_word(val):
-                self.pvars.add(name)
-            if self.word_taint(val):
-                self.tvars.add(name)
+            self.assign(m)
             k += 1
         assigns = words[:k]
         words = words[k:]
@@ -797,13 +801,25 @@ class Check:
             return False
         return out
 
-    def command(self, words, assigns, stdin_t, redirs):
+    def assign(self, m):
+        """NAME=VALUE of this shell: NAME takes the marks of VALUE."""
+        if self.secret_word(m.group(2)):
+            self.pvars.add(m.group(1))
+        if self.word_taint(m.group(2)):
+            self.tvars.add(m.group(1))
+
+    def command(self, words, assigns, stdin_t, redirs, here=True):
+        """here: only shell keywords so far, so an assignment word is one of this shell."""
         w = list(words)
         while w:
             b = os.path.basename(w[0])
-            if RE_ASSIGN.match(w[0]):
+            m = RE_ASSIGN.match(w[0])
+            if m:
+                if here:
+                    self.assign(m)
                 assigns.append(w.pop(0))
                 continue
+            here = here and w[0] in KEYWORDS
             if b in WRAPPERS or b == "env":
                 w = skip_wrapper(b, w)
                 if b == "env":
@@ -820,6 +836,9 @@ class Check:
         cmd = os.path.basename(w[0])
         args = w[1:]
         self.cmd = cmd
+        if cmd in DECLARERS:
+            for m in filter(None, map(RE_ASSIGN.match, args)):
+                self.assign(m)
         if cmd == "for" and len(args) > 2 and args[1] == "in":
             self.loop_var(args[0], args[2:])
             return False
@@ -845,7 +864,7 @@ class Check:
             try:
                 if cmd == "ssh":
                     return self.run(" ".join(remote), False) if remote else False
-                return self.command(remote, [], False, []) if remote else False
+                return self.command(remote, [], False, [], here=False) if remote else False
             finally:
                 self.cwd, self.cwd_note, self.remote = saved
         if cmd == "git":
