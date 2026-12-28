@@ -128,7 +128,7 @@ class OldLetThroughs(NeverCase):
         for cmd in ("cd x\nrm -rf $X", "cd x\n\trm -rf $X", "make && \\\nrm -rf $X", "make && \\\n   rm -rf $X",
                     "git status && \\\ngit reset --hard", 'git re""set --ha""rd',
                     "echo a | \\\n   tee agent_state.txt", "r\\m -rf $X", "r''m -rf $X",
-                    'echo x > agent_st""ate.txt', 'bash -c "cd x && \\\ngit reset --hard"'):
+                    'echo x > agent_st""ate.txt', 'bash -c "git reset \\\n--hard"'):
             with self.subTest(cmd=cmd):
                 self.refused(self.bash(cmd), ("board guard",))
 
