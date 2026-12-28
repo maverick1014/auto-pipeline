@@ -29,6 +29,25 @@ Known limit: the check reads the command text only. A script file that prints a 
 path built at run time, interpreter code that hides the file name (node -p "require('dotenv').config()...", python -c
 with a computed path), `docker compose config` (it prints the resolved env_file values), a plain `git diff` that names
 no path, rg/ag/ack with --hidden, and a recursive grep whose root is a deeper folder are not seen.
+
+Known limits (values): a substitution that reads a secret as the command word is not refused (`$(cat .env)`, most
+likely by a typed space in `V= $(grep ...)`: the shell prints the value in its "command not found" error); `V=$(..);
+$V` (the shape the hint teaches, and the only way to run a program named in .env); eval or sh -c of a bare value; a
+value with spaces in `. .env`, eval or `env $(..)` (a piece is run as a command); an error of export, ls, cd or `.` on a
+value argument; a redirect target built from a value; `( $(cat .env) )`; an array printed after `A=($(cat .env))`;
+`$(cat .env)=1`.
+
+Known limits (names): `${F:-.env}`; `.secrets$X/`; .env followed by $? $# $$ $! $-; `set -x` / `bash -x` before a secret
+read; `find -name '.env*' | xargs cat`; `ls .env* | while read f; do cat $f; done`; a `for` clears the old marks (value
+and path) of its variable also when it never runs (a skipped branch, a function not called) or runs in a nested shell
+(sh -c, `( )`, `$( )`, a pipeline, `&`); `V+=..`, `A[0]=..`; an assignment or `local` that is the first command of
+`function f { .. }` without (), or comes after `coproc`; a cd inside a leading assignment's $( ) moves the folder the
+guard looks at (`D=$(cd clean && pwd); grep -r K .`); `R="$X"; grep -rn password "$R"` is not followed; after a comment
+or an escaped backslash at a line end, a recursive grep whose own word is split by a backslash-newline is not looked at.
+
+Accepted over-blocks: `X=.example; cat .env$X`; `echo "${V:+set}"` of a value (use `[ -n "$V" ] && echo set`); printing
+the names cut from the lines of `while read l; do ..; done < .env` (use cut -d= -f1); a later plain assignment does not
+clear a mark.
 """
 
 import fnmatch
@@ -49,6 +68,10 @@ GREPS = {"grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 WRAPPERS = {"sudo", "time", "nohup", "command", "builtin", "exec", "nice", "stdbuf", "doas", "timeout", "!", "if", "then",
             "else", "elif", "do", "while", "until", "{", "}", "ionice", "setsid", "unbuffer"}
+# shell grammar: an assignment after these words is one of this shell (after env, sudo ... it is the child's)
+KEYWORDS = {"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"}
+# builtins whose NAME=VALUE words are assignments of this shell
+DECLARERS = {"local", "declare", "typeset", "readonly", "export"}
 # wrapper options that take a value: (short letters, long names); the count of positional words the wrapper takes
 WRAP_OPTS = {"sudo": ("ugChpDRTUrtc", {"user", "group", "host", "prompt", "chdir", "chroot", "role", "type",
                                        "command-timeout", "other-user", "close-from"}, 0),
@@ -76,6 +99,7 @@ RE_JQ_NAMES = re.compile(r"(?:\.\s*\|\s*)?(?:keys|keys_unsorted)(?:\[\])?|length
 INTERP = {"python", "python3", "node", "ruby", "perl", "php", "lua", "deno", "bun"}
 VISIBLE_DEV = ("/dev/stdout", "/dev/stderr", "/dev/tty", "/proc/self/fd/1", "/proc/self/fd/2", "/dev/fd/1", "/dev/fd/2")
 RE_SUB = re.compile(r"__SUB(\d+)__")
+RE_ENV_PART = re.compile(r"\.env(?:\$[a-z0-9_{@*]|__sub\d+__|\{)")   # lower case: .env$X .env${X} .env$(..) .env{,.prod}
 RE_ASSIGN = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", re.S)
 RE_VAR = re.compile(r"\$\{?([A-Za-z_][A-Za-z0-9_]*)")
 RE_INTERP_FILE = re.compile(r"(?<![\w.])\.env(?:\.[\w.-]*)?(?![\w])|\.secrets/")
@@ -91,6 +115,10 @@ class Stop(Exception):
     pass
 
 
+class TooDeep(Exception):
+    pass
+
+
 def is_secret_path(p):
     """True when the path names .env, .env.* (not the example kinds) or anything under .secrets/."""
     if not p or len(p) > 400:
@@ -103,12 +131,27 @@ def is_secret_path(p):
     base = parts[-1]
     if base in EXEMPT:
         return False
-    if base == ".env" or base.startswith(".env."):
+    if base == ".env" or base.startswith(".env.") or RE_ENV_PART.match(base):
         return True
     if base.startswith(".") and any(ch in base for ch in "*?[") and \
             any(fnmatch.fnmatchcase(c, base) for c in (".env", ".env.local", ".env.production")):
         return True
-    return False
+    return "{" in p and bool(RE_ENV_PART.match(last_part_outside_braces(p).lower()))
+
+
+def last_part_outside_braces(p):
+    """The last path part, where a "/" inside ${ } or a brace list splits nothing: .env${X:-a/b} is one part."""
+    depth, part = 0, []
+    for c in p:
+        if c == "{":
+            depth += 1
+        elif c == "}" and depth:
+            depth -= 1
+        if c not in "/\\":
+            part.append(c)
+        elif not depth:
+            part = []
+    return "".join(part)
 
 
 # ------------------------------------------------------------------ the text parse
@@ -632,7 +675,7 @@ def grep_rec(text):
 
 
 class Check:
-    def __init__(self):
+    def __init__(self, cwd):
         self.subs = []
         self.memo = {}
         self.tvars = set()      # variables holding a secret value
@@ -645,7 +688,7 @@ class Check:
         self.cmd = ""
         self.depth = 0
         self.steps = 0
-        self.cwd = os.getcwd()
+        self.cwd = cwd
         self.cwd_note = None    # set when a cd could not be resolved: relative roots are then not checked
         self.remote = False     # inside ssh / docker exec / kubectl exec
         self.warns = []
@@ -687,6 +730,8 @@ class Check:
         return any(self.sub_taint(int(m.group(1))) for m in RE_SUB.finditer(w))
 
     def sub_taint(self, i):
+        if i >= len(self.subs):
+            return False            # the text __SUB9__ typed in the command itself
         if i not in self.memo:
             self.memo[i] = False
             self.memo[i] = self.run(self.subs[i][0], False)
@@ -697,7 +742,7 @@ class Check:
         self.depth += 1
         if self.depth > 6:
             self.depth -= 1
-            return False
+            raise TooDeep()
         try:
             text = lift_subs(cut_heredocs(text), self.subs)
             pipes = parse(text)
@@ -725,11 +770,7 @@ class Check:
             m = RE_ASSIGN.match(words[k])
             if not m:
                 break
-            name, val = m.group(1), m.group(2)
-            if self.secret_word(val):
-                self.pvars.add(name)
-            if self.word_taint(val):
-                self.tvars.add(name)
+            self.assign(m)
             k += 1
         assigns = words[:k]
         words = words[k:]
@@ -738,9 +779,15 @@ class Check:
                 stdin_t = True
             elif op == "<<<" and self.word_taint(t):
                 stdin_t = True
-        out = self.command(words, assigns, stdin_t, st["r"])
+        late = []
+        out = self.command(words, assigns, stdin_t, st["r"], late)
         by_sub = any(self.sub_only_taint(x) for x in words) or \
             any(op == "<<<" and self.sub_only_taint(t) for op, t in st["r"])
+        # marked only now, so the command itself is judged without them; a $( ) first run here moves no folder
+        saved = (self.cwd, self.cwd_note)
+        for m in late:
+            self.assign(m)
+        self.cwd, self.cwd_note = saved
         # where does stdout go
         dest = None
         for op, t in st["r"]:
@@ -761,13 +808,27 @@ class Check:
             return False
         return out
 
-    def command(self, words, assigns, stdin_t, redirs):
+    def assign(self, m):
+        """NAME=VALUE of this shell: NAME takes the marks of VALUE."""
+        if self.secret_word(m.group(2)):
+            self.pvars.add(m.group(1))
+        if self.word_taint(m.group(2)):
+            self.tvars.add(m.group(1))
+
+    def command(self, words, assigns, stdin_t, redirs, late=None):
+        """late: a list that takes the assignments of this shell (after keywords only, or by a declaring builtin), for
+        stage() to mark; None (docker exec, kubectl exec) collects nothing."""
         w = list(words)
+        here = late is not None        # only shell keywords so far
         while w:
             b = os.path.basename(w[0])
-            if RE_ASSIGN.match(w[0]):
+            m = RE_ASSIGN.match(w[0])
+            if m:
+                if here:
+                    late.append(m)
                 assigns.append(w.pop(0))
                 continue
+            here = here and w[0] in KEYWORDS
             if b in WRAPPERS or b == "env":
                 w = skip_wrapper(b, w)
                 if b == "env":
@@ -784,6 +845,11 @@ class Check:
         cmd = os.path.basename(w[0])
         args = w[1:]
         self.cmd = cmd
+        if cmd in DECLARERS and late is not None:
+            late.extend(filter(None, map(RE_ASSIGN.match, args)))
+        if cmd == "for" and len(args) > 2 and args[1] == "in":
+            self.loop_var(args[0], args[2:])
+            return False
         if cmd == "cd":
             if self.remote:
                 return False
@@ -908,6 +974,15 @@ class Check:
             return out
         return False
 
+    def loop_var(self, name, words):
+        """`for name in words`: name loses its old marks and takes those of the words."""
+        path = any([self.secret_word(w) for w in words])        # read first: a word may hold $name itself
+        value = any([self.word_taint(w) for w in words])
+        for marks, on in ((self.pvars, path), (self.tvars, value)):
+            marks.discard(name)
+            if on:
+                marks.add(name)
+
     def file_words(self, cmd, args):
         """The words of a reader's args that name a secret file; a grep pattern or a sed/awk/jq script is no file."""
         pat = pattern_indexes(args) if cmd in GREPS else set()
@@ -1023,16 +1098,21 @@ class Check:
 
 
 def secret_block(command, cwd=None):
-    """A one-line refusal text, or None. An unexpected error is raised: the caller prints the WARN line."""
+    """A one-line refusal text, or None. An unexpected error is raised: the caller (agent_guard.handle) refuses
+    the call."""
     del LAST_WARNS[:]
-    flat = re.sub(r"[\"'\\]", "", command).lower()
-    if ".env" not in flat and ".secrets" not in flat and not grep_rec(flat):
+    # backslash-newline is joined for this name check only: in the whole command it would swallow a heredoc's end line
+    flat = re.sub(r"[\"'\\]", "", command.replace("\\\n", "")).lower()
+    # the grep is looked for without the join too: after an escaped backslash or a comment, a newline ends the command
+    if (".env" not in flat and ".secrets" not in flat and not grep_rec(flat)
+            and not grep_rec(re.sub(r"[\"'\\]", "", command).lower())):
         return None
-    ck = Check()
-    if cwd and os.path.isabs(str(cwd)):
-        ck.cwd = str(cwd)
+    ck = Check(str(cwd) if cwd and os.path.isabs(str(cwd)) else os.getcwd())
     try:
         ck.run(command, True)
+    except TooDeep:
+        return ("secret guard: refused: the command is nested too deep to check and names a secret file or a "
+                "recursive grep; split it into short commands")
     except Stop:
         what = ck.src or "a value read from a secret file"
         return "secret guard: refused `%s` on %s: it would print a secret value into the tool output; %s" % (

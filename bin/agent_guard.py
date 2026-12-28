@@ -795,6 +795,14 @@ def not_open_msg(desc, task):
             'first, then launch again.' % (q(desc), task, task))
 
 
+def batch_form(desc):
+    """The end of a refusal for a `batch ...` description: the one form decide_agent accepts."""
+    if first_word(desc).lower() != "batch":
+        return ""
+    return (' For the BATCH REVIEW before a publish the description is `batch Reviewer: BATCH REVIEW` with agent '
+            'type auto-pipeline:reviewer.')
+
+
 def first_word(text):
     t = text.strip()
     w = re.split(r"[\s:]", t, 1)[0] if t else ""
@@ -880,7 +888,7 @@ def decide_agent(ctx, desc, stype):
             ct = child_task(ctx, pd[0], pd[2])
             if ct:
                 return Decision(pd[1], pd[0], pd[2], block=ct[0])
-            return Decision(pd[1], pd[0], pd[2], block=not_open_msg(desc, pd[0]))
+            return Decision(pd[1], pd[0], pd[2], block=not_open_msg(desc, pd[0]) + batch_form(desc))
     elif first in opens:
         return Decision(kind_t, first, desc)
     elif not ro:
@@ -892,7 +900,7 @@ def decide_agent(ctx, desc, stype):
     return Decision(kind_t, "%s Manager" % folder_name, desc,
                     block='board guard: "%s" names no open todo task, and a %s agent can write files. Start the '
                           'description with an open task ("<task> Worker <n>: ...") or run agent-file.sh todo add '
-                          'first.' % (q(desc), base))
+                          'first.' % (q(desc), base) + batch_form(desc))
 
 
 def parse_title(title):
@@ -1825,14 +1833,18 @@ def _tokens(text):
             while j < n and text[j] != '"':
                 if text[j] == "\\" and j + 1 < n:
                     j += 1
+                    if text[j] == "\n":       # a backslash-newline is dropped, as the shell does
+                        j += 1
+                        continue
                 cur.append(text[j])
                 j += 1
             has = True
             i = j
         elif c == "\\" and i + 1 < n:
             i += 1
-            cur.append(text[i])
-            has = True
+            if text[i] != "\n":              # a backslash-newline is dropped, as the shell does
+                cur.append(text[i])
+                has = True
         else:
             cur.append(c)
             has = True
@@ -2918,12 +2930,26 @@ def secret_print_block(command, cwd=None):
         for line in agent_secret_guard.LAST_WARNS:
             secret_warn_add(line)
         return got
-    except Exception as e:
+    except ImportError as e:     # a missing guard file; any other error refuses in handle()
         secret_warn(e)
         return None
 
 
+CHECK_FAILED = "board guard: this command could not be checked (%s) and is refused; write it in a simpler form"
+_STAGE = {"check": False}       # True while a PreToolUse Bash call is in its checks, before disarm_timer()
+
+
 def handle(payload):
+    _STAGE["check"] = payload.get("hook_event_name") == "PreToolUse" and payload.get("tool_name") == "Bash"
+    try:
+        return handle_call(payload)
+    except Exception as e:
+        if not _STAGE["check"]:
+            raise                # the board part: allowed with a WARN (main)
+        return ("BLOCK", CHECK_FAILED % type(e).__name__)
+
+
+def handle_call(payload):
     if payload.get("hook_event_name") == "PreToolUse":
         blocked = (ceo_command_block(payload) or ceo_subagent_block(payload) or ceo_answer_block(payload)
                    or fake_seam_block(payload))
@@ -2975,6 +3001,7 @@ def handle(payload):
     if ev == "PreToolUse" and kind == "bash" and payload.get("agent_id") and prompt_answers(ops):
         return ("BLOCK", PROMPT_WHY)    # before any early return: a subagent never answers a prompt
     disarm_timer()
+    _STAGE["check"] = False
     ctx = make_context(payload)
     if ctx is None:
         return OK
@@ -3465,6 +3492,8 @@ def disarm_timer():
 def run(raw):
     try:
         payload = json.loads(raw)
+        # a lone surrogate cannot be encoded: a check or the refusal line would fail on it
+        payload = json.loads(re.sub("[\ud800-\udfff]", "\ufffd", json.dumps(payload, ensure_ascii=False)))
     except ValueError:
         return ("WARN", "board guard: bad hook JSON; allowed")
     if not isinstance(payload, dict):
@@ -3493,6 +3522,10 @@ def run(raw):
 
 
 def main():
+    try:
+        sys.stdout.reconfigure(errors="backslashreplace")   # a refusal line is never lost to the locale
+    except (AttributeError, ValueError):
+        pass
     try:
         raw = sys.stdin.read()
         got = run(raw)

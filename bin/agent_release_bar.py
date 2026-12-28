@@ -5,7 +5,8 @@ The repo fact release_full_run (agent_repo.conf): `off` (default) or `on`.
   off: a release needs the related tests of what changed since the last release: every task merged into the working
        branch since the production branch ("Merge <task> (W8)") has a RELATED TESTS pass at its merged head (the gate
        required it at the merge, the CHECK line in agent_state.txt is the record), and the commits that belong to no
-       task and are not docs-only run their related tests (agent_level.py check --base <production>) once, green.
+       task and are not docs-only run their related tests (agent_level.py check --base <production>) once, green. The
+       listed guard files then run whole, once, on the tip (not for a docs-only release; heavy ones are only noted).
 Used by agent_nightly.release_ok (so --release-ok and the publish say the same).
 """
 
@@ -22,7 +23,6 @@ import agent_conf  # noqa: E402
 TASK_MERGE = re.compile(r"^Merge (.+) \(W8\)$")
 VERSION_BUMP = re.compile(r"^Release \S+: version bump only$")
 RELATED_LINE = re.compile(r"^RELATED TESTS: (.*?) \| run: (.*)$", re.M)
-GUARD_LINE = re.compile(r"^GUARD TESTS: (.*?) \| run: (.*)$", re.M)
 BATCH_TASK = "batch"                 # the task key of the BATCH REVIEW line (rules/checks.md)
 WT_NAME = "agent_release_wt_%d"
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -104,11 +104,57 @@ def failing_lines(output):
     return " / ".join(x[:200] for x in found[:MAX_FAIL_LINES]) + (" (+%d more)" % more if more > 0 else "")
 
 
-def related_run(root, tip, ref):
-    """Run the related tests (and the guard tests of the plan) of the whole change since ref, in a short-lived
-    worktree of tip. Returns (ok, reason). Only an explicit `RELATED TESTS: none found | run: -` runs nothing and is
-    green; a plan with no RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused. The worktree gets the
-    main checkout's dependency folders and full_link_files as symlinks, as the nightly's does."""
+def planned_cmds(wt, ref):
+    """([the RELATED TESTS command of the whole change since ref], "") or ([], why it is refused). A plan with no
+    RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused."""
+    plan = subprocess.run([sys.executable, os.path.join(HERE, "agent_level.py"), wt, "check", "--base", ref],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          universal_newlines=True, timeout=300)
+    if plan.returncode != 0:
+        return [], "agent_level.py check failed: %s" % (plan.stderr.strip().splitlines() or ["no output"])[-1]
+    m = RELATED_LINE.search(plan.stdout)
+    if not m:
+        heavy = [l for l in plan.stdout.splitlines() if l.startswith("NET: RELATED TESTS")]
+        return [], ("the plan has no RELATED TESTS line (%s)" % (heavy[0][:90] if heavy else "no related tests are planned for this change"))
+    cmds = []
+    if m.group(1).strip() == "none found" and m.group(2).strip() == "-":
+        pass
+    elif m.group(2).strip() in ("", "-"):
+        return [], "the plan's RELATED TESTS line names no command to run"
+    else:
+        cmds.append(m.group(2).strip())
+    net = [l for l in plan.stdout.splitlines() if l.startswith("NET: GUARD TESTS")]
+    if net:
+        return [], "the plan's guard tests are too heavy to run here (%s)" % net[0][:90]
+    return cmds, ""
+
+
+def guard_files(root, tip):
+    """(the listed guard files the release runs whole, a note for the release line): none when they are heavy or
+    related_cmd is not set. A file that is not at the tip is left out while another one is."""
+    import agent_level
+    import agent_nightly
+    conf = agent_conf.repo_conf(root)[0]
+    listed = [g.strip() for g in conf.get("guard_tests", "").split(",") if g.strip()]
+    if not listed:
+        return [], ""
+    if not conf.get("related_cmd", "").strip():
+        return [], "; guard tests not run: related_cmd is not set"
+    n = agent_level.seconds(conf, "guard_seconds")
+    if n is not None and n > agent_conf.CONSTANTS["check_budget_s"]:
+        return [], "; guard tests not run: heavy (guard_seconds=%d)" % n
+    have = [g for g in listed if agent_nightly.at_commit(root, tip, g)]
+    lost = [g for g in listed if g not in have]
+    if have and lost:
+        return have, "; guard files not at the tip, left out: %s" % ", ".join(lost)
+    return listed, ""            # none at the tip: the run is red
+
+
+def related_run(root, tip, ref, guards=(), related=True):
+    """Run the related tests of the whole change since ref (when related) and then the guard files GUARDS whole, in a
+    short-lived worktree of tip. Returns (ok, reason). Only an explicit `RELATED TESTS: none found | run: -` runs no
+    related test and is green (planned_cmds). The worktree gets the main checkout's dependency folders and
+    full_link_files as symlinks, as the nightly's does."""
     import agent_nightly
     gitdir = git(root, "rev-parse", "--path-format=absolute", "--git-common-dir")[1] or os.path.join(root, ".git")
     wt = agent_nightly.scratch_path(gitdir, WT_NAME % os.getpid())     # never under .git: jest ignores those paths
@@ -116,28 +162,15 @@ def related_run(root, tip, ref):
     if git(root, "worktree", "add", "-q", "--detach", wt, tip)[0] != 0:
         return False, "could not make the worktree to run the related tests in"
     try:
-        plan = subprocess.run([sys.executable, os.path.join(HERE, "agent_level.py"), wt, "check", "--base", ref],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              universal_newlines=True, timeout=300)
-        if plan.returncode != 0:
-            return False, "agent_level.py check failed: %s" % (plan.stderr.strip().splitlines() or ["no output"])[-1]
-        m = RELATED_LINE.search(plan.stdout)
-        if not m:
-            heavy = [l for l in plan.stdout.splitlines() if l.startswith("NET: RELATED TESTS")]
-            return False, ("the plan has no RELATED TESTS line (%s)" % (heavy[0][:90] if heavy else "no related tests are planned for this change"))
         cmds = []
-        if m.group(1).strip() == "none found" and m.group(2).strip() == "-":
-            pass
-        elif m.group(2).strip() in ("", "-"):
-            return False, "the plan's RELATED TESTS line names no command to run"
-        else:
-            cmds.append(m.group(2).strip())
-        net = [l for l in plan.stdout.splitlines() if l.startswith("NET: GUARD TESTS")]
-        if net:
-            return False, "the plan's guard tests are too heavy to run here (%s)" % net[0][:90]
-        g = GUARD_LINE.search(plan.stdout)
-        if g and g.group(2).strip() not in ("", "-"):
-            cmds.append(g.group(2).strip())
+        if related:
+            planned, why = planned_cmds(wt, ref)
+            if why:
+                return False, why
+            cmds = [("related", c) for c in planned]
+        if guards:
+            import agent_level
+            cmds.append(("guard", agent_level.fill(agent_conf.repo_conf(root)[0]["related_cmd"], guards)))
         notes = []
         if cmds:                # linked only after the plan, so a link is never a changed file in it
             agent_nightly.link_deps(root, wt)
@@ -145,14 +178,14 @@ def related_run(root, tip, ref):
             for note in notes:
                 sys.stderr.write(note + "\n")
         said = "".join("; " + note for note in notes)
-        for cmd in cmds:
+        for what, cmd in cmds:
             try:
                 res = subprocess.run(cmd, shell=True, cwd=wt, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, universal_newlines=True, timeout=3600)
             except (OSError, subprocess.SubprocessError) as exc:
-                return False, "the related tests did not run: %s%s" % (exc, said)
+                return False, "the %s tests did not run: %s%s" % (what, exc, said)
             if res.returncode != 0:
-                return False, "the related tests are red (exit %d): %s%s" % (res.returncode, failing_lines(res.stdout), said)
+                return False, "the %s tests are red (exit %d): %s%s" % (what, res.returncode, failing_lines(res.stdout), said)
         return True, ""
     finally:
         agent_nightly.drop_scratch(root, wt)      # unlinks first: the removal never reaches the main checkout
@@ -238,11 +271,13 @@ def check(root, tip, prod):
         ok, why = batch_review(root, tip, prod)
         if not ok:
             return False, why
-    if untested or direct:
-        ok, why = related_run(root, tip, ref)
+    guards, note = ([], "") if docs_only_range(root, "%s...%s" % (ref, tip)) else guard_files(root, tip)
+    if untested or direct or guards:
+        ok, why = related_run(root, tip, ref, guards, bool(untested or direct))
         if not ok:
-            return False, "NIGHTLY: release not ok: %s (%s)" % (why, ", ".join(untested + [s[:7] for s in direct]))
+            names = ", ".join(untested + [s[:7] for s in direct])
+            return False, "NIGHTLY: release not ok: %s%s" % (why, " (%s)" % names if names else "")
     line = "release: no full run (release_full_run=off): %d tasks with related tests green" % len(tasks)
     if direct:
         line += ", %d direct commits tested" % len(direct)
-    return True, line
+    return True, line + (", guard tests green" if guards else "") + note

@@ -40,8 +40,9 @@ BLOCKS = [
        "change: every module), light groups only; a heavy group goes to the release run or the nightly",
        "a dependency, lockfile, CI or test-config change"),
     _b("GUARD TESTS", "tool", "code or text changed",
-       "the repo's tree-scanning tests (listed in the repo file); only when a rule file "
-       "(rules/, skills/, agents/, PRINCIPLES.md, GLOSSARY.md) is touched, and then only the guard classes that name it"),
+       "the repo's tree-scanning tests (listed in the repo file). "
+       "A rule file (rules/, skills/, agents/, PRINCIPLES.md, GLOSSARY.md, CLAUDE.md, AGENTS.md) in the diff: the listed Python guard files run whole; "
+       "else only the guard classes that read a changed file. A pass from before a later change to a rule or guard file does not count"),
     _b("DB CHECK", "tool", "a migration or schema file is in the diff",
        "dry run on a data copy, counts before and after, rollback plan",
        "only when the migration changes or removes data or columns"),
