@@ -10,6 +10,7 @@ has a brace group inside the word, so the exact search misses it)
 """
 
 import json
+import multiprocessing
 import os
 import random
 import re
@@ -219,21 +220,19 @@ class TestLinearParts(unittest.TestCase):
     """The slow parts, in process: CPU time."""
 
     def cpu(self, fn, under, want=None):
-        """fn() ends within `under` CPU seconds and gives `want` (not checked when None): in a forked child that the
-        CPU timer ends, so a slow function is a failure and never a test that hangs."""
-        pid = os.fork()
-        if pid == 0:
-            code = 1
-            try:
-                signal.signal(signal.SIGPROF, signal.SIG_DFL)
-                signal.setitimer(signal.ITIMER_PROF, under)
-                got = fn()
-                code = 0 if want is None or got == want[0] else 1
-            finally:
-                os._exit(code)
-        status = os.waitpid(pid, 0)[1]
-        self.assertFalse(os.WIFSIGNALED(status), "over %s s CPU" % under)
-        self.assertEqual(os.WEXITSTATUS(status), 0)
+        """fn() ends within `under` CPU seconds and gives `want[0]` (not checked without want): in a forked child that
+        the CPU timer ends, so a slow function is a failure and never a test that hangs."""
+        def child():
+            signal.signal(signal.SIGPROF, signal.SIG_DFL)
+            signal.setitimer(signal.ITIMER_PROF, under)
+            got = fn()
+            if want is not None and got != want[0]:
+                raise AssertionError("a wrong answer")
+        p = multiprocessing.get_context("fork").Process(target=child)
+        p.start()
+        p.join()
+        self.assertNotEqual(p.exitcode, -signal.SIGPROF, "over %s s CPU" % under)
+        self.assertEqual(p.exitcode, 0)
 
     def test_brace_variants_over_the_cap(self):
         self.cpu(lambda: agent_guard._brace_variants("{a,b}" * 13000) is None, 0.5, [True])
