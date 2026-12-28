@@ -29,6 +29,7 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 # the lines jest and vitest print for a failure (unittest and pytest names: agent_nightly.failed_tests)
 FAIL_LINE = re.compile(r"^FAIL\s+\S|^\u25cf (?!Console$)\S|Cannot find module|\bModule \S.* was not found")
 MAX_FAIL_LINES = 5
+PLAN_LIMIT_S = 600                   # agent_level.py check over the whole release; a repo with 2761 test files: 338 changed files took 338 s, up to 1.8x on a busy machine
 
 
 def full_run_on(root, warn=False):
@@ -107,9 +108,15 @@ def failing_lines(output):
 def planned_cmds(wt, ref):
     """([the RELATED TESTS command of the whole change since ref], "") or ([], why it is refused). A plan with no
     RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused."""
-    plan = subprocess.run([sys.executable, os.path.join(HERE, "agent_level.py"), wt, "check", "--base", ref],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          universal_newlines=True, timeout=300)
+    try:
+        plan = subprocess.run([sys.executable, os.path.join(HERE, "agent_level.py"), wt, "check", "--base", ref],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              universal_newlines=True, timeout=PLAN_LIMIT_S)
+    except subprocess.TimeoutExpired:
+        return [], ("the test plan of this release took over %d s; set release_full_run=on in agent_repo.conf and run "
+                    "%s/agent-nightly.sh --start, a green full run takes its place" % (PLAN_LIMIT_S, HERE))
+    except (OSError, subprocess.SubprocessError) as exc:
+        return [], "the test plan of this release did not run: %s; run the check again" % exc
     if plan.returncode != 0:
         return [], "agent_level.py check failed: %s" % (plan.stderr.strip().splitlines() or ["no output"])[-1]
     m = RELATED_LINE.search(plan.stdout)
@@ -239,8 +246,9 @@ def batch_review(root, tip, prod):
             or git(root, "merge-base", "--is-ancestor", at, tip)[0] != 0:
         why = "the BATCH REVIEW pass is not at or after the newest direct commit"
     if why:
-        return False, "NIGHTLY: release not ok: %d direct commits need a BATCH REVIEW (task %s): %s (%s)" % (
-            len(direct), BATCH_TASK, why, ", ".join(x[:7] for x in direct))
+        return False, ("NIGHTLY: release not ok: %d direct commits need a BATCH REVIEW (task %s): %s (%s); launch it with "
+                       "description `%s Reviewer: BATCH REVIEW`, agent type auto-pipeline:reviewer" % (
+                           len(direct), BATCH_TASK, why, ", ".join(x[:7] for x in direct), BATCH_TASK))
     return True, ""
 
 
