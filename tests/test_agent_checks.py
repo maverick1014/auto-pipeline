@@ -1901,14 +1901,16 @@ class TestLaunchPerBlock(TestGate):
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS")
         self.filed("CORE REVIEW", "10:05")
 
-    def test_a_gate_change_core_pass_needs_the_newest_reviewer_launch(self):
+    def test_a_gate_change_old_core_pass_is_refused_by_the_head_rule(self):
         self.gate_change()
+        at = self.git("rev-parse", "HEAD").strip()
         self.commit_push({"bin/agent_checks.py": "# b, the fix\n"})
         self.passes("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS")
         self.filed("PR REVIEW", "10:40")
         self.records(("reviewer", "10:00", ["CORE REVIEW"]), ("reviewer", "10:30", ["PR REVIEW"]))
         lines = self.verdict()
-        self.assertIn("CORE REVIEW: a gate change needs a launched reviewer", lines)
+        head = self.git("rev-parse", "HEAD").strip()
+        self.assertIn("CORE REVIEW: pass at %s, not at the head %s, not accepted" % (at[:12], head[:12]), lines)
         self.assertNotIn("PR REVIEW: a gate change needs a launched reviewer", lines)
 
     def test_a_gate_change_reads_the_block_for_pr_review(self):
@@ -1935,6 +1937,177 @@ class TestLaunchPerBlock(TestGate):
         launches = [("reviewer", "main", "2099-01-01 10:30", ("CORE REVIEW",))]
         self.assertFalse(checks.launched(launches, "reviewer", "2099-01-01 10:10"))
         self.assertTrue(checks.launched(launches, "reviewer", "2099-01-01 10:30"))
+
+
+@only_own
+class TestCoreReviewAtTheHead(TestLaunchPerBlock):
+    """core-review-at-head: a CORE REVIEW pass counts only at the head being merged, on any diff; on a gate change its
+    launch is read by block."""
+
+    TOOLS = ("DIFF SCAN", "BUILD", "RELATED TESTS", "MODULE TESTS", "GUARD TESTS")
+    NOT_LAUNCHED = "CORE REVIEW: a gate change needs a launched reviewer"
+
+    def setUp(self):
+        TestGate.setUp(self)
+        self.ok("todo", "checks", "t", "CORE REVIEW")
+        self.git("branch", "trunk", "base")
+        self.git("push", "-q", "origin", "trunk")
+
+    def head(self):
+        return self.git("rev-parse", "HEAD").strip()
+
+    def make_gate_change(self):
+        self.commit_push({"bin/agent_checks.py": "# a\n"})
+
+    def all_but_core(self):
+        """Every other block passes at the head, so only CORE REVIEW can refuse."""
+        self.passes(*self.TOOLS)
+        self.ok("check", "t", "PR REVIEW", "pass", "--by", "t Judge", "--evidence", "read it")
+
+    def core(self, *extra):
+        self.ok("check", "t", "CORE REVIEW", "pass", "--by", "t Judge", "--evidence", "read the core", *extra)
+
+    def trunk_gate(self):
+        r = self.af("checks", "gate", "t", "--dir", self.repo.dir, "--base", "origin/trunk")
+        return r.stdout.splitlines()
+
+    def trunk_commit(self, files):
+        self.git("checkout", "-q", "trunk")
+        self.commit_push(files)
+        self.git("checkout", "-q", "feat")
+
+    def merge_trunk(self, resolved=None):
+        """Merge trunk into feat; `resolved` = files written into the merge commit (an edit or a conflict's answer)."""
+        subprocess.run(["git", "-C", self.repo.dir, "merge", "-q", "--no-ff", "--no-commit", "trunk"],
+                       capture_output=True)
+        if resolved:
+            self.write(resolved)
+            self.git("add", *resolved)
+        self.git("commit", "-q", "-m", "Merge trunk into feat")
+        self.git("push", "-q", "origin", "feat")
+
+    def accepted(self):
+        lines = self.trunk_gate()
+        self.assertEqual(lines[-1], "GATE PASS t", "\n".join(lines))
+
+    def not_at_the_head(self, at):
+        lines = self.trunk_gate()
+        self.assertIn("CORE REVIEW: pass at %s, not at the head %s, not accepted" % (at[:12], self.head()[:12]), lines)
+        self.assertEqual(lines[-1], "GATE REFUSED t: CORE REVIEW not at the head", "\n".join(lines))
+
+    def merge_changed_code(self):
+        lines = self.trunk_gate()
+        self.assertIn("CORE REVIEW: the merge after the review changed code (%s): review the new head"
+                      % self.head()[:12], lines)
+        self.assertEqual(lines[-1], "GATE REFUSED t: CORE REVIEW merge changed code", "\n".join(lines))
+
+    def moves_after_the_pass(self):
+        """Examples 1 to 6 in turn; every round files CORE REVIEW at its head, then the branch moves."""
+        self.all_but_core()
+        self.core()
+        with self.subTest("at the head"):
+            self.accepted()
+        for name, files in (("a code commit", {"app.js": "z()\n"}), ("a .md-only commit", {"notes.md": "hi\n"}),
+                            ("a test-only commit", {"tests/test_app.py": "# t\n"})):
+            with self.subTest(name):
+                self.core()
+                at = self.head()
+                self.commit_push(files)
+                self.all_but_core()
+                self.not_at_the_head(at)
+        self.core()
+        with self.subTest("a clean base merge"):
+            self.trunk_commit({"other.js": "o()\n"})
+            self.merge_trunk()
+            self.all_but_core()
+            self.accepted()
+        for name, theirs, resolved in (
+                ("an edited base merge", {"more.js": "m()\n"}, {"app.js": "edited()\n"}),
+                ("a conflicted base merge", {"app.js": "t()\n"}, {"app.js": "q()\n"})):
+            with self.subTest(name):
+                self.core()
+                self.trunk_commit(theirs)
+                self.merge_trunk(resolved)
+                self.all_but_core()
+                self.merge_changed_code()
+
+    def test_a_plain_diff_core_pass_holds_only_at_the_head(self):
+        self.moves_after_the_pass()
+
+    def test_a_gate_change_core_pass_holds_only_at_the_head(self):
+        self.make_gate_change()
+        self.moves_after_the_pass()
+
+    def no_commit_and_another_branch(self):
+        self.git("checkout", "-q", "-b", "side", "base")
+        self.commit_push({"other.js": "o()\n"}, push=False)
+        side = self.head()
+        self.git("checkout", "-q", "feat")
+        self.all_but_core()
+        with self.subTest("another branch's commit"):
+            self.core("--commit", side)
+            lines = self.trunk_gate()
+            self.assertIn("CORE REVIEW: pass at %s, not a commit of this branch (head %s), not accepted"
+                          % (side[:12], self.head()[:12]), lines)
+            self.assertEqual(lines[-1], "GATE REFUSED t: CORE REVIEW not on this branch", "\n".join(lines))
+        with self.subTest("no commit"):
+            with open(os.path.join(self.repo.dir, "agent_state.txt"), "a") as fh:     # appended by hand, no `at`
+                fh.write("CHECK t CORE REVIEW: pass | by t Judge | read it | %s\n" % minute(60))
+            lines = self.trunk_gate()
+            self.assertIn("CORE REVIEW: pass with no commit, not accepted", lines)
+            self.assertEqual(lines[-1], "GATE REFUSED t: CORE REVIEW no commit", "\n".join(lines))
+
+    def test_a_plain_diff_core_pass_needs_a_commit_of_this_branch(self):
+        self.no_commit_and_another_branch()
+
+    def test_a_gate_change_core_pass_needs_a_commit_of_this_branch(self):
+        self.make_gate_change()
+        self.no_commit_and_another_branch()
+
+    def test_a_pr_only_relaunch_leaves_core_to_the_head_rule(self):
+        self.make_gate_change()
+        self.passes(*self.TOOLS)
+        self.filed("CORE REVIEW", "10:05")
+        at = self.head()
+        self.commit_push({"bin/agent_checks.py": "# b, the fix\n"})
+        self.passes(*self.TOOLS)
+        self.filed("PR REVIEW", "10:40")
+        self.records(("reviewer", "10:00", ["PR REVIEW", "CORE REVIEW"]), ("reviewer", "10:30", ["PR REVIEW"]))
+        with self.subTest("the old CORE pass"):
+            lines = self.verdict()
+            self.assertIn("CORE REVIEW: pass at %s, not at the head %s, not accepted"
+                          % (at[:12], self.head()[:12]), lines)
+            self.assertEqual(lines[-1], "GATE REFUSED t: CORE REVIEW not at the head", "\n".join(lines))
+        with self.subTest("plus CORE at the new head, before the PR-only launch"):
+            self.filed("CORE REVIEW", "10:20")
+            self.assertPass()
+
+    def test_a_gate_change_core_pass_needs_the_newest_launch_for_core(self):
+        self.make_gate_change()
+        self.passes(*self.TOOLS)
+        self.filed("PR REVIEW", "10:40")
+        self.filed("CORE REVIEW", "10:05")
+        pr_only = ["PR REVIEW", "SECURITY", "CONTRACT CHECK"]
+        for name, rows in (
+                ("a newer CORE launch", [("reviewer", "10:00", ["PR REVIEW", "CORE REVIEW"]),
+                                         ("reviewer", "10:30", ["CORE REVIEW"])]),
+                ("the only launch is named PR REVIEW", [("reviewer", "10:00", pr_only)])):
+            with self.subTest(name):
+                self.records(*rows)
+                lines = self.verdict()
+                self.assertIn(self.NOT_LAUNCHED, lines)
+                self.assertEqual(lines[-1], "GATE REFUSED t: CORE REVIEW needs a launched reviewer (gate change)",
+                                 "\n".join(lines))
+        with self.subTest("a launch naming no block"):
+            self.records(("reviewer", "10:00"))
+            self.assertPass()
+
+    def test_a_plain_diff_core_pass_takes_a_pr_review_launch(self):
+        self.passes(*self.TOOLS)
+        self.filed("PR REVIEW", "10:05")
+        self.filed("CORE REVIEW", "10:05")
+        self.records(("reviewer", "10:00", ["PR REVIEW", "SECURITY", "CONTRACT CHECK"]))
+        self.assertPass()
 
 
 @only_own

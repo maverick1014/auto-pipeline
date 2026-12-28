@@ -1115,7 +1115,7 @@ class TestFullEnvAndErrorLines(unittest.TestCase):
 
     def test_a_crash_at_exit_in_a_process_with_a_failure_prints_the_process_line_too(self):
         crash = ("import atexit\nimport os\nimport signal\nimport unittest\n\n"
-                 "atexit.register(lambda: os.kill(os.getpid(), signal.SIGSEGV))\n\n\n"
+                 "atexit.register(lambda: os.kill(os.getpid(), signal.SIGKILL))\n\n\n"
                  "class T(unittest.TestCase):\n    def test_d(self):\n        pass\n")
         fail = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_e(self):\n        self.fail('red')\n"
         root = fixture_root(self, {"test_e.py": fail, "test_d.py": crash})
