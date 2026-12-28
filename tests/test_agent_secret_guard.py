@@ -814,7 +814,7 @@ class TestOldLetThroughs(GuardCase):
         self.refused(self.pre_bash("cat > f <<'EOF'\na \\\nEOF\ncat .env"))
 
     def test_everyday_commands_stay_allowed(self):
-        for cmd in ('git commit -m "a\nremove b"', 'echo "$HOME/x"', "grep -E 'a\\.b' f"):
+        for cmd in ('git commit -m "a\nremove b"', 'echo "$TMPDIR/x"', "grep -E 'a\\.b' f"):
             with self.subTest(cmd=cmd):
                 self.clean(self.pre_bash(cmd))
 
