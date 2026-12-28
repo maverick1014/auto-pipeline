@@ -952,6 +952,45 @@ class TestKeywordAssignHook(GuardCase):
                 self.assertNotIn("secret guard", r.stderr)
 
 
+# a cd inside $( ) is a subshell: it must not move the root of a later recursive grep. @ is the substitution of READ_K
+SUB_CD_REFUSED = [
+    "if ROOT=$(cd clean && pwd) grep -rn API_KEY .; then :; fi",
+    "{ D=$(cd clean && pwd) grep -r K .; }",
+    'f() { local V=@ ROOT=$(cd clean && pwd); grep -rn API_KEY .; psql "$V"; }; f',
+    "export V=@ ROOT=$(cd clean && pwd); grep -rn API_KEY .",
+    "for i in a; do V=@ D=$(cd clean && pwd); grep -r K .; done",
+    "D=$(cd clean && pwd); grep -r K .",
+]
+
+
+class TestSubstitutionKeepsCwd(GuardCase):
+    """secret-guard-do-assign: the folder of a fake .env, with a clean/ folder that holds none. The commands are data."""
+
+    def setUp(self):
+        super().setUp()
+        self.d = tempfile.mkdtemp(prefix="sub_cd_")
+        self.addCleanup(shutil.rmtree, self.d, True)
+        os.mkdir(os.path.join(self.d, "clean"))
+        with open(os.path.join(self.d, ".env"), "w") as fh:
+            fh.write("K=%s\n" % FAKE)
+
+    def test_a_cd_inside_a_substitution_is_not_ours(self):
+        for row in SUB_CD_REFUSED:
+            cmd = row.replace("@", READ_K[2:])
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(sg.secret_block(cmd, self.d), cmd)
+
+    def test_a_plain_cd_still_moves_the_root(self):
+        self.assertIsNone(sg.secret_block("cd clean && grep -r K .", self.d))
+
+    def test_through_the_whole_hook(self):
+        r = self.pre_bash("D=$(cd clean && pwd); grep -r K .", cwd=self.d)
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertNotIn(FAKE, r.stdout + r.stderr)
+        r = self.pre_bash("cd clean && grep -r K .", cwd=self.d)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
 class TestBareForms(unittest.TestCase):
     """secret-guard-bare-forms: .env followed by an expansion; the variable of a `for` loop. The commands are data."""
 
