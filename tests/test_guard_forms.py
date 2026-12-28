@@ -49,6 +49,9 @@ class TestCaseSpellings(ProtectedCase):
 
 class TestShellForms(ProtectedCase):
 
+    def test_a_quoted_piece_inside_a_protected_word(self):
+        self.assertBlocked(self.bash('cp x ~/.claude/plu""gins/a'))
+
     def test_inner_commands(self):
         for cmd in ("bash -c 'echo {} > ~/.auto-pipeline/ceo.json'",
                     'sh -c "touch .git/agent_plugin_live_m1"',

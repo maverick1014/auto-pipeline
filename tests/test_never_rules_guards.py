@@ -121,5 +121,22 @@ class RmVariable(NeverCase):
                 self.allowed(self.bash(cmd))
 
 
+class OldLetThroughs(NeverCase):
+    """guard-old-let-throughs: spellings the shell reads as rm, git reset --hard or an agent_*.txt write."""
+
+    def test_refused(self):
+        for cmd in ("cd x\nrm -rf $X", "cd x\n\trm -rf $X", "make && \\\nrm -rf $X", "make && \\\n   rm -rf $X",
+                    "git status && \\\ngit reset --hard", 'git re""set --ha""rd',
+                    "echo a | \\\n   tee agent_state.txt", "r\\m -rf $X", "r''m -rf $X",
+                    'echo x > agent_st""ate.txt', 'bash -c "cd x && \\\ngit reset --hard"'):
+            with self.subTest(cmd=cmd):
+                self.refused(self.bash(cmd), ("board guard",))
+
+    def test_allowed(self):
+        for cmd in ('cd x\nrm -rf "${X:?}/a"', "make && \\\n   rm -rf build", 'git commit -m "a\nremove b"'):
+            with self.subTest(cmd=cmd):
+                self.allowed(self.bash(cmd))
+
+
 if __name__ == "__main__":
     unittest.main()
