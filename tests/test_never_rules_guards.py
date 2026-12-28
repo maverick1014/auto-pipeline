@@ -121,5 +121,33 @@ class RmVariable(NeverCase):
                 self.allowed(self.bash(cmd))
 
 
+class OldLetThroughs(NeverCase):
+    """guard-old-let-throughs: spellings the shell reads as rm, git reset --hard or an agent_*.txt write."""
+
+    def test_refused(self):
+        for cmd in ("cd x\nrm -rf $X", "cd x\n\trm -rf $X", "make && \\\nrm -rf $X", "make && \\\n   rm -rf $X",
+                    "git status && \\\ngit reset --hard", 'git re""set --ha""rd',
+                    "echo a | \\\n   tee agent_state.txt", "r\\m -rf $X", "r''m -rf $X",
+                    'echo x > agent_st""ate.txt', 'bash -c "git reset \\\n--hard"'):
+            with self.subTest(cmd=cmd):
+                self.refused(self.bash(cmd), ("board guard",))
+
+    def test_a_split_rm_after_a_newline(self):
+        for cmd in ("cd x\nr\\m -rf $X", "cd x\nr''m -rf $X"):
+            with self.subTest(cmd=cmd):
+                self.refused(self.bash(cmd), ("board guard",))
+
+    def test_words_only_one_stripped_copy_of_the_prefilter_shows(self):
+        # the copy without the JSON \n joins a backslash-newline; the copy that keeps it reads \n as the letter n
+        for cmd in ("r\\\nm -rf $X", "echo x > age\\nt_state.txt"):
+            with self.subTest(cmd=cmd):
+                self.refused(self.bash(cmd), ("board guard",))
+
+    def test_allowed(self):
+        for cmd in ('cd x\nrm -rf "${X:?}/a"', "make && \\\n   rm -rf build", 'git commit -m "a\nremove b"'):
+            with self.subTest(cmd=cmd):
+                self.allowed(self.bash(cmd))
+
+
 if __name__ == "__main__":
     unittest.main()

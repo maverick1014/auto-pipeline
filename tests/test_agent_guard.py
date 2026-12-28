@@ -1366,6 +1366,43 @@ class TestF2TheGuardWritesTheRecord(GuardCase):
                 self.assertBlocked(self.pre_agent(desc, stype=st))
         self.assertEqual([r for r in self.records() if str(r.get("task")).lower() == "batch"], [])
 
+    BATCH_FORM = ("`batch Reviewer: BATCH REVIEW`", "agent type auto-pipeline:reviewer")
+
+    def test_a_refused_batch_description_names_the_accepted_form(self):
+        self.make_main()
+        self.put_todo("t")
+        for desc, st in (("batch Review", "auto-pipeline:reviewer"),
+                         ("batch Reviewer 1: BATCH REVIEW", "auto-pipeline:reviewer"),
+                         ("batch: BATCH REVIEW", "auto-pipeline:reviewer"),
+                         ("Batch Reviewer: BATCH REVIEW", "auto-pipeline:reviewer"),
+                         ("batch Reviewer: BATCH REVIEW", "general-purpose"),
+                         ("batch Reviewer: BATCH REVIEW", "reviewer"),
+                         ("batch", "general-purpose")):
+            with self.subTest(desc=desc, st=st):
+                self.assertBlocked(self.pre_agent(desc, stype=st), *self.BATCH_FORM)
+
+    def test_the_named_batch_form_is_accepted(self):
+        self.make_main()
+        self.put_todo("t")
+        self.assertAllowed(self.pre_agent("batch Reviewer: BATCH REVIEW", stype="auto-pipeline:reviewer"))
+
+    def test_refusals_for_another_word_keep_their_text(self):
+        self.make_main()
+        self.put_todo("t")
+        for desc, want in (
+                ("nothere Review", 'board guard: "nothere Review" names no open todo task, and a reviewer agent can '
+                                   'write files. Start the description with an open task ("<task> Worker <n>: ...") '
+                                   'or run agent-file.sh todo add first.'),
+                ("nothere Reviewer: batch", 'board guard: "nothere Reviewer: batch" names nothere, which is not an '
+                                            'open todo task. Run agent-file.sh todo add "nothere" ... first, then '
+                                            'launch again.'),
+                ("batch-x Review", 'board guard: "batch-x Review" names no open todo task, and a reviewer agent can '
+                                   'write files. Start the description with an open task ("<task> Worker <n>: ...") '
+                                   'or run agent-file.sh todo add first.')):
+            with self.subTest(desc=desc):
+                r = self.pre_agent(desc, stype="auto-pipeline:reviewer")
+                self.assertEqual((r.returncode, r.stderr.strip()), (2, want))
+
     def test_an_unknown_task_reviewer_is_still_refused(self):
         self.make_main()
         self.put_todo("t")
