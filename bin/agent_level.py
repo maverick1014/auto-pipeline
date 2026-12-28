@@ -1873,7 +1873,15 @@ def code_lines(repo, path):
 
 
 def body_without_comments(repo, path):
-    """The file text with comment segments blanked and strings kept; the raw text without a lexer."""
+    """The file text with comment segments blanked and strings kept; the raw text without a lexer. Cached on the repo:
+    a plan asks for the same test file once per changed file."""
+    cache = repo.__dict__.setdefault("_bare", {})
+    if path not in cache:
+        cache[path] = bare_text(repo, path)
+    return cache[path]
+
+
+def bare_text(repo, path):
     body = repo.content(path) or ""
     family = COMMENT_FAMILIES.get(ext_of(path))
     if family is None or not body:
@@ -2940,6 +2948,8 @@ def related_tests(repo, changed, kinds):
         pats_any, pats_near = pats(folder), pats(folder + ([stem] if estem != stem else []))
         link = repo.link_pattern(pkg)
         for t in tests:
+            if t in found:
+                continue        # already a whole-file entry: another reason changes nothing
             body = repo.content(t) or ""
             if resolved & repo.alias_paths(t):
                 found.add(t)
