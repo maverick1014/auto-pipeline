@@ -2261,6 +2261,31 @@ JS_TEST = re.compile(r"\.(?:[a-z0-9]+-)?(?:spec|test)\.[cm]?[jt]sx?$")     # str
 TEXT_DB = re.compile(r"\bwhere\s*:|[{,]\s*where\s*(?=[,}])"          # in code: the file talks to the database
                      r"|\.\s*(?:find\w*|count|upsert|update\w*|insert\w*|save|create\w*|delete\w*|remove|query|exist\w*)"
                      r"\s*(?:\(|<|\?\.\s*\()")                                  # <: type arguments, not read further
+BRACKET = re.compile(r"[()\[\]{}]")
+BRACKET_PAIR = {")": "(", "]": "[", "}": "{"}
+API_DECORATOR = re.compile(r"@Api\w*\s*$")              # @ApiOperation({ summary: ... }): API docs, the one call allowed
+
+
+def in_call(segs, i):
+    """True when segment I may sit in the arguments of a call (any open round bracket or template hole), also on
+    any doubt about the brackets."""
+    stack, holes, inside = [], 0, False
+    for n, (kind, text) in enumerate(segs):
+        if n == i:
+            inside = holes > 0 or ("(", False) in stack
+        if kind == "str" and text[:1] in "}`":                  # a template piece (a tag makes it a call)
+            holes += text.endswith("${") - text.startswith("}")
+        if kind != "code":
+            continue
+        if re.search(r"\\[()\[\]{}]", text):                      # a regex: its brackets cannot be counted
+            return True
+        for m in BRACKET.finditer(text):
+            c = m.group()
+            if c not in BRACKET_PAIR:
+                stack.append((c, c == "(" and bool(API_DECORATOR.search(text[:m.start()]))))
+            elif not stack or stack.pop()[0] != BRACKET_PAIR[c]:
+                return True
+    return inside or bool(stack) or holes != 0
 
 
 def is_user_text(lit):
@@ -2293,7 +2318,7 @@ def text_changes(old, new, ext):
             continue
         if not (x[0] == y[0] == "str" and 0 < i < len(a) - 1 and a[i - 1][0] == a[i + 1][0] == "code"
                 and TEXT_KEY.search(a[i - 1][1]) and a[i + 1][1].lstrip()[:1] in (",", "}")
-                and is_user_text(x[1]) and is_user_text(y[1])):
+                and is_user_text(x[1]) and is_user_text(y[1]) and not in_call(a, i)):
             return []
         pairs.append((x[1][1:-1], y[1][1:-1]))
     rest = "\0".join(rest).lower()
