@@ -733,7 +733,11 @@ class Check:
             return False            # the text __SUB9__ typed in the command itself
         if i not in self.memo:
             self.memo[i] = False
-            self.memo[i] = self.run(self.subs[i][0], False)
+            saved = (self.cwd, self.cwd_note)
+            try:
+                self.memo[i] = self.run(self.subs[i][0], False)
+            finally:
+                self.cwd, self.cwd_note = saved     # $( ) is a subshell: its cd never moves ours
         return self.memo[i]
 
     # -- a text
