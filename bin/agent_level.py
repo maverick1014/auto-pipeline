@@ -2258,6 +2258,8 @@ TEXT_SQL = re.compile(r"(?:select|insert|update|delete|create|alter|drop|truncat
                       r".*\b(?:from|into|set|table|index|to|as|on|view|column)\b", re.I)
 TEXT_AI = re.compile(r"prompt|llm|openai|anthropic|gemini|claude|gpt|input_?schema|seed", re.I)  # behaviour or data
 JS_TEST = re.compile(r"\.(?:[a-z0-9]+-)?(?:spec|test)\.[cm]?[jt]sx?$")     # stricter than in_test_place: names only
+TEXT_DB = re.compile(r"\bwhere\s*:|\.(?:find\w*|count|upsert|update\w*|insert\w*|save|create\w*|delete\w*|remove|query|"
+                     r"exist\w*)\s*\(")             # in code: the file talks to the database, a literal may filter or store
 
 
 def is_user_text(lit):
@@ -2280,6 +2282,8 @@ def text_changes(old, new, ext):
         return []
     a, b = lex_slash(old, ext), lex_slash(new, ext)
     if a is None or b is None or len(a) != len(b):
+        return []
+    if any(TEXT_DB.search(" ".join(t for k, t in segs if k == "code")) for segs in (a, b)):
         return []
     pairs, rest = [], []
     for i, (x, y) in enumerate(zip(a, b)):
@@ -2318,8 +2322,11 @@ def text_only(repo, path, status, kind):
     # the work tree, and the base: a compare that this diff removes counts too
     for args, prefix in ((grep[:1] + ["--untracked"] + grep[1:] + ["--", "."], ""),
                          (grep + [repo.mb, "--", "."], repo.mb + ":")):
-        hit = git(repo.top, *args, check=False)
-        if hit.returncode not in (0, 1):
+        try:
+            hit = git(repo.top, *args, check=False)
+        except OSError:                                         # too long to run
+            return []
+        if hit.returncode not in (0, 1) or hit.stderr.strip():  # failed, or a file it could not read
             return []
         files = [text_of(f)[len(prefix):] for f in hit.stdout.split(b"\0") if f]
         if any(f != path and ext_of(f) not in DOC_EXT and not in_test_place(f) for f in files):
@@ -3507,8 +3514,9 @@ def run(argv):
     texts = [(p, [] if p in contract else text_only(repo, p, changed[p], kinds[p][0]))
              for p in api if not JS_TEST.search(p)]
     if texts and all(t for _, t in texts):      # text-only-no-reviewer: as if the diff did not touch the API
-        notes.append("TEXT ONLY: %s: SECURITY and CONTRACT CHECK not planned for user text; PR REVIEW reads it:"
-                     % ", ".join(p for p, _ in texts))
+        dropped = "SECURITY and CONTRACT CHECK" if ui and not contract else "SECURITY"
+        notes.append("TEXT ONLY: %s: %s not planned for user text; PR REVIEW reads it:"
+                     % (", ".join(p for p, _ in texts), dropped))
         notes += ["  - %s\n  + %s" % pair for _, t in texts for pair in t]
         api = []
     if api:
