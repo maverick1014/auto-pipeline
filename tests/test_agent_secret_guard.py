@@ -907,7 +907,7 @@ DECLARE_REFUSED = [
     "for i in a; do export F=.env; cat $F; done", "builtin export A=1 F=.env; cat $F",
 ]
 DECLARE_ALLOWED = [
-    "export @; node app", 'f() { local @; psql "$V"; }; f', "declare -a A", "export PATH=$PATH:/x",
+    "export @; node x.js", 'f() { local @; psql "$V"; }; f', "declare -a A", "export PATH=$PATH:/x",
     "readonly F=.env.example; cat $F", "local F=.env; cut -d= -f1 $F",
 ]
 
@@ -944,7 +944,7 @@ class TestKeywordAssignHook(GuardCase):
                 self.assertEqual(r.returncode, 2, r.stderr)
                 self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)
                 self.assertIn("secret guard", r.stderr)
-        for cmd in ('for k in A; do @; psql "$V"; done', "export @; node app"):
+        for cmd in ('for k in A; do @; psql "$V"; done', "export @; node x.js"):
             cmd = cmd.replace("@", READ_K)
             with self.subTest(cmd=cmd):
                 r = self.pre_bash(cmd)
