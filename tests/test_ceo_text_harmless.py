@@ -119,6 +119,8 @@ class TestRefused(CeoTextCase):
         "echo TEXT &> f",
         "echo TEXT 3> f",
         "echo TEXT 2>>f",
+        "cat 2<<'EOF'\nTEXT\nEOF",
+        "cd REPO/tests/.. && echo TEXT > f",
         "cat <<< 'TEXT'",
         "cat < f; echo TEXT",
         "cat > .git/hooks/pre-commit <<'EOF'\nTEXT\nEOF",
