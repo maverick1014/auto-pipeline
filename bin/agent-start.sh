@@ -768,7 +768,7 @@ sys.exit(0 if r.live_ceo() else 1)' "$PLUGIN_ROOT" 2>/dev/null && return 0
   case $(repo_fact ceo_always) in [Oo][Nn]) echo always;; *) echo hint;; esac
 }
 
-CLOUD_CEO_TEXT="this chat is the cloud CEO, nothing to type (not when its first message has CEO ORDER in its first line, or a schedule, a bot or another session opened it)"
+CLOUD_CEO_TEXT="this chat is the cloud CEO, nothing to type (never a subagent; not when its first message has CEO ORDER in its first line, or a schedule, a bot or another session opened it)"
 
 # cloud_ceo_hint: the one line about it in the start text.
 cloud_ceo_hint() {
