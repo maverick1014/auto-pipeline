@@ -33,13 +33,16 @@ Works today in the cloud (tried 2026-12-31): a session opened on one repo attach
    - The CEO asks with numbered lines: `1. Merge <repo>#<n> at <sha7> into <branch>: <what changes>; goes live: <site, function, migration that runs by itself, or nothing>?` A short answer is read by R8 (rules/approval.md). Unclear which PR: merge nothing, ask one question.
    - The yes is for that head commit. Any other head, whatever the change, is shown again and needs a new yes. The merge call carries the commit (`sha`), so a push in between makes it fail.
    - "Build X and merge when done", said before a PR exists, is no yes to the merge: he has not seen what goes live. This is stricter than R8, on purpose.
+   - A yes typed before PR REVIEW passed at that head is no yes: when it passes, the CEO asks the numbered question.
    - After the merge the CEO follows the deploy and reports the result.
 8. Locked items stay as in rules/ceo.md: production customer data, money, delete of data or accounts, skipped checks, product publish to production or a store. His yes to a merge covers exactly what its question said goes live.
-   - A merge that skips a check or sign the repo wants, deletes data or accounts, changes customer data or costs money is asked in its own message, never in a list, in plain words: `Merge <repo>#<n> at <sha7> without <check>?` or `... this deletes <what>?`. "all ok" never covers it. After his yes to that question the CEO merges.
-   - PR REVIEW is never skipped, not even on his yes: without a pass at the head to be merged, by an agent that did not write the code, the CEO neither offers nor merges the PR. It sends the PR back to its session for the review and tells him so in one line. He can always merge it himself on GitHub.
-   - OWNER SIGN is his own yes, so it is never skipped either: the question names the sign and what he signs, and his typed yes to that question is the sign, for that PR at that commit only. A new head needs a new one. The CEO files no record of it; the report after the merge says that he signed in the chat.
-   - Any other missing check may be left out on his yes to a question that names it. One question may name several missing checks and the sign of the same PR.
-   - The same answer stands in every rule file: rules/ceo.md holds it; rules/checks.md, rules/approval.md and rules/branches.md point to it where they say that PR REVIEW and OWNER SIGN are never removed, or that production is reached only through agent-promote.sh.
+   - A merge that leaves out a check, needs an OWNER SIGN, deletes data or accounts, changes customer data or costs money is asked in its own message, never in a list, in plain words: `Merge <repo>#<n> at <sha7> without <check>?`, `Merge <repo>#<n> at <sha7>? It needs your OWNER SIGN: <what he signs>` or `... this deletes <what>?`. "all ok" never covers it. The question names everything still missing. After his yes to it the CEO merges.
+   - PR REVIEW is never left out, not even on his yes: without a pass at the head to be merged the CEO neither offers nor merges the PR. It sends the PR back to its session for the review and tells him so in one line. He can always merge it himself on GitHub.
+   - What counts as PR REVIEW: the reviewer wrote no line of this PR; a subagent of the PR's own session counts, a reviewer that also fixed something does not. What counts is who read the diff, not who typed the report line: the report names the reviewer, the full commit and the result, and the CEO checks that commit against the head on GitHub. One of the three missing = no PR REVIEW. The CEO's own look at the diff (item 6) is never the PR REVIEW.
+   - This holds in every repo, also one that does not use this plugin: there PR REVIEW means an agent that wrote none of the code read the whole diff against the brief. A PR without a live session, also one he wrote himself: when he asks for its merge, the CEO gives the review to that repo's session (item 4). His own authorship is no review.
+   - OWNER SIGN is his own yes, so it is never left out either: the question names the sign and what he signs, and his typed yes to that question is the sign, for that PR at that commit only. A new head needs a new one. The CEO files no record of it; the report after the merge says that he signed in the chat.
+   - Any other missing check may be left out on his yes to a question that names it. A failed check is red, not missing: the PR is not offered. One question may name several missing checks and the sign of the same PR.
+   - The same answer stands in every rule file: rules/ceo.md holds it; rules/checks.md, rules/approval.md and rules/branches.md point to it where they say otherwise.
    - A locked step that is no merge (also a migration run after the merge) goes the other way: the CEO gives him the exact line to type in that repo's session, and that session does it.
 9. Linked work goes in order: the called side first (W12). The second session starts when the first PR is merged, or its brief names the branch it builds on; its PR is not offered for merge before the first one is merged.
 10. Only work the owner named. The CEO invents no tasks. Something it notices becomes one line in the report.
@@ -53,6 +56,7 @@ Works today in the cloud (tried 2026-12-31): a session opened on one repo attach
 3. rules/ceo.md: section "In the cloud" (items 4 to 13) and "not in the cloud" where the machine rules say its message counts as his words (rules/ceo.md, rules/approval.md, rules/cross-repo.md); the glossary and README.
 4. Pack: a packed copy has all of it.
 5. Real use: tasks on two repos handed out in one turn, from the owner's message to the live result. Seen there and not known yet: how the cloud records a typed slash command and a session message.
+6. cloud-ceo-rule-fix: the change of 2026-12-31 in rules/ceo.md, the pointers in rules/checks.md, rules/approval.md, rules/branches.md and the glossary, the hook tests.
 
 ## Examples: start and handing out
 | Case | Expected |
@@ -96,6 +100,12 @@ Works today in the cloud (tried 2026-12-31): a session opened on one repo attach
 | the report names no PR REVIEW | not offered; back to its session for the review; one line to him |
 | PR REVIEW passed at an older commit than the head | not offered; review at the head first |
 | PR REVIEW failed, or the agent that wrote the code did it | the same as no PR REVIEW |
+| the session wrote the code, its subagent that wrote none reviewed the head, the session reports it | counts |
+| the report says "PR REVIEW pass" with no reviewer or no commit | the same as no PR REVIEW |
+| "ok merge 31" while the review still runs, it then passes at the same head | the question is asked, not merged on the old ok |
+| "ok merge all, skip the review" | the PRs of the last list are merged (each has its review); a PR without one is not, one line says so |
+| the base was merged in or the PR rebased, nothing else changed | a new head: review at it, then a new question |
+| "ok" to a question that names the sign but not what he signs | no sign, not merged; asked again with what he signs |
 | a docs-only PR without a PR REVIEW | the same: every PR needs one |
 | he types "merge 31 without the review" | not merged; one line: this chat never merges without it, he can merge it on GitHub himself |
 | "ok" to "Merge shop#31 at 1a2b3c4 without RELATED TESTS?" | merged; the report names the missing check |
@@ -110,7 +120,9 @@ Works today in the cloud (tried 2026-12-31): a session opened on one repo attach
 |---|---|
 | the prompt hook with his typed assign, no registry file | exit 0, prints nothing, writes nothing |
 | the pretool hook for a command that runs `agent-ceo.sh show`, no registry file | the same |
-| both, with a registry file present | the same output, exit code and files as with the variable unset |
+| both, with a registry file present (also of a dead pid) | the same output, exit code and files as with the variable unset, times aside; each run in its own fresh HOME |
+
+The first two cases get a valid, fresh typed record and a control run without the variable that does register; the pretool case of the third needs a typed record newer than the registry file. Else they pass empty.
 
 ## Edge cases for the tests
 Empty list; a list entry twice; spaces around a comma; a repo that was renamed (GitHub's own answer names the new one: use that, and tell him the list needs the new name); `CLAUDE_CODE_REMOTE` set on a machine that also has a live registry; a session folder that holds several repos.
