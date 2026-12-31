@@ -4,7 +4,8 @@
 #                            /auto-pipeline:assign-ceo or /auto-pipeline:unassign-ceo; any other prompt: exit 0, silent
 #   agent-ceo.sh pretool     the PreToolUse (Bash) hook: when the tool call runs agent-ceo.sh show it completes the
 #                            owner's typed assign / unassign if the prompt hook did not; never blocks, no output
-#   agent-ceo.sh show        who is the CEO
+#   agent-ceo.sh show        who is the CEO; in a cloud session (CLAUDE_CODE_REMOTE=true, no live registry) the CLOUD CEO
+#                            role and its repo list (bin/agent_ceo_cloud.py, requirements/cloud-ceo.md)
 #   agent-ceo.sh open-manager <repo> [--why "<words>"]   reopen the main manager of a repo (Orca pane, standard launch, LAUNCH
 #                            recorded); refused while a live manager holds the lock (bin/agent-manager-open.sh)
 #   agent-ceo.sh assign|unassign   refused: they run only from the prompt hook or the fallback claim (pretool, on show)
@@ -51,5 +52,12 @@ esac
 if [ "${1:-}" = open-manager ]; then   # open-manager <repo> [--why "<words>"]: reopen an idle-closed main manager (manager-on-demand)
   shift
   exec "$(dirname "$0")/agent-manager-open.sh" "$@"
+fi
+if [ "${1:-}" = show ] && [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then   # exit 3: a live registry on this machine, the usual show
+  root=${CLAUDE_PROJECT_DIR:-$PWD}
+  root=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null) || root=${CLAUDE_PROJECT_DIR:-$PWD}
+  rc=0
+  python3 -B "$(dirname "$0")/agent_ceo_cloud.py" show "$root" || rc=$?
+  [ "$rc" -eq 3 ] || exit "$rc"
 fi
 exec python3 -B "$(dirname "$0")/agent_ceo_registry.py" "$@"

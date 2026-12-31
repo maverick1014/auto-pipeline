@@ -22,6 +22,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "bin"))
 from test_ceo_start import READ_CEO, CeoStartCase  # noqa: E402
 from test_agent_start import READ_MAIN, RULES_BLOCK_CAP, as_if_path  # noqa: E402
+import test_agent_cloud_pack as pack  # noqa: E402  (as a module: its test classes must not run twice)
 
 CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
 FACT = "version=1\nceo_github_repos=acme/shop, acme/api\n"
@@ -166,6 +167,19 @@ class TestStart(CeoStartCase):
         out = self.start_hook(sid="s-ceo", env=CLOUD)
         self.assertEqual(self.cloud_lines(out), [])
         self.assertTrue([l for l in out.splitlines() if l.startswith("CEO WATCH")], out)
+
+
+class TestAPackedRepo(pack.PackCase):
+
+    def test_a_packed_repo_answers_from_its_own_copy(self):
+        self.assertOk(self.pack())
+        pack.write_text(self.t("agent_repo.conf"), FACT)
+        out = self.assertOk(self.packed("agent-ceo.sh", "show", env=CLOUD))
+        self.assertTrue(out.startswith("CLOUD CEO"), out)
+        self.assertIn("- acme/api", out)
+        start = self.assertOk(self.packed("agent-start.sh", env=dict(CLOUD, CLAUDE_CODE_SESSION_ID="s-pack")))
+        self.assertEqual(len([l for l in start.splitlines() if l.startswith("CLOUD CEO")]), 1, start[-1500:])
+        self.assertTrue(os.path.exists(self.p("rules", "ceo.md")))
 
 
 class TestTheRepoFactIsKnown(unittest.TestCase):
