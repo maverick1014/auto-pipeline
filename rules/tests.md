@@ -10,7 +10,7 @@ Read when: you write, pick or run a test, run a live test round, or fix a bug a 
 ## W4. Multi-agent tests
 - Each task tests only the part it touched: RELATED TESTS are test classes picked by `agent-level` (`<test file>::<Class>`): the classes the task added or changed, the classes that call the changed code, the contract classes; never a wildcard or a whole big file for a small change. GUARD TESTS: the run line `agent-level` prints (a rule file in the diff: the listed guard files whole). MODULE TESTS only when its trigger fires, light ones only; a heavy one goes to the release run or the nightly
 - A fix round re-runs only the tests that failed plus the touched test class, and GUARD TESTS when it touches a rule or guard file. The main manager and the merge deputy never re-run tests the task manager passed; on a merge conflict test only the conflicted part
-- Batch (owner 2026-12-17): a deputy runs only the test files it added or changed plus the rules guard tests, filed as RELATED TESTS with the note "one full run at batch end"; the batch gets ONE full run before the publish and the heavy set `agent-level` names waits for it
+- Batch (owner 2026-12-31): a deputy runs only the test files it added or changed plus the rules guard tests, filed as RELATED TESTS with the note "affected tests at batch end"; batch end and release run only the tests affected by the diff from production, plus the guard tests (`agent-nightly.sh --release-ok`), never the full suite; a heavy set `agent-level` names goes to the nightly
 
 ## S5. Test runs
 - Every test run goes through `agent-test-run.sh` (reserves its measured peak MB, a monitor watches it) and caps its own parallelism; one that can run in the background does, by default

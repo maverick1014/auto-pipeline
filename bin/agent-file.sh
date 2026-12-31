@@ -2087,7 +2087,7 @@ batch_done() {
   [ -n "$b" ] || return 0
   left=$(awk -F' \\| ' -v b="$b" '{for (i = 4; i <= NF; i++) if ($i == "batch " b) {n++; break}} END {print n + 0}' "$TODO")
   [ "$left" -eq 0 ] || return 0
-  echo "batch $b: all merged: agent-promote.sh --sync, then the full suite: agent-nightly.sh --start"
+  echo "batch $b: all merged: agent-promote.sh --sync, then the affected tests: agent-nightly.sh --release-ok"
 }
 # released_after <name>: close the queue wait of every open line queued after <name>
 # released_list "<names>": the same lines as released_after for names already read (one name a line)

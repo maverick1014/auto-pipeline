@@ -1,6 +1,6 @@
 # The working branch
 
-The working branch (`ap-main-<name>`) is a person's own long-lived integration branch. Every task merges there first. It reaches the production branch (`main`) only after a green full run and the owner's yes.
+The working branch (`ap-main-<name>`) is a person's own long-lived integration branch. Every task merges there first. It reaches the production branch (`main`) only after green affected tests and the owner's yes.
 
 ## Three layers
 
@@ -24,7 +24,7 @@ It is the same idea as the `develop` branch of git-flow, but one per person.
 
 1. The task `claims-race-fix` is built on its own branch and worktree.
 2. It is merged into `ap-main-<name>`. Its branch is deleted.
-3. When the batch is done, one full run on `ap-main-<name>` is green.
+3. When the batch is done, the tests affected since `main`, plus the guard tests, are green.
 4. The owner says ok. The working branch is published to `main`.
 
 One ok covers what his words mean: the same task's retries, bug fixes found while verifying, the version bump and the release. A batch he names is covered as a whole. In the plugin repo `agent-promote.sh` bumps the patch version itself (a `--task` merge and a full publish), so merge and release happen in one call.
@@ -33,9 +33,9 @@ That is how 0.50.0 went out on 2026-11-30.
 
 ## Why the extra layer
 
-1. **Fast.** Each task runs only its related tests. One full suite runs once per batch on the working branch, not once per task.
+1. **Fast.** Each task runs only its related tests. Batch end and release run only what the diff from `main` affects, plus the guard tests.
 2. **Safe.** Nothing reaches `main` without the owner's yes.
-3. **Many people.** Each person has their own working branch. Other people's releases on `main` are merged in at the start of a batch and again before a publish (`agent-promote.sh --sync`). The full suite runs on that result.
+3. **Many people.** Each person has their own working branch. Other people's releases on `main` are merged in at the start of a batch and again before a publish (`agent-promote.sh --sync`). The release check runs on that result.
 
 ## How it is created
 

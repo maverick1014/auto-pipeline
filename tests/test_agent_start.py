@@ -1504,7 +1504,7 @@ QUIZ_Q18 = """Q18. The Permission mode setting: where is it changed, and which -
   C. A worker changes it; new terminals use bypassPermissions, always
   D. /plugin -> Installed -> auto-pipeline -> Configure (Permissions: Permission mode; /auto-pipeline:settings shows it; to change it, ask the agent); every new terminal uses that setting as is, the owner's Permission mode (agent-settings.sh pane-mode)"""
 
-QUIZ_Q25 = """Q25. Before a release the full suite runs once on the working branch, and two tests fail. The tasks that caused them are merged and their builders are idle. You:
+QUIZ_Q25 = """Q25. Before a release the affected tests run on the working branch, and two tests fail. The tasks that caused them are merged and their builders are idle. You:
   A. Send each failure back to the agent that built it
   B. Give the failures to a new fixer agent (a fast-lane deputy or a task manager, by size); the release waits until that run is green
   C. Release now and fix the tests later
@@ -3824,7 +3824,7 @@ class TestQuiz36(SharedRepoMixin, ScriptCase):
     def test_q35_is_the_release_run(self):
         # check-blocks 2026-11-25 (owner 1A): Q35 asks who fixes a failing release run (Max agents is gone)
         head, options = self.question(self.quiz(), 25)
-        self.assertIn("full suite runs once on the working branch", head)
+        self.assertIn("affected tests run on the working branch", head)
         self.assertIn("new fixer agent", options[1])
 
     def test_q36_is_the_floor(self):
