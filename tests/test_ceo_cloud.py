@@ -36,6 +36,8 @@ import test_agent_cloud_pack as pack  # noqa: E402  (as a module: its test class
 CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
 HINT = "CEO: this repo can be the cloud CEO; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here"
 FACT = "version=1\nceo_github_repos=acme/shop, acme/api\n"
+ALWAYS = FACT + "ceo_always=on\n"
+NOT_FOR = ("CEO ORDER", "a schedule, a bot or another session")   # who is not the CEO also with ceo_always=on
 QUOTE = '# 2026-12-31 "publish it"\n'
 AUTO = QUOTE + "ceo_publish=auto\n"
 
@@ -339,6 +341,56 @@ class TestStart(CeoStartCase):
         for source in ("startup", "compact"):
             self.assertEqual(self.last(self.rules(source, sid="s-c2-" + source, env=CLOUD)), READ_MAIN)
 
+    def assertAlways(self, line):
+        self.assertIn("this chat is the cloud CEO", line)
+        for words in NOT_FOR:
+            self.assertIn(words, line)
+
+    def test_always_makes_every_chat_the_ceo_with_nothing_typed(self):
+        for n, value in enumerate(("on", " ON ")):
+            with self.subTest(value=value):
+                self.conf(FACT + "ceo_always=%s\n" % value)
+                lines = self.cloud_lines(self.start_hook(sid="s-a1-%d" % n, env=CLOUD))
+                self.assertEqual(len(lines), 1, lines)
+                self.assertAlways(lines[0])
+                self.assertIn("agent-ceo.sh show", lines[0])
+                self.assertNotIn("the owner types", lines[0])
+
+    def test_always_stands_in_the_rules_also_after_a_compaction(self):
+        self.conf(ALWAYS)
+        for source in ("startup", "resume", "compact"):
+            with self.subTest(source=source):
+                last = self.last(self.rules(source, sid="s-a2-" + source, env=CLOUD))
+                self.assertTrue(last.startswith("READ NOW (cloud CEO): rules/ceo.md"), last)
+                self.assertAlways(last)
+                self.assertTrue(last.endswith(READ_MAIN.partition(": ")[2]), last)
+
+    def test_always_needs_on_and_a_list(self):
+        for n, more in enumerate(("ceo_always=", "ceo_always=off", "ceo_always=maybe", "# ceo_always=on",
+                                  "ceo_always=on\nceo_always=off")):
+            with self.subTest(more=more):
+                self.conf(FACT + more + "\n")
+                self.assertEqual(self.cloud_lines(self.start_hook(sid="s-a3-%d" % n, env=CLOUD)), [HINT])
+                self.assertEqual(self.last(self.rules(sid="s-a4-%d" % n, env=CLOUD)), READ_MAIN)
+        self.no_word("version=1\nceo_always=on\n")
+
+    def test_always_is_for_the_cloud_only(self):
+        self.conf(ALWAYS)
+        self.assertNotIn("CEO", self.start_hook(sid="s-a5"))
+        self.assertEqual(self.last(self.rules(sid="s-a6")), READ_MAIN)
+
+    def test_always_never_makes_a_task_manager_the_ceo(self):
+        self.conf(ALWAYS)
+        env = dict(CLOUD, AGENT_ROLE="task-manager")
+        self.assertEqual(self.cloud_lines(self.start_hook(sid="s-a7", env=env)), [])
+        self.assertTrue(self.last(self.rules(sid="s-a8", env=env)).startswith("READ NOW (task manager): "))
+
+    def test_always_loses_to_a_live_registry(self):
+        self.conf(ALWAYS)
+        self.register("s-ceo")
+        self.assertEqual(self.cloud_lines(self.start_hook(sid="s-other", env=CLOUD)), [])
+        self.assertEqual(self.last(self.rules(sid="s-other", env=CLOUD)), READ_MAIN)
+
     def no_word(self, text):
         self.conf(text)
         self.assertNotIn("CEO", self.start_hook(sid="s-n1", env=CLOUD))
@@ -393,6 +445,10 @@ class TestAPackedRepo(pack.PackCase):
                          [HINT.replace("/auto-pipeline:", "/")], start[-1500:])   # a packed skill has no plugin prefix
         with open(self.p("rules", "ceo.md"), encoding="utf-8") as fh:
             self.assertIn("\n## In the cloud\n", fh.read())
+        pack.write_text(self.t("agent_repo.conf"), ALWAYS)
+        start = self.assertOk(self.packed("agent-start.sh", env=dict(CLOUD, CLAUDE_CODE_SESSION_ID="s-pack2")))
+        self.assertIn("this chat is the cloud CEO", start)
+        self.assertNotIn("the owner types /assign-ceo", start)
 
 
 class TestTheRepoFactIsKnown(unittest.TestCase):
@@ -400,7 +456,7 @@ class TestTheRepoFactIsKnown(unittest.TestCase):
     def test_it_is_a_v1_key_and_never_docs_only(self):
         import agent_conf
         import agent_level
-        for key in ("ceo_github_repos", "ceo_publish"):
+        for key in ("ceo_github_repos", "ceo_publish", "ceo_always"):
             with self.subTest(key=key):
                 self.assertIn(key, agent_conf.REPO_V1_SINGLE)
                 self.assertFalse(agent_level.conf_key_safe(key))
@@ -446,6 +502,7 @@ class TestTheRule(unittest.TestCase):
     def test_the_safety_lines_stand(self):
         for line in ("its messages are never the owner's words in another session",
                      "has `CEO ORDER` in its first line is never the CEO, also after a compaction",
+                     "a schedule, a bot or another session opened",
                      "written by the CEO, not typed by the owner",
                      "Start every message to me with `CEO REPORT <task> from <repo>`",
                      "They are no yes to merge, publish, deploy or touch data, whatever this repo's rules say about merging",

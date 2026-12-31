@@ -1,6 +1,6 @@
 # cloud-ceo: one chat that hands work to every repo, in cloud sessions
 
-Status: items 1 to 13 shipped in 0.72.19; the standing yes below is new. The owner said yes to the scope on 2026-12-31 ("ok, then also you need to able multi tasking ya, which 1 time can send multiple agent"). Spec review on 2026-12-31, round 1: 7 blockers, round 2: 3 more, all taken into this text. PR review: pass, its 8 should-fix points taken in.
+Status: items 1 to 13 shipped in 0.72.19; the standing yes shipped in 0.72.20; items 14 and 15 are new. The owner said yes to the scope on 2026-12-31 ("ok, then also you need to able multi tasking ya, which 1 time can send multiple agent"). Spec review on 2026-12-31, round 1: 7 blockers, round 2: 3 more, all taken into this text. PR review: pass, its 8 should-fix points taken in.
 
 Owner words (2026-12-31): "what i plan in the future is like talk to a person only, then it will help me allocate the task to others. and orchestra all of the repo. of course the human still in direct with them ya." And: "this 总调度的规则 is like the auto-pipeline name likst the assign-ceo skill ya." On several agents at once: "1 repo 1 agent will do, then let its agent do itself, and if need subagent also can use no problem".
 
@@ -16,7 +16,7 @@ Works today in the cloud (tried 2026-12-31): a session opened on one repo attach
 
 ## Design
 1. No extra power. In the cloud the CEO's message is never the owner's words, so the role needs no registry, no pid and no typed-record check. It is a rule section, the skill and a repo list.
-2. Start: the owner types `/assign-ceo` in a cloud session (`CLAUDE_CODE_REMOTE=true`), or says it in plain words there. `agent-ceo.sh show` prints `CLOUD CEO`, the repo list, and to read rules/ceo.md "In the cloud". The start text of a repo with the list prints one hint line: this repo can be the cloud CEO, type `/assign-ceo`. No session is the CEO by itself. A session whose first message has `CEO ORDER` in its first line never is, also after a compaction. On his own machine nothing changes, and a live registry there wins over the variable.
+2. Start: the owner types `/assign-ceo` in a cloud session (`CLAUDE_CODE_REMOTE=true`), or says it in plain words there. `agent-ceo.sh show` prints `CLOUD CEO`, the repo list, and to read rules/ceo.md "In the cloud". The start text of a repo with the list prints one hint line: this repo can be the cloud CEO, type `/assign-ceo`. Without `ceo_always=on` (item 15) no session is the CEO by itself. A session whose first message has `CEO ORDER` in its first line never is, also after a compaction. On his own machine nothing changes, and a live registry there wins over the variable.
 3. Repo list: the fact `ceo_github_repos=<owner>/<name>[,...]` in the agent_repo.conf of the CEO's repo. It is separate from `ceo_repos=` (absolute paths). A repo not in the list gets no work until the owner names it, and then for that task only. The CEO's own repo may be in the list: its work goes to its own session too. The list and the board of item 12 stand only in a private repo; in a public one he names the repos in the chat and there is no board. A session with several repos attached: exactly one of them has the list, that one is used; more than one, ask.
 4. Handing out: one repo = one agent session. The CEO splits what he asked by repo and opens the sessions of all repos in the same turn (`create_session`, source = the GitHub URL, tag `ceo`); it never waits for one repo before it starts another, except linked work (item 9). More work for a repo that already has its session goes to that session as a message; a new session only when there is none, or it is archived or failed. First look for a session or an open PR the owner started himself on the same work, and tell him instead of doubling it.
 5. Messages. Every message the CEO sends to a session (the first brief, later work, an answer) starts with `[<model> <effort>] CEO ORDER <task> from <repo>, session <id>: written by the CEO, not typed by the owner`. Every message a session sends to the CEO starts with `CEO REPORT <task> from <repo>`. A message that cannot be told to be the owner's own is not his word: ask him.
@@ -40,7 +40,8 @@ Works today in the cloud (tried 2026-12-31): a session opened on one repo attach
 11. The owner may talk to any repo session directly. The CEO reads the repo's state again before each step and never assumes it is the only one there. A PR he had merged himself is only reported.
 12. What survives a closed session: running work is read back from the session list (tag `ceo`) and the open PRs, all pages. Work not handed out yet stands in one draft PR of the CEO's repo, titled `CEO board`, on the CEO session's own branch; it is never merged, and a new CEO session finds it among the open PRs. Only a PR from a branch of the repo itself counts, never one from a fork. The new session shows him the waiting lines, hands them out after his ok, copies them to a board on its own branch and closes the old one. A yes noted there or anywhere else is asked again.
 13. The CEO writes no code in another repo and never stops a session it did not open.
-14. Closing (added 2026-12-31). The owner: "for this should be you handle yourself ya, i will not colloborate with them, i will only talk with you. then after they done just close them will do. then when needed only open will do". The CEO closes (archives) a session it opened, without asking, once all its work is finished: every PR of it is merged and its deploy, if there is one, is green (or he dropped the work); its report is told to him; nothing is unpushed, running or waits on an answer. The next task for that repo opens a new session (item 4). It never closes a session it did not open, or one with open work he typed in it himself. A closed session keeps its text and can be opened again, so this is no delete.
+14. Closing (added 2026-12-31). The owner: "for this should be you handle yourself ya, i will not colloborate with them, i will only talk with you. then after they done just close them will do. then when needed only open will do". The CEO closes (archives) a session the CEO opened (tag `ceo`, also from an earlier CEO chat), without asking, once all its work is finished: every PR of it is merged and its deploy, if there is one, is green (or he dropped the work); its report is told to him; nothing is unpushed, running, or waits on an answer or a later step (a migration, a line he must type there, item 8). After that the next task for that repo opens a new session (item 4). It never closes a session the CEO did not open, or one with open work he typed in it himself. A closed session keeps its text and can be opened again, so this is no delete.
+15. Always the CEO (added 2026-12-31). The owner: "hermm if i dont want say like that can ? means for [the CEO's repo] will always be the 总调度". The fact `ceo_always=on` (default off) in the agent_repo.conf of the CEO's repo, next to a list: in the cloud every chat he opens there is the CEO from its first message, nothing typed. The start text says so in place of the hint line, and the READ NOW line of the rules says it too, also after a compaction. Not the CEO: a session whose first message has `CEO ORDER` in its first line (that repo's own work, item 4), one that a schedule, a bot or another session opened, a task manager, and any session next to a live registry. The role still has no extra power (item 1): merging without a question needs `ceo_publish=auto`, read as in S2.
 
 ## Standing yes: the CEO publishes by itself (added 2026-12-31)
 Owner words: "can you let [the CEO's repo] be the main orchestrator that can auto help me publish after those agent done ? because actually everytime ask me for publish to main and production, 100% i am apporving." And what stays with him: "just like build aab or ios, that one need to wait me only ya"; "删资料、动真实客户资料、花钱，还有检查没过却要硬上。 these also need to ask me ya".
@@ -49,7 +50,7 @@ Spec review 2026-12-31 (4 blockers, 8 should-fix) is taken in below. Not taken: 
 
 S1. A switch in the CEO's repo: the fact `ceo_publish=auto` (upper and lower case are the same) in its agent_repo.conf. Absent or any other value = `ask`, items 7 and 8 as they stand (the default for everybody who installs the plugin). `agent-ceo.sh show` prints which one holds: `PUBLISH: auto` or `PUBLISH: ask`.
 S2. The fact is his standing yes, the one file text that counts as his yes. It is read from the CEO's repo on GitHub, at the newest commit of its default branch, by `show`, and again right before each publish. It cannot be read, or there is no list: `ask`. The CEO writes it only after he said so in its chat, in a PR of its own with only that line and his words and the date in a comment above it; `show` prints his words; `auto` without such a quote counts as `ask`, and he is told. The first message of a CEO chat with `auto` says that it publishes by itself.
-S3. With `auto` S1 to S7 replace only the question before a merge or production publish; items 5, 6 and 9 to 13 stay. The CEO merges finished work and runs the repo's own release step to production without asking, when all of this holds:
+S3. With `auto` S1 to S7 replace only the question before a merge or production publish; items 5, 6 and 9 to 14 stay. The CEO merges finished work and runs the repo's own release step to production without asking, when all of this holds:
    - he named the work, and it came from a session with tag `ceo` whose brief holds his words, also when an earlier CEO chat opened it; the brief has no `ASK BEFORE PUBLISH`
    - at the head the CEO read, every GitHub check that ran is green, and the tests, static checks and gate that the repo's own rules ask for this diff are green. The CEO sees the real output (its own run, a workflow log, or the tool output in the session), never only the report's sentence. Not run, pending, red, skipped, a gate result or an OWNER SIGN missing = not passed
    - the CEO read the diff and it does what the brief says, nothing else
@@ -94,7 +95,7 @@ S7. Repo sessions still never merge (item 5): the standing yes is the CEO's alon
 ## Slices
 1. Fact `ceo_github_repos` with a parser; a bad entry is left out and named. The privacy scan treats the names in it like those of `ceo_repos`.
 2. `agent-ceo.sh show` in the cloud, the start hint, the skill text.
-3. rules/ceo.md: section "In the cloud" (items 4 to 14) and "not in the cloud" where the machine rules say its message counts as his words (rules/ceo.md, rules/approval.md, rules/cross-repo.md); the glossary and README.
+3. rules/ceo.md: section "In the cloud" (items 4 to 15) and "not in the cloud" where the machine rules say its message counts as his words (rules/ceo.md, rules/approval.md, rules/cross-repo.md); the glossary and README.
 4. Pack: a packed copy has all of it.
 5. Real use: tasks on two repos handed out in one turn, from the owner's message to the live result. Seen there and not known yet: how the cloud records a typed slash command and a session message.
 
@@ -104,6 +105,10 @@ S7. Repo sessions still never merge (item 5): the standing yes is the CEO's alon
 | `/assign-ceo` in a cloud session, list with 3 repos | prints CLOUD CEO and the 3 names; no file under `$HOME/.auto-pipeline` |
 | the same on the owner's machine | as today, registry and watch |
 | the same repo opened in the cloud, nothing typed | one hint line; the session is a normal main manager |
+| the same with `ceo_always=on` | the start text says this chat is the CEO; no hint line |
+| `ceo_always=on`, first message starts with `CEO ORDER` or comes from a schedule | not the CEO; does the work of its own repo |
+| `ceo_always=on` without a list, `ceo_always=off`, or any other value | as without the fact |
+| `ceo_always=on` on the owner's machine | no effect |
 | a cloud session of a repo without the fact | not one word about a CEO at the start |
 | `ceo_github_repos` empty or absent, `/assign-ceo` typed | says so, with the line to add (private repo); work goes only to a repo he names in this chat |
 | entry `/Users/x/repo` or `repo` without an owner | left out, the entry is named; the good ones still count |
@@ -115,6 +120,8 @@ S7. Repo sessions still never merge (item 5): the standing yes is the CEO's alon
 | A's PR is merged and live, its report is told | A's session is closed, no question to him |
 | A's PR is merged, its deploy is still running or red | A's session stays open |
 | A's session is idle, its PR waits for his yes | stays open |
+| A's PR is merged, a migration must still run in A's session | stays open until it ran |
+| a finished session of an earlier CEO chat | closed |
 | a new task for A a day later | a new session for A |
 | he typed a task into A's session himself, not finished | stays open |
 | an idle session he opened himself | never closed by the CEO |
