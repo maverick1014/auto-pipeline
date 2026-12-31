@@ -92,6 +92,8 @@ class TestShow(CeoStartCase):
                 out = self.show(CLOUD)
                 self.assertIn("ceo_github_repos=<owner>/<name>", out)
                 self.assertIn("agent_repo.conf", out)
+                self.assertRegex(out, r"public repo.*names the repos in this chat")
+                self.assertIn("rules/ceo.md", out)      # the role stands without a list
 
     def folder(self, *with_list, at=""):
         base = os.path.join(self.repo.base, "many")
@@ -126,6 +128,28 @@ class TestShow(CeoStartCase):
         out = self.folder("one", "two", at="one")
         self.assertNotIn("acme/shop", out)
         self.assertRegex(out, r"one, two\b.*ask the owner")
+
+    def test_a_plain_folder_with_its_own_list(self):
+        base = os.path.join(self.repo.base, "hub")
+        os.makedirs(base)
+        with open(os.path.join(base, "agent_repo.conf"), "w") as fh:
+            fh.write(FACT)
+        res = self.repo.run("agent-ceo.sh", "show", env=CLOUD, cwd=base)
+        self.assertOk(res)
+        self.assertIn("- acme/shop", res.stdout)
+        self.assertNotIn("list of", res.stdout)
+
+    def test_a_worktree_next_to_its_repo_is_the_same_repo(self):
+        self.folder("two")
+        repo = os.path.join(self.repo.base, "many", "two")
+        for args in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"],
+                     ["worktree", "add", "-q", "-b", "task", os.path.join(self.repo.base, "many", "two-task")]):
+            subprocess.run(["git", "-C", repo] + args, check=True, capture_output=True)
+        for at in ("", "two", "two-task", "one"):
+            with self.subTest(at=at):
+                res = self.repo.run("agent-ceo.sh", "show", env=CLOUD, cwd=os.path.join(self.repo.base, "many", at))
+                self.assertOk(res)
+                self.assertIn("- acme/shop", res.stdout)
 
     def test_a_folder_that_is_gone_is_no_crash(self):
         import agent_ceo_cloud

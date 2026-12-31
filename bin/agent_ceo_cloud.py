@@ -20,7 +20,9 @@ if HERE not in sys.path:
 import agent_conf  # noqa: E402
 
 ENTRY = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/(?!\.{1,2}$)(?!.*\.git$)[A-Za-z0-9._-]+")
-ADD = "add ceo_github_repos=<owner>/<name>[,...] to its agent_repo.conf; nothing is handed out until then"
+ADD = ("in a private repo add ceo_github_repos=<owner>/<name>[,...] to its agent_repo.conf; in a public repo leave it "
+       "out, the owner names the repos in this chat")
+READ = 'READ NOW: rules/ceo.md, "In the cloud"'
 
 
 def parse(value):
@@ -39,21 +41,36 @@ def fact(root):
     return agent_conf.repo_conf(root)[0].get("ceo_github_repos", "").strip()
 
 
+def same_repo(path):
+    """The git folder a checkout belongs to: the same for a repo and its worktrees; "" for no repo."""
+    dot = os.path.join(path, ".git")
+    if os.path.isfile(dot):
+        try:
+            with open(dot, encoding="utf-8", errors="replace") as fh:
+                dot = os.path.join(path, fh.read().partition("gitdir:")[2].strip())
+        except OSError:
+            return path
+    return os.path.realpath(dot).split("/.git/worktrees/")[0].removesuffix("/.git") if os.path.exists(dot) else ""
+
+
 def find(folder):
     """(value of the fact, name of the repo it comes from when that is not FOLDER, names when several have one)."""
     folder = os.path.realpath(folder)
-    here = os.path.basename(folder) if os.path.exists(os.path.join(folder, ".git")) else ""
-    base = os.path.dirname(folder) if here else folder
+    base = os.path.dirname(folder) if same_repo(folder) else folder
     try:
         names = sorted(os.listdir(base))
     except OSError:
-        names = [here] if here else []
-    having = [n for n in names if fact(os.path.join(base, n))]
+        names = []
+    having = {}   # FOLDER itself first; a repo and its worktrees count once
+    for path in [folder] + [os.path.join(base, n) for n in names]:
+        if fact(path):
+            having.setdefault(same_repo(path) or path, path)
     if len(having) > 1:
-        return "", "", having
+        return "", "", sorted(os.path.basename(p) for p in having.values())
     if not having:
         return "", "", []
-    return fact(os.path.join(base, having[0])), "" if having[0] == here else having[0], []
+    path = list(having.values())[0]
+    return fact(path), "" if path == folder else os.path.basename(path), []
 
 
 def show_lines(folder):
@@ -63,10 +80,10 @@ def show_lines(folder):
     good, bad = parse(value)
     out = ["left out: %s (want <owner>/<name>)" % b for b in bad]
     if not good:
-        return ["CLOUD CEO: no repo in the list: " + ADD] + out
+        return ["CLOUD CEO: no repo in the list: " + ADD] + out + [READ]
     return (["CLOUD CEO: this chat hands work to %d repo%s%s:" % (len(good), "" if len(good) == 1 else "s",
                                                                  " (list of %s)" % name if name else "")]
-            + ["- " + r for r in good] + out + ['READ NOW: rules/ceo.md, "In the cloud"'])
+            + ["- " + r for r in good] + out + [READ])
 
 
 def main(argv):

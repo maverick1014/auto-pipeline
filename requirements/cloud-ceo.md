@@ -55,7 +55,7 @@ Works today in the cloud (tried 2026-12-31): a session opened on one repo attach
 | the same on the owner's machine | as today, registry and watch |
 | the same repo opened in the cloud, nothing typed | one hint line; the session is a normal main manager |
 | a cloud session of a repo without the fact | not one word about a CEO at the start |
-| `ceo_github_repos` empty or absent, `/assign-ceo` typed | says so, with the line to add; hands out nothing |
+| `ceo_github_repos` empty or absent, `/assign-ceo` typed | says so, with the line to add (private repo); work goes only to a repo he names in this chat |
 | entry `/Users/x/repo` or `repo` without an owner | left out, the entry is named; the good ones still count |
 | he asks for one thing in repo A and two in repo B | two sessions opened in one turn: one for A, one for B with both tasks |
 | later one more thing for B, its session is idle | a message to B's session, no second session |
