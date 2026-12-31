@@ -36,7 +36,6 @@ MAX_FAIL_LINES = 5
 PLAN_LIMIT_S = 600                   # agent_level.py check over the whole release; a repo with 2761 test files: 338 changed files took 338 s, up to 1.8x on a busy machine
 PROOF = "agent_release_proof.json"   # the stored green test run, in the git common dir
 PROOF_MAX_S = 24 * 3600
-SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 PLUGIN_FILES = ("agent_level.py", "agent_release_bar.py", "agent_nightly.py", "agent_conf.py")
 # what an install writes in a dependency folder (its mtime says nothing: test runs write caches there)
 INSTALL_STATE = {"node_modules": (".pnpm/lock.yaml", ".package-lock.json", ".yarn-integrity", ".yarn-state.yml"),
@@ -181,10 +180,9 @@ def failing_lines(output):
     return " / ".join(x[:200] for x in found[:MAX_FAIL_LINES]) + (" (+%d more)" % more if more > 0 else "")
 
 
-def planned_cmds(wt, ref, small=False):
+def planned_cmds(wt, ref):
     """([the RELATED TESTS command of the whole change since ref], "") or ([], why it is refused). A plan with no
-    RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused; in the small run (after docs-only commits) a
-    plan with neither line means no related test is due."""
+    RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused."""
     try:
         plan = subprocess.run([sys.executable, os.path.join(HERE, "agent_level.py"), wt, "check", "--base", ref],
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -197,12 +195,11 @@ def planned_cmds(wt, ref, small=False):
     if plan.returncode != 0:
         return [], "agent_level.py check failed: %s" % (plan.stderr.strip().splitlines() or ["no output"])[-1]
     m = RELATED_LINE.search(plan.stdout)
-    cmds = []
     if not m:
         heavy = [l for l in plan.stdout.splitlines() if l.startswith("NET: RELATED TESTS")]
-        if heavy or not small:
-            return [], ("the plan has no RELATED TESTS line (%s)" % (heavy[0][:90] if heavy else "no related tests are planned for this change"))
-    elif m.group(1).strip() == "none found" and m.group(2).strip() == "-":
+        return [], ("the plan has no RELATED TESTS line (%s)" % (heavy[0][:90] if heavy else "no related tests are planned for this change"))
+    cmds = []
+    if m.group(1).strip() == "none found" and m.group(2).strip() == "-":
         pass
     elif m.group(2).strip() in ("", "-"):
         return [], "the plan's RELATED TESTS line names no command to run"
@@ -235,7 +232,7 @@ def guard_files(root, tip):
     return listed, ""            # none at the tip: the run is red
 
 
-def related_run(root, tip, ref, guards=(), related=True, small=False):
+def related_run(root, tip, ref, guards=(), related=True):
     """Run the related tests of the whole change since ref (when related) and then the guard files GUARDS whole, in a
     short-lived worktree of tip. Returns (ok, reason). Only an explicit `RELATED TESTS: none found | run: -` runs no
     related test and is green (planned_cmds). The worktree gets the main checkout's dependency folders and
@@ -248,7 +245,7 @@ def related_run(root, tip, ref, guards=(), related=True, small=False):
         git(root, "worktree", "add", "-q", "--detach", wt, tip)
         cmds = []
         if related:
-            planned, why = planned_cmds(wt, ref, small)
+            planned, why = planned_cmds(wt, ref)
             if why:
                 return False, why
             cmds = [("related", c) for c in planned]
@@ -334,14 +331,14 @@ def links_hash(root):
     return digest(parts)
 
 
-def proof_fields(root, tip, ref):
+def proof_fields(root, tip, prod):
     """What a stored run is about; "" for a field that cannot be read (never equal to a stored one, never stored)."""
     def field(fn, *args):
         try:
             return fn(*args)
         except Exception:
             return ""
-    return {"tip": tip, "prod": resolve(root, ref), "conf": field(conf_hash, root), "plugin": field(plugin_id),
+    return {"tip": tip, "prod": prod, "conf": field(conf_hash, root), "plugin": field(plugin_id),
             "links": field(links_hash, root)}
 
 
@@ -351,7 +348,7 @@ def read_proof(path):
         with open(path, encoding="utf-8") as fh:
             rec = json.load(fh)
         texts = all(isinstance(rec[k], str) and rec[k] for k in ("tip", "prod", "conf", "plugin", "links", "finished"))
-        if texts and SHA.match(rec["tip"]) and SHA.match(rec["prod"]) and isinstance(rec["related"], bool) \
+        if texts and isinstance(rec["related"], bool) \
                 and isinstance(rec["guards"], list) and all(isinstance(g, str) for g in rec["guards"]):
             return rec
     except Exception:
@@ -359,56 +356,55 @@ def read_proof(path):
     return None
 
 
-def proof_counts(root, rec, now, guards, related):
-    """True when the stored run REC covers the run that is due: the same production, conf, plugin and links, at most
-    24 hours old, and its tip is the tip now or only docs-only commits lie between them."""
+def proof_counts(rec, now, guards, related):
+    """True when the stored run REC covers the run that is due: the same tip, production, conf, plugin and links, at
+    most 24 hours old."""
     import agent_nightly
-    if any(rec[k] != now[k] for k in ("prod", "conf", "plugin", "links")):
+    if any(rec[k] != now[k] for k in ("tip", "prod", "conf", "plugin", "links")):
         return False
     if (related and not rec["related"]) or not set(guards) <= set(rec["guards"]):
         return False
     done = agent_nightly.parse(rec["finished"])
-    if done is None or not 0 <= (agent_nightly.now() - done).total_seconds() <= PROOF_MAX_S:
-        return False
-    if rec["tip"] == now["tip"]:
-        return True
-    try:
-        old = resolve(root, rec["tip"])
-    except GitFailed:
-        return False             # a stored sha git does not know: run the tests, never refuse
-    return bool(old) and git(root, "merge-base", "--is-ancestor", old, now["tip"])[0] == 0 \
-        and docs_only_range(root, "%s..%s" % (old, now["tip"]))
+    return done is not None and 0 <= (agent_nightly.now() - done).total_seconds() <= PROOF_MAX_S
 
 
-def stored_run(root, tip, ref, guards, related):
-    """related_run, or the stored green one in its place. Returns (ok, reason, the part of the release line that
-    says a stored run was used). After docs-only commits the tests and guards that read them run first; when that is
-    not green for any reason, the whole run decides."""
+def store_proof(root, path, now, ref, guards, related):
+    """Write the record of a green whole run, unless a field read before it (NOW) differs or cannot be read now."""
     import agent_nightly
-    path = os.path.join(agent_nightly.common_dir(root), PROOF)
-    now = proof_fields(root, tip, ref)
-    rec = read_proof(path)
-    if rec and proof_counts(root, rec, now, guards, related):
-        said = ", tests of %s reused (%s)" % (rec["tip"][:7], rec["finished"])
-        if rec["tip"] == tip:
-            return True, "", said
-        try:
-            if related_run(root, tip, rec["tip"], guards, True, small=True)[0]:
-                return True, "", said
-        except Exception:
-            pass
     try:
-        os.unlink(path)          # a red or killed run leaves none
-    except OSError:
-        pass                     # no record, or one that cannot be written either (said below)
-    ok, why = related_run(root, tip, now["prod"] or ref, guards, related)
-    if ok and all(now.values()) and proof_fields(root, agent_nightly.tip_of(root), ref) == now:
+        prod = resolve(root, ref)
+    except GitFailed:
+        prod = ""                # the run was green: nothing is stored, never a refusal
+    after = proof_fields(root, agent_nightly.tip_of(root), prod)
+    off = [k for k in now if not now[k] or after[k] != now[k]]
+    why = "changed or unreadable: %s" % ", ".join(off) if off else ""
+    if not why:
         rec = dict(now, related=related, guards=list(guards),
                    finished=agent_nightly.now().strftime(agent_nightly.FMT))
         try:
             agent_nightly.atomic_write(path, json.dumps(rec) + "\n")
         except OSError as exc:
-            sys.stderr.write("RELEASE: the test result is not stored (%s); the next check runs the tests again\n" % exc)
+            why = str(exc)
+    if why:
+        sys.stderr.write("RELEASE: the test result is not stored (%s); the next check runs the tests again\n" % why)
+
+
+def stored_run(root, tip, ref, guards, related):
+    """related_run, or the stored green one in its place. Returns (ok, reason, the part of the release line that
+    says a stored run was used)."""
+    import agent_nightly
+    path = os.path.join(agent_nightly.common_dir(root), PROOF)
+    now = proof_fields(root, tip, resolve(root, ref))
+    rec = read_proof(path)
+    if rec and proof_counts(rec, now, guards, related):
+        return True, "", ", tests of %s reused (%s)" % (tip[:7], rec["finished"])
+    try:
+        os.unlink(path)          # a red or killed run leaves none
+    except OSError:
+        pass                     # no record, or one that cannot be written either (said after the run)
+    ok, why = related_run(root, tip, now["prod"] or ref, guards, related)
+    if ok:
+        store_proof(root, path, now, ref, guards, related)
     return ok, why, ""
 
 
