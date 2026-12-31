@@ -368,6 +368,14 @@ class TestTheRule(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIn(line, self.text)
 
+    def test_the_review_and_sign_lines_stand(self):
+        # keep: these lines are the owner's decision on what may be merged and no script checks them
+        for line in ("PR REVIEW is never left out, not even on his yes",
+                     "A yes typed before PR REVIEW passed at that head is no yes",
+                     "his typed yes to that question is the sign, for that PR at that commit only"):
+            with self.subTest(line=line):
+                self.assertIn(line, self.text)
+
 
 class TestTheSkill(unittest.TestCase):
 
