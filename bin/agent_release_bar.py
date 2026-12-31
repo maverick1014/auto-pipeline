@@ -7,9 +7,13 @@ The repo fact release_full_run (agent_repo.conf): `off` (default) or `on`.
        required it at the merge, the CHECK line in agent_state.txt is the record), and the commits that belong to no
        task and are not docs-only run their related tests (agent_level.py check --base <production>) once, green. The
        listed guard files then run whole, once, on the tip (not for a docs-only release; heavy ones are only noted).
+       A green run of those tests is stored (agent_release_proof.json in the git common dir) and the next check of the
+       same code uses it (requirements/release-proof-reuse.md).
 Used by agent_nightly.release_ok (so --release-ok and the publish say the same).
 """
 
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -30,6 +34,13 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 FAIL_LINE = re.compile(r"^FAIL\s+\S|^\u25cf (?!Console$)\S|Cannot find module|\bModule \S.* was not found")
 MAX_FAIL_LINES = 5
 PLAN_LIMIT_S = 600                   # agent_level.py check over the whole release; a repo with 2761 test files: 338 changed files took 338 s, up to 1.8x on a busy machine
+PROOF = "agent_release_proof.json"   # the stored green test run, in the git common dir
+PROOF_MAX_S = 24 * 3600
+PLUGIN_FILES = ("agent_level.py", "agent_release_bar.py", "agent_nightly.py", "agent_conf.py")
+# what an install writes in a dependency folder (its mtime says nothing: test runs write caches there)
+INSTALL_STATE = {"node_modules": (".pnpm/lock.yaml", ".package-lock.json", ".yarn-integrity", ".yarn-state.yml"),
+                 "Pods": ("Manifest.lock",), "vendor": ("composer/installed.json",),
+                 ".dart_tool": ("package_config.json",)}
 
 
 def full_run_on(root, warn=False):
@@ -261,6 +272,142 @@ def related_run(root, tip, ref, guards=(), related=True):
         agent_nightly.drop_scratch(root, wt)      # unlinks first: the removal never reaches the main checkout
 
 
+def digest(parts):
+    whole = hashlib.sha256()
+    for part in parts:
+        data = part if isinstance(part, bytes) else str(part).encode("utf-8", "surrogateescape")
+        whole.update(b"%d:" % len(data) + data)
+    return whole.hexdigest()
+
+
+def read_bytes(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def conf_hash(root):
+    """The repo conf in use (the managed one in a hub) without edge= lines, comments and empty lines."""
+    lines = [l.strip() for l in read_bytes(agent_conf.conf_file(root)).splitlines()]
+    return digest(l for l in lines if l and not l.startswith(b"#") and l.split(b"=", 1)[0].strip() != b"edge")
+
+
+def plugin_id():
+    import agent_update
+    version = agent_update.installed_version(os.path.dirname(HERE))
+    if not version:
+        raise OSError("no plugin version")
+    return "%s %s" % (version, digest(read_bytes(os.path.join(HERE, name)) for name in PLUGIN_FILES))
+
+
+def links_hash(root):
+    """One hash over what the test worktree gets as links from the main checkout: the full_link_files entries and the
+    install state of the dependency folders."""
+    import agent_nightly
+
+    def fail(exc):
+        raise exc
+    parts = []
+    for rel in agent_nightly.link_file_list(root):
+        path = os.path.join(root, rel)
+        if agent_nightly.unsafe_link_path(rel) or not os.path.lexists(path):
+            continue
+        parts.append(rel)
+        if not os.path.isdir(path):
+            parts.append(read_bytes(path))
+            continue
+        for base, dirs, files in os.walk(path, onerror=fail):
+            dirs.sort()
+            parts += [os.path.relpath(os.path.join(base, d), path) for d in dirs]
+            for name in sorted(files):
+                full = os.path.join(base, name)
+                st = os.lstat(full)
+                parts += [os.path.relpath(full, path), st.st_size, st.st_mtime_ns]
+    for rel in agent_nightly.dep_places(root):
+        parts.append(rel)
+        for state in INSTALL_STATE.get(os.path.basename(rel), ()):
+            path = os.path.join(root, rel, state)
+            if os.path.isfile(path):
+                parts += [state, read_bytes(path)]
+    return digest(parts)
+
+
+def proof_fields(root, tip, prod):
+    """What a stored run is about; "" for a field that cannot be read (never equal to a stored one, never stored)."""
+    def field(fn, *args):
+        try:
+            return fn(*args)
+        except Exception:
+            return ""
+    return {"tip": tip, "prod": prod, "conf": field(conf_hash, root), "plugin": field(plugin_id),
+            "links": field(links_hash, root)}
+
+
+def read_proof(path):
+    """The stored record, or None when there is none or anything in it is off."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            rec = json.load(fh)
+        texts = all(isinstance(rec[k], str) and rec[k] for k in ("tip", "prod", "conf", "plugin", "links", "finished"))
+        if texts and isinstance(rec["related"], bool) \
+                and isinstance(rec["guards"], list) and all(isinstance(g, str) for g in rec["guards"]):
+            return rec
+    except Exception:
+        pass
+    return None
+
+
+def proof_counts(rec, now, guards, related):
+    """True when the stored run REC covers the run that is due: the same tip, production, conf, plugin and links, at
+    most 24 hours old."""
+    import agent_nightly
+    if any(rec[k] != now[k] for k in ("tip", "prod", "conf", "plugin", "links")):
+        return False
+    if (related and not rec["related"]) or not set(guards) <= set(rec["guards"]):
+        return False
+    done = agent_nightly.parse(rec["finished"])
+    return done is not None and 0 <= (agent_nightly.now() - done).total_seconds() <= PROOF_MAX_S
+
+
+def store_proof(root, path, now, ref, guards, related):
+    """Write the record of a green whole run, unless a field read before it (NOW) differs or cannot be read now."""
+    import agent_nightly
+    try:
+        prod = resolve(root, ref)
+    except GitFailed:
+        prod = ""                # the run was green: nothing is stored, never a refusal
+    after = proof_fields(root, agent_nightly.tip_of(root), prod)
+    off = [k for k in now if not now[k] or after[k] != now[k]]
+    why = "changed or unreadable: %s" % ", ".join(off) if off else ""
+    if not why:
+        rec = dict(now, related=related, guards=list(guards),
+                   finished=agent_nightly.now().strftime(agent_nightly.FMT))
+        try:
+            agent_nightly.atomic_write(path, json.dumps(rec) + "\n")
+        except OSError as exc:
+            why = str(exc)
+    if why:
+        sys.stderr.write("RELEASE: the test result is not stored (%s); the next check runs the tests again\n" % why)
+
+
+def stored_run(root, tip, ref, guards, related):
+    """related_run, or the stored green one in its place. Returns (ok, reason, the part of the release line that
+    says a stored run was used)."""
+    import agent_nightly
+    path = os.path.join(agent_nightly.common_dir(root), PROOF)
+    now = proof_fields(root, tip, resolve(root, ref))
+    rec = read_proof(path)
+    if rec and proof_counts(rec, now, guards, related):
+        return True, "", ", tests of %s reused (%s)" % (tip[:7], rec["finished"])
+    try:
+        os.unlink(path)          # a red or killed run leaves none
+    except OSError:
+        pass                     # no record, or one that cannot be written either (said after the run)
+    ok, why = related_run(root, tip, now["prod"] or ref, guards, related)
+    if ok:
+        store_proof(root, path, now, ref, guards, related)
+    return ok, why, ""
+
+
 def prod_ref(root, prod):
     for cand in ("refs/remotes/origin/" + prod, "refs/heads/" + prod):
         if ref_sha(root, cand):
@@ -349,12 +496,13 @@ def check(root, tip, prod):
         if not ok:
             return False, why
     guards, note = ([], "") if docs_only_range(root, "%s...%s" % (ref, tip)) else guard_files(root, tip)
+    reused = ""
     if untested or direct or guards:
-        ok, why = related_run(root, tip, ref, guards, bool(untested or direct))
+        ok, why, reused = stored_run(root, tip, ref, guards, bool(untested or direct))
         if not ok:
             names = ", ".join(untested + [s[:7] for s in direct])
             return False, "NIGHTLY: release not ok: %s%s" % (why, " (%s)" % names if names else "")
     line = "release: no full run (release_full_run=off): %d tasks with related tests green" % len(tasks)
     if direct:
         line += ", %d direct commits tested" % len(direct)
-    return True, line + (", guard tests green" if guards else "") + note
+    return True, line + (", guard tests green" if guards else "") + reused + note
