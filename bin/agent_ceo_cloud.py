@@ -26,6 +26,7 @@ ENTRY = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/(?!\.{1,2}$)(?!.*\
 ADD = ("in a private repo add ceo_github_repos=<owner>/<name>[,...] to its agent_repo.conf; in a public repo leave it "
        "out, the owner names the repos in this chat")
 READ = 'READ NOW: rules/ceo.md, "In the cloud"'
+WORDS = re.compile(r"(?=.*\d{4}-\d\d-\d\d).*(?:\"[^\"]+\"|“[^”]+”|「[^」]+」)")   # a date and quoted words
 LIMIT = 20   # seconds for all git calls of one show together
 OTHER_REPO = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
 
@@ -75,9 +76,10 @@ def git(root, end, *args):
 
 def github_conf(root):
     """The text of agent_repo.conf at the newest commit of the default branch of origin, None when it cannot be read."""
-    if not same_repo(root):   # a plain folder: git would climb to a repo around it
-        return None
     end = time.monotonic() + LIMIT
+    top = (git(root, end, "rev-parse", "--show-toplevel") or "").strip()
+    if not top or os.path.realpath(top) != os.path.realpath(root):   # no repo: git climbed to one around it
+        return None
     refs = [line.split("\t") for line in (git(root, end, "ls-remote", "origin", "HEAD") or "").splitlines()]
     commit = next((r[0] for r in refs if len(r) == 2 and r[1] == "HEAD"), "")
     if not commit:
@@ -101,7 +103,7 @@ def publish_line(root, listed):
     value, quote = publish_fact(text)
     if value != "auto":
         return ask
-    if not quote:
+    if not WORDS.search(quote):
         return ask + " (ceo_publish=auto has no line above it with the owner's words and the date: tell him)"
     return "PUBLISH: auto: finished work goes out without asking, except what rules/ceo.md keeps for the owner; his words: " + quote
 

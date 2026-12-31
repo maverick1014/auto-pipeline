@@ -148,7 +148,8 @@ class TestShow(CeoStartCase):
         self.conf(FACT)
         self.on_github(FACT + AUTO)
         self.assertIn('his words: 2026-12-31 "publish it"', self.publish_line())
-        for above in ("", "# his words\n\n", "#\n", "# ceo_publish=ask\n", "version=1\n"):
+        for above in ("", QUOTE + "\n", "#\n", "# ceo_publish=ask\n", "version=1\n", "# the repos of this list\n",
+                      "# 2026-12-31 he said yes\n", '# he said "publish it"\n'):
             with self.subTest(above=above):
                 self.on_github(FACT + above + "ceo_publish=auto\n")
                 line = self.publish_line()
@@ -216,6 +217,8 @@ class TestShow(CeoStartCase):
         plain = os.path.join(outer, "plain")
         os.makedirs(plain)
         self.assertRegex(agent_ceo_cloud.publish_line(plain, True), "^PUBLISH: ask.*could not read")
+        os.makedirs(os.path.join(plain, ".git"))                  # an empty .git is no repo: git still climbs
+        self.assertRegex(agent_ceo_cloud.publish_line(plain, True), "^PUBLISH: ask.*could not read")
         self.assertPublish("auto", agent_ceo_cloud.publish_line(outer, True))
 
     def test_a_slow_github_stops_at_one_limit_for_all_calls(self):
@@ -223,7 +226,7 @@ class TestShow(CeoStartCase):
         there = self.on_github(FACT + AUTO)
         fake = os.path.join(there, "git")
         with open(fake, "w") as fh:                               # ls-remote answers, everything after it hangs
-            fh.write('#!/bin/sh\ncase " $* " in *" ls-remote "*) printf "%040d\\tHEAD\\n" 1;; *) exec sleep 30;; esac\n')
+            fh.write('#!/bin/sh\ncase " $* " in *" rev-parse "*) echo "$2";; *" ls-remote "*) printf "%040d\\tHEAD\\n" 1;; *) exec sleep 30;; esac\n')
         os.chmod(fake, 0o755)
         start = time.monotonic()
         with mock.patch.dict(os.environ, {"PATH": there + os.pathsep + os.environ["PATH"]}), \
