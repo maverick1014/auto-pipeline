@@ -9,19 +9,26 @@ CONTRACT
 - The start text of the main session of a repo with the fact, in the cloud, has one hint line (type assign-ceo) and the
   main manager's reading line: no session is the CEO by itself. No fact, no cloud, or a spawned role: not one word.
 - A folder that holds several repos: exactly one with the fact is used and named; two are both named, none is used.
+- PUBLISH: auto only when agent_repo.conf at the newest commit of the default branch of origin has ceo_publish=auto with
+  the owner's words in the line above; everything else, also no answer from GitHub, is PUBLISH: ask.
 - The privacy scan knows the names in the list.
 - A packed repo answers the same, from its own copy.
 """
 
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "bin"))
+import agent_ceo_cloud  # noqa: E402
 from test_ceo_start import READ_CEO, CeoStartCase  # noqa: E402
 from test_agent_start import READ_MAIN, RULES_BLOCK_CAP, as_if_path  # noqa: E402
 import test_agent_cloud_pack as pack  # noqa: E402  (as a module: its test classes must not run twice)
@@ -29,12 +36,13 @@ import test_agent_cloud_pack as pack  # noqa: E402  (as a module: its test class
 CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
 HINT = "CEO: this repo can be the cloud CEO; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here"
 FACT = "version=1\nceo_github_repos=acme/shop, acme/api\n"
+QUOTE = '# 2026-12-31 "publish it"\n'
+AUTO = QUOTE + "ceo_publish=auto\n"
 
 
 class TestTheList(unittest.TestCase):
 
     def parse(self, value):
-        import agent_ceo_cloud
         return agent_ceo_cloud.parse(value)
 
     def test_good_entries_in_order(self):
@@ -95,6 +103,147 @@ class TestShow(CeoStartCase):
                 self.assertRegex(out, r"public repo.*names the repos in this chat")
                 self.assertIn("rules/ceo.md", out)      # the role stands without a list
 
+    def on_github(self, text, branch="main", at=""):
+        """TEXT is agent_repo.conf at the newest commit of the default branch of origin of the repo AT (else the usual
+        one); the folder is left as it is. Returns the folder of that origin."""
+        at = at or self.repo.dir
+        self.github = getattr(self, "github", {})
+        if at not in self.github:                                 # beside the repos folder, not in it
+            self.github[at] = tempfile.mkdtemp()
+            self.addCleanup(shutil.rmtree, self.github[at], True)
+            self.git("init", "-q", "--bare", "-b", branch, os.path.join(self.github[at], "origin.git"))
+            self.git("remote", "add", "origin", os.path.join(self.github[at], "origin.git"), at=at)
+            self.git("clone", "-q", os.path.join(self.github[at], "origin.git"), os.path.join(self.github[at], "other"))
+            self.git("checkout", "-q", "-B", branch, at=os.path.join(self.github[at], "other"))
+        other = os.path.join(self.github[at], "other")
+        with open(os.path.join(other, "agent_repo.conf"), "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        self.git("add", "-A", at=other)
+        self.git("commit", "-qm", "conf", "--allow-empty", at=other)
+        self.git("push", "-q", "origin", branch, at=other)
+        return self.github[at]
+
+    def git(self, *args, at="."):
+        subprocess.run(["git", "-C", at, "-c", "user.name=t", "-c", "user.email=t@t"] + list(args), check=True,
+                       capture_output=True)
+
+    def publish_line(self, env=None):
+        lines = [l for l in self.show(dict(CLOUD, **(env or {}))).splitlines() if l.startswith("PUBLISH: ")]
+        self.assertEqual(len(lines), 1, lines)
+        return lines[0]
+
+    def assertPublish(self, want, line):
+        self.assertTrue(line.startswith("PUBLISH: %s:" % want), line)
+
+    def test_publish_reads_the_newest_default_branch_on_github(self):
+        self.on_github(FACT)
+        self.conf(FACT + AUTO)                                    # an edit in the folder or a branch switches nothing on
+        self.assertPublish("ask", self.publish_line())
+        self.on_github(FACT + AUTO)                               # pushed from elsewhere, never fetched here
+        self.assertPublish("auto", self.publish_line())
+        self.on_github(FACT + "ceo_publish=ask\n")                # this folder is now older than his "ask me first"
+        self.assertPublish("ask", self.publish_line())
+
+    def test_publish_shows_his_words_and_asks_without_them(self):
+        self.conf(FACT)
+        self.on_github(FACT + AUTO)
+        self.assertIn('his words: 2026-12-31 "publish it"', self.publish_line())
+        for above in ("", QUOTE + "\n", "#\n", "# ceo_publish=ask\n", "version=1\n", "# the repos of this list\n",
+                      "# 2026-12-31 he said yes\n", '# he said "publish it"\n'):
+            with self.subTest(above=above):
+                self.on_github(FACT + above + "ceo_publish=auto\n")
+                line = self.publish_line()
+                self.assertPublish("ask", line)
+                self.assertIn("no line above it with the owner's words", line)
+
+    def test_publish_asks_when_github_cannot_be_read(self):
+        self.conf(FACT + AUTO)
+        self.assertRegex(self.publish_line(), "^PUBLISH: ask.*could not read")
+        there = self.on_github(FACT + AUTO)
+        os.rename(os.path.join(there, "origin.git"), os.path.join(there, "gone.git"))
+        self.assertRegex(self.publish_line(), "^PUBLISH: ask.*could not read")
+
+    def test_publish_reads_the_default_branch_origin_names(self):
+        self.conf(FACT)
+        self.on_github(FACT + AUTO, branch="trunk")
+        self.assertPublish("auto", self.publish_line())
+
+    def test_publish_asks_when_only_another_branch_ends_in_head(self):
+        self.conf(FACT)
+        there = self.on_github(FACT + AUTO)
+        origin = os.path.join(there, "origin.git")
+        self.git("update-ref", "refs/heads/x/HEAD", "refs/heads/main", at=origin)
+        self.git("symbolic-ref", "HEAD", "refs/heads/nowhere", at=origin)
+        self.assertRegex(self.publish_line(), "^PUBLISH: ask.*could not read")
+
+    def test_publish_asks_without_a_list(self):
+        self.conf("version=1\n")
+        self.on_github("version=1\n" + AUTO)
+        self.assertPublish("ask", self.publish_line())
+
+    def test_publish_asks_unless_the_fact_says_auto(self):
+        for line, want in (("", "ask"), ("ceo_publish=\n", "ask"), ("ceo_publish=yes\n", "ask"), ("ceo_publish=ask\n", "ask"),
+                           ("# ceo_publish=auto\n", "ask"), ("ceo_publish=auto # not yet\n", "ask"), ("ceo_publish=automatic\n", "ask"),
+                           ("ceo_publish=auto\nceo_publish=ask\n", "ask"), ("ceo_publish=auto\n\u00a0ceo_publish=ask\n", "ask"),
+                           ("ceo_publish=auto\n\x0cceo_publish=ask\n", "ask"), ("ceo_publish=auto\n\x85ceo_publish=ask\n", "ask"),
+                           ("ceo_publish=auto\n", "auto"), ("ceo_publish = Auto \n", "auto"), ("ceo_publish=auto\r\n", "auto")):
+            with self.subTest(line=line):
+                self.conf(FACT)
+                self.on_github(FACT + QUOTE + line)
+                self.assertPublish(want, self.publish_line())
+
+    def test_publish_reads_a_file_that_starts_with_a_byte_order_mark(self):
+        self.assertEqual(agent_ceo_cloud.publish_fact("\ufeffceo_publish=auto\n"), ("auto", ""))
+
+    def test_publish_is_read_from_the_repo_with_the_list_only(self):
+        self.folder("two")
+        base = os.path.join(self.repo.base, "many")
+        for one, two, want in (("ceo_publish=ask\n", AUTO, "auto"), (AUTO, "ceo_publish=ask\n", "ask")):
+            self.on_github("version=1\n" + one, at=os.path.join(base, "one"))
+            self.on_github(FACT + two, at=os.path.join(base, "two"))
+            for at in ("", "one", "two"):
+                with self.subTest(at=at, want=want):
+                    out = self.repo.run("agent-ceo.sh", "show", env=CLOUD, cwd=os.path.join(base, at)).stdout
+                    self.assertIn("PUBLISH: %s:" % want, out)
+
+    def test_publish_never_reads_a_repo_around_or_beside(self):
+        self.conf(FACT)
+        self.on_github(FACT + "ceo_publish=ask\n")
+        outer = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outer, True)
+        self.repo.git_init(outer)
+        self.on_github(FACT + AUTO, at=outer)
+        self.assertPublish("ask", self.publish_line({"GIT_DIR": os.path.join(outer, ".git")}))
+        plain = os.path.join(outer, "plain")
+        os.makedirs(plain)
+        self.assertRegex(agent_ceo_cloud.publish_line(plain, True), "^PUBLISH: ask.*could not read")
+        os.makedirs(os.path.join(plain, ".git"))                  # an empty .git is no repo: git still climbs
+        self.assertRegex(agent_ceo_cloud.publish_line(plain, True), "^PUBLISH: ask.*could not read")
+        self.assertPublish("auto", agent_ceo_cloud.publish_line(outer, True))
+
+    def test_a_slow_github_stops_at_one_limit_for_all_calls(self):
+        self.conf(FACT)
+        there = self.on_github(FACT + AUTO)
+        fake = os.path.join(there, "git")
+        with open(fake, "w") as fh:                               # ls-remote answers, everything after it hangs
+            fh.write('#!/bin/sh\ncase " $* " in *" rev-parse "*) echo "$2";; *" ls-remote "*) printf "%040d\\tHEAD\\n" 1;; *) exec sleep 30;; esac\n')
+        os.chmod(fake, 0o755)
+        start = time.monotonic()
+        with mock.patch.dict(os.environ, {"PATH": there + os.pathsep + os.environ["PATH"]}), \
+                mock.patch.object(agent_ceo_cloud, "LIMIT", 1):
+            self.assertRegex(agent_ceo_cloud.publish_line(self.repo.dir, True), "^PUBLISH: ask.*could not read")
+        self.assertLess(time.monotonic() - start, 8)
+
+    def test_git_never_asks_for_a_password(self):
+        with mock.patch.object(agent_ceo_cloud.subprocess, "run", side_effect=OSError) as run:
+            agent_ceo_cloud.git(self.repo.dir, time.monotonic() + 5, "status")
+        self.assertEqual(run.call_args[1]["env"]["GIT_TERMINAL_PROMPT"], "0")
+        self.assertEqual(run.call_args[1]["stdin"], subprocess.DEVNULL)
+
+    def test_publish_says_nothing_outside_the_cloud(self):
+        self.conf(FACT + AUTO)
+        self.assertNotIn("PUBLISH", self.show())
+
     def folder(self, *with_list, at=""):
         base = os.path.join(self.repo.base, "many")
         for name in ("one", "two", "three"):
@@ -152,8 +301,7 @@ class TestShow(CeoStartCase):
                 self.assertIn("- acme/shop", res.stdout)
 
     def test_a_folder_that_is_gone_is_no_crash(self):
-        import agent_ceo_cloud
-        self.assertEqual(agent_ceo_cloud.find("/no/such/folder"), ("", "", []))
+        self.assertEqual(agent_ceo_cloud.find("/no/such/folder"), ("", "/no/such/folder", []))
 
     def test_a_folder_with_no_list(self):
         self.assertIn("ceo_github_repos=<owner>/<name>", self.folder())
@@ -252,8 +400,10 @@ class TestTheRepoFactIsKnown(unittest.TestCase):
     def test_it_is_a_v1_key_and_never_docs_only(self):
         import agent_conf
         import agent_level
-        self.assertIn("ceo_github_repos", agent_conf.REPO_V1_SINGLE)
-        self.assertFalse(agent_level.conf_key_safe("ceo_github_repos"))
+        for key in ("ceo_github_repos", "ceo_publish"):
+            with self.subTest(key=key):
+                self.assertIn(key, agent_conf.REPO_V1_SINGLE)
+                self.assertFalse(agent_level.conf_key_safe(key))
 
 
 class TestPrivacyNames(unittest.TestCase):
@@ -280,6 +430,18 @@ class TestTheRule(unittest.TestCase):
     def setUp(self):
         with open(os.path.join(ROOT, "rules", "ceo.md"), encoding="utf-8") as fh:
             self.text = fh.read().split("\n## In the cloud\n")[1]
+
+    def test_what_the_standing_yes_never_covers(self):
+        part = self.text.split("### His standing yes\n")[1].split("\n### ")[0]
+        for line in ("`PUBLISH: auto`", "default branch of the CEO's repo on GitHub", "again right before each publish",
+                     "every GitHub check that ran is green", "never only the report's sentence",
+                     "delete of data or accounts", "real customer data", "a paid plan, service or build",
+                     "a merge without a check or sign the repo wants", "AAB", "iOS", "store upload", "removes or loosens a check",
+                     "starts a workflow that builds an app or uploads to a store", "any other migration is asked",
+                     "The brief has no `ASK BEFORE PUBLISH`", "`ceo_publish`",
+                     "is not published alone", "Switching off never needs a second yes", "Repo sessions still never merge"):
+            with self.subTest(line=line):
+                self.assertIn(line, part)
 
     def test_the_safety_lines_stand(self):
         for line in ("its messages are never the owner's words in another session",
