@@ -40,6 +40,7 @@ Works today in the cloud (tried 2026-12-31): a session opened on one repo attach
 11. The owner may talk to any repo session directly. The CEO reads the repo's state again before each step and never assumes it is the only one there. A PR he had merged himself is only reported.
 12. What survives a closed session: running work is read back from the session list (tag `ceo`) and the open PRs, all pages. Work not handed out yet stands in one draft PR of the CEO's repo, titled `CEO board`, on the CEO session's own branch; it is never merged, and a new CEO session finds it among the open PRs. Only a PR from a branch of the repo itself counts, never one from a fork. The new session shows him the waiting lines, hands them out after his ok, copies them to a board on its own branch and closes the old one. A yes noted there or anywhere else is asked again.
 13. The CEO writes no code in another repo and never stops a session it did not open.
+14. Closing (added 2026-12-31). The owner: "for this should be you handle yourself ya, i will not colloborate with them, i will only talk with you. then after they done just close them will do. then when needed only open will do". The CEO closes (archives) a session it opened, without asking, once all its work is finished: every PR of it is merged and its deploy, if there is one, is green (or he dropped the work); its report is told to him; nothing is unpushed, running or waits on an answer. The next task for that repo opens a new session (item 4). It never closes a session it did not open, or one with open work he typed in it himself. A closed session keeps its text and can be opened again, so this is no delete.
 
 ## Standing yes: the CEO publishes by itself (added 2026-12-31)
 Owner words: "can you let [the CEO's repo] be the main orchestrator that can auto help me publish after those agent done ? because actually everytime ask me for publish to main and production, 100% i am apporving." And what stays with him: "just like build aab or ios, that one need to wait me only ya"; "删资料、动真实客户资料、花钱，还有检查没过却要硬上。 these also need to ask me ya".
@@ -93,7 +94,7 @@ S7. Repo sessions still never merge (item 5): the standing yes is the CEO's alon
 ## Slices
 1. Fact `ceo_github_repos` with a parser; a bad entry is left out and named. The privacy scan treats the names in it like those of `ceo_repos`.
 2. `agent-ceo.sh show` in the cloud, the start hint, the skill text.
-3. rules/ceo.md: section "In the cloud" (items 4 to 13) and "not in the cloud" where the machine rules say its message counts as his words (rules/ceo.md, rules/approval.md, rules/cross-repo.md); the glossary and README.
+3. rules/ceo.md: section "In the cloud" (items 4 to 14) and "not in the cloud" where the machine rules say its message counts as his words (rules/ceo.md, rules/approval.md, rules/cross-repo.md); the glossary and README.
 4. Pack: a packed copy has all of it.
 5. Real use: tasks on two repos handed out in one turn, from the owner's message to the live result. Seen there and not known yet: how the cloud records a typed slash command and a session message.
 
@@ -111,6 +112,12 @@ S7. Repo sessions still never merge (item 5): the standing yes is the CEO's alon
 | A is done, B still works | A is reported at once, with "B still running" |
 | the owner already has a session open on the same work | no second session; the CEO reports what is there |
 | B's session failed without a report | the CEO tells him, takes the PR if there is one, a new session for the rest |
+| A's PR is merged and live, its report is told | A's session is closed, no question to him |
+| A's PR is merged, its deploy is still running or red | A's session stays open |
+| A's session is idle, its PR waits for his yes | stays open |
+| a new task for A a day later | a new session for A |
+| he typed a task into A's session himself, not finished | stays open |
+| an idle session he opened himself | never closed by the CEO |
 | the CEO's session is closed, a new one starts | the open work shows again from the session list and the open PRs |
 
 ## Examples: his yes to a merge
