@@ -747,19 +747,37 @@ print("other" if not d or d.get("session") != sys.argv[2] else (("live" if r.cal
   return 0
 }
 
-# cloud_ceo_hint: one line in a cloud session of a repo with ceo_github_repos (requirements/cloud-ceo.md); no session is
-# the CEO by itself.
-cloud_ceo_hint() {
+# repo_fact <key>: its last value in agent_repo.conf, without spaces
+repo_fact() {
+  local v
+  v=$(sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" "$PROJECT_ROOT/agent_repo.conf" 2>/dev/null | tail -n 1)
+  printf '%s' "${v//[[:space:]]/}"
+}
+
+# cloud_ceo_state: "" | hint | always in a cloud session of a repo with ceo_github_repos (requirements/cloud-ceo.md):
+# always = ceo_always=on, every chat the owner opens there is the CEO; hint = he types it.
+cloud_ceo_state() {
   [ "${CLAUDE_CODE_REMOTE:-}" = true ] || return 0
-  local v prefix=/auto-pipeline:
-  v=$(sed -n 's/^[[:space:]]*ceo_github_repos[[:space:]]*=[[:space:]]*//p' "$PROJECT_ROOT/agent_repo.conf" 2>/dev/null | tail -n 1)
-  [ -n "${v//[[:space:]]/}" ] || return 0
+  [ -n "$(repo_fact ceo_github_repos)" ] || return 0
   if [ -f "$HOME/.auto-pipeline/ceo.json" ]; then   # a live registry on this machine wins, for every session
     python3 -B -c 'import sys
 sys.path.insert(0, sys.argv[1] + "/bin")
 import agent_ceo_registry as r
 sys.exit(0 if r.live_ceo() else 1)' "$PLUGIN_ROOT" 2>/dev/null && return 0
   fi
+  case $(repo_fact ceo_always) in [Oo][Nn]) echo always;; *) echo hint;; esac
+}
+
+CLOUD_CEO_TEXT="this chat is the cloud CEO, nothing to type (never a subagent; not when its first message has CEO ORDER in its first line, or a schedule, a bot or another session opened it)"
+
+# cloud_ceo_hint: the one line about it in the start text.
+cloud_ceo_hint() {
+  local prefix=/auto-pipeline:
+  case $(cloud_ceo_state) in
+    always) echo "CEO: $CLOUD_CEO_TEXT: read rules/ceo.md \"In the cloud\", then run $PLUGIN_ROOT/bin/agent-ceo.sh show"; return 0;;
+    hint) ;;
+    *) return 0;;
+  esac
   case $PLUGIN_ROOT in */.claude/auto-pipeline) prefix=/;; esac   # a packed skill has no plugin prefix
   echo "CEO: this repo can be the cloud CEO; to make this chat the CEO, the owner types ${prefix}assign-ceo here"
 }
@@ -785,6 +803,8 @@ print_rules_block() {
     case $role in
       main|takeover)
         if [ "$(ceo_state)" = live ]; then read_line="READ NOW (CEO): rules/ceo.md, then ${MAIN_READS// /, }"
+        elif [ "$(cloud_ceo_state)" = always ]; then
+          read_line="READ NOW (cloud CEO): rules/ceo.md \"In the cloud\": $CLOUD_CEO_TEXT; then ${MAIN_READS// /, }"
         else read_line="READ NOW (main manager): ${MAIN_READS// /, }"; fi;;
       *) read_line="READ NOW (human-direct session): rules/roles.md, then ${TASK_READS// /, }";;
     esac
