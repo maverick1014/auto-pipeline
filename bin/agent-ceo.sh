@@ -57,7 +57,7 @@ if [ "${1:-}" = show ] && [ "${CLAUDE_CODE_REMOTE:-}" = true ]; then   # exit 3:
   root=${CLAUDE_PROJECT_DIR:-$PWD}
   root=$(git -C "$root" rev-parse --show-toplevel 2>/dev/null) || root=${CLAUDE_PROJECT_DIR:-$PWD}
   rc=0
-  python3 -B "$(dirname "$0")/agent_ceo_cloud.py" show "$root" || rc=$?
+  python3 -B "$(dirname "$0")/agent_ceo_cloud.py" "$root" || rc=$?
   [ "$rc" -eq 3 ] || exit "$rc"
 fi
 exec python3 -B "$(dirname "$0")/agent_ceo_registry.py" "$@"

@@ -4,10 +4,12 @@ CONTRACT
 - The repo fact ceo_github_repos=<owner>/<name>[,...] is the list. Spaces around a comma and a repeated entry (any
   letter case) are fine; an entry that is no <owner>/<name> is left out and named, the good ones still count.
 - `agent-ceo.sh show` with CLAUDE_CODE_REMOTE=true prints CLOUD CEO, every repo, and to read rules/ceo.md; with no
-  list it prints the line to add. It writes nothing under $HOME/.auto-pipeline. A live registry on that machine wins:
+  list it prints the line to add. It writes no registry file. A live registry on that machine wins:
   the output is the same as without the variable.
-- The start text of the main session of a repo with the fact, in the cloud, has one CLOUD CEO line and the CEO reading
-  line. No fact, no cloud, or a spawned role: not one word about it.
+- The start text of the main session of a repo with the fact, in the cloud, has one hint line (type assign-ceo) and the
+  main manager's reading line: no session is the CEO by itself. No fact, no cloud, or a spawned role: not one word.
+- A folder that holds several repos: exactly one with the fact is used and named; two are both named, none is used.
+- The privacy scan knows the names in the list.
 - A packed repo answers the same, from its own copy.
 """
 
@@ -25,6 +27,7 @@ from test_agent_start import READ_MAIN, RULES_BLOCK_CAP, as_if_path  # noqa: E40
 import test_agent_cloud_pack as pack  # noqa: E402  (as a module: its test classes must not run twice)
 
 CLOUD = {"CLAUDE_CODE_REMOTE": "true"}
+HINT = "CEO: this repo can be the cloud CEO; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here"
 FACT = "version=1\nceo_github_repos=acme/shop, acme/api\n"
 
 
@@ -90,6 +93,29 @@ class TestShow(CeoStartCase):
                 self.assertIn("ceo_github_repos=<owner>/<name>", out)
                 self.assertIn("agent_repo.conf", out)
 
+    def folder(self, *with_list):
+        base = os.path.join(self.repo.base, "many")
+        for name in ("one", "two", "three"):
+            os.makedirs(os.path.join(base, name))
+            with open(os.path.join(base, name, "agent_repo.conf"), "w") as fh:
+                fh.write(FACT if name in with_list else "version=1\n")
+        res = self.repo.run("agent-ceo.sh", "show", env=CLOUD, cwd=base)
+        self.assertOk(res)
+        return res.stdout
+
+    def test_a_folder_with_one_repo_that_has_the_list(self):
+        out = self.folder("two")
+        self.assertIn("- acme/shop", out)
+        self.assertIn("(list of two)", out)
+
+    def test_a_folder_with_two_lists_asks(self):
+        out = self.folder("one", "two")
+        self.assertNotIn("acme/shop", out)
+        self.assertRegex(out, r"one, two\b.*ask the owner")
+
+    def test_a_folder_with_no_list(self):
+        self.assertIn("ceo_github_repos=<owner>/<name>", self.folder())
+
     def test_outside_the_cloud_nothing_changes(self):
         self.conf(FACT)
         for env in ({}, {"CLAUDE_CODE_REMOTE": ""}, {"CLAUDE_CODE_REMOTE": "false"}):
@@ -114,27 +140,14 @@ class TestShow(CeoStartCase):
 class TestStart(CeoStartCase):
 
     def cloud_lines(self, out):
-        return [l for l in out.splitlines() if l.startswith("CLOUD CEO")]
+        return [l for l in out.splitlines() if "cloud CEO" in l]
 
-    def test_the_repo_with_the_fact_is_the_ceo_from_the_first_line(self):
+    def test_the_repo_with_the_fact_gets_one_hint_line_and_is_no_ceo(self):
         self.conf(FACT)
         lines = self.cloud_lines(self.start_hook(sid="s-c1", env=CLOUD))
-        self.assertEqual(len(lines), 1, lines)
-        self.assertIn("2 repos", lines[0])
-        self.assertIn("rules/ceo.md", lines[0])
-        self.assertEqual(self.last(self.rules(sid="s-c2", env=CLOUD)), READ_CEO)
-
-    def under_the_cap(self, source):
-        self.conf(FACT)
-        out = self.rules(source, sid="s-cap-" + source, env=CLOUD)
-        self.assertEqual(self.last(out), READ_CEO)
-        self.assertLessEqual(as_if_path(out, self.repo.plugin), RULES_BLOCK_CAP)
-
-    def test_the_reading_block_stays_under_the_cap(self):
-        self.under_the_cap("startup")
-
-    def test_the_reading_block_after_a_compaction_too(self):
-        self.under_the_cap("compact")
+        self.assertEqual(lines, [HINT])
+        for source in ("startup", "compact"):
+            self.assertEqual(self.last(self.rules(source, sid="s-c2-" + source, env=CLOUD)), READ_MAIN)
 
     def no_word(self, text):
         self.conf(text)
@@ -178,7 +191,8 @@ class TestAPackedRepo(pack.PackCase):
         self.assertTrue(out.startswith("CLOUD CEO"), out)
         self.assertIn("- acme/api", out)
         start = self.assertOk(self.packed("agent-start.sh", env=dict(CLOUD, CLAUDE_CODE_SESSION_ID="s-pack")))
-        self.assertEqual(len([l for l in start.splitlines() if l.startswith("CLOUD CEO")]), 1, start[-1500:])
+        self.assertEqual([l for l in start.splitlines() if "cloud CEO" in l],
+                         [HINT.replace("/auto-pipeline:", "/")], start[-1500:])   # a packed skill has no plugin prefix
         self.assertTrue(os.path.exists(self.p("rules", "ceo.md")))
 
 
@@ -189,6 +203,14 @@ class TestTheRepoFactIsKnown(unittest.TestCase):
         import agent_level
         self.assertIn("ceo_github_repos", agent_conf.REPO_V1_SINGLE)
         self.assertFalse(agent_level.conf_key_safe("ceo_github_repos"))
+
+
+class TestPrivacyNames(unittest.TestCase):
+
+    def test_the_names_of_the_list_are_known(self):
+        import agent_privacy_scan
+        names = agent_privacy_scan.repo_names("/x/here", "/x/here", {"ceo_github_repos": "acme/secretshop, acme/api"}, {})
+        self.assertIn("secretshop", names)
 
 
 class TestTheSkill(unittest.TestCase):

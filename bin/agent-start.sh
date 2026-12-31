@@ -747,12 +747,14 @@ print("other" if not d or d.get("session") != sys.argv[2] else (("live" if r.cal
   return 0
 }
 
-# cloud_ceo_line: the CLOUD CEO line, only in a cloud session of a repo with ceo_github_repos (requirements/cloud-ceo.md).
-# A plain variable and file test first: any other start runs no python here.
-cloud_ceo_line() {
+# cloud_ceo_hint: one line in a cloud session of a repo with ceo_github_repos (requirements/cloud-ceo.md); no session is
+# the CEO by itself.
+cloud_ceo_hint() {
   [ "${CLAUDE_CODE_REMOTE:-}" = true ] || return 0
-  grep -q '^[[:space:]]*ceo_github_repos[[:space:]]*=' "$PROJECT_ROOT/agent_repo.conf" 2>/dev/null || return 0
-  python3 -B "$PLUGIN_ROOT/bin/agent_ceo_cloud.py" start "$PROJECT_ROOT" 2>/dev/null || true
+  grep -Eq '^[[:space:]]*ceo_github_repos[[:space:]]*=[[:space:]]*[^[:space:]]' "$PROJECT_ROOT/agent_repo.conf" 2>/dev/null || return 0
+  local prefix=/auto-pipeline:
+  case $PLUGIN_ROOT in */.claude/auto-pipeline) prefix=/;; esac   # a packed skill has no plugin prefix
+  echo "CEO: this repo can be the cloud CEO; to make this chat the CEO, the owner types ${prefix}assign-ceo here"
 }
 
 # print_rules_block: the core whole, the output rules, the PATHS line, the role's READ NOW
@@ -775,7 +777,7 @@ print_rules_block() {
   else
     case $role in
       main|takeover)
-        if [ "$(ceo_state)" = live ] || [ -n "$(cloud_ceo_line)" ]; then read_line="READ NOW (CEO): rules/ceo.md, then ${MAIN_READS// /, }"
+        if [ "$(ceo_state)" = live ]; then read_line="READ NOW (CEO): rules/ceo.md, then ${MAIN_READS// /, }"
         else read_line="READ NOW (main manager): ${MAIN_READS// /, }"; fi;;
       *) read_line="READ NOW (human-direct session): rules/roles.md, then ${TASK_READS// /, }";;
     esac
@@ -1063,12 +1065,12 @@ lock_first_field() {
 }
 
 print_ceo_line() {
-  cloud_ceo_line
   case $(ceo_state) in
     live) echo "CEO WATCH: run now with Bash run_in_background: $PLUGIN_ROOT/bin/agent-ceo-watch.sh (no LLM call; it exits on an event with one line each; handle them, then run it again; if it says a watch is already running for you, you are covered)";;
     shared) echo "this session shares the CEO session id but is not the registered CEO process";;
     migrate) echo "CEO: this repo still has the old role=ceo fact; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here";;
     gone) if [ "$SRC" = resume ]; then ceo_resume_hint; else echo "CEO: this chat was the CEO and its process is gone; the owner types /auto-pipeline:assign-ceo here to take it up again"; fi;;
+    *) cloud_ceo_hint;;
   esac
   return 0
 }
