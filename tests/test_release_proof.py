@@ -139,35 +139,16 @@ class TestStoredRunUsed(ReleaseProofCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.runs(), 1)
 
-    def test_an_uncommitted_edge_line_keeps_the_stored_run_and_a_committed_one_runs_only_the_guards(self):
+    def test_an_uncommitted_edge_line_keeps_the_stored_run_and_a_committed_one_runs(self):
         self.release(GUARD)
         self.green()
-        first, stored = self.runs(), self.tip
+        first = self.runs()
         with open(os.path.join(self.repo.dir, "agent_repo.conf"), "a") as fh:
             fh.write("# a note\nedge=empty value\n")
         self.assert_reused(self.green())
         self.assertEqual(self.runs(), first)
         self.commit_wb({}, "edge line")
-        self.assert_reused(self.green(), stored)
-        self.assertEqual(self.lines_of(self.log)[first:], ["tests/test_guard.py"])
-
-    def test_a_docs_only_commit_runs_only_the_guards_and_the_tests_that_read_it(self):
-        self.release(GUARD)
-        self.green()
-        first, stored, rec = self.runs(), self.tip, self.record()
-        self.commit({"README.md": "hello again\n"}, "docs")
-        line = self.green()
-        self.assert_reused(line, stored)
-        self.assertEqual(self.lines_of(self.log)[first:], ["tests/test_readme.py", "tests/test_guard.py"])
-        self.assertEqual(self.record(), rec)                 # a reuse never writes
-
-    def test_a_docs_only_commit_that_no_test_reads_is_reused(self):
-        self.release()
-        self.green()
-        stored = self.tip
-        self.commit({"docs/note.md": "a note\n"}, "docs")
-        self.assert_reused(self.green(), stored)
-        self.assertEqual(self.runs(), 1)
+        self.assert_runs_again(2)
 
     def test_a_record_with_related_tests_serves_a_release_where_only_the_guards_are_due(self):
         head = self.guards_release("tests/test_guard.py,tests/test_g2.py")
@@ -181,6 +162,21 @@ class TestStoredRunUsed(ReleaseProofCase):
 
 
 class TestStoredRunNotUsed(ReleaseProofCase):
+    def test_a_docs_only_commit_runs(self):
+        self.release(GUARD)
+        self.green()
+        for rel in ("README.md", "docs/note.md"):           # read by a test, and read by none
+            with self.subTest(rel):
+                self.commit({rel: "changed\n"}, "docs")
+                self.assert_runs_again(2)
+                self.assertEqual(self.record()["tip"], self.tip)
+
+    def test_a_record_that_lacks_a_due_guard_file_runs(self):
+        self.release(GUARD)
+        self.green()
+        self.put(self.path(), json.dumps(dict(self.record(), guards=[])))
+        self.assert_runs_again(2)
+
     def test_a_code_commit_runs(self):
         self.release()
         self.green()
@@ -277,13 +273,15 @@ class TestStoredRunNotUsed(ReleaseProofCase):
 
     def test_a_tip_reset_to_an_older_commit_runs(self):
         self.release()
-        self.commit({"src/c.py": "c = 1\n", "tests/test_c.py": "import c\n"})
-        self.green()
-        self.git("reset", "-q", "--hard", "HEAD~1")
-        self.git("push", "-q", "-f", "origin", self.wb)
-        self.tip = self.git("rev-parse", self.wb)
-        self.review()
-        self.assert_runs_again()
+        for files in ({"src/c.py": "c = 1\n", "tests/test_c.py": "import c\n"}, {"docs/note.md": "a note\n"}):
+            with self.subTest(files=sorted(files)):
+                self.commit(files)
+                self.green()
+                self.git("reset", "-q", "--hard", "HEAD~1")
+                self.git("push", "-q", "-f", "origin", self.wb)
+                self.tip = self.git("rev-parse", self.wb)
+                self.review()
+                self.assert_runs_again()
 
     def test_changed_dependencies_or_link_files_run_and_a_cache_write_does_not(self):
         self.release("full_link_files=local.env,cfg\n", {".gitignore": "node_modules\nlocal.env\ncfg\n"})
@@ -319,6 +317,12 @@ class TestStoredRunAndTheRestOfTheCheck(ReleaseProofCase):
         ok, line = self.check()
         self.assertFalse(ok, line)
         self.assertIn("BATCH REVIEW", line)
+        with open(os.path.join(self.repo.dir, "agent_state.txt")) as fh:
+            kept = [l for l in fh if "BATCH REVIEW" not in l]
+        self.put("agent_state.txt", "".join(kept))
+        ok, line = self.check()
+        self.assertFalse(ok, line)
+        self.assertIn("no BATCH REVIEW pass", line)
         self.assertEqual(self.runs(), 1)
 
     def test_a_red_run_is_not_stored_and_runs_again(self):
@@ -330,46 +334,32 @@ class TestStoredRunAndTheRestOfTheCheck(ReleaseProofCase):
             self.assertEqual(self.runs(), count)
         self.assertIsNone(self.record())
 
-    def test_a_docs_only_commit_that_turns_a_test_red_refuses(self):
-        self.release()
-        self.green()
-        self.commit({"README.md": "RED\n"}, "docs")
-        ok, line = self.check()
-        self.assertFalse(ok, line)
-        self.assertIn("the related tests are red", line)
-        self.assertIsNone(self.record())
-
-    def test_a_small_run_that_cannot_be_planned_falls_back_to_the_whole_run(self):
-        self.release()
-        self.green()
-        self.commit({"README.md": "more\n"}, "docs")
-        real = self.bar.planned_cmds
-
-        def refuse_small(wt, ref, *small):
-            return ([], "no plan") if any(small) else real(wt, ref)
-        with mock.patch.object(self.bar, "planned_cmds", refuse_small):
-            line = self.green()
-        self.assertNotIn("reused", line)
-        self.assertEqual(self.runs(), 2)
-        self.assertIn("tests/test_b.py", self.lines_of(self.log)[-1])
-        self.assertEqual(self.record()["tip"], self.tip)
-
-    def test_a_plan_with_no_related_line_means_none_due_only_in_the_small_run(self):
-        none = "BLOCKS: PR REVIEW\n"
-        heavy = none + "NET: RELATED TESTS (heavy, 9999 s, 1 MB): nightly\n"
-        for text, small, refused in ((none, True, False), (none, False, True), (heavy, True, True), ("", True, False)):
-            with self.subTest(text=text, small=small):
-                res = subprocess.CompletedProcess([], 0, text, "")
-                with mock.patch.object(self.bar.subprocess, "run", return_value=res):
-                    cmds, why = self.bar.planned_cmds(self.repo.dir, "HEAD", small)
-                self.assertEqual((cmds, bool(why)), ([], refused), why)
-
-    def test_a_conf_changed_during_the_run_stores_nothing(self):
-        self.release()
-        self.put(self.hook, "echo related_scope=wide >> %s\n" % os.path.join(self.repo.dir, "agent_repo.conf"))
-        self.green()
+    def assert_green_and_not_stored(self, field):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.green()
         self.assertEqual(self.runs(), 1)
         self.assertIsNone(self.record())
+        said = err.getvalue().splitlines()
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("not stored", said[0])
+        self.assertIn(field, said[0])
+
+    def test_a_conf_changed_during_the_run_stores_nothing_and_says_so(self):
+        self.release()
+        self.put(self.hook, "echo related_scope=wide >> %s\n" % os.path.join(self.repo.dir, "agent_repo.conf"))
+        self.assert_green_and_not_stored("conf")
+
+    def test_a_git_failure_on_the_second_read_keeps_the_green_result(self):
+        self.release()
+        real = self.bar.git
+
+        def fail(root, *args, **kw):
+            if args[-1] == "refs/remotes/origin/main^{commit}" and os.path.exists(self.log):
+                raise self.bar.GitFailed("git could not read the repo (test)")
+            return real(root, *args, **kw)
+        with mock.patch.object(self.bar, "git", fail):
+            self.assert_green_and_not_stored("prod")
 
     def test_production_moved_during_the_run_is_planned_on_the_first_sha_and_not_stored(self):
         self.release()
@@ -400,23 +390,6 @@ class TestStoredRunAndTheRestOfTheCheck(ReleaseProofCase):
         self.assertEqual(self.runs(), 1)
         self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
         self.assertIn("not stored", err.getvalue())
-
-    def test_a_git_failure_while_comparing_the_stored_tip_refuses(self):
-        self.release()
-        self.green()
-        stored = self.tip
-        self.commit({"README.md": "more\n"}, "docs")
-        real = self.bar.git
-
-        def fail(root, *args, **kw):
-            if args == ("merge-base", "--is-ancestor", stored, self.tip):
-                raise self.bar.GitFailed("git could not compare two commits (test)")
-            return real(root, *args, **kw)
-        with mock.patch.object(self.bar, "git", fail):
-            ok, line = self.check()
-        self.assertFalse(ok, line)
-        self.assertIn("compare two commits", line)
-        self.assertEqual(self.runs(), 1)
 
     def test_a_changed_managed_conf_of_a_hub_repo_runs(self):
         hub = os.path.join(self.repo.base, "hub")
