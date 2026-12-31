@@ -7,9 +7,13 @@ The repo fact release_full_run (agent_repo.conf): `off` (default) or `on`.
        required it at the merge, the CHECK line in agent_state.txt is the record), and the commits that belong to no
        task and are not docs-only run their related tests (agent_level.py check --base <production>) once, green. The
        listed guard files then run whole, once, on the tip (not for a docs-only release; heavy ones are only noted).
+       A green run of those tests is stored (agent_release_proof.json in the git common dir) and the next check of the
+       same code uses it (requirements/release-proof-reuse.md).
 Used by agent_nightly.release_ok (so --release-ok and the publish say the same).
 """
 
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -30,6 +34,14 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 FAIL_LINE = re.compile(r"^FAIL\s+\S|^\u25cf (?!Console$)\S|Cannot find module|\bModule \S.* was not found")
 MAX_FAIL_LINES = 5
 PLAN_LIMIT_S = 600                   # agent_level.py check over the whole release; a repo with 2761 test files: 338 changed files took 338 s, up to 1.8x on a busy machine
+PROOF = "agent_release_proof.json"   # the stored green test run, in the git common dir
+PROOF_MAX_S = 24 * 3600
+SHA = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+PLUGIN_FILES = ("agent_level.py", "agent_release_bar.py", "agent_nightly.py", "agent_conf.py")
+# what an install writes in a dependency folder (its mtime says nothing: test runs write caches there)
+INSTALL_STATE = {"node_modules": (".pnpm/lock.yaml", ".package-lock.json", ".yarn-integrity", ".yarn-state.yml"),
+                 "Pods": ("Manifest.lock",), "vendor": ("composer/installed.json",),
+                 ".dart_tool": ("package_config.json",)}
 
 
 def full_run_on(root, warn=False):
@@ -169,9 +181,10 @@ def failing_lines(output):
     return " / ".join(x[:200] for x in found[:MAX_FAIL_LINES]) + (" (+%d more)" % more if more > 0 else "")
 
 
-def planned_cmds(wt, ref):
+def planned_cmds(wt, ref, small=False):
     """([the RELATED TESTS command of the whole change since ref], "") or ([], why it is refused). A plan with no
-    RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused."""
+    RELATED TESTS line or a heavy RELATED or GUARD one (NET) is refused; in the small run (after docs-only commits) a
+    plan with neither line means no related test is due."""
     try:
         plan = subprocess.run([sys.executable, os.path.join(HERE, "agent_level.py"), wt, "check", "--base", ref],
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -184,11 +197,12 @@ def planned_cmds(wt, ref):
     if plan.returncode != 0:
         return [], "agent_level.py check failed: %s" % (plan.stderr.strip().splitlines() or ["no output"])[-1]
     m = RELATED_LINE.search(plan.stdout)
+    cmds = []
     if not m:
         heavy = [l for l in plan.stdout.splitlines() if l.startswith("NET: RELATED TESTS")]
-        return [], ("the plan has no RELATED TESTS line (%s)" % (heavy[0][:90] if heavy else "no related tests are planned for this change"))
-    cmds = []
-    if m.group(1).strip() == "none found" and m.group(2).strip() == "-":
+        if heavy or not small:
+            return [], ("the plan has no RELATED TESTS line (%s)" % (heavy[0][:90] if heavy else "no related tests are planned for this change"))
+    elif m.group(1).strip() == "none found" and m.group(2).strip() == "-":
         pass
     elif m.group(2).strip() in ("", "-"):
         return [], "the plan's RELATED TESTS line names no command to run"
@@ -221,7 +235,7 @@ def guard_files(root, tip):
     return listed, ""            # none at the tip: the run is red
 
 
-def related_run(root, tip, ref, guards=(), related=True):
+def related_run(root, tip, ref, guards=(), related=True, small=False):
     """Run the related tests of the whole change since ref (when related) and then the guard files GUARDS whole, in a
     short-lived worktree of tip. Returns (ok, reason). Only an explicit `RELATED TESTS: none found | run: -` runs no
     related test and is green (planned_cmds). The worktree gets the main checkout's dependency folders and
@@ -234,7 +248,7 @@ def related_run(root, tip, ref, guards=(), related=True):
         git(root, "worktree", "add", "-q", "--detach", wt, tip)
         cmds = []
         if related:
-            planned, why = planned_cmds(wt, ref)
+            planned, why = planned_cmds(wt, ref, small)
             if why:
                 return False, why
             cmds = [("related", c) for c in planned]
@@ -259,6 +273,143 @@ def related_run(root, tip, ref, guards=(), related=True):
         return True, ""
     finally:
         agent_nightly.drop_scratch(root, wt)      # unlinks first: the removal never reaches the main checkout
+
+
+def digest(parts):
+    whole = hashlib.sha256()
+    for part in parts:
+        data = part if isinstance(part, bytes) else str(part).encode("utf-8", "surrogateescape")
+        whole.update(b"%d:" % len(data) + data)
+    return whole.hexdigest()
+
+
+def read_bytes(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def conf_hash(root):
+    """The repo conf in use (the managed one in a hub) without edge= lines, comments and empty lines."""
+    lines = [l.strip() for l in read_bytes(agent_conf.conf_file(root)).splitlines()]
+    return digest(l for l in lines if l and not l.startswith(b"#") and l.split(b"=", 1)[0].strip() != b"edge")
+
+
+def plugin_id():
+    import agent_update
+    version = agent_update.installed_version(os.path.dirname(HERE))
+    if not version:
+        raise OSError("no plugin version")
+    return "%s %s" % (version, digest(read_bytes(os.path.join(HERE, name)) for name in PLUGIN_FILES))
+
+
+def links_hash(root):
+    """One hash over what the test worktree gets as links from the main checkout: the full_link_files entries and the
+    install state of the dependency folders."""
+    import agent_nightly
+
+    def fail(exc):
+        raise exc
+    parts = []
+    for rel in agent_nightly.link_file_list(root):
+        path = os.path.join(root, rel)
+        if agent_nightly.unsafe_link_path(rel) or not os.path.lexists(path):
+            continue
+        parts.append(rel)
+        if not os.path.isdir(path):
+            parts.append(read_bytes(path))
+            continue
+        for base, dirs, files in os.walk(path, onerror=fail):
+            dirs.sort()
+            parts += [os.path.relpath(os.path.join(base, d), path) for d in dirs]
+            for name in sorted(files):
+                full = os.path.join(base, name)
+                st = os.lstat(full)
+                parts += [os.path.relpath(full, path), st.st_size, st.st_mtime_ns]
+    for rel in agent_nightly.dep_places(root):
+        parts.append(rel)
+        for state in INSTALL_STATE.get(os.path.basename(rel), ()):
+            path = os.path.join(root, rel, state)
+            if os.path.isfile(path):
+                parts += [state, read_bytes(path)]
+    return digest(parts)
+
+
+def proof_fields(root, tip, ref):
+    """What a stored run is about; "" for a field that cannot be read (never equal to a stored one, never stored)."""
+    def field(fn, *args):
+        try:
+            return fn(*args)
+        except Exception:
+            return ""
+    return {"tip": tip, "prod": resolve(root, ref), "conf": field(conf_hash, root), "plugin": field(plugin_id),
+            "links": field(links_hash, root)}
+
+
+def read_proof(path):
+    """The stored record, or None when there is none or anything in it is off."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            rec = json.load(fh)
+        texts = all(isinstance(rec[k], str) and rec[k] for k in ("tip", "prod", "conf", "plugin", "links", "finished"))
+        if texts and SHA.match(rec["tip"]) and SHA.match(rec["prod"]) and isinstance(rec["related"], bool) \
+                and isinstance(rec["guards"], list) and all(isinstance(g, str) for g in rec["guards"]):
+            return rec
+    except Exception:
+        pass
+    return None
+
+
+def proof_counts(root, rec, now, guards, related):
+    """True when the stored run REC covers the run that is due: the same production, conf, plugin and links, at most
+    24 hours old, and its tip is the tip now or only docs-only commits lie between them."""
+    import agent_nightly
+    if any(rec[k] != now[k] for k in ("prod", "conf", "plugin", "links")):
+        return False
+    if (related and not rec["related"]) or not set(guards) <= set(rec["guards"]):
+        return False
+    done = agent_nightly.parse(rec["finished"])
+    if done is None or not 0 <= (agent_nightly.now() - done).total_seconds() <= PROOF_MAX_S:
+        return False
+    if rec["tip"] == now["tip"]:
+        return True
+    try:
+        old = resolve(root, rec["tip"])
+    except GitFailed:
+        return False             # a stored sha git does not know: run the tests, never refuse
+    return bool(old) and git(root, "merge-base", "--is-ancestor", old, now["tip"])[0] == 0 \
+        and docs_only_range(root, "%s..%s" % (old, now["tip"]))
+
+
+def stored_run(root, tip, ref, guards, related):
+    """related_run, or the stored green one in its place. Returns (ok, reason, the part of the release line that
+    says a stored run was used). After docs-only commits the tests and guards that read them run first; when that is
+    not green for any reason, the whole run decides."""
+    import agent_nightly
+    path = os.path.join(agent_nightly.common_dir(root), PROOF)
+    now = proof_fields(root, tip, ref)
+    rec = read_proof(path)
+    if rec and proof_counts(root, rec, now, guards, related):
+        said = ", tests of %s reused (%s)" % (rec["tip"][:7], rec["finished"])
+        if rec["tip"] == tip:
+            return True, "", said
+        try:
+            if related_run(root, tip, rec["tip"], guards, True, small=True)[0]:
+                return True, "", said
+        except Exception:
+            pass
+    try:
+        os.unlink(path)          # a red or killed run leaves none
+    except OSError:
+        pass                     # no record, or one that cannot be written either (said below)
+    ok, why = related_run(root, tip, now["prod"] or ref, guards, related)
+    if ok and all(now.values()) and proof_fields(root, agent_nightly.tip_of(root), ref) == now:
+        rec = dict(now, related=related, guards=list(guards),
+                   finished=agent_nightly.now().strftime(agent_nightly.FMT))
+        try:
+            agent_nightly.atomic_write(path, json.dumps(rec) + "\n")
+        except OSError as exc:
+            sys.stderr.write("RELEASE: the test result is not stored (%s); the next check runs the tests again\n" % exc)
+    return ok, why, ""
 
 
 def prod_ref(root, prod):
@@ -349,12 +500,13 @@ def check(root, tip, prod):
         if not ok:
             return False, why
     guards, note = ([], "") if docs_only_range(root, "%s...%s" % (ref, tip)) else guard_files(root, tip)
+    reused = ""
     if untested or direct or guards:
-        ok, why = related_run(root, tip, ref, guards, bool(untested or direct))
+        ok, why, reused = stored_run(root, tip, ref, guards, bool(untested or direct))
         if not ok:
             names = ", ".join(untested + [s[:7] for s in direct])
             return False, "NIGHTLY: release not ok: %s%s" % (why, " (%s)" % names if names else "")
     line = "release: no full run (release_full_run=off): %d tasks with related tests green" % len(tasks)
     if direct:
         line += ", %d direct commits tested" % len(direct)
-    return True, line + (", guard tests green" if guards else "") + note
+    return True, line + (", guard tests green" if guards else "") + reused + note

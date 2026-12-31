@@ -104,12 +104,8 @@ class ReleaseProofCase(tap.PromoteCase):
         os.environ["AGENT_FAKE_NOW"] = stamp
 
     def publish_one_prod_commit(self):
-        self.git("switch", "-q", "-c", "hot", "main")
-        self.put("hotfix.txt", "x\n")
-        self.git("add", "-A")
-        self.git("commit", "-q", "-m", "someone else published")
-        self.git("push", "-q", "origin", "hot:main")
-        self.git("switch", "-q", self.wb)
+        sha = self.git("commit-tree", "main^{tree}", "-p", "main", "-m", "someone else published")
+        self.git("push", "-q", "origin", sha + ":main")
 
 
 class TestStoredRunUsed(ReleaseProofCase):
