@@ -6,8 +6,8 @@ reads the repo fact ceo_github_repos=<owner>/<name>[,...] of agent_repo.conf and
 
     agent_ceo_cloud.py <folder>     exit 3 = a live registry on this machine: run the usual show
 
-FOLDER is a repo, or a folder that holds several repos (a cloud session with more than one): then the one repo in it
-that has the fact is used; more than one is a question for the owner.
+FOLDER is a repo, or the folder that holds the repos of a cloud session with several: the one repo there that has the fact
+is used, also when FOLDER is a repo next to it; more than one is a question for the owner.
 """
 import os
 import re
@@ -19,7 +19,7 @@ if HERE not in sys.path:
 
 import agent_conf  # noqa: E402
 
-ENTRY = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/(?!\.{1,2}$)[A-Za-z0-9._-]+")
+ENTRY = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/(?!\.{1,2}$)(?!.*\.git$)[A-Za-z0-9._-]+")
 ADD = "add ceo_github_repos=<owner>/<name>[,...] to its agent_repo.conf; nothing is handed out until then"
 
 
@@ -40,14 +40,20 @@ def fact(root):
 
 
 def find(folder):
-    """(value of the fact, name of the repo below FOLDER it comes from or "", names when several have one)."""
-    value = fact(folder)
-    if value or os.path.exists(os.path.join(folder, ".git")):
-        return value, "", []
-    below = [n for n in sorted(os.listdir(folder)) if fact(os.path.join(folder, n))]
-    if len(below) == 1:
-        return fact(os.path.join(folder, below[0])), below[0], []
-    return "", "", below
+    """(value of the fact, name of the repo it comes from when that is not FOLDER, names when several have one)."""
+    folder = os.path.realpath(folder)
+    here = os.path.basename(folder) if os.path.exists(os.path.join(folder, ".git")) else ""
+    base = os.path.dirname(folder) if here else folder
+    try:
+        names = sorted(os.listdir(base))
+    except OSError:
+        names = [here] if here else []
+    having = [n for n in names if fact(os.path.join(base, n))]
+    if len(having) > 1:
+        return "", "", having
+    if not having:
+        return "", "", []
+    return fact(os.path.join(base, having[0])), "" if having[0] == here else having[0], []
 
 
 def show_lines(folder):
@@ -70,6 +76,7 @@ def main(argv):
     import agent_ceo_registry
     if agent_ceo_registry.live_ceo():
         return 3
+    sys.stdout.reconfigure(errors="backslashreplace")   # a bad entry may hold any character
     print("\n".join(show_lines(argv[0])))
     return 0
 

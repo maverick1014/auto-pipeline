@@ -751,8 +751,15 @@ print("other" if not d or d.get("session") != sys.argv[2] else (("live" if r.cal
 # the CEO by itself.
 cloud_ceo_hint() {
   [ "${CLAUDE_CODE_REMOTE:-}" = true ] || return 0
-  grep -Eq '^[[:space:]]*ceo_github_repos[[:space:]]*=[[:space:]]*[^[:space:]]' "$PROJECT_ROOT/agent_repo.conf" 2>/dev/null || return 0
-  local prefix=/auto-pipeline:
+  local v prefix=/auto-pipeline:
+  v=$(sed -n 's/^[[:space:]]*ceo_github_repos[[:space:]]*=[[:space:]]*//p' "$PROJECT_ROOT/agent_repo.conf" 2>/dev/null | tail -n 1)
+  [ -n "${v//[[:space:]]/}" ] || return 0
+  if [ -f "$HOME/.auto-pipeline/ceo.json" ]; then   # a live registry on this machine wins, for every session
+    python3 -B -c 'import sys
+sys.path.insert(0, sys.argv[1] + "/bin")
+import agent_ceo_registry as r
+sys.exit(0 if r.live_ceo() else 1)' "$PLUGIN_ROOT" 2>/dev/null && return 0
+  fi
   case $PLUGIN_ROOT in */.claude/auto-pipeline) prefix=/;; esac   # a packed skill has no plugin prefix
   echo "CEO: this repo can be the cloud CEO; to make this chat the CEO, the owner types ${prefix}assign-ceo here"
 }

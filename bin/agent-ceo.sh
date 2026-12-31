@@ -14,6 +14,9 @@ set -eu
 ceo_log() {   # plain bash trace line, never fails the hook
   { mkdir -p "$HOME/.auto-pipeline" && printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$HOME/.auto-pipeline/ceo.log"; } 2>/dev/null || true
 }
+if [ "${CLAUDE_CODE_REMOTE:-}" = true ] && [ ! -f "$HOME/.auto-pipeline/ceo.json" ]; then   # no registry in the cloud
+  case ${1:-} in hook|pretool) exit 0;; esac
+fi
 if [ "${1:-}" = hook ]; then
   input=$(cat)
   case "$input" in
