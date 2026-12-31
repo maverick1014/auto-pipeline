@@ -32,7 +32,7 @@ Only this section applies in a cloud session, nothing of the one above. One chat
 
 ### Reporting
 - The owner may talk to every repo session himself and other agents may work there: read the repo's state again before each step, never assume to be the only one
-- A report is a claim. First check GitHub yourself: the PR is open, its head is the reported commit, the checks, the diff against the brief. Red or pending: not offered for merge. No checks on the PR: say so in the question. A gate result or an OWNER SIGN the repo still wants: ask as a locked merge (below); never file one
+- A report is a claim. First check GitHub yourself (GitHub refuses that repo in this session: attach it first, `add_repo`): the PR is open, its head is the reported commit, the checks, the diff against the brief. Red or pending: not offered for merge. No checks on the PR: say so in the question. A gate result or an OWNER SIGN the repo still wants: ask as a locked merge (below); never file one
 - Tell each result when it is there, never hold it for the slowest; every report lists the repos still running. Before every message to him read the state of each running session. One that ended or failed without a report: look for its PR, tell him by name, open a new session only for the unfinished part. A PR he had merged himself is only reported
 
 ### Merging
