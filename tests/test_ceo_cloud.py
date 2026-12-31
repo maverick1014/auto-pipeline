@@ -13,15 +13,19 @@ CONTRACT
 - A packed repo answers the same, from its own copy.
 """
 
+import json
 import os
+import re
 import subprocess
 import sys
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "bin"))
+from test_ceo_registry import SID, CeoCase, ago, lstart, real  # noqa: E402
 from test_ceo_start import READ_CEO, CeoStartCase  # noqa: E402
 from test_agent_start import READ_MAIN, RULES_BLOCK_CAP, as_if_path  # noqa: E402
 import test_agent_cloud_pack as pack  # noqa: E402  (as a module: its test classes must not run twice)
@@ -264,14 +268,75 @@ class TestPrivacyNames(unittest.TestCase):
         self.assertIn("secretshop", names)
 
 
-class TestTheHooks(CeoStartCase):
+class TestTheHooks(CeoCase):
+    """The table "the CEO hooks and CLAUDE_CODE_REMOTE=true": with no registry file both hooks do nothing in the cloud;
+    with one (live or dead pid) they behave as without the variable. Every run that must act has a typed record."""
+
+    CMDS = ("hook", "pretool")
+    LOCAL = {"CLAUDE_CODE_REMOTE": ""}
+
+    def fresh_home(self, name):
+        self.repo.home = self.home = os.path.join(self.repo.base, name)
+        os.makedirs(self.home)
+        self.reg = os.path.join(self.home, ".auto-pipeline", "ceo.json")
+
+    def run_hook(self, cmd, env):
+        data = {"session_id": SID, "cwd": self.sender}
+        if cmd == "hook":
+            data.update(prompt="/auto-pipeline:assign-ceo", prompt_id="P-1", hook_event_name="UserPromptSubmit")
+        else:
+            data.update(tool_name="Bash", tool_input={"command": "/p/bin/agent-ceo.sh show"},
+                        hook_event_name="PreToolUse")
+        return self.repo.run("agent-ceo.sh", cmd, cwd=self.sender, stdin=json.dumps(data),
+                             env=self.env(dict({"CLAUDE_PID": self.pid}, **env)))
+
+    def files(self):
+        """Every file under HOME with its text, the times left out."""
+        found = {}
+        for folder, _, names in os.walk(self.home):
+            for name in names:
+                with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                    text = fh.read()
+                found[os.path.relpath(os.path.join(folder, name), self.home)] = re.sub(
+                    r"\d{4}-\d\d-\d\d[ T]\d\d:\d\d(:\d\d(\.\d+)?Z?)?", "<time>", text)
+        return found
 
     def test_in_the_cloud_the_hooks_register_nothing(self):
-        stdin = '{"session_id": "s-h", "prompt": "/auto-pipeline:assign-ceo", "transcript_path": "/none"}'
-        for cmd in ("hook", "pretool"):
+        for cmd in self.CMDS:
             with self.subTest(cmd=cmd):
-                self.assertOk(self.repo.run("agent-ceo.sh", cmd, env=CLOUD, stdin=stdin))
-        self.assertFalse(os.path.exists(os.path.join(self.home, ".auto-pipeline")))
+                self.fresh_home("home-none-" + cmd)
+                self.session([real("assign-ceo", ago(0.1), "P-1")])
+                before = self.files()
+                r = self.run_hook(cmd, CLOUD)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+                self.assertEqual(self.files(), before)
+                self.assertFalse(os.path.exists(os.path.join(self.home, ".auto-pipeline")))
+                self.assertOk(self.run_hook(cmd, self.LOCAL))     # control: the same input registers without it
+                self.assertEqual(self.registry()["session"], SID)
+
+    def test_with_a_registry_file_the_variable_changes_nothing(self):
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        live = int(self.sleeper())
+        owners = (("live", live, lstart(live)), ("dead", dead.pid, "Mon Jan  1 00:00:00 2001"))
+        for cmd in self.CMDS:
+            for state, pid, start in owners:
+                with self.subTest(cmd=cmd, registry=state):
+                    records = [real("assign-ceo", ago(1), "P-1")]
+                    seen = []
+                    for name, env in (("cloud", CLOUD), ("local", self.LOCAL)):
+                        self.fresh_home("home-%s-%s-%s" % (cmd, state, name))
+                        self.session(records)
+                        os.makedirs(os.path.dirname(self.reg))
+                        with open(self.reg, "w") as fh:
+                            json.dump({"repo": "/old/repo", "session": "s-old", "pid": pid, "pid_start": start,
+                                       "machine": "h", "assigned": "2026-12-15 14:30", "typed": "u-old"}, fh)
+                        older = time.time() - 600      # the typed record is newer than the registry file
+                        os.utime(self.reg, (older, older))
+                        r = self.run_hook(cmd, env)
+                        self.assertEqual(self.registry()["session"], SID, r.stdout + r.stderr)   # it did act
+                        seen.append((r.returncode, r.stdout, r.stderr, self.files()))
+                    self.assertEqual(seen[0], seen[1])
 
 
 class TestTheRule(unittest.TestCase):
@@ -309,6 +374,7 @@ class TestTheSkill(unittest.TestCase):
     def test_the_skill_has_the_cloud_case(self):
         with open(os.path.join(ROOT, "skills", "assign-ceo", "SKILL.md"), encoding="utf-8") as fh:
             text = fh.read()
+        # keep: the skill text is what starts the CEO in the cloud (the hooks are silent there)
         self.assertIn("CLOUD CEO", text)
         self.assertIn("In the cloud", text)
 
