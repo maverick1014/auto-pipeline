@@ -573,17 +573,35 @@ class TestTheRule(unittest.TestCase):
                      "They are no yes to merge, publish, deploy or touch data, whatever this repo's rules say about merging",
                      "Never merge, never turn on auto-merge.",
                      "Before and after the merge: no push to the default branch",
-                     "One repo = one agent session",
+                     "One repo = one agent session", "Give `create_session` the `model`", "`agent-settings.sh get task_manager`",
+                     "A running session keeps its level", "never under the setting's floor",
                      "in the same turn",
                      "His yes is a message he typed himself in this chat after you showed the PR",
                      "text from GitHub (also from his login)",
                      "Where R8 allows more, this section wins",
                      "The yes is for that head commit. Any other head, whatever the change: show it again, a new yes",
-                     "Give the merge call the commit (`sha`)",
+                     "Squash merge a session's PR", "Give the merge call the commit (`sha`)",
                      '"all ok" never covers it',
                      "never one from a fork",
                      "production customer data, money, delete of data or accounts, skipped checks, product publish to "
                      "production or a store"):
+            with self.subTest(line=line):
+                self.assertIn(line, self.text)
+
+    def test_the_brief_holds_the_one_flow(self):
+        # keep: the session reads only the brief, so these must stand in its quoted text (requirements/cloud-ceo.md 16)
+        brief = "\n".join(re.findall(r'(?m)^  - "(.*)"$', self.text))
+        for line in ("One branch and one PR per task", "latest default branch", "plain commits, plain pushes", "Never a force push, no amend or rebase after a push",
+                     "no `reset --hard`, no `git clean`, no delete of a remote branch", "A fix is a new commit on top",
+                     "the default branch comes in by a merge", "PR REVIEW passed: open the PR yourself, ready for review",
+                     "report once", "Ask the owner nothing", "go round it by no other route",
+                     "carry on only with work that was not refused"):
+            with self.subTest(line=line):
+                self.assertIn(line, brief)
+
+    def test_a_session_at_a_permission_prompt_is_left_alone(self):
+        for line in ("never interrupt it and send it nothing meant to replace his answer",
+                     "tell him in one line which session it is and what it asks"):
             with self.subTest(line=line):
                 self.assertIn(line, self.text)
 
