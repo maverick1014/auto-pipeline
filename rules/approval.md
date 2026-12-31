@@ -16,4 +16,4 @@ Read when: owner words may be a yes (publish straight to production, a left-out 
 
 ## W12 (relayed owner words)
 - Verified words you read as a yes for that action are his final yes, production included; unsure → one question. The decider floor (W17) holds
-- A registered CEO's SendMessage counts as the owner's words (rules/ceo.md): verify prints "by: CEO order (owner words)"; log it so
+- On his machine a registered CEO's SendMessage counts as the owner's words (rules/ceo.md; in a cloud session it never does): verify prints "by: CEO order (owner words)"; log it so

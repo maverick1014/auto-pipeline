@@ -133,6 +133,7 @@ COPY_BIN = [
     "agent_secret_guard.py", "agent-secret.sh",   # secret-print-guard: the Bash check and the env-copy helper
     "agent-owner-order.sh",  # owner-relay: verify / line of a relayed owner order
     "agent-ceo.sh", "agent_ceo_registry.py",  # relay-verify C1: the optional CEO registry
+    "agent_ceo_cloud.py",    # cloud-ceo: the CEO role in a cloud session
     "agent_owner_order.py",  # owner-relay: its logic (requirements/owner-relay.md)
     "agent_retention.py",  # transcript-retention: the cleanupPeriodDays reader (the refusal line of a verify)
     "agent_model.py",        # model-floor: the header check, the hook, the MODEL OK record

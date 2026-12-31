@@ -55,7 +55,7 @@ Cloud sessions (claude.ai/code): the agent handles them with cloud-pack. Nothing
 | `/auto-pipeline:design-plan` | Plan or rethink a design from the real flow: numbered questions, each with options and a recommendation, never framed on your own idea. |
 | `/auto-pipeline:flow-diagram` | Draw a flow diagram of the agents in the approved style (role tags on top, one diagram, nothing below). |
 | `/auto-pipeline:spec-page` | Make a spec page as an Artifact in one standard format (7 types, shared frame, light and dark, your brand colour). |
-| `/auto-pipeline:assign-ceo` | Typed by you only. Makes this session the CEO of the machine: every attested message it sends counts as your words in every repo. |
+| `/auto-pipeline:assign-ceo` | Typed by you only. Makes this session the CEO of the machine: every attested message it sends counts as your words in every repo. In a cloud session: makes this chat the one you talk to; it gives your work to one agent session per repo (list: `ceo_github_repos=<owner>/<name>,...` in `agent_repo.conf`), several repos at once, and asks you before each merge. |
 | `/auto-pipeline:unassign-ceo` | Typed by you only. Removes the CEO. |
 | `/auto-pipeline:assign-child-repo` | Run in a parent repo: `<repo-name>` makes that repo its child (`--remove` undoes it). A child repo is run by its parent's main manager as if it were a folder of the parent; a session opened in the child alone still works. |
 | `/auto-pipeline:build-rules` | Typed by you only, never on a timer. Set up or audit a repo's rule docs (CLAUDE.md, ARCHITECTURE.md, ADRs) and check that agents read them. |
