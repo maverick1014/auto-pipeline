@@ -2,7 +2,7 @@
 """agent_privacy_scan: DIFF SCAN part that keeps private names out of a PUBLIC repo (public-repo-privacy-scan).
 
 On a public origin the added lines of a diff are scanned for four kinds of private text:
-  repo name    the folder names of the ceo_repos entries, the git folders next to this repo (two levels), the names of
+  repo name    the folder names of the ceo_repos entries, the ceo_github_repos names, the git folders next to this repo (two levels), the names of
                the other git remotes
   memory file  the *.md names under any .../memory/ folder of the Claude config dirs
   home path    a path under the owner's home (/Users/<name>/..., ~/..., $HOME/...) that lies outside this repo, a permission
@@ -139,12 +139,12 @@ def other_remotes(top, env):
 
 
 def repo_names(top, main_root, conf, env=None):
-    """The names of the owner's other repos: ceo_repos folders, git folders next to this repo (two levels),
+    """The names of the owner's other repos: ceo_repos folders, ceo_github_repos names, git folders next to this repo (two levels),
     other remotes."""
     env = dict(os.environ if env is None else env)
     own = {os.path.basename(os.path.realpath(p)).lower() for p in (top, main_root)}
     names = set()
-    for p in _split(conf.get("ceo_repos", "")):
+    for p in _split(conf.get("ceo_repos", "")) + _split(conf.get("ceo_github_repos", "")):
         names.add(os.path.basename(p.rstrip("/")))
     names.update(_git_dirs(os.path.dirname(os.path.realpath(main_root)), 2))
     names.update(other_remotes(top, env))

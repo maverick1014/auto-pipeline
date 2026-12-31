@@ -747,6 +747,23 @@ print("other" if not d or d.get("session") != sys.argv[2] else (("live" if r.cal
   return 0
 }
 
+# cloud_ceo_hint: one line in a cloud session of a repo with ceo_github_repos (requirements/cloud-ceo.md); no session is
+# the CEO by itself.
+cloud_ceo_hint() {
+  [ "${CLAUDE_CODE_REMOTE:-}" = true ] || return 0
+  local v prefix=/auto-pipeline:
+  v=$(sed -n 's/^[[:space:]]*ceo_github_repos[[:space:]]*=[[:space:]]*//p' "$PROJECT_ROOT/agent_repo.conf" 2>/dev/null | tail -n 1)
+  [ -n "${v//[[:space:]]/}" ] || return 0
+  if [ -f "$HOME/.auto-pipeline/ceo.json" ]; then   # a live registry on this machine wins, for every session
+    python3 -B -c 'import sys
+sys.path.insert(0, sys.argv[1] + "/bin")
+import agent_ceo_registry as r
+sys.exit(0 if r.live_ceo() else 1)' "$PLUGIN_ROOT" 2>/dev/null && return 0
+  fi
+  case $PLUGIN_ROOT in */.claude/auto-pipeline) prefix=/;; esac   # a packed skill has no plugin prefix
+  echo "CEO: this repo can be the cloud CEO; to make this chat the CEO, the owner types ${prefix}assign-ceo here"
+}
+
 # print_rules_block: the core whole, the output rules, the PATHS line, the role's READ NOW
 # line (md-slim-principles B 6, B 7). Compact: the core, the PATHS line, the READ NOW line.
 # Needs the roots and the role (role_read). Never fails.
@@ -1060,6 +1077,7 @@ print_ceo_line() {
     shared) echo "this session shares the CEO session id but is not the registered CEO process";;
     migrate) echo "CEO: this repo still has the old role=ceo fact; to make this chat the CEO, the owner types /auto-pipeline:assign-ceo here";;
     gone) if [ "$SRC" = resume ]; then ceo_resume_hint; else echo "CEO: this chat was the CEO and its process is gone; the owner types /auto-pipeline:assign-ceo here to take it up again"; fi;;
+    *) cloud_ceo_hint;;
   esac
   return 0
 }
