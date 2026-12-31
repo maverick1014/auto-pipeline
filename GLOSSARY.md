@@ -70,7 +70,7 @@ _Avoid_: level, check level
 **Check line**: the result line of one block, `CHECK <task> <BLOCK>: pass|fail | by | at <sha> | evidence`, written by `agent-file.sh check` (from bin/agent-file.sh).
 **The gate**: `agent-file.sh checks gate <task>`: refuses a merge while a planned block has no pass line.
 _Avoid_: merge guard (the usage text of bin/agent-file.sh says it; the guard is `agent-guard.sh`)
-**Owner sign**: the block OWNER SIGN: it passes only with the owner's verified words.
+**Owner sign**: the block OWNER SIGN: it passes only with the owner's verified words (cloud CEO chat: rules/ceo.md).
 **Light / heavy test**: BUILD and GUARD TESTS are heavy when their measured time in agent_repo.conf is over `check_budget_s` (60 s): they run in the net, not in the task. RELATED and MODULE TESTS take only the light tests ("measured").
 **Selection miss**: a failure the nightly finds that the causing task's RELATED or MODULE run did not.
 **The net**: the test runs outside tasks: NIGHTLY RUN and the release run; it gates nothing in a task.
