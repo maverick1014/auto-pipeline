@@ -107,8 +107,8 @@ NET = [
              "gates nothing. A failure the causing task's own RELATED or MODULE run did not find is "
              "recorded as a selection miss"},
     {"name": "RELEASE RUN",
-     "runs": "before a release, the tests affected by the diff from production plus the guard tests "
-             "(release_full_run=on: the full suite); failures go to a new fixer agent, never back to the builder; "
+     "runs": "before a release, the release check: affected tests only, never the full suite "
+             "(release_full_run=on: the full suite instead); failures go to a new fixer agent, never back to the builder; "
              "the release waits until it is green"},
     {"name": "RELEASE SMOKE",
      "runs": "after every release a session on the released version (after /reload-plugins, or a fresh one) uses it for real: start, one "

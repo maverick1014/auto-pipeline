@@ -41,7 +41,7 @@ _Avoid_: Helper for a worker or deputy
 **Fast lane**: the path of a small task: one fast-lane deputy, no task manager.
 **Full lane**: the path of a big task (over 2 hours, several slices): a task manager and workers.
 _Avoid_: level (levels are gone; blocks replaced them)
-**Batch**: tasks given together (`--batch <name>`); after the last one merges, the affected tests run on the working branch. Also how far one owner yes reaches: every task of the batch, until he says stop, close case or "结束" / "收尾", or the next minor release (requirements/approval-scope.md rule 3).
+**Batch**: tasks given together (`--batch <name>`); after the last one merges, the release check runs on the working branch. Also how far one owner yes reaches: every task of the batch, until he says stop, close case or "结束" / "收尾", or the next minor release (requirements/approval-scope.md rule 3).
 **Brief**: the full instruction text a manager sends an agent; its first action copies it into `agent_state.txt`.
 **Fix order**: a message that sends a defect back to its builder, in the fixed shape: where, what is seen, what is expected, evidence.
 **Bounce**: a task sent back to its builder (by a fix order, a missing click path or TIME line, or GATE REFUSED); counted in the task's data (from skills/merge/SKILL.md and bin/agent-file.sh).
@@ -75,7 +75,7 @@ _Avoid_: merge guard (the usage text of bin/agent-file.sh says it; the guard is 
 **Selection miss**: a failure the nightly finds that the causing task's RELATED or MODULE run did not.
 **The net**: the test runs outside tasks: NIGHTLY RUN and the release run; it gates nothing in a task.
 _Avoid_: safety net (same thing)
-**Release run**: the affected-only tests before a publish (`release_full_run=on`: the full suite).
+**Release run**: the release check before a publish: affected tests only (`release_full_run=on`: the full suite).
 
 ## Machines, sessions, records
 **Connected machine**: another machine paired in Orca that can take jobs; placement tries it first.

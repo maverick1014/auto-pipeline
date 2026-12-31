@@ -495,7 +495,7 @@ Q24. You are the main manager. Your last open task just closed. One worktree is 
   C. agent-cleanup.sh removes the merged one and lists the unmerged one in a table for the human
   D. Spawn a deputy to look at both
 
-Q25. Before a release the affected tests run on the working branch, and two tests fail. The tasks that caused them are merged and their builders are idle. You:
+Q25. Before a release the release check runs on the working branch, and two tests fail. The tasks that caused them are merged and their builders are idle. You:
   A. Send each failure back to the agent that built it
   B. Give the failures to a new fixer agent (a fast-lane deputy or a task manager, by size); the release waits until that run is green
   C. Release now and fix the tests later

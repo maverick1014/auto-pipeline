@@ -146,7 +146,7 @@ class TestTodoAddChecks(Case):
 
 
 class TestTargetAndBatch(Case):
-    """Owner 2026-11-25 (section 30): the request decides the target; a batch gets the affected tests at its end."""
+    """Owner 2026-11-25 (section 30): the request decides the target; a batch gets the release check at its end."""
 
     def test_target_and_batch_fields(self):
         self.repo.write_bin_script("agent-owner-order.sh", "#!/usr/bin/env bash\necho verified\nexit 0\n")
@@ -161,13 +161,13 @@ class TestTargetAndBatch(Case):
     def test_a_bad_target_is_refused(self):
         self.refused("todo", "add", "x", "small", "x", "5", "--target", "staging")
 
-    def test_the_last_merge_of_a_batch_says_run_the_affected_tests(self):
+    def test_the_last_merge_of_a_batch_says_run_the_release_check(self):
         for n in ("x1", "x2"):
             self.ok("todo", "add", n, "big", "what", "60", "--batch", "b1")
         r = self.ok("todo", "done", "x1")
         self.assertNotIn("batch b1", r.stdout)
         r = self.ok("todo", "done", "x2")
-        self.assertIn("batch b1: all merged: agent-promote.sh --sync, then the affected tests: agent-nightly.sh --release-ok",
+        self.assertIn("batch b1: all merged: agent-promote.sh --sync, then the release check: agent-nightly.sh --release-ok",
                       r.stdout.splitlines())
 
 

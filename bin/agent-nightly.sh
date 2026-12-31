@@ -7,7 +7,7 @@
 #   agent-nightly.sh --rerun [--wait]   after a red full run whose fix changed only test files: related_cmd on the failed + changed + guard test files (else: NIGHTLY: full run needed: <why>, exit 1)
 #   agent-nightly.sh --status           NIGHTLY: green|red|running|none <commit> <finished>
 #   agent-nightly.sh --due              exit 0 when a start is due, else 1
-#   agent-nightly.sh --release-ok       exit 0: release_full_run=off (default) affected tests of production..tip + guard tests green; on: a green full run on the tip
+#   agent-nightly.sh --release-ok       exit 0: release_full_run=off (default) the release check (affected tests only) passes; on: a green full run on the tip
 #   agent-nightly.sh --failures         one row per failing test of the last red run: test | merge | task | requirement | label
 #   agent-nightly.sh --outdated "<failed entry>" --cite "<commit sha | requirements/<file>.md:<line>>" --todo <task>
 #                                       label a failed entry of the last red run "test out of date" (a note never; the cite must resolve; the todo must be open);
