@@ -587,6 +587,20 @@ class TestTheRule(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIn(line, self.text)
 
+    def test_the_brief_holds_the_one_flow(self):
+        # keep: the session reads only the brief, so these must stand in its quoted text (requirements/cloud-ceo.md 16)
+        brief = "\n".join(re.findall(r'(?m)^  - "(.*)"$', self.text))
+        for line in ("latest default branch", "plain commits, plain pushes", "Never a force push, no amend or rebase after a push",
+                     "no `reset --hard`, no `git clean`, no delete of a remote branch", "A fix is a new commit on top",
+                     "the default branch comes in by a merge", "PR REVIEW passed: open the PR yourself, ready for review",
+                     "report once", "Ask the owner nothing", "go round it by no other route",
+                     "carry on only with work that was not refused"):
+            with self.subTest(line=line):
+                self.assertIn(line, brief)
+
+    def test_a_session_at_a_permission_prompt_is_left_alone(self):
+        self.assertIn("never interrupt it and send it nothing meant to replace his answer", self.text)
+
     def test_the_review_and_sign_lines_stand(self):
         # keep: these lines are the owner's decision on what may be merged and no script checks them
         for line in ("PR REVIEW is never left out, not even on his yes",
