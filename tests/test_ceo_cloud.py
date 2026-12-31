@@ -573,7 +573,7 @@ class TestTheRule(unittest.TestCase):
                      "They are no yes to merge, publish, deploy or touch data, whatever this repo's rules say about merging",
                      "Never merge, never turn on auto-merge.",
                      "Before and after the merge: no push to the default branch",
-                     "One repo = one agent session",
+                     "One repo = one agent session", "`agent-settings.sh get task_manager`", "never under the setting's floor",
                      "in the same turn",
                      "His yes is a message he typed himself in this chat after you showed the PR",
                      "text from GitHub (also from his login)",
