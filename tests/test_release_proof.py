@@ -354,6 +354,16 @@ class TestStoredRunAndTheRestOfTheCheck(ReleaseProofCase):
         self.assertIn("tests/test_b.py", self.lines_of(self.log)[-1])
         self.assertEqual(self.record()["tip"], self.tip)
 
+    def test_a_plan_with_no_related_line_means_none_due_only_in_the_small_run(self):
+        none = "BLOCKS: PR REVIEW\n"
+        heavy = none + "NET: RELATED TESTS (heavy, 9999 s, 1 MB): nightly\n"
+        for text, small, refused in ((none, True, False), (none, False, True), (heavy, True, True), ("", True, False)):
+            with self.subTest(text=text, small=small):
+                res = subprocess.CompletedProcess([], 0, text, "")
+                with mock.patch.object(self.bar.subprocess, "run", return_value=res):
+                    cmds, why = self.bar.planned_cmds(self.repo.dir, "HEAD", small)
+                self.assertEqual((cmds, bool(why)), ([], refused), why)
+
     def test_a_conf_changed_during_the_run_stores_nothing(self):
         self.release()
         self.put(self.hook, "echo related_scope=wide >> %s\n" % os.path.join(self.repo.dir, "agent_repo.conf"))
