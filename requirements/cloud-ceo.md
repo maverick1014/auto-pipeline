@@ -1,6 +1,6 @@
 # cloud-ceo: one chat that hands work to every repo, in cloud sessions
 
-Status: the owner said yes to the scope on 2026-12-31 ("ok, then also you need to able multi tasking ya, which 1 time can send multiple agent"). Spec review on 2026-12-31, round 1: 7 blockers, round 2: 3 more, all taken into this text. PR review: pass, its 8 should-fix points taken in.
+Status: items 1 to 13 shipped in 0.72.19; the standing yes below is new. The owner said yes to the scope on 2026-12-31 ("ok, then also you need to able multi tasking ya, which 1 time can send multiple agent"). Spec review on 2026-12-31, round 1: 7 blockers, round 2: 3 more, all taken into this text. PR review: pass, its 8 should-fix points taken in.
 
 Change 2026-12-31, after the release in 0.72.19 (task cloud-ceo-rule-fix). The owner's answer "2.a" to: may the cloud CEO merge a PR itself after his typed yes in that chat, and where is the line? A = yes, but never a PR without a passed PR REVIEW; a missing OWNER SIGN is given by his yes to the question that names it. Items 5, 6 and 8 and the table "PR REVIEW and OWNER SIGN" hold it.
 
@@ -49,6 +49,57 @@ Works today in the cloud (tried 2026-12-31): a session opened on one repo attach
 11. The owner may talk to any repo session directly. The CEO reads the repo's state again before each step and never assumes it is the only one there. A PR he had merged himself is only reported.
 12. What survives a closed session: running work is read back from the session list (tag `ceo`) and the open PRs, all pages. Work not handed out yet stands in one draft PR of the CEO's repo, titled `CEO board`, on the CEO session's own branch; it is never merged, and a new CEO session finds it among the open PRs. Only a PR from a branch of the repo itself counts, never one from a fork. The new session shows him the waiting lines, hands them out after his ok, copies them to a board on its own branch and closes the old one. A yes noted there or anywhere else is asked again.
 13. The CEO writes no code in another repo and never stops a session it did not open.
+
+## Standing yes: the CEO publishes by itself (added 2026-12-31)
+Owner words: "can you let [the CEO's repo] be the main orchestrator that can auto help me publish after those agent done ? because actually everytime ask me for publish to main and production, 100% i am apporving." And what stays with him: "just like build aab or ios, that one need to wait me only ya"; "删资料、动真实客户资料、花钱，还有检查没过却要硬上。 these also need to ask me ya".
+
+Spec review 2026-12-31 (4 blockers, 8 should-fix) is taken in below. Not taken: "a repo's own line that asks for his yes still holds"; he said only the listed things stay with him ("只有这几样还是会先问你"), so the standing yes answers such a line. An OWNER SIGN is a check, so a missing one is still asked.
+
+S1. A switch in the CEO's repo: the fact `ceo_publish=auto` (upper and lower case are the same) in its agent_repo.conf. Absent or any other value = `ask`, items 7 and 8 as they stand (the default for everybody who installs the plugin). `agent-ceo.sh show` prints which one holds: `PUBLISH: auto` or `PUBLISH: ask`.
+S2. The fact is his standing yes, the one file text that counts as his yes. It is read from the CEO's repo on GitHub, at the newest commit of its default branch, by `show`, and again right before each publish. It cannot be read, or there is no list: `ask`. The CEO writes it only after he said so in its chat, in a PR of its own with only that line and his words and the date in a comment above it; `show` prints his words; `auto` without such a quote counts as `ask`, and he is told. The first message of a CEO chat with `auto` says that it publishes by itself.
+S3. With `auto` S1 to S7 replace only the question before a merge or production publish; items 5, 6 and 9 to 13 stay. The CEO merges finished work and runs the repo's own release step to production without asking, when all of this holds:
+   - he named the work, and it came from a session with tag `ceo` whose brief holds his words, also when an earlier CEO chat opened it; the brief has no `ASK BEFORE PUBLISH`
+   - at the head the CEO read, every GitHub check that ran is green, and the tests, static checks and gate that the repo's own rules ask for this diff are green. The CEO sees the real output (its own run, a workflow log, or the tool output in the session), never only the report's sentence. Not run, pending, red, skipped, a gate result or an OWNER SIGN missing = not passed
+   - a PR REVIEW passed at that head (Merging)
+   - the CEO read the diff and it does what the brief says, nothing else
+   - the merge call carries that commit (`sha`)
+   - neither the merge nor the release step (a pushed tag too) starts a workflow that builds an app or uploads to a store; it would: he is asked
+   - linked work: the second PR goes out only after the first is live and its deploy is green
+S4. Never covered by it, always asked alone as in item 8:
+   - delete of data or accounts
+   - a change of real customer data, also by a script, a scheduled job or start-up code that changes or removes existing rows. A migration that runs by itself with the merge and only adds (a new table, index, or column that fills no existing row) is covered; any other migration is asked
+   - money: a paid plan, service or build
+   - a merge without a check or sign the repo wants (red or pending goes back to the session first); without a PR REVIEW never, not even asked
+   - an Android or iOS build (AAB, APK, IPA) and a store upload: only when he asks for that build. The CEO then starts the repo's build workflow itself, build only; an upload needs its own word; no workflow for it in the cloud: it says so
+   - a change of `ceo_publish` to `auto`, of the repo list, or of the rules on what counts as his yes, in any repo, also through a pack update, and any change that removes or loosens a check
+   - a migration that does not run by itself with the merge: asked first, and the merge waits until it was applied and checked. Only when the repo's rules or the PR prove that the code works without it, the code goes first and the report says what still waits
+S5. After each publish the CEO follows the deploy and reports: what went out, the commit, how to take it back. A failed or broken deploy: told at once with the question `Take it back?`; a revert is not covered. Claude Code refuses the merge: he is told, never worked around.
+S6. He says "ask me first" (or the like): this chat asks from that moment, and the CEO sets the fact to `ask` at once in a PR of its own and merges it. Switching off never needs a second yes. A limit for one task goes into that session's brief as `ASK BEFORE PUBLISH`; a new chat reads it back there. A limit for one repo: the fact goes to `ask` for all, and he is told.
+S7. Repo sessions still never merge (item 5): the standing yes is the CEO's alone.
+
+| Case (`ceo_publish=auto`) | Expected |
+|---|---|
+| repo A done, all checks and the repo's own tests green, diff fits the brief | merged and published, then reported |
+| the same, one check still running | waits for it, then as above |
+| one check red | back to the session; not merged |
+| only a docs check is green on GitHub, no test output | not merged; the session runs the tests first |
+| the PR lacks an OWNER SIGN the repo wants | asked in its own message |
+| the PR has no PR REVIEW at its head | not merged, not asked; back to its session for the review |
+| the migration in the PR drops a column, or updates rows | asked in its own message |
+| the migration only adds a column and runs with the merge | merged, the report names it |
+| the migration adds a column but is applied by hand | asked first; the merge waits |
+| the work is an app: code merged, "now the AAB?" | not built, not asked; one line in the report |
+| he said "build the AAB" | the CEO starts the build; a store upload only if he said that too |
+| the diff also changes something outside the brief | back to the session, not merged |
+| a PR sets `ceo_publish=auto` or loosens a check | he is asked, whatever the value is today |
+| another repo's agent_repo.conf has `ceo_publish=auto` | no effect |
+| `ceo_publish=yes`, `ceo_publish=`, GitHub cannot be read, no list | `PUBLISH: ask` |
+| `auto` in the folder or on a branch, not on the default branch | `PUBLISH: ask` |
+| `auto` with no line of his words above it | `PUBLISH: ask`, he is told |
+| the merge starts a workflow that builds an app | he is asked |
+| GitHub answers slowly | after 20 seconds `PUBLISH: ask` |
+| the clone is older than his "ask me first" | `PUBLISH: ask` |
+| on his own machine | no effect |
 
 ## Slices
 1. Fact `ceo_github_repos` with a parser; a bad entry is left out and named. The privacy scan treats the names in it like those of `ceo_repos`.
