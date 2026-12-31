@@ -3746,7 +3746,7 @@ def main(argv):
     if not argv or argv[0] == "--status":
         print(status_line(read_status(common_dir(cwd))))
         if not auto_on(main_root(cwd)):
-            print("NIGHTLY: the automatic nightly is off (nightly_auto is not on in agent_repo.conf; off is the default); a run starts by hand or at batch end and release")
+            print("NIGHTLY: the automatic nightly is off (nightly_auto is not on in agent_repo.conf; off is the default); a run starts by hand, or for a release with release_full_run=on")
         return 0
     if argv[0] == "--start":
         return start(cwd, "--wait" in argv[1:])

@@ -17,7 +17,7 @@ _Avoid_: deputy subagent, small-task subagent
 **Merge deputy**: a subagent that merges a finished branch and does the cleanup. `agents/merge-deputy.md`.
 **Deputy**: any fast-lane, check or merge deputy: a subagent that executes and never decides.
 **Builder**: the agent that wrote a task's code (the todo line's builder or its LAUNCH records); it never passes its own review or check.
-**Fixer**: a new agent, run as a normal task, that repairs a red full-suite run; never the builder of the merge that broke it.
+**Fixer**: a new agent, run as a normal task, that repairs a red release or full-suite run; never the builder of the merge that broke it.
 **Decision maker**: an agent whose order, decision or approval another agent acts on: main manager, task manager, reviewer, any such session.
 _Avoid_: decider
 **Decider floor**: the lowest model and effort a decision maker may run on: Opus 5.5 or above, or any Fable, effort medium or above.
@@ -41,7 +41,7 @@ _Avoid_: Helper for a worker or deputy
 **Fast lane**: the path of a small task: one fast-lane deputy, no task manager.
 **Full lane**: the path of a big task (over 2 hours, several slices): a task manager and workers.
 _Avoid_: level (levels are gone; blocks replaced them)
-**Batch**: tasks given together (`--batch <name>`); after the last one merges, one full suite runs on the working branch. Also how far one owner yes reaches: every task of the batch, until he says stop, close case or "结束" / "收尾", or the next minor release (requirements/approval-scope.md rule 3).
+**Batch**: tasks given together (`--batch <name>`); after the last one merges, the release check runs on the working branch. Also how far one owner yes reaches: every task of the batch, until he says stop, close case or "结束" / "收尾", or the next minor release (requirements/approval-scope.md rule 3).
 **Brief**: the full instruction text a manager sends an agent; its first action copies it into `agent_state.txt`.
 **Fix order**: a message that sends a defect back to its builder, in the fixed shape: where, what is seen, what is expected, evidence.
 **Bounce**: a task sent back to its builder (by a fix order, a missing click path or TIME line, or GATE REFUSED); counted in the task's data (from skills/merge/SKILL.md and bin/agent-file.sh).
@@ -73,9 +73,9 @@ _Avoid_: merge guard (the usage text of bin/agent-file.sh says it; the guard is 
 **Owner sign**: the block OWNER SIGN: it passes only with the owner's verified words.
 **Light / heavy test**: BUILD and GUARD TESTS are heavy when their measured time in agent_repo.conf is over `check_budget_s` (60 s): they run in the net, not in the task. RELATED and MODULE TESTS take only the light tests ("measured").
 **Selection miss**: a failure the nightly finds that the causing task's RELATED or MODULE run did not.
-**The net**: the full-suite runs outside tasks: NIGHTLY RUN and the release run; it gates nothing in a task.
+**The net**: the test runs outside tasks: NIGHTLY RUN and the release run; it gates nothing in a task.
 _Avoid_: safety net (same thing)
-**Release run**: the one full suite on the working branch before a publish; the batch run on that commit counts.
+**Release run**: the release check before a publish: affected tests only (`release_full_run=on`: the full suite).
 
 ## Machines, sessions, records
 **Connected machine**: another machine paired in Orca that can take jobs; placement tries it first.
